@@ -1,0 +1,189 @@
+# Light single-engine piston aircraft, roughly Cessna 172 class.
+#
+# Axes are body FRD: x forward, y right, z down, origin at the centre of
+# gravity. Units are SI and radians. Stability derivatives are textbook
+# values for this class of aircraft (Roskam-style), not measured data.
+
+name = "Light single"
+mass = 1043.0                       # kg
+inertia = [1285.0, 1825.0, 2667.0]  # kg m^2 about roll, pitch, yaw axes
+wing_area = 16.2                    # m^2
+wing_span = 11.0                    # m
+chord = 1.5                         # m
+
+[engine]
+power = 119000.0        # W at sea level (160 hp)
+prop_efficiency = 0.8
+static_thrust = 2200.0  # N, caps thrust at low airspeed
+
+[deflection]  # control surface travel at full stick, rad
+elevator = 0.30
+aileron = 0.26
+rudder = 0.28
+
+[lift]
+cl0 = 0.307
+cl_alpha = 4.41
+cl_elevator = 0.43
+stall_alpha = 0.28      # rad, where the wing starts to let go
+stall_sharpness = 50.0  # higher is a more abrupt stall
+
+[drag]
+cd0 = 0.036
+induced = 0.0609        # k in cd = cd0 + k cl^2
+
+[side]
+cy_beta = -0.393
+cy_rudder = 0.187
+
+[roll]
+cl_beta = -0.0923
+cl_p = -0.484
+cl_r = 0.0798
+cl_aileron = 0.229
+cl_rudder = 0.0147
+
+[pitch]
+cm0 = 0.04
+cm_alpha = -1.0
+cm_q = -12.4
+cm_elevator = -1.122
+
+[yaw]
+cn_beta = 0.0587
+cn_p = -0.0278
+cn_r = -0.0937
+cn_aileron = -0.0216
+cn_rudder = -0.0645
+
+# Points that carry load on the ground. Compression beyond max_compression
+# counts as a collapsed gear leg.
+[[contacts]]
+name = "nose"
+pos = [1.3, 0.0, 1.1]
+stiffness = 20000.0  # N/m
+damping = 2500.0     # N s/m
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.0
+steer_max = 0.17     # rad at full rudder
+max_compression = 0.35
+
+[[contacts]]
+name = "left main"
+pos = [-0.35, -1.25, 1.1]
+stiffness = 35000.0
+damping = 4000.0
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.6
+steer_max = 0.0
+max_compression = 0.35
+
+[[contacts]]
+name = "right main"
+pos = [-0.35, 1.25, 1.1]
+stiffness = 35000.0
+damping = 4000.0
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.6
+steer_max = 0.0
+max_compression = 0.35
+
+[[contacts]]
+name = "tail skid"
+pos = [-4.6, 0.0, -0.1]
+stiffness = 60000.0
+damping = 6000.0
+mu_roll = 0.5
+mu_side = 0.5
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.2
+
+# Points that must never touch the ground: nose, wingtips, belly, fin, roof.
+[hull]
+points = [
+  [1.9, 0.0, 0.2],
+  [-0.2, -5.5, -0.9],
+  [-0.2, 5.5, -0.9],
+  [0.0, 0.0, 0.6],
+  [-4.8, 0.0, -1.8],
+  [0.0, 0.0, -1.1],
+]
+
+# What the aircraft looks like: boxes in body axes (centre and full size),
+# with linear RGB colours. Not used by the flight model.
+[visual]
+pilot_eye = [0.3, -0.25, -0.35]
+
+[[visual.boxes]]  # cabin
+center = [-0.1, 0.0, 0.05]
+size = [2.2, 1.1, 1.2]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # windows
+center = [0.56, 0.0, -0.3]
+size = [0.9, 1.12, 0.46]
+color = [0.03, 0.05, 0.08]
+
+[[visual.boxes]]  # cowling
+center = [1.5, 0.0, 0.2]
+size = [1.0, 1.0, 0.8]
+color = [0.55, 0.05, 0.04]
+
+[[visual.boxes]]  # tail boom
+center = [-3.0, 0.0, -0.1]
+size = [3.6, 0.5, 0.5]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # wing
+center = [0.2, 0.0, -0.65]
+size = [1.5, 11.0, 0.15]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # tailplane
+center = [-4.4, 0.0, -0.15]
+size = [0.9, 3.4, 0.08]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # fin
+center = [-4.4, 0.0, -0.9]
+size = [1.0, 0.08, 1.4]
+color = [0.55, 0.05, 0.04]
+
+[[visual.boxes]]  # spinner
+center = [2.1, 0.0, 0.15]
+size = [0.25, 0.25, 0.25]
+color = [0.7, 0.7, 0.7]
+
+[[visual.boxes]]  # propeller
+center = [2.15, 0.0, 0.15]
+size = [0.04, 0.12, 1.9]
+color = [0.02, 0.02, 0.02]
+
+[[visual.boxes]]  # nose wheel
+center = [1.3, 0.0, 0.8]
+size = [0.4, 0.14, 0.4]
+color = [0.02, 0.02, 0.02]
+
+[[visual.boxes]]  # nose strut
+center = [1.3, 0.0, 0.6]
+size = [0.08, 0.08, 0.3]
+color = [0.5, 0.5, 0.5]
+
+[[visual.boxes]]  # left main wheel
+center = [-0.35, -1.25, 0.8]
+size = [0.4, 0.14, 0.4]
+color = [0.02, 0.02, 0.02]
+
+[[visual.boxes]]  # right main wheel
+center = [-0.35, 1.25, 0.8]
+size = [0.4, 0.14, 0.4]
+color = [0.02, 0.02, 0.02]
+
+[[visual.boxes]]  # main gear legs
+center = [-0.35, 0.0, 0.68]
+size = [0.12, 2.5, 0.06]
+color = [0.5, 0.5, 0.5]

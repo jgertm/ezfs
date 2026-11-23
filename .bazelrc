@@ -1,0 +1,17 @@
+common --enable_platform_specific_config
+
+# Use the hermetic C toolchain; never look for one on the machine.
+common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+
+# The Zig toolchain keeps its cache under the home directory.
+build:linux --sandbox_add_mount_pair=/home
+build:macos --sandbox_add_mount_pair=/Users
+
+# Light optimisation in development builds: at opt-level 0 the wasm is
+# several times larger and slow to download and compile on every reload.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
+
+test --test_output=errors
+
+# Bazel's test wrapper needs coreutils, which NixOS does not keep in /bin.
+test --test_env=PATH

@@ -1,0 +1,26 @@
+# Cargo metadata exists so Bazel's crate_universe can resolve third-party
+# crates, and so rust-analyzer understands the workspace. Builds go
+# through Bazel.
+
+[workspace]
+resolver = "3"
+members = ["app", "render", "server", "sim"]
+
+[workspace.dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+bytemuck = { version = "1", features = ["derive"] }
+console_error_panic_hook = "0.1"
+glam = { version = "0.34", features = ["bytemuck", "serde"] }
+js-sys = "0.3"
+naga = { version = "30", features = ["wgsl-in"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "sync"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+tower-http = { version = "0.6", features = ["compression-gzip"] }
+# Must match the wasm-bindgen CLI that rules_rust_wasm_bindgen ships.
+wasm-bindgen = "=0.2.121"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
+wgpu = { version = "30", default-features = false, features = ["webgl", "webgpu", "wgsl"] }

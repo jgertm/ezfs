@@ -1,0 +1,20 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+rust_library(
+    name = "render",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:bytemuck",
+        "@crates//:glam",
+        "@crates//:naga",
+        "@crates//:wgpu",
+    ],
+)
+
+filegroup(
+    name = "shaders",
+    srcs = glob(["shaders/*.wgsl"]),
+    visibility = ["//visibility:public"],
+)

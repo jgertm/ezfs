@@ -1,0 +1,11 @@
+# Everything the browser loads, at its workspace-relative path.
+filegroup(
+    name = "site",
+    srcs = [
+        "index.html",
+        "//app",
+        "//assets:aircraft",
+        "//render:shaders",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs a pinned ibazel (bazel-watcher), downloading it on first use.
+set -euo pipefail
+
+version=v0.33.0
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64)   asset=ibazel_linux_amd64  sha256=55b3a88185f4c424305eaece9a60192dde10e0fe8d2cab22eaabeee9e5b8caac ;;
+  Linux-aarch64)  asset=ibazel_linux_arm64  sha256=f52dbac8f2d32adc7aff9494042fdf5d0c54e5da22b37a9495325686c8dbdb69 ;;
+  Darwin-x86_64)  asset=ibazel_darwin_amd64 sha256=a0a6d5c9b0e2d06d19e56fac7ad4fd636a63385045598c481b5ebceda60fbd4e ;;
+  Darwin-arm64)   asset=ibazel_darwin_arm64 sha256=e7552d3e0921c0a3959bfe874ead0b7364f5013a38b902149f3ef29d2c8bb1d9 ;;
+  *) echo "tools/ibazel: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+
+check() {
+  if command -v sha256sum >/dev/null; then
+    echo "$sha256  $1" | sha256sum --check --status
+  else
+    echo "$sha256  $1" | shasum -a 256 --check --status
+  fi
+}
+
+bin="${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/ibazel-$version"
+if [[ ! -x "$bin" ]]; then
+  mkdir -p "$(dirname "$bin")"
+  tmp="$(mktemp "$bin.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  curl -fsSL -o "$tmp" \
+    "https://github.com/bazelbuild/bazel-watcher/releases/download/$version/$asset"
+  check "$tmp" || { echo "tools/ibazel: checksum mismatch for $asset" >&2; exit 1; }
+  chmod +x "$tmp"
+  mv "$tmp" "$bin"
+  trap - EXIT
+fi
+
+exec "$bin" "$@"

@@ -1,0 +1,5 @@
+filegroup(
+    name = "aircraft",
+    srcs = glob(["aircraft/*.toml"]),
+    visibility = ["//visibility:public"],
+)

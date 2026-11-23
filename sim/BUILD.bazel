@@ -1,0 +1,26 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "sim",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:toml",
+    ],
+)
+
+rust_test(
+    name = "flight_test",
+    size = "small",
+    srcs = ["tests/flight.rs"],
+    compile_data = ["//assets:aircraft"],
+    edition = "2024",
+    deps = [
+        ":sim",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)

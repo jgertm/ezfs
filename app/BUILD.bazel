@@ -1,0 +1,48 @@
+load("@rules_rust//rust:defs.bzl", "rust_shared_library")
+load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
+
+config_setting(
+    name = "opt",
+    values = {"compilation_mode": "opt"},
+)
+
+rust_shared_library(
+    name = "app_wasm",
+    srcs = glob(["src/**/*.rs"]),
+    # Embedded in optimised builds; fetched at runtime otherwise.
+    compile_data = select({
+        ":opt": [
+            "//assets:aircraft",
+            "//render:shaders",
+        ],
+        "//conditions:default": [],
+    }),
+    crate_features = select({
+        ":opt": [],
+        "//conditions:default": ["hot_reload"],
+    }),
+    crate_name = "app",
+    edition = "2024",
+    target_compatible_with = ["@platforms//cpu:wasm32"],
+    deps = [
+        "//render",
+        "//sim",
+        "@crates//:console_error_panic_hook",
+        "@crates//:glam",
+        "@crates//:js-sys",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:toml",
+        "@crates//:wasm-bindgen",
+        "@crates//:wasm-bindgen-futures",
+        "@crates//:web-sys",
+        "@crates//:wgpu",
+    ],
+)
+
+rust_wasm_bindgen(
+    name = "app",
+    target = "web",
+    visibility = ["//visibility:public"],
+    wasm_file = ":app_wasm",
+)
