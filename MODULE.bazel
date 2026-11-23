@@ -68,3 +68,18 @@ crate.from_cargo(
     ],
 )
 use_repo(crate, "crates")
+
+# --- Aircraft models: Python and Blender (see tools/blender/README.md) ---
+bazel_dep(name = "rules_python", version = "2.5.1")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.13",
+)
+
+# Blender, pinned in tools/blender/pins.bzl, runs the scripts that build
+# the aircraft models.
+blender = use_extension("//tools/blender:repo.bzl", "blender")
+use_repo(blender, "blender")
+# --- end aircraft models ---

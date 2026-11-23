@@ -1,0 +1,11 @@
+exports_files([
+    "build_model.py",
+    "render_model.py",
+])
+
+# Python the Blender scripts import. Runs inside Blender's own interpreter.
+filegroup(
+    name = "library",
+    srcs = glob(["flightsim_blender/*.py"]),
+    visibility = ["//visibility:public"],
+)
