@@ -1,0 +1,10 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+exports_files(["check_model.py", "check_reference.py"])
+
+py_library(
+    name = "lib",
+    srcs = ["glb.py", "//tools/blender:library"],
+    imports = [".", "../blender"],
+    visibility = ["//visibility:public"],
+)

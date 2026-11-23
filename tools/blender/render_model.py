@@ -1,5 +1,189 @@
-import bpy, sys, argparse
-p = argparse.ArgumentParser(); p.add_argument("--model"); p.add_argument("--airframe"); p.add_argument("--out")
-a = p.parse_args(sys.argv[sys.argv.index("--") + 1:])
-bpy.ops.mesh.primitive_cube_add()
-bpy.ops.export_scene.gltf(filepath=a.out, export_format="GLB")
+"""Render views of a built model. Runs inside Blender.
+
+    blender --background --python render_model.py -- \
+        --model model.glb --view side=side.png --view quarter=quarter.png \
+        --pose flap=1 --pose elevator=-1
+
+The model is read back from the glTF file and posed through the
+articulation records in it, the way a renderer would, so the pictures
+show what the file holds.
+"""
+
+import argparse
+import math
+import os
+import sys
+
+import bpy
+from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from flightsim_blender import description as desc  # noqa: E402
+
+# View name -> (direction the camera looks, image up, orthographic).
+# Blender axes: x right, y forward, z up. Side, top and front match the
+# layout of a manufacturer's three-view.
+VIEWS = {
+    "side": ((1, 0, 0), (0, 0, 1), True),
+    "top": ((0, 0, -1), (0, -1, 0), True),
+    "front": ((0, -1, 0), (0, 0, 1), True),
+    "below": ((0, 0, 1), (0, -1, 0), True),
+    "quarter": ((0.62, -0.68, -0.38), (0, 0, 1), False),
+    "rear_quarter": ((0.55, 0.75, -0.36), (0, 0, 1), False),
+}
+
+
+def key_value(text):
+    key, sep, value = text.partition("=")
+    if not sep:
+        raise argparse.ArgumentTypeError("expected NAME=VALUE, got {!r}".format(text))
+    return key, value
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog="render_model", description=__doc__.split("\n")[0])
+    parser.add_argument("--model", required=True, help="glTF binary to render")
+    parser.add_argument("--view", action="append", type=key_value, required=True, metavar="NAME=PNG",
+                        help="one of {} and where to write it".format(", ".join(VIEWS)))
+    parser.add_argument("--pose", action="append", type=key_value, default=[], metavar="CONTROL=VALUE",
+                        help="control position, -1 to 1")
+    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--height", type=int, default=800)
+    parser.add_argument("--samples", type=int, default=24)
+    args = parser.parse_args(argv)
+    for name, _ in args.view:
+        if name not in VIEWS:
+            parser.error("unknown view {!r}".format(name))
+    return args
+
+
+def plain(value):
+    """Blender custom properties as plain Python data."""
+    if hasattr(value, "to_dict"):
+        return value.to_dict()
+    if hasattr(value, "to_list"):
+        return value.to_list()
+    return value
+
+
+def apply_pose(pose):
+    for obj in bpy.data.objects:
+        if "articulation" not in obj:
+            continue
+        extras = plain(obj["articulation"])
+        if extras["control"] not in pose:
+            continue
+        amount = desc.position(extras, pose[extras["control"]])
+        axis = Vector(desc.gltf_to_blender_axes(extras["axis"]))
+        if extras["kind"] == "slide":
+            obj.location = obj.location + axis * amount
+        else:
+            obj.rotation_mode = "QUATERNION"
+            obj.rotation_quaternion = Quaternion(axis, amount) @ obj.rotation_quaternion
+
+
+def bounds():
+    bpy.context.view_layer.update()
+    points = [
+        obj.matrix_world @ Vector(corner)
+        for obj in bpy.data.objects if obj.type == "MESH"
+        for corner in obj.bound_box
+    ]
+    low = Vector(min(p[i] for p in points) for i in range(3))
+    high = Vector(max(p[i] for p in points) for i in range(3))
+    return low, high
+
+
+def look(direction, up):
+    """Camera orientation looking along `direction` with `up` towards the top of the image."""
+    forward = Vector(direction).normalized()
+    right = forward.cross(Vector(up)).normalized()
+    true_up = right.cross(forward)
+    return Matrix((right, true_up, -forward)).transposed().to_quaternion()
+
+
+def place_camera(camera, view, low, high, aspect):
+    direction, up, orthographic = VIEWS[view]
+    centre, size = (low + high) / 2, high - low
+    rotation = look(direction, up)
+    camera.rotation_mode = "QUATERNION"
+    camera.rotation_quaternion = rotation
+    right, top = rotation @ Vector((1, 0, 0)), rotation @ Vector((0, 1, 0))
+    corners = [Vector((x, y, z)) - centre for x in (low.x, high.x) for y in (low.y, high.y) for z in (low.z, high.z)]
+    width = 2 * max(abs(c.dot(right)) for c in corners)
+    height = 2 * max(abs(c.dot(top)) for c in corners)
+    distance = size.length * 2.0
+    if orthographic:
+        camera.data.type = "ORTHO"
+        camera.data.ortho_scale = 1.06 * max(width, height * aspect)
+    else:
+        camera.data.type = "PERSP"
+        camera.data.lens = 85
+        fov = 2 * math.atan(camera.data.sensor_width / 2 / camera.data.lens)
+        distance = 0.8 * max(width, height * aspect) / 2 / math.tan(fov / 2)
+    camera.data.clip_end = distance * 4
+    camera.location = centre - Vector(direction).normalized() * distance
+
+
+def setup_scene(args, ground_z):
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = args.samples
+    scene.cycles.use_denoising = True
+    scene.cycles.seed = 0
+    scene.render.resolution_x, scene.render.resolution_y = args.width, args.height
+    scene.render.image_settings.file_format = "PNG"
+    scene.view_settings.view_transform = "Standard"
+
+    world = bpy.data.worlds.new("sky")
+    world.use_nodes = True
+    background = world.node_tree.nodes["Background"]
+    background.inputs["Color"].default_value = (0.80, 0.86, 0.95, 1.0)
+    background.inputs["Strength"].default_value = 0.55
+    scene.world = world
+
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = 1.6
+    sun.data.angle = math.radians(3.0)
+    sun.rotation_euler = (math.radians(50), math.radians(-12), math.radians(-35))
+    scene.collection.objects.link(sun)
+
+    mesh = bpy.data.meshes.new("ground")
+    s = 400.0
+    mesh.from_pydata([(-s, -s, ground_z), (s, -s, ground_z), (s, s, ground_z), (-s, s, ground_z)], [], [(0, 1, 2, 3)])
+    material = bpy.data.materials.new("ground")
+    material.use_nodes = True
+    material.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.42, 0.44, 0.42, 1.0)
+    material.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
+    mesh.materials.append(material)
+    ground = bpy.data.objects.new("ground", mesh)
+    scene.collection.objects.link(ground)
+
+    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    return scene, camera, ground
+
+
+def main(argv):
+    args = parse_args(argv)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.model))
+    apply_pose({name: float(value) for name, value in args.pose})
+    low, high = bounds()
+
+    roots = [obj for obj in bpy.data.objects if "aircraft" in obj]
+    ground_z = plain(roots[0]["aircraft"])["ground_y"] if roots else low.z
+    scene, camera, ground = setup_scene(args, ground_z)
+    for view, path in args.view:
+        # Seen from below, or straight down, the ground would only hide or flatten the picture.
+        ground.hide_render = view in ("below", "top")
+        place_camera(camera, view, low, high, args.width / args.height)
+        scene.render.filepath = os.path.abspath(path)
+        bpy.ops.render.render(write_still=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])

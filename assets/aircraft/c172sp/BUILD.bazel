@@ -1,0 +1,8 @@
+load("//assets:aircraft/aircraft.bzl", "aircraft_model")
+
+aircraft_model(
+    name = "c172sp",
+    airframe = "airframe.toml",
+    model = "model.py",
+    visibility = ["//visibility:public"],
+)
