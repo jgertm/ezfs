@@ -1,6 +1,7 @@
 //! Browser entry point: wires input, the simulation, the renderer and the
 //! HUD together around one piece of state.
 
+mod airport;
 mod assets;
 mod flight;
 mod hud;
@@ -15,11 +16,13 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, Window};
 
+use airport::Site;
 use flight::{Flight, Keys};
 use hud::Hud;
 use render::Renderer;
 use scene::Visual;
 use sim::Aircraft;
+use sim::geodesy::sea_level;
 
 /// Longest frame the simulation will try to catch up on, s. A tab that
 /// was in the background resumes instead of fast-forwarding.
@@ -30,6 +33,7 @@ struct App {
     canvas: HtmlCanvasElement,
     aircraft: Aircraft,
     visual: Visual,
+    site: Site,
     flight: Flight,
     keys: Keys,
     renderer: Renderer,
@@ -71,9 +75,10 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.resize(size.0, size.1);
     }
 
-    app.flight = flight::tick(&app.aircraft, &app.flight, &app.keys, dt);
-    app.renderer.render(&scene::view(&app.visual, &app.flight));
-    let telemetry = sim::telemetry(&app.aircraft, &app.flight.state);
+    app.flight = flight::tick(&app.aircraft, &sea_level, &app.flight, &app.keys, dt);
+    app.renderer
+        .render(&scene::view(&app.visual, &sea_level, &app.site, &app.flight));
+    let telemetry = sim::telemetry(&app.aircraft, &sea_level, &app.flight.state);
     app.hud.show(&hud::readouts(&app.flight, &telemetry));
 }
 
@@ -119,7 +124,8 @@ fn watch_keyboard(app: &Shared) {
             let app = &mut *app.borrow_mut();
             if !event.repeat() {
                 if let Some(command) = flight::command(&code) {
-                    app.flight = flight::apply(&app.aircraft, &app.flight, command);
+                    app.flight =
+                        flight::apply(&app.aircraft, &sea_level, &app.site, &app.flight, command);
                 }
                 if code == "KeyH" {
                     toggle_help(&app.window);
@@ -235,8 +241,10 @@ async fn run() -> Result<(), JsValue> {
     #[cfg(not(feature = "hot_reload"))]
     let restored = None;
 
+    let site = airport::site(&airport::KPAO);
     let app = Rc::new(RefCell::new(App {
-        flight: restored.unwrap_or_else(|| Flight::on_runway(&aircraft)),
+        flight: restored.unwrap_or_else(|| Flight::on_runway(&aircraft, &sea_level, &site)),
+        site,
         window,
         canvas,
         aircraft,

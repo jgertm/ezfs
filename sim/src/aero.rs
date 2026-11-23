@@ -28,10 +28,11 @@ pub struct AirData {
     pub qbar: f64,
 }
 
-pub fn air_data(s: &State) -> AirData {
+/// `altitude` is the aircraft's height above sea level, m.
+pub fn air_data(s: &State, altitude: f64) -> AirData {
     let v_body = s.att.conjugate() * s.vel;
     let tas = v_body.length();
-    let density = density(-s.pos.z);
+    let density = density(altitude);
     let (alpha, beta) = if tas > 0.1 {
         (
             v_body.z.atan2(v_body.x),

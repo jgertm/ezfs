@@ -1,10 +1,9 @@
-// Sky and ground, drawn as one full-screen triangle. The ground is an
-// infinite plane at y = 0, intersected analytically per pixel and
-// textured procedurally: fields, a runway, and the aircraft's shadow.
+// Sky and ground, drawn as one full-screen triangle. The ground is a
+// smooth sphere fitted to the earth under the camera, intersected
+// analytically per pixel and textured procedurally: fields, a runway, and
+// the aircraft's shadow.
 
 const FIELD_SIZE = 320.0;
-const RUNWAY_HALF_WIDTH = 15.0;
-const RUNWAY_HALF_LENGTH = 500.0;
 const VISIBILITY = 14000.0;
 
 struct VsOut {
@@ -70,7 +69,7 @@ fn fields(g: vec2f, footprint: f32) -> vec3f {
     // Hedgerows along field edges.
     let f = fract(warped / FIELD_SIZE);
     let edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * FIELD_SIZE;
-    let hedge = (1.0 - smoothstep(2.5, 4.0 + footprint, edge)) * visible(40.0, footprint);
+    let hedge = band(edge, -1.0, 3.0, footprint) * visible(25.0, footprint);
     color = mix(color, vec3f(0.03, 0.08, 0.03), hedge);
 
     // Mottling at three scales, so there is texture at every altitude.
@@ -80,26 +79,32 @@ fn fields(g: vec2f, footprint: f32) -> vec3f {
     return color * (1.0 + mottle);
 }
 
-// `footprint` is the pixel's extent along each ground axis, so markings
-// stay crisp across the runway even where pixels stretch far along it.
-fn runway(g: vec2f, footprint: vec2f, ground: vec3f) -> vec3f {
-    let across = abs(g.x);
-    let along = abs(g.y);
-    let on_runway = band(across, -1.0, RUNWAY_HALF_WIDTH, footprint.x)
-        * band(along, -1.0, RUNWAY_HALF_LENGTH, footprint.y);
+// `r` is the position relative to the runway centre as (across, along)
+// and `footprint` the pixel's extent along each, so markings stay crisp
+// across the runway even where pixels stretch far along it.
+fn runway(r: vec2f, footprint: vec2f, g: vec2f, ground: vec3f) -> vec3f {
+    let half_width = frame.runway_size.x;
+    let half_length = frame.runway_size.y;
+    let across = abs(r.x);
+    let along = abs(r.y);
+    let on_runway = band(across, -1.0, half_width, footprint.x)
+        * band(along, -1.0, half_length, footprint.y);
 
     let grain = sqrt(footprint.x * footprint.y);
     let asphalt = vec3f(0.05, 0.05, 0.055)
         * (1.0 + 0.35 * (noise(g * 4.0) - 0.5) * visible(0.25, grain)
             + 0.25 * (noise(g / 7.0) - 0.5) * visible(7.0, grain));
 
-    let dash = band(fract((g.y + RUNWAY_HALF_LENGTH) / 50.0), 0.0, 0.6, footprint.y / 50.0);
-    let centre = band(across, -1.0, 0.45, footprint.x) * dash * band(along, -1.0, 440.0, footprint.y);
-    let edges = band(across, 13.6, 14.4, footprint.x);
-    let keys = band(fract(across / 3.6), 0.25, 0.75, footprint.x / 3.6)
-        * band(across, 0.9, 12.6, footprint.x)
-        * band(along, 465.0, 492.0, footprint.y);
-    let aiming = band(across, 4.0, 9.0, footprint.x) * band(along, 330.0, 375.0, footprint.y);
+    let dash = band(fract((r.y + half_length) / 50.0), 0.0, 0.6, footprint.y / 50.0);
+    let centre = band(across, -1.0, 0.45, footprint.x)
+        * dash
+        * band(along, -1.0, half_length - 60.0, footprint.y);
+    let edges = band(across, half_width - 1.4, half_width - 0.6, footprint.x);
+    let keys = band(fract(across / 3.0), 0.25, 0.75, footprint.x / 3.0)
+        * band(across, 0.9, half_width - 2.4, footprint.x)
+        * band(along, half_length - 35.0, half_length - 8.0, footprint.y);
+    let aiming = band(across, 0.3 * half_width, 0.6 * half_width, footprint.x)
+        * band(along, half_length - 170.0, half_length - 125.0, footprint.y);
     let paint = clamp(centre + edges + keys + aiming, 0.0, 1.0);
 
     return mix(ground, mix(asphalt, vec3f(0.62), paint), on_runway);
@@ -131,21 +136,32 @@ fn fs(in: VsOut) -> @location(0) vec4f {
         frame.cam_forward.xyz + in.ndc.x * frame.cam_right.xyz + in.ndc.y * frame.cam_up.xyz,
     );
 
-    // Intersect the ground plane. Computed for every pixel, sky included,
-    // so the derivatives below are taken in uniform control flow.
-    let height = max(frame.camera_pos.y, 0.1);
-    let distance = height / max(-ray.y, 1e-5);
+    // Intersect the ground sphere: the nearer root of the ray equation,
+    // written so that it stays accurate when the camera is a metre above
+    // a sphere millions of metres across. Computed for every pixel, sky
+    // included, so the derivatives below are taken in uniform control flow.
+    let up = frame.up.xyz;
+    let sine = dot(ray, up);
+    let reach = frame.sphere.x;
+    let below_horizon = sine < 0.0 && sine * sine > frame.sphere.z;
+    let root = reach * sqrt(max(sine * sine - frame.sphere.z, 0.0));
+    let distance = frame.sphere.y / (reach * max(-sine, 1e-6) + root);
     let point = ray * distance;
-    let g = frame.camera_pos.xz + point.xz;
-    let footprint = fwidth(g);
 
-    let sun_height = max(frame.sun_dir.y, 0.0);
-    var ground = runway(g, footprint, fields(g, sqrt(footprint.x * footprint.y)));
+    // Where that is on the ground, east and north of the camera.
+    let offset = vec2f(dot(point, frame.ground_east.xyz), dot(point, frame.ground_north.xyz));
+    let g = frame.ground_camera.zw + offset;
+    let from_runway = frame.ground_camera.xy + offset;
+    let r = vec2f(dot(from_runway, frame.runway_axes.xy), dot(from_runway, frame.runway_axes.zw));
+    let grain = sqrt(fwidth(g.x) * fwidth(g.y));
+
+    let sun_height = max(dot(frame.sun_dir.xyz, up), 0.0);
+    var ground = runway(r, fwidth(r), g, fields(g, grain));
     ground *= SUN_COLOR * sun_height * (1.0 - 0.6 * shadow(point)) + vec3f(0.22, 0.27, 0.36);
 
     // Aerial perspective: distant ground fades into the horizon.
-    let haze = sky(normalize(vec3f(ray.x, 0.0, ray.z)));
+    let haze = sky(normalize(ray - up * sine));
     ground = mix(haze, ground, exp(-distance / VISIBILITY));
 
-    return encode(select(sky(ray), ground, ray.y < -1e-5));
+    return encode(select(sky(ray), ground, below_horizon));
 }

@@ -8,7 +8,9 @@ use web_sys::{EventSource, MessageEvent};
 
 use crate::flight::Flight;
 
-const SNAPSHOT_KEY: &str = "flightsim.flight";
+/// Versioned: a snapshot from before a change to the state's meaning must
+/// not be restored as if it were current.
+const SNAPSHOT_KEY: &str = "flightsim.flight.v2";
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok()?

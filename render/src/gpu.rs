@@ -1,7 +1,7 @@
 //! The wgpu side: device, pipelines and the per-frame draw.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::{DVec2, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::mesh::{Vertex, mesh};
@@ -10,6 +10,12 @@ use crate::{Cuboid, Shaders, View};
 const MAX_CUBOIDS: usize = 24;
 const SAMPLES: u32 = 4;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The camera is never treated as closer to the ground than this, m.
+const MIN_HEIGHT: f64 = 0.1;
+/// Ground pattern coordinates wrap at this distance, m, so that fine
+/// detail keeps its precision far from the origin. The pattern jumps
+/// when the camera crosses a multiple of it.
+const PATTERN_PERIOD: f64 = 65_536.0;
 const NEAR: f32 = 0.2;
 const FAR: f32 = 2000.0;
 
@@ -20,11 +26,17 @@ struct FrameUniform {
     view_proj: [[f32; 4]; 4],
     model: [[f32; 4]; 4],
     inv_model: [[f32; 4]; 4],
-    camera_pos: [f32; 4],
     cam_right: [f32; 4],
     cam_up: [f32; 4],
     cam_forward: [f32; 4],
     sun_dir: [f32; 4],
+    up: [f32; 4],
+    sphere: [f32; 4],
+    ground_east: [f32; 4],
+    ground_north: [f32; 4],
+    ground_camera: [f32; 4],
+    runway_axes: [f32; 4],
+    runway_size: [f32; 4],
     counts: [u32; 4],
     cuboids: [[[f32; 4]; 2]; MAX_CUBOIDS],
 }
@@ -52,11 +64,41 @@ fn frame_uniform(view: &View, aspect: f32, cuboids: &[Cuboid], encode_srgb: bool
     for (slot, c) in packed.iter_mut().zip(cuboids) {
         *slot = [c.center.extend(0.0).to_array(), c.half.extend(0.0).to_array()];
     }
+    // The ground sphere, in the terms the shader's intersection needs.
+    // Worked out in f64: the quantities differ by many orders of magnitude.
+    let ground = &view.ground;
+    let height = ground.height.max(MIN_HEIGHT);
+    let reach = ground.radius + height;
+    let horizon_squared = height * (2.0 * ground.radius + height);
+    let wrapped = ground.camera.rem_euclid(DVec2::splat(PATTERN_PERIOD));
+    let (sin, cos) = ground.runway.heading.sin_cos();
+
     FrameUniform {
+        up: ground.up.extend(height as f32).to_array(),
+        sphere: [
+            reach as f32,
+            horizon_squared as f32,
+            (horizon_squared / (reach * reach)) as f32,
+            0.0,
+        ],
+        ground_east: ground.east.extend(0.0).to_array(),
+        ground_north: ground.north.extend(0.0).to_array(),
+        ground_camera: [
+            ground.camera.x as f32,
+            ground.camera.y as f32,
+            wrapped.x as f32,
+            wrapped.y as f32,
+        ],
+        runway_axes: [cos as f32, -sin as f32, sin as f32, cos as f32],
+        runway_size: [
+            (ground.runway.width / 2.0) as f32,
+            (ground.runway.length / 2.0) as f32,
+            0.0,
+            0.0,
+        ],
         view_proj: (projection * Mat4::from_quat(view.camera_rot.conjugate())).to_cols_array_2d(),
         model: model.to_cols_array_2d(),
         inv_model: model.inverse().to_cols_array_2d(),
-        camera_pos: view.camera_pos.as_vec3().extend(0.0).to_array(),
         cam_right: (view.camera_rot * Vec3::X * tan * aspect).extend(0.0).to_array(),
         cam_up: (view.camera_rot * Vec3::Y * tan).extend(0.0).to_array(),
         cam_forward: (view.camera_rot * Vec3::NEG_Z).extend(0.0).to_array(),

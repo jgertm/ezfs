@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use sim::{Aircraft, Controls, DT, State, step};
+use sim::{Aircraft, Controls, DT, State, Terrain, step};
+
+use crate::airport::Site;
 
 /// Keys currently held, as `KeyboardEvent.code` values. Codes name
 /// physical keys, so bindings are the same on every keyboard layout.
@@ -48,43 +50,48 @@ pub fn command(code: &str) -> Option<Command> {
 }
 
 impl Flight {
-    /// Lined up at the south end of the runway, facing north.
-    pub fn on_runway(ac: &Aircraft) -> Flight {
+    /// Lined up at the start of the runway.
+    pub fn on_runway(ac: &Aircraft, terrain: Terrain, site: &Site) -> Flight {
+        let start = site.on_centreline(30.0 - site.length / 2.0, 0.0);
         Flight {
-            state: State::parked(ac, -440.0, 0.0, 0.0),
+            state: State::parked(ac, terrain, start.lat, start.lon, site.heading),
             controls: Controls::default(),
             camera: Camera::Chase,
             paused: false,
-            chase_heading: 0.0,
+            chase_heading: site.heading,
             leftover: 0.0,
         }
     }
 
-    /// On a long final for the runway at 2000 ft and 90 kt.
-    pub fn in_air(ac: &Aircraft) -> Flight {
+    /// On final for the runway: 5 km out, 300 m up, at 90 kt.
+    pub fn in_air(ac: &Aircraft, terrain: Terrain, site: &Site) -> Flight {
+        let start = site.on_centreline(-5000.0 - site.length / 2.0, 300.0);
         Flight {
-            state: State {
-                pos: glam::DVec3::new(-6000.0, 0.0, -600.0),
-                ..State::airborne(600.0, 46.0, 0.0)
-            },
+            state: State::at(start, site.heading, 46.0),
             controls: Controls {
                 throttle: 0.5,
                 ..Controls::default()
             },
-            ..Flight::on_runway(ac)
+            ..Flight::on_runway(ac, terrain, site)
         }
     }
 }
 
-pub fn apply(ac: &Aircraft, flight: &Flight, command: Command) -> Flight {
+pub fn apply(
+    ac: &Aircraft,
+    terrain: Terrain,
+    site: &Site,
+    flight: &Flight,
+    command: Command,
+) -> Flight {
     match command {
         Command::StartOnRunway => Flight {
             camera: flight.camera,
-            ..Flight::on_runway(ac)
+            ..Flight::on_runway(ac, terrain, site)
         },
         Command::StartInAir => Flight {
             camera: flight.camera,
-            ..Flight::in_air(ac)
+            ..Flight::in_air(ac, terrain, site)
         },
         Command::ToggleCamera => Flight {
             camera: match flight.camera {
@@ -133,16 +140,17 @@ fn angle_between(from: f64, to: f64) -> f64 {
 }
 
 /// Advances the session by one rendered frame of `dt` seconds.
-pub fn tick(ac: &Aircraft, flight: &Flight, keys: &Keys, dt: f64) -> Flight {
+pub fn tick(ac: &Aircraft, terrain: Terrain, flight: &Flight, keys: &Keys, dt: f64) -> Flight {
     if flight.paused {
         return *flight;
     }
     let controls = shape(&flight.controls, keys, dt);
     let time = flight.leftover + dt;
     let steps = (time / DT).floor();
-    let state = (0..steps as usize).fold(flight.state, |s, _| step(ac, &s, &controls, DT));
+    let state = (0..steps as usize)
+        .fold(flight.state, |s, _| step(ac, terrain, &s, &controls, DT));
 
-    let heading = sim::telemetry(ac, &state).heading;
+    let heading = sim::telemetry(ac, terrain, &state).heading;
     let follow = 1.0 - (-3.0 * dt).exp();
     Flight {
         state,

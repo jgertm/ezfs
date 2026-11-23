@@ -1,23 +1,24 @@
 //! Simulation state and pilot controls. Both are plain serializable data:
 //! a snapshot of `State` is everything needed to resume a flight.
 //!
-//! World frame is NED (north, east, down) with the ground at down = 0.
-//! Body frame is FRD (forward, right, down).
+//! The world frame is ECEF (see `geodesy`). The body frame is FRD
+//! (forward, right, down).
 
 use glam::{DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 
 use crate::aircraft::Aircraft;
+use crate::geodesy::{Geodetic, Terrain, ned_frame, to_ecef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct State {
     /// Seconds since the start of the flight.
     pub time: f64,
-    /// Position of the centre of gravity, world frame, m.
+    /// Position of the centre of gravity, ECEF, m.
     pub pos: DVec3,
-    /// Velocity, world frame, m/s.
+    /// Velocity relative to the earth, ECEF, m/s.
     pub vel: DVec3,
-    /// Attitude: rotates body vectors into the world frame.
+    /// Attitude: rotates body vectors into ECEF.
     pub att: DQuat,
     /// Angular velocity (roll, pitch, yaw rates), body frame, rad/s.
     pub omega: DVec3,
@@ -40,29 +41,24 @@ pub struct Controls {
 }
 
 impl State {
-    /// Standing still on the ground, wheels just touching.
-    pub fn parked(ac: &Aircraft, north: f64, east: f64, heading: f64) -> State {
-        let lowest = ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max);
+    /// Level, at a position and true heading, moving forward at `speed`.
+    pub fn at(position: Geodetic, heading: f64, speed: f64) -> State {
+        let att = ned_frame(position.lat, position.lon)
+            * DQuat::from_euler(EulerRot::ZYX, heading, 0.0, 0.0);
         State {
             time: 0.0,
-            pos: DVec3::new(north, east, -lowest),
-            vel: DVec3::ZERO,
-            att: DQuat::from_euler(EulerRot::ZYX, heading, 0.0, 0.0),
-            omega: DVec3::ZERO,
-            crashed: false,
-        }
-    }
-
-    /// Level flight at the given altitude (m), true airspeed (m/s) and heading.
-    pub fn airborne(altitude: f64, speed: f64, heading: f64) -> State {
-        let att = DQuat::from_euler(EulerRot::ZYX, heading, 0.0, 0.0);
-        State {
-            time: 0.0,
-            pos: DVec3::new(0.0, 0.0, -altitude),
+            pos: to_ecef(position),
             vel: att * DVec3::new(speed, 0.0, 0.0),
             att,
             omega: DVec3::ZERO,
             crashed: false,
         }
+    }
+
+    /// Standing still on the ground, wheels just touching.
+    pub fn parked(ac: &Aircraft, terrain: Terrain, lat: f64, lon: f64, heading: f64) -> State {
+        let lowest = ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max);
+        let height = terrain(lat, lon) + lowest;
+        State::at(Geodetic { lat, lon, height }, heading, 0.0)
     }
 }

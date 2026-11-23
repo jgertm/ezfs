@@ -2,13 +2,14 @@
 //! the aircraft. Knows nothing about the simulation; the caller describes
 //! each frame with a `View`.
 //!
-//! The render frame is right-handed with y up. Positions are absolute and
-//! in f64; everything sent to the GPU is relative to the camera.
+//! Positions and directions are in earth-centred (ECEF) axes. Positions
+//! are absolute and in f64; everything sent to the GPU is relative to the
+//! camera. The aircraft's own axes are x right, y up, z back.
 
 mod gpu;
 mod mesh;
 
-use glam::{DVec3, Quat, Vec3};
+use glam::{DVec2, DVec3, Quat, Vec3};
 
 pub use gpu::Renderer;
 
@@ -40,4 +41,32 @@ pub struct View {
     pub aircraft_rot: Quat,
     /// Unit vector pointing at the sun.
     pub sun_dir: Vec3,
+    pub ground: Ground,
+}
+
+/// The ground under the camera: a sphere fitted to the earth there, and
+/// what is drawn on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Ground {
+    /// Which way is up at the camera.
+    pub up: Vec3,
+    /// Camera height above the ground, m.
+    pub height: f64,
+    /// Radius of the sphere, m.
+    pub radius: f64,
+    /// Fixed, level axes that ground patterns are laid out along, and the
+    /// camera's position along them (east, north) from their origin, m.
+    pub east: Vec3,
+    pub north: Vec3,
+    pub camera: DVec2,
+    pub runway: Runway,
+}
+
+/// A runway centred on the pattern origin.
+#[derive(Clone, Copy, Debug)]
+pub struct Runway {
+    /// True heading, rad.
+    pub heading: f64,
+    pub length: f64,
+    pub width: f64,
 }

@@ -30,7 +30,7 @@ fn fs(in: VsOut) -> @location(0) vec4f {
     let sun = frame.sun_dir.xyz;
     let direct = SUN_COLOR * max(dot(normal, sun), 0.0);
     // Light from the sky above and bounced off the ground below.
-    let ambient = mix(vec3f(0.12, 0.14, 0.09), vec3f(0.30, 0.38, 0.52), normal.y * 0.5 + 0.5);
+    let ambient = mix(vec3f(0.12, 0.14, 0.09), vec3f(0.30, 0.38, 0.52), dot(normal, frame.up.xyz) * 0.5 + 0.5);
     let half_way = normalize(sun + normalize(in.view));
     let gloss = SUN_COLOR * pow(max(dot(normal, half_way), 0.0), 60.0) * 0.25;
     return encode(in.color * (direct + ambient) + gloss);

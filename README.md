@@ -29,6 +29,13 @@ the browser what changed:
 
 Builds with `-c opt` embed the assets and leave hot reload out.
 
+## World
+
+The earth is the WGS84 ellipsoid, and the simulation runs in earth-centred
+coordinates with heights above the ellipsoid treated as above sea level.
+There is no terrain yet: the ground is the bare ellipsoid, with a
+placeholder runway where Palo Alto's (KPAO) runway 31 is.
+
 ## Layout
 
 | Path | What |
