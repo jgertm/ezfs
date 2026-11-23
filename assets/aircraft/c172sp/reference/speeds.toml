@@ -1,0 +1,154 @@
+# Cessna 172S: airspeed limitations, stall speeds and airspeed calibration.
+#
+# Units are those of the handbook and are part of each column name. See
+# README.md in this directory for the file format and documents.toml for
+# the documents cited.
+
+[[table]]
+id = "airspeed_limitations"
+title = "Airspeed Limitations"
+citation = { document = "poh", figure = "2-1", page = "2-4", pdf_page = 40 }
+conditions = {}
+notes = [
+  "Maneuvering speeds apply to normal category operations. The utility category maneuvering speed is 98 KIAS at 2200 pounds.",
+  "weight_lb is 0 where the limit does not depend on weight.",
+]
+keys = ["symbol", "weight_lb"]
+columns = ["symbol", "weight_lb", "kcas", "kias", "meaning"]
+rows = [
+  ["vne", 0, 160, 163, "never exceed"],
+  ["vno", 0, 126, 129, "maximum structural cruising"],
+  ["va", 2550, 102, 105, "maneuvering"],
+  ["va", 2200, 95, 98, "maneuvering"],
+  ["va", 1900, 88, 90, "maneuvering"],
+  ["vfe_10", 0, 107, 110, "maximum flap extended, 10 degrees"],
+  ["vfe_30", 0, 85, 85, "maximum flap extended, 10 to 30 degrees"],
+  ["window_open", 0, 160, 163, "maximum with windows open"],
+]
+
+[[table]]
+id = "airspeed_indicator_markings"
+title = "Airspeed Indicator Markings"
+citation = { document = "poh", figure = "2-2", page = "2-5", pdf_page = 41 }
+conditions = {}
+notes = [
+  "White arc lower limit is maximum weight Vs0 in landing configuration; green arc lower limit is maximum weight Vs1 at most forward C.G. with flaps retracted.",
+  "The red line is a single value: low and high are equal.",
+]
+keys = ["marking"]
+columns = ["marking", "low_kias", "high_kias"]
+checks = [{ column = "low_kias", not_greater_than = "high_kias" }]
+rows = [
+  ["white_arc", 40, 85],
+  ["green_arc", 48, 129],
+  ["yellow_arc", 129, 163],
+  ["red_line", 163, 163],
+]
+
+[[table]]
+id = "stall_speeds_2550"
+title = "Stall Speeds at 2550 Pounds"
+citation = { document = "poh", figure = "5-3", page = "5-12", pdf_page = 124 }
+conditions = { weight_lb = 2550, power = "off" }
+notes = [
+  "Altitude loss during a stall recovery may be as much as 230 feet.",
+  "KIAS values are approximate.",
+]
+keys = ["center_of_gravity", "flaps_deg", "bank_deg"]
+columns = ["center_of_gravity", "flaps_deg", "bank_deg", "kias", "kcas"]
+checks = [
+  { column = "kcas", increases_with = "bank_deg" },
+  { column = "kias", increases_with = "bank_deg" },
+  { column = "kcas", decreases_with = "flaps_deg" },
+  { column = "kias", less_than = "kcas" },
+]
+rows = [
+  ["most_rearward", 0, 0, 48, 53],
+  ["most_rearward", 0, 30, 52, 57],
+  ["most_rearward", 0, 45, 57, 63],
+  ["most_rearward", 0, 60, 68, 75],
+  ["most_rearward", 10, 0, 42, 50],
+  ["most_rearward", 10, 30, 45, 54],
+  ["most_rearward", 10, 45, 50, 59],
+  ["most_rearward", 10, 60, 59, 71],
+  ["most_rearward", 30, 0, 40, 48],
+  ["most_rearward", 30, 30, 43, 52],
+  ["most_rearward", 30, 45, 48, 57],
+  ["most_rearward", 30, 60, 57, 68],
+  ["most_forward", 0, 0, 48, 53],
+  ["most_forward", 0, 30, 52, 57],
+  ["most_forward", 0, 45, 57, 63],
+  ["most_forward", 0, 60, 68, 75],
+  ["most_forward", 10, 0, 43, 51],
+  ["most_forward", 10, 30, 46, 55],
+  ["most_forward", 10, 45, 51, 61],
+  ["most_forward", 10, 60, 61, 72],
+  ["most_forward", 30, 0, 40, 48],
+  ["most_forward", 30, 30, 43, 52],
+  ["most_forward", 30, 45, 48, 57],
+  ["most_forward", 30, 60, 57, 68],
+]
+
+[[table]]
+id = "airspeed_calibration"
+title = "Airspeed Calibration"
+citation = { document = "poh", figure = "5-1 (Sheets 1 and 2)", page = "5-9, 5-10", pdf_page = 121 }
+conditions = { power = "required for level flight or maximum power descent" }
+notes = [
+  "Alternate static source: windows closed, ventilators closed, cabin heater, cabin air, and defroster on maximum.",
+]
+keys = ["static_source", "flaps_deg", "kias"]
+columns = ["static_source", "flaps_deg", "kias", "kcas"]
+checks = [{ column = "kcas", increases_with = "kias" }]
+rows = [
+  ["normal", 0, 50, 56], ["normal", 0, 60, 62], ["normal", 0, 70, 70], ["normal", 0, 80, 78],
+  ["normal", 0, 90, 87], ["normal", 0, 100, 97], ["normal", 0, 110, 107], ["normal", 0, 120, 117],
+  ["normal", 0, 130, 127], ["normal", 0, 140, 137], ["normal", 0, 150, 147], ["normal", 0, 160, 157],
+  ["normal", 10, 40, 51], ["normal", 10, 50, 57], ["normal", 10, 60, 63], ["normal", 10, 70, 71],
+  ["normal", 10, 80, 80], ["normal", 10, 90, 89], ["normal", 10, 100, 99], ["normal", 10, 110, 109],
+  ["normal", 30, 40, 50], ["normal", 30, 50, 56], ["normal", 30, 60, 63], ["normal", 30, 70, 72],
+  ["normal", 30, 80, 81], ["normal", 30, 85, 86],
+  ["alternate", 0, 50, 56], ["alternate", 0, 60, 62], ["alternate", 0, 70, 68], ["alternate", 0, 80, 76],
+  ["alternate", 0, 90, 85], ["alternate", 0, 100, 95], ["alternate", 0, 110, 105], ["alternate", 0, 120, 115],
+  ["alternate", 0, 130, 125], ["alternate", 0, 140, 134], ["alternate", 0, 150, 144], ["alternate", 0, 160, 154],
+  ["alternate", 10, 40, 51], ["alternate", 10, 50, 55], ["alternate", 10, 60, 60], ["alternate", 10, 70, 68],
+  ["alternate", 10, 80, 77], ["alternate", 10, 90, 86], ["alternate", 10, 100, 96], ["alternate", 10, 110, 105],
+  ["alternate", 30, 40, 49], ["alternate", 30, 50, 54], ["alternate", 30, 60, 61], ["alternate", 30, 70, 69],
+  ["alternate", 30, 80, 78], ["alternate", 30, 85, 83],
+]
+
+# The handbook's limits are given in both indicated and calibrated airspeed;
+# they must agree with its own calibration table.
+[[cross_check]]
+what = "Vno 129 KIAS is 126 KCAS on the calibration table"
+table = "airspeed_calibration"
+where = { static_source = "normal", flaps_deg = 0 }
+interpolate = { kias = 129 }
+column = "kcas"
+expect = 126
+tolerance = 0.5
+
+[[cross_check]]
+what = "Va at 2550 lb, 105 KIAS, is 102 KCAS on the calibration table"
+table = "airspeed_calibration"
+where = { static_source = "normal", flaps_deg = 0 }
+interpolate = { kias = 105 }
+column = "kcas"
+expect = 102
+tolerance = 0.5
+
+[[cross_check]]
+what = "white arc starts at the full-flap stall speed"
+table = "stall_speeds_2550"
+where = { center_of_gravity = "most_forward", flaps_deg = 30, bank_deg = 0 }
+column = "kias"
+expect = 40
+tolerance = 0
+
+[[cross_check]]
+what = "green arc starts at the flaps-up stall speed, most forward C.G."
+table = "stall_speeds_2550"
+where = { center_of_gravity = "most_forward", flaps_deg = 0, bank_deg = 0 }
+column = "kias"
+expect = 48
+tolerance = 0

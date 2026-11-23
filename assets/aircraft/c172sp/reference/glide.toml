@@ -1,0 +1,21 @@
+# Cessna 172S: maximum glide.
+#
+# See README.md in this directory for the file format and documents.toml
+# for the documents cited.
+
+[[table]]
+id = "maximum_glide"
+title = "Maximum Glide"
+citation = { document = "poh", figure = "3-1", page = "3-14", pdf_page = 66 }
+conditions = { speed_kias = 68, propeller = "windmilling", flaps_deg = 0, wind_kt = 0 }
+notes = [
+  "The handbook gives a chart, not numbers: one straight line through the origin. The upper end was read off the chart grid and is good to about 0.3 nautical miles.",
+  "That is 1.5 nautical miles per 1000 feet, a glide ratio of 9.1.",
+]
+keys = ["height_above_terrain_ft"]
+columns = ["height_above_terrain_ft", "ground_distance_nm"]
+checks = [{ column = "ground_distance_nm", increases_with = "height_above_terrain_ft" }]
+rows = [
+  [0, 0.0],
+  [12000, 18.0],
+]

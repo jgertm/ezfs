@@ -8,7 +8,16 @@
 
 gives `:c172sp` (the file `c172sp.glb`), `:c172sp_preview` and
 `:c172sp_preview_deflected` (PNG renderings) and `:c172sp_model_test`.
-See assets/aircraft/README.md for what each aircraft directory holds.
+
+    aircraft_reference(
+        name = "reference",
+        documents = "reference/documents.toml",
+        srcs = glob(["reference/*.toml"], exclude = ["reference/documents.toml"]),
+    )
+
+gives `:reference` (the data files, for tests that fly the flight model
+against them) and `:reference_test`. See assets/aircraft/README.md for
+what each aircraft directory holds.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -76,5 +85,34 @@ aircraft_model = macro(
             doc = "Control positions for the second set of previews.",
         ),
         "max_triangles": attr.int(default = 40000, configurable = False),
+    },
+)
+
+def _aircraft_reference_impl(name, visibility, documents, srcs):
+    native.filegroup(
+        name = name,
+        srcs = srcs + [documents],
+        visibility = visibility,
+    )
+    py_test(
+        name = name + "_test",
+        size = "small",
+        srcs = ["//tools/aircraft:check_reference.py"],
+        main = "//tools/aircraft:check_reference.py",
+        args = ["--documents", "$(rootpath {})".format(documents)] + ["$(rootpaths :{})".format(name + "_tables")],
+        data = [documents, name + "_tables"],
+        legacy_create_init = 0,
+    )
+    native.filegroup(
+        name = name + "_tables",
+        srcs = srcs,
+    )
+
+aircraft_reference = macro(
+    doc = "An aircraft's published reference data (performance tables, weights), with a test that it parses, cites its sources and is consistent with itself.",
+    implementation = _aircraft_reference_impl,
+    attrs = {
+        "documents": attr.label(mandatory = True, configurable = False, doc = "TOML file describing the documents the data cites."),
+        "srcs": attr.label_list(mandatory = True, configurable = False, doc = "The data files."),
     },
 )

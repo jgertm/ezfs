@@ -1,0 +1,172 @@
+# Cessna 172S: weights, loading arms and centre of gravity limits.
+#
+# Arms are inches aft of the datum, the lower portion of the front face of
+# the firewall (fuselage station 0). See README.md in this directory for
+# the file format and documents.toml for the documents cited.
+
+[values.weights]
+citation = { document = "poh", page = "ii, 1-6, 1-7", pdf_page = 2 }
+max_ramp_normal_lb = 2558
+max_takeoff_normal_lb = 2550
+max_landing_normal_lb = 2550
+max_ramp_utility_lb = 2208
+max_takeoff_utility_lb = 2200
+max_landing_utility_lb = 2200
+standard_empty_lb = 1663
+max_useful_load_normal_lb = 895
+max_useful_load_utility_lb = 545
+baggage_allowance_lb = 120
+baggage_area_1_max_lb = 120
+baggage_area_2_max_lb = 50
+
+[values.fuel]
+citation = { document = "poh", page = "1-5, 6-12", pdf_page = 13 }
+total_gal = 56.0
+usable_gal = 53.0
+usable_each_tank_gal = 26.5
+weight_lb_per_gal = 6.0
+usable_lb = 318.0
+
+[values.loadings]
+citation = { document = "poh", page = "iii, 1-3, 1-7", pdf_page = 3 }
+wing_area_sqft = 174.0
+power_bhp = 180.0
+wing_loading_lb_per_sqft = 14.7
+power_loading_lb_per_hp = 14.2
+
+[[table]]
+id = "loading_arms"
+title = "Loading Arrangements"
+citation = { document = "poh", figure = "6-3", page = "6-9", pdf_page = 145 }
+conditions = {}
+notes = [
+  "Front seat arm is for an average occupant on the adjustable seats; the occupant C.G. range is station 34 to 46.",
+  "Baggage arms are measured to the centre of the areas.",
+  "Oil arm is from the type certificate data sheet (page 19): 13.1 in forward of the datum.",
+]
+keys = ["item"]
+columns = ["item", "arm_in", "forward_limit_in", "aft_limit_in"]
+checks = [
+  { column = "forward_limit_in", not_greater_than = "arm_in" },
+  { column = "arm_in", not_greater_than = "aft_limit_in" },
+]
+rows = [
+  ["pilot_and_front_passenger", 37.0, 34.0, 46.0],
+  ["rear_passengers", 73.0, 73.0, 73.0],
+  ["baggage_area_1", 95.0, 82.0, 108.0],
+  ["baggage_area_2", 123.0, 108.0, 142.0],
+  ["usable_fuel", 48.0, 48.0, 48.0],
+  ["oil", -13.1, -13.1, -13.1],
+]
+
+[[table]]
+id = "cg_limits"
+title = "Center of Gravity Limits"
+citation = { document = "tcds", page = "20", pdf_page = 20 }
+conditions = {}
+notes = [
+  "Straight lines between the points of each limit. The handbook shows the same envelope as a chart (Figure 6-8, page 6-16).",
+  "Limits hold down to 1950 pounds 'or less'; no lower weight is given.",
+]
+keys = ["category", "limit", "weight_lb"]
+columns = ["category", "limit", "weight_lb", "cg_in"]
+rows = [
+  ["normal", "forward", 1950, 35.0],
+  ["normal", "forward", 2550, 41.0],
+  ["normal", "aft", 1950, 47.3],
+  ["normal", "aft", 2550, 47.3],
+  ["utility", "forward", 1950, 35.0],
+  ["utility", "forward", 2200, 37.5],
+  ["utility", "aft", 1950, 40.5],
+  ["utility", "aft", 2200, 40.5],
+]
+
+[[table]]
+id = "sample_loading_problem"
+title = "Sample Loading Problem"
+citation = { document = "poh", figure = "6-5 (Sheet 1 of 2)", page = "6-12", pdf_page = 148 }
+conditions = {}
+notes = [
+  "The handbook's own worked example, kept as a check on the arms above.",
+  "As printed, the baggage line (56 lb, moment 4.6) corresponds to an arm of 82 in, the forward edge of baggage area 1, not the 95 in of Figure 6-3. It is transcribed as printed.",
+]
+keys = ["item"]
+columns = ["item", "weight_lb", "moment_lb_in_per_1000"]
+rows = [
+  ["basic_empty_weight", 1642, 62.6],
+  ["usable_fuel_30_gal", 180, 8.6],
+  ["pilot_and_front_passenger", 340, 12.6],
+  ["rear_passengers", 340, 24.8],
+  ["baggage", 56, 4.6],
+  ["ramp_total", 2558, 113.2],
+  ["start_taxi_runup_fuel", -8, -0.4],
+  ["takeoff_total", 2550, 112.8],
+]
+
+[[sum_check]]
+what = "standard empty weight plus useful load is the ramp weight"
+sum = ["weights.standard_empty_lb", "weights.max_useful_load_normal_lb"]
+equals = "weights.max_ramp_normal_lb"
+tolerance = 0
+
+[[sum_check]]
+what = "utility category: empty weight plus useful load is the ramp weight"
+sum = ["weights.standard_empty_lb", "weights.max_useful_load_utility_lb"]
+equals = "weights.max_ramp_utility_lb"
+tolerance = 0
+
+[[product_check]]
+what = "usable fuel weight at 6 lb per gallon"
+product = ["fuel.usable_gal", "fuel.weight_lb_per_gal"]
+equals = "fuel.usable_lb"
+tolerance = 0.01
+
+[[product_check]]
+what = "wing loading times wing area is the maximum takeoff weight"
+product = ["loadings.wing_loading_lb_per_sqft", "loadings.wing_area_sqft"]
+equals = "weights.max_takeoff_normal_lb"
+tolerance = 10
+
+[[product_check]]
+what = "power loading times rated power is the maximum takeoff weight"
+product = ["loadings.power_loading_lb_per_hp", "loadings.power_bhp"]
+equals = "weights.max_takeoff_normal_lb"
+tolerance = 10
+
+[[row_sum_check]]
+what = "sample loading: the items add up to the ramp weight and moment"
+table = "sample_loading_problem"
+rows = ["basic_empty_weight", "usable_fuel_30_gal", "pilot_and_front_passenger", "rear_passengers", "baggage"]
+equals = "ramp_total"
+tolerance = 0.05
+
+[[row_sum_check]]
+what = "sample loading: ramp less taxi fuel is the takeoff weight and moment"
+table = "sample_loading_problem"
+rows = ["ramp_total", "start_taxi_runup_fuel"]
+equals = "takeoff_total"
+tolerance = 0.05
+
+[[cross_check]]
+what = "sample loading: 340 lb in the front seats at arm 37.0"
+table = "loading_arms"
+where = { item = "pilot_and_front_passenger" }
+column = "arm_in"
+expect = 37.06      # 12.6 / 340 * 1000, as printed to one decimal
+tolerance = 0.15
+
+[[cross_check]]
+what = "sample loading: 340 lb in the rear seats at arm 73.0"
+table = "loading_arms"
+where = { item = "rear_passengers" }
+column = "arm_in"
+expect = 72.94      # 24.8 / 340 * 1000
+tolerance = 0.15
+
+[[cross_check]]
+what = "sample loading: 180 lb of fuel at arm 48.0"
+table = "loading_arms"
+where = { item = "usable_fuel" }
+column = "arm_in"
+expect = 47.78      # 8.6 / 180 * 1000
+tolerance = 0.3

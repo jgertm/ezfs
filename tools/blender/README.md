@@ -1,0 +1,53 @@
+# Blender as a build step
+
+Aircraft models are written in Python and built by Blender, headless, as
+ordinary Bazel actions. No `.blend` file is checked in.
+
+    bazelisk build //assets/aircraft/c172sp            # the .glb
+    bazelisk build //assets/aircraft/c172sp:c172sp_preview
+
+## The pinned Blender
+
+`pins.bzl` names one Blender release (4.5 LTS) with the SHA-256 of its
+archive. The `blender` module extension in `repo.bzl` downloads it into
+the `@blender` repository; nothing is taken from the machine.
+
+The official Linux build is linked against a few X11 and OpenGL client
+libraries even when it never opens a window, and not every machine has
+them (NixOS has none). They are pinned too, as Debian packages from
+snapshot.debian.org, unpacked next to Blender and put on
+`LD_LIBRARY_PATH` for the action. The only things still taken from the
+host are the C library and the dynamic loader.
+
+Only `linux-x86_64` is pinned so far. To add a platform, add its archive
+to `BLENDER_ARCHIVES`; to move to another release, change the version and
+hashes. Rendering uses Cycles on the CPU, so no GPU is needed.
+
+## Rules
+
+`defs.bzl` has two rules; `//assets:aircraft/aircraft.bzl` wraps them in
+one macro per aircraft.
+
+| Rule | Does |
+|---|---|
+| `blender_model` | Runs `build_model.py`: calls `build(airframe)` in a model script and exports the description it returns as a glTF binary |
+| `blender_render` | Runs `render_model.py`: reads a `.glb` back, poses it through its articulation records and renders named views to PNG |
+
+Both scripts take their arguments after Blender's `--` and parse them
+with argparse; run either with `--help` to see them.
+
+## Model descriptions
+
+A model script is a pure function from data to data. It never touches
+`bpy`: it returns a description (`flightsim_blender/description.py`
+documents the shape) made of named parts, each with a pivot, meshes,
+and for a moving part an articulation record. `flightsim_blender/
+geometry.py` has the building blocks, also pure: aerofoil sections,
+lifting surfaces that can be cut into a fixed part and a control surface
+that meet exactly, lofted bodies with rows of points pinned to given
+heights, bodies of revolution.
+
+`build_model.py` is the only place a description meets Blender. It makes
+one object per part, recomputes normals, marks sharp edges and exports.
+
+The output is reproducible: building twice gives the same bytes.

@@ -1,0 +1,35 @@
+# The documents the reference data in this directory was transcribed from.
+#
+# None of them is in the repository. `retrieved_from` and `sha256` identify
+# the copy the numbers were read from, so a transcription can be checked
+# against the same pages. `pdf_page` in a citation counts pages of that
+# file from 1; `page` is the page number printed in the document.
+
+[poh]
+title = "Cessna Model 172S Skyhawk Information Manual"
+number = "172SIM"
+revision = "Revision 5, 19 July 2004"
+publisher = "Cessna Aircraft Company"
+note = "At issue an exact duplicate of the Pilot's Operating Handbook and FAA Approved Airplane Flight Manual 172SPHUS05 for the 172S with conventional instruments. Performance pages are dated July 8/98."
+retrieved_from = "https://www.befa.org/wp-content/uploads/2019/12/POH-Cessna-172S.pdf"
+retrieved_on = "2026-11-23"
+sha256 = "420dbdaf5517a7a005cde8938ac359678bcfe52863e8efd4f55fcdbf29ec429f"
+
+[tcds]
+title = "EASA Type-Certificate Data Sheet IM.A.051, Textron Aviation Model 172 (172R, 172S)"
+number = "IM.A.051"
+revision = "Issue 11, 17 November 2025"
+publisher = "European Union Aviation Safety Agency"
+note = "Reproduces the data of FAA type certificate data sheet 3A12, its certification basis."
+retrieved_from = "https://www.easa.europa.eu/es/downloads/7423/en"
+retrieved_on = "2026-11-23"
+sha256 = "659b33b955eb7e86df1e57b69110e5858a37167c4fec88a5e9b377a1b4b20030"
+
+[mm]
+title = "Cessna Model 172 Maintenance Manual, 172R and 172S, 1996 and on"
+number = "172RMM"
+revision = "pages cited are dated Apr 7/2003"
+publisher = "Cessna Aircraft Company"
+retrieved_from = "https://mxdocs.thrustinstitute.com/wp-content/uploads/2025/06/240903411-Cessna-172-Maintenance-Manual_unlocked-compressed.pdf"
+retrieved_on = "2026-11-23"
+sha256 = "9eecd59c880fa4889720b66bcf1309e8dc9a42d061a0c797f7a2a47885a3b546"

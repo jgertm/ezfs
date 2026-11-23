@@ -1,0 +1,170 @@
+# Cessna 172S Skyhawk SP: flight model.
+#
+# Same schema and conventions as ../light_single.toml: body axes FRD (x
+# forward, y right, z down), SI units and radians, origin at the centre of
+# gravity. Not yet selectable in the app, and not yet validated against
+# the handbook data in reference/.
+#
+# The centre of gravity is airframe.toml's reference loading: 2550 lb at
+# fuselage station 44.0, waterline 0. A point at station FS, butt line BL,
+# waterline WL (inches) is at
+#     x = (44.0 - FS) * 0.0254,  y = BL * 0.0254,  z = -WL * 0.0254.
+#
+# Sourced from airframe.toml, and held to it by a test: mass, wing area,
+# span, chord, engine power, control travel, wheel positions. Everything
+# else is carried over from light_single.toml: textbook stability
+# derivatives for this class of aircraft (Roskam-style), not measured data.
+
+name = "Cessna 172S Skyhawk SP"
+mass = 1156.66                      # kg, 2550 lb maximum takeoff weight
+inertia = [1285.0, 1825.0, 2667.0]  # kg m^2 about roll, pitch, yaw axes; textbook, for a lighter 172
+wing_area = 16.1651                 # m^2, 174 sq ft
+wing_span = 10.9728                 # m, 36 ft 0 in
+chord = 1.49352                     # m, mean aerodynamic chord 58.8 in
+
+[engine]
+power = 134226.0        # W at sea level, 180 BHP at 2700 RPM
+prop_efficiency = 0.8   # assumed
+static_thrust = 2500.0  # N, caps thrust at low airspeed; assumed
+
+# Control surface travel at full stick, rad. The schema has one number per
+# surface, the real travels are unequal: elevator 28 up / 23 down, aileron
+# 20 up / 15 down. These are the means; the rudder is 16 deg 10 min each way.
+[deflection]
+elevator = 0.44506
+aileron = 0.30543
+rudder = 0.28216
+
+[lift]
+cl0 = 0.307
+cl_alpha = 4.41
+cl_elevator = 0.43
+stall_alpha = 0.28      # rad, where the wing starts to let go
+stall_sharpness = 50.0  # higher is a more abrupt stall
+
+[drag]
+cd0 = 0.036
+induced = 0.0609        # k in cd = cd0 + k cl^2
+
+[side]
+cy_beta = -0.393
+cy_rudder = 0.187
+
+[roll]
+cl_beta = -0.0923
+cl_p = -0.484
+cl_r = 0.0798
+cl_aileron = 0.229
+cl_rudder = 0.0147
+
+[pitch]
+cm0 = 0.04
+cm_alpha = -1.0
+cm_q = -12.4
+cm_elevator = -1.122
+
+[yaw]
+cn_beta = 0.0587
+cn_p = -0.0278
+cn_r = -0.0937
+cn_aileron = -0.0216
+cn_rudder = -0.0645
+
+# Points that carry load on the ground: the bottom of each tyre as the
+# airplane stands in its normal ground attitude. Stiffness, damping and
+# friction are carried over from light_single.toml.
+[[contacts]]
+name = "nose"
+pos = [1.3081, 0.0, 1.25984]
+stiffness = 20000.0  # N/m
+damping = 2500.0     # N s/m
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.0
+steer_max = 0.17453  # rad at full rudder: 10 degrees through the pedals
+max_compression = 0.35
+
+[[contacts]]
+name = "left main"
+pos = [-0.3429, -1.27635, 1.25984]
+stiffness = 35000.0
+damping = 4000.0
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.6
+steer_max = 0.0
+max_compression = 0.35
+
+[[contacts]]
+name = "right main"
+pos = [-0.3429, 1.27635, 1.25984]
+stiffness = 35000.0
+damping = 4000.0
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.6
+steer_max = 0.0
+max_compression = 0.35
+
+[[contacts]]
+name = "tail skid"       # the tie-down ring under the tailcone
+pos = [-4.6736, 0.0, 0.6477]
+stiffness = 60000.0
+damping = 6000.0
+mu_roll = 0.5
+mu_side = 0.5
+mu_brake = 0.0
+steer_max = 0.0
+max_compression = 0.2
+
+# Points that must never touch the ground: spinner, propeller tip,
+# wingtips, belly, fin, roof, tailplane tips.
+[hull]
+points = [
+  [2.413, 0.0, -0.1016],
+  [2.032, 0.0, 0.8636],
+  [-0.279, -5.4864, -0.770],
+  [-0.279, 5.4864, -0.770],
+  [0.0, 0.0, 0.777],
+  [-5.232, 0.0, -1.140],
+  [0.0, 0.0, -0.762],
+  [-4.851, -1.727, 0.447],
+  [-4.851, 1.727, 0.447],
+]
+
+# What the aircraft looks like. `model` is the file built from model.py,
+# for when the renderer can load meshes; its origin is the datum, so the
+# renderer subtracts the model's `reference_cg`. Until then, boxes.
+[visual]
+model = "c172sp.glb"
+pilot_eye = [0.178, -0.241, -0.330]
+
+[[visual.boxes]]  # cabin
+center = [-0.25, 0.0, 0.0]
+size = [2.74, 1.08, 1.52]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # cowling
+center = [1.51, 0.0, 0.22]
+size = [0.79, 1.0, 0.95]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # tailcone
+center = [-3.18, 0.0, 0.25]
+size = [3.1, 0.45, 0.6]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # wing
+center = [-0.3, 0.0, -0.68]
+size = [1.5, 10.97, 0.18]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # tailplane
+center = [-4.75, 0.0, 0.447]
+size = [1.0, 3.45, 0.08]
+color = [0.85, 0.85, 0.82]
+
+[[visual.boxes]]  # fin
+center = [-5.0, 0.0, -0.4]
+size = [1.1, 0.08, 1.5]
+color = [0.85, 0.85, 0.82]

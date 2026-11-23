@@ -1,0 +1,154 @@
+# Cessna 172S: the handbook's headline performance figures, and checks
+# that the detailed tables in this directory reproduce them.
+#
+# See README.md in this directory for the file format and documents.toml
+# for the documents cited.
+
+[values.performance]
+citation = { document = "poh", page = "ii, iii", pdf_page = 2 }
+note = "At 2550 pounds, standard atmosphere, level hard-surfaced dry runway, no wind. Speeds are with speed fairings, which add approximately 2 knots."
+max_speed_sea_level_kt = 126
+cruise_speed_75_percent_8500ft_kt = 124
+range_75_percent_8500ft_nm = 518
+endurance_75_percent_8500ft_h = 4.26
+range_45_percent_10000ft_nm = 638
+endurance_45_percent_10000ft_h = 6.72
+rate_of_climb_sea_level_fpm = 730
+service_ceiling_ft = 14000
+takeoff_ground_roll_ft = 960
+takeoff_total_over_50ft_ft = 1630
+landing_ground_roll_ft = 575
+landing_total_over_50ft_ft = 1335
+stall_speed_flaps_up_kcas = 53
+stall_speed_flaps_down_kcas = 48
+
+[values.engine]
+citation = { document = "poh", page = "iii, 2-5", pdf_page = 3 }
+model = "Textron Lycoming IO-360-L2A"
+rated_power_bhp = 180
+rated_rpm = 2700
+static_rpm_min = 2300
+static_rpm_max = 2400
+propeller_diameter_in = 76
+
+# Standard temperature at sea level is 15 C, between the tables' 10 and 20.
+[[cross_check]]
+what = "takeoff ground roll, sea level, standard day"
+table = "short_field_takeoff_distance_2550"
+where = { pressure_altitude_ft = 0 }
+interpolate = { temperature_c = 15 }
+column = "ground_roll_ft"
+expect = 960
+tolerance = 5
+
+[[cross_check]]
+what = "takeoff distance over 50 ft, sea level, standard day"
+table = "short_field_takeoff_distance_2550"
+where = { pressure_altitude_ft = 0 }
+interpolate = { temperature_c = 15 }
+column = "total_over_50ft_ft"
+expect = 1630
+tolerance = 5
+
+[[cross_check]]
+what = "landing ground roll, sea level, standard day"
+table = "short_field_landing_distance_2550"
+where = { pressure_altitude_ft = 0 }
+interpolate = { temperature_c = 15 }
+column = "ground_roll_ft"
+expect = 575
+tolerance = 5
+
+[[cross_check]]
+what = "landing distance over 50 ft, sea level, standard day"
+table = "short_field_landing_distance_2550"
+where = { pressure_altitude_ft = 0 }
+interpolate = { temperature_c = 15 }
+column = "total_over_50ft_ft"
+expect = 1335
+tolerance = 5
+
+[[cross_check]]
+what = "rate of climb at sea level, standard day, from the climb table"
+table = "maximum_rate_of_climb_2550"
+where = { pressure_altitude_ft = 0 }
+interpolate = { temperature_c = 15 }
+column = "rate_of_climb_fpm"
+expect = 730
+tolerance = 5
+
+[[cross_check]]
+what = "rate of climb at sea level in the time-to-climb table"
+table = "time_fuel_distance_to_climb_2550"
+where = { pressure_altitude_ft = 0 }
+column = "rate_of_climb_fpm"
+expect = 730
+tolerance = 0
+
+[[cross_check]]
+what = "stall speed, flaps up"
+table = "stall_speeds_2550"
+where = { center_of_gravity = "most_rearward", flaps_deg = 0, bank_deg = 0 }
+column = "kcas"
+expect = 53
+tolerance = 0
+
+[[cross_check]]
+what = "stall speed, flaps down"
+table = "stall_speeds_2550"
+where = { center_of_gravity = "most_rearward", flaps_deg = 30, bank_deg = 0 }
+column = "kcas"
+expect = 48
+tolerance = 0
+
+# The handbook's sample problem (pages 5-4 to 5-6) quotes these readings
+# of its own tables.
+[[cross_check]]
+what = "sample problem: takeoff over 50 ft at 2000 ft and 30 C"
+table = "short_field_takeoff_distance_2550"
+where = { pressure_altitude_ft = 2000, temperature_c = 30 }
+column = "total_over_50ft_ft"
+expect = 2190
+tolerance = 0
+
+[[cross_check]]
+what = "sample problem: cruise power at 8000 ft, 2600 RPM, 20 C above standard"
+table = "cruise_performance_2550"
+where = { pressure_altitude_ft = 8000, rpm = 2600, temperature_offset_c = 20 }
+column = "power_percent_bhp"
+expect = 64
+tolerance = 0
+
+[[cross_check]]
+what = "sample problem: cruise speed at 8000 ft, 2600 RPM, 20 C above standard"
+table = "cruise_performance_2550"
+where = { pressure_altitude_ft = 8000, rpm = 2600, temperature_offset_c = 20 }
+column = "true_airspeed_kt"
+expect = 117
+tolerance = 0
+
+[[cross_check]]
+what = "sample problem: cruise fuel flow at 8000 ft, 2600 RPM, 20 C above standard"
+table = "cruise_performance_2550"
+where = { pressure_altitude_ft = 8000, rpm = 2600, temperature_offset_c = 20 }
+column = "fuel_flow_gph"
+expect = 8.9
+tolerance = 0
+
+[[difference_check]]
+what = "sample problem: fuel to climb from 2000 to 8000 ft is 2.2 gal"
+table = "time_fuel_distance_to_climb_2550"
+column = "fuel_used_gal"
+from = { pressure_altitude_ft = 2000 }
+to = { pressure_altitude_ft = 8000 }
+expect = 2.2
+tolerance = 0.01
+
+[[difference_check]]
+what = "sample problem: distance to climb from 2000 to 8000 ft is 15 nm"
+table = "time_fuel_distance_to_climb_2550"
+column = "distance_nm"
+from = { pressure_altitude_ft = 2000 }
+to = { pressure_altitude_ft = 8000 }
+expect = 15
+tolerance = 0

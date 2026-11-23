@@ -1,0 +1,86 @@
+# Cessna 172S: Climb, transcribed from the handbook.
+#
+# Units are those of the handbook and are part of each column name. See
+# README.md in this directory for the file format and documents.toml for
+# the documents cited.
+
+[[table]]
+id = "maximum_rate_of_climb_2550"
+title = "Maximum Rate-of-Climb at 2550 Pounds"
+citation = { document = "poh", figure = "5-6", page = "5-17", pdf_page = 129 }
+conditions = { weight_lb = 2550, flaps_deg = 0, power = "full throttle" }
+notes = [
+  "Mixture leaned above 3,000 feet for maximum RPM.",
+  "The handbook gives no value at 12,000 feet and 40 C; that row is absent.",
+]
+keys = ["pressure_altitude_ft", "temperature_c"]
+columns = ["pressure_altitude_ft", "climb_speed_kias", "temperature_c", "rate_of_climb_fpm"]
+checks = [
+  { column = "rate_of_climb_fpm", decreases_with = "pressure_altitude_ft" },
+  { column = "rate_of_climb_fpm", decreases_with = "temperature_c" },
+]
+rows = [
+  [0, 74, -20, 855],
+  [0, 74, 0, 785],
+  [0, 74, 20, 710],
+  [0, 74, 40, 645],
+  [2000, 73, -20, 760],
+  [2000, 73, 0, 695],
+  [2000, 73, 20, 625],
+  [2000, 73, 40, 560],
+  [4000, 73, -20, 685],
+  [4000, 73, 0, 620],
+  [4000, 73, 20, 555],
+  [4000, 73, 40, 495],
+  [6000, 73, -20, 575],
+  [6000, 73, 0, 515],
+  [6000, 73, 20, 450],
+  [6000, 73, 40, 390],
+  [8000, 72, -20, 465],
+  [8000, 72, 0, 405],
+  [8000, 72, 20, 345],
+  [8000, 72, 40, 285],
+  [10000, 72, -20, 360],
+  [10000, 72, 0, 300],
+  [10000, 72, 20, 240],
+  [10000, 72, 40, 180],
+  [12000, 72, -20, 255],
+  [12000, 72, 0, 195],
+  [12000, 72, 20, 135],
+]
+
+[[table]]
+id = "time_fuel_distance_to_climb_2550"
+title = "Time, Fuel and Distance to Climb at 2550 Pounds"
+citation = { document = "poh", figure = "5-7", page = "5-18", pdf_page = 130 }
+conditions = { weight_lb = 2550, flaps_deg = 0, power = "full throttle", temperature = "standard", wind_kt = 0 }
+notes = [
+  "Add 1.4 gallons of fuel for engine start, taxi and takeoff allowance.",
+  "Mixture leaned above 3,000 feet for maximum RPM.",
+  "Increase time, fuel and distance by 10% for each 10 C above standard temperature.",
+  "Distances shown are based on zero wind.",
+  "Time, fuel and distance are from sea level.",
+]
+keys = ["pressure_altitude_ft"]
+columns = ["pressure_altitude_ft", "climb_speed_kias", "rate_of_climb_fpm", "time_min", "fuel_used_gal", "distance_nm"]
+checks = [
+  { column = "rate_of_climb_fpm", decreases_with = "pressure_altitude_ft" },
+  { column = "time_min", increases_with = "pressure_altitude_ft" },
+  { column = "fuel_used_gal", increases_with = "pressure_altitude_ft" },
+  { column = "distance_nm", increases_with = "pressure_altitude_ft" },
+]
+rows = [
+  [0, 74, 730, 0, 0.0, 0],
+  [1000, 73, 695, 1, 0.4, 2],
+  [2000, 73, 655, 3, 0.8, 4],
+  [3000, 73, 620, 4, 1.2, 6],
+  [4000, 73, 600, 6, 1.5, 8],
+  [5000, 73, 550, 8, 1.9, 10],
+  [6000, 73, 505, 10, 2.2, 13],
+  [7000, 73, 455, 12, 2.6, 16],
+  [8000, 72, 410, 14, 3.0, 19],
+  [9000, 72, 360, 17, 3.4, 22],
+  [10000, 72, 315, 20, 3.9, 27],
+  [11000, 72, 265, 24, 4.4, 32],
+  [12000, 72, 220, 28, 5.0, 38],
+]

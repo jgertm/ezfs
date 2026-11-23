@@ -150,6 +150,21 @@ having been checked.
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
 | `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
 | `third_party/natural_earth/` | Bazel module declaring the lake outline download |
+| `assets/aircraft/c172sp/` | Cessna 172S: sourced airframe data, a model built by Blender, handbook performance data |
+| `tools/blender/` | Pinned Blender and the rules that run it on Python model scripts |
+| `tools/aircraft/` | Checks for built models and reference data |
+
+## Aircraft models
+
+Aircraft shapes are Python, built into glTF by a pinned Blender that Bazel
+downloads; nothing is modelled by hand. `assets/aircraft/README.md` has
+the conventions (frames, units, part names, how control surfaces are
+described), `tools/blender/README.md` how the build works.
+
+    bazelisk build //assets/aircraft/c172sp:c172sp_preview   # look at it
+    bazelisk test //assets/aircraft/...
+
+The renderer does not load these models yet; it still draws boxes.
 
 ## Conventions
 
