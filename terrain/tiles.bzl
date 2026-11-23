@@ -30,9 +30,9 @@ def _block_impl(ctx):
     inputs = ctx.files.srcs + [ctx.file.egm2008]
     for flag, file in [
         ("--geoid18", ctx.file.geoid18),
-        ("--ocean", ctx.file.ocean),
+        ("--water", ctx.file.water),
         ("--fallback", ctx.file.fallback),
-        ("--fallback-ocean", ctx.file.fallback_ocean),
+        ("--fallback-water", ctx.file.fallback_water),
     ]:
         if file:
             args.add(flag, file)
@@ -61,9 +61,9 @@ _block = rule(
         "datum": attr.string(mandatory = True, values = ["nad83-navd88", "wgs84-egm2008"]),
         "egm2008": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "geoid18": attr.label(allow_single_file = [".tif"]),
-        "ocean": attr.label(allow_single_file = [".ocean"]),
+        "water": attr.label(allow_single_file = [".water"]),
         "fallback": attr.label(allow_single_file = [".tif"]),
-        "fallback_ocean": attr.label(allow_single_file = [".ocean"]),
+        "fallback_water": attr.label(allow_single_file = [".water"]),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },
 )
@@ -101,29 +101,39 @@ _top = rule(
     },
 )
 
-def _ocean_mask_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".ocean")
+def _water_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".water")
+    outline = [f for f in ctx.files.lakes if f.extension == "shp"]
+    if len(outline) != 1:
+        fail("lakes must hold exactly one .shp file")
     args = ctx.actions.args()
-    args.add("ocean")
+    args.add("water")
+    args.add("--lakes", outline[0])
+    args.add("--lake-surfaces", ctx.file.lake_surfaces)
     args.add("--out", out)
     args.add(ctx.file.src)
     ctx.actions.run(
         executable = ctx.executable._tiler,
         arguments = [args],
-        inputs = [ctx.file.src],
+        inputs = [ctx.file.src, ctx.file.lake_surfaces] + ctx.files.lakes,
         outputs = [out],
-        mnemonic = "OceanMask",
-        progress_message = "Finding the ocean in %{label}",
+        mnemonic = "Water",
+        progress_message = "Finding the water in %{label}",
     )
     return [DefaultInfo(files = depset([out]))]
 
-ocean_mask = rule(
-    implementation = _ocean_mask_impl,
-    doc = """Which cells of a global relief model are open ocean.
+water = rule(
+    implementation = _water_impl,
+    doc = """Where the water is in a global relief model, and how high its surface.
 
-Relief models give the sea floor there; tiles hold the sea surface.""",
+Relief models give the sea floor and some lake beds; tiles hold the
+surface. The ocean is found by its connection to the open sea. Lakes come
+from outlines: one that is not flat in the model must have its surface
+height in `lake_surfaces`, or the build fails and lists it.""",
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "lakes": attr.label(mandatory = True, allow_files = True),
+        "lake_surfaces": attr.label(mandatory = True, allow_single_file = [".toml"]),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },
 )
@@ -285,9 +295,9 @@ def terrain_tiles(
         egm2008,
         sea_level,
         geoid18 = None,
-        ocean = None,
+        water = None,
         fallback = None,
-        fallback_ocean = None,
+        fallback_water = None,
         block_level = None,
         preview_level = None,
         **kwargs):
@@ -317,10 +327,10 @@ def terrain_tiles(
       egm2008: the EGM2008 geoid model, as a GeoTIFF.
       sea_level: the simulation's geoid model, used to draw the preview.
       geoid18: the GEOID18 geoid model, for "nad83-navd88" sources.
-      ocean: the ocean mask of a "wgs84-egm2008" source.
+      water: the water file of a "wgs84-egm2008" source, from `water`.
       fallback: a global relief model in "wgs84-egm2008" to take heights
         from where the sources have none.
-      fallback_ocean: the ocean mask of `fallback`.
+      fallback_water: the water file of `fallback`.
       block_level: quadtree level to build in blocks at; the root level
         unless given. Lower it for a set whose roots are too large to hold
         in memory at the leaf level.
@@ -345,9 +355,9 @@ def terrain_tiles(
                     datum = source_datum,
                     egm2008 = egm2008,
                     geoid18 = geoid18,
-                    ocean = ocean,
+                    water = water,
                     fallback = fallback,
-                    fallback_ocean = fallback_ocean,
+                    fallback_water = fallback_water,
                     srcs = sources if type(sources) == "list" else [
                         label
                         for tile, label in sources.items()

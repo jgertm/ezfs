@@ -1,0 +1,5 @@
+alias(
+    name = "lakes_10m",
+    actual = "@lakes_10m//:lakes_10m",
+    visibility = ["//visibility:public"],
+)

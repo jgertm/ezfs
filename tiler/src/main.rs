@@ -2,10 +2,12 @@
 
 mod elevation;
 mod geoid;
+mod lakes;
 mod ocean;
 mod preview;
 mod raster;
 mod source;
+mod water;
 
 use std::collections::HashMap;
 use std::fs;
@@ -17,7 +19,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use terrain::{Geoid, Tile, TileId};
 
 use elevation::{Elevation, Nad83Navd88, Wgs84Egm2008};
-use ocean::OceanMask;
+use water::Water;
 use raster::Raster;
 use source::{Bounds, Source};
 
@@ -53,15 +55,15 @@ enum Command {
         /// GeoTIFF of the GEOID18 geoid model; needed for nad83-navd88 sources
         #[arg(long)]
         geoid18: Option<PathBuf>,
-        /// Ocean mask of the source, from `ocean`; needed for a wgs84-egm2008 source
+        /// Water file of the source, from `water`; needed for a wgs84-egm2008 source
         #[arg(long)]
-        ocean: Option<PathBuf>,
+        water: Option<PathBuf>,
         /// GeoTIFF of a global relief model in wgs84-egm2008, used where the sources have no data
-        #[arg(long, requires = "fallback_ocean")]
+        #[arg(long, requires = "fallback_water")]
         fallback: Option<PathBuf>,
-        /// Ocean mask of the fallback relief model
+        /// Water file of the fallback relief model
         #[arg(long)]
-        fallback_ocean: Option<PathBuf>,
+        fallback_water: Option<PathBuf>,
         /// Directory to write tiles into, at their tile paths
         #[arg(long)]
         out: PathBuf,
@@ -88,9 +90,15 @@ enum Command {
         /// Directories of tiles, as written by `block`
         dirs: Vec<PathBuf>,
     },
-    /// Find the open ocean in a global relief model
-    Ocean {
-        /// File to write the mask to
+    /// Find the ocean and the lakes in a global relief model
+    Water {
+        /// Shapefile of lake outlines
+        #[arg(long)]
+        lakes: PathBuf,
+        /// TOML table of the surface heights of lakes that are not flat in the model
+        #[arg(long)]
+        lake_surfaces: PathBuf,
+        /// File to write
         #[arg(long)]
         out: PathBuf,
         /// GeoTIFF of a global relief model, heights above sea level
@@ -149,17 +157,17 @@ fn covering(path: &Path, bounds: Bounds) -> Result<Source, String> {
     source::load(path, bounds)?.ok_or(format!("{}: does not cover the block", path.display()))
 }
 
-/// A global relief model with its open ocean brought up to sea level.
-fn relief(path: &Path, ocean: &Path, egm2008: &Path, bounds: Bounds) -> Result<Wgs84Egm2008, String> {
+/// A global relief model with its water brought up to the surface.
+fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<Wgs84Egm2008, String> {
     let mut grid = source::open(path)?;
-    let mask = OceanMask::read(ocean)?;
-    if !mask.fits(&grid) {
-        return Err(format!("{} is not the mask of {}", ocean.display(), path.display()));
+    let surface = Water::read(water)?;
+    if !surface.fits(&grid) {
+        return Err(format!("{} is not the water of {}", water.display(), path.display()));
     }
     let heights = grid
         .window(bounds)?
         .ok_or(format!("{}: does not cover the block", path.display()))?
-        .map(|col, row, height| if mask.is_ocean(col, row) { 0.0 } else { height });
+        .map(|col, row, height| surface.surface(col, row, height));
     Ok(Wgs84Egm2008 {
         heights,
         geoid: covering(egm2008, bounds)?,
@@ -210,9 +218,9 @@ fn run(command: Command) -> Result<(), String> {
             datum,
             egm2008,
             geoid18,
-            ocean,
+            water,
             fallback,
-            fallback_ocean,
+            fallback_water,
             out,
             sources,
         } => {
@@ -222,9 +230,9 @@ fn run(command: Command) -> Result<(), String> {
             }
             // Datums differ by a metre or two; a little slack covers it.
             let bounds = raster::bounds(block, leaf).grown(0.01);
-            let fallback = match (&fallback, &fallback_ocean) {
-                (Some(path), Some(ocean)) => {
-                    Some(Box::new(relief(path, ocean, &egm2008, bounds)?) as Box<dyn Elevation>)
+            let fallback = match (&fallback, &fallback_water) {
+                (Some(path), Some(water)) => {
+                    Some(Box::new(relief(path, water, &egm2008, bounds)?) as Box<dyn Elevation>)
                 }
                 _ => None,
             };
@@ -245,7 +253,7 @@ fn run(command: Command) -> Result<(), String> {
                     let [path] = sources.as_slice() else {
                         return Err("a wgs84-egm2008 block takes exactly one source".into());
                     };
-                    Box::new(relief(path, required(&ocean, "ocean")?, &egm2008, bounds)?)
+                    Box::new(relief(path, required(&water, "water")?, &egm2008, bounds)?)
                 }
             };
             write_levels(raster::sample(block, leaf, elevation.as_ref())?, level, &out)
@@ -265,7 +273,17 @@ fn run(command: Command) -> Result<(), String> {
             let raster = raster::stitch(TileId { level, x, y }, block_level, |id| tiles.get(&id).cloned())?;
             write_levels(raster::halve(&raster), level, &out)
         }
-        Command::Ocean { out, source } => ocean::find(&mut source::open(&source)?)?.write(&out),
+        Command::Water {
+            lakes,
+            lake_surfaces,
+            out,
+            source,
+        } => {
+            let mut grid = source::open(&source)?;
+            let ocean = ocean::find(&mut grid)?;
+            let lakes = lakes::find(&mut grid, &ocean, &lakes, &lake_surfaces)?;
+            Water::new(ocean, lakes).write(&out)
+        }
         Command::Geoid {
             cells_per_degree,
             max_error,

@@ -1,0 +1,116 @@
+# Lakes that are not flat in the ETOPO 2022 relief model.
+#
+# ETOPO gives the surface of most lakes and the bed of a few. The build
+# checks every lake outline: a lake that is not flat in the model must be
+# listed here, or the build fails and names it. Each entry gives a point
+# in the lake, `at`, as latitude and longitude, and the height of its
+# surface above sea level in metres, `surface`; the lake's basin is then
+# filled to that height. An entry with no `surface` says the model is
+# right as it is.
+#
+# Lake levels move by a metre or so with the seasons and the years, and
+# the figures here are in local height datums that differ from the geoid
+# by decimetres. They are good to about a metre.
+
+# The Great Lakes. Lake Michigan and Lake Huron are one body of water,
+# and several of their bays have outlines of their own.
+#
+# Superior, Erie and Ontario: US Environmental Protection Agency figures
+# as given in the lake table of https://en.wikipedia.org/wiki/Great_Lakes
+# Michigan-Huron: long-term annual mean 1918-2021, 578.90 ft IGLD 1985,
+# from the NOAA-derived tables at
+# https://www.in.gov/dnr/water/lake-michigan/lake-level-fluctuations/
+
+[[lake]]
+name = "Lake Superior"
+at = [46.7708, -92.1125]
+surface = 182.9
+
+[[lake]]
+name = "Whitefish Bay"
+at = [46.5375, -85.0458]
+surface = 182.9
+
+[[lake]]
+name = "Lake Michigan"
+at = [44.5792, -88.0375]
+surface = 176.45
+
+[[lake]]
+name = "Lake Huron"
+at = [45.8542, -84.7792]
+surface = 176.45
+
+[[lake]]
+name = "Georgian Bay"
+at = [45.6292, -81.7208]
+surface = 176.45
+
+[[lake]]
+name = "North Channel"
+at = [46.2958, -83.8292]
+surface = 176.45
+
+[[lake]]
+name = "Saginaw Bay"
+at = [43.7625, -83.9458]
+surface = 176.45
+
+[[lake]]
+name = "Lake Erie"
+at = [41.7542, -83.4625]
+surface = 174.0
+
+[[lake]]
+name = "Lake Ontario"
+at = [43.3292, -79.7708]
+surface = 75.0
+
+# https://en.wikipedia.org/wiki/Lake_Baikal gives 455.5 m, and satellite
+# altimetry (DAHITI, https://dahiti.dgfi.tum.de/en/37/) averages 455.4 m.
+[[lake]]
+name = "Lake Baikal"
+at = [51.6875, 103.7125]
+surface = 455.5
+
+# https://en.wikipedia.org/wiki/Caspian_Sea gives 28 m below sea level; it
+# has been falling and was reported below 29 m in 2025. The lake outlines
+# leave the Caspian out, so its basin is filled from a point in it.
+[[lake]]
+name = "Caspian Sea"
+at = [42.0, 51.0]
+surface = -28.0
+basin_within = 9.0
+
+# https://en.wikipedia.org/wiki/Baker_Lake_(Nunavut) gives 2 m.
+[[lake]]
+name = "Baker Lake"
+at = [64.2542, -96.3208]
+surface = 2.0
+
+# Lagoons at sea level, joined to the sea by channels too narrow for the
+# relief model to show. For Lagoa Mirim,
+# https://en.wikipedia.org/wiki/Lagoon_Mirim gives 0 m; the Great Bitter
+# Lake is on the Suez Canal, which has no locks.
+
+[[lake]]
+name = "Lagoa Mirim"
+at = [-33.1792, -53.6375]
+surface = 0.0
+
+[[lake]]
+name = "Great Bitter Lake"
+at = [30.3625, 32.3042]
+surface = 0.0
+
+# Reservoirs in valleys, left as the model has them. Not verified: the
+# outline may take in the valley sides, or the model may hold part of the
+# bed. Either way the error is tens of metres over a small area.
+
+[[lake]]
+name = "Represa Itarare"
+at = [-23.3625, -49.8042]
+
+[[lake]]
+name = "Reservoir in Quebec"
+at = [53.2875, -69.0292]

@@ -25,6 +25,13 @@ local_path_override(
     path = "third_party/noaa_etopo",
 )
 
+# Lake outlines, likewise.
+bazel_dep(name = "natural_earth")
+local_path_override(
+    module_name = "natural_earth",
+    path = "third_party/natural_earth",
+)
+
 # C toolchain for linking host tools and tests. Zig-based, so nothing has
 # to be installed on the machine.
 bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")

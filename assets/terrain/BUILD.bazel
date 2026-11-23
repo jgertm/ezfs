@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//terrain:tiles.bzl", "ocean_mask", "terrain_index", "terrain_tiles")
+load("//terrain:tiles.bzl", "terrain_index", "terrain_tiles", "water")
 
 # All the terrain there is. Sets must not overlap; each tile belongs to
 # one of them.
@@ -20,7 +20,6 @@ terrain_tiles(
     block_level = 3,
     egm2008 = "@geoids//:egm2008",
     leaf_level = 7,
-    ocean = ":etopo_ocean",
     preview_level = 3,
     root_level = 0,
     roots = [
@@ -30,11 +29,16 @@ terrain_tiles(
     sea_level = "//assets/geoid:egm2008",
     source_datum = "wgs84-egm2008",
     sources = ["@noaa_etopo//:surface_30s"],
+    water = ":etopo_water",
 )
 
-ocean_mask(
-    name = "etopo_ocean",
+# ETOPO gives the sea floor and the beds of some lakes. This finds both,
+# so that tiles get the water's surface.
+water(
+    name = "etopo_water",
     src = "@noaa_etopo//:surface_30s",
+    lake_surfaces = "lake_surfaces.toml",
+    lakes = "@natural_earth//:lakes_10m",
 )
 
 # The greater San Francisco Bay Area: Monterey Bay to Santa Rosa, the
@@ -51,7 +55,7 @@ terrain_tiles(
     # Beyond the 3DEP files, to the east and out to sea, heights come from
     # the world's relief model.
     fallback = "@noaa_etopo//:surface_30s",
-    fallback_ocean = ":etopo_ocean",
+    fallback_water = ":etopo_water",
     geoid18 = "@geoids//:geoid18",
     roots = [
         (x, y)

@@ -95,6 +95,7 @@ There are two sets:
   first finds the open ocean, as every cell at or below sea level that
   connects to the open sea, and puts it at sea level. Basins below sea
   level that are cut off from the sea, such as Death Valley, stay dry.
+  Lakes are dealt with below.
 - `bay_area`: nine root tiles at level 8, one level below the world's
   leaves, cut down to level 13 (about 10 m between samples): 12,285 files
   and 230 MB. From USGS 3DEP elevation data (2.3 GB, pinned in
@@ -109,10 +110,20 @@ in one directory under `bazel-bin/assets/terrain`:
 at level 3, and its three levels above that are in
 `world_top_0_<x>_<y>`.
 
-Known to be wrong: lakes whose beds have been surveyed. ETOPO gives the
-bed of the Caspian Sea, Lake Baikal and the North American Great Lakes,
-not the surface, and nothing in it says which cells are lake. Those lakes
-are dry basins in the `world` set, hundreds of metres deep.
+ETOPO also gives the bed, not the surface, of a few lakes, and nothing in
+it says which. The build settles that with Natural Earth's lake outlines
+(pinned in `third_party/natural_earth`): inside an outline the model
+should be level at its lowest. A lake that is not must have its surface
+height in `assets/terrain/lake_surfaces.toml`, with a source, and its
+basin is filled to that height; otherwise the build fails and names the
+lake. The table holds the Great Lakes, Lake Baikal, the Caspian Sea,
+Baker Lake and two sea-level lagoons.
+
+What this cannot catch: a lake with no outline, which means small ones
+and, as it turned out, the Caspian, which is in the table by hand; and a
+lake whose bed is itself flat, which looks like a surface and is wrong by
+the lake's depth. Two valley reservoirs are listed as left alone without
+having been checked.
 
 ## Layout
 
@@ -131,6 +142,7 @@ are dry basins in the `world` set, hundreds of metres deep.
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
 | `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
+| `third_party/natural_earth/` | Bazel module declaring the lake outline download |
 
 ## Conventions
 

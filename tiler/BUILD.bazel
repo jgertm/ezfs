@@ -13,6 +13,9 @@ rust_binary(
         "@crates//:clap",
         "@crates//:miniz_oxide",
         "@crates//:png",
+        "@crates//:serde",
+        "@crates//:shapefile",
         "@crates//:tiff",
+        "@crates//:toml",
     ],
 )

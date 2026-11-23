@@ -96,17 +96,47 @@ fn mountains_and_ice_are_high() {
 
 #[test]
 fn lakes_are_at_their_surfaces() {
-    // Not listed: the Caspian Sea, Lake Baikal and the Great Lakes, where
-    // the relief model gives the lake bed and the tiles are wrong. See
-    // the README.
     for (name, lat, lon, surface) in [
+        // Lakes the relief model has at their surface.
         ("Lake Tanganyika", -6.0, 29.5, 773.0),
         ("Lake Victoria", -1.0, 33.0, 1134.0),
         ("Lake Titicaca", -15.8, -69.4, 3812.0),
         ("Great Salt Lake", 41.2, -112.6, 1280.0),
+        ("Great Slave Lake", 61.5, -114.0, 156.0),
+        ("Lake Ladoga", 60.8, 31.5, 5.0),
+        // Lakes whose beds it has, raised to their surfaces by the table
+        // of lake surfaces.
+        ("Lake Superior", 47.7, -87.5, 183.0),
+        ("Lake Superior, deepest", 47.3, -86.0, 183.0),
+        ("Lake Michigan", 44.0, -87.0, 176.5),
+        ("Lake Huron", 44.8, -82.4, 176.5),
+        ("Georgian Bay", 45.3, -80.8, 176.5),
+        ("Lake Erie", 42.2, -81.2, 174.0),
+        ("Lake Ontario", 43.6, -77.8, 75.0),
+        ("Lake Baikal, south", 51.8, 104.8, 455.5),
+        ("Lake Baikal, north", 54.5, 108.9, 455.5),
+        ("Caspian Sea, north", 45.0, 50.0, -28.0),
+        ("Caspian Sea, south", 38.5, 51.5, -28.0),
+        ("Lagoa Mirim", -32.8, -52.9, 0.0),
     ] {
         let found = height(lat, lon);
+        // Lake levels move by a metre or more with the seasons and years.
         assert!((found - surface).abs() < 5.0, "{name}: {found} m, expected {surface}");
+    }
+}
+
+#[test]
+fn shores_stay_above_their_lakes() {
+    // Filling a basin raises what is under water and nothing else.
+    for (name, lat, lon, above) in [
+        ("Isle Royale, in Lake Superior", 48.0, -88.8, 190.0),
+        ("Olkhon Island, in Lake Baikal", 53.15, 107.4, 500.0),
+        ("Baku, on the Caspian", 40.45, 49.75, -27.0),
+        ("Volga delta, north of the Caspian", 46.5, 48.0, -29.0),
+        ("Chicago, on Lake Michigan", 41.85, -87.75, 177.0),
+    ] {
+        let found = height(lat, lon);
+        assert!(found > above, "{name}: {found} m");
     }
 }
 

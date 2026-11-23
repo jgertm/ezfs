@@ -1,4 +1,5 @@
 # Separate Bazel modules, not packages of this one.
 third_party/geoids
+third_party/natural_earth
 third_party/noaa_etopo
 third_party/usgs_3dep

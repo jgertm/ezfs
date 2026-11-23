@@ -129,6 +129,15 @@ impl Grid {
         )
     }
 
+    /// Where a point falls among the grid's values, as a fractional
+    /// column and row: whole numbers are exactly on a value.
+    pub fn fractional(&self, lat: f64, lon: f64) -> (f64, f64) {
+        (
+            (lon - self.west) / self.step_lon,
+            (self.north - lat) / self.step_lat,
+        )
+    }
+
     /// Column and row of the value nearest a point.
     pub fn nearest(&self, lat: f64, lon: f64) -> (usize, usize) {
         let col = ((lon - self.west) / self.step_lon).round();
@@ -286,6 +295,14 @@ impl Source {
     /// The value at a column and row of the window; NaN where missing.
     pub fn value(&self, col: usize, row: usize) -> f32 {
         self.data[row * self.width + col]
+    }
+
+    /// The value at a column and row of the grid the window was cut from,
+    /// if the window holds it.
+    pub fn cell(&self, col: usize, row: usize) -> Option<f32> {
+        let col = usize::try_from(col as i64 - self.col).ok()?;
+        let row = row.checked_sub(self.row)?;
+        (col < self.width && row < self.height).then(|| self.value(col, row))
     }
 
     /// Replaces every value with `f` of its column and row in the grid

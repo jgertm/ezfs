@@ -7,15 +7,7 @@
 //! level that can be reached from the open sea through other such cells.
 //! Basins below sea level that are cut off from it stay as they are.
 
-use std::fs;
-use std::path::Path;
-
-use miniz_oxide::deflate::compress_to_vec_zlib;
-use miniz_oxide::inflate::decompress_to_vec_zlib;
-
 use crate::source::Grid;
-
-const MAGIC: &[u8; 4] = b"FSOM";
 
 /// Points that are certainly open sea, as (latitude, longitude): the
 /// middle of each ocean.
@@ -122,32 +114,16 @@ impl OceanMask {
         self.0.get(col, row)
     }
 
-    pub fn fits(&self, grid: &Grid) -> bool {
-        (self.0.width, self.0.height) == (grid.width, grid.height)
+    pub fn size(&self) -> (usize, usize) {
+        (self.0.width, self.0.height)
     }
 
-    pub fn write(&self, path: &Path) -> Result<(), String> {
-        let mut file = Vec::new();
-        file.extend_from_slice(MAGIC);
-        file.extend_from_slice(&(self.0.width as u32).to_le_bytes());
-        file.extend_from_slice(&(self.0.height as u32).to_le_bytes());
-        file.extend_from_slice(&compress_to_vec_zlib(&self.0.bytes, 6));
-        fs::write(path, file).map_err(|e| format!("{}: {e}", path.display()))
+    pub fn to_bytes(&self) -> &[u8] {
+        &self.0.bytes
     }
 
-    pub fn read(path: &Path) -> Result<OceanMask, String> {
-        let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-        let file = fs::read(path).map_err(|e| describe(&e))?;
-        if file.len() < 12 || &file[..4] != MAGIC {
-            return Err(describe(&"not an ocean mask"));
-        }
-        let word = |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
-        let (width, height) = (word(4) as usize, word(8) as usize);
-        let bytes = decompress_to_vec_zlib(&file[12..]).map_err(|_| describe(&"corrupt"))?;
-        if bytes.len() != (width * height).div_ceil(8) {
-            return Err(describe(&"corrupt"));
-        }
-        Ok(OceanMask(Bits {
+    pub fn from_bytes(width: usize, height: usize, bytes: Vec<u8>) -> Option<OceanMask> {
+        (bytes.len() == (width * height).div_ceil(8)).then_some(OceanMask(Bits {
             width,
             height,
             bytes,

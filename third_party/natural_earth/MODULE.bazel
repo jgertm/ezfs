@@ -1,0 +1,26 @@
+"""Natural Earth: public domain map data. https://www.naturalearthdata.com
+
+The 1:10 million lakes layer: outlines of the world's larger lakes and
+inland seas, as a shapefile in WGS 84 longitude and latitude.
+"""
+
+module(name = "natural_earth")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "lakes_10m",
+    build_file_content = """
+filegroup(
+    name = "lakes_10m",
+    srcs = [
+        "ne_10m_lakes.dbf",
+        "ne_10m_lakes.shp",
+        "ne_10m_lakes.shx",
+    ],
+    visibility = ["//visibility:public"],
+)
+""",
+    integrity = "sha256-CAOgb5w8tGcdibaMSLFCqtk2a6QPZlJF4SqRP7xhcio=",
+    url = "https://naciscdn.org/naturalearth/10m/physical/ne_10m_lakes.zip",
+)
