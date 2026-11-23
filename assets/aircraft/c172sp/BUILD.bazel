@@ -1,8 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//assets:aircraft/aircraft.bzl", "aircraft_model", "aircraft_reference")
-
-exports_files(["flight.toml"])
+load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
 
 aircraft_model(
     name = "c172sp",
@@ -21,31 +17,10 @@ aircraft_reference(
     visibility = ["//visibility:public"],
 )
 
-# The flight model file states the same airplane as the airframe data...
-py_test(
-    name = "flight_consistency_test",
-    size = "small",
-    srcs = ["//tools/aircraft:check_flight.py"],
-    args = [
-        "--flight",
-        "$(rootpath flight.toml)",
-        "--airframe",
-        "$(rootpath airframe.toml)",
-    ],
-    data = [
-        "airframe.toml",
-        "flight.toml",
-    ],
-    legacy_create_init = 0,
-    main = "//tools/aircraft:check_flight.py",
-)
-
-# ...and the simulation can fly it.
-rust_test(
-    name = "flight_test",
-    size = "small",
-    srcs = ["flight_test.rs"],
-    compile_data = ["flight.toml"],
-    edition = "2024",
-    deps = ["//sim"],
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    flight = "flight.toml",
+    test_srcs = ["flight_test.rs"],
+    visibility = ["//visibility:public"],
 )

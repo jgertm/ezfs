@@ -8,7 +8,11 @@ exports_files([
 
 py_library(
     name = "lib",
-    srcs = ["glb.py", "//tools/blender:library"],
+    srcs = [
+        "airframe.py",
+        "glb.py",
+        "//tools/blender:library",
+    ],
     imports = [".", "../blender"],
     visibility = ["//visibility:public"],
 )

@@ -16,11 +16,22 @@ gives `:c172sp` (the file `c172sp.glb`), `:c172sp_preview` and
     )
 
 gives `:reference` (the data files, for tests that fly the flight model
-against them) and `:reference_test`. See assets/aircraft/README.md for
-what each aircraft directory holds.
+against them) and `:reference_test`.
+
+    aircraft_flight(
+        name = "flight",
+        airframe = "airframe.toml",
+        flight = "flight.toml",
+        test_srcs = ["flight_test.rs"],
+    )
+
+gives `:flight_consistency_test` (the flight model states the same
+airplane as the airframe data) and `:flight_test` (the simulation flies
+it). See assets/aircraft/README.md for what each aircraft directory holds.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
 def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, max_triangles):
@@ -114,5 +125,41 @@ aircraft_reference = macro(
     attrs = {
         "documents": attr.label(mandatory = True, configurable = False, doc = "TOML file describing the documents the data cites."),
         "srcs": attr.label_list(mandatory = True, configurable = False, doc = "The data files."),
+    },
+)
+
+def _aircraft_flight_impl(name, visibility, airframe, flight, test_srcs):
+    native.exports_files([flight.name], visibility = visibility)
+    py_test(
+        name = name + "_consistency_test",
+        size = "small",
+        srcs = ["//tools/aircraft:check_flight.py"],
+        main = "//tools/aircraft:check_flight.py",
+        args = [
+            "--flight",
+            "$(rootpath {})".format(flight),
+            "--airframe",
+            "$(rootpath {})".format(airframe),
+        ],
+        data = [airframe, flight],
+        legacy_create_init = 0,
+        deps = ["//tools/aircraft:lib"],
+    )
+    rust_test(
+        name = name + "_test",
+        size = "small",
+        srcs = test_srcs,
+        compile_data = [flight],
+        edition = "2024",
+        deps = ["//sim"],
+    )
+
+aircraft_flight = macro(
+    doc = "An aircraft's flight model file, tested for agreement with its airframe data and flown by the simulation.",
+    implementation = _aircraft_flight_impl,
+    attrs = {
+        "airframe": attr.label(mandatory = True, configurable = False, doc = "The airframe TOML, whose [[flight_check]] entries say what the two files share."),
+        "flight": attr.label(mandatory = True, configurable = False, doc = "The flight model TOML."),
+        "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust test that loads the flight model with include_str! and flies it."),
     },
 )

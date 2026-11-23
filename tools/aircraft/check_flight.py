@@ -3,16 +3,16 @@
     check_flight --flight flight.toml --airframe airframe.toml
 
 The flight model is SI in body axes at the centre of gravity; the airframe
-file is in the manufacturer's stations and units. Whatever both state must
-be the same thing. Exits non-zero and lists what differs.
+file is in the manufacturer's stations and units. The airframe file lists,
+under [[flight_check]], what both state; those must be the same thing.
+Exits non-zero and lists what differs.
 """
 
 import argparse
-import math
 import sys
 import tomllib
 
-INCH, POUND, FOOT, HORSEPOWER = 0.0254, 0.45359237, 0.3048, 745.69987
+import airframe as af
 
 
 def parse_args(argv):
@@ -22,42 +22,23 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
-def body(airframe, fs, bl, wl):
-    """A station-frame point (inches) in body axes FRD at the reference centre of gravity (metres)."""
-    cg = airframe["cg"]["reference"]
-    return ((cg["fs"] - fs) * INCH, bl * INCH, (cg["wl"] - wl) * INCH)
+def body(airframe, station):
+    """A station-frame point [FS, BL, WL] in body axes FRD at the reference centre of gravity, metres."""
+    cg, metre = airframe["cg"]["reference"], airframe["units"]["length_m"]
+    fs, bl, wl = station
+    return [(cg["fs"] - fs) * metre, (bl - cg.get("bl", 0.0)) * metre, (cg["wl"] - wl) * metre]
 
 
-def expectations(airframe, flight):
-    """(what, value in the flight file, value from the airframe, tolerance)."""
-    parts, gear, overall = airframe["parts"], airframe["gear"], airframe["overall"]
-    mean = lambda travel: math.radians((abs(travel[0]) + abs(travel[1])) / 2)
-    contacts = {c["name"]: c for c in flight["contacts"]}
-    nose, main = gear["nose_axle"], gear["main_axle"]
-    ground = gear["ground_wl"]
-    scalars = [
-        ("mass", flight["mass"], airframe["cg"]["reference"]["weight"] * POUND, 0.01),
-        ("wing_area", flight["wing_area"], overall["wing_area_sqft"] * FOOT**2, 1e-3),
-        ("wing_span", flight["wing_span"], overall["span"] * INCH, 1e-3),
-        ("chord", flight["chord"], airframe["mac"]["length"] * INCH, 1e-4),
-        ("engine.power", flight["engine"]["power"], airframe["propeller"]["power_hp"] * HORSEPOWER, 1.0),
-        ("deflection.elevator", flight["deflection"]["elevator"], mean(parts["elevator"]["travel"]), 1e-4),
-        ("deflection.aileron", flight["deflection"]["aileron"], mean(parts["aileron_left"]["travel"]), 1e-4),
-        # Yaw comes from the rudder angle measured parallel to the waterline.
-        ("deflection.rudder", flight["deflection"]["rudder"],
-         math.atan(math.tan(math.radians(parts["rudder"]["travel"][1])) * math.cos(math.radians(airframe["rudder"]["hinge_sweep"]))), 2e-3),
-        ("nose steer_max", contacts["nose"]["steer_max"], math.radians(parts["nose_gear_steering"]["pedal_travel"][1]), 1e-4),
-    ]
-    points = [
-        ("nose contact", contacts["nose"]["pos"], body(airframe, nose[0], 0.0, ground)),
-        ("right main contact", contacts["right main"]["pos"], body(airframe, main[0], main[1], ground)),
-        ("left main contact", contacts["left main"]["pos"], body(airframe, main[0], -main[1], ground)),
-    ]
-    return scalars + [
-        ("{} {}".format(what, axis), got[i], want[i], 1e-3)
-        for what, got, want in points
-        for i, axis in enumerate("xyz")
-    ]
+def expected(airframe, check):
+    """The value(s) the flight file should hold for one check, as a list."""
+    if "station" in check:
+        fs, bl, wl = (af.number(airframe, v) for v in check["station"])
+        return body(airframe, [fs, -bl if check.get("mirror") else bl, wl])
+    scale = af.si_scale(airframe, check)
+    if "mean_abs" in check:
+        values = af.at(airframe, check["mean_abs"])
+        return [sum(abs(v) for v in values) / len(values) * scale]
+    return [af.number(airframe, check["equals"]) * scale]
 
 
 def main(argv):
@@ -66,11 +47,23 @@ def main(argv):
         flight = tomllib.load(f)
     with open(args.airframe, "rb") as f:
         airframe = tomllib.load(f)
-    failed = 0
-    for what, got, want, tolerance in expectations(airframe, flight):
-        ok = abs(got - want) <= tolerance
+    checks = airframe.get("flight_check", [])
+    failed = 0 if checks else 1
+    if not checks:
+        print("FAIL: the airframe file declares no [[flight_check]]")
+    for check in checks:
+        try:
+            got = af.at(flight, check["field"])
+            want = expected(airframe, check)
+        except (KeyError, IndexError, StopIteration) as error:
+            print("{:28s} FAIL: cannot evaluate: {!r}".format(check["field"], error))
+            failed += 1
+            continue
+        got = got if isinstance(got, list) else [got]
+        ok = len(got) == len(want) and all(abs(a - b) <= check["tolerance"] for a, b in zip(got, want))
         failed += not ok
-        print("{:24s} {:14.5f}   airframe {:14.5f}   {}".format(what, got, want, "ok" if ok else "FAIL"))
+        show = lambda values: " ".join("{:.5f}".format(v) for v in values)
+        print("{:28s} {}   airframe {}   {}".format(check["field"], show(got), show(want), "ok" if ok else "FAIL"))
     return 1 if failed else 0
 
 

@@ -7,8 +7,8 @@ only, at one level of detail (about 18,000 triangles).
     bazelisk test //assets/aircraft/c172sp:all
 
 builds `c172sp.glb` and the previews under `bazel-bin/assets/aircraft/
-c172sp/`. File formats, frames and the articulation convention are in
-`../README.md`.
+c172sp/`. File formats, frames, the articulation convention and what a
+new aircraft directory must contain are in `../README.md`.
 
 ## Sources
 

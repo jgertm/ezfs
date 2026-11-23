@@ -21,6 +21,14 @@
 name = "Cessna 172S Skyhawk SP"
 icao_type = "C172"
 
+# What one unit of this file's lengths and weights is in SI. Angles are
+# degrees in every airframe file.
+[units]
+length = "in"
+length_m = 0.0254
+weight = "lb"
+weight_kg = 0.45359237
+
 [sources.poh]
 title = "Cessna Model 172S Skyhawk Information Manual"
 number = "172SIM"
@@ -343,8 +351,10 @@ main_width = 6.3
 #
 #   kind      "hinge" (rotation about `axis` through `pivot`), "slide"
 #             (translation along `axis`) or "spin" (unlimited rotation)
-#   control   the input that drives it; `sense` is +1 or -1
-#   positive  what a positive control value means
+#   control   the input that drives it, one of [controls]; `sense` is +1 or -1
+#   positive  what a positive displacement of the part does, in words
+#   moves     the same, checkable: [which point of the part, which way it
+#             goes], e.g. ["aft", "down"] for trailing edge down
 #   travel    [negative limit, positive limit], degrees or inches
 #
 # Hinge pivots and axes are computed in model.py from the geometry above;
@@ -352,30 +362,41 @@ main_width = 6.3
 
 [controls.aileron]
 positive = "roll right: right aileron up, left aileron down"
+range = [-1.0, 1.0]
 [controls.elevator]
 positive = "trailing edge down"
+range = [-1.0, 1.0]
 [controls.rudder]
 positive = "trailing edge left"
+range = [-1.0, 1.0]
 [controls.flap]
 positive = "extended; 0 is up, 1 is 30 degrees"
+range = [0.0, 1.0]
 [controls.elevator_trim]
 positive = "tab trailing edge down"
+range = [-1.0, 1.0]
 [controls.nose_wheel_steering]
 positive = "nose wheel turned right"
+range = [-1.0, 1.0]
 [controls.propeller]
 positive = "clockwise seen from the cockpit"
+unit = "rad"
 [controls.wheel]
 positive = "rolling forward"
+unit = "rad"
 [controls.nose_strut]
 positive = "compressed"
+range = [-1.0, 1.0]
 [controls.main_gear_flex]
 positive = "wheel deflected up"
+range = [-1.0, 1.0]
 
 [parts.aileron_left]
 kind = "hinge"
 control = "aileron"
 sense = 1
 positive = "trailing edge down"
+moves = ["aft", "down"]
 travel = [-20.0, 15.0]
 tolerance = "+/- 1 deg each way"
 source = "tcds:p20, mm:6-10-00 p2"
@@ -386,6 +407,7 @@ kind = "hinge"
 control = "aileron"
 sense = -1
 positive = "trailing edge down"
+moves = ["aft", "down"]
 travel = [-20.0, 15.0]
 tolerance = "+/- 1 deg each way"
 source = "tcds:p20, mm:6-10-00 p2"
@@ -396,6 +418,7 @@ kind = "hinge"
 control = "flap"
 sense = 1
 positive = "trailing edge down"
+moves = ["aft", "down"]
 travel = [0.0, 30.0]
 detents = [0.0, 10.0, 20.0, 30.0]
 tolerance = "+0/-2 deg"
@@ -408,6 +431,7 @@ kind = "hinge"
 control = "flap"
 sense = 1
 positive = "trailing edge down"
+moves = ["aft", "down"]
 travel = [0.0, 30.0]
 detents = [0.0, 10.0, 20.0, 30.0]
 tolerance = "+0/-2 deg"
@@ -420,6 +444,7 @@ kind = "hinge"
 control = "elevator"
 sense = 1
 positive = "trailing edge down"
+moves = ["aft", "down"]
 travel = [-28.0, 23.0]
 tolerance = "+1/-0 deg each way, relative to the stabilizer"
 source = "tcds:p20, mm:6-10-00 p3"
@@ -430,6 +455,7 @@ kind = "hinge"
 control = "elevator_trim"
 sense = 1
 positive = "trailing edge down"
+moves = ["aft", "down"]
 travel = [-22.0, 19.0]
 tolerance = "+1/-0 deg each way"
 source = "tcds:p20, mm:6-10-00 p3"
@@ -440,7 +466,9 @@ kind = "hinge"
 control = "rudder"
 sense = 1
 positive = "trailing edge left"
+moves = ["aft", "left"]
 travel = [-17.7333, 17.7333]
+travel_parallel_to_waterline = [-16.1667, 16.1667]
 tolerance = "+/- 1 deg; 17 deg 44 min measured perpendicular to the hinge line (16 deg 10 min parallel to the waterline)"
 source = "tcds:p21, mm:6-10-00 p3"
 basis = "published"
@@ -450,6 +478,7 @@ kind = "spin"
 control = "propeller"
 sense = 1
 positive = "clockwise seen from the cockpit"
+moves = ["up", "right"]
 source = "tcds:p18"
 basis = "published"
 
@@ -458,6 +487,7 @@ kind = "hinge"
 control = "nose_wheel_steering"
 sense = 1
 positive = "nose wheel turned right"
+moves = ["forward", "right"]
 travel = [-30.0, 30.0]
 pedal_travel = [-10.0, 10.0]
 tolerance = "approximately 10 deg each side through the rudder pedals, up to 30 deg with differential braking"
@@ -469,6 +499,7 @@ kind = "slide"
 control = "nose_strut"
 sense = 1
 positive = "compressed"
+moves = ["down", "up"]
 travel = [-3.0, 2.0]
 tolerance = "The rest position shows about 2 in of strut (POH 1-3), so 2 in of compression is published. The 3 in of extension is an estimate."
 source = "poh:1-3"
@@ -479,6 +510,7 @@ kind = "spin"
 control = "wheel"
 sense = 1
 positive = "rolling forward"
+moves = ["up", "forward"]
 source = "tcds:p20"
 basis = "published"
 
@@ -487,6 +519,7 @@ kind = "hinge"
 control = "main_gear_flex"
 sense = 1
 positive = "wheel deflected up"
+moves = ["outboard", "up"]
 travel = [-2.0, 6.0]
 tolerance = "Tubular spring steel legs; the flex range is an estimate."
 source = "poh:7-12"
@@ -497,6 +530,7 @@ kind = "hinge"
 control = "main_gear_flex"
 sense = 1
 positive = "wheel deflected up"
+moves = ["outboard", "up"]
 travel = [-2.0, 6.0]
 tolerance = "See main_gear_leg_left."
 source = "poh:7-12"
@@ -507,6 +541,7 @@ kind = "spin"
 control = "wheel"
 sense = 1
 positive = "rolling forward"
+moves = ["up", "forward"]
 source = "tcds:p20"
 basis = "published"
 
@@ -515,6 +550,7 @@ kind = "spin"
 control = "wheel"
 sense = 1
 positive = "rolling forward"
+moves = ["up", "forward"]
 source = "tcds:p20"
 basis = "published"
 
@@ -551,3 +587,161 @@ rubber = { color = [0.02, 0.02, 0.02], metallic = 0.0, roughness = 0.9 }
 propeller_black = { color = [0.03, 0.03, 0.03], metallic = 0.0, roughness = 0.5 }
 beacon_red = { color = [0.6, 0.02, 0.02], metallic = 0.0, roughness = 0.2 }
 strobe_clear = { color = [0.9, 0.9, 0.9], metallic = 0.0, roughness = 0.1 }
+
+# ---------------------------------------------------------------------------
+# What the built model is tested against. Values are numbers in this file's
+# units, or the path of a number in this file. See ../README.md.
+
+[checks]
+tolerance = 0.5
+symmetric = true
+
+[checks.ground]
+wl = "gear.ground_wl"
+resting_on = ["nose_wheel", "main_wheel_left", "main_wheel_right"]
+
+[[checks.dimension]]
+what = "span with strobe lights"
+measure = "extent"
+nodes = "all"
+axis = "bl"
+equals = "overall.span_with_strobes"
+
+[[checks.dimension]]
+what = "length"
+measure = "extent"
+nodes = "all"
+axis = "fs"
+equals = "overall.length"
+
+[[checks.dimension]]
+what = "tail span"
+measure = "extent"
+nodes = ["stabilizer"]
+axis = "bl"
+equals = "overall.tail_span"
+
+[[checks.dimension]]
+what = "propeller diameter"
+measure = "extent"
+nodes = ["propeller"]
+axis = "wl"
+equals = "propeller.diameter"
+
+[[checks.dimension]]
+what = "wheel base"
+measure = "separation"
+from = "nose_wheel"
+to = "main_wheel_right"
+axis = "fs"
+equals = "overall.wheel_base"
+
+[[checks.dimension]]
+what = "track"
+measure = "separation"
+from = "main_wheel_left"
+to = "main_wheel_right"
+axis = "bl"
+equals = "overall.track"
+
+[[checks.dimension]]
+what = "firewall at the origin"
+measure = "origin"
+nodes = ["fuselage"]
+axis = "fs"
+equals = 0.0
+
+[[checks.dimension]]
+what = "spinner tip station"
+measure = "min"
+nodes = ["propeller"]
+axis = "fs"
+equals = "fuselage.nose.spinner_tip_fs"
+
+# The published height is a maximum, with the nose gear depressed. Standing
+# normally the tail is lower, but not by more than the nose gear accounts for.
+[[checks.dimension]]
+what = "height standing normally"
+measure = "max"
+nodes = "all"
+axis = "wl"
+above = "gear.ground_wl"
+at_most = "overall.height_max"
+at_least = 92.0
+
+# ---------------------------------------------------------------------------
+# What flight.toml must agree with. `field` is a path in flight.toml
+# (contacts are addressed by name); the airframe value is converted to SI
+# with `unit` ("length", "weight", "angle") or an explicit `scale`.
+
+[[flight_check]]
+field = "mass"
+equals = "cg.reference.weight"
+unit = "weight"
+tolerance = 0.01
+
+[[flight_check]]
+field = "wing_area"
+equals = "overall.wing_area_sqft"
+scale = 0.09290304
+tolerance = 1e-3
+
+[[flight_check]]
+field = "wing_span"
+equals = "overall.span"
+unit = "length"
+tolerance = 1e-3
+
+[[flight_check]]
+field = "chord"
+equals = "mac.length"
+unit = "length"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "engine.power"
+equals = "propeller.power_hp"
+scale = 745.69987
+tolerance = 1.0
+
+# The flight model has one travel per surface: the mean of up and down.
+[[flight_check]]
+field = "deflection.elevator"
+mean_abs = "parts.elevator.travel"
+unit = "angle"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "deflection.aileron"
+mean_abs = "parts.aileron_left.travel"
+unit = "angle"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "deflection.rudder"
+mean_abs = "parts.rudder.travel_parallel_to_waterline"
+unit = "angle"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "contacts.nose.steer_max"
+mean_abs = "parts.nose_gear_steering.pedal_travel"
+unit = "angle"
+tolerance = 1e-4
+
+# Contact points: [FS, BL, WL] here, body axes at the reference CG there.
+[[flight_check]]
+field = "contacts.nose.pos"
+station = ["gear.nose_axle.0", 0.0, "gear.ground_wl"]
+tolerance = 1e-3
+
+[[flight_check]]
+field = "contacts.right main.pos"
+station = ["gear.main_axle.0", "gear.main_axle.1", "gear.ground_wl"]
+tolerance = 1e-3
+
+[[flight_check]]
+field = "contacts.left main.pos"
+station = ["gear.main_axle.0", "gear.main_axle.1", "gear.ground_wl"]
+mirror = true
+tolerance = 1e-3

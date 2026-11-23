@@ -2,8 +2,9 @@
 
 `build(airframe)` is a pure function from the parsed airframe.toml to the
 plain-data description documented in tools/blender/flightsim_blender/
-description.py. Everything is in the station frame, in inches: x is the
-fuselage station (aft), y the butt line (right), z the waterline (up).
+description.py. Everything is in the station frame, in the airframe file's
+units (inches): x is the fuselage station (aft), y the butt line (right),
+z the waterline (up).
 
 Every dimension comes from airframe.toml, which records its source. What
 is left in this file is shape: how many points, how round a tip is.
@@ -13,7 +14,6 @@ import math
 
 from flightsim_blender import geometry as g
 
-INCH = 0.0254
 FORWARD = (-1.0, 0.0, 0.0)
 AFT = (1.0, 0.0, 0.0)
 RIGHT = (0.0, 1.0, 0.0)
@@ -465,8 +465,9 @@ def gear_parts(airframe):
 
 def metadata(airframe):
     """What a loader needs besides geometry, in SI and the model file's axes."""
-    cg, gear = airframe["cg"]["reference"], airframe["gear"]
-    to_model = lambda fs, bl, wl: [bl * INCH, wl * INCH, fs * INCH]
+    cg, gear, units = airframe["cg"]["reference"], airframe["gear"], airframe["units"]
+    metre = units["length_m"]
+    to_model = lambda fs, bl, wl: [bl * metre, wl * metre, fs * metre]
     return {
         "name": airframe["name"],
         "icao_type": airframe["icao_type"],
@@ -474,8 +475,9 @@ def metadata(airframe):
         "axes": "x right, y up, z aft (the nose points along -z)",
         "origin": "manufacturer's datum: front face of the firewall on the centreline, at waterline 0",
         "reference_cg": to_model(cg["fs"], 0.0, cg["wl"]),
-        "reference_weight_kg": cg["weight"] * 0.45359237,
-        "ground_y": gear["ground_wl"] * INCH,
+        "reference_weight_kg": cg["weight"] * units["weight_kg"],
+        "ground_y": gear["ground_wl"] * metre,
+        "controls": airframe["controls"],
         "sources": {key: "{} ({}), {}".format(s["title"], s.get("number", "-"), s.get("revision", "")) for key, s in airframe["sources"].items()},
     }
 
@@ -493,7 +495,7 @@ def build(airframe):
     )
     return {
         "name": "c172sp",
-        "unit_scale": INCH,
+        "unit_scale": airframe["units"]["length_m"],
         "metadata": metadata(airframe),
         "materials": airframe["livery"]["materials"],
         "parts": parts,

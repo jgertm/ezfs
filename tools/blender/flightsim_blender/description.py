@@ -11,8 +11,13 @@ A description is plain data:
                 "pivot": (fs, bl, wl),
                 "meshes": [{"material": name, "vertices": [...], "faces": [...]}],
                                       # or "face_materials": [name per face]
-                "articulation": None  # or {"kind", "axis", "travel", ...}
+                "articulation": None  # or the part's [parts.<name>] table from
+                                      # the airframe file plus "axis": the
+                                      # hinge or slide direction, station frame
                }, ...]}
+
+A part's name becomes its node's name. `metadata` must hold the root
+record described in assets/aircraft/README.md.
 
 Points are in the station frame: x aft (fuselage station), y right (butt
 line), z up (waterline), origin at the manufacturer's datum. The functions
