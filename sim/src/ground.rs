@@ -5,7 +5,8 @@
 use glam::{DQuat, DVec3};
 
 use crate::aircraft::{Aircraft, Contact};
-use crate::geodesy::{Local, Terrain};
+use crate::earth::{Earth, Surface};
+use geodesy::Local;
 use crate::state::{Controls, State};
 
 /// Slip speeds (m/s) over which friction builds to its full value. Keeps
@@ -26,7 +27,7 @@ pub struct GroundLoads {
 /// The aircraft's motion as seen from the ground beneath it.
 struct Motion<'a> {
     local: &'a Local,
-    terrain: Terrain<'a>,
+    ground: Surface<'a>,
     /// Body to local NED.
     att: DQuat,
     /// Local NED, m/s.
@@ -38,7 +39,7 @@ impl Motion<'_> {
     /// How far a body-frame point is below the ground, m.
     fn depth(&self, point: DVec3) -> f64 {
         let at = self.local.offset(self.att * point);
-        (self.terrain)(at.lat, at.lon) - at.height
+        (self.ground)(at.lat, at.lon) - at.height
     }
 }
 
@@ -67,7 +68,7 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact) -> Option<(DVec3, 
 
 pub fn ground_loads(
     ac: &Aircraft,
-    terrain: Terrain,
+    earth: &Earth,
     s: &State,
     local: &Local,
     c: &Controls,
@@ -75,7 +76,7 @@ pub fn ground_loads(
     let to_ned = local.frame.conjugate();
     let m = Motion {
         local,
-        terrain,
+        ground: earth.ground,
         att: to_ned * s.att,
         vel: to_ned * s.vel,
         omega: s.omega,

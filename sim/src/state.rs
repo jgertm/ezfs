@@ -8,7 +8,8 @@ use glam::{DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 
 use crate::aircraft::Aircraft;
-use crate::geodesy::{Geodetic, Terrain, ned_frame, to_ecef};
+use crate::earth::Earth;
+use geodesy::{Geodetic, ned_frame, to_ecef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct State {
@@ -42,6 +43,7 @@ pub struct Controls {
 
 impl State {
     /// Level, at a position and true heading, moving forward at `speed`.
+    /// The position's height is above the ellipsoid.
     pub fn at(position: Geodetic, heading: f64, speed: f64) -> State {
         let att = ned_frame(position.lat, position.lon)
             * DQuat::from_euler(EulerRot::ZYX, heading, 0.0, 0.0);
@@ -56,9 +58,9 @@ impl State {
     }
 
     /// Standing still on the ground, wheels just touching.
-    pub fn parked(ac: &Aircraft, terrain: Terrain, lat: f64, lon: f64, heading: f64) -> State {
+    pub fn parked(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> State {
         let lowest = ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max);
-        let height = terrain(lat, lon) + lowest;
+        let height = (earth.ground)(lat, lon) + lowest;
         State::at(Geodetic { lat, lon, height }, heading, 0.0)
     }
 }

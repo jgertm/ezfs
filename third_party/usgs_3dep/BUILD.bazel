@@ -1,0 +1,18 @@
+# One target per source file, named for its north-west corner.
+[
+    alias(
+        name = tile,
+        actual = "@{}//file".format(tile),
+        visibility = ["//visibility:public"],
+    )
+    for tile in [
+        "n37w122",
+        "n37w123",
+        "n38w122",
+        "n38w123",
+        "n38w124",
+        "n39w122",
+        "n39w123",
+        "n39w124",
+    ]
+]

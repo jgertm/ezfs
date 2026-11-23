@@ -27,6 +27,7 @@ rust_shared_library(
     deps = [
         "//render",
         "//sim",
+        "//terrain",
         "@crates//:console_error_panic_hook",
         "@crates//:glam",
         "@crates//:js-sys",

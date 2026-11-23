@@ -1,0 +1,12 @@
+[package]
+name = "tiler"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clap = { workspace = true }
+geodesy = { path = "../geodesy" }
+miniz_oxide = { workspace = true }
+png = { workspace = true }
+terrain = { path = "../terrain" }
+tiff = { workspace = true }

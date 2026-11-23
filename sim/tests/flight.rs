@@ -1,8 +1,12 @@
-//! Scripted flights through the whole simulation, over a bare ellipsoid.
+//! Scripted flights through the whole simulation, over an earth with no
+//! terrain.
 
 use glam::{DQuat, DVec2, DVec3};
-use sim::geodesy::{self, sea_level};
-use sim::{Aircraft, Controls, DT, Geodetic, State, Telemetry, step, telemetry};
+use sim::geodesy;
+use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telemetry};
+
+/// Sea level on the ellipsoid, and nothing but sea.
+const EARTH: Earth = Earth::SMOOTH;
 
 fn aircraft() -> Aircraft {
     Aircraft::from_toml(include_str!("../../assets/aircraft/light_single.toml")).unwrap()
@@ -18,7 +22,7 @@ fn sydney() -> Geodetic {
 }
 
 fn parked(ac: &Aircraft, site: Geodetic, heading: f64) -> State {
-    State::parked(ac, &sea_level, site.lat, site.lon, heading)
+    State::parked(ac, &EARTH, site.lat, site.lon, heading)
 }
 
 fn airborne(site: Geodetic, altitude: f64, speed: f64, heading: f64) -> State {
@@ -33,14 +37,24 @@ fn fly(
     duration: f64,
     pilot: impl Fn(&State, &Telemetry) -> Controls,
 ) -> (State, Vec<Telemetry>) {
+    fly_over(ac, &EARTH, start, duration, pilot)
+}
+
+fn fly_over(
+    ac: &Aircraft,
+    earth: &Earth,
+    start: State,
+    duration: f64,
+    pilot: impl Fn(&State, &Telemetry) -> Controls,
+) -> (State, Vec<Telemetry>) {
     let steps = (duration / DT).round() as usize;
     let per_second = (1.0 / DT).round() as usize;
     (0..steps).fold((start, Vec::new()), |(s, mut trace), i| {
-        let t = telemetry(ac, &sea_level, &s);
+        let t = telemetry(ac, earth, &s);
         if i % per_second == 0 {
             trace.push(t);
         }
-        (step(ac, &sea_level, &s, &pilot(&s, &t), DT), trace)
+        (step(ac, earth, &s, &pilot(&s, &t), DT), trace)
     })
 }
 
@@ -53,38 +67,6 @@ fn track(start: &State, end: &State, heading: f64) -> DVec2 {
 }
 
 #[test]
-fn geodetic_coordinates_round_trip() {
-    for (lat, lon, height) in [
-        (37.4585, -122.1120, 2.0),
-        (-33.9461, 151.1772, 12_000.0),
-        (0.0, 0.0, -50.0),
-        (89.9, 45.0, 300.0),
-        (-90.0, 0.0, 0.0),
-    ] {
-        let g = Geodetic::from_degrees(lat, lon, height);
-        let back = geodesy::from_ecef(geodesy::to_ecef(g));
-        assert!((back.lat - g.lat).abs() < 1e-11, "{lat} {lon}: lat {}", back.lat);
-        assert!((back.height - g.height).abs() < 1e-4, "{lat} {lon}: height {}", back.height);
-        if lat.abs() < 90.0 {
-            assert!((back.lon - g.lon).abs() < 1e-11, "{lat} {lon}: lon {}", back.lon);
-        }
-    }
-}
-
-#[test]
-fn a_minute_of_latitude_is_a_nautical_mile() {
-    let south = Geodetic::from_degrees(37.0, -122.0, 0.0);
-    let north = Geodetic::from_degrees(37.0 + 1.0 / 60.0, -122.0, 0.0);
-    let distance = geodesy::to_ecef(north).distance(geodesy::to_ecef(south));
-    assert!((distance - 1852.0).abs() < 5.0, "{distance} m");
-
-    // The local frame agrees: the step is north, level, and nothing else.
-    let ned = geodesy::local(geodesy::to_ecef(south)).frame.conjugate()
-        * (geodesy::to_ecef(north) - geodesy::to_ecef(south));
-    assert!((ned.x - distance).abs() < 0.01 && ned.y.abs() < 1e-6, "{ned}");
-}
-
-#[test]
 fn parked_aircraft_stays_put() {
     let ac = aircraft();
     let start = parked(&ac, palo_alto(), 2.0);
@@ -93,7 +75,7 @@ fn parked_aircraft_stays_put() {
         ..Controls::default()
     };
     let (end, _) = fly(&ac, start, 20.0, |_, _| brakes);
-    let t = telemetry(&ac, &sea_level, &end);
+    let t = telemetry(&ac, &EARTH, &end);
 
     assert!(!end.crashed);
     assert!(t.on_ground);
@@ -103,6 +85,39 @@ fn parked_aircraft_stays_put() {
     assert!(t.pitch.abs() < 0.05, "sits at pitch {}", t.pitch);
     assert!(t.roll.abs() < 0.01, "sits at roll {}", t.roll);
     assert!((0.5..1.5).contains(&t.height), "sits {} m up", t.height);
+}
+
+#[test]
+fn altitude_is_measured_from_sea_level() {
+    let ac = aircraft();
+    // Sea level 30 m below the ellipsoid, as around San Francisco, and a
+    // plateau 500 m above the sea.
+    let sea_level = |_: f64, _: f64| -30.0;
+    let ground = |_: f64, _: f64| 470.0;
+    let earth = Earth {
+        ground: &ground,
+        sea_level: &sea_level,
+    };
+    let site = palo_alto();
+    let start = State::parked(&ac, &earth, site.lat, site.lon, 1.0);
+    let (end, _) = fly_over(&ac, &earth, start, 10.0, |_, _| Controls {
+        brake: 1.0,
+        ..Controls::default()
+    });
+    let t = telemetry(&ac, &earth, &end);
+
+    assert!(t.on_ground && !end.crashed);
+    assert!((0.5..1.5).contains(&t.height), "{} m above the ground", t.height);
+    assert!((500.5..501.5).contains(&t.altitude), "{} m above sea level", t.altitude);
+    let above_ellipsoid = geodesy::from_ecef(end.pos).height;
+    assert!((470.5..471.5).contains(&above_ellipsoid), "{above_ellipsoid} m above the ellipsoid");
+
+    // The air thins with altitude above the sea, not above the ellipsoid.
+    let cruise = State::at(Geodetic { height: 2970.0, ..site }, 0.0, 50.0);
+    let t = telemetry(&ac, &earth, &cruise);
+    assert!((t.altitude - 3000.0).abs() < 1e-6);
+    let expected = 50.0 * (sim::aero::density(3000.0) / sim::aero::SEA_LEVEL_DENSITY).sqrt();
+    assert!((t.ias - expected).abs() < 1e-9, "indicated {} m/s", t.ias);
 }
 
 #[test]
@@ -139,7 +154,7 @@ fn takes_off_and_climbs() {
         assert!(!end.crashed);
         let liftoff = trace.iter().position(|t| !t.on_ground).expect("never left the ground");
         assert!(liftoff < 30, "took {liftoff} s to lift off");
-        let t = telemetry(&ac, &sea_level, &end);
+        let t = telemetry(&ac, &EARTH, &end);
         assert!(t.altitude > 150.0, "only climbed to {} m", t.altitude);
         let flown = track(&start, &end, heading);
         assert!(flown.x > 2000.0, "only covered {} m", flown.x);
@@ -170,7 +185,7 @@ fn flies_hands_off() {
         assert!(t.roll.abs() < 0.5, "bank {} rad", t.roll);
         assert!(!t.stalled);
     }
-    let t = telemetry(&ac, &sea_level, &end);
+    let t = telemetry(&ac, &EARTH, &end);
     assert!(t.roll.abs() < 0.1, "still banked {} rad", t.roll);
     assert!((40.0..52.0).contains(&t.ias), "settled at {} m/s", t.ias);
     assert!(t.altitude > 500.0, "sank to {} m", t.altitude);
@@ -192,7 +207,7 @@ fn holds_a_heading_over_a_long_leg() {
     };
     let start = airborne(palo_alto(), 1000.0, 46.0, 0.0);
     let (end, trace) = fly(&ac, start, 600.0, pilot);
-    let t = telemetry(&ac, &sea_level, &end);
+    let t = telemetry(&ac, &EARTH, &end);
 
     assert!(!end.crashed);
     let north = (t.lat - palo_alto().lat) * geodesy::meridian_radius(t.lat);
@@ -216,7 +231,7 @@ fn glides_like_a_light_single() {
         ..Controls::default()
     });
     assert!(!end.crashed);
-    let lost = 2000.0 - telemetry(&ac, &sea_level, &end).altitude;
+    let lost = 2000.0 - telemetry(&ac, &EARTH, &end).altitude;
     let ratio = track(&start, &end, 3.0).length() / lost;
     assert!((7.0..12.0).contains(&ratio), "glide ratio {ratio}");
 }
@@ -234,7 +249,7 @@ fn stalls_and_recovers() {
     assert!(!end.crashed);
     assert!(trace[..15].iter().any(|t| t.stalled), "never stalled");
     assert!(trace[25..].iter().all(|t| !t.stalled), "did not recover");
-    assert!(telemetry(&ac, &sea_level, &end).altitude > 1000.0);
+    assert!(telemetry(&ac, &EARTH, &end).altitude > 1000.0);
 }
 
 #[test]

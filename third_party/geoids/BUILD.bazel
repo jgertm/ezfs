@@ -1,0 +1,11 @@
+alias(
+    name = "egm2008",
+    actual = "@egm2008//file",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "geoid18",
+    actual = "@geoid18//file",
+    visibility = ["//visibility:public"],
+)

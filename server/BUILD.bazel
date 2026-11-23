@@ -10,6 +10,7 @@ rust_binary(
     tags = ["ibazel_notify_changes"],
     deps = [
         "@crates//:axum",
+        "@crates//:clap",
         "@crates//:serde_json",
         "@crates//:tokio",
         "@crates//:tokio-stream",

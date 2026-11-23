@@ -1,0 +1,206 @@
+//! The shape of the earth and where things are on it.
+//!
+//! Positions are in ITRF2014 at epoch 2010.0, which WGS 84 (G2139) matches
+//! to within centimetres; this crate calls that frame WGS 84. ECEF is its
+//! earth-centred, earth-fixed axes: x through the equator at the prime
+//! meridian, z through the north pole. Geodetic coordinates are latitude,
+//! longitude and height above the WGS 84 ellipsoid. Angles are radians
+//! and lengths metres unless a name says otherwise.
+//!
+//! Height above the ellipsoid is not height above sea level: sea level
+//! follows the geoid, which is up to a hundred metres above or below the
+//! ellipsoid. See `sim::Earth`.
+
+mod frames;
+
+use glam::{DMat3, DQuat, DVec3};
+use serde::{Deserialize, Serialize};
+
+pub use frames::wgs84_to_nad83;
+
+/// An ellipsoid of revolution approximating the earth.
+#[derive(Clone, Copy, Debug)]
+pub struct Ellipsoid {
+    /// Equatorial radius, m.
+    pub a: f64,
+    /// Flattening.
+    pub f: f64,
+}
+
+/// The WGS 84 ellipsoid, which positions in this simulation refer to.
+pub const WGS84: Ellipsoid = Ellipsoid {
+    a: 6_378_137.0,
+    f: 1.0 / 298.257_223_563,
+};
+
+/// The GRS 80 ellipsoid, which NAD 83 refers to. A tenth of a millimetre
+/// flatter than WGS 84 at the poles.
+pub const GRS80: Ellipsoid = Ellipsoid {
+    a: 6_378_137.0,
+    f: 1.0 / 298.257_222_101,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Geodetic {
+    pub lat: f64,
+    pub lon: f64,
+    pub height: f64,
+}
+
+impl Geodetic {
+    pub fn from_degrees(lat: f64, lon: f64, height: f64) -> Geodetic {
+        Geodetic {
+            lat: lat.to_radians(),
+            lon: lon.to_radians(),
+            height,
+        }
+    }
+}
+
+impl Ellipsoid {
+    /// First eccentricity squared.
+    pub fn e2(&self) -> f64 {
+        self.f * (2.0 - self.f)
+    }
+
+    /// Radius of curvature east-west (in the prime vertical), m.
+    pub fn normal_radius(&self, lat: f64) -> f64 {
+        self.a / (1.0 - self.e2() * lat.sin().powi(2)).sqrt()
+    }
+
+    /// Radius of curvature north-south (along the meridian), m.
+    pub fn meridian_radius(&self, lat: f64) -> f64 {
+        self.a * (1.0 - self.e2()) / (1.0 - self.e2() * lat.sin().powi(2)).powf(1.5)
+    }
+
+    pub fn to_ecef(&self, g: Geodetic) -> DVec3 {
+        let (sin_lat, cos_lat) = g.lat.sin_cos();
+        let (sin_lon, cos_lon) = g.lon.sin_cos();
+        let n = self.normal_radius(g.lat);
+        DVec3::new(
+            (n + g.height) * cos_lat * cos_lon,
+            (n + g.height) * cos_lat * sin_lon,
+            (n * (1.0 - self.e2()) + g.height) * sin_lat,
+        )
+    }
+
+    pub fn from_ecef(&self, p: DVec3) -> Geodetic {
+        let e2 = self.e2();
+        let r = p.x.hypot(p.y);
+        // Fixed-point iteration on the latitude; each round shrinks the
+        // error by a factor of about e^2, so a few are enough for
+        // sub-millimetre accuracy anywhere near the surface.
+        let lat = (0..6).fold(p.z.atan2(r * (1.0 - e2)), |lat, _| {
+            (p.z + e2 * self.normal_radius(lat) * lat.sin()).atan2(r)
+        });
+        let (sin_lat, cos_lat) = lat.sin_cos();
+        let n = self.normal_radius(lat);
+        Geodetic {
+            lat,
+            lon: p.y.atan2(p.x),
+            // Either form works away from the pole or the equator; use
+            // whichever is well conditioned.
+            height: if cos_lat.abs() > sin_lat.abs() {
+                r / cos_lat - n
+            } else {
+                p.z / sin_lat - n * (1.0 - e2)
+            },
+        }
+    }
+}
+
+/// Radius of curvature east-west on the WGS 84 ellipsoid, m.
+pub fn normal_radius(lat: f64) -> f64 {
+    WGS84.normal_radius(lat)
+}
+
+/// Radius of curvature north-south on the WGS 84 ellipsoid, m.
+pub fn meridian_radius(lat: f64) -> f64 {
+    WGS84.meridian_radius(lat)
+}
+
+pub fn to_ecef(g: Geodetic) -> DVec3 {
+    WGS84.to_ecef(g)
+}
+
+pub fn from_ecef(p: DVec3) -> Geodetic {
+    WGS84.from_ecef(p)
+}
+
+/// Rotation from the local NED frame (north, east, down) at a point on
+/// the earth into ECEF.
+pub fn ned_frame(lat: f64, lon: f64) -> DQuat {
+    let (sin_lat, cos_lat) = lat.sin_cos();
+    let (sin_lon, cos_lon) = lon.sin_cos();
+    DQuat::from_mat3(&DMat3::from_cols(
+        DVec3::new(-sin_lat * cos_lon, -sin_lat * sin_lon, cos_lat),
+        DVec3::new(-sin_lon, cos_lon, 0.0),
+        DVec3::new(-cos_lat * cos_lon, -cos_lat * sin_lon, -sin_lat),
+    ))
+}
+
+/// Where a point is on the earth, and which way is north, east and down
+/// there.
+#[derive(Clone, Copy, Debug)]
+pub struct Local {
+    pub geodetic: Geodetic,
+    /// Rotates local NED vectors into ECEF.
+    pub frame: DQuat,
+}
+
+pub fn local(pos: DVec3) -> Local {
+    let geodetic = from_ecef(pos);
+    Local {
+        geodetic,
+        frame: ned_frame(geodetic.lat, geodetic.lon),
+    }
+}
+
+impl Local {
+    /// The geodetic position of a point a short NED offset away. Ignores
+    /// the earth's curvature over the offset, so only for nearby points.
+    pub fn offset(&self, ned: DVec3) -> Geodetic {
+        let g = self.geodetic;
+        Geodetic {
+            lat: g.lat + ned.x / (meridian_radius(g.lat) + g.height),
+            lon: g.lon + ned.y / ((normal_radius(g.lat) + g.height) * g.lat.cos()),
+            height: g.height - ned.z,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn geodetic_coordinates_round_trip() {
+        for (lat, lon, height) in [
+            (37.4585, -122.1120, 2.0),
+            (-33.9461, 151.1772, 12_000.0),
+            (0.0, 0.0, -50.0),
+            (89.9, 45.0, 300.0),
+            (-90.0, 0.0, 0.0),
+        ] {
+            let g = Geodetic::from_degrees(lat, lon, height);
+            let back = from_ecef(to_ecef(g));
+            assert!((back.lat - g.lat).abs() < 1e-11, "{lat} {lon}: lat {}", back.lat);
+            assert!((back.height - g.height).abs() < 1e-4, "{lat} {lon}: height {}", back.height);
+            if lat.abs() < 90.0 {
+                assert!((back.lon - g.lon).abs() < 1e-11, "{lat} {lon}: lon {}", back.lon);
+            }
+        }
+    }
+
+    #[test]
+    fn a_minute_of_latitude_is_a_nautical_mile() {
+        let south = Geodetic::from_degrees(37.0, -122.0, 0.0);
+        let north = Geodetic::from_degrees(37.0 + 1.0 / 60.0, -122.0, 0.0);
+        let distance = to_ecef(north).distance(to_ecef(south));
+        assert!((distance - 1852.0).abs() < 5.0, "{distance} m");
+
+        // The local frame agrees: the step is north, level, and nothing else.
+        let ned = local(to_ecef(south)).frame.conjugate() * (to_ecef(north) - to_ecef(south));
+        assert!((ned.x - distance).abs() < 0.01 && ned.y.abs() < 1e-6, "{ned}");
+    }
+}

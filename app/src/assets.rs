@@ -1,6 +1,6 @@
-//! Data files the app needs at startup. With hot reload they are fetched
-//! from the dev server so they can change without a rebuild; otherwise
-//! they are compiled in.
+//! Data files the app needs at startup. Small text files are fetched from
+//! the dev server with hot reload, so they can change without a rebuild,
+//! and compiled in otherwise. Large binary ones are always fetched.
 
 use wasm_bindgen::JsValue;
 
@@ -8,9 +8,9 @@ pub const AIRCRAFT: &str = "assets/aircraft/light_single.toml";
 pub const SHADER_COMMON: &str = "render/shaders/common.wgsl";
 pub const SHADER_WORLD: &str = "render/shaders/world.wgsl";
 pub const SHADER_AIRCRAFT: &str = "render/shaders/aircraft.wgsl";
+pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 
-#[cfg(feature = "hot_reload")]
-pub async fn load(path: &str) -> Result<String, JsValue> {
+async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 
@@ -21,7 +21,19 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
     if !response.ok() {
         return Err(format!("{path}: HTTP {}", response.status()).into());
     }
-    JsFuture::from(response.text()?)
+    Ok(response)
+}
+
+/// Fetches a binary data file. These are too large to compile in, so
+/// they come over the network in every build.
+pub async fn load_bytes(path: &str) -> Result<Vec<u8>, JsValue> {
+    let buffer = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.array_buffer()?).await?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+#[cfg(feature = "hot_reload")]
+pub async fn load(path: &str) -> Result<String, JsValue> {
+    wasm_bindgen_futures::JsFuture::from(fetch(path).await?.text()?)
         .await?
         .as_string()
         .ok_or_else(|| format!("{path}: not text").into())

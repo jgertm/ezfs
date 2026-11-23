@@ -1,0 +1,31 @@
+"""Geoid models: the height of sea level above the reference ellipsoid.
+
+Two grids, both public domain, as GeoTIFFs from the PROJ project's data
+mirror (https://cdn.proj.org):
+
+- egm2008: the global EGM2008 geoid from the US National
+  Geospatial-Intelligence Agency, on a 2.5 arc-minute grid, relative to
+  the WGS 84 ellipsoid. This is the simulation's sea level.
+- geoid18: GEOID18 from the US National Geodetic Survey for the
+  conterminous United States, on a 1 arc-minute grid. It relates NAVD 88
+  heights, which US elevation data uses, to NAD 83(2011) ellipsoid
+  heights.
+"""
+
+module(name = "geoids")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "egm2008",
+    downloaded_file_path = "egm2008.tif",
+    integrity = "sha256-QZHUce7+vyQJG1bbxgQ1PLO4z4zHDkSLua5WonK+8Xo=",
+    url = "https://cdn.proj.org/us_nga_egm08_25.tif",
+)
+
+http_file(
+    name = "geoid18",
+    downloaded_file_path = "geoid18.tif",
+    integrity = "sha256-+ppAesfuP1o2lACOS80JzpzCUEUvDDsRcApJYDQKvOI=",
+    url = "https://cdn.proj.org/us_noaa_g2018u0.tif",
+)

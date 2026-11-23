@@ -1,0 +1,5 @@
+alias(
+    name = "surface_30s",
+    actual = "@surface_30s//file",
+    visibility = ["//visibility:public"],
+)

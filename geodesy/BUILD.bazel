@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "geodesy",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "geodesy_test",
+    size = "small",
+    crate = ":geodesy",
+    edition = "2024",
+)

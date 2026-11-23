@@ -1,0 +1,46 @@
+# flightsim
+
+A browser flight simulator: Rust compiled to WebAssembly, drawn with wgpu,
+built with Bazel. `README.md` describes the layout, the world model and how
+to run things.
+
+## Direction
+
+The simulator is meant to become world-wide and to support many aircraft
+types, including supersonic ones. Design for that.
+
+- Do not leave correctness shortcuts for later. If something is only right
+  for one region, one aircraft or one flight regime (a datum treated as
+  another, a model valid only at low altitude or low speed), fix it when
+  you find it. If it cannot be fixed now, list it in the README's World
+  section and tell the user.
+- Reference frames and datums are exact: WGS 84 (ITRF2014, epoch 2010.0)
+  positions, heights above the WGS 84 ellipsoid, EGM2008 for sea level.
+  Convert source data in any other datum during the build.
+- Take published constants and parameters from their source and cite it in
+  the code. Test against an independent reference where one exists.
+
+## Conventions
+
+- Every binary parses its command line with a proper library: `clap`
+  (derive) in Rust, `argparse` or similar in Python. No hand-rolled
+  argument parsing.
+- Everything builds through Bazel with bzlmod, data included. Downloads
+  are pinned by checksum in a module under `third_party/`. Third-party
+  crates go in the root `Cargo.toml`; repin with
+  `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
+- Pure functions over plain data. The simulation is `step(aircraft, earth,
+  state, controls, dt) -> state`.
+- Prefer end-to-end tests: scripted flights for the flight model, checks of
+  built data against the real world for assets.
+- Document as you go: conventions and the world model in `README.md`, file
+  formats next to the code that reads them.
+
+## Running
+
+- `bazelisk test //...` runs everything. The first run downloads about
+  4 GB of source data.
+- `tools/ibazel run //server` is the dev server with hot reload, on port
+  8765. Under ibazel the server process survives rebuilds, so restart it
+  by hand after changing the server itself.
+- The machine is NixOS with no system C compiler; toolchains are hermetic.

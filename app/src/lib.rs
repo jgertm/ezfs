@@ -21,8 +21,8 @@ use flight::{Flight, Keys};
 use hud::Hud;
 use render::Renderer;
 use scene::Visual;
-use sim::Aircraft;
-use sim::geodesy::sea_level;
+use sim::{Aircraft, Earth};
+use terrain::Geoid;
 
 /// Longest frame the simulation will try to catch up on, s. A tab that
 /// was in the background resumes instead of fast-forwarding.
@@ -33,6 +33,7 @@ struct App {
     canvas: HtmlCanvasElement,
     aircraft: Aircraft,
     visual: Visual,
+    geoid: Geoid,
     site: Site,
     flight: Flight,
     keys: Keys,
@@ -43,6 +44,16 @@ struct App {
 }
 
 type Shared = Rc<RefCell<App>>;
+
+/// Runs `f` with the earth as it currently is: no terrain yet, so the
+/// ground everywhere is the sea.
+fn with_earth<R>(geoid: &Geoid, f: impl FnOnce(&Earth) -> R) -> R {
+    let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
+    f(&Earth {
+        ground: &sea_level,
+        sea_level: &sea_level,
+    })
+}
 
 fn error(e: impl ToString) -> JsValue {
     JsValue::from_str(&e.to_string())
@@ -75,10 +86,13 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.resize(size.0, size.1);
     }
 
-    app.flight = flight::tick(&app.aircraft, &sea_level, &app.flight, &app.keys, dt);
-    app.renderer
-        .render(&scene::view(&app.visual, &sea_level, &app.site, &app.flight));
-    let telemetry = sim::telemetry(&app.aircraft, &sea_level, &app.flight.state);
+    let (flight, view, telemetry) = with_earth(&app.geoid, |earth| {
+        let flight = flight::tick(&app.aircraft, earth, &app.flight, &app.keys, dt);
+        let view = scene::view(&app.visual, earth, &app.site, &flight);
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state))
+    });
+    app.flight = flight;
+    app.renderer.render(&view);
     app.hud.show(&hud::readouts(&app.flight, &telemetry));
 }
 
@@ -124,8 +138,9 @@ fn watch_keyboard(app: &Shared) {
             let app = &mut *app.borrow_mut();
             if !event.repeat() {
                 if let Some(command) = flight::command(&code) {
-                    app.flight =
-                        flight::apply(&app.aircraft, &sea_level, &app.site, &app.flight, command);
+                    app.flight = with_earth(&app.geoid, |earth| {
+                        flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
+                    });
                 }
                 if code == "KeyH" {
                     toggle_help(&app.window);
@@ -160,7 +175,7 @@ fn toggle_help(window: &Window) {
 #[cfg(feature = "hot_reload")]
 fn on_change(app: &Shared, paths: Vec<String>) {
     let changed = move |suffix: &str| paths.iter().any(|p| p.ends_with(suffix));
-    if changed(".wasm") || changed(".js") || changed(".html") {
+    if changed(".wasm") || changed(".js") || changed(".html") || changed(".geoid") {
         reload::reload_page(&app.borrow().flight);
         return;
     }
@@ -220,6 +235,7 @@ async fn run() -> Result<(), JsValue> {
     let aircraft = Aircraft::from_toml(&text).map_err(error)?;
     let visual = Visual::from_toml(&text).map_err(error)?;
     let shaders = assets::shaders().await?;
+    let geoid = Geoid::decode(&assets::load_bytes(assets::GEOID).await?).map_err(error)?;
 
     let (width, height) = pixel_size(&window, &canvas);
     canvas.set_width(width);
@@ -243,7 +259,10 @@ async fn run() -> Result<(), JsValue> {
 
     let site = airport::site(&airport::KPAO);
     let app = Rc::new(RefCell::new(App {
-        flight: restored.unwrap_or_else(|| Flight::on_runway(&aircraft, &sea_level, &site)),
+        flight: restored.unwrap_or_else(|| {
+            with_earth(&geoid, |earth| Flight::on_runway(&aircraft, earth, &site))
+        }),
+        geoid,
         site,
         window,
         canvas,

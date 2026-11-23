@@ -5,6 +5,7 @@ filegroup(
         "index.html",
         "//app",
         "//assets:aircraft",
+        "//assets/geoid:egm2008",
         "//render:shaders",
     ],
     visibility = ["//visibility:public"],

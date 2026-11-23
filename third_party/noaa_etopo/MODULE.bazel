@@ -1,0 +1,18 @@
+"""ETOPO 2022: a global relief model from the US National Centers for
+Environmental Information. Public domain. doi:10.25921/fd45-gt74
+
+The 30 arc-second ice-surface grid: land elevation, sea-floor depth under
+the oceans, and the top of the ice over Greenland and Antarctica. Heights
+are in metres above the EGM2008 geoid at WGS 84 positions.
+"""
+
+module(name = "noaa_etopo")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "surface_30s",
+    downloaded_file_path = "etopo_2022_30s_surface.tif",
+    integrity = "sha256-hjCrxAHMa90wtQemjT657aW2X1Y29xmeSx7v1Ha1qeI=",
+    url = "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/30s/30s_surface_elev_gtif/ETOPO_2022_v1_30s_N90W180_surface.tif",
+)

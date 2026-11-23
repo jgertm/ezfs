@@ -1,0 +1,99 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//terrain:tiles.bzl", "ocean_mask", "terrain_index", "terrain_tiles")
+
+# All the terrain there is. Sets must not overlap; each tile belongs to
+# one of them.
+terrain_index(
+    name = "terrain",
+    sets = [
+        ":bay_area",
+        ":world",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The whole earth, coarsely: about 600 m between samples at the finest
+# level, from the ETOPO 2022 relief model. Regional sets go one level
+# below its leaves.
+terrain_tiles(
+    name = "world",
+    block_level = 3,
+    egm2008 = "@geoids//:egm2008",
+    leaf_level = 7,
+    ocean = ":etopo_ocean",
+    preview_level = 3,
+    root_level = 0,
+    roots = [
+        (0, 0),
+        (1, 0),
+    ],
+    sea_level = "//assets/geoid:egm2008",
+    source_datum = "wgs84-egm2008",
+    sources = ["@noaa_etopo//:surface_30s"],
+)
+
+ocean_mask(
+    name = "etopo_ocean",
+    src = "@noaa_etopo//:surface_30s",
+)
+
+# The greater San Francisco Bay Area: Monterey Bay to Santa Rosa, the
+# coast to the edge of the Central Valley. Nine root tiles of about 0.7
+# degrees, cut down to about 10 m sample spacing.
+terrain_tiles(
+    name = "bay_area",
+    leaf_level = 13,
+    preview_level = 10,
+    root_level = 8,
+    sea_level = "//assets/geoid:egm2008",
+    source_datum = "nad83-navd88",
+    egm2008 = "@geoids//:egm2008",
+    # Beyond the 3DEP files, to the east and out to sea, heights come from
+    # the world's relief model.
+    fallback = "@noaa_etopo//:surface_30s",
+    fallback_ocean = ":etopo_ocean",
+    geoid18 = "@geoids//:geoid18",
+    roots = [
+        (x, y)
+        for y in [180, 181, 182]
+        for x in [81, 82, 83]
+    ],
+    sources = {
+        tile: "@usgs_3dep//:" + tile
+        for tile in [
+            "n37w122",
+            "n37w123",
+            "n38w122",
+            "n38w123",
+            "n38w124",
+            "n39w122",
+            "n39w123",
+            "n39w124",
+        ]
+    },
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "bay_area_test",
+    size = "small",
+    srcs = ["bay_area_test.rs"],
+    data = [
+        ":terrain",
+        "//assets/geoid:egm2008",
+    ],
+    edition = "2024",
+    deps = ["//terrain"],
+)
+
+rust_test(
+    name = "world_test",
+    size = "small",
+    srcs = ["world_test.rs"],
+    data = [
+        ":terrain",
+        "//assets/geoid:egm2008",
+    ],
+    edition = "2024",
+    deps = ["//terrain"],
+)

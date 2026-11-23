@@ -4,6 +4,27 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_rust", version = "0.75.0")
 bazel_dep(name = "rules_rust_wasm_bindgen", version = "0.75.0")
 
+# Source elevation data. A local module: it only declares downloads.
+bazel_dep(name = "usgs_3dep")
+local_path_override(
+    module_name = "usgs_3dep",
+    path = "third_party/usgs_3dep",
+)
+
+# Geoid models, likewise.
+bazel_dep(name = "geoids")
+local_path_override(
+    module_name = "geoids",
+    path = "third_party/geoids",
+)
+
+# Global relief model, likewise.
+bazel_dep(name = "noaa_etopo")
+local_path_override(
+    module_name = "noaa_etopo",
+    path = "third_party/noaa_etopo",
+)
+
 # C toolchain for linking host tools and tests. Zig-based, so nothing has
 # to be installed on the machine.
 bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")

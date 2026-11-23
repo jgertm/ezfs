@@ -5,7 +5,8 @@ use glam::{DQuat, DVec3};
 
 use crate::aero::{aero_loads, air_data};
 use crate::aircraft::Aircraft;
-use crate::geodesy::{Terrain, local};
+use crate::earth::Earth;
+use geodesy::local;
 use crate::ground::ground_loads;
 use crate::state::{Controls, State};
 
@@ -15,14 +16,15 @@ pub const GRAVITY: f64 = 9.80665;
 pub const DT: f64 = 1.0 / 250.0;
 
 /// Advances the simulation by `dt` seconds. A crashed aircraft stays put.
-pub fn step(ac: &Aircraft, terrain: Terrain, s: &State, c: &Controls, dt: f64) -> State {
+pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> State {
     if s.crashed {
         return *s;
     }
     let local = local(s.pos);
-    let air = air_data(s, local.geodetic.height);
+    let g = local.geodetic;
+    let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon));
     let aero = aero_loads(ac, &air, s.omega, c);
-    let ground = ground_loads(ac, terrain, s, &local, c);
+    let ground = ground_loads(ac, earth, s, &local, c);
     if ground.crashed {
         return State { crashed: true, ..*s };
     }

@@ -6,7 +6,7 @@
 use glam::{DMat3, DQuat, DVec2, DVec3, Vec3};
 use render::{Cuboid, Ground, Runway, View};
 use serde::Deserialize;
-use sim::Terrain;
+use sim::Earth;
 use sim::geodesy::{self, meridian_radius, normal_radius};
 
 use crate::airport::Site;
@@ -68,7 +68,7 @@ fn look_at(eye: DVec3, target: DVec3, up: DVec3) -> DQuat {
 }
 
 /// Where the camera is and which way it faces, in ECEF.
-fn camera(visual: &Visual, terrain: Terrain, flight: &Flight) -> (DVec3, DQuat, f32) {
+fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32) {
     let state = &flight.state;
     match flight.camera {
         Camera::Cockpit => (
@@ -81,7 +81,7 @@ fn camera(visual: &Visual, terrain: Terrain, flight: &Flight) -> (DVec3, DQuat, 
             let local = geodesy::local(state.pos);
             let (sin, cos) = flight.chase_heading.sin_cos();
             let behind = local.offset(DVec3::new(-13.0 * cos, -13.0 * sin, -3.0));
-            let floor = terrain(behind.lat, behind.lon) + 0.5;
+            let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
             let eye = geodesy::to_ecef(geodesy::Geodetic {
                 height: behind.height.max(floor),
                 ..behind
@@ -92,8 +92,8 @@ fn camera(visual: &Visual, terrain: Terrain, flight: &Flight) -> (DVec3, DQuat, 
     }
 }
 
-pub fn view(visual: &Visual, terrain: Terrain, site: &Site, flight: &Flight) -> View {
-    let (camera_pos, camera_rot, fov_y) = camera(visual, terrain, flight);
+pub fn view(visual: &Visual, earth: &Earth, site: &Site, flight: &Flight) -> View {
+    let (camera_pos, camera_rot, fov_y) = camera(visual, earth, flight);
     let local = geodesy::local(camera_pos);
     let g = local.geodetic;
     let north = local.frame * DVec3::X;
@@ -115,7 +115,7 @@ pub fn view(visual: &Visual, terrain: Terrain, site: &Site, flight: &Flight) -> 
         sun_dir: (east * 0.35 + up * 0.7 - north * 0.6).normalize().as_vec3(),
         ground: Ground {
             up: up.as_vec3(),
-            height: g.height - terrain(g.lat, g.lon),
+            height: g.height - (earth.ground)(g.lat, g.lon),
             // The sphere that best fits the ellipsoid here.
             radius: (meridian_radius(g.lat) * normal_radius(g.lat)).sqrt(),
             east: pattern_east.as_vec3(),

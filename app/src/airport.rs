@@ -51,11 +51,14 @@ pub fn site(airport: &Airport) -> Site {
 }
 
 impl Site {
-    /// The point `along` metres down the runway from its centre and
-    /// `height` metres above the ellipsoid.
-    pub fn on_centreline(&self, along: f64, height: f64) -> Geodetic {
+    /// Latitude and longitude of the point `along` metres down the runway
+    /// from its centre, on the ellipsoid.
+    pub fn on_centreline(&self, along: f64) -> Geodetic {
         let (sin, cos) = self.heading.sin_cos();
         let level = geodesy::from_ecef(self.centre + self.frame * DVec3::new(cos, sin, 0.0) * along);
-        Geodetic { height, ..level }
+        Geodetic {
+            height: 0.0,
+            ..level
+        }
     }
 }

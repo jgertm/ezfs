@@ -1,0 +1,39 @@
+"""Elevation data from the USGS 3D Elevation Program (3DEP).
+
+The 1/3 arc-second seamless DEM: about 10 m sample spacing, heights in
+metres above NAVD88, as one GeoTIFF per degree of latitude and longitude.
+Public domain. Files are named for their north-west corner, so n38w123
+covers 37 to 38 north, 123 to 122 west.
+
+USGS republishes files under new dates; each is pinned here by its dated
+name and checksum. To add or update one, find the name with
+
+    curl 'https://prd-tnm.s3.amazonaws.com/?list-type=2&prefix=StagedProducts/Elevation/13/TIFF/historical/n38w123/'
+
+and take the checksum Bazel reports on the first download.
+"""
+
+module(name = "usgs_3dep")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+_BASE = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical"
+
+[
+    http_file(
+        name = tile,
+        downloaded_file_path = tile + ".tif",
+        integrity = integrity,
+        url = "{}/{}/USGS_13_{}_{}.tif".format(_BASE, tile, tile, date),
+    )
+    for tile, date, integrity in [
+        ("n37w122", "20250826", "sha256-eGrXPcA+XHzeJrKFYx7wQZjjhqyD0+kayMHld+f9zYA="),
+        ("n37w123", "20210617", "sha256-Pzbdk4SMAclzIupSo98DRNql7+RmxXquE5sIyaSQruY="),
+        ("n38w122", "20250826", "sha256-1t1SvQHvgdivBqM22IHKcwg+FROfIsLoQmLneqE4/7Q="),
+        ("n38w123", "20250826", "sha256-c8mTXTt1DAHxmyknYFR7jC2woci+s+4KrqN1QltxNTg="),
+        ("n38w124", "20200115", "sha256-mdRiyVP2tTDsoY0ZE+G7gzE33Rv2qjcTLl3rX0x5E00="),
+        ("n39w122", "20250520", "sha256-dtodCVg5VTv9o8+NxGRpW0W5B70HVbN5qyIVz6G7QWs="),
+        ("n39w123", "20260601", "sha256-aOG9+ZcExbt6uBNjVPOaNAG8W92IibCGM2pLXiWcZfk="),
+        ("n39w124", "20260601", "sha256-6hKwJ+g6Znu5eztNsldPk3h2ArYs1dQ2B5j7j+gC2t8="),
+    ]
+]

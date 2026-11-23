@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use sim::{Aircraft, Controls, DT, State, Terrain, step};
+use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, step};
 
 use crate::airport::Site;
 
@@ -51,10 +51,10 @@ pub fn command(code: &str) -> Option<Command> {
 
 impl Flight {
     /// Lined up at the start of the runway.
-    pub fn on_runway(ac: &Aircraft, terrain: Terrain, site: &Site) -> Flight {
-        let start = site.on_centreline(30.0 - site.length / 2.0, 0.0);
+    pub fn on_runway(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
+        let start = site.on_centreline(30.0 - site.length / 2.0);
         Flight {
-            state: State::parked(ac, terrain, start.lat, start.lon, site.heading),
+            state: State::parked(ac, earth, start.lat, start.lon, site.heading),
             controls: Controls::default(),
             camera: Camera::Chase,
             paused: false,
@@ -63,23 +63,27 @@ impl Flight {
         }
     }
 
-    /// On final for the runway: 5 km out, 300 m up, at 90 kt.
-    pub fn in_air(ac: &Aircraft, terrain: Terrain, site: &Site) -> Flight {
-        let start = site.on_centreline(-5000.0 - site.length / 2.0, 300.0);
+    /// On final for the runway: 5 km out, 300 m above the runway, at 90 kt.
+    pub fn in_air(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
+        let threshold = site.on_centreline(-site.length / 2.0);
+        let start = Geodetic {
+            height: (earth.ground)(threshold.lat, threshold.lon) + 300.0,
+            ..site.on_centreline(-5000.0 - site.length / 2.0)
+        };
         Flight {
             state: State::at(start, site.heading, 46.0),
             controls: Controls {
                 throttle: 0.5,
                 ..Controls::default()
             },
-            ..Flight::on_runway(ac, terrain, site)
+            ..Flight::on_runway(ac, earth, site)
         }
     }
 }
 
 pub fn apply(
     ac: &Aircraft,
-    terrain: Terrain,
+    earth: &Earth,
     site: &Site,
     flight: &Flight,
     command: Command,
@@ -87,11 +91,11 @@ pub fn apply(
     match command {
         Command::StartOnRunway => Flight {
             camera: flight.camera,
-            ..Flight::on_runway(ac, terrain, site)
+            ..Flight::on_runway(ac, earth, site)
         },
         Command::StartInAir => Flight {
             camera: flight.camera,
-            ..Flight::in_air(ac, terrain, site)
+            ..Flight::in_air(ac, earth, site)
         },
         Command::ToggleCamera => Flight {
             camera: match flight.camera {
@@ -140,7 +144,7 @@ fn angle_between(from: f64, to: f64) -> f64 {
 }
 
 /// Advances the session by one rendered frame of `dt` seconds.
-pub fn tick(ac: &Aircraft, terrain: Terrain, flight: &Flight, keys: &Keys, dt: f64) -> Flight {
+pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, keys: &Keys, dt: f64) -> Flight {
     if flight.paused {
         return *flight;
     }
@@ -148,9 +152,9 @@ pub fn tick(ac: &Aircraft, terrain: Terrain, flight: &Flight, keys: &Keys, dt: f
     let time = flight.leftover + dt;
     let steps = (time / DT).floor();
     let state = (0..steps as usize)
-        .fold(flight.state, |s, _| step(ac, terrain, &s, &controls, DT));
+        .fold(flight.state, |s, _| step(ac, earth, &s, &controls, DT));
 
-    let heading = sim::telemetry(ac, terrain, &state).heading;
+    let heading = sim::telemetry(ac, earth, &state).heading;
     let follow = 1.0 - (-3.0 * dt).exp();
     Flight {
         state,

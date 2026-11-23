@@ -1,0 +1,18 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+# Cuts source elevation data into terrain tiles. Run by the rules in
+# //terrain:tiles.bzl, not by hand.
+rust_binary(
+    name = "tiler",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//terrain",
+        "@crates//:clap",
+        "@crates//:miniz_oxide",
+        "@crates//:png",
+        "@crates//:tiff",
+    ],
+)

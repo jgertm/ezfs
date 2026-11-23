@@ -1,0 +1,12 @@
+load("//terrain:tiles.bzl", "geoid_model")
+
+# Where mean sea level is, world-wide: EGM2008 on a 5 arc-minute grid.
+# The source is on a 2.5 arc-minute grid; thinning it changes no value by
+# more than half a metre, and the build checks that.
+geoid_model(
+    name = "egm2008",
+    src = "@geoids//:egm2008",
+    cells_per_degree = 12,
+    max_error = "0.5",
+    visibility = ["//visibility:public"],
+)

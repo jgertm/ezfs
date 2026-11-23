@@ -22,10 +22,21 @@ use axum::routing::get;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
+use clap::Parser;
 use tower_http::CompressionLevel;
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::CompressionLayer;
 
+#[derive(Parser)]
+#[command(about = "Serves the simulator for development, with hot reload")]
+struct Cli {
+    /// Port to listen on, on all interfaces
+    #[arg(default_value_t = 8765)]
+    port: u16,
+}
+
 const INDEX: &str = "web/index.html";
+const BINARY: &str = "application/octet-stream";
 
 type Hashes = BTreeMap<String, u64>;
 
@@ -43,6 +54,8 @@ fn content_type(path: &Path) -> &'static str {
         Some("wasm") => "application/wasm",
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
+        // Terrain data, already compressed.
+        Some("ter" | "geoid") => BINARY,
         _ => "text/plain; charset=utf-8",
     }
 }
@@ -158,7 +171,7 @@ async fn main() -> io::Result<()> {
         root: Arc::new(std::env::current_dir()?),
         changes: broadcast::channel(16).0,
     };
-    let port = std::env::args().nth(1).unwrap_or_else(|| "8765".into());
+    let port = Cli::parse().port;
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
         .await
         .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on port {port}: {e}")))?;
@@ -171,9 +184,14 @@ async fn main() -> io::Result<()> {
     let app = Router::new()
         .route("/events", get(events))
         .fallback(file)
-        // Compresses everything but the event stream. The fastest level
-        // already shrinks the wasm severalfold.
-        .layer(CompressionLayer::new().quality(CompressionLevel::Fastest))
+        // Compresses text and wasm, at the fastest level, which already
+        // shrinks the wasm severalfold. The event stream and data that is
+        // compressed in the file are left alone.
+        .layer(
+            CompressionLayer::new()
+                .quality(CompressionLevel::Fastest)
+                .compress_when(DefaultPredicate::new().and(NotForContentType::new(BINARY))),
+        )
         .with_state(site);
     axum::serve(listener, app).await
 }

@@ -1,0 +1,388 @@
+"""Builds terrain tiles from source elevation data."""
+
+def _source_bounds(name):
+    """Latitude and longitude covered by a 3DEP file, from its name.
+
+    Files are named for their north-west corner: n38w123 covers 37 to 38
+    north and 123 to 122 west.
+    """
+    north = int(name[1:3]) * (1 if name[0] == "n" else -1)
+    west = int(name[4:7]) * (-1 if name[3] == "w" else 1)
+    return struct(south = north - 1, west = west, north = north, east = west + 1)
+
+def _overlaps(source, level, x, y):
+    size = 180.0 / (1 << level)
+    west = x * size - 180
+    south = y * size - 90
+    return (source.west < west + size and west < source.east and
+            source.south < south + size and south < source.north)
+
+def _block_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    args = ctx.actions.args()
+    args.add("block")
+    args.add("--level", ctx.attr.level)
+    args.add("--x", ctx.attr.x)
+    args.add("--y", ctx.attr.y)
+    args.add("--leaf", ctx.attr.leaf_level)
+    args.add("--datum", ctx.attr.datum)
+    args.add("--egm2008", ctx.file.egm2008)
+    inputs = ctx.files.srcs + [ctx.file.egm2008]
+    for flag, file in [
+        ("--geoid18", ctx.file.geoid18),
+        ("--ocean", ctx.file.ocean),
+        ("--fallback", ctx.file.fallback),
+        ("--fallback-ocean", ctx.file.fallback_ocean),
+    ]:
+        if file:
+            args.add(flag, file)
+            inputs.append(file)
+    args.add("--out", out.path)
+    args.add_all(ctx.files.srcs)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = inputs,
+        outputs = [out],
+        mnemonic = "TerrainBlock",
+        progress_message = "Cutting terrain tiles for %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_block = rule(
+    implementation = _block_impl,
+    doc = "One quadtree tile and everything below it, as a directory of tile files.",
+    attrs = {
+        "level": attr.int(mandatory = True),
+        "x": attr.int(mandatory = True),
+        "y": attr.int(mandatory = True),
+        "leaf_level": attr.int(mandatory = True),
+        "srcs": attr.label_list(allow_files = [".tif"]),
+        "datum": attr.string(mandatory = True, values = ["nad83-navd88", "wgs84-egm2008"]),
+        "egm2008": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "geoid18": attr.label(allow_single_file = [".tif"]),
+        "ocean": attr.label(allow_single_file = [".ocean"]),
+        "fallback": attr.label(allow_single_file = [".tif"]),
+        "fallback_ocean": attr.label(allow_single_file = [".ocean"]),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
+def _top_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    args = ctx.actions.args()
+    args.add("top")
+    args.add("--level", ctx.attr.level)
+    args.add("--x", ctx.attr.x)
+    args.add("--y", ctx.attr.y)
+    args.add("--block-level", ctx.attr.block_level)
+    args.add("--out", out.path)
+    args.add_all(ctx.files.blocks, expand_directories = False)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = ctx.files.blocks,
+        outputs = [out],
+        mnemonic = "TerrainTop",
+        progress_message = "Building the upper levels of %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_top = rule(
+    implementation = _top_impl,
+    doc = "The levels of a root tile above its blocks, built from the blocks' top tiles.",
+    attrs = {
+        "level": attr.int(mandatory = True),
+        "x": attr.int(mandatory = True),
+        "y": attr.int(mandatory = True),
+        "block_level": attr.int(mandatory = True),
+        "blocks": attr.label_list(mandatory = True),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
+def _ocean_mask_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".ocean")
+    args = ctx.actions.args()
+    args.add("ocean")
+    args.add("--out", out)
+    args.add(ctx.file.src)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = [ctx.file.src],
+        outputs = [out],
+        mnemonic = "OceanMask",
+        progress_message = "Finding the ocean in %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+ocean_mask = rule(
+    implementation = _ocean_mask_impl,
+    doc = """Which cells of a global relief model are open ocean.
+
+Relief models give the sea floor there; tiles hold the sea surface.""",
+    attrs = {
+        "src": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
+TileSetInfo = provider(
+    doc = "What a set of terrain tiles holds.",
+    fields = {
+        "name": "the set's name",
+        "dir": "workspace-relative directory holding its files",
+        "root_level": "quadtree level of its root tiles",
+        "block_level": "quadtree level its files are grouped into directories at",
+        "leaf_level": "finest level it holds",
+        "roots": "list of (x, y) of its root tiles",
+    },
+)
+
+def _tile_set_impl(ctx):
+    return [
+        DefaultInfo(files = depset(ctx.files.blocks)),
+        TileSetInfo(
+            name = ctx.label.name,
+            dir = ctx.label.package,
+            root_level = ctx.attr.root_level,
+            block_level = ctx.attr.block_level,
+            leaf_level = ctx.attr.leaf_level,
+            roots = [[int(n) for n in root.split(",")] for root in ctx.attr.roots],
+        ),
+    ]
+
+_tile_set = rule(
+    implementation = _tile_set_impl,
+    attrs = {
+        "root_level": attr.int(mandatory = True),
+        "block_level": attr.int(mandatory = True),
+        "leaf_level": attr.int(mandatory = True),
+        "roots": attr.string_list(mandatory = True),
+        "blocks": attr.label_list(mandatory = True),
+    },
+)
+
+def _holds(tile_set, level, x, y):
+    """Whether a set holds the tile at (level, x, y)."""
+    if level < tile_set.root_level or level > tile_set.leaf_level:
+        return False
+    up = level - tile_set.root_level
+    return [x >> up, y >> up] in tile_set.roots
+
+def _terrain_index_impl(ctx):
+    sets = [target[TileSetInfo] for target in ctx.attr.sets]
+
+    # Sets are whole subtrees, so two overlap exactly when a root of one
+    # is held by the other.
+    for n, a in enumerate(sets):
+        for b in sets[n + 1:]:
+            for one, other in [(a, b), (b, a)]:
+                for x, y in one.roots:
+                    if _holds(other, one.root_level, x, y):
+                        fail("tile sets %s and %s both hold tile %d/%d/%d" %
+                             (a.name, b.name, one.root_level, x, y))
+
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    ctx.actions.write(out, json.encode_indent({
+        "format": 1,
+        "sets": [
+            {
+                "name": s.name,
+                "dir": s.dir,
+                "root_level": s.root_level,
+                "block_level": s.block_level,
+                "leaf_level": s.leaf_level,
+                "roots": s.roots,
+            }
+            for s in sets
+        ],
+    }, indent = "  ") + "\n")
+    return [DefaultInfo(files = depset(
+        [out],
+        transitive = [target[DefaultInfo].files for target in ctx.attr.sets],
+    ))]
+
+terrain_index = rule(
+    implementation = _terrain_index_impl,
+    doc = """All terrain there is: an index of tile sets, and their tiles.
+
+The index, `<name>.json`, says which tiles exist and where their files
+are; `terrain::Index` reads it. Sets must not overlap.""",
+    attrs = {
+        "sets": attr.label_list(mandatory = True, providers = [TileSetInfo]),
+    },
+)
+
+def _preview_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".png")
+    args = ctx.actions.args()
+    args.add("preview")
+    args.add("--level", ctx.attr.level)
+    args.add("--sea-level", ctx.file.sea_level)
+    args.add("--out", out)
+    args.add_all(ctx.files.blocks, expand_directories = False)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = ctx.files.blocks + [ctx.file.sea_level],
+        outputs = [out],
+        mnemonic = "TerrainPreview",
+        progress_message = "Drawing %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_preview = rule(
+    implementation = _preview_impl,
+    attrs = {
+        "level": attr.int(mandatory = True),
+        "blocks": attr.label_list(mandatory = True),
+        "sea_level": attr.label(mandatory = True, allow_single_file = [".geoid"]),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
+def _geoid_model_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".geoid")
+    args = ctx.actions.args()
+    args.add("geoid")
+    args.add("--cells-per-degree", ctx.attr.cells_per_degree)
+    args.add("--max-error", ctx.attr.max_error)
+    args.add("--out", out)
+    args.add(ctx.file.src)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = [ctx.file.src],
+        outputs = [out],
+        mnemonic = "GeoidModel",
+        progress_message = "Building geoid model %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+geoid_model = rule(
+    implementation = _geoid_model_impl,
+    doc = """The simulation's model of sea level, thinned from a published global geoid grid.
+
+The build fails if thinning changes any value of the source by more than
+`max_error` metres.""",
+    attrs = {
+        "src": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "cells_per_degree": attr.int(mandatory = True),
+        "max_error": attr.string(mandatory = True),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
+def terrain_tiles(
+        name,
+        root_level,
+        leaf_level,
+        roots,
+        sources,
+        source_datum,
+        egm2008,
+        sea_level,
+        geoid18 = None,
+        ocean = None,
+        fallback = None,
+        fallback_ocean = None,
+        block_level = None,
+        preview_level = None,
+        **kwargs):
+    """A set of terrain tiles: every tile under each of the given root tiles.
+
+    Tiles hold heights above the WGS 84 ellipsoid at WGS 84 positions,
+    whatever the source data uses; `source_datum` says what that is.
+
+    The set is built in blocks: one action for each tile at `block_level`
+    and everything below it, into a directory named
+    `<name>_<block level>_<x>_<y>` holding tiles at `<level>/<x>/<y>.ter`.
+    If the blocks are below the roots, one more action per root builds the
+    levels above them into `<name>_top_<root level>_<x>_<y>`. List the set
+    in a `terrain_index` to publish it.
+
+    Args:
+      name: the set's name, and the target for all its tiles.
+      root_level: quadtree level of the root tiles.
+      leaf_level: finest level to build.
+      roots: (x, y) addresses of the root tiles.
+      sources: source elevation files. Either a dict from 3DEP tile name
+        (n38w123) to label, of which each block gets those it overlaps, or
+        a list of labels that every block gets.
+      source_datum: the datums of the sources. "nad83-navd88" is NAVD 88
+        heights at NAD 83(2011) positions; "wgs84-egm2008" is heights
+        above the EGM2008 geoid at WGS 84 positions.
+      egm2008: the EGM2008 geoid model, as a GeoTIFF.
+      sea_level: the simulation's geoid model, used to draw the preview.
+      geoid18: the GEOID18 geoid model, for "nad83-navd88" sources.
+      ocean: the ocean mask of a "wgs84-egm2008" source.
+      fallback: a global relief model in "wgs84-egm2008" to take heights
+        from where the sources have none.
+      fallback_ocean: the ocean mask of `fallback`.
+      block_level: quadtree level to build in blocks at; the root level
+        unless given. Lower it for a set whose roots are too large to hold
+        in memory at the leaf level.
+      preview_level: if set, also draw `<name>_preview.png` at this level.
+      **kwargs: passed to the set's target.
+    """
+    if block_level == None:
+        block_level = root_level
+    span = 1 << (block_level - root_level)
+
+    blocks = []
+    for root_x, root_y in roots:
+        for x in range(root_x * span, (root_x + 1) * span):
+            for y in range(root_y * span, (root_y + 1) * span):
+                block = "%s_%d_%d_%d" % (name, block_level, x, y)
+                _block(
+                    name = block,
+                    level = block_level,
+                    x = x,
+                    y = y,
+                    leaf_level = leaf_level,
+                    datum = source_datum,
+                    egm2008 = egm2008,
+                    geoid18 = geoid18,
+                    ocean = ocean,
+                    fallback = fallback,
+                    fallback_ocean = fallback_ocean,
+                    srcs = sources if type(sources) == "list" else [
+                        label
+                        for tile, label in sources.items()
+                        if _overlaps(_source_bounds(tile), block_level, x, y)
+                    ],
+                )
+                blocks.append(block)
+
+    tops = []
+    if block_level > root_level:
+        for x, y in roots:
+            top = "%s_top_%d_%d_%d" % (name, root_level, x, y)
+            _top(
+                name = top,
+                level = root_level,
+                x = x,
+                y = y,
+                block_level = block_level,
+                blocks = blocks,
+            )
+            tops.append(top)
+
+    _tile_set(
+        name = name,
+        root_level = root_level,
+        block_level = block_level,
+        leaf_level = leaf_level,
+        roots = ["%d,%d" % (x, y) for x, y in roots],
+        blocks = blocks + tops,
+        **kwargs
+    )
+    if preview_level != None:
+        _preview(
+            name = name + "_preview",
+            level = preview_level,
+            blocks = blocks,
+            sea_level = sea_level,
+        )
