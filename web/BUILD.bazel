@@ -2,12 +2,15 @@
 filegroup(
     name = "site",
     srcs = [
+        "bench.html",
         "index.html",
         "//app",
         "//assets/aircraft/c172sp",
         "//assets/aircraft/c172sp:flight.toml",
         "//assets/geoid:egm2008",
         "//assets/terrain",
+        # The scenes the benchmark page goes through: gallery/scenes.json.
+        "//gallery:gallery_scenes",
         "//render:shaders",
     ],
     visibility = ["//visibility:public"],

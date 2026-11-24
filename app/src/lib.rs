@@ -5,6 +5,7 @@ mod airport;
 mod assets;
 mod flight;
 mod hud;
+mod measure;
 #[cfg(feature = "hot_reload")]
 mod reload;
 mod scene;
@@ -23,7 +24,7 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, Window};
 use airport::Site;
 use flight::{Flight, Keys};
 use hud::Hud;
-use render::{Renderer, View};
+use render::{DrawStats, Renderer, View};
 use scene::Visual;
 use sim::{Aircraft, Earth};
 use terrain::{Geoid, TileId, Tiles};
@@ -56,6 +57,30 @@ struct App {
     settled: bool,
     /// Draw nothing until the picture is complete.
     still: bool,
+    /// The canvas's size in device pixels, where the page's address
+    /// fixes it. Otherwise it follows the window.
+    pixels: Option<(u32, u32)>,
+    /// The GPU time shown on the HUD, ms.
+    gpu_ms: Option<f64>,
+    /// What the page tells the tools that measure it: see `measure.rs`.
+    measuring: Measuring,
+}
+
+/// Where the page is with what `measure.rs` describes. All of it starts
+/// again whenever the picture stops being complete.
+#[derive(Default)]
+struct Measuring {
+    /// Count how much of the picture each draw shades.
+    overdraw: bool,
+    /// Whether the renderer has been asked for that count, and the
+    /// frame's draws as they came back with it.
+    asked: bool,
+    counted: Option<Vec<DrawStats>>,
+    /// Whether `data-stats` is set.
+    published: bool,
+    /// How many frames to time, and the timing under way.
+    frames: Option<u32>,
+    bench: Option<measure::Bench>,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -100,7 +125,23 @@ fn pixel_size(window: &Window, canvas: &HtmlCanvasElement) -> (u32, u32) {
     )
 }
 
+/// Sets or, with None, removes an attribute of the page's `<body>`.
+fn set_body(window: &Window, name: &str, value: Option<&str>) {
+    if let Some(body) = window.document().and_then(|d| d.body()) {
+        let _ = match value {
+            Some(value) => body.set_attribute(name, value),
+            None => body.remove_attribute(name),
+        };
+    }
+}
+
+/// The browser's clock, ms.
+fn clock(window: &Window) -> f64 {
+    window.performance().map_or(0.0, |performance| performance.now())
+}
+
 fn frame(app: &mut App, now: f64) {
+    let begun = clock(&app.window);
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
     let dt = elapsed.clamp(0.0, MAX_FRAME);
     app.last_frame = Some(now);
@@ -109,9 +150,10 @@ fn frame(app: &mut App, now: f64) {
     app.frames = frames;
     if let Some(rate) = rate {
         app.hud.set("fps", &format!("{rate:.0}"));
+        app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
     }
 
-    let size = pixel_size(&app.window, &app.canvas);
+    let size = app.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
     if size != app.renderer.size() {
         app.canvas.set_width(size.0);
         app.canvas.set_height(size.1);
@@ -166,8 +208,16 @@ fn frame(app: &mut App, now: f64) {
     drop(cache);
     if settled != app.settled {
         app.settled = settled;
-        if let Some(body) = app.window.document().and_then(|d| d.body()) {
-            let _ = body.set_attribute("data-settled", &settled.to_string());
+        set_body(&app.window, "data-settled", Some(&settled.to_string()));
+        if !settled {
+            // What was measured was of a picture that is no longer the one.
+            let Measuring { overdraw, frames, .. } = app.measuring;
+            app.measuring = Measuring {
+                overdraw,
+                frames,
+                ..Measuring::default()
+            };
+            set_body(&app.window, "data-stats", None);
         }
     }
 
@@ -182,6 +232,14 @@ fn frame(app: &mut App, now: f64) {
     app.flight = flight;
     app.hud.set("tiles", &selection.draws.len().to_string());
     if settled || !app.still {
+        // With the picture complete, have its shading counted, once.
+        let counting = settled && app.measuring.overdraw && app.renderer.counts_fragments();
+        if counting && !app.measuring.asked {
+            app.measuring.asked = true;
+            if let Err(e) = app.renderer.count_fragments() {
+                app.hud.set("status", &e);
+            }
+        }
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
             ..view
@@ -191,9 +249,50 @@ fn frame(app: &mut App, now: f64) {
             app.hud.set("triangles", &format!("{:.0}", stats.triangles() as f64 / 1000.0));
             app.hud.set("draws", &stats.draw_calls().to_string());
             app.hud.set("memory", &format!("{:.0}", stats.memory_bytes() as f64 / (1 << 20) as f64));
+            if let Some(ms) = stats.gpu_ms() {
+                let shown = hud::smooth(app.gpu_ms, ms);
+                app.gpu_ms = Some(shown);
+                app.hud.set("gpu-ms", &format!("{shown:.1}"));
+            }
+            if settled {
+                let cpu_ms = clock(&app.window) - begun;
+                measure(app, &stats, elapsed * 1000.0, cpu_ms, counting);
+            }
         }
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
+}
+
+/// Tells the tools that measure the page what a frame of the complete
+/// picture took: see `measure.rs`. `counting` says whether the count of
+/// the scene's shading is to be waited for.
+fn measure(app: &mut App, stats: &render::Stats, frame_ms: f64, cpu_ms: f64, counting: bool) {
+    let measuring = &mut app.measuring;
+    if stats.draws.iter().any(|draw| draw.pass == stats.draws[0].pass && draw.coverage.is_some()) {
+        measuring.counted = Some(stats.draws.clone());
+    }
+    if counting && measuring.counted.is_none() {
+        return;
+    }
+    let draws = measuring.counted.as_ref().unwrap_or(&stats.draws);
+    let counts = measure::counts(app.renderer.backend(), app.renderer.size(), stats, draws);
+    if !measuring.published {
+        measuring.published = true;
+        set_body(&app.window, "data-stats", serde_json::to_string(&counts).ok().as_deref());
+    }
+    // Time frames from here on, and say so once there are enough.
+    let Some(frames) = measuring.frames else {
+        return;
+    };
+    let bench = measuring.bench.take().unwrap_or_else(|| measure::Bench::new(frames));
+    let bench = measure::record(bench, &measure::Frame { frame_ms, cpu_ms, stats });
+    if bench.done(app.renderer.times_passes()) {
+        let result = measure::result(&bench, counts).and_then(|result| serde_json::to_string(&result).ok());
+        set_body(&app.window, "data-bench", result.as_deref());
+        measuring.frames = None;
+    } else {
+        measuring.bench = Some(bench);
+    }
 }
 
 /// How many frames a tile may go unused before it is dropped, and how
@@ -392,7 +491,8 @@ async fn run() -> Result<(), JsValue> {
     let visual = Visual::new(model, &aircraft);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
 
-    let (width, height) = pixel_size(&window, &canvas);
+    let start = start::parse(&window.location().search()?).map_err(error)?;
+    let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
     canvas.set_width(width);
     canvas.set_height(height);
     let renderer = Renderer::new(
@@ -415,7 +515,6 @@ async fn run() -> Result<(), JsValue> {
     // The ground under the runway has to be there before an aircraft can
     // be stood on it.
     let site = airport::site(&airport::KPAO);
-    let start = start::parse(&window.location().search()?).map_err(error)?;
     let (lat, lon) = start::place(&start, &site);
     tiles::load_at(&terrain, lat, lon).await?;
     let flight = restored.unwrap_or_else(|| {
@@ -447,6 +546,13 @@ async fn run() -> Result<(), JsValue> {
         frames: hud::FrameCounter::default(),
         settled: false,
         still: start.still,
+        pixels: start.pixels,
+        gpu_ms: None,
+        measuring: Measuring {
+            overdraw: start.overdraw,
+            frames: start.bench,
+            ..Measuring::default()
+        },
     }));
     {
         let app = &mut *app.borrow_mut();

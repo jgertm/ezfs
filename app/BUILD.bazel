@@ -27,6 +27,7 @@ rust_shared_library(
     deps = [
         "@crates//:futures-util",
         "//model",
+        "//perf",
         "//render",
         "//sim",
         "//terrain",

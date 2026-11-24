@@ -13,6 +13,12 @@
 //! | `paused` | present: the flight starts paused | absent |
 //! | `bare` | present: no panels over the picture | absent |
 //! | `still` | present: nothing is drawn until the terrain is complete | absent |
+//! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
+//! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
+//! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
+//!
+//! Once the picture is complete the page says so, and what drawing it
+//! takes, in attributes of its `<body>` that tools read: `measure.rs`.
 
 use sim::{Aircraft, Controls, Earth, Geodetic, State};
 
@@ -34,6 +40,13 @@ pub struct Start {
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
     pub still: bool,
+    /// The size of the canvas in device pixels, where it is not to
+    /// follow the window: a picture of the same size on every screen.
+    pub pixels: Option<(u32, u32)>,
+    /// Count how much of the picture each draw shades.
+    pub overdraw: bool,
+    /// How many frames to time.
+    pub bench: Option<u32>,
 }
 
 impl Default for Start {
@@ -47,9 +60,19 @@ impl Default for Start {
             paused: false,
             bare: false,
             still: false,
+            pixels: None,
+            overdraw: false,
+            bench: None,
         }
     }
 }
+
+/// The widest and the tallest canvas `pixels` may ask for: what WebGPU
+/// guarantees for a texture (`maxTextureDimension2D`).
+const MAX_PIXELS: u32 = 8192;
+
+/// The most frames `bench` may ask for.
+const MAX_FRAMES: u32 = 100_000;
 
 /// Reads a query string, with or without its leading `?`.
 pub fn parse(query: &str) -> Result<Start, String> {
@@ -80,6 +103,16 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "paused" => start.paused = true,
             "bare" => start.bare = true,
             "still" => start.still = true,
+            "pixels" => {
+                let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+                let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);
+                start.pixels = Some(size.filter(fits).ok_or_else(|| format!("pixels={value}: a size, as 1280x720"))?);
+            }
+            "overdraw" => start.overdraw = true,
+            "bench" => {
+                let frames = value.parse().ok().filter(|frames| (1..=MAX_FRAMES).contains(frames));
+                start.bench = Some(frames.ok_or_else(|| format!("bench={value}: a number of frames"))?);
+            }
             _ => return Err(format!("{key}: not a known setting")),
         }
     }

@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
 # The dev server. Under ibazel it stays up across rebuilds and is told
 # about them on stdin: tools/ibazel run //server
@@ -10,6 +10,7 @@ rust_binary(
     tags = ["ibazel_notify_changes"],
     visibility = ["//gallery:__pkg__"],
     deps = [
+        "//perf",
         "@crates//:axum",
         "@crates//:clap",
         "@crates//:serde_json",
@@ -17,4 +18,11 @@ rust_binary(
         "@crates//:tokio-stream",
         "@crates//:tower-http",
     ],
+)
+
+rust_test(
+    name = "server_test",
+    size = "small",
+    crate = ":server",
+    edition = "2024",
 )

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flightsim benchmark</title>
+<link rel="icon" href="data:,">
+<!--
+  The benchmark: draws the gallery's scenes on this browser's GPU, times
+  them, and sends the result to the dev server, which keeps it in perf/.
+
+  Each scene is the simulator itself, loaded in a frame with the scene's
+  address from gallery/scenes.json and `bench=<frames>` added. It reports
+  through an attribute of its <body>: see app/src/measure.rs. What is
+  posted is a `perf::Report`: see perf/src/lib.rs.
+
+  The address takes:
+    frames=300            how many frames to time for each scene
+    scenes=a,b            only these scenes, by name
+    sizes=picture,screen  the gallery's picture size, the window's, or both
+    timeout=600           seconds a scene may take before it is given up
+-->
+<style>
+  html, body { margin: 0; min-height: 100%; background: #0b1622; }
+  body { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #e8eef4; }
+  /* The scene being timed fills the window, so that "screen" is the screen. */
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #progress { position: fixed; top: 16px; left: 16px; max-width: 60vw; padding: 8px 12px;
+              border-radius: 6px; background: rgba(8, 16, 26, 0.8); }
+  #report { display: none; max-width: 1200px; margin: 0 auto; padding: 24px 16px; }
+  body.done #report { display: block; }
+  body.done #scene, body.done #progress { display: none; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  p { max-width: 80ch; color: #9db0c2; }
+  p b, #outcome { color: #e8eef4; }
+  #outcome.failed { color: #ffb02e; }
+  table { border-collapse: collapse; margin: 16px 0; font-variant-numeric: tabular-nums; }
+  th, td { padding: 3px 10px; text-align: right; white-space: nowrap; }
+  th { color: #9db0c2; font-weight: 400; border-bottom: 1px solid #2a3a4b; }
+  th:first-child, td:first-child { text-align: left; }
+  tbody tr:nth-child(odd) { background: rgba(157, 176, 194, 0.06); }
+  td.failed { text-align: left; color: #ffb02e; }
+</style>
+</head>
+<body>
+<iframe id="scene" title="The scene being timed"></iframe>
+<div id="progress">Starting</div>
+
+<div id="report">
+  <h1>flightsim benchmark</h1>
+  <div id="device"></div>
+  <p id="outcome"></p>
+  <table id="results">
+    <thead>
+      <tr>
+        <th>scene</th><th>size, pixels</th>
+        <th>GPU ms</th><th>p95</th><th>max</th><th id="passes">per pass</th>
+        <th>frame ms</th><th>p95</th><th>max</th><th>page ms</th>
+        <th>triangles</th><th>draws</th><th>shaded</th><th>MiB</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <p><b>GPU ms is the measure.</b> It is the time the GPU spent on the render passes of a frame, from
+    timestamp queries: the median over the frames timed, then the 95th percentile and the longest. A frame
+    at 60 a second has 16.7 ms for these, the page's own work and the browser's compositing together.
+    Browsers round the timestamps, Chrome to 0.1 ms. Where the column is empty the browser has no
+    timestamp queries (WebGL2, or WebGPU without <code>timestamp-query</code>), and there is no real
+    measure of this device.</p>
+  <p><b>Frame ms says less than it seems to.</b> It is the time from one frame to the next, and a browser
+    starts a frame at most once per refresh of the display: 16.7 on a 60 Hz display says only that the
+    frame was ready in time, not by how much. Above the display's interval it is real, and it is too slow.</p>
+  <p>Page ms is what the simulator's own code took to prepare a frame. Shaded is how many times over
+    the picture the scene's pass shaded it. Each scene is drawn at the size of the gallery's pictures,
+    which the build's budgets are set against, and at the size of this window: make the window as large
+    as you fly with before running this.</p>
+</div>
+
+<script type="module">
+  const params = new URLSearchParams(location.search);
+  const frames = Number(params.get("frames") ?? 300);
+  const wanted = params.get("scenes")?.split(",");
+  const sizes = (params.get("sizes") ?? "picture,screen").split(",");
+  const timeout = Number(params.get("timeout") ?? 600) * 1000;
+
+  const view = document.getElementById("scene");
+  const progress = document.getElementById("progress");
+  const rows = document.querySelector("#results tbody");
+
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  // The adapter the simulator will be given: it asks in the same way.
+  async function adapterInfo() {
+    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+    const info = adapter?.info ?? await adapter?.requestAdapterInfo?.();
+    if (info) {
+      const { vendor = "", architecture = "", device = "", description = "" } = info;
+      return { vendor, architecture, device, description };
+    }
+    // Without WebGPU, what WebGL says of the GPU, where it says anything.
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const names = gl?.getExtension("WEBGL_debug_renderer_info");
+    if (!names) return null;
+    return {
+      vendor: String(gl.getParameter(names.UNMASKED_VENDOR_WEBGL) ?? ""),
+      architecture: "",
+      device: "",
+      description: String(gl.getParameter(names.UNMASKED_RENDERER_WEBGL) ?? ""),
+    };
+  }
+
+  // Loads a scene in the frame and waits for the simulator to have timed
+  // it. The result is a `perf::Measured`.
+  async function time(scene, size, gallery) {
+    const pixels = size === "picture" ? `&pixels=${gallery.width}x${gallery.height}` : "";
+    view.src = `/${scene.query}&bench=${frames}${pixels}`;
+    const start = performance.now();
+    while (performance.now() - start < timeout) {
+      await sleep(100);
+      // While the frame is still on the page before, there is no body
+      // of the new one to read.
+      const body = view.contentWindow?.location.search.includes("bench=") && view.contentDocument?.body;
+      if (!body) continue;
+      if (body.dataset.bench) return JSON.parse(body.dataset.bench);
+      // The simulator shows what stopped it in its status panel.
+      const status = view.contentDocument.getElementById("status")?.textContent;
+      if (status && !body.classList.contains("loading")) throw new Error(status);
+    }
+    throw new Error(`not done after ${timeout / 1000} s`);
+  }
+
+  const cell = (text, className) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    if (className) td.className = className;
+    return td;
+  };
+  const ms = (value) => (value === undefined || value === null ? "" : value.toFixed(1));
+
+  function showRun(scene, size, result) {
+    const { counts } = result;
+    const sum = (key) => counts.passes.reduce((total, pass) => total + pass[key], 0);
+    const scenePass = counts.passes[0]?.name;
+    const shaded = counts.draws.filter((draw) => draw.pass === scenePass).map((draw) => draw.coverage);
+    const gpu = result.gpu_total_ms;
+    const row = document.createElement("tr");
+    row.append(
+      cell(scene.name),
+      cell(`${size} ${counts.width}×${counts.height}`),
+      cell(ms(gpu?.median)), cell(ms(gpu?.p95)), cell(ms(gpu?.max)),
+      cell(result.gpu_ms.map((pass) => `${pass.name} ${ms(pass.ms.median)}`).join(", ")),
+      cell(ms(result.frame_ms.median)), cell(ms(result.frame_ms.p95)), cell(ms(result.frame_ms.max)),
+      cell(ms(result.cpu_ms.median)),
+      cell(sum("triangles").toLocaleString("en")),
+      cell(String(sum("draw_calls"))),
+      cell(shaded.includes(null) ? "" : shaded.reduce((a, b) => a + b, 0).toFixed(2)),
+      cell(String(counts.memory_mib)),
+    );
+    rows.append(row);
+  }
+
+  function showFailure(scene, size, error) {
+    const row = document.createElement("tr");
+    const why = cell(`${size}: ${error.message}`, "failed");
+    why.colSpan = 13;
+    row.append(cell(scene.name), why);
+    rows.append(row);
+  }
+
+  async function run() {
+    const gallery = await (await fetch("/gallery/scenes.json")).json();
+    const scenes = gallery.scenes.filter((scene) => !wanted || wanted.includes(scene.name));
+    const adapter = await adapterInfo();
+    document.getElementById("device").textContent =
+      [adapter?.vendor, adapter?.architecture, adapter?.device, adapter?.description].filter(Boolean).join(" · ")
+      || "The browser does not say what its graphics adapter is.";
+
+    const runs = [];
+    const total = scenes.length * sizes.length;
+    for (const scene of scenes) {
+      for (const size of sizes) {
+        progress.textContent =
+          `${runs.length + 1} of ${total}: ${scene.title}, ${size} size, ${frames} frames`;
+        try {
+          const result = await time(scene, size, gallery);
+          runs.push({ scene: scene.name, size, result });
+          showRun(scene, size, result);
+        } catch (error) {
+          showFailure(scene, size, error);
+        }
+      }
+    }
+    view.src = "about:blank";
+
+    const report = {
+      time: new Date().toISOString(),
+      user_agent: navigator.userAgent,
+      adapter,
+      device_pixel_ratio: window.devicePixelRatio,
+      runs,
+    };
+    const outcome = document.getElementById("outcome");
+    try {
+      const response = await fetch("/perf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(report),
+      });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`the server answered ${response.status}: ${text}`);
+      outcome.textContent = `The server: ${text}.`;
+      // For whoever drives this page from outside: it is over, and how.
+      document.body.dataset.saved = text;
+    } catch (error) {
+      outcome.textContent = `Not saved: ${error.message}`;
+      outcome.className = "failed";
+      document.body.dataset.failed = error.message;
+    }
+    document.body.classList.add("done");
+  }
+
+  run().catch((error) => {
+    progress.textContent = `The benchmark stopped: ${error.message}`;
+    document.body.dataset.failed = error.message;
+  });
+</script>
+</body>
+</html>

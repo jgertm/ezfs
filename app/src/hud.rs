@@ -62,6 +62,16 @@ pub fn count_frame(counter: FrameCounter, elapsed: f64) -> (FrameCounter, Option
     }
 }
 
+/// How much a new GPU time moves the one shown: it settles in about
+/// twenty measurements, and a single slow frame barely shows.
+const GPU_SMOOTHING: f64 = 0.1;
+
+/// The GPU time to show after a new measurement, ms: an exponential
+/// moving average, starting from the first.
+pub fn smooth(shown: Option<f64>, measured: f64) -> f64 {
+    shown.map_or(measured, |shown| shown + GPU_SMOOTHING * (measured - shown))
+}
+
 /// Writes readouts to the page, touching only elements whose text changed.
 pub struct Hud {
     document: Document,
