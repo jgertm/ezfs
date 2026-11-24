@@ -92,8 +92,8 @@ pub fn apply(
             paused: !flight.paused,
             ..*flight
         },
-        // The help panel belongs to the page.
-        Command::ToggleHelp => *flight,
+        // The help panel and the gamepad setup belong to the page.
+        Command::ToggleHelp | Command::SetUpPad => *flight,
     }
 }
 

@@ -7,13 +7,17 @@
 
 pub mod bindings;
 pub mod gamepad;
+pub mod layout;
+pub mod setup;
 
 use std::collections::HashSet;
 
 use sim::Controls;
 
 pub use bindings::{Action, BINDINGS, Binding, Command, PadInput, help};
-pub use gamepad::{Pad, Tracking};
+pub use gamepad::{Pad, Saved, Tracking};
+pub use layout::Layout;
+pub use setup::Setup;
 
 /// Keys currently held, as `KeyboardEvent.code` values.
 pub type Keys = HashSet<String>;
@@ -137,7 +141,7 @@ mod tests {
 
     fn resting() -> Pad {
         Pad {
-            standard: true,
+            mapping: "standard".into(),
             axes: vec![0.0; 4],
             buttons: vec![0.0; 17],
             ..Pad::default()
@@ -177,6 +181,7 @@ mod tests {
         assert_eq!(key_command("KeyC"), Some(Command::ToggleCamera));
         assert_eq!(key_command("KeyP"), Some(Command::TogglePause));
         assert_eq!(key_command("KeyH"), Some(Command::ToggleHelp));
+        assert_eq!(key_command("KeyM"), Some(Command::SetUpPad));
         // Keys that are held, not pressed.
         assert_eq!(key_command("Space"), None);
         assert_eq!(key_command("KeyW"), None);

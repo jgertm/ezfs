@@ -48,6 +48,13 @@
   #status { bottom: 16px; left: 16px; margin: 0; max-width: 46vw; max-height: 40vh; overflow: auto;
             white-space: pre-wrap; font: inherit; color: #ffd28a; }
   #status:empty { display: none; }
+  /* The gamepad setup's question, and with ?pad the gamepads as the
+     browser reports them. */
+  #setup { top: 42%; left: 50%; transform: translateX(-50%); margin: 0; padding: 14px 20px;
+           max-width: 80vw; white-space: pre-wrap; font: inherit; font-size: 15px; text-align: center; }
+  #pad-raw { bottom: 96px; right: 16px; margin: 0; max-width: 46vw; max-height: 60vh; overflow: auto;
+             white-space: pre-wrap; font: inherit; }
+  #setup:empty, #pad-raw:empty { display: none; }
 </style>
 </head>
 <body class="loading">
@@ -87,6 +94,8 @@
 </div>
 
 <pre id="status" class="panel"></pre>
+<pre id="setup" class="panel"></pre>
+<pre id="pad-raw" class="panel"></pre>
 
 <script type="module">
   import init from "/app/app/app.js";

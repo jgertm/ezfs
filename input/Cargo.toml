@@ -5,3 +5,5 @@ edition = "2024"
 
 [dependencies]
 sim = { path = "../sim" }
+serde = { workspace = true }
+serde_json = { workspace = true }

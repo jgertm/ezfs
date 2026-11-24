@@ -15,7 +15,7 @@ mod terrain_view;
 mod tiles;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
@@ -53,6 +53,18 @@ struct App {
     keys: Keys,
     /// The gamepad that flies, this frame and the one before.
     pads: input::Tracking,
+    /// Every gamepad as the browser reported it this frame.
+    raw_pads: Vec<input::Pad>,
+    /// The layouts the user has set up, of the pads seen so far, and the
+    /// ids of the pads whose layout has been looked for in storage.
+    saved: input::Saved,
+    looked_up: HashSet<String>,
+    /// The gamepad setup, while one is under way, and what the page
+    /// says in its place when it could not begin.
+    setup: Option<input::Setup>,
+    setup_note: &'static str,
+    /// Show every gamepad as the browser reports it.
+    pad_readout: bool,
     /// The controls as last written to the page: see `frame`.
     controls_shown: Option<sim::Controls>,
     renderer: Renderer,
@@ -169,14 +181,46 @@ fn frame(app: &mut App, now: f64) {
     // The gamepads are asked, not listened to: the browser has no events
     // for sticks and buttons. A pad that was plugged in or pulled out
     // shows as a change in what is read.
-    let (pads, commands) = input::gamepad::poll(&app.pads, &gamepad::read(&app.window));
+    let raw = gamepad::read(&app.window);
+    for pad in &raw {
+        if app.looked_up.insert(pad.id.clone()) {
+            if let Some(layout) = gamepad::saved_layout(&app.window, &pad.id) {
+                app.saved.insert(pad.id.clone(), layout);
+            }
+        }
+    }
+    // A setup under way watches its pad, and ends when the pad has
+    // answered every step or is unplugged.
+    if let Some(setup) = app.setup.take() {
+        if let Some(pad) = raw.iter().find(|pad| pad.index == setup.index && pad.id == setup.id) {
+            let setup = input::setup::advance(setup, pad);
+            if setup.done() {
+                let layout = input::setup::layout(&setup);
+                gamepad::save_layout(&app.window, &setup.id, &layout);
+                app.saved.insert(setup.id, layout);
+            } else {
+                app.setup = Some(setup);
+            }
+        }
+    }
+    // Meanwhile no pad flies: its sticks are being stirred for the setup.
+    let flying: &[input::Pad] = if app.setup.is_some() { &[] } else { &raw };
+    let (pads, commands) = input::gamepad::poll(&app.pads, flying, &app.saved);
     app.pads = pads;
     for command in commands {
         obey(app, command);
     }
-    let pad = app.pads.pad.as_ref();
-    app.hud.set("pad", &pad.map(input::gamepad::describe).unwrap_or_default());
-    app.hud.set_html("help-rows", &hud::help_table(&input::help(pad.is_some())));
+    app.hud.set("pad", &input::gamepad::describe(&app.pads));
+    app.hud.set_html("help-rows", &hud::help_table(&input::help(app.pads.pad.is_some())));
+    let setup = match &app.setup {
+        Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
+        None => app.setup_note.to_string(),
+    };
+    app.hud.set("setup", &setup);
+    if app.pad_readout {
+        app.hud.set("pad-raw", &input::gamepad::readout(&raw, &app.saved));
+    }
+    app.raw_pads = raw;
 
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
@@ -389,6 +433,10 @@ fn watch_keyboard(app: &Shared) {
             }
             let code = event.code();
             let app = &mut *app.borrow_mut();
+            if during_setup(app, &code) {
+                event.prevent_default();
+                return;
+            }
             if !event.repeat() {
                 if let Some(command) = input::key_command(&code) {
                     obey(app, command);
@@ -413,11 +461,67 @@ fn watch_keyboard(app: &Shared) {
     });
 }
 
+/// Takes a key for the gamepad setup, if one is under way and the key
+/// is one of its own: Enter skips a step, Escape abandons the setup, and
+/// Backspace or Delete abandons it and forgets the pad's saved layout.
+fn during_setup(app: &mut App, code: &str) -> bool {
+    if code == "Escape" && !app.setup_note.is_empty() {
+        app.setup_note = "";
+        return true;
+    }
+    let Some(setup) = app.setup.take() else {
+        return false;
+    };
+    match code {
+        "Escape" => {}
+        "Backspace" | "Delete" => {
+            gamepad::forget_layout(&app.window, &setup.id);
+            app.saved.remove(&setup.id);
+        }
+        // Skipping the last step ends the setup; the next frame saves it.
+        "Enter" | "NumpadEnter" => {
+            let pad = app.raw_pads.iter().find(|pad| pad.index == setup.index && pad.id == setup.id);
+            app.setup = pad.map(|pad| input::setup::skip(setup, pad));
+        }
+        _ => {
+            app.setup = Some(setup);
+            return false;
+        }
+    }
+    true
+}
+
+/// Starts setting a gamepad up, or abandons the setup under way. The
+/// pad is one whose layout is not known, if there is one, since that
+/// one cannot fly without; otherwise the pad that flies. Of several,
+/// the one that changed last.
+fn set_up_pad(app: &mut App) {
+    app.setup_note = "";
+    if app.setup.take().is_some() {
+        return;
+    }
+    let latest = |pads: &mut dyn Iterator<Item = &input::Pad>| {
+        pads.max_by(|a, b| a.timestamp.total_cmp(&b.timestamp)).cloned()
+    };
+    let flying = app.pads.pad.as_ref().map(|pad| pad.index);
+    let pad = latest(&mut app.raw_pads.iter().filter(|pad| app.pads.strangers.contains(&pad.id)))
+        .or_else(|| app.raw_pads.iter().find(|pad| Some(pad.index) == flying).cloned())
+        .or_else(|| latest(&mut app.raw_pads.iter()));
+    match pad {
+        Some(pad) => app.setup = Some(input::setup::begin(&pad)),
+        None => {
+            app.setup_note = "No gamepad to set up. Press a button on it, so that \
+                              the browser shows it to the page, then M again. Esc closes this."
+        }
+    }
+}
+
 /// Carries out a command from a key or a gamepad button.
 fn obey(app: &mut App, command: Command) {
-    if command == Command::ToggleHelp {
-        toggle_help(&app.window);
-        return;
+    match command {
+        Command::ToggleHelp => return toggle_help(&app.window),
+        Command::SetUpPad => return set_up_pad(app),
+        _ => {}
     }
     let cache = app.terrain.borrow();
     let flight = with_earth(&app.geoid, &cache.tiles, |earth| {
@@ -577,6 +681,12 @@ async fn run() -> Result<(), JsValue> {
         visual,
         keys: Keys::new(),
         pads: input::Tracking::default(),
+        raw_pads: Vec::new(),
+        saved: input::Saved::new(),
+        looked_up: HashSet::new(),
+        setup: None,
+        setup_note: "",
+        pad_readout: start.pad,
         controls_shown: None,
         renderer,
         hud: Hud::new(document),

@@ -2,8 +2,10 @@
 //!
 //! There is no pad on a build machine, so the page's
 //! `navigator.getGamepads` is replaced with one that reports a pad made
-//! up here, in the standard layout. Everything after that call is the
-//! simulator's own: reading the pad, the bindings, the controls, the HUD.
+//! up here: first one in the standard layout, then one that is not, which
+//! the page's setup has to find the layout of. Everything after that
+//! call is the simulator's own: reading the pad, the setup, the
+//! bindings, the controls, the HUD.
 //! The control positions are read from the body's `data-controls`.
 //!
 //! Chrome draws on the CPU, so the window is small and the test waits
@@ -132,19 +134,171 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     chrome.wait_for("document.getElementById('warning').textContent === ''", PATIENCE)?;
     run(chrome, "press(9, 0)")?;
 
-    // A layout the browser does not know is guessed, and said to be.
-    run(chrome, "fake.mapping = ''")?;
-    chrome.wait_for(
-        "document.getElementById('pad').textContent === 'Fake Pad · layout guessed'",
-        PATIENCE,
-    )?;
-
     // Unplugged: gone from the HUD and from the help panel.
     run(chrome, "navigator.getGamepads = () => [null, null, null, null]")?;
     chrome.wait_for("document.getElementById('pad').textContent === ''", PATIENCE)?;
     assert_eq!(help_columns(chrome)?, 2);
 
+    an_unknown_pad_is_set_up(chrome)?;
+
+    // On a later visit the layout is still there, and `?pad` shows the
+    // pad as the browser reports it.
+    chrome.open(&format!("http://localhost:{}/?still&pad", server.port))?;
+    chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
+    chrome.evaluate(ODD_PAD)?;
+    run(chrome, "odd.axes[5] = 0.126; odd.buttons[7] = {pressed: true, touched: true, value: 1}")?;
+    chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;
+    chrome.wait_for("document.getElementById('pad-raw').textContent.includes('7 (1.00)')", PATIENCE)?;
+    let readout = text(chrome, "pad-raw")?;
+    for part in [
+        "pad 1: Odd Pad (Vendor: 1234 Product: abcd)",
+        "mapping: \"\" · layout: set up here",
+        "axes (10): 0:+0.00  1:+0.00  2:+0.00  3:-1.00  4:-1.00  5:+0.13  6:+0.00  7:+0.00  8:+0.00  9:+1.29",
+        "buttons down, of 15: 7 (1.00)",
+        "saved layout: {\"axes\":[{\"axis\":0,\"invert\":false},{\"axis\":1,\"invert\":true}",
+    ] {
+        assert!(readout.contains(part), "{part} is not in:\n{readout}");
+    }
+
+    // M and Backspace forget the layout, and the pad no longer flies.
+    key(chrome, "KeyM")?;
+    chrome.wait_for("document.getElementById('setup').textContent.includes('forgets the saved layout')", PATIENCE)?;
+    key(chrome, "Backspace")?;
+    chrome.wait_for("document.getElementById('pad').textContent.includes('layout unknown')", PATIENCE)?;
+    assert_eq!(text(chrome, "setup")?, "");
+    assert_eq!(chrome.evaluate(SAVED)?, Value::Null);
+
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
+    Ok(())
+}
+
+/// A pad the browser does not report in the standard layout, in the
+/// style of D-input: sticks on axes 0, 1, 2 and 5, with the left one's
+/// second axis the other way up; analogue triggers on axes 3 and 4 that
+/// rest at -1 and are buttons 8 and 9 too; the d-pad as a hat on axis 9,
+/// with the values Chrome gives one.
+const ODD_PAD: &str = "
+    window.odd = {
+        id: 'Odd Pad (Vendor: 1234 Product: abcd)',
+        index: 1, connected: true, mapping: '', timestamp: 0,
+        axes: [0, 0, 0, -1, -1, 0, 0, 0, 0, 9 / 7],
+        buttons: Array.from({length: 15}, () => ({pressed: false, touched: false, value: 0})),
+    };
+    window.hold = (button, down) => {
+        odd.buttons[button] = {pressed: down, touched: down, value: down ? 1 : 0};
+    };
+    navigator.getGamepads = () => [null, window.odd];
+    true";
+
+/// What the setup asks for, and how the odd pad answers: statements that
+/// hold the control, and that let go of it.
+const ANSWERS: &[(&str, &str, &str)] = &[
+    ("Push the left stick to the right", "odd.axes[0] = 1", "odd.axes[0] = 0"),
+    ("Pull the left stick back", "odd.axes[1] = -1", "odd.axes[1] = 0"),
+    ("Push the right stick to the right", "odd.axes[2] = 1", "odd.axes[2] = 0"),
+    ("Press the left trigger", "odd.axes[3] = 1; hold(8, true)", "odd.axes[3] = -1; hold(8, false)"),
+    ("Press the right trigger", "odd.axes[4] = 1; hold(9, true)", "odd.axes[4] = -1; hold(9, false)"),
+    ("Press the d-pad up", "odd.axes[9] = -1", "odd.axes[9] = 9 / 7"),
+    ("Press the d-pad down", "odd.axes[9] = 1 / 7", "odd.axes[9] = 9 / 7"),
+    ("Press the bottom face button", "hold(1, true)", "hold(1, false)"),
+    ("Press the top face button", "hold(4, true)", "hold(4, false)"),
+    ("Press the left face button", "hold(3, true)", "hold(3, false)"),
+    ("Press start", "hold(11, true)", "hold(11, false)"),
+    ("Press select", "hold(10, true)", "hold(10, false)"),
+];
+
+/// The odd pad's layout as the page has saved it, or null.
+const SAVED: &str = "localStorage.getItem('flightsim.pad.v1:Odd Pad (Vendor: 1234 Product: abcd)')";
+
+/// Presses and lets go of a key.
+fn key(chrome: &mut Chrome, code: &str) -> io::Result<()> {
+    run(
+        chrome,
+        &format!(
+            "window.dispatchEvent(new KeyboardEvent('keydown', {{code: '{code}'}})); \
+             window.dispatchEvent(new KeyboardEvent('keyup', {{code: '{code}'}}))"
+        ),
+    )
+}
+
+/// A pad of unknown layout does not fly; the page's setup finds its
+/// layout by asking, and then it does.
+fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
+    chrome.evaluate(ODD_PAD)?;
+    chrome.wait_for(
+        "document.getElementById('pad').textContent === 'Odd Pad: layout unknown · M sets it up'",
+        PATIENCE,
+    )?;
+    // Stirred, it moves nothing and commands nothing.
+    let before = controls(chrome)?;
+    run(chrome, "odd.axes.fill(1); for (let b = 0; b < 15; b++) hold(b, true)")?;
+    frames(chrome, 3)?;
+    run(chrome, "odd.axes = [0, 0, 0, -1, -1, 0, 0, 0, 0, 9 / 7]; for (let b = 0; b < 15; b++) hold(b, false)")?;
+    frames(chrome, 2)?;
+    assert_eq!(controls(chrome)?, before);
+    assert_eq!(text(chrome, "warning")?, "");
+    assert_eq!(help_columns(chrome)?, 2);
+
+    // The setup asks for each control the bindings use; the pad answers,
+    // except for one that is skipped.
+    key(chrome, "KeyM")?;
+    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 13')", PATIENCE)?;
+    let mut asked = 0;
+    loop {
+        let question = text(chrome, "setup")?;
+        if question.is_empty() {
+            break;
+        }
+        asked += 1;
+        assert!(asked <= 13, "the setup does not end: {question}");
+        if question.contains("Press the right face button") {
+            key(chrome, "Enter")?;
+        } else {
+            let (_, hold, release) = ANSWERS
+                .iter()
+                .find(|(ask, _, _)| question.contains(ask))
+                .unwrap_or_else(|| panic!("no answer to: {question}"));
+            run(chrome, hold)?;
+            frames(chrome, 2)?;
+            run(chrome, release)?;
+        }
+        let next = format!("document.getElementById('setup').textContent !== {}", Value::from(question));
+        chrome.wait_for(&next, PATIENCE)?;
+    }
+    assert_eq!(asked, 13);
+    chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;
+    assert_eq!(help_columns(chrome)?, 3);
+    assert_ne!(chrome.evaluate(SAVED)?, Value::Null);
+
+    // And now it flies: stick back and left, the right trigger half way.
+    run(chrome, "odd.axes[1] = -1; odd.axes[0] = -1; odd.axes[4] = 0")?;
+    chrome.wait_for(
+        "(c => c.pitch === 1 && c.roll === -1 && c.yaw === 0 && c.throttle > 0.02)\
+         (JSON.parse(document.body.dataset.controls))",
+        PATIENCE,
+    )?;
+    // The trigger at its rest of -1 is let go of; its button is not the throttle.
+    run(chrome, "odd.axes[1] = 0; odd.axes[0] = 0; odd.axes[4] = -1")?;
+    frames(chrome, 2)?;
+    let throttle = controls(chrome)?["throttle"].as_f64().expect("a throttle");
+    frames(chrome, 2)?;
+    let left = controls(chrome)?;
+    assert_eq!(left["throttle"].as_f64(), Some(throttle));
+    assert_eq!((left["pitch"].as_f64(), left["roll"].as_f64()), (Some(0.0), Some(0.0)));
+    // The hat trims, up for nose down, and at rest does nothing; a button brakes.
+    let trim = left["trim"].as_f64().expect("a trim");
+    run(chrome, "odd.axes[9] = -1; hold(1, true)")?;
+    chrome.wait_for(&format!("JSON.parse(document.body.dataset.controls).trim < {trim}"), PATIENCE)?;
+    chrome.wait_for("document.getElementById('brake').textContent === 'BRAKES'", PATIENCE)?;
+    run(chrome, "odd.axes[9] = 9 / 7; hold(1, false)")?;
+    frames(chrome, 2)?;
+    let trim = controls(chrome)?["trim"].as_f64();
+    frames(chrome, 2)?;
+    assert_eq!(controls(chrome)?["trim"].as_f64(), trim);
+    // Start, where this pad has it, pauses.
+    run(chrome, "hold(11, true)")?;
+    chrome.wait_for("document.getElementById('warning').textContent === 'PAUSED'", PATIENCE)?;
+    run(chrome, "hold(11, false)")?;
     Ok(())
 }

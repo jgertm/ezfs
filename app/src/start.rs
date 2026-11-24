@@ -15,6 +15,7 @@
 //! | `still` | present: nothing is drawn until the terrain is complete | absent |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
+//! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
 //!
 //! Once the picture is complete the page says so, and what drawing it
@@ -47,6 +48,8 @@ pub struct Start {
     pub overdraw: bool,
     /// How many frames to time.
     pub bench: Option<u32>,
+    /// Show every gamepad as the browser reports it.
+    pub pad: bool,
 }
 
 impl Default for Start {
@@ -63,6 +66,7 @@ impl Default for Start {
             pixels: None,
             overdraw: false,
             bench: None,
+            pad: false,
         }
     }
 }
@@ -109,6 +113,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.pixels = Some(size.filter(fits).ok_or_else(|| format!("pixels={value}: a size, as 1280x720"))?);
             }
             "overdraw" => start.overdraw = true,
+            "pad" => start.pad = true,
             "bench" => {
                 let frames = value.parse().ok().filter(|frames| (1..=MAX_FRAMES).contains(frames));
                 start.bench = Some(frames.ok_or_else(|| format!("bench={value}: a number of frames"))?);

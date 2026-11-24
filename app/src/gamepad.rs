@@ -4,11 +4,43 @@
 //! The API is only there in a secure context (HTTPS, or localhost), and
 //! browsers show a pad to a page only once a button on it has been
 //! pressed while the page is in front.
+//!
+//! Layouts the user set up (`input::setup`) are kept in the browser's
+//! local storage, one entry for each pad: `flightsim.pad.v1:` and the
+//! pad's id, holding the `input::Layout` as JSON.
 
-use wasm_bindgen::JsCast;
-use web_sys::{Gamepad, GamepadButton, GamepadMappingType, Window};
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{Gamepad, GamepadButton, Storage, Window};
 
-use input::Pad;
+use input::{Layout, Pad};
+
+/// Versioned: a layout from before a change to its meaning must not be
+/// read as if it were current.
+const LAYOUT_KEY: &str = "flightsim.pad.v1:";
+
+fn storage(window: &Window) -> Option<Storage> {
+    window.local_storage().ok()?
+}
+
+/// The layout saved for the pad with this id, if there is one.
+pub fn saved_layout(window: &Window, id: &str) -> Option<Layout> {
+    let json = storage(window)?.get_item(&format!("{LAYOUT_KEY}{id}")).ok()??;
+    serde_json::from_str(&json).ok()
+}
+
+/// Saves a pad's layout for later visits. Where the browser keeps
+/// nothing for the page, the layout lasts as long as the page.
+pub fn save_layout(window: &Window, id: &str, layout: &Layout) {
+    if let (Some(storage), Ok(json)) = (storage(window), serde_json::to_string(layout)) {
+        let _ = storage.set_item(&format!("{LAYOUT_KEY}{id}"), &json);
+    }
+}
+
+pub fn forget_layout(window: &Window, id: &str) {
+    if let Some(storage) = storage(window) {
+        let _ = storage.remove_item(&format!("{LAYOUT_KEY}{id}"));
+    }
+}
 
 /// A snapshot of every connected gamepad; none where the browser has no
 /// Gamepad API or does not let this page use it.
@@ -24,7 +56,12 @@ pub fn read(window: &Window) -> Vec<Pad> {
         .map(|pad| Pad {
             index: pad.index(),
             id: pad.id(),
-            standard: pad.mapping() == GamepadMappingType::Standard,
+            // Read as the text it is: browsers have values of their own
+            // here, and the readout shows whatever it says.
+            mapping: js_sys::Reflect::get(&pad, &JsValue::from_str("mapping"))
+                .ok()
+                .and_then(|mapping| mapping.as_string())
+                .unwrap_or_default(),
             timestamp: pad.timestamp(),
             axes: pad.axes().iter().map(|axis| axis.as_f64().unwrap_or(0.0)).collect(),
             buttons: pad

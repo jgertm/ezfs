@@ -1,11 +1,21 @@
 //! Gamepads: from what the browser reports to what the bindings ask for.
 //!
 //! A `Pad` is a snapshot of one gamepad as the Gamepad API gives it. The
-//! page takes one of every connected pad each frame; `poll` picks the pad
-//! in use, puts it in the standard layout and finds the buttons that
-//! went down since the frame before.
+//! page takes one of every connected pad each frame; `poll` puts each in
+//! the standard layout if its layout is known, picks the one in use and
+//! finds the buttons that went down since the frame before.
+//!
+//! A pad's layout is known if the user set it up on the page
+//! (`setup.rs`), if the browser reports it in the standard layout, or if
+//! it is in the table of `layout.rs`, in that order. A pad whose layout
+//! is not known does not fly: every guess is wrong for some pad, and
+//! scrambled controls are worse than none. The page says so and offers
+//! the setup.
+
+use std::collections::HashMap;
 
 use crate::bindings::{Action, BINDINGS, Command, PadInput};
+use crate::layout::{self, KNOWN, Layout, finite};
 
 /// One gamepad at one moment.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -14,9 +24,9 @@ pub struct Pad {
     pub index: u32,
     /// The browser's description of the pad: its name and USB ids.
     pub id: String,
-    /// Whether the browser recognised the pad and reports it in the
-    /// standard layout (`Gamepad.mapping == "standard"`).
-    pub standard: bool,
+    /// `Gamepad.mapping`: "standard" if the browser recognised the pad
+    /// and reports it in the standard layout, and usually "" otherwise.
+    pub mapping: String,
     /// When the pad's inputs last changed, ms, on the page's clock.
     pub timestamp: f64,
     /// -1..1; sticks are pairs, right and down positive.
@@ -94,54 +104,36 @@ pub fn value(input: PadInput, pad: &Pad) -> f64 {
     }
 }
 
-/// Puts a pad in the standard layout. One the browser recognised is
-/// there already. For any other this is a guess, and the page says so:
-///
-/// - **Eight axes or more** are taken to be in the order the Linux
-///   kernel reports an Xbox-style pad: left stick, left trigger, right
-///   stick, right trigger, d-pad, with the buttons as A B X Y, the
-///   shoulders, back, start, home and the two stick presses. The triggers
-///   are axes that rest at -1.
-/// - **Fewer** are taken to be the two sticks in axes 0 to 3 and, if
-///   there are six, the d-pad in 4 and 5. Buttons keep their numbers.
-///
-/// The left stick is right on nearly every pad; the rest may not be. A
-/// pad that has a mode switch should be put in the mode the browser
-/// recognises instead (X-input, on an 8BitDo).
-///
-/// Values that are not numbers become 0, and the rest are held to their
-/// ranges, whatever the layout.
-pub fn standardise(pad: &Pad) -> Pad {
-    let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
-    let axis = |i: usize| finite(pad.axes.get(i).copied().unwrap_or(0.0)).clamp(-1.0, 1.0);
-    let raw = |i: usize| finite(pad.buttons.get(i).copied().unwrap_or(0.0)).clamp(0.0, 1.0);
-    let known = |axes: Vec<f64>, buttons: Vec<f64>| Pad { axes, buttons, ..pad.clone() };
-    if pad.standard {
-        return known(
-            (0..pad.axes.len()).map(axis).collect(),
-            (0..pad.buttons.len()).map(raw).collect(),
-        );
-    }
-    // A d-pad reported as two axes, as its four buttons: up, down, left, right.
-    let hat = |x: usize, y: usize| [-axis(y), axis(y), -axis(x), axis(x)].map(|v| v.max(0.0));
-    if pad.axes.len() >= 8 {
-        let trigger = |i: usize| (axis(i) + 1.0) / 2.0;
-        let mut buttons = vec![0.0; 17];
-        for (standard, from) in [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (8, 6), (9, 7), (16, 8), (10, 9), (11, 10)] {
-            buttons[standard] = raw(from);
-        }
-        buttons[6] = trigger(2);
-        buttons[7] = trigger(5);
-        buttons[12..16].copy_from_slice(&hat(6, 7));
-        known(vec![axis(0), axis(1), axis(3), axis(4)], buttons)
+/// The layouts the user has set up, by the pad's id.
+pub type Saved = HashMap<String, Layout>;
+
+/// How a pad's layout is known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Origin {
+    /// The user set it up on the page.
+    Saved,
+    /// The browser reports the pad in the standard layout.
+    Standard,
+    /// It is in the table of known layouts.
+    BuiltIn,
+}
+
+/// A pad in the standard layout and how that is known, or nothing for a
+/// pad whose layout is not. Values that are not numbers become 0, and
+/// the rest are held to their ranges.
+pub fn standardise(pad: &Pad, saved: &Saved) -> Option<(Pad, Origin)> {
+    let known = |origin, layout: &Layout| Some((layout::apply(layout, pad), origin));
+    if let Some(layout) = saved.get(&pad.id) {
+        known(Origin::Saved, layout)
+    } else if pad.mapping == "standard" {
+        let tidy = Pad {
+            axes: pad.axes.iter().map(|&axis| finite(axis).clamp(-1.0, 1.0)).collect(),
+            buttons: pad.buttons.iter().map(|&button| finite(button).clamp(0.0, 1.0)).collect(),
+            ..pad.clone()
+        };
+        Some((tidy, Origin::Standard))
     } else {
-        let mut buttons: Vec<f64> = (0..pad.buttons.len().max(16)).map(raw).collect();
-        if pad.axes.len() >= 6 {
-            for (button, pressed) in buttons[12..16].iter_mut().zip(hat(4, 5)) {
-                *button = button.max(pressed);
-            }
-        }
-        known((0..4).map(axis).collect(), buttons)
+        known(Origin::BuiltIn, &layout::known_in(KNOWN, &pad.id)?)
     }
 }
 
@@ -175,20 +167,35 @@ pub struct Tracking {
     pub pad: Option<Pad>,
     /// The same pad a frame earlier; `None` in its first frame.
     pub before: Option<Pad>,
+    /// How the layout of the pad that flies is known.
+    pub origin: Option<Origin>,
+    /// The ids of connected pads whose layout is not known.
+    pub strangers: Vec<String>,
 }
 
 /// Follows the pads from one frame to the next. `pads` are the connected
 /// pads as the browser reports them, in any layout; a pad that was
-/// unplugged is simply no longer among them.
+/// unplugged is simply no longer among them. `saved` are the layouts the
+/// user has set up.
 ///
 /// The commands are those whose button went down since the frame before
 /// on the same pad, once per press. A button already down when a pad is
 /// first seen, or when it takes over from another, does nothing until it
 /// is pressed again: browsers show a pad to the page only once a button
 /// on it is pressed, and that press is not meant for the simulator.
-pub fn poll(previous: &Tracking, pads: &[Pad]) -> (Tracking, Vec<Command>) {
-    let pads: Vec<Pad> = pads.iter().map(standardise).collect();
-    let pad = choose(previous.pad.as_ref().map(|pad| pad.index), &pads).cloned();
+pub fn poll(previous: &Tracking, pads: &[Pad], saved: &Saved) -> (Tracking, Vec<Command>) {
+    let known: Vec<(Pad, Origin)> = pads.iter().filter_map(|pad| standardise(pad, saved)).collect();
+    let strangers = pads
+        .iter()
+        .filter(|pad| standardise(pad, saved).is_none())
+        .map(|pad| pad.id.clone())
+        .collect();
+    let standard: Vec<Pad> = known.iter().map(|(pad, _)| pad.clone()).collect();
+    let pad = choose(previous.pad.as_ref().map(|pad| pad.index), &standard).cloned();
+    let origin = pad
+        .as_ref()
+        .and_then(|pad| known.iter().find(|(known, _)| known.index == pad.index))
+        .map(|(_, origin)| *origin);
     let before = previous
         .pad
         .clone()
@@ -206,7 +213,7 @@ pub fn poll(previous: &Tracking, pads: &[Pad]) -> (Tracking, Vec<Command>) {
             .collect(),
         _ => Vec::new(),
     };
-    (Tracking { pad, before }, commands)
+    (Tracking { pad, before, origin, strangers }, commands)
 }
 
 /// A pad's name without the ids browsers put around it. Chrome reports
@@ -223,11 +230,58 @@ pub fn name(id: &str) -> &str {
     if name.is_empty() { "gamepad" } else { name }
 }
 
-/// What the page says about the pad that flies: its name, and that its
-/// layout is a guess if it is.
-pub fn describe(pad: &Pad) -> String {
-    let guessed = if pad.standard { "" } else { " · layout guessed" };
-    format!("{}{guessed}", name(&pad.id))
+/// What the HUD says about the pads: the name of the one that flies and
+/// where its layout is from if not from the browser, or, with no pad
+/// flying, that there is one whose layout is not known and what to do.
+pub fn describe(tracking: &Tracking) -> String {
+    match (&tracking.pad, tracking.origin, tracking.strangers.first()) {
+        (Some(pad), Some(Origin::Saved), _) => format!("{} · your layout", name(&pad.id)),
+        (Some(pad), Some(Origin::BuiltIn), _) => format!("{} · built-in layout", name(&pad.id)),
+        (Some(pad), _, _) => name(&pad.id).to_string(),
+        (None, _, Some(stranger)) => format!("{}: layout unknown · M sets it up", name(stranger)),
+        (None, _, None) => String::new(),
+    }
+}
+
+/// Everything the browser reports of every pad, as text: for reading a
+/// pad's layout back to someone who is not there to see it. It shows
+/// the pads as they are, whatever is known of their layouts.
+pub fn readout(pads: &[Pad], saved: &Saved) -> String {
+    if pads.is_empty() {
+        return "No gamepad. Press a button on it: the browser shows a pad only then.".into();
+    }
+    let pad = |pad: &Pad| {
+        let layout = match standardise(pad, saved) {
+            Some((_, Origin::Saved)) => "set up here",
+            Some((_, Origin::Standard)) => "standard",
+            Some((_, Origin::BuiltIn)) => "built in",
+            None => "unknown",
+        };
+        let axes: Vec<String> = pad.axes.iter().enumerate().map(|(i, value)| format!("{i}:{value:+.2}")).collect();
+        let down: Vec<String> = pad
+            .buttons
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| **value > 0.0)
+            .map(|(i, value)| format!("{i} ({value:.2})"))
+            .collect();
+        let saved = saved
+            .get(&pad.id)
+            .and_then(|layout| serde_json::to_string(layout).ok())
+            .map(|json| format!("\nsaved layout: {json}"))
+            .unwrap_or_default();
+        format!(
+            "pad {}: {}\nmapping: \"{}\" · layout: {layout}\naxes ({}): {}\nbuttons down, of {}: {}{saved}",
+            pad.index,
+            pad.id,
+            pad.mapping,
+            pad.axes.len(),
+            axes.join("  "),
+            pad.buttons.len(),
+            if down.is_empty() { "none".into() } else { down.join("  ") },
+        )
+    };
+    pads.iter().map(pad).collect::<Vec<_>>().join("\n\n")
 }
 
 #[cfg(test)]
@@ -239,7 +293,7 @@ mod tests {
         Pad {
             index,
             id: "Test Pad (STANDARD GAMEPAD Vendor: 2dc8 Product: 6003)".into(),
-            standard: true,
+            mapping: "standard".into(),
             timestamp: 0.0,
             axes: vec![0.0; 4],
             buttons: vec![0.0; 17],
@@ -320,7 +374,7 @@ mod tests {
         let mut tracking = Tracking::default();
         let mut fired = Vec::new();
         for down in frames {
-            let (next, commands) = poll(&tracking, &[pause(resting(0), down)]);
+            let (next, commands) = poll(&tracking, &[pause(resting(0), down)], &Saved::new());
             fired.push(commands);
             tracking = next;
         }
@@ -330,21 +384,21 @@ mod tests {
 
     #[test]
     fn the_press_that_wakes_a_pad_is_not_a_command() {
-        let (tracking, commands) = poll(&Tracking::default(), &[pause(resting(0), true)]);
+        let (tracking, commands) = poll(&Tracking::default(), &[pause(resting(0), true)], &Saved::new());
         assert!(commands.is_empty());
-        let (tracking, commands) = poll(&tracking, &[pause(resting(0), true)]);
+        let (tracking, commands) = poll(&tracking, &[pause(resting(0), true)], &Saved::new());
         assert!(commands.is_empty());
-        let (tracking, _) = poll(&tracking, &[pause(resting(0), false)]);
-        let (_, commands) = poll(&tracking, &[pause(resting(0), true)]);
+        let (tracking, _) = poll(&tracking, &[pause(resting(0), false)], &Saved::new());
+        let (_, commands) = poll(&tracking, &[pause(resting(0), true)], &Saved::new());
         assert_eq!(commands, [Command::TogglePause]);
     }
 
     #[test]
     fn held_controls_are_not_commands() {
         // Brakes and throttle are read every frame, not fired.
-        let (tracking, _) = poll(&Tracking::default(), &[resting(0)]);
+        let (tracking, _) = poll(&Tracking::default(), &[resting(0)], &Saved::new());
         let pad = with_button(with_button(resting(0), 0, 1.0), 7, 1.0);
-        assert!(poll(&tracking, &[pad]).1.is_empty());
+        assert!(poll(&tracking, &[pad], &Saved::new()).1.is_empty());
     }
 
     #[test]
@@ -353,25 +407,25 @@ mod tests {
         let index = |tracking: &Tracking| tracking.pad.as_ref().map(|pad| pad.index);
 
         // Nothing touched: the pad that changed last.
-        let (tracking, _) = poll(&Tracking::default(), &[resting(0), Pad { timestamp: 5.0, ..resting(1) }]);
+        let (tracking, _) = poll(&Tracking::default(), &[resting(0), Pad { timestamp: 5.0, ..resting(1) }], &Saved::new());
         assert_eq!(index(&tracking), Some(1));
         // Pad 0 is picked up and takes over.
-        let (tracking, _) = poll(&tracking, &[moved(0, 9.0), resting(1)]);
+        let (tracking, _) = poll(&tracking, &[moved(0, 9.0), resting(1)], &Saved::new());
         assert_eq!(index(&tracking), Some(0));
         assert_eq!(tracking.before, None);
         // Both in use: the one flying stays, whichever changed last.
-        let (tracking, _) = poll(&tracking, &[moved(0, 9.0), moved(1, 20.0)]);
+        let (tracking, _) = poll(&tracking, &[moved(0, 9.0), moved(1, 20.0)], &Saved::new());
         assert_eq!(index(&tracking), Some(0));
         assert_eq!(tracking.before.as_ref().map(|pad| pad.index), Some(0));
         // Let go of, it stays until another is used.
-        let (tracking, _) = poll(&tracking, &[resting(0), resting(1)]);
+        let (tracking, _) = poll(&tracking, &[resting(0), resting(1)], &Saved::new());
         assert_eq!(index(&tracking), Some(0));
-        let (tracking, _) = poll(&tracking, &[resting(0), moved(1, 30.0)]);
+        let (tracking, _) = poll(&tracking, &[resting(0), moved(1, 30.0)], &Saved::new());
         assert_eq!(index(&tracking), Some(1));
         // Unplugged: the other one, then none.
-        let (tracking, _) = poll(&tracking, &[resting(0)]);
+        let (tracking, _) = poll(&tracking, &[resting(0)], &Saved::new());
         assert_eq!(index(&tracking), Some(0));
-        let (tracking, commands) = poll(&tracking, &[]);
+        let (tracking, commands) = poll(&tracking, &[], &Saved::new());
         assert_eq!((tracking, commands), (Tracking::default(), vec![]));
     }
 
@@ -382,44 +436,93 @@ mod tests {
             buttons: vec![1.0, f64::INFINITY, -2.0],
             ..resting(0)
         };
-        let tidy = standardise(&pad);
+        let (tidy, origin) = standardise(&pad, &Saved::new()).expect("a standard pad");
         assert_eq!(tidy.axes, [0.5, 0.0, 1.0, -0.25]);
         assert_eq!(tidy.buttons, [1.0, 0.0, 0.0]);
-        assert_eq!(standardise(&resting(3)), resting(3));
+        assert_eq!(origin, Origin::Standard);
+        assert_eq!(standardise(&resting(3), &Saved::new()), Some((resting(3), Origin::Standard)));
+    }
+
+    /// A pad the browser does not know, with its left stick on axes 2
+    /// and 3 and start on button 0; and the layout that says so.
+    fn stranger(index: u32) -> Pad {
+        Pad {
+            id: "Odd Pad (Vendor: 1234 Product: abcd)".into(),
+            mapping: String::new(),
+            axes: vec![0.0; 6],
+            buttons: vec![0.0; 12],
+            ..resting(index)
+        }
+    }
+
+    fn odd_layout() -> Saved {
+        use crate::layout::{Source, Stick};
+        let mut buttons = vec![None; 17];
+        buttons[9] = Some(Source::Button(0));
+        let stick = |axis| Some(Stick { axis, invert: false });
+        Saved::from([(stranger(0).id, Layout { axes: vec![stick(2), stick(3)], buttons })])
     }
 
     #[test]
-    fn an_unrecognised_xbox_style_pad_is_rearranged() {
-        // Left stick right, right stick left, right trigger half way,
-        // left trigger at rest, d-pad up; back and start held.
-        let raw = Pad {
-            standard: false,
-            axes: vec![0.9, 0.0, -1.0, -0.6, 0.0, 0.0, 0.0, -1.0],
-            buttons: vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0],
-            ..resting(0)
-        };
-        let pad = standardise(&raw);
-        assert!(!pad.standard);
-        assert_eq!(pad.axes, [0.9, 0.0, -0.6, 0.0]);
-        assert_eq!((pad.buttons[6], pad.buttons[7]), (0.0, 0.5));
-        assert_eq!(pad.buttons[12..16], [1.0, 0.0, 0.0, 0.0]);
-        assert_eq!((pad.buttons[8], pad.buttons[9]), (1.0, 1.0));
-        assert_eq!(describe(&pad), "Test Pad · layout guessed");
+    fn a_pad_of_unknown_layout_does_not_fly() {
+        // However hard it is stirred.
+        let stirred = Pad { axes: vec![1.0; 6], buttons: vec![1.0; 12], ..stranger(0) };
+        let (tracking, commands) = poll(&Tracking::default(), &[stirred.clone()], &Saved::new());
+        let (tracking, more) = poll(&tracking, &[stranger(0)], &Saved::new());
+        let (tracking, again) = poll(&tracking, &[stirred.clone()], &Saved::new());
+        assert_eq!(tracking.pad, None);
+        assert!(commands.is_empty() && more.is_empty() && again.is_empty());
+        assert_eq!(describe(&tracking), "Odd Pad: layout unknown · M sets it up");
+        // A pad that is known flies beside it, and the HUD is about that one.
+        let (tracking, _) = poll(&tracking, &[stirred, resting(1)], &Saved::new());
+        assert_eq!(tracking.pad.as_ref().map(|pad| pad.index), Some(1));
+        assert_eq!(tracking.strangers, [stranger(0).id]);
+        assert_eq!(describe(&tracking), "Test Pad");
     }
 
     #[test]
-    fn an_unrecognised_pad_with_few_axes_keeps_its_numbers() {
-        let raw = Pad {
-            standard: false,
-            axes: vec![0.0, 0.7, 0.2, 0.0, 0.0, 1.0],
-            buttons: vec![0.0, 1.0],
-            ..resting(0)
-        };
-        let pad = standardise(&raw);
-        assert_eq!(pad.axes, [0.0, 0.7, 0.2, 0.0]);
-        assert_eq!(pad.buttons[1], 1.0);
-        // The d-pad's axes: down.
-        assert_eq!(pad.buttons[12..16], [0.0, 1.0, 0.0, 0.0]);
+    fn a_saved_layout_makes_a_pad_fly() {
+        let saved = odd_layout();
+        let (tracking, _) = poll(&Tracking::default(), &[stranger(0)], &saved);
+        assert_eq!(tracking.origin, Some(Origin::Saved));
+        assert!(tracking.strangers.is_empty());
+        assert_eq!(describe(&tracking), "Odd Pad · your layout");
+        // Its axis 3 is the left stick's second, its button 0 is start.
+        let mut moved = stranger(0);
+        (moved.axes[3], moved.buttons[0]) = (1.0, 1.0);
+        let (tracking, commands) = poll(&tracking, &[moved], &saved);
+        let pad = tracking.pad.expect("a pad");
+        assert_eq!(pad.axes, [0.0, 1.0]);
+        assert_eq!(commands, [Command::TogglePause]);
+    }
+
+    #[test]
+    fn a_saved_layout_goes_before_the_browsers() {
+        let saved = Saved::from([(resting(0).id, odd_layout().remove(&stranger(0).id).expect("a layout"))]);
+        let mut pad = resting(0);
+        pad.axes[2] = 0.75;
+        let (pad, origin) = standardise(&pad, &saved).expect("a layout");
+        assert_eq!((pad.axes[0], origin), (0.75, Origin::Saved));
+    }
+
+    #[test]
+    fn the_readout_shows_a_pad_as_the_browser_reports_it() {
+        let mut pad = stranger(1);
+        (pad.axes[1], pad.axes[5]) = (-1.0, 0.126);
+        (pad.buttons[8], pad.buttons[11]) = (1.0, 0.5);
+        assert_eq!(
+            readout(&[pad.clone()], &Saved::new()),
+            "pad 1: Odd Pad (Vendor: 1234 Product: abcd)\n\
+             mapping: \"\" · layout: unknown\n\
+             axes (6): 0:+0.00  1:-1.00  2:+0.00  3:+0.00  4:+0.00  5:+0.13\n\
+             buttons down, of 12: 8 (1.00)  11 (0.50)"
+        );
+        let text = readout(&[pad, resting(0)], &odd_layout());
+        assert!(text.contains("layout: set up here"), "{text}");
+        assert!(text.contains("saved layout: {\"axes\":[{\"axis\":2,\"invert\":false}"), "{text}");
+        assert!(text.contains("mapping: \"standard\" · layout: standard\n"), "{text}");
+        assert!(text.contains("buttons down, of 17: none"), "{text}");
+        assert!(readout(&[], &Saved::new()).starts_with("No gamepad."));
     }
 
     #[test]
@@ -429,6 +532,5 @@ mod tests {
         assert_eq!(name("Xbox Wireless Controller"), "Xbox Wireless Controller");
         assert_eq!(name("Hori-Fighting Stick-mini"), "Hori-Fighting Stick-mini");
         assert_eq!(name(""), "gamepad");
-        assert_eq!(describe(&resting(0)), "Test Pad");
     }
 }

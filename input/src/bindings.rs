@@ -27,6 +27,9 @@ pub enum Command {
     TogglePause,
     /// Shows or hides the help panel: the page's affair, not the flight's.
     ToggleHelp,
+    /// Starts, or abandons, setting a gamepad's layout up (`setup.rs`):
+    /// the page's affair too.
+    SetUpPad,
 }
 
 /// What a binding moves.
@@ -187,6 +190,14 @@ pub const BINDINGS: &[Binding] = &[
         keys_label: "H",
         pad: Some(PadInput::Button(1)),
         pad_label: "right button",
+    },
+    Binding {
+        action: Action::Do(Command::SetUpPad),
+        what: "set up a gamepad",
+        keys: keys(&["KeyM"], &[]),
+        keys_label: "M",
+        pad: None,
+        pad_label: "",
     },
 ];
 
