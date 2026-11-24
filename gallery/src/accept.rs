@@ -27,8 +27,21 @@ fn main() -> io::Result<()> {
         let _ = fs::remove_file(&to);
         fs::copy(file, &to)?;
         if file.extension().is_some_and(|e| e == "json") {
-            let record = fs::read_to_string(file)?.split_whitespace().collect::<Vec<_>>().join(" ");
-            println!("{:<28} {record}", file.file_stem().unwrap_or_default().to_string_lossy());
+            let record: gallery::Record = serde_json::from_slice(&fs::read(file)?).map_err(io::Error::other)?;
+            let predicted: Vec<String> = record
+                .predicted
+                .iter()
+                .map(|p| format!(", {} ms on {}", p.screen_gpu_ms.unwrap_or(p.gpu_ms), p.device))
+                .collect();
+            println!(
+                "{:<24} {:>8} triangles, {:>3} draws, {:>3} MiB, shaded {} times over{}",
+                file.file_stem().unwrap_or_default().to_string_lossy(),
+                record.triangles,
+                record.draw_calls,
+                record.memory_mib,
+                record.overdraw.map_or("?".into(), |overdraw| overdraw.to_string()),
+                predicted.concat(),
+            );
         }
     }
     println!("{}", reference.join("index.html").display());

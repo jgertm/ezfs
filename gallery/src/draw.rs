@@ -27,13 +27,21 @@ struct Cli {
     #[arg(long, value_enum, default_value = "webgpu")]
     graphics: Graphics,
 
+    /// The picture's width, pixels. The gallery's is in defs.bzl.
+    #[arg(long, default_value_t = 1280)]
+    width: u32,
+
+    /// The picture's height, pixels.
+    #[arg(long, default_value_t = 720)]
+    height: u32,
+
     /// Where to write the PNG.
     #[arg(long)]
     out: PathBuf,
 
-    /// Where to write what drawing took, as JSON.
+    /// Where to write what drawing took: a `perf::Counts` as JSON.
     #[arg(long)]
-    stats: Option<PathBuf>,
+    counts: Option<PathBuf>,
 }
 
 fn main() -> io::Result<()> {
@@ -42,32 +50,27 @@ fn main() -> io::Result<()> {
         Graphics::Webgpu => browser::Graphics::WebGpu,
         Graphics::Webgl2 => browser::Graphics::WebGl2,
     };
-    let server = gallery::serve(&cli.server)?;
-    let mut chrome = browser::Chrome::launch(gallery::WIDTH, gallery::HEIGHT, graphics)?;
+    let server = gallery::serve(&cli.server, &[])?;
+    let mut chrome = browser::Chrome::launch(cli.width, cli.height, graphics)?;
     let picture = gallery::draw(&mut chrome, &server, &cli.query)?;
     let problems = gallery::problems(&chrome);
     if !problems.is_empty() {
         return Err(io::Error::other(format!("the page reported: {problems:#?}")));
     }
     fs::write(&cli.out, &picture.png)?;
-    if let Some(stats) = &cli.stats {
+    let counts = &picture.counts;
+    if let Some(file) = &cli.counts {
         // Nothing that varies from run to run goes in here: the file is
         // a build output.
-        let record = serde_json::json!({
-            "backend": picture.backend,
-            "triangles": picture.triangles,
-            "draw_calls": picture.draw_calls,
-            "memory_mib": picture.memory_mib,
-        });
-        fs::write(stats, format!("{record:#}\n"))?;
+        fs::write(file, format!("{}\n", serde_json::to_string_pretty(counts)?))?;
     }
     println!(
         "{:.1} s, {}k triangles, {} draws, {} MiB, {}",
         picture.seconds,
-        picture.triangles / 1000,
-        picture.draw_calls,
-        picture.memory_mib,
-        picture.backend
+        counts.triangles() / 1000,
+        counts.draw_calls(),
+        counts.memory_mib,
+        counts.backend
     );
     Ok(())
 }

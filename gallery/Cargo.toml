@@ -8,11 +8,21 @@ name = "draw"
 path = "src/draw.rs"
 
 [[bin]]
+name = "record"
+path = "src/record.rs"
+
+[[bin]]
+name = "compare"
+path = "src/compare.rs"
+
+[[bin]]
 name = "accept"
 path = "src/accept.rs"
 
 [dependencies]
 browser = { path = "../browser" }
 clap = { workspace = true }
+perf = { path = "../perf" }
 png = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }

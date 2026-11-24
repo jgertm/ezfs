@@ -6,9 +6,52 @@ pinned headless Chrome, loading the page at the scene's address and
 taking its picture: slow where Chrome draws on the CPU, so each scene is
 its own action. Bazel then draws scenes side by side, and draws again
 only those whose inputs changed.
+
+Beside each picture goes a record of what drawing it took, which a test
+holds to the gallery's budget: see `gallery/src/lib.rs`.
 """
 
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+# The size of the gallery's pictures, pixels.
+WIDTH = 1280
+HEIGHT = 720
+
+def budget(
+        triangles,
+        draw_calls,
+        memory_mib,
+        bytes_written,
+        overdraw,
+        fragment_operations,
+        shader_operations,
+        gpu_ms):
+    """The most a scene may take, for `gallery`.
+
+    Each limit is on the field of the same name in a scene's record,
+    `<scene>.json`, except the last two.
+
+    Args:
+      triangles: triangles a frame draws.
+      draw_calls: draw calls a frame issues.
+      memory_mib: render targets and meshes held on the GPU, MiB.
+      bytes_written: bytes of render target a frame's passes write.
+      overdraw: how many times over the picture is shaded.
+      fragment_operations: shader operations a frame runs.
+      shader_operations: the size of the largest fragment shader.
+      gpu_ms: the GPU time predicted for any device that has a
+        benchmark in perf/, ms. 16.6 is a frame at 60 a second.
+    """
+    return struct(
+        triangles = triangles,
+        draw_calls = draw_calls,
+        memory_mib = memory_mib,
+        bytes_written = bytes_written,
+        overdraw = overdraw,
+        fragment_operations = fragment_operations,
+        shader_operations = shader_operations,
+        gpu_ms = gpu_ms,
+    )
 
 def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None):
     """Describes a scene, for `gallery`.
@@ -36,7 +79,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
 
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
-    query = "?paused&bare&still&camera=" + s.camera
+    query = "?paused&bare&still&overdraw&camera=" + s.camera
     for key in ["lat", "lon", "agl", "heading"]:
         value = getattr(s, key)
         if value != None:
@@ -44,20 +87,22 @@ def _query(s):
     return query
 
 def _picture_impl(ctx):
-    png, stats = ctx.outputs.png, ctx.outputs.stats
+    png, counts = ctx.outputs.png, ctx.outputs.counts
     server = ctx.attr._server[DefaultInfo].files_to_run
     args = ctx.actions.args()
     args.add("--server", server.executable)
     args.add("--query", ctx.attr.query)
     args.add("--graphics", ctx.attr.graphics)
+    args.add("--width", WIDTH)
+    args.add("--height", HEIGHT)
     args.add("--out", png)
-    args.add("--stats", stats)
+    args.add("--counts", counts)
     ctx.actions.run(
         executable = ctx.executable._draw,
         arguments = [args],
         # The server comes with the site it serves among its runfiles.
         tools = [server],
-        outputs = [png, stats],
+        outputs = [png, counts],
         mnemonic = "GalleryScene",
         progress_message = "Drawing %{label}",
         # Chrome talks to the server over the loopback interface.
@@ -65,22 +110,75 @@ def _picture_impl(ctx):
         # Chrome's software rasteriser uses several cores at once.
         resource_set = _resources,
     )
-    return [DefaultInfo(files = depset([png, stats]))]
+    return [DefaultInfo(files = depset([png, counts]))]
 
 def _resources(_os, _inputs):
     return {"cpu": 4, "memory": 4096}
 
 _picture = rule(
     implementation = _picture_impl,
-    doc = "Draws a scene: its picture, and a record of what drawing it took.",
+    doc = "Draws a scene: its picture, and the counts of what drawing it took.",
     attrs = {
         "png": attr.output(mandatory = True),
-        "stats": attr.output(mandatory = True),
+        "counts": attr.output(mandatory = True),
         "query": attr.string(mandatory = True),
         "graphics": attr.string(default = "webgpu", values = ["webgpu", "webgl2"]),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
         # The server and the site are the ones `bazel run //server` serves.
         "_server": attr.label(default = "//server", executable = True, cfg = "target"),
+    },
+)
+
+def _record_impl(ctx):
+    args = ctx.actions.args()
+    args.add("--counts", ctx.file.counts)
+    args.add_all(ctx.files.perf, before_each = "--perf")
+    args.add("--out", ctx.outputs.out)
+    ctx.actions.run(
+        executable = ctx.executable._record,
+        arguments = [args],
+        inputs = [ctx.file.counts] + ctx.files.perf,
+        outputs = [ctx.outputs.out],
+        mnemonic = "GalleryRecord",
+        progress_message = "Recording %{label}",
+    )
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+_record = rule(
+    implementation = _record_impl,
+    doc = "Writes a scene's record: its counts, and what they come to on each benchmarked device.",
+    attrs = {
+        "counts": attr.label(mandatory = True, allow_single_file = True),
+        "out": attr.output(mandatory = True),
+        # The benchmarks there are. A new one changes the records
+        # without anything being drawn again.
+        "perf": attr.label(default = "//perf:measurements"),
+        "_record": attr.label(default = "//gallery:record", executable = True, cfg = "exec"),
+    },
+)
+
+def _scenes_impl(ctx):
+    out = ctx.actions.declare_file("scenes.json")
+    scenes = [
+        {"name": name, "title": title, "query": query}
+        for name, title, query in zip(ctx.attr.names, ctx.attr.titles, ctx.attr.queries)
+    ]
+    ctx.actions.write(out, json.encode_indent({"width": WIDTH, "height": HEIGHT, "scenes": scenes}) + "\n")
+    return [DefaultInfo(files = depset([out]))]
+
+_scenes = rule(
+    implementation = _scenes_impl,
+    doc = """Lists the scenes for the benchmark page, web/bench.html, as scenes.json:
+
+    {"width": 1280, "height": 720,              the size of the pictures
+     "scenes": [{"name": "kpao-runway",         as in gallery/BUILD.bazel
+                 "title": "...",
+                 "query": "?paused&..."}]}      the page's query string
+    """,
+    attrs = {
+        "names": attr.string_list(mandatory = True),
+        "titles": attr.string_list(mandatory = True),
+        "queries": attr.string_list(mandatory = True),
     },
 )
 
@@ -128,30 +226,42 @@ _index = rule(
     },
 )
 
-def gallery(name, scenes, webgl2 = []):
+def gallery(name, scenes, budget, webgl2 = []):
     """Declares the gallery.
 
-    For each scene `s`: `:s` draws it (`s.png`, `s.json`), and `:s_test`
-    fails when the picture no longer matches `reference/s.png`. For each
+    For each scene `s`: `:s` draws it (`s.png`) and records what that
+    took (`s.json`), and `:s_test` fails when the picture no longer
+    matches `reference/s.png` or the record is over `budget`. For each
     scene named in `webgl2`, `:s_webgl2` draws it in a browser with only
     WebGL2 and `:s_webgl2_test` fails when that differs from what WebGPU
     drew. `:accept` copies what was drawn into `reference/`, with a page
-    to look at it all.
+    to look at it all, and `:compare` puts what has changed beside its
+    reference. `:<name>_scenes` lists the scenes for the benchmark page.
 
     Args:
-      name: prefix of `<name>_pictures`, a filegroup of every picture
-        and the page.
+      name: prefix of `<name>_pictures`, a filegroup of every picture,
+        every record and the page.
       scenes: `scene(...)` values.
+      budget: a `budget(...)` value, which every scene is held to.
       webgl2: names of the scenes to draw on WebGL2 as well.
     """
 
     def draw(picture, query, graphics):
         _picture(
-            name = picture,
+            name = picture + "_drawn",
             query = query,
             graphics = graphics,
             png = picture + ".png",
-            stats = picture + ".json",
+            counts = picture + ".counts.json",
+        )
+        _record(
+            name = picture + "_record",
+            counts = picture + ".counts.json",
+            out = picture + ".json",
+        )
+        native.filegroup(
+            name = picture,
+            srcs = [picture + ".png", picture + ".json"],
         )
 
     def check(picture, backend, reference):
@@ -164,9 +274,10 @@ def gallery(name, scenes, webgl2 = []):
             edition = "2024",
             env = {
                 "PICTURE": "$(rootpath %s.png)" % picture,
-                "STATS": "$(rootpath %s.json)" % picture,
+                "RECORD": "$(rootpath %s.json)" % picture,
                 "BACKEND": backend,
                 "REFERENCE": "$(rootpath %s)" % reference[0] if reference else "",
+                "BUDGET": json.encode(budget),
             },
             deps = [
                 ":gallery",
@@ -191,11 +302,33 @@ def gallery(name, scenes, webgl2 = []):
         name = name + "_pictures",
         srcs = [":" + s.name for s in scenes] + [":" + name + "_index"],
     )
+    _scenes(
+        name = name + "_scenes",
+        names = [s.name for s in scenes],
+        titles = [s.title for s in scenes],
+        queries = [_query(s) for s in scenes],
+        visibility = ["//visibility:public"],
+    )
     rust_binary(
         name = "accept",
         srcs = ["src/accept.rs"],
         args = ["$(rootpaths :%s_pictures)" % name],
         data = [":%s_pictures" % name],
         edition = "2024",
-        deps = ["@crates//:clap"],
+        deps = [
+            ":gallery",
+            "@crates//:clap",
+            "@crates//:serde_json",
+        ],
+    )
+    rust_binary(
+        name = "compare",
+        srcs = ["src/compare.rs"],
+        args = ["$(rootpaths :%s_pictures)" % name],
+        data = [":%s_pictures" % name],
+        edition = "2024",
+        deps = [
+            ":gallery",
+            "@crates//:clap",
+        ],
     )

@@ -1,9 +1,18 @@
-//! Drawing and comparing the gallery's scenes.
+//! Drawing and comparing the gallery's scenes, and holding them to a
+//! budget.
 //!
 //! A scene is drawn by the real page in the pinned headless Chrome. Its
 //! address (see `app/src/start.rs`) places the aircraft, pauses the
 //! flight and hides the HUD, so the same scene gives the same picture
 //! every time. `defs.bzl` turns each scene into a build action.
+//!
+//! # A scene's record
+//!
+//! Beside each picture, `<scene>.json` is a `Record`: what drawing the
+//! scene asked of the GPU. Everything in it is a count, the same on
+//! every machine, except `predicted`, which is what those counts come
+//! to on each device that has a benchmark in `perf/` (see the `perf`
+//! crate). `check` holds a record to a `Budget`.
 
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -12,10 +21,8 @@ use std::time::{Duration, Instant};
 use std::{io, thread};
 
 use browser::Chrome;
-
-/// Picture size, pixels.
-pub const WIDTH: u32 = 1280;
-pub const HEIGHT: u32 = 720;
+use perf::{Counts, Report};
+use serde::{Deserialize, Serialize};
 
 /// The dev server, stopped when dropped.
 pub struct Server {
@@ -30,19 +37,24 @@ impl Drop for Server {
     }
 }
 
-/// Starts the dev server at `executable` on a free port and waits until
-/// it answers. The server serves the directory it runs in, which is the
-/// root of its runfiles: the site, laid out as the page asks for it.
-pub fn serve(executable: &Path) -> io::Result<Server> {
+/// Starts the dev server at `executable` on a free port, with `options`
+/// on its command line, and waits until it answers. The server serves
+/// the directory it runs in, which is the root of its runfiles: the
+/// site, laid out as the page asks for it. A test that has the server
+/// as data already runs there, with the server's runfiles among its own.
+pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
     let executable = executable.canonicalize()?;
     let mut runfiles = executable.clone().into_os_string();
     runfiles.push(".runfiles/_main");
+    let runfiles = Path::new(&runfiles);
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let mut command = Command::new(&executable);
+    command.arg(port.to_string()).args(options);
+    if runfiles.is_dir() {
+        command.current_dir(runfiles);
+    }
     let server = Server {
-        child: Command::new(&executable)
-            .arg(port.to_string())
-            .current_dir(&runfiles)
-            .spawn()?,
+        child: command.spawn()?,
         port,
     };
     let start = Instant::now();
@@ -58,42 +70,27 @@ pub fn serve(executable: &Path) -> io::Result<Server> {
 /// A scene as the page drew it.
 pub struct Picture {
     pub png: Vec<u8>,
-    /// The graphics API the page used.
-    pub backend: String,
-    /// Work the frame asked of the GPU: the same on every machine.
-    pub triangles: u64,
-    pub draw_calls: u64,
-    /// Render targets and meshes held on the GPU, MiB.
-    pub memory_mib: u64,
+    /// What drawing it asked of the GPU: the same on every machine.
+    pub counts: Counts,
     /// How long the scene took to load and draw here.
     pub seconds: f64,
 }
 
 /// Loads the page with `query` and takes its picture once the terrain
-/// is all there.
+/// is all there and the page has said what drawing it takes
+/// (`app/src/measure.rs`).
 pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Picture> {
     let start = Instant::now();
     chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
-    chrome.wait_for(
-        "document.body?.dataset.settled === 'true'",
-        Duration::from_secs(900),
-    )?;
-    // Two more frames: the one that reported being settled is on screen.
+    let stats = chrome.wait_for("document.body?.dataset.stats", Duration::from_secs(900))?;
+    let counts = serde_json::from_str(stats.as_str().unwrap_or("")).map_err(io::Error::other)?;
+    // Two more frames: the one that reported is on screen.
     chrome.evaluate(
         "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))",
     )?;
-    let text = |chrome: &mut Chrome, id: &str| {
-        chrome
-            .evaluate(&format!("document.getElementById('{id}').textContent"))
-            .map(|value| value.as_str().unwrap_or("").to_string())
-    };
-    let count = |text: String| text.parse::<u64>().map_err(io::Error::other);
     Ok(Picture {
         png: chrome.screenshot()?,
-        backend: text(chrome, "backend")?,
-        triangles: count(text(chrome, "triangles")?)? * 1000,
-        draw_calls: count(text(chrome, "draws")?)?,
-        memory_mib: count(text(chrome, "memory")?)?,
+        counts,
         seconds: start.elapsed().as_secs_f64(),
     })
 }
@@ -106,6 +103,161 @@ pub fn problems(chrome: &Chrome) -> Vec<&String> {
         .filter(|line| line.contains("panicked") || line.starts_with("uncaught"))
         .collect()
 }
+
+/// What a device with a benchmark in `perf/` is predicted to take over
+/// a scene.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Predicted {
+    /// The benchmark's file in `perf/`, without `.json`.
+    pub device: String,
+    /// When that benchmark was run.
+    pub measured: String,
+    /// GPU time of the scene at the size of its picture, ms: the model
+    /// of `perf::model`, fitted to the benchmark, on this record's counts.
+    pub gpu_ms: f64,
+    /// The same with the scene filling the device's own window, whose
+    /// size is `screen`, device pixels: `gpu_ms` times how much longer
+    /// that device took at that size (`perf::model::screen_factor`).
+    /// Absent if the benchmark was not run at both sizes.
+    pub screen_gpu_ms: Option<f64>,
+    pub screen: Option<(u32, u32)>,
+}
+
+/// What drawing a scene takes. See the top of this file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    /// The graphics API: "WebGPU" or "WebGL2".
+    pub backend: String,
+    /// The picture, pixels.
+    pub width: u32,
+    pub height: u32,
+    pub triangles: u64,
+    pub draw_calls: u32,
+    /// Render targets and meshes held on the GPU, MiB.
+    pub memory_mib: u64,
+    /// Bytes of render target a frame's passes write between them.
+    pub bytes_written: u64,
+    /// How many times over the picture the scene's pass shades it, and
+    /// the shader operations a frame runs: `perf::Counts::overdraw` and
+    /// `fragment_operations`. Absent where shading is not counted, which
+    /// is on WebGL2.
+    pub overdraw: Option<f64>,
+    pub fragment_operations: Option<u64>,
+    /// The frame pass by pass and draw by draw: `perf::Pass`, `perf::Draw`.
+    pub passes: Vec<perf::Pass>,
+    pub draws: Vec<perf::Draw>,
+    /// One entry for each device with a benchmark that a model can be
+    /// fitted to. Empty when there is none.
+    pub predicted: Vec<Predicted>,
+}
+
+fn hundredths(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// A scene's record from its counts and the benchmarks there are, each
+/// with the name of its file.
+pub fn record(counts: &Counts, benchmarks: &[(String, Report)]) -> Record {
+    let predicted = benchmarks.iter().filter_map(|(device, report)| {
+        let gpu_ms = perf::model::fit(report)?.predict(counts)?;
+        let factor = perf::model::screen_factor(report);
+        Some(Predicted {
+            device: device.clone(),
+            measured: report.time.clone(),
+            gpu_ms: hundredths(gpu_ms),
+            screen_gpu_ms: factor.map(|factor| hundredths(gpu_ms * factor)),
+            screen: factor.and(perf::model::screen_size(report)),
+        })
+    });
+    Record {
+        backend: counts.backend.clone(),
+        width: counts.width,
+        height: counts.height,
+        triangles: counts.triangles(),
+        draw_calls: counts.draw_calls(),
+        memory_mib: counts.memory_mib,
+        bytes_written: counts.bytes_written(),
+        overdraw: counts.overdraw().map(|overdraw| (overdraw * 1000.0).round() / 1000.0),
+        fragment_operations: counts.fragment_operations().map(|operations| operations.round() as u64),
+        passes: counts.passes.clone(),
+        draws: counts.draws.clone(),
+        predicted: predicted.collect(),
+    }
+}
+
+/// The most a scene may take: declared once, in `gallery/BUILD.bazel`.
+/// Every limit is on the field of `Record` of the same name, except the
+/// last two.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Budget {
+    pub triangles: u64,
+    pub draw_calls: u32,
+    pub memory_mib: u64,
+    pub bytes_written: u64,
+    pub overdraw: f64,
+    pub fragment_operations: u64,
+    /// The largest fragment shader of any draw, in operations.
+    pub shader_operations: u32,
+    /// The longest any device with a benchmark may be predicted to take
+    /// over the scene, ms of GPU time: filling its own window where the
+    /// benchmark says what that costs, at the picture's size otherwise.
+    pub gpu_ms: f64,
+}
+
+/// How a record stands against a budget.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Check {
+    /// What is over budget. Empty if the scene is within it.
+    pub over: Vec<String>,
+    /// What could not be checked, and why.
+    pub notes: Vec<String>,
+}
+
+/// Holds a record to a budget.
+pub fn check(record: &Record, budget: &Budget) -> Check {
+    let mut check = Check::default();
+    let mut limit = |name: &str, value: Option<f64>, most: f64| match value {
+        Some(value) if value > most => check.over.push(format!("{name}: {value} is over the budget of {most}")),
+        Some(_) => {}
+        None => check.notes.push(format!("{name}: not counted on {}, so not checked", record.backend)),
+    };
+    limit("triangles", Some(record.triangles as f64), budget.triangles as f64);
+    limit("draw_calls", Some(record.draw_calls as f64), budget.draw_calls as f64);
+    limit("memory_mib", Some(record.memory_mib as f64), budget.memory_mib as f64);
+    limit("bytes_written", Some(record.bytes_written as f64), budget.bytes_written as f64);
+    limit("overdraw", record.overdraw, budget.overdraw);
+    limit(
+        "fragment_operations",
+        record.fragment_operations.map(|operations| operations as f64),
+        budget.fragment_operations as f64,
+    );
+    for draw in &record.draws {
+        let name = format!("shader_operations of {}", draw.name);
+        limit(&name, Some(draw.operations as f64), budget.shader_operations as f64);
+    }
+    for predicted in &record.predicted {
+        let (ms, size) = match (predicted.screen_gpu_ms, predicted.screen) {
+            (Some(ms), Some((width, height))) => (ms, format!("{width}x{height}")),
+            _ => (predicted.gpu_ms, format!("{}x{}", record.width, record.height)),
+        };
+        limit(&format!("gpu_ms predicted for {} at {size}", predicted.device), Some(ms), budget.gpu_ms);
+    }
+    if record.predicted.is_empty() {
+        check.notes.push(
+            "gpu_ms: not checked. No benchmark in perf/ predicts this scene's GPU time: \
+             open /bench on the dev server from the device to budget for (README, \"Performance\")."
+                .into(),
+        );
+    }
+    check
+}
+
+/// The largest share of differing pixels that still counts as the same
+/// picture. Above zero because Chrome's software rasteriser is not
+/// bit-exact across machines, and WebGL2 differs from WebGPU at a few
+/// pixels on the edges of triangles.
+pub const SAME: f64 = 0.002;
 
 /// Decodes a PNG to its width and its pixels as RGB, row by row.
 pub fn pixels(file: &[u8]) -> Result<(usize, Vec<[u8; 3]>), String> {
@@ -142,4 +294,195 @@ pub fn difference(a: &[u8], b: &[u8]) -> Result<f64, String> {
         .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE))
         .count();
     Ok(differing as f64 / a.len() as f64)
+}
+
+/// The gap between the two pictures of `side_by_side`, pixels.
+const GAP: usize = 16;
+
+/// One picture with `left` and `right` next to each other on black, as
+/// a PNG file. Both are PNG files; they need not be the same size.
+pub fn side_by_side(left: &[u8], right: &[u8]) -> Result<Vec<u8>, String> {
+    let (left_width, left) = pixels(left)?;
+    let (right_width, right) = pixels(right)?;
+    let (left_height, right_height) = (left.len() / left_width, right.len() / right_width);
+    let (width, height) = (left_width + GAP + right_width, left_height.max(right_height));
+    let mut rgb = vec![0u8; width * height * 3];
+    for (picture, picture_width, x0) in [(&left, left_width, 0), (&right, right_width, left_width + GAP)] {
+        for (y, row) in picture.chunks_exact(picture_width).enumerate() {
+            let at = (y * width + x0) * 3;
+            rgb[at..at + picture_width * 3].copy_from_slice(row.as_flattened());
+        }
+    }
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgb).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn counts(coverage: Option<f64>) -> Counts {
+        let pass = |name: &str, triangles, draw_calls, bytes_written| perf::Pass {
+            name: name.into(),
+            draw_calls,
+            triangles,
+            pixels: 1000,
+            samples: 1,
+            bytes_written,
+        };
+        let draw = |name: &str, pass: &str, operations, coverage| perf::Draw {
+            name: name.into(),
+            pass: pass.into(),
+            operations,
+            texture_reads: 0,
+            coverage,
+        };
+        Counts {
+            backend: "WebGPU".into(),
+            width: 40,
+            height: 25,
+            memory_mib: 300,
+            passes: vec![pass("scene", 2_000_000, 200, 56_000), pass("tonemap", 1, 1, 4000)],
+            draws: vec![
+                draw("terrain", "scene", 150, coverage),
+                draw("sky", "scene", 50, coverage.map(|_| 0.5)),
+                draw("tonemap", "tonemap", 30, Some(1.0)),
+            ],
+        }
+    }
+
+    const BUDGET: Budget = Budget {
+        triangles: 2_500_000,
+        draw_calls: 300,
+        memory_mib: 400,
+        bytes_written: 60_000,
+        overdraw: 2.0,
+        fragment_operations: 300_000,
+        shader_operations: 200,
+        gpu_ms: 16.6,
+    };
+
+    /// A benchmark of a device that takes `ms_per_triangle` a triangle
+    /// and nothing else, and whose window makes for three times the
+    /// triangles of a picture.
+    fn benchmark(ms_per_triangle: f64) -> Report {
+        let run = |scene: &str, size, triangles: u64| {
+            let mut counts = counts(Some(1.0));
+            counts.passes[0].triangles = triangles;
+            let ms = perf::distribution(&[triangles as f64 * ms_per_triangle]).unwrap();
+            perf::Run {
+                scene: scene.into(),
+                size,
+                result: perf::Measured {
+                    counts,
+                    frames: 1,
+                    frame_ms: ms,
+                    cpu_ms: ms,
+                    gpu_ms: vec![],
+                    gpu_total_ms: Some(ms),
+                },
+            }
+        };
+        Report {
+            time: "2026-11-24T10:00:00.000Z".into(),
+            user_agent: "test".into(),
+            adapter: None,
+            device_pixel_ratio: 1.0,
+            runs: vec![
+                run("a", perf::Size::Picture, 1_000_000),
+                run("b", perf::Size::Picture, 2_000_000),
+                run("a", perf::Size::Screen, 3_000_000),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_record_is_the_counts_and_what_they_come_to() {
+        let record = record(&counts(Some(1.2)), &[]);
+        assert_eq!((record.triangles, record.draw_calls, record.bytes_written), (2_000_001, 201, 60_000));
+        assert_eq!(record.overdraw, Some(1.7));
+        // 1.2 times over 1000 pixels at 150 operations, half of them at
+        // 50, and the tone curve once at 30.
+        assert_eq!(record.fragment_operations, Some(180_000 + 25_000 + 30_000));
+        assert_eq!(record.predicted, []);
+        assert_eq!(check(&record, &BUDGET).over, [] as [String; 0]);
+        assert!(check(&record, &BUDGET).notes[0].contains("No benchmark"));
+    }
+
+    #[test]
+    fn each_limit_is_held() {
+        let record = record(&counts(Some(1.2)), &[]);
+        let over = |budget: Budget| check(&record, &budget).over;
+        let named = |budget: Budget, name: &str| {
+            let over = over(budget);
+            assert!(over.len() == 1 && over[0].starts_with(name), "{name}: {over:?}");
+        };
+        named(Budget { triangles: 2_000_000, ..BUDGET }, "triangles");
+        named(Budget { draw_calls: 200, ..BUDGET }, "draw_calls");
+        named(Budget { memory_mib: 299, ..BUDGET }, "memory_mib");
+        named(Budget { bytes_written: 59_999, ..BUDGET }, "bytes_written");
+        named(Budget { overdraw: 1.6, ..BUDGET }, "overdraw");
+        named(Budget { fragment_operations: 234_999, ..BUDGET }, "fragment_operations");
+        named(Budget { shader_operations: 149, ..BUDGET }, "shader_operations of terrain");
+        // At the limit is within it.
+        assert_eq!(over(Budget { triangles: 2_000_001, shader_operations: 150, ..BUDGET }), [] as [String; 0]);
+    }
+
+    #[test]
+    fn what_is_not_counted_is_noted_not_failed() {
+        let record = record(&Counts { backend: "WebGL2".into(), ..counts(None) }, &[]);
+        assert_eq!((record.overdraw, record.fragment_operations), (None, None));
+        let check = check(&record, &BUDGET);
+        assert_eq!(check.over, [] as [String; 0]);
+        assert_eq!(check.notes.len(), 3, "{:?}", check.notes);
+    }
+
+    #[test]
+    fn a_benchmark_predicts_and_is_held_to_the_frame() {
+        // 2 ns a triangle: the scene's two million take 4 ms, and 12 ms
+        // filling the device's window.
+        let benchmarks = [("laptop".to_string(), benchmark(2e-6))];
+        let fast = record(&counts(Some(1.2)), &benchmarks);
+        let predicted = &fast.predicted[0];
+        assert_eq!((predicted.device.as_str(), predicted.gpu_ms), ("laptop", 4.0));
+        assert_eq!((predicted.screen_gpu_ms, predicted.screen), (Some(12.0), Some((40, 25))));
+        assert_eq!(check(&fast, &BUDGET), Check::default());
+
+        // Three times slower: within a frame at the picture's size, but
+        // not on the device's screen.
+        let slow = record(&counts(Some(1.2)), &[("laptop".to_string(), benchmark(6e-6))]);
+        assert_eq!(slow.predicted[0].gpu_ms, 12.0);
+        let over = check(&slow, &BUDGET).over;
+        assert!(over.len() == 1 && over[0].starts_with("gpu_ms predicted for laptop at 40x25: 36"), "{over:?}");
+
+        // A benchmark with no GPU times predicts nothing.
+        let mut untimed = benchmark(2e-6);
+        untimed.runs.iter_mut().for_each(|run| run.result.gpu_total_ms = None);
+        assert_eq!(record(&counts(Some(1.2)), &[("phone".to_string(), untimed)]).predicted, []);
+    }
+
+    #[test]
+    fn pictures_go_side_by_side() {
+        let picture = |width: u32, height: u32, grey: u8| {
+            let mut file = Vec::new();
+            let mut encoder = png::Encoder::new(&mut file, width, height);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&vec![grey; (width * height * 3) as usize]).unwrap();
+            writer.finish().unwrap();
+            file
+        };
+        let (width, both) = pixels(&side_by_side(&picture(3, 2, 100), &picture(2, 3, 200)).unwrap()).unwrap();
+        assert_eq!((width, both.len()), (3 + GAP + 2, (3 + GAP + 2) * 3));
+        let at = |x: usize, y: usize| both[y * width + x][0];
+        assert_eq!((at(0, 0), at(2, 1), at(0, 2)), (100, 100, 0));
+        assert_eq!((at(3, 0), at(3 + GAP, 0), at(4 + GAP, 2)), (0, 200, 200));
+    }
 }

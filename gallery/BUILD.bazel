@@ -1,11 +1,12 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
-load(":defs.bzl", "gallery", "scene")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load(":defs.bzl", "budget", "gallery", "scene")
 
 # The gallery: fixed views of the world, drawn the same way every time.
 #
 #   bazelisk build //gallery:gallery_pictures   # draw what has changed
 #   bazelisk test //gallery/...                 # compare with reference/
 #   bazelisk run //gallery:accept               # make reference/ what is drawn now
+#   bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
 #
 # Add scenes as the simulator learns to draw new things: one that shows
 # the new thing at its best, and one where it is most likely to go wrong.
@@ -16,7 +17,52 @@ rust_library(
     edition = "2024",
     deps = [
         "//browser",
+        "//perf",
         "@crates//:png",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "gallery_test",
+    size = "small",
+    crate = ":gallery",
+    edition = "2024",
+)
+
+# Writes a scene's record from its counts and the benchmarks in //perf.
+rust_binary(
+    name = "record",
+    srcs = ["src/record.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":gallery",
+        "//perf",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+# The benchmark page from end to end, in the pinned Chrome: one scene, a
+# few frames, and the report saved by the server into a temporary
+# directory. About two minutes.
+rust_test(
+    name = "bench_test",
+    size = "large",
+    srcs = ["bench_test.rs"],
+    data = ["//server"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server)"},
+    tags = [
+        "cpu:4",
+        "requires-network",
+    ],
+    deps = [
+        ":gallery",
+        "//browser",
+        "//perf",
     ],
 )
 
@@ -24,6 +70,7 @@ rust_library(
 # server `bazelisk build //server` builds:
 #   bazelisk run //gallery:draw -- --server $PWD/bazel-bin/server/server \
 #       --query '?paused&bare&still&lat=37.8&lon=-122.4&agl=500' --out /tmp/a.png
+# The picture is 1280 by 720 unless --width and --height say otherwise.
 rust_binary(
     name = "draw",
     srcs = ["src/draw.rs"],
@@ -32,6 +79,7 @@ rust_binary(
     deps = [
         ":gallery",
         "//browser",
+        "//perf",
         "@crates//:clap",
         "@crates//:serde_json",
     ],
@@ -133,6 +181,35 @@ gallery(
             camera = "cockpit",
         ),
     ],
+    # The most any scene may take. The numbers are today's largest with
+    # about a sixth to spare, so that a scene which grows by more than
+    # that fails its test, `:<scene>_test`, and somebody decides whether
+    # it should.
+    #
+    # To raise one on purpose: build the scene, read the new value in
+    # bazel-bin/gallery/<scene>.json (the test's failure prints it too),
+    # set the limit a little above the largest scene's, and say in the
+    # commit what the extra buys. Then `bazelisk run //gallery:accept`,
+    # so that the committed records show the new cost. If the limit that
+    # failed is gpu_ms, the scene is predicted to miss its frame on a
+    # device benchmarked in perf/: make it cheaper, or decide that the
+    # device is no longer one to fly on and remove its file.
+    budget = budget(
+        triangles = 2600000,
+        draw_calls = 300,
+        memory_mib = 400,
+        # Exactly what the passes write today at the pictures' size: four
+        # samples of 16-bit float colour and of depth, the colour
+        # resolved, 56 bytes a pixel, and 4 for the canvas. It depends on
+        # no scene, so there is nothing to spare: a new render target
+        # means a new number here.
+        bytes_written = 60 * 1280 * 720,
+        overdraw = 1.8,
+        fragment_operations = 900 * 1000 * 1000,
+        shader_operations = 750,
+        # A frame at 60 a second, on every device with a benchmark.
+        gpu_ms = 16.6,
+    ),
     # Drawn in a browser with only WebGL2 as well, and compared with what
     # WebGPU drew: the aircraft close up on the runway, with its shadow.
     webgl2 = ["kpao-runway"],

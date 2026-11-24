@@ -1,29 +1,27 @@
 //! Checks one drawn scene: that it was drawn with the graphics API it
-//! should have been, and that it matches its reference picture.
+//! should have been, that it matches its reference picture, and that
+//! drawing it is within the gallery's budget.
 //!
 //! The scene is drawn by a build action (`defs.bzl`); this only reads
 //! the result. A scene that no longer matches is either a bug or an
 //! intended change. For an intended change, look at the new picture
-//! (`bazel-bin/gallery/<scene>.png`) and accept it with
+//! (`bazel-bin/gallery/<scene>.png`, or beside the old one with
+//! `bazelisk run //gallery:compare -- --out <dir>`) and accept it with
 //! `bazelisk run //gallery:accept`.
 
 use std::{env, fs};
-
-/// The largest share of differing pixels that still counts as the same
-/// picture. Above zero because Chrome's software rasteriser is not
-/// bit-exact across machines, and WebGL2 differs from WebGPU at a few
-/// pixels on the edges of triangles.
-const SAME: f64 = 0.002;
 
 fn input(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| panic!("{name} is set by the build"))
 }
 
+fn record() -> gallery::Record {
+    serde_json::from_str(&fs::read_to_string(input("RECORD")).expect("the record")).expect("a record")
+}
+
 #[test]
 fn drawn_with_the_right_graphics() {
-    let stats: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(input("STATS")).expect("the record")).expect("JSON");
-    assert_eq!(stats["backend"], input("BACKEND").as_str());
+    assert_eq!(record().backend, input("BACKEND"));
 }
 
 #[test]
@@ -41,8 +39,24 @@ fn matches_its_reference() {
     .expect("comparable pictures");
     println!("{:.3}% of pixels differ", share * 100.0);
     assert!(
-        share <= SAME,
+        share <= gallery::SAME,
         "{:.2}% of pixels differ from {reference}. If the change is intended: bazelisk run //gallery:accept",
         share * 100.0
+    );
+}
+
+/// The budget is the one of `gallery/BUILD.bazel`, where a comment says
+/// how to raise it.
+#[test]
+fn within_budget() {
+    let budget: gallery::Budget = serde_json::from_str(&input("BUDGET")).expect("a budget");
+    let check = gallery::check(&record(), &budget);
+    for note in &check.notes {
+        println!("note: {note}");
+    }
+    assert!(
+        check.over.is_empty(),
+        "over budget:\n  {}\nIf the scene is meant to cost this, raise the budget in gallery/BUILD.bazel.",
+        check.over.join("\n  ")
     );
 }

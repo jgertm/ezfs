@@ -1,6 +1,60 @@
 {
   "backend": "WebGPU",
+  "width": 1280,
+  "height": 720,
+  "triangles": 1785482,
   "draw_calls": 254,
   "memory_mib": 296,
-  "triangles": 1785000
+  "bytes_written": 55296000,
+  "overdraw": 1.332,
+  "fragment_operations": 651582259,
+  "passes": [
+    {
+      "name": "scene",
+      "draw_calls": 253,
+      "triangles": 1785481,
+      "pixels": 921600,
+      "samples": 4,
+      "bytes_written": 51609600
+    },
+    {
+      "name": "tonemap",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 921600,
+      "samples": 1,
+      "bytes_written": 3686400
+    }
+  ],
+  "draws": [
+    {
+      "name": "terrain",
+      "pass": "scene",
+      "operations": 647,
+      "texture_reads": 0,
+      "coverage": 1.042
+    },
+    {
+      "name": "aircraft",
+      "pass": "scene",
+      "operations": 121,
+      "texture_reads": 0,
+      "coverage": 0.059
+    },
+    {
+      "name": "sky",
+      "pass": "scene",
+      "operations": 29,
+      "texture_reads": 0,
+      "coverage": 0.231
+    },
+    {
+      "name": "tonemap",
+      "pass": "tonemap",
+      "operations": 19,
+      "texture_reads": 1,
+      "coverage": 1.0
+    }
+  ],
+  "predicted": []
 }
