@@ -1,0 +1,62 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+rust_library(
+    name = "gallery",
+    srcs = ["src/lib.rs"],
+    data = [
+        "scenes.toml",
+        "//server",
+        "//web:site",
+    ],
+    edition = "2024",
+    deps = [
+        "//browser",
+        "@crates//:png",
+        "@crates//:serde",
+        "@crates//:toml",
+    ],
+)
+
+# Draws every scene into gallery/reference/, with an index.html:
+#   bazelisk run //gallery:render
+# With --webgl2 --out <dir>, draws them on WebGL2 instead.
+rust_binary(
+    name = "render",
+    srcs = ["src/render.rs"],
+    edition = "2024",
+    deps = [
+        ":gallery",
+        "//browser",
+        "@crates//:clap",
+    ],
+)
+
+# Fails when a scene no longer matches its picture in reference/.
+# Drawing every scene on the CPU takes about a quarter of an hour, and
+# longer beside other tests, which is past the limit of a large test.
+rust_test(
+    name = "reference_test",
+    size = "large",
+    timeout = "eternal",
+    srcs = ["reference_test.rs"],
+    data = glob(["reference/*.png"], allow_empty = True),
+    edition = "2024",
+    deps = [
+        ":gallery",
+        "//browser",
+    ],
+)
+
+# Fails when the page, in a browser that has only WebGL2, does not draw
+# what it draws on WebGPU.
+rust_test(
+    name = "webgl2_test",
+    size = "large",
+    srcs = ["webgl2_test.rs"],
+    data = ["reference/kpao-runway.png"],
+    edition = "2024",
+    deps = [
+        ":gallery",
+        "//browser",
+    ],
+)

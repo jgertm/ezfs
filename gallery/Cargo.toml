@@ -1,0 +1,15 @@
+[package]
+name = "gallery"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "render"
+path = "src/render.rs"
+
+[dependencies]
+browser = { path = "../browser" }
+clap = { workspace = true }
+png = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
