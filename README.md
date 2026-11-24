@@ -36,6 +36,7 @@ written from the same table the simulator reads its bindings from,
 | start on runway | 1 | select |
 | start on final | 2 | left face button |
 | hide the help | H | right face button |
+| set up a gamepad | M | |
 
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
@@ -46,12 +47,31 @@ and B on a Nintendo-style one, as most 8BitDo pads are.
   nothing else. The pad's name then appears with the flags at the top
   right, and its controls in the help panel. With several pads, the one
   last used flies.
-- **Layout.** Bindings are in the Gamepad API's standard layout. A pad
-  the browser does not recognise is read by a guess that
-  `input/src/gamepad.rs` describes, and the page says "layout guessed":
-  expect the left stick to work and the rest perhaps not. Put a pad with
-  a mode switch in a mode the browser knows; on an 8BitDo that is
-  usually X-input (X).
+- **Layout.** Bindings are in the Gamepad API's standard layout, and a
+  browser reports a pad in it only if it recognises the pad. One it does
+  not recognise has its axes and buttons in an order of its own; an
+  8BitDo Ultimate 2C Wireless over Bluetooth on macOS in Chrome is one.
+  Such a pad does not fly until its layout is known, because a guess
+  scrambles the controls. The page says "layout unknown · M sets it up".
+  A layout is known, in this order, if the pad was set up on the page,
+  if the browser reports the standard layout, or if the pad is in the
+  table `KNOWN` in `input/src/layout.rs`, which has no entries yet. The
+  HUD says which beside the pad's name: "your layout", nothing, or
+  "built-in layout".
+- **Setting a pad up.** M starts it, for a pad of unknown layout if
+  there is one and else for the pad that flies. The page asks for each control the bindings
+  use, one at a time: move or press it, and let go. It takes whatever
+  left its place and came back: an axis or a button, a trigger that
+  rests at -1, a d-pad that is a hat on one axis. Enter skips a control,
+  which is then not bound; Esc or M abandons the setup. The layout is
+  saved in the browser (local storage, by the pad's id) and used on
+  every later visit. To do it again press M again; M and then Backspace
+  forgets the saved layout.
+- **Reading a pad back.** With `?pad` in the address a panel shows every
+  pad as the browser reports it: id, mapping, every axis, the buttons
+  that are down, and the saved layout if it was set up. That is what to
+  send when a pad misbehaves, and the saved layout is what an entry of
+  `KNOWN` holds.
 - **Sticks.** A deflected stick is the control's position at once. A
   round deadzone of 0.12 of the travel is taken out and the rest
   stretched over the whole travel, then shaped by
@@ -112,7 +132,10 @@ CPU, a frame in several seconds, so it says nothing about speed.
 page's `navigator.getGamepads` with one reporting a made-up pad, moves
 its sticks and buttons, and reads what the simulator made of them from
 the HUD and from the body's `data-controls`, where the page keeps the
-control positions as JSON for this purpose.
+control positions as JSON for this purpose. A second made-up pad is not
+in the standard layout, with triggers that rest at -1 and a hat for a
+d-pad: it must not fly, then goes through the setup, flies, and is still
+set up after the page is loaded again.
 
 ## Performance
 

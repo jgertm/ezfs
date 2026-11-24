@@ -70,9 +70,11 @@ the ground and world-wide coverage come after, and cost far more.
   and shaders and logarithmic depth; it will not get what needs WebGPU.
 - Controllers: flown with the keyboard or a gamepad through the
   browser's Gamepad API, from one table of bindings. Tested with the
-  mapping's own tests and a made-up pad in headless Chrome. Not there:
-  rebinding on the page, joysticks, throttle quadrants and pedals as
-  such (they show up as unrecognised pads), rumble.
+  mapping's own tests and made-up pads in headless Chrome. A pad the
+  browser does not report in the standard layout is set up on the page,
+  control by control, and its layout kept. Not there: rebinding on the
+  page, a table of known layouts with anything in it, several devices
+  flying at once (a joystick with a throttle quadrant and pedals), rumble.
 - Both paths are tested in headless Chrome on a software GPU against
   reference pictures, and every scene's counts are held to a budget by
   the build. A benchmark page, `/bench`, times the same scenes on a real
@@ -328,6 +330,9 @@ actually water:
 Gamepads through the browser's Gamepad API, first an 8BitDo Bluetooth
 controller: analogue pitch, roll, yaw and throttle, buttons for brakes,
 trim, flaps and camera. Bindings as data.
+
+Done, flaps apart, which the flight model does not have: "Where we
+are", and the README's Controls.
 
 ### Flight model (L)
 
