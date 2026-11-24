@@ -92,13 +92,118 @@ transcribed as printed, with a note.
 
 ## Flight model
 
-`flight.toml` is in the simulation's existing schema, and is what the app
-flies. Mass, wing geometry, power, rated engine speed, control travel and
-wheel positions come from `airframe.toml` and a test keeps them equal.
-The aerodynamic coefficients and inertia are still the textbook values of
-`light_single.toml`: the file flies, but has not been tuned against
-`reference/`. The schema has one travel per control surface, so the
-unequal up and down travels are averaged there.
+`flight.json` is built from `[aero]` in `airframe.toml` (16 wing strips,
+8 on the tailplane, 4 on the fin, the fuselage, gear and struts as
+bodies, the propeller) and from `flight.toml`. What the model is, and
+its limits, are in the repository's README and `sim/src/aero.rs`.
+
+Estimated in `[aero]`, in no source we hold: the tailplane's incidence
+(-3 degrees), the propeller blade's planform, the fin's effective aspect
+ratio.
+
+    bazelisk run //assets/aircraft/c172sp:flight_fit -- --report   # every check, as below
+    bazelisk run //assets/aircraft/c172sp:flight_fit               # fit again
+
+### Fitted to the handbook
+
+Thirteen parameters of `flight.toml` are fitted to 51 of the handbook's
+figures, and the result is tested against 299 (`handbook.rs`). The sum of
+squared mismatches, counted in tolerances, went from 220 to 5.
+
+| Parameter | Start | Fitted | Range |
+|---|---|---|---|
+| Wing section: angle at which half the flow has separated, rad | 0.30 | 0.316 | 0.27 to 0.34 |
+| Flap effectiveness, of thin-aerofoil theory | 1.0 | 0.79 | 0.7 to 1.3 |
+| Flap: shift of the stall per shift of zero lift | 0.4 | 0.10 | 0.1 to 0.7 (**at the end**) |
+| Drag of bodies, scale | 1.0 | 1.10 | 0.7 to 2.0 |
+| Wing section: growth of drag with lift | 0.0055 | 0.033 | 0.003 to 0.035 |
+| Propeller: pitch line to zero-lift line, rad | 0.06 | 0.088 | 0 to 0.14 |
+| Propeller: chord scale | 1.0 | 0.99 | 0.7 to 1.4 |
+| Propeller section: minimum drag | 0.008 | 0.013 | 0.006 to 0.025 |
+| Engine: friction fraction | 0.14 | 0.08 | 0.08 to 0.22 (**at the end**) |
+| Engine: temperature exponent | 0.75 | 0.68 | 0.5 to 1.2 |
+| Engine: ram recovery | 0.6 | 0.2 | 0.2 to 1.0 (**at the end**) |
+| Engine: fuel per indicated work, kg/J | 6.5e-8 | 6.98e-8 | 5.5e-8 to 8e-8 |
+| Main wheel brake friction | 0.4 | 0.40 | 0.25 to 0.7 |
+
+A sample of the outcome:
+
+| Figure | Handbook | Simulated | Tolerance |
+|---|---|---|---|
+| Static RPM at full throttle | 2300 to 2400 | 2349 | the range |
+| Stall, flaps up, C.G. forward / aft, KCAS | 53 / 53 | 52.6 / 51.3 | 2.65 |
+| Stall, flaps 10 | 51 / 50 | 51.4 / 50.5 | 2.5 |
+| Stall, flaps 30 | 48 / 48 | 48.8 / 48.4 | 2.4 |
+| Rate of climb, sea level, 20 C, ft/min | 710 | 756 | 71 |
+| Rate of climb, 8000 ft, 20 C | 345 | 329 | 40 |
+| Rate of climb, 12000 ft, 20 C | 135 | 126 | 40 |
+| Cruise, 2000 ft, 2400 RPM: KTAS / % BHP / gal/h | 110 / 64 / 9.0 | 108.7 / 63.8 / 8.94 | 4.4 / 5 / 0.72 |
+| Cruise, 8000 ft, 2500 RPM | 112 / 61 / 8.6 | 112.5 / 61.9 / 8.69 | 4.5 / 5 / 0.69 |
+| Cruise, 12000 ft, 2400 RPM | 102 / 49 / 7.1 | 103.4 / 51.2 / 7.30 | 4.1 / 5 / 0.57 |
+| Maximum speed at sea level, KTAS | 126 | 129.6 | 5.0 |
+| Glide ratio at 68 KIAS, engine dead | 9.1 | 10.2 | 1.4 (finding) |
+| Take-off, 2550 lb, sea level, 20 C: roll / over 50 ft, ft | 995 / 1690 | 1026 / 1611 | 149 / 169 |
+| Take-off, 2550 lb, 8000 ft, 20 C | 2120 / 3880 | 2588 / 3563 | 636 (finding) / 388 |
+| Take-off, 2200 lb, sea level, 20 C | 705 / 1205 | 693 / 1207 | 106 / 121 |
+| Landing, sea level, 20 C: roll / over 50 ft, ft | 585 / 1350 | 619 / 1275 | 88 / 135 |
+| Landing, 8000 ft, 20 C | 790 / 1670 | 862 / 1490 | 119 / 251 (finding) |
+
+### Findings
+
+Where the fitted model cannot meet the handbook within the tolerances
+first set, or a parameter ends at the end of its range. Each is marked
+FINDING in `handbook.rs` with the tolerance it is held to instead.
+
+- **Take-off ground roll at 8000 ft** is up to 27 % long at 2550 and
+  2400 lb (held to 30 %), though the distance over the obstacle is
+  within 10 %. The model has too little thrust at low speed in thin air.
+- **Landing distance over 50 ft at 4000 ft and above** is up to 13 %
+  short (held to 15 %): the flare is flown shorter than the handbook's.
+- **The glide** with the engine dead is 12 % flatter than the handbook's
+  (held to 15 %) and flattest 6 knots faster (held to 12 %), with the
+  section's drag growth near the top of its range, which is a span
+  efficiency of about 0.65. Either the windmilling propeller drags more
+  than the model's or the airframe's drag at lift is higher still.
+- **Cruise at 10000 ft and 2700 RPM** on a cold day: the engine is up to
+  100 RPM and 6 points of power short of the handbook's (held to 7).
+- **Engine friction and ram recovery end at the bottom of their ranges**:
+  the handbook's power holds up with altitude better than the engine
+  model's, the same thing the first and fourth findings say.
+- **The flap's stall shift ends at the bottom of its range**: the flaps
+  add most of their lift increment as maximum lift.
+- **Lift-off speed.** The handbook lifts off at 51 KIAS (57.6 KCAS) at
+  2550 lb. The model's tail skid touches at 8.2 degrees of pitch, where
+  it flies off at about 60 KCAS. Either the real aircraft has more tail
+  clearance than `airframe.toml`'s three-view measurements give, or
+  more lift at that attitude.
+- **The elevator is half again as powerful as the published
+  derivatives** (`handling_test.rs`). It has to be to stall the aircraft
+  with full flap at the forward limit, as the real one can. A tailplane
+  set at more negative incidence than the -3 degrees assumed would do
+  the same with a weaker elevator; no source we hold gives the setting.
+- **With the fuel cut off and the throttle closed the propeller stops**
+  at glide speed in the model; real ones usually keep turning. The glide
+  check is flown with the throttle open, where it windmills at about
+  980 RPM.
+
+### Handling
+
+`handling_test.rs`. Stability derivatives are within 30 % of those
+published for the type (the LaRCsim Cessna 172 linear model, as tabulated
+by Scott and Selig at UIUC; they are handbook-method estimates), except
+the elevator's, the fin's (side force 39 % and weathercock stability 64 %
+more) and the rudder's. No flight-test measurement of the 172's modes was
+found, so these are checked against textbook approximations and are
+unverified against the aircraft: short period dead beat; phugoid 31 s
+with a damping ratio of 0.10 (Lanchester: 26 s and 0.08); Dutch roll
+1.9 s and 0.25; full-aileron roll 63 degrees a second at 110 knots
+(p b / 2V = 0.106); spiral doubling in about 100 s. A power-off stall
+breaks at 18 degrees of angle of attack with the stick short of its stop,
+and recovers in under half a second with the stick forward; held in, a
+wing drops. Crossed controls in a turn roll it over into the start of a
+spin, which opposite rudder and forward stick stop.
+
+### Gear
 
 The gear springs start where the model's wheels hang with no weight on
 them (`[gear.unloaded]` in `airframe.toml`: the nose strut 3 in out, the
@@ -107,7 +212,7 @@ at the drawn height, which makes 32.7 kN/m at the nose and 134 kN/m at
 each main wheel. Both extension limits are estimates, so the stiffnesses
 are too; what is exact is that the parked aircraft stands level on the
 three-view's ground line, which `flight_test.rs` checks against the built
-model. Idle engine speed (600 RPM) is assumed.
+model.
 
 The pilot's eye point (`[cabin.pilot_eye]`) is an estimate: the front
 seat's published arm, with a typical height and offset. The model has no

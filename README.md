@@ -12,6 +12,8 @@ the Rust and C toolchains are downloaded by Bazel.
 
     tools/ibazel run //server     # dev server with hot reload, port 8765
     bazelisk test //...           # scripted flights, data checks, pictures of the page in a browser
+    bazelisk run -c opt //flightlab:bench                  # time the simulation step
+    bazelisk run //assets/aircraft/c172sp:flight_fit       # fit the flight model to the handbook
 
 `tools/ibazel run //server -- 9000` picks another port. The server listens
 on all interfaces. With `--log-requests` it prints each file it is asked
@@ -236,7 +238,7 @@ the browser what changed:
 
 | Change | Effect |
 |---|---|
-| an aircraft's `flight.toml` or `.glb` | swapped into the running flight |
+| an aircraft's `flight.toml`, `airframe.toml` or `.glb` | rebuilt and swapped into the running flight |
 | `render/shaders/*.wgsl` | pipelines rebuilt; errors shown on the page |
 | Rust code, `index.html` | page reloads and the flight resumes where it was |
 
@@ -325,19 +327,130 @@ US airport elevations are NAVD 88 heights, and the zero of NAVD 88 is
 about a metre below the global geoid on the Pacific coast, so the
 altimeter reads about a metre less than the published figure there.
 
-Still simplified: gravity is a constant 9.80665 m/s² along the ellipsoid's
-normal, the earth's rotation is ignored, and the atmosphere model stops at
-the troposphere. There is no engine model: thrust is constant power, and
-engine speed, which only turns the propeller that is drawn, follows the
-throttle alone.
+### Gravity, rotation and air
+
+- **Gravity** is the normal gravity of the WGS 84 ellipsoid, from its
+  closed form (NIMA TR8350.2), exact at any height and latitude:
+  9.780 m/s² at the equator, 9.832 at the poles, falling with height.
+  It includes the centrifugal acceleration, so a parked aircraft stays
+  put on a turning earth (`geodesy/src/gravity.rs`).
+- **The earth turns.** The simulation runs in axes fixed to the earth,
+  with the Coriolis acceleration and the earth's rate in the equations
+  of motion (`sim/src/dynamics.rs`). An aircraft flying east is lighter
+  than one flying west, by the published amount.
+- **The atmosphere** is the U.S. Standard Atmosphere 1976, all seven
+  layers to 86 km, tested against its tables (`sim/src/atmosphere.rs`).
+  A day may be warmer or colder than standard by one offset at every
+  height, with heights then being pressure altitudes, which is how
+  aircraft handbooks state performance.
+
+### What is still simplified
+
+Each of these is a limit on where the simulation is right. None is
+hidden in the code: the module named says the same.
+
+- **Gravity** is that of the ellipsoid, not the real earth's: no gravity
+  anomalies (a few parts in ten thousand) and no deflection of the
+  vertical, although sea level is the EGM2008 geoid.
+- **Air.** No wind, no turbulence, no humidity. A non-standard day is
+  not hydrostatically consistent. Above 86 km the top layer is carried
+  on, which is wrong there.
+- **Aerodynamics** (`sim/src/aero.rs`, `section.rs`, `vortex.rs`):
+  - Sections are subsonic: lift and moment get the Prandtl-Glauert
+    factor up to a critical Mach number and no more beyond. Sound to
+    about Mach 0.6. There is no shock stall, wave drag or shift of the
+    centre of pressure, so **transonic and supersonic flight are not
+    modelled**; a supersonic aircraft needs a new variant of
+    `section::Section`, which is where it goes.
+  - The lifting line holds for wings of moderate to high aspect ratio
+    and little sweep. Low aspect ratios are corrected in lift slope
+    only (Helmbold). A delta or a strongly swept wing needs a
+    lifting-surface method.
+  - The wake is rigid along the body's x axis: it does not move
+    relative to the tail with angle of attack, and a stalled wing's
+    wake does not blanket the tail.
+  - Section parameters are for one range of Reynolds number. There is
+    no unsteady lift beyond a first-order lag on circulation and on
+    separation.
+  - Ground effect takes the ground as a level plane at the height of
+    the terrain under the centre of gravity, and mirrors strips in
+    groups of three.
+  - The slipstream is a tube of fixed radius straight behind the
+    propeller. A fuselage pushes sideways flow aside for the wing but
+    not flow from below, and casts no sidewash on the fin.
+- **Propulsion** (`sim/src/propulsion.rs`): the propeller's induced
+  velocity is uniform over the disc, without swirl in its own inflow,
+  and its tips have only the sections' compressibility rule. The engine
+  runs at best-power mixture always; its fuel flow is that of a leaned
+  engine in cruise; fuel burnt does not lighten the aircraft; it can be
+  starved (`Controls::cutoff`) but not stopped or started otherwise.
+- **Controls.** The elevator floats on its hinge moments without
+  inertia or friction; ailerons and rudder are plain positions. A
+  different loading moves the centre of gravity and scales the moments
+  of inertia with the mass.
+- **Integration** is semi-implicit Euler at 250 steps a second.
 
 ## Aircraft
 
 The simulator flies the Cessna 172S in `assets/aircraft/c172sp/`: its
-flight model is `flight.toml` and its shape is `c172sp.glb`, a glTF
-binary that the build makes from `model.py` with a pinned Blender.
-`assets/aircraft/README.md` is the contract for both files and says how
-to add an aircraft; `tools/blender/README.md` describes the build.
+flight model is `flight.json`, which the build makes from `airframe.toml`
+(the geometry) and `flight.toml` (what geometry cannot give), and its
+shape is `c172sp.glb`, a glTF binary that the build makes from `model.py`
+with a pinned Blender. `assets/aircraft/README.md` is the contract for
+these files and says how to add an aircraft; `tools/blender/README.md`
+describes the model build.
+
+### The flight model
+
+Built up from the airframe's geometry, as X-Plane's is, not from tables
+of coefficients, so that an aircraft can be flown from its dimensions.
+`sim/src/aero.rs` has the whole account; in short:
+
+- **Strips.** Wing, tailplane and fin are cut into spanwise strips. Each
+  meets its own local flow (the aircraft's motion and rotation there,
+  the velocity the other strips induce, the propeller's slipstream) and
+  has a section model good at any angle of attack: thin-aerofoil theory
+  while the flow is attached, a flat plate once it has separated, and a
+  separation state between them that lags the angle of attack. Flaps
+  and control surfaces shift a strip's zero-lift angle, moment and
+  stall.
+- **Induced flow.** Every strip is a horseshoe vortex (Phillips and
+  Snyder's numerical lifting line). Induced drag, the spanwise loading,
+  which part of the wing stalls first, and the downwash at the tail,
+  with the time the wake takes to get there, follow from the geometry.
+  Near the ground each horseshoe has a mirror image: that is the ground
+  effect. Tested on bare wings against Prandtl, Glauert and
+  Wieselsberger (`sim/tests/wing.rs`).
+- **Propulsion.** A blade-element propeller with a momentum inflow, on a
+  piston engine whose power follows manifold pressure, speed and air
+  density. Thrust, torque, slipstream over the tail, P-factor and
+  gyroscopic moments come out of it; static RPM is what the propeller
+  holds the engine to.
+- **Controls.** Flaps are a control. The elevator floats where its hinge
+  moment is zero, which the trim tab sets: stick position is how far
+  the pilot has moved it from there, so the stick's centre is "hands
+  off" and a trimmed aircraft holds its speed.
+- **Nothing is scripted.** Stall, wing drop, spin entry and recovery,
+  roll and pitch damping, adverse yaw, dihedral effect and the need for
+  right rudder in the climb are consequences of the above.
+
+What geometry cannot give is a short list of parameters in `flight.toml`
+(section polars, how far each flap falls short of theory, drag scales,
+propeller blade corrections, engine friction), each with its meaning,
+range and source. `bazelisk run //assets/aircraft/c172sp:flight_fit`
+adjusts the ones marked for it, within their ranges, to the handbook's
+figures in `reference/`, and writes the values and a record of the fit
+back into `flight.toml`. The tests then hold the built model to 299
+handbook figures (`performance_test.rs`) and to published stability
+derivatives and expected handling (`handling_test.rs`);
+`assets/aircraft/c172sp/README.md` has the outcome and what could not be
+matched.
+
+The step takes about 22 microseconds natively in cruise and 40 near the
+ground (`bazelisk run -c opt //flightlab:bench`), half a percent to one
+percent of real time, and allocates nothing.
+
+### The model that is drawn
 
 - **Loading.** `model/` reads the `.glb` into plain data: nodes, meshes,
   flat materials and the root's record of where the centre of gravity,
@@ -351,8 +464,8 @@ to add an aircraft; `tools/blender/README.md` describes the build.
   flight: elevator, ailerons, rudder and trim tab from the controls, the
   nose wheel from the pedals, the propeller from engine speed, the wheels
   from the distance rolled, and the gear legs from how far the flight
-  model's springs are pressed in. Flaps stay up: the flight model has
-  none.
+  model's springs are pressed in. The elevator and the flaps are drawn where the
+  flight model has them, not where the stick and the lever are.
 - **Standing.** The flight model's gear springs start where the model's
   wheels hang with no weight on them and are as stiff as it takes to
   carry the aircraft where the model is drawn, so parked it stands with
@@ -370,8 +483,7 @@ to add an aircraft; `tools/blender/README.md` describes the build.
 Not there yet: the model has no cabin interior, so the cockpit view shows
 only what is outside the fuselage; the glazing is opaque; the propeller is
 drawn as blades at every speed, not as a disc; and the aircraft casts no
-shadow on itself. `assets/aircraft/light_single.toml` is a second flight
-model, without a shape, that the simulation's own tests fly.
+shadow on itself. There is no key for the fuel cut-off.
 
 ## Terrain in the simulator
 
@@ -531,6 +643,7 @@ having been checked.
 | Path | What |
 |---|---|
 | `sim/` | Flight model: pure functions over plain data, no browser dependencies |
+| `flightlab/` | Scripted flights, trim, measurements, the fit of a flight model to published figures, and the step benchmark |
 | `geodesy/` | The ellipsoid, coordinate conversions and reference frame transformations |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
@@ -543,7 +656,7 @@ having been checked.
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
 | `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
 | `assets/aircraft/` | Aircraft: flight models, airframe data, model scripts, published reference data |
-| `tools/aircraft/` | Checks of an aircraft's files against each other |
+| `tools/aircraft/` | Builds an aircraft's flight model file; checks of an aircraft's files against each other |
 | `tools/blender/` | Bazel rules that build and render models with a pinned Blender |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |

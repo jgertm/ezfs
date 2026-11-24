@@ -1,22 +1,29 @@
 # Aircraft
 
 An aircraft is a directory, built with the macros in `aircraft.bzl`. The
-app flies `c172sp/`. `light_single.toml` is a flight model on its own,
-which the simulation's tests fly (`sim/tests/flight.rs`).
+app flies `c172sp/`, and so do the simulation's own tests.
 
 | File | What |
 |---|---|
-| `airframe.toml` | Dimensions, moving parts and their limits, in the manufacturer's stations and units, each table with its source |
+| `airframe.toml` | Dimensions, moving parts and their limits, in the manufacturer's stations and units, each table with its source. Under `[aero]`, the lifting surfaces, bodies and propeller the flight model is built from |
 | `model.py` | `build(airframe)`: the shape as a model description (see `tools/blender/README.md`) |
-| `flight.toml` | Flight model, same schema as `light_single.toml` |
+| `flight.toml` | What the flight model needs that geometry does not give: mass properties, section and flap behaviour, drag coefficients, engine, landing gear; and under `[fit]` which of them the fit may adjust |
 | `reference/*.toml` | Published performance and loading data, with citations, for validating the flight model |
-| `flight_test.rs` | Loads `flight.toml` and flies it, and holds it to the built model |
+| `handbook.rs` | The checks: each published figure, how to measure it in the simulation, and its tolerance |
+| `fit.rs` | Three lines: the fit tool's `main` |
+| `flight_test.rs`, `performance_test.rs`, `handling_test.rs` | Fly the built flight model: standing as drawn, against the handbook, and how it handles |
 | `README.md` | Sources, what is exact and what is not, anything a reader must know |
 | `BUILD.bazel` | `aircraft_model(...)`, `aircraft_reference(...)`, `aircraft_flight(...)` |
+
+The build joins `airframe.toml` and `flight.toml` into `flight.json`, the
+one file the simulation loads (`tools/aircraft/build_flight.py`).
 
     bazelisk build //assets/aircraft/c172sp                    # c172sp.glb
     bazelisk build //assets/aircraft/c172sp:c172sp_preview     # PNG views
     bazelisk build //assets/aircraft/c172sp:c172sp_detail_tail # close views of one part
+    bazelisk build //assets/aircraft/c172sp:flight             # flight.json
+    bazelisk run //assets/aircraft/c172sp:flight_fit           # fit flight.toml to the handbook
+    bazelisk run //assets/aircraft/c172sp:flight_fit -- --report   # only compare
     bazelisk test //assets/aircraft/...
 
 `c172sp/` is the worked example. [Adding an aircraft](#adding-an-aircraft)
@@ -33,7 +40,7 @@ Three frames are in use. Each file says which it is in.
 |---|---|---|---|---|
 | Station | x aft (fuselage station), y right (butt line), z up (waterline) | manufacturer's datum | as published (inches, degrees, pounds for the 172) | `airframe.toml`, `model.py` |
 | Model | x right, y up, z aft; the nose points along -z | manufacturer's datum | metres, radians | the `.glb` |
-| Body | x forward, y right, z down (FRD) | centre of gravity | metres, radians | `flight.toml`, the simulation |
+| Body | x forward, y right, z down (FRD) | centre of gravity | metres, radians | `flight.toml`, `flight.json`, the simulation |
 
 All three are right-handed. From station (FS, BL, WL), scaled to metres:
 
@@ -101,10 +108,13 @@ inputs such as flaps) or `unit = "rad"` for an angle that runs freely
 (propeller, wheels).
 
 Where the simulation already has a control, its sign is kept
-(`sim/src/aero.rs`): positive `elevator` is trailing edge down, positive
-`aileron` rolls right, positive `rudder` is trailing edge left. An
-aircraft with other inputs (spoilers, gear retraction, a second
-propeller) declares them under new names; nothing else needs to change.
+(`sim::aircraft::Input`): positive `elevator` and `elevator_trim` are
+trailing edge down, positive `aileron` rolls right, positive `rudder` is
+trailing edge left, `flap` runs from 0 to 1. Those five are the inputs
+the flight model's surfaces can be driven by. An aircraft with other
+inputs (spoilers, gear retraction, a second propeller) declares them
+under new names for its model; for the flight model to feel them, `Input`
+gains a variant.
 
 `render_model.py`, the model test and the simulator (`model::pose`) all
 pose nodes through these records, so the convention is exercised on every
@@ -117,8 +127,10 @@ any other name stays as drawn.
 
 | Input | Value |
 |---|---|
-| `elevator`, `aileron`, `rudder` | The flight model's surface commands, -1 to 1 |
-| `elevator_trim` | Pitch trim, -1 to 1 |
+| `aileron`, `rudder` | The flight model's surface commands, -1 to 1 |
+| `elevator` | Where the flight model's elevator is, as a fraction of its travel that way: it floats on its trim tab, and the stick moves it from there |
+| `elevator_trim` | The trim tab, -1 to 1 |
+| `flap` | Where the flaps are, 0 to 1; they follow the lever at the flight model's rate |
 | `nose_wheel_steering` | The steering angle the flight model gives the pedals, as a fraction of the node's travel |
 | `propeller` | Radians turned, from the flight model's engine speed |
 | `wheel` | Radians rolled. Each node gets the distance rolled over its own radius, which is the height of its origin above `ground_y`, so wheels of different sizes turn at different rates |
@@ -228,6 +240,7 @@ In the manufacturer's station frame and units.
 | `[parts.<node>]` | One per moving node, below |
 | `[checks]` | What the built model is held to, below |
 | `[[flight_check]]` | What `flight.toml` shares with this file, below |
+| `[[aero.surface]]`, `[[aero.body]]`, `[aero.propeller]` | What the flight model is built from, below |
 
 **`[parts.<node>]`**, one for every node that moves, and no node may move
 without one:
@@ -285,7 +298,42 @@ of:
 | `mean_abs` | Path of a list here (a travel), whose mean magnitude is meant |
 | `station` | `[FS, BL, WL]`, numbers or paths: the point in the station frame; `mirror = true` for the left-hand twin |
 
-Declare one for every number `flight.toml` takes from the airframe.
+Declare one for every number `flight.toml` repeats from the airframe.
+
+**`[[aero.surface]]`**, one for each lifting surface (a wing, the
+tailplane with its elevator as one surface, the fin with its rudder).
+Numbers here may be paths of numbers elsewhere in the file.
+
+| Key | Content |
+|---|---|
+| `name`, `section` | The surface's name, and the key of its aerofoil in `flight.toml`'s `[sections]` |
+| `span_axis` | `bl` for a surface that lies flat, `wl` for one that stands up: the coordinate its stations and controls are laid out along |
+| `mirror` | True if the stations describe the right-hand half of a surface that is the same on the left |
+| `stations` | From root to tip, each `[FS of leading edge, BL, WL of leading edge, chord, incidence in degrees]`. Straight lines between them. A wing through a fuselage is carried to the centreline |
+| `strips` | How many strips between each pair of stations. Up to 32 in the whole aircraft; three or four across a tail surface and eight across a wing half are enough |
+| `controls` | A list: `part` (a key of `[parts]`, with `mirror_part` for the left-hand one, or `side = "right"` for a part on one side only), `from` and `to` along the span axis, and either `chord_fraction = [at from, at to]` or `chord = [...]` in length units |
+| `aspect_factor` | Effective over geometric aspect ratio, for a surface whose root is against a body: about 1.55 for a fin on a fuselage with the tailplane across it (USAF DATCOM 5.3.1.1). Default 1 |
+| `beside_body` | True for a wing above or below the fuselage's centre line, which feels the sideways flow the fuselage pushes aside: its dihedral effect |
+
+Make strip edges fall on control edges where you can (a flap's end, an
+aileron's); where they do not, the strip gets the control over part of
+its span.
+
+**`[[aero.body]]`**, one for each thing that only has drag. Either
+`sections`, the path of a list of cross-sections `[FS, WL of top, WL of
+bottom, half width, ...]` with `fullness` (a section's area over its
+bounding rectangle's), from which areas, volume and centre line are
+worked out: use this for the fuselage. Or `at = [FS, BL, WL]` and
+`areas = [from ahead, from the side, from above]` in square length
+units, with `mirror_name` for its twin on the left. `flight.toml` must
+have a `[bodies.<name>]` for each.
+
+**`[aero.propeller]`**: `hub` (`[FS, BL, WL]` of the disc's centre),
+`diameter`, `blades`, `pitch` (the distance one turn advances, at three
+quarters of the radius), `rotation` (`clockwise` or `counterclockwise`
+seen from behind), `blade` (a list of `[radius over tip radius, chord
+over tip radius]`), and `axis_up` and `axis_right` in degrees if the
+shaft is not along the fuselage.
 
 ### 3. `model.py`
 
@@ -309,18 +357,67 @@ specification page, its worked examples) and `checks` for every column
 that must rise or fall. Transcribe what is printed even where the
 handbook disagrees with itself, and say so in `notes`.
 
-### 5. `flight.toml` and `flight_test.rs`
+### 5. `flight.toml`
 
-`flight.toml` uses the schema of `light_single.toml`, in body axes at
-`[cg.reference]`. Say in its header which numbers are sourced and which
-are not. `flight_test.rs` loads it with `include_str!("flight.toml")`
-and at least stands the aircraft on its wheels and takes off. It can
-read the built model too (`model::load` on `assets/aircraft/<id>/
-<id>.glb`), and should check that the aircraft stands where the model is
-drawn and that its contact points are where the wheels hang, as
-`c172sp/flight_test.rs` does.
+In body axes at `[cg.reference]`, SI and radians. `c172sp/flight.toml` is
+the pattern; `sim/src/aircraft.rs` (`Description`) is the schema, with
+the meaning and plausible range of every parameter beside its field in
+`sim/src/section.rs`, `propulsion.rs` and `aircraft.rs`. Say beside each
+number where it is from.
 
-### 6. `BUILD.bazel` and `README.md`
+| Key | Content |
+|---|---|
+| `name`, `mass`, `wing_area`, `wing_span`, `chord` | Mass at the reference loading; reference dimensions for coefficients |
+| `[inertia]` | `xx`, `yy`, `zz`, `xz`, kg m^2 |
+| `[sections.<name>]` | An aerofoil: `model = "subsonic"` and its lift slope, zero-lift angle, stall angles and sharpness, drag polar, moment, broadside drag, critical Mach number. From the section's published data |
+| `[flaps.<input>]` | For each of `elevator`, `aileron`, `rudder`, `flap`, `elevator_trim` that the surfaces use: `effectiveness`, `saturation`, `stall_shift`, `drag` |
+| `[aero]` | `circulation_lag`, `parasite_scale`, `profile_scale` |
+| `[bodies.<name>]` | `drag = [along, sideways, vertical]` coefficients on the body's three areas; `munk_factor` for a fuselage |
+| `[propeller]` | `section`, `pitch_offset`, `chord_scale`, `inertia`, `swirl` |
+| `[engine]` | `rated_power`, `rated_rpm`, `friction`, `temperature_exponent`, `closed_throttle`, `pumping`, `ram_recovery`, `indicated_fuel` |
+| `[pitch_control]` | The elevator's hinge moment coefficients, which decide where it floats |
+| `flap_time` | Seconds for the flaps' whole travel |
+| `[[contacts]]`, `[hull]` | Landing gear and the points that must not touch the ground (at most 8 contacts) |
+| `[[fit.parameter]]` | What the fit may adjust: `path` (as in this file; a list of named tables by name, `contacts.left main.mu_brake`), `also` (other paths that take the same value), `start` (the textbook value the fit starts from) and `range`, with a comment saying why that range |
+| `[fit.record]` | Written by the fit: what it started from, what it changed, and every check's outcome |
+
+### 6. `handbook.rs`, the fit and the tests
+
+`handbook.rs` has `pub fn checks(&Reference) -> Vec<Check>`: for each
+figure in `reference/`, a `flightlab::fitting::Check` with its name,
+unit, the published value read from the reference tables (never
+restated), a tolerance, whether the fit uses it, and a closure that
+measures it with `flightlab::measure` (trims for steady figures, flown
+manoeuvres for stalls, take-offs and landings). State why each
+tolerance is what it is.
+
+Then:
+
+1. `bazelisk run //assets/aircraft/<id>:flight_fit -- --report` shows
+   how far the textbook values are from the handbook.
+2. `bazelisk run //assets/aircraft/<id>:flight_fit` fits, writes
+   `flight.toml` and prints the outcome. It starts from the `start`
+   values every time, so it can be rerun after any change.
+3. A parameter that ends at the end of its range, or a check that stays
+   outside its tolerance, is a finding: something the model lacks, or
+   data that is wrong. Look for the cause before touching a range. What
+   remains goes in the aircraft's README, and the check that cannot be
+   met says FINDING in `handbook.rs` with the tolerance it is held to
+   instead.
+4. Rerun the fit after any change to the simulation's physics.
+
+`performance_test.rs` asserts every check (copy `c172sp/`'s: it is ten
+lines). `handling_test.rs` checks what handbooks do not give, against
+whatever is published for the type, saying which checks are against
+measurements and which against estimates. `flight_test.rs` at least
+stands the aircraft on its wheels and takes off; it can read the built
+model too (`model::load` on `assets/aircraft/<id>/<id>.glb`), and should
+check that the aircraft stands where the model is drawn and that its
+contact points are where the wheels hang, as `c172sp/flight_test.rs`
+does. Tests read `assets/aircraft/<id>/flight.json` and the reference
+directory from their runfiles.
+
+### 7. `BUILD.bazel` and `README.md`
 
 Call `aircraft_model`, `aircraft_reference` and `aircraft_flight` as
 `c172sp/BUILD.bazel` does. In the README, list the sources, what is

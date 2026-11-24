@@ -336,37 +336,40 @@ are", and the README's Controls.
 
 ### Flight model (L)
 
-The present model is one set of linear stability derivatives per
-aircraft. Replace it with one built up from the airframe:
+The model of one set of linear stability derivatives per aircraft has
+been replaced by one built up from the airframe (`sim/src/aero.rs`; the
+README's Aircraft section describes it, and its World section lists what
+is still simplified). The geometry comes from each aircraft's
+`airframe.toml`.
 
-- Lifting surfaces cut into strips, each with a section polar over the
-  whole range of angle of attack, seeing its own local airflow: the
-  aircraft's rotation, propeller slipstream, the wing's downwash on the
-  tail. Stalls, wing drop, spin entry, damping and adverse yaw then come
-  from geometry instead of being scripted.
-- Induced effects from a lifting-line solution, with the ground as a
-  mirror image, which gives ground effect.
-- A propeller model (thrust and torque against advance ratio) and an
-  engine model (power against manifold pressure, speed, mixture and
-  altitude), with slipstream, torque and gyroscopic effects.
-- Trim as what it is: a tab that moves the stick-free equilibrium.
-- Flaps. Compressibility and wave drag for fast aircraft.
-- The remaining world shortcuts listed in the README: gravity that
-  varies, the earth's rotation, the atmosphere above 11 km, wind and
-  turbulence.
-
-The geometry is already in each aircraft's `airframe.toml`.
+| Item | State |
+|---|---|
+| ~~Aerodynamics from the airframe's geometry: strips, lifting line, ground effect~~ | Done (`sim/src/aero.rs`) |
+| ~~Section model over the whole circle with stall dynamics, flaps and trim tab~~ | Done, subsonic |
+| ~~Propeller, piston engine, slipstream, P-factor, gyroscopic moments~~ | Done for a fixed-pitch propeller |
+| ~~Gravity with latitude and height, the turning earth, the atmosphere to 86 km~~ | Done |
+| ~~Tyres that grip by slip angle and hold at rest~~ | Done |
+| Wind, gusts and turbulence | Not started; the README's World section lists it |
+| Transonic and supersonic sections; lifting-surface method for low aspect ratios and sweep | Not started; `section::Section` is where a new section model goes |
+| Constant-speed propellers, turbines, mixture and ignition, fuel as mass | Not started |
+| A wake that moves with angle of attack; tail blanketing in a deep stall or flat spin | Not started |
+| Control forces, friction and inertia in the control runs | Not started |
 
 ### Flight model validation (M per aircraft)
 
-Scripted flights that measure what the handbook publishes, against
-`assets/aircraft/<type>/reference/`: stall speeds, rate of climb against
-altitude, cruise speed and fuel flow, take-off and landing distances,
-glide ratio. Handling, which handbooks do not give (short-period and
-phugoid periods, roll rate, Dutch roll), is checked against published
-flight-test reports. A fitting tool, not a person, adjusts a small set of
-physically meaningful factors until the tests pass, and records what it
-changed and why.
+Scripted flights measure what the handbook publishes, against
+`assets/aircraft/<type>/reference/`, and a fitting tool, not a person,
+adjusts a small set of physically meaningful parameters and records what
+it changed. Done for the 172S; `assets/aircraft/README.md` says how to
+do it for the next aircraft.
+
+| Item | State |
+|---|---|
+| ~~172S against its handbook: stall, climb, cruise, glide, take-off, landing, static RPM~~ | Done: 299 figures (`assets/aircraft/c172sp/handbook.rs`), with the findings in that directory's README |
+| ~~A tool that fits the flight model's parameters to the handbook~~ | Done (`flightlab/src/fitting.rs`) |
+| Handling against measurement | Derivatives are held to published estimates; modes, stall and spin only to textbook approximations and expected behaviour. No flight-test record of the 172's modes was found |
+| The range and endurance profiles, which need fuel as mass | Not started |
+| A second aircraft built by following `assets/aircraft/README.md` | Not started |
 
 ### Virtual reality (L)
 
