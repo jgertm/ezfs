@@ -1,10 +1,18 @@
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 
 exports_files([
     "check_flight.py",
     "check_model.py",
     "check_reference.py",
 ])
+
+py_binary(
+    name = "build_flight",
+    srcs = ["build_flight.py"],
+    legacy_create_init = 0,
+    visibility = ["//visibility:public"],
+    deps = [":lib"],
+)
 
 py_library(
     name = "lib",

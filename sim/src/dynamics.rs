@@ -7,68 +7,140 @@
 //! acceleration, -2 W x v, with W the earth's angular velocity.
 //!
 //! `State::omega` is the body's angular velocity relative to the earth,
-//! which is what the attitude integrates. Euler's equation holds for the
-//! angular velocity relative to inertial space, w_i = w + W (in body
-//! axes), so
+//! which is what the attitude integrates. The angular momentum is that
+//! of the airframe turning at w_i = w + W relative to inertial space
+//! (in body axes) plus the propeller and crankshaft spinning on the
+//! shaft, H = I w_i + h, so
 //!
-//!     I dw_i/dt = M - w_i x (I w_i),    dw/dt = dw_i/dt + w x W
+//!     I dw_i/dt = M - dh/dt - w_i x (I w_i + h),    dw/dt = dw_i/dt + w x W
 //!
 //! the last term because W, fixed in the earth, turns as seen from the
-//! body. A parked aircraft therefore turns with the earth with no moment
-//! on it.
+//! body. M is every moment from outside, the air's torque on the
+//! propeller included; dh/dt is what is left of the engine's torque
+//! after the propeller's, so what the airframe feels about the shaft is
+//! the engine's torque, and w_i x h is the gyroscopic moment. A parked
+//! aircraft turns with the earth with no moment on it.
+//!
+//! The aerodynamic states (circulations, separation, the propeller's
+//! induced velocity) each relax towards a target at a rate; they are
+//! advanced by the exact solution of that over the step, which is stable
+//! at any speed.
 
 use glam::{DQuat, DVec3};
 
-use crate::aero::{aero_loads, air_data};
+use crate::aero::{Evaluation, GroundPlane, air_data, evaluate};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
+use crate::ground::{GroundLoads, ground_loads, tyre_after};
+use crate::state::{Controls, State};
 use geodesy::gravity::{ROTATION, normal_gravity};
 use geodesy::local;
-use crate::ground::ground_loads;
-use crate::state::{Controls, State};
 
 /// Fixed simulation timestep, s. The gear springs need a small step.
 pub const DT: f64 = 1.0 / 250.0;
+
+/// The most a circulation may close on its target in one step. The
+/// circulations are coupled through the velocities they induce, and
+/// taken all the way each step that coupling would overshoot.
+const CIRCULATION_STEP: f64 = 0.25;
+
+/// A state `x` relaxing towards `target` at `rate`, after `dt`.
+fn relax(x: f64, target: f64, rate: f64, dt: f64, most: f64) -> f64 {
+    x + (target - x) * (1.0 - (-rate * dt).exp()).min(most)
+}
+
+/// How the state is changing: everything `step` integrates.
+#[derive(Clone, Copy, Debug)]
+pub struct Rates {
+    /// Acceleration relative to the earth, ECEF, m/s^2.
+    pub acceleration: DVec3,
+    /// Rate of change of `State::omega`, body axes, rad/s^2.
+    pub angular_acceleration: DVec3,
+    /// Rate of change of the engine's speed, rad/s^2.
+    pub shaft_acceleration: f64,
+    pub evaluation: Evaluation,
+    pub ground: GroundLoads,
+    pub on_ground: bool,
+    pub crashed: bool,
+}
+
+pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
+    let local = local(s.pos);
+    let g = local.geodetic;
+    let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon), earth.temperature_offset);
+    let plane = GroundPlane {
+        up: s.att.conjugate() * (local.frame * DVec3::NEG_Z),
+        height: g.height - (earth.ground)(g.lat, g.lon),
+    };
+    let e = evaluate(ac, &air, s, c, Some(plane));
+    let ground = ground_loads(ac, earth, s, &local, c);
+
+    let force = s.att * e.loads.force + ground.force;
+    let gravity = normal_gravity(s.pos);
+    let coriolis = -2.0 * ROTATION.cross(s.vel);
+
+    // The shaft, and what it does to the airframe.
+    let shaft = ac.rotor.axis * ac.rotor.direction;
+    let shaft_acceleration = (e.engine_torque - e.rotor.torque) / ac.rotor.inertia;
+    let spin = shaft * (ac.rotor.inertia * s.engine_speed);
+    let moment = e.loads.moment + ground.moment - shaft * (ac.rotor.inertia * shaft_acceleration);
+
+    let earth_rate = s.att.conjugate() * ROTATION;
+    let w = s.omega + earth_rate;
+    Rates {
+        acceleration: force / ac.mass + gravity + coriolis,
+        angular_acceleration: ac.inertia_inverse * (moment - w.cross(ac.inertia * w + spin))
+            + s.omega.cross(earth_rate),
+        shaft_acceleration,
+        evaluation: e,
+        ground,
+        on_ground: ground.on_ground,
+        crashed: ground.crashed,
+    }
+}
+
+/// The aerodynamic states of `s` after `dt`, given an evaluation of it.
+pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
+    let mut next = State {
+        induced: relax(s.induced, e.rotor.induced_target, e.rotor.induced_rate, dt, 1.0),
+        elevator: e.elevator,
+        ..*s
+    };
+    for i in 0..ac.strips.len() {
+        next.circulation[i] = relax(s.circulation[i], e.circulation[i], e.circulation_rate[i], dt, CIRCULATION_STEP);
+        next.wake[i] = relax(s.wake[i], s.circulation[i], e.wake_rate, dt, 1.0);
+        next.attached[i] = relax(s.attached[i], e.attached[i], e.attached_rate[i], dt, 1.0);
+    }
+    next
+}
 
 /// Advances the simulation by `dt` seconds. A crashed aircraft stays put.
 pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> State {
     if s.crashed {
         return *s;
     }
-    let local = local(s.pos);
-    let g = local.geodetic;
-    let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon), earth.temperature_offset);
-    let aero = aero_loads(ac, &air, s.omega, c);
-    let ground = ground_loads(ac, earth, s, &local, c);
-    if ground.crashed {
+    let r = rates(ac, earth, s, c);
+    if r.crashed {
         return State { crashed: true, ..*s };
     }
-
-    let force = s.att * aero.force + ground.force;
-    let moment = aero.moment + ground.moment;
-    let gravity = normal_gravity(s.pos);
-    let coriolis = -2.0 * ROTATION.cross(s.vel);
-
     // Semi-implicit Euler: new velocities first, then positions from them.
-    let vel = s.vel + (force / ac.mass + gravity + coriolis) * dt;
-    let i = ac.inertia;
-    let earth_rate = s.att.conjugate() * ROTATION;
-    let w = s.omega + earth_rate;
-    let omega = s.omega
-        + (DVec3::new(
-            (moment.x - (i.z - i.y) * w.y * w.z) / i.x,
-            (moment.y - (i.x - i.z) * w.z * w.x) / i.y,
-            (moment.z - (i.y - i.x) * w.x * w.y) / i.z,
-        ) + s.omega.cross(earth_rate))
-            * dt;
-    let spin = s.att * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0);
-
+    let vel = s.vel + r.acceleration * dt;
+    let omega = s.omega + r.angular_acceleration * dt;
+    let turn = s.att * DQuat::from_xyzw(omega.x, omega.y, omega.z, 0.0);
+    let mut tyres = s.tyres;
+    for (i, tyre) in tyres.iter_mut().enumerate() {
+        let (feed, decay) = (r.ground.tyre_feed[i], r.ground.tyre_decay[i]);
+        *tyre = tyre_after(*tyre, feed, decay, crate::ground::touching(&r.ground, i), dt);
+    }
     State {
         time: s.time + dt,
         pos: s.pos + vel * dt,
         vel,
-        att: (s.att + spin * (0.5 * dt)).normalize(),
+        att: (s.att + turn * (0.5 * dt)).normalize(),
         omega,
-        crashed: false,
+        engine_speed: (s.engine_speed + r.shaft_acceleration * dt).max(0.0),
+        flap: s.flap + (c.flaps.clamp(0.0, 1.0) - s.flap).clamp(-dt / ac.flap_time, dt / ac.flap_time),
+        tyres,
+        ..relaxed(ac, s, &r.evaluation, dt)
     }
 }

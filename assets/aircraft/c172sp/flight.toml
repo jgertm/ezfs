@@ -1,78 +1,191 @@
-# Cessna 172S Skyhawk SP: flight model.
+# Cessna 172S Skyhawk SP: what the flight model needs that geometry does
+# not give.
 #
-# The aircraft the app flies; its shape is c172sp.glb, built from
-# model.py. Same schema and conventions as ../light_single.toml: body axes
-# FRD (x forward, y right, z down), SI units and radians, origin at the
-# centre of gravity. Not yet validated against the handbook data in
-# reference/.
-#
-# The centre of gravity is airframe.toml's reference loading: 2550 lb at
-# fuselage station 44.0, waterline 0. A point at station FS, butt line BL,
-# waterline WL (inches) is at
+# The build joins this file with the surfaces, bodies and propeller of
+# airframe.toml into c172sp.flight.json, which the simulation loads
+# (tools/aircraft/build_flight.py; the schema is sim/src/aircraft.rs and
+# ../README.md). SI units and radians; body axes FRD (x forward, y right,
+# z down) from the centre of gravity of airframe.toml's reference loading,
+# 2550 lb at fuselage station 44.0, waterline 0. A point at station FS,
+# butt line BL, waterline WL (inches) is at
 #     x = (44.0 - FS) * 0.0254,  y = BL * 0.0254,  z = -WL * 0.0254.
 #
-# Sourced from airframe.toml, and held to it by a test: mass, wing area,
-# span, chord, engine power and speed, control travel, wheel positions.
-# The gear springs are derived below. Everything else is carried over from
-# light_single.toml: textbook stability derivatives for this class of
-# aircraft (Roskam-style), not measured data.
+# Every number says where it is from. "fitted" ones are set by
+# `bazelisk run //assets/aircraft/c172sp:fit` against the handbook data in
+# reference/, within the range given under [fit]; the record of the last
+# fit is at the end of the file.
 
 name = "Cessna 172S Skyhawk SP"
-mass = 1156.66                      # kg, 2550 lb maximum takeoff weight
-inertia = [1285.0, 1825.0, 2667.0]  # kg m^2 about roll, pitch, yaw axes; textbook, for a lighter 172
-wing_area = 16.1651                 # m^2, 174 sq ft
-wing_span = 10.9728                 # m, 36 ft 0 in
-chord = 1.49352                     # m, mean aerodynamic chord 58.8 in
+mass = 1156.66        # kg, 2550 lb maximum takeoff weight; held to airframe.toml
+wing_area = 16.1651   # m^2, 174 sq ft; reference dimensions, held to airframe.toml
+wing_span = 10.9728   # m, 36 ft 0 in
+chord = 1.49352       # m, mean aerodynamic chord 58.8 in
+flap_time = 9.0       # s for the flaps' whole travel; estimated
 
+# Moments of inertia, kg m^2. Roskam, "Airplane Flight Dynamics and
+# Automatic Flight Controls", Part I, appendix B, airplane A (Cessna 172):
+# 948, 1346 and 1967 slug ft^2 with no product of inertia, at 2645 lb.
+[inertia]
+xx = 1285.0
+yy = 1825.0
+zz = 2667.0
+xz = 0.0
+
+# ---------------------------------------------------------------------------
+# Aerofoil sections (sim/src/section.rs).
+
+# NACA 2412 (airframe.toml: the section usually quoted for the type).
+# Abbott and von Doenhoff, "Theory of Wing Sections", appendix IV: lift
+# slope 0.105 per degree, zero lift at -2.0 degrees, moment -0.047,
+# minimum drag 0.0060 smooth and 0.0098 with standard roughness at a
+# Reynolds number of 6 million, maximum lift 1.6 there and near 1.5 at 3
+# million. The stall angle and its sharpness set the maximum lift; the
+# drag figures are for a smooth section and [aero] scales them.
+[sections.wing]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = -0.035
+stall_alpha = 0.27            # fitted
+negative_stall_alpha = -0.21
+stall_sharpness = 25.0
+separation_lag = 3.0          # chords; estimated
+drag_min = 0.0065
+drag_min_lift = 0.2
+drag_rise = 0.0055
+moment = -0.047
+drag_broadside = 1.4          # between a wing of this aspect ratio (1.2) and a section (1.98); estimated
+critical_mach = 0.7
+
+# The tail surfaces: thin symmetrical sections (9 % thick in the model).
+# Abbott and von Doenhoff's NACA 0009: slope 0.109 per degree, maximum
+# lift 1.3 at 6 million, less at the tail's 2 to 3 million.
+[sections.tail]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = 0.0
+stall_alpha = 0.22
+negative_stall_alpha = -0.22
+stall_sharpness = 30.0
+separation_lag = 3.0
+drag_min = 0.006
+drag_min_lift = 0.0
+drag_rise = 0.008
+moment = 0.0
+drag_broadside = 1.4
+critical_mach = 0.7
+
+# Propeller blade: a flat-bottomed section of the Clark Y or RAF 6 kind,
+# measured from its zero-lift line ([propeller] pitch_offset turns the
+# blade from its pitch to that). Estimated; typical of the type.
+[sections.propeller]
+model = "subsonic"
+lift_slope = 5.9
+zero_lift_alpha = 0.0
+stall_alpha = 0.27
+negative_stall_alpha = -0.14
+stall_sharpness = 25.0
+separation_lag = 3.0
+drag_min = 0.008
+drag_min_lift = 0.4
+drag_rise = 0.012
+moment = -0.07
+drag_broadside = 1.6
+critical_mach = 0.7
+
+# ---------------------------------------------------------------------------
+# How each control's surfaces fall short of thin-aerofoil theory
+# (sim/src/section.rs, `Flap`). Effectiveness and saturation are typical
+# values (McCormick, "Aerodynamics, Aeronautics and Flight Mechanics",
+# the flap effectiveness correction; Abbott and von Doenhoff chapter 8);
+# drag is McCormick's 1.7 for plain flaps and 0.9 for slotted ones.
+
+# Single-slotted flaps on tracks: they move aft as they go down, so they do
+# better than a hinged 30 % flap.
+[flaps.flap]
+effectiveness = 1.0           # fitted
+saturation = 0.6
+stall_shift = 0.4             # fitted
+drag = 0.9
+
+[flaps.aileron]
+effectiveness = 0.6
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.elevator]
+effectiveness = 0.8
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.rudder]
+effectiveness = 0.8
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.elevator_trim]
+effectiveness = 0.7
+saturation = 0.4
+stall_shift = 0.5
+drag = 1.7
+
+# ---------------------------------------------------------------------------
+# The whole aircraft (sim/src/aircraft.rs, `Aero`).
+[aero]
+circulation_lag = 3.0         # chords; a time constant standing in for Wagner's function
+parasite_scale = 1.0          # fitted
+profile_scale = 1.3           # fitted; 1 is a smooth section, 1.5 standard roughness
+
+# Drag coefficients of the bodies of airframe.toml, on their areas seen
+# from ahead, from the side and from above. Estimated from Hoerner,
+# "Fluid-Dynamic Drag" (1965): a fuselage with a windscreen and a cooled
+# engine 0.10 to 0.15 on its frontal area; faired wheels 0.2 to 0.3;
+# streamlined struts about 0.1 on their frontal area. The second and
+# third are for flow across the body, which only matters at large angles:
+# bluff shapes with rounded corners, 0.8 to 1.2. [aero] parasite_scale
+# multiplies them all.
+[bodies.fuselage]
+drag = [0.13, 1.0, 1.0]
+munk_factor = 0.85            # (k2 - k1) of an ellipsoid of this fineness ratio, 6; Munk, NACA Report 184
+
+[bodies.main_gear]
+drag = [0.3, 1.0, 1.0]
+
+[bodies.nose_gear]
+drag = [0.4, 1.0, 1.0]
+
+[bodies.wing_strut]
+drag = [0.15, 0.5, 1.0]
+
+# ---------------------------------------------------------------------------
+# Propulsion (sim/src/propulsion.rs).
+
+# McCauley 1A170E/JHA7660; its geometry is in airframe.toml.
+[propeller]
+section = "propeller"
+pitch_offset = 0.06           # fitted; rad from the pitch line to the blade's zero-lift line
+chord_scale = 1.0             # fitted
+inertia = 2.3                 # kg m^2 with the crankshaft; estimated, typical of a metal 76 in propeller
+swirl = 0.5                   # estimated
+
+# Textron Lycoming IO-360-L2A: 180 BHP at 2700 RPM (airframe.toml).
 [engine]
-power = 134226.0        # W at sea level, 180 BHP at 2700 RPM
-prop_efficiency = 0.8   # assumed
-static_thrust = 2500.0  # N, caps thrust at low airspeed; assumed
-idle_rpm = 600.0        # assumed
-max_rpm = 2700.0        # rated speed
+rated_power = 134226.0
+rated_rpm = 2700.0
+friction = 0.14               # fitted
+temperature_exponent = 0.75   # fitted
+closed_throttle = 0.045       # sets the idle speed, about 650 RPM; estimated
+indicated_fuel = 6.5e-8       # fitted; kg/J
 
-# Control surface travel at full stick, rad. The schema has one number per
-# surface, the real travels are unequal: elevator 28 up / 23 down, aileron
-# 20 up / 15 down. These are the means; the rudder is 16 deg 10 min each way.
-[deflection]
-elevator = 0.44506
-aileron = 0.30543
-rudder = 0.28216
-
-[lift]
-cl0 = 0.307
-cl_alpha = 4.41
-cl_elevator = 0.43
-stall_alpha = 0.28      # rad, where the wing starts to let go
-stall_sharpness = 50.0  # higher is a more abrupt stall
-
-[drag]
-cd0 = 0.036
-induced = 0.0609        # k in cd = cd0 + k cl^2
-
-[side]
-cy_beta = -0.393
-cy_rudder = 0.187
-
-[roll]
-cl_beta = -0.0923
-cl_p = -0.484
-cl_r = 0.0798
-cl_aileron = 0.229
-cl_rudder = 0.0147
-
-[pitch]
-cm0 = 0.04
-cm_alpha = -1.0
-cm_q = -12.4
-cm_elevator = -1.122
-
-[yaw]
-cn_beta = 0.0587
-cn_p = -0.0278
-cn_r = -0.0937
-cn_aileron = -0.0216
-cn_rudder = -0.0645
+# The elevator's hinge moments, which decide where it floats (sim/src/
+# aero.rs). Roskam, Part I, appendix B, airplane A: Ch_alpha -0.0584 and
+# Ch_delta -0.585 per radian. The tab's is estimated.
+[pitch_control]
+hinge_alpha = -0.0584
+hinge_delta = -0.585
+hinge_tab = -0.5
 
 # Points that carry load on the ground: the bottom of each tyre with no
 # weight on the wheels, which is airframe.toml's [gear.unloaded]. Each
@@ -85,7 +198,7 @@ cn_rudder = -0.0645
 #
 # A test holds the flight model to that stance. Damping is about half of
 # critical for the mass each wheel carries. Friction and the compression
-# at which a leg collapses are carried over from light_single.toml.
+# at which a leg collapses are estimates.
 [[contacts]]
 name = "nose"
 pos = [1.3364, 0.0, 1.33058]

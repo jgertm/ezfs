@@ -22,8 +22,9 @@ pub use setup::Setup;
 /// Keys currently held, as `KeyboardEvent.code` values.
 pub type Keys = HashSet<String>;
 
-/// How far pitch trim goes either way, as a fraction of the stick's travel.
-pub const TRIM_RANGE: f64 = 0.5;
+/// How far pitch trim goes either way: the trim tab's whole travel
+/// (`sim::Controls::trim`).
+pub const TRIM_RANGE: f64 = 1.0;
 
 /// How fast the keys move the stick away from the centre, and how fast
 /// it springs back when they are released, in travels per second.
@@ -34,7 +35,7 @@ const KEY_RETURN_RATE: f64 = 3.0;
 /// per second: two seconds from idle to full.
 pub const THROTTLE_RATE: f64 = 0.5;
 
-/// How fast trim moves, per second, of a stick travel of 1.
+/// How fast trim moves, per second, of the tab's travel either way.
 pub const TRIM_RATE: f64 = 0.1;
 
 /// Everything the pilot is doing in one frame.
@@ -130,6 +131,9 @@ pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
         throttle: (previous.throttle + THROTTLE_RATE * dt * rate(Action::Throttle)).clamp(0.0, 1.0),
         trim: (previous.trim + TRIM_RATE * dt * rate(Action::Trim)).clamp(-TRIM_RANGE, TRIM_RANGE),
         brake: keys(Action::Brake).max(pad(Action::Brake)),
+        // Moved by commands, not held inputs.
+        flaps: previous.flaps,
+        cutoff: previous.cutoff,
     }
 }
 
@@ -182,6 +186,9 @@ mod tests {
         assert_eq!(key_command("KeyP"), Some(Command::TogglePause));
         assert_eq!(key_command("KeyH"), Some(Command::ToggleHelp));
         assert_eq!(key_command("KeyM"), Some(Command::SetUpPad));
+        assert_eq!(key_command("KeyZ"), Some(Command::FlapsUp));
+        assert_eq!(key_command("KeyX"), Some(Command::FlapsDown));
+        assert_eq!(key_command("KeyK"), Some(Command::ToggleFuel));
         // Keys that are held, not pressed.
         assert_eq!(key_command("Space"), None);
         assert_eq!(key_command("KeyW"), None);
@@ -296,6 +303,25 @@ mod tests {
         assert!(close(hold(Controls::default(), &up, Some(&open), 60).throttle, 0.5));
         let closing = pad(&[], &[(6, 1.0)]);
         assert_eq!(hold(Controls::default(), &up, Some(&closing), 60).throttle, 0.0);
+    }
+
+    #[test]
+    fn the_shoulder_buttons_work_the_flap_lever_once_a_press() {
+        let press = |button: usize| {
+            let (tracking, _) = gamepad::poll(&Tracking::default(), &[resting()]);
+            let (tracking, _) = gamepad::poll(&tracking, &[resting()]);
+            let (tracking, down) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])]);
+            let (_, held) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])]);
+            (down, held)
+        };
+        assert_eq!(press(5), (vec![Command::FlapsDown], vec![]));
+        assert_eq!(press(4), (vec![Command::FlapsUp], vec![]));
+        // Holding the keys or the buttons does not move the lever by
+        // itself, and nothing else does either: it stays where a command
+        // left it.
+        let set = Controls { flaps: 2.0 / 3.0, cutoff: true, ..Controls::default() };
+        let c = hold(set, &keys(&["KeyX", "KeyS", "KeyR"]), Some(&pad(&[], &[(5, 1.0)])), 30);
+        assert_eq!((c.flaps, c.cutoff), (2.0 / 3.0, true));
     }
 
     #[test]

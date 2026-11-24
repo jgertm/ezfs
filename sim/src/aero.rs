@@ -1,15 +1,86 @@
-//! Aerodynamic and propulsive loads from a stability-derivative model.
+//! Aerodynamic and propulsive loads, built up from the aircraft's
+//! geometry.
+//!
+//! **Strips.** Every lifting surface is cut into spanwise strips. A
+//! strip meets its own local flow: the aircraft's motion and rotation at
+//! that strip, the velocity induced there by the circulation of every
+//! strip (`vortex`), the propeller's slipstream if it is in it, and the
+//! flow the fuselage pushes aside. From the flow's angle and speed the
+//! section model (`section`) gives lift, drag and moment, which act at
+//! the strip's quarter chord. Roll and pitch damping, dihedral effect,
+//! adverse yaw, the downwash at the tail and which part of the wing
+//! stalls first are all consequences; nothing here is a stability
+//! derivative.
+//!
+//! **Circulation.** A strip's circulation G = V c cl / 2 is what induces
+//! velocity elsewhere. The induced velocities in turn change every
+//! strip's cl, so the circulations are the solution of a coupled system
+//! (the lifting-line equation). It is not solved within a step: the
+//! circulations are part of the simulation's state and relax towards
+//! what the sections ask for over a few chords of travel, which is both
+//! a stable iteration and roughly how long lift really takes to build
+//! (`Aero::circulation_lag`). Strips well behind others (the tail behind
+//! the wing) feel a delayed copy of the circulation ahead, with the time
+//! the wake takes to reach them.
+//!
+//! The wake is rigid: trailing vortices leave along the body's x axis
+//! whatever the angle of attack, so the wing's wake does not move
+//! relative to the tail as the aircraft pitches.
+//!
+//! **Ground effect.** Near the ground every horseshoe has a mirror image
+//! below it, which cancels the flow through the ground. The images'
+//! upwash at the wing is the ground effect: less induced drag, more
+//! lift, and less downwash at the tail. The ground is taken as a level
+//! plane at the height of the terrain under the centre of gravity.
+//!
+//! **Bodies.** A fuselage, a wheel or a strut is a point with a drag
+//! area along each body axis. Along x the force is rho/2 |U| CdA U_x;
+//! across, rho/2 |U_c| CdA U_c with U_c the flow across the body alone,
+//! which is the cross-flow drag of a body at an angle (Hoerner,
+//! "Fluid-Dynamic Drag", 1965, chapter 3): next to nothing at small
+//! angles, a bluff body's drag broadside on. A fuselage adds Munk's
+//! unstable moment, which is what a slender body has at small angles.
+//!
+//! In a sideslip the fuselage pushes the sideways flow over and under
+//! itself, as a circular cylinder would, and a wing above or below its
+//! centre line meets that as an upwash on one side and a downwash on
+//! the other: the dihedral effect of a high wing, and the opposite of a
+//! low one. Strips of surfaces that ask for it (`beside_body`) feel it.
+//! The upwash a fuselage causes at an angle of attack is left out on
+//! purpose: the strips run through the fuselage and carry lift there,
+//! which stands for the lift that upwash puts on the exposed wing (the
+//! lift of a wing and body together is close to that of the whole wing
+//! alone).
+//!
+//! **The pitch control.** The simulator's stick has no force feedback,
+//! so its position cannot be the real stick's: a real pilot trims the
+//! force to zero and lets go. Here the stick's centre is "no force". With
+//! the stick centred the elevator floats where its hinge moment is zero,
+//!
+//!     delta_free = -(Ch_alpha alpha_tail + Ch_tab delta_tab) / Ch_delta,
+//!
+//! which the trim tab and the flow at the tail decide. Stick position is
+//! how far the pilot has moved the elevator from there towards a stop:
+//! 0 is hands off, +1 the elevator fully up, -1 fully down. Trimmed and
+//! released, the aircraft flies stick-free. The elevator has no inertia
+//! or friction: it is where its hinge moment puts it at once. Ailerons
+//! and rudder are plain positions.
 
 use glam::DVec3;
 
-use crate::aircraft::Aircraft;
+use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
+use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, air};
+use crate::propulsion::{RotorLoads, Slipstream};
+use crate::section::{Deflected, FlapEffect, flap_effect};
 use crate::state::{Controls, State};
+use crate::vortex::{image, induced};
 
-pub use crate::atmosphere::{SEA_LEVEL_DENSITY, density};
+pub use crate::atmosphere::density;
 
 /// The air as the aircraft sees it.
 #[derive(Clone, Copy, Debug)]
 pub struct AirData {
+    pub air: Air,
     /// Velocity relative to the air, body frame, m/s.
     pub v_body: DVec3,
     /// True airspeed, m/s.
@@ -21,29 +92,34 @@ pub struct AirData {
     pub density: f64,
     /// Dynamic pressure, Pa.
     pub qbar: f64,
+    pub mach: f64,
 }
 
 /// `altitude` is the aircraft's height above sea level, m.
 pub fn air_data(s: &State, altitude: f64, temperature_offset: f64) -> AirData {
     let v_body = s.att.conjugate() * s.vel;
     let tas = v_body.length();
-    let density = crate::atmosphere::air(altitude, temperature_offset).density;
+    let air = air(altitude, temperature_offset);
     let (alpha, beta) = if tas > 0.1 {
-        (
-            v_body.z.atan2(v_body.x),
-            (v_body.y / tas).clamp(-1.0, 1.0).asin(),
-        )
+        (v_body.z.atan2(v_body.x), (v_body.y / tas).clamp(-1.0, 1.0).asin())
     } else {
         (0.0, 0.0)
     };
     AirData {
+        air,
         v_body,
         tas,
         alpha,
         beta,
-        density,
-        qbar: 0.5 * density * tas * tas,
+        density: air.density,
+        qbar: 0.5 * air.density * tas * tas,
+        mach: tas / air.speed_of_sound,
     }
+}
+
+/// Equivalent airspeed, m/s: what an ideal airspeed indicator shows.
+pub fn equivalent_airspeed(a: &AirData) -> f64 {
+    a.tas * (a.density / SEA_LEVEL_DENSITY).sqrt()
 }
 
 /// Force and moment about the centre of gravity, body frame.
@@ -53,95 +129,264 @@ pub struct Loads {
     pub moment: DVec3,
 }
 
-/// 0 in attached flow, 1 when fully stalled, with a smooth transition
-/// around the stall angle.
-fn stall_blend(alpha: f64, stall_alpha: f64, sharpness: f64) -> f64 {
-    let a = (-sharpness * (alpha - stall_alpha)).exp();
-    let b = (sharpness * (alpha + stall_alpha)).exp();
-    (1.0 + a + b) / ((1.0 + a) * (1.0 + b))
+impl Loads {
+    fn at(point: DVec3, force: DVec3) -> Loads {
+        Loads { force, moment: point.cross(force) }
+    }
 }
 
-/// Propeller thrust along the body x axis, N. Constant power, capped by
-/// static thrust at low speed, falling off with air density.
-pub fn thrust(ac: &Aircraft, air: &AirData, throttle: f64) -> f64 {
-    let e = &ac.engine;
-    let available = e.prop_efficiency * e.power * air.density / SEA_LEVEL_DENSITY;
-    let v_min = e.prop_efficiency * e.power / e.static_thrust;
-    throttle.clamp(0.0, 1.0) * available / air.v_body.x.max(v_min)
+impl std::ops::Add for Loads {
+    type Output = Loads;
+    fn add(self, o: Loads) -> Loads {
+        Loads { force: self.force + o.force, moment: self.moment + o.moment }
+    }
 }
 
-/// Engine speed, rev/min. It follows the throttle alone: there is no
-/// engine model yet, and a fixed-pitch propeller really turns faster as
-/// the airspeed rises.
-pub fn engine_rpm(ac: &Aircraft, throttle: f64) -> f64 {
-    let e = &ac.engine;
-    e.idle_rpm + throttle.clamp(0.0, 1.0) * (e.max_rpm - e.idle_rpm)
+/// The ground as the aerodynamics see it: a plane.
+#[derive(Clone, Copy, Debug)]
+pub struct GroundPlane {
+    /// Unit vector out of the ground, body axes.
+    pub up: DVec3,
+    /// Height of the centre of gravity above it, m.
+    pub height: f64,
 }
 
-pub fn aero_loads(ac: &Aircraft, air: &AirData, omega: DVec3, c: &Controls) -> Loads {
-    let thrust = DVec3::new(thrust(ac, air, c.throttle), 0.0, 0.0);
-    if air.tas < 0.1 {
-        return Loads {
-            force: thrust,
-            moment: DVec3::ZERO,
-        };
+/// Everything one evaluation of the aircraft gives: the loads now, and
+/// where the aerodynamic states are heading.
+#[derive(Clone, Copy, Debug)]
+pub struct Evaluation {
+    /// Aerodynamic and propeller loads on the whole aircraft. The
+    /// propeller's moment includes its torque; `dynamics` exchanges that
+    /// for the engine's.
+    pub loads: Loads,
+    pub rotor: RotorLoads,
+    /// Torque of the engine on the shaft, N m.
+    pub engine_torque: f64,
+    /// Where the surfaces are.
+    pub inputs: Inputs,
+    /// Deflection of the pitch surface, rad, positive trailing edge down.
+    pub elevator: f64,
+    /// What each strip's circulation and attached fraction tend to, and
+    /// how fast, 1/s.
+    pub circulation: [f64; MAX_STRIPS],
+    pub attached: [f64; MAX_STRIPS],
+    pub circulation_rate: [f64; MAX_STRIPS],
+    pub attached_rate: [f64; MAX_STRIPS],
+    /// Rate at which the delayed circulations follow the present ones, 1/s.
+    pub wake_rate: f64,
+    /// Area-weighted attached fraction of the main wing.
+    pub wing_attached: f64,
+}
+
+/// Where the ground effect begins and is fully felt, in wing spans of
+/// height. Above the first the images are left out.
+const GROUND_EFFECT_SPANS: (f64, f64) = (2.0, 1.5);
+
+/// Flow speeds below this, m/s, carry no loads worth computing.
+const STILL: f64 = 0.05;
+
+/// The flap effects of a strip's controls together.
+fn flaps(ac: &Aircraft, strip: &Strip, inputs: &Inputs) -> FlapEffect {
+    strip.controls.iter().flatten().fold(FlapEffect::default(), |sum, c| {
+        let e = flap_effect(&Deflected {
+            chord_fraction: c.chord_fraction,
+            deflection: c.deflection(inputs),
+            flap: ac.flaps[c.input as usize],
+        });
+        sum + FlapEffect {
+            zero_lift_shift: e.zero_lift_shift * c.span_fraction,
+            stall_shift: e.stall_shift * c.span_fraction,
+            moment: e.moment * c.span_fraction,
+            drag: e.drag * c.span_fraction,
+            chord_line: e.chord_line * c.span_fraction,
+        }
+    })
+}
+
+/// One strip in one flow: its force (at its quarter chord) and moment,
+/// the circulation that goes with its lift, and the steady attached
+/// fraction for its angle of attack.
+fn strip_loads(strip: &Strip, air: &Air, flow: DVec3, attached: f64, flap: &FlapEffect) -> (DVec3, DVec3, f64, f64) {
+    let along = flow.dot(strip.chord_dir);
+    let through = flow.dot(strip.normal);
+    let v2 = along * along + through * through;
+    if v2 < STILL * STILL {
+        return (DVec3::ZERO, DVec3::ZERO, 0.0, 1.0);
+    }
+    let v = v2.sqrt();
+    let alpha = through.atan2(along);
+    let c = strip.section.coefficients(alpha, v / air.speed_of_sound, attached, flap);
+    let q = 0.5 * air.density * v2 * strip.area;
+    let lift_dir = (strip.normal * along - strip.chord_dir * through) / v;
+    let drag_dir = (strip.chord_dir * along + strip.normal * through) / v;
+    (
+        (lift_dir * c.lift + drag_dir * c.drag) * q,
+        strip.pitch_axis * (c.moment * q * strip.chord),
+        0.5 * v * strip.chord * c.lift,
+        strip.section.steady_attachment(alpha, flap),
+    )
+}
+
+/// The velocity a body adds at a point beside it by pushing the
+/// sideways flow aside: a circular cylinder of the body's local radius
+/// in the sideways part of the flow.
+fn beside_body(flow: DVec3, at: DVec3, centre: DVec3, radius: f64) -> DVec3 {
+    let across = DVec3::new(0.0, flow.y, 0.0);
+    let r = DVec3::new(0.0, at.y - centre.y, at.z - centre.z);
+    let r2 = r.length_squared().max(radius * radius);
+    (across * r2 - r * (2.0 * across.dot(r))) * (radius * radius / (r2 * r2))
+}
+
+pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Option<GroundPlane>) -> Evaluation {
+    let n = ac.strips.len();
+    let air = &a.air;
+    let flow_at = |p: DVec3| -(a.v_body + s.omega.cross(p));
+
+    // The propeller and its slipstream.
+    let hub_flow = flow_at(ac.rotor.hub);
+    let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced);
+    let slipstream = Slipstream::new(&ac.rotor, air, hub_flow, &rotor, s.induced);
+    let engine_torque = ac.engine.torque(c.throttle, s.engine_speed, air);
+
+    // The flow at each strip, outside and inside the slipstream.
+    let mut flows = [DVec3::ZERO; MAX_STRIPS];
+    let mut washed = [DVec3::ZERO; MAX_STRIPS];
+    for (i, strip) in ac.strips.iter().enumerate() {
+        let free = flow_at(strip.at);
+        let row = i * n;
+        let mut flow = free;
+        for j in 0..n {
+            flow += ac.influence[row + j] * s.circulation[j] + ac.influence_delayed[row + j] * s.wake[j];
+        }
+        if let Some((centre, radius)) = strip.beside {
+            flow += beside_body(free, strip.at, centre, radius);
+        }
+        flows[i] = flow;
+        if strip.in_slipstream > 0.0 {
+            washed[i] = flow + slipstream.velocity(&ac.rotor, strip.behind_disc, strip.off_shaft);
+        }
     }
 
-    // Surface deflections in the usual sign convention: positive elevator
-    // is trailing edge down, positive aileron rolls right, positive rudder
-    // yaws left.
-    let elevator = -(c.pitch + c.trim).clamp(-1.0, 1.0) * ac.deflection.elevator;
-    let aileron = c.roll.clamp(-1.0, 1.0) * ac.deflection.aileron;
-    let rudder = -c.yaw.clamp(-1.0, 1.0) * ac.deflection.rudder;
-
-    let (sin_a, cos_a) = air.alpha.sin_cos();
-    let stalled = stall_blend(air.alpha, ac.lift.stall_alpha, ac.lift.stall_sharpness);
-    let attached = 1.0 - stalled;
-
-    // Past the stall the wing behaves like a flat plate.
-    let cl_linear = ac.lift.cl0 + ac.lift.cl_alpha * air.alpha;
-    let cl_plate = 2.0 * sin_a * cos_a;
-    let cl = attached * cl_linear + stalled * cl_plate + ac.lift.cl_elevator * elevator;
-    let cd = ac.drag.cd0
-        + attached * ac.drag.induced * cl_linear * cl_linear
-        + stalled * 2.0 * sin_a * sin_a;
-    let cy = ac.side.cy_beta * air.beta + ac.side.cy_rudder * rudder;
-
-    // Non-dimensional body rates.
-    let p = omega.x * ac.wing_span / (2.0 * air.tas);
-    let q = omega.y * ac.chord / (2.0 * air.tas);
-    let r = omega.z * ac.wing_span / (2.0 * air.tas);
-
-    let c_roll = ac.roll.cl_beta * air.beta
-        + ac.roll.cl_p * p
-        + ac.roll.cl_r * r
-        + ac.roll.cl_aileron * aileron
-        + ac.roll.cl_rudder * rudder;
-    // sin(alpha) rather than alpha keeps the moment continuous when the
-    // aircraft is tumbling or sliding backwards.
-    let c_pitch = ac.pitch.cm0
-        + ac.pitch.cm_alpha * sin_a
-        + ac.pitch.cm_q * q
-        + ac.pitch.cm_elevator * elevator;
-    let c_yaw = ac.yaw.cn_beta * air.beta
-        + ac.yaw.cn_p * p
-        + ac.yaw.cn_r * r
-        + ac.yaw.cn_aileron * aileron
-        + ac.yaw.cn_rudder * rudder;
-
-    let qs = air.qbar * ac.wing_area;
-    Loads {
-        force: thrust
-            + qs * DVec3::new(
-                cl * sin_a - cd * cos_a,
-                cy,
-                -cl * cos_a - cd * sin_a,
-            ),
-        moment: qs
-            * DVec3::new(
-                ac.wing_span * c_roll,
-                ac.chord * c_pitch,
-                ac.wing_span * c_yaw,
-            ),
+    // Mirror images in the ground. The images trail level with the
+    // ground, downstream.
+    if let Some(g) = ground {
+        let (begins, full) = (GROUND_EFFECT_SPANS.0 * ac.wing_span, GROUND_EFFECT_SPANS.1 * ac.wing_span);
+        if g.height < begins && a.tas > 1.0 {
+            let fade = ((begins - g.height) / (begins - full)).min(1.0);
+            let wind = -a.v_body / a.tas;
+            let level = (wind - g.up * wind.dot(g.up)).try_normalize().unwrap_or(DVec3::NEG_X);
+            for (j, source) in ac.strips.iter().enumerate() {
+                let strength = fade * s.circulation[j];
+                if strength == 0.0 {
+                    continue;
+                }
+                let mirrored = image(&crate::vortex::Horseshoe { downstream: level, ..source.horseshoe }, g.up, g.height);
+                for (i, strip) in ac.strips.iter().enumerate() {
+                    let v = induced(&mirrored, strip.at, false) * strength;
+                    flows[i] += v;
+                    washed[i] += v;
+                }
+            }
+        }
     }
+
+    // Where the elevator floats, and where the pilot has put it.
+    let (tail_alpha, tail_area) = ac.strips.iter().enumerate().filter(|(_, strip)| strip.pitch_surface).fold(
+        (0.0, 0.0),
+        |(sum, area), (i, strip)| {
+            let f = strip.in_slipstream;
+            let flow = flows[i] * (1.0 - f) + washed[i] * f;
+            (sum + strip.area * flow.dot(strip.normal).atan2(flow.dot(strip.chord_dir)), area + strip.area)
+        },
+    );
+    let tail_alpha = if a.tas > 1.0 && tail_area > 0.0 { tail_alpha / tail_area } else { 0.0 };
+    let mut inputs: Inputs = [0.0; INPUTS];
+    inputs[Input::Aileron as usize] = c.roll.clamp(-1.0, 1.0);
+    inputs[Input::Rudder as usize] = -c.yaw.clamp(-1.0, 1.0);
+    inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
+    inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
+    let elevator = pitch_surface(ac, tail_alpha, c, &inputs);
+    let (down_stop, up_stop) = (ac.pitch_travel.1, ac.pitch_travel.0);
+    inputs[Input::Elevator as usize] = if elevator > 0.0 { elevator / down_stop } else { -elevator / up_stop };
+
+    // The strips.
+    let mut e = Evaluation {
+        loads: Loads::default(),
+        rotor,
+        engine_torque,
+        inputs,
+        elevator,
+        circulation: [0.0; MAX_STRIPS],
+        attached: [1.0; MAX_STRIPS],
+        circulation_rate: [0.0; MAX_STRIPS],
+        attached_rate: [0.0; MAX_STRIPS],
+        wake_rate: a.tas / ac.wake_length.max(1e-3),
+        wing_attached: 1.0,
+    };
+    let (mut wing_area, mut wing_attached) = (0.0, 0.0);
+    for (i, strip) in ac.strips.iter().enumerate() {
+        let flap = flaps(ac, strip, &inputs);
+        let f = strip.in_slipstream;
+        let (mut force, mut moment, mut circulation, mut steady) =
+            strip_loads(strip, air, flows[i], s.attached[i], &flap);
+        let mut speed = flows[i].length();
+        if f > 0.0 {
+            let w = strip_loads(strip, air, washed[i], s.attached[i], &flap);
+            force = force * (1.0 - f) + w.0 * f;
+            moment = moment * (1.0 - f) + w.1 * f;
+            circulation = circulation * (1.0 - f) + w.2 * f;
+            steady = steady * (1.0 - f) + w.3 * f;
+            speed = speed * (1.0 - f) + washed[i].length() * f;
+        }
+        e.loads = e.loads + Loads { force, moment: strip.at.cross(force) + moment };
+        e.circulation[i] = circulation;
+        e.attached[i] = steady;
+        e.circulation_rate[i] = speed / (ac.aero.circulation_lag * strip.chord);
+        e.attached_rate[i] = speed / (strip.section.separation_lag() * strip.chord);
+        if strip.main {
+            wing_area += strip.area;
+            wing_attached += strip.area * s.attached[i];
+        }
+    }
+    if wing_area > 0.0 {
+        e.wing_attached = wing_attached / wing_area;
+    }
+
+    // The bodies.
+    for (body, &(wash, behind, off)) in ac.bodies.iter().zip(&ac.body_wash) {
+        let mut flow = flow_at(body.at);
+        if wash > 0.0 {
+            flow += slipstream.velocity(&ac.rotor, behind, off);
+        }
+        // Along the body the drag goes with the whole speed; across it,
+        // with the cross flow alone, so a body at a small angle has
+        // almost no cross force and one broadside on has a bluff body's.
+        let across = flow.y.hypot(flow.z);
+        let drag = flow * body.areas * body.drag * DVec3::new(flow.length(), across, across)
+            * (0.5 * air.density * ac.aero.parasite_scale);
+        e.loads = e.loads + Loads::at(body.at, drag);
+        if body.volume > 0.0 {
+            // The body moves through the air at -flow.
+            e.loads.moment += flow.cross(DVec3::X) * (flow.x * body.munk_factor * air.density * body.volume);
+        }
+    }
+
+    e.loads = e.loads + Loads { force: rotor.force, moment: ac.rotor.hub.cross(rotor.force) + rotor.moment };
+    e
+}
+
+/// Deflection of the pitch control's surface, rad, positive trailing
+/// edge down: where it floats, moved towards a stop by the stick.
+fn pitch_surface(ac: &Aircraft, tail_alpha: f64, c: &Controls, inputs: &Inputs) -> f64 {
+    let p = &ac.pitch_control;
+    let (up_stop, down_stop) = ac.pitch_travel;
+    let tab = ac
+        .strips
+        .iter()
+        .flat_map(|strip| strip.controls.iter().flatten())
+        .find(|k| k.input == Input::ElevatorTrim)
+        .map_or(0.0, |k| k.deflection(inputs));
+    let free = (-(p.hinge_alpha * tail_alpha + p.hinge_tab * tab) / p.hinge_delta).clamp(up_stop, down_stop);
+    let stick = c.pitch.clamp(-1.0, 1.0);
+    if stick > 0.0 { free + stick * (up_stop - free) } else { free - stick * (down_stop - free) }
 }

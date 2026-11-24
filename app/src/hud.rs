@@ -43,6 +43,9 @@ pub fn readouts(flight: &Flight, t: &Telemetry, loading: bool) -> Vec<(&'static 
         ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0)),
         ("thr", format!("{:.0}", c.throttle * 100.0)),
         ("trim", format!("{:+.0}", c.trim * 100.0)),
+        ("rpm", format!("{:.0}", (t.rpm / 10.0).round() * 10.0)),
+        // Degrees for an aircraft whose flaps go to 30, as the Cessna's do.
+        ("flaps", format!("{:.0}", t.flap * 30.0)),
         ("brake", if c.brake > 0.0 { "BRAKES" } else { "" }.into()),
         ("camera", match flight.camera {
             Camera::Chase => "chase",

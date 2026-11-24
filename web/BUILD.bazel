@@ -6,7 +6,7 @@ filegroup(
         "index.html",
         "//app",
         "//assets/aircraft/c172sp",
-        "//assets/aircraft/c172sp:flight.toml",
+        "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
         "//assets/terrain",
         # The scenes the benchmark page goes through: gallery/scenes.json.

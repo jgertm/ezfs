@@ -22,3 +22,8 @@ test --test_env=PATH
 build --disk_cache=~/.cache/flightsim-bazel-disk
 # Kept under this size: the least recently used outputs go first.
 build --experimental_disk_cache_gc_max_size=100G
+
+# Start Python tools with the toolchain's interpreter through a shell
+# script, not through a `python3` found on the PATH: build actions have
+# no PATH to speak of, and NixOS has no system Python.
+common --@rules_python//python/config_settings:bootstrap_impl=script

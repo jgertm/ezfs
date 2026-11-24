@@ -9,7 +9,7 @@ rust_library(
         "//geodesy",
         "@crates//:glam",
         "@crates//:serde",
-        "@crates//:toml",
+        "@crates//:serde_json",
     ],
 )
 
@@ -21,13 +21,25 @@ rust_test(
 )
 
 rust_test(
-    name = "flight_test",
+    name = "wing_test",
     size = "small",
-    srcs = ["tests/flight.rs"],
-    compile_data = ["//assets:aircraft"],
+    srcs = ["tests/wing.rs"],
     edition = "2024",
     deps = [
         ":sim",
+        "@crates//:glam",
+    ],
+)
+
+rust_test(
+    name = "flight_test",
+    size = "small",
+    srcs = ["tests/flight.rs"],
+    data = ["//assets/aircraft/c172sp:flight"],
+    edition = "2024",
+    deps = [
+        ":sim",
+        "//flightlab",
         "@crates//:glam",
         "@crates//:serde_json",
     ],

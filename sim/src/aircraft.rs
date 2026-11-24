@@ -1,91 +1,198 @@
-//! Aircraft description. Plain data, loaded from a TOML file so it can be
-//! tuned without recompiling.
+//! Aircraft description: what an aircraft's built flight model file
+//! holds (`Description`), and the same made ready to fly (`Aircraft`).
+//!
+//! The file is JSON, written by the build from an aircraft's
+//! `airframe.toml` (the geometry) and `flight.toml` (everything
+//! geometry cannot give); `assets/aircraft/README.md` is its contract.
+//! Everything is SI and radians, in body axes: x forward, y right, z
+//! down, from the centre of gravity of the reference loading.
 
-use glam::DVec3;
+use std::collections::BTreeMap;
+
+use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 
+use crate::propulsion::{Engine, Propeller, Rotor};
+use crate::section::{Flap, Section};
+use crate::vortex::{Horseshoe, induced};
+
+/// The most strips an aircraft may have. The simulation's state holds a
+/// few numbers per strip and is a fixed size.
+pub const MAX_STRIPS: usize = 32;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Aircraft {
+pub struct Description {
     pub name: String,
+    /// kg, at the reference loading.
     pub mass: f64,
-    pub inertia: DVec3,
+    /// kg m^2 about the centre of gravity.
+    pub inertia: Inertia,
+    /// Reference dimensions, for coefficients: nothing is computed from them.
     pub wing_area: f64,
     pub wing_span: f64,
     pub chord: f64,
+    pub sections: BTreeMap<String, Section>,
+    /// How each control's surfaces behave, by input.
+    pub flaps: BTreeMap<Input, Flap>,
+    pub strips: Vec<StripDescription>,
+    pub bodies: Vec<Body>,
+    pub aero: Aero,
+    pub propeller: Propeller,
     pub engine: Engine,
-    pub deflection: Deflection,
-    pub lift: Lift,
-    pub drag: Drag,
-    pub side: Side,
-    pub roll: Roll,
-    pub pitch: Pitch,
-    pub yaw: Yaw,
+    pub pitch_control: PitchControl,
+    /// Seconds the flaps take over their whole travel.
+    pub flap_time: f64,
     pub contacts: Vec<Contact>,
     pub hull: Hull,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Engine {
-    pub power: f64,
-    pub prop_efficiency: f64,
-    pub static_thrust: f64,
-    /// Crankshaft speed with the throttle closed and wide open, rev/min.
-    pub idle_rpm: f64,
-    pub max_rpm: f64,
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Inertia {
+    pub xx: f64,
+    pub yy: f64,
+    pub zz: f64,
+    /// Product of inertia: positive when the nose-down, tail-up principal
+    /// axis convention of the textbooks applies (I_xz = sum of m x z).
+    pub xz: f64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Deflection {
-    pub elevator: f64,
-    pub aileron: f64,
-    pub rudder: f64,
+impl Inertia {
+    pub fn matrix(&self) -> DMat3 {
+        DMat3::from_cols(
+            DVec3::new(self.xx, 0.0, -self.xz),
+            DVec3::new(0.0, self.yy, 0.0),
+            DVec3::new(-self.xz, 0.0, self.zz),
+        )
+    }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Lift {
-    pub cl0: f64,
-    pub cl_alpha: f64,
-    pub cl_elevator: f64,
-    pub stall_alpha: f64,
-    pub stall_sharpness: f64,
+/// The inputs that move surfaces. An aircraft's surfaces name the one
+/// that drives them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Input {
+    Elevator,
+    Aileron,
+    Rudder,
+    Flap,
+    ElevatorTrim,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Drag {
-    pub cd0: f64,
-    pub induced: f64,
+pub const INPUTS: usize = 5;
+
+/// Positions of the inputs, each -1 to 1 (0 to 1 for flaps), in the
+/// sense of the aircraft's model: elevator and tab trailing edge down,
+/// aileron roll right, rudder trailing edge left.
+pub type Inputs = [f64; INPUTS];
+
+/// Simulation-wide aerodynamic parameters that geometry does not give.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Aero {
+    /// Chords of travel over which a strip's circulation follows its
+    /// angle of attack: the growth of lift after a sudden change
+    /// (Wagner's function reaches 90 % after about 6 chords; one time
+    /// constant of 2 to 4 chords stands in for it).
+    pub circulation_lag: f64,
+    /// Multiplies the drag of every body. The bodies' own coefficients
+    /// are handbook values for clean shapes; antennas, gaps, cooling and
+    /// interference are in here.
+    pub parasite_scale: f64,
+    /// Multiplies the minimum profile drag of every surface section, for
+    /// rivets, gaps and the roughness of a wing in service.
+    pub profile_scale: f64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Side {
-    pub cy_beta: f64,
-    pub cy_rudder: f64,
+/// A hinged part of a strip.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct StripControl {
+    pub input: Input,
+    /// +1 or -1: how the input's sign maps to the part's.
+    pub sense: f64,
+    /// +1 if the part's positive deflection is trailing edge away from
+    /// the strip's lift direction (trailing edge down, on a wing).
+    pub sign: f64,
+    /// Travel of the part, rad: `min` negative or zero.
+    pub min: f64,
+    pub max: f64,
+    /// Chord of the part over the strip's chord.
+    pub chord_fraction: f64,
+    /// Fraction of the strip's span the part covers.
+    pub span_fraction: f64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Roll {
-    pub cl_beta: f64,
-    pub cl_p: f64,
-    pub cl_r: f64,
-    pub cl_aileron: f64,
-    pub cl_rudder: f64,
+impl StripControl {
+    /// Deflection in the section's sense (positive adds lift), rad.
+    pub fn deflection(&self, inputs: &Inputs) -> f64 {
+        let s = inputs[self.input as usize] * self.sense;
+        self.sign * if s > 0.0 { s * self.max } else { -s * self.min }
+    }
 }
 
+/// One spanwise strip of a lifting surface.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Pitch {
-    pub cm0: f64,
-    pub cm_alpha: f64,
-    pub cm_q: f64,
-    pub cm_elevator: f64,
+pub struct StripDescription {
+    /// The surface it belongs to; strips of one surface are neighbours.
+    pub surface: String,
+    pub section: String,
+    /// Ends of its quarter-chord line. For every strip of a surface the
+    /// line runs the same way.
+    pub a: DVec3,
+    pub b: DVec3,
+    /// Mean chord, m.
+    pub chord: f64,
+    /// Unit vector from leading to trailing edge, incidence included.
+    pub chord_dir: DVec3,
+    pub controls: Vec<StripControl>,
+    /// The surface's effective aspect ratio over its geometric one, for
+    /// the lifting-surface correction: 1 for a surface with both tips
+    /// free, more for one whose root is against a body.
+    #[serde(default = "one")]
+    pub aspect_factor: f64,
+    /// Whether the strip feels the sideways flow the fuselage pushes
+    /// aside. See `aero`.
+    #[serde(default)]
+    pub beside_body: bool,
 }
 
+fn one() -> f64 {
+    1.0
+}
+
+/// Something that only has drag: a fuselage, a wheel, a strut.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Yaw {
-    pub cn_beta: f64,
-    pub cn_p: f64,
-    pub cn_r: f64,
-    pub cn_aileron: f64,
-    pub cn_rudder: f64,
+pub struct Body {
+    pub name: String,
+    /// Where its drag acts.
+    pub at: DVec3,
+    /// Areas seen from ahead, from the side and from above, m^2.
+    pub areas: DVec3,
+    /// Drag coefficients on those areas: the first for flow along the
+    /// body's x axis, the other two for flow across it.
+    pub drag: DVec3,
+    /// Volume, m^3, for the unstable moment of a slender body at an
+    /// angle to the flow (Munk, NACA Report 184, 1924):
+    /// M = factor rho volume (V . x)(V x x). Zero for none.
+    #[serde(default)]
+    pub volume: f64,
+    /// (k2 - k1) of Munk's theory, 0.8 to 0.95 for fuselage shapes, less
+    /// what the real body loses to separation at its tail.
+    #[serde(default)]
+    pub munk_factor: f64,
+    /// The body as a line of circles, for the flow it pushes aside:
+    /// `[x, y, z, radius]`, front to back. Empty for none.
+    #[serde(default)]
+    pub profile: Vec<[f64; 4]>,
+}
+
+/// The reversible pitch control: a surface the pilot holds, trimmed by a
+/// tab. See `aero` for what stick position means.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct PitchControl {
+    /// Hinge moment coefficient of the surface per radian of the tail's
+    /// angle of attack, of its own deflection and of the tab's.
+    pub hinge_alpha: f64,
+    pub hinge_delta: f64,
+    pub hinge_tab: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -106,8 +213,342 @@ pub struct Hull {
     pub points: Vec<DVec3>,
 }
 
+/// A strip ready to evaluate.
+#[derive(Clone, Copy, Debug)]
+pub struct Strip {
+    pub section: Section,
+    /// Middle of the quarter-chord line: where the strip's forces act and
+    /// its flow is measured.
+    pub at: DVec3,
+    pub horseshoe: Horseshoe,
+    pub chord: f64,
+    /// m^2.
+    pub area: f64,
+    /// Unit vectors: leading to trailing edge; the way positive lift
+    /// goes in the strip's own axes; and the axis nose-up moments are
+    /// about.
+    pub chord_dir: DVec3,
+    pub normal: DVec3,
+    pub pitch_axis: DVec3,
+    pub controls: [Option<StripControl>; 2],
+    /// Fraction of the strip inside the propeller's slipstream, how far
+    /// behind the disc it is, and its offset from the shaft.
+    pub in_slipstream: f64,
+    pub behind_disc: f64,
+    pub off_shaft: DVec3,
+    /// Index of the body whose displaced flow it feels, the body's
+    /// centre line at the strip (y, z) and its radius there.
+    pub beside: Option<(DVec3, f64)>,
+    /// Whether the pitch control's surface is on this strip.
+    pub pitch_surface: bool,
+    /// Whether it is part of the main wing: the surface of largest area.
+    pub main: bool,
+}
+
+/// An aircraft ready to fly.
+#[derive(Clone, Debug)]
+pub struct Aircraft {
+    pub description: Description,
+    pub name: String,
+    pub mass: f64,
+    pub inertia: DMat3,
+    pub inertia_inverse: DMat3,
+    pub wing_area: f64,
+    pub wing_span: f64,
+    pub chord: f64,
+    pub strips: Vec<Strip>,
+    /// `influence[i * n + j]`: velocity at strip i per unit circulation
+    /// of strip j, for strips whose wake reaches i at once.
+    pub influence: Vec<DVec3>,
+    /// The same for strips well upstream of i, whose wake takes time to
+    /// arrive.
+    pub influence_delayed: Vec<DVec3>,
+    /// Distance the wake travels between the two, m.
+    pub wake_length: f64,
+    pub bodies: Vec<Body>,
+    /// Whether each body's centre is in the slipstream, and how far
+    /// behind the disc and off the shaft.
+    pub body_wash: Vec<(f64, f64, DVec3)>,
+    pub aero: Aero,
+    pub flaps: [Flap; INPUTS],
+    pub rotor: Rotor,
+    pub engine: Engine,
+    pub pitch_control: PitchControl,
+    /// Travel of the pitch control's surface in the section's sense, rad.
+    pub pitch_travel: (f64, f64),
+    pub flap_time: f64,
+    pub contacts: Vec<Contact>,
+    pub hull: Hull,
+}
+
+/// Nominal slipstream radius over the propeller's, between the disc
+/// (1) and the fully contracted wake of a static propeller (0.71).
+const SLIPSTREAM_RADIUS: f64 = 0.9;
+
+/// Fraction of the segment a-b that lies within `radius` of a line
+/// through `origin` along `axis`.
+fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f64) -> f64 {
+    let off = |p: DVec3| {
+        let r = p - origin;
+        r - axis * r.dot(axis)
+    };
+    let (p, d) = (off(a), off(b) - off(a));
+    // |p + t d|^2 = radius^2.
+    let (qa, qb, qc) = (d.length_squared(), 2.0 * p.dot(d), p.length_squared() - radius * radius);
+    if qa < 1e-12 {
+        return if qc < 0.0 { 1.0 } else { 0.0 };
+    }
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc <= 0.0 {
+        return 0.0;
+    }
+    let root = disc.sqrt();
+    let (t0, t1) = ((-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa));
+    (t1.min(1.0) - t0.max(0.0)).max(0.0)
+}
+
 impl Aircraft {
-    pub fn from_toml(text: &str) -> Result<Aircraft, toml::de::Error> {
-        toml::from_str(text)
+    pub fn from_json(text: &str) -> Result<Aircraft, String> {
+        let description: Description = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        Aircraft::new(description)
+    }
+
+    pub fn new(d: Description) -> Result<Aircraft, String> {
+        let n = d.strips.len();
+        if n > MAX_STRIPS {
+            return Err(format!("{n} strips; at most {MAX_STRIPS}"));
+        }
+        if d.contacts.len() > crate::ground::MAX_CONTACTS {
+            return Err(format!("{} contacts; at most {}", d.contacts.len(), crate::ground::MAX_CONTACTS));
+        }
+        let section = |name: &str| d.sections.get(name).copied().ok_or(format!("no section named {name:?}"));
+        let rotor = Rotor::new(&d.propeller, section(&d.propeller.section)?)?;
+        let fuselage = d.bodies.iter().find(|b| !b.profile.is_empty());
+
+        let mut flaps = [Flap { effectiveness: 1.0, saturation: 1.0, stall_shift: 0.0, drag: 0.0 }; INPUTS];
+        for (input, flap) in &d.flaps {
+            flaps[*input as usize] = *flap;
+        }
+
+        let behind = |p: DVec3| {
+            let r = p - rotor.hub;
+            let along = -r.dot(rotor.axis);
+            (along, r + rotor.axis * along)
+        };
+        let strips = d
+            .strips
+            .iter()
+            .map(|s| {
+                if s.controls.len() > 2 {
+                    return Err(format!("a strip of {} has more than two controls", s.surface));
+                }
+                if let Some(c) = s.controls.iter().find(|c| !d.flaps.contains_key(&c.input)) {
+                    return Err(format!("no [flaps] entry for {:?}", c.input));
+                }
+                let span = s.b - s.a;
+                let chord_dir = s.chord_dir.normalize();
+                let normal = chord_dir.cross(span).normalize();
+                let at = 0.5 * (s.a + s.b);
+                let (behind_disc, off_shaft) = behind(at);
+                let in_slipstream = if behind_disc > 0.0 {
+                    fraction_inside(s.a, s.b, rotor.hub, rotor.axis, SLIPSTREAM_RADIUS * rotor.radius)
+                } else {
+                    0.0
+                };
+                // The body's circle at this station, if the strip is
+                // alongside it.
+                let beside = fuselage.filter(|_| s.beside_body).and_then(|body| {
+                    let p = &body.profile;
+                    let i = p.windows(2).position(|w| at.x <= w[0][0] && at.x >= w[1][0])?;
+                    let t = (at.x - p[i][0]) / (p[i + 1][0] - p[i][0]);
+                    let lerp = |k: usize| p[i][k] + t * (p[i + 1][k] - p[i][k]);
+                    Some((DVec3::new(0.0, lerp(1), lerp(2)), lerp(3)))
+                });
+                let mut controls = [None; 2];
+                for (slot, c) in controls.iter_mut().zip(&s.controls) {
+                    *slot = Some(*c);
+                }
+                Ok(Strip {
+                    section: section(&s.section)?,
+                    at,
+                    horseshoe: Horseshoe {
+                        a: s.a,
+                        b: s.b,
+                        downstream: DVec3::NEG_X,
+                        // Small against the strip's width, so that the
+                        // strip's own trailing vortices act in full at
+                        // its middle; it only keeps a control point that
+                        // lies on another surface's wake finite.
+                        core: 0.05 * span.length(),
+                    },
+                    chord: s.chord,
+                    area: s.chord * chord_dir.cross(span).length(),
+                    chord_dir,
+                    normal,
+                    pitch_axis: normal.cross(chord_dir),
+                    controls,
+                    in_slipstream,
+                    behind_disc,
+                    off_shaft,
+                    beside,
+                    pitch_surface: s.controls.iter().any(|c| c.input == Input::Elevator),
+                    main: false,
+                })
+            })
+            .collect::<Result<Vec<Strip>, String>>()?;
+        // The main wing is the surface with the most area.
+        let mut areas: BTreeMap<&str, f64> = BTreeMap::new();
+        for (s, strip) in d.strips.iter().zip(&strips) {
+            *areas.entry(s.surface.as_str()).or_default() += strip.area;
+        }
+        let area_of = |surface: &str| areas[surface];
+        // Lifting-line theory gives a surface of aspect ratio A the lift
+        // slope a / (1 + a / (pi A)), which is too much when A is small:
+        // it knows nothing of the chord. Helmbold's formula in Diederich's
+        // form, a A / (a/pi + sqrt(A^2 + (a/pi)^2)), holds from slender
+        // to high aspect ratios (Helmbold 1942; Diederich, NACA TN 2335,
+        // 1951; it is the formula of the USAF DATCOM, section 4.1.3.2, for
+        // unswept wings in incompressible flow). So each surface's section
+        // slope is scaled by the factor that makes the lifting line give
+        // that instead. The loading's shape, the induced drag for a given
+        // lift and the downwash are still the lifting line's.
+        let lift_factor = |s: &StripDescription| -> f64 {
+            let on = || d.strips.iter().filter(|o| o.surface == s.surface);
+            let ends = on().flat_map(|o| [o.a, o.b]);
+            let span = ends.clone().flat_map(|p| ends.clone().map(move |q| (p - q).length())).fold(0.0, f64::max);
+            let aspect = span * span / area_of(&s.surface);
+            let Ok(Section::Subsonic(section)) = section(&s.section) else { return 1.0 };
+            let k = section.lift_slope / std::f64::consts::PI;
+            let effective = aspect * s.aspect_factor;
+            let wanted = section.lift_slope * effective / (k + (effective * effective + k * k).sqrt());
+            (wanted / (1.0 - wanted / (std::f64::consts::PI * aspect)) / section.lift_slope).clamp(0.3, 1.5)
+        };
+        let main = d
+            .strips
+            .iter()
+            .map(|s| s.surface.as_str())
+            .max_by(|a, b| area_of(a).total_cmp(&area_of(b)))
+            .ok_or("no strips")?;
+        let strips: Vec<Strip> = d
+            .strips
+            .iter()
+            .zip(strips)
+            .map(|(s, strip)| {
+                let Section::Subsonic(section) = strip.section;
+                Strip {
+                    main: s.surface == main,
+                    section: Section::Subsonic(crate::section::Subsonic {
+                        drag_min: section.drag_min * d.aero.profile_scale,
+                        lift_slope: section.lift_slope * lift_factor(s),
+                        ..section
+                    }),
+                    ..strip
+                }
+            })
+            .collect();
+
+        // A strip feels another's wake at once if they are on the same
+        // surface or abreast; one well behind another feels it late.
+        let front = strips.iter().map(|s| s.at.x).fold(f64::MIN, f64::max);
+        let back = strips.iter().map(|s| s.at.x).fold(f64::MAX, f64::min);
+        let wake_length = front - back;
+        let mut influence = vec![DVec3::ZERO; n * n];
+        let mut influence_delayed = vec![DVec3::ZERO; n * n];
+        for (i, to) in strips.iter().enumerate() {
+            for (j, from) in strips.iter().enumerate() {
+                // By the time a wake reaches another surface it is no
+                // longer a line: it is given a core half as wide as the
+                // strip that shed it.
+                let same = d.strips[i].surface == d.strips[j].surface;
+                let core = if same { from.horseshoe.core } else { 0.5 * (from.horseshoe.b - from.horseshoe.a).length() };
+                let v = induced(&Horseshoe { core, ..from.horseshoe }, to.at, i == j);
+                let delayed = !same && from.at.x - to.at.x > 0.5 * wake_length;
+                if delayed {
+                    influence_delayed[i * n + j] = v;
+                } else {
+                    influence[i * n + j] = v;
+                }
+            }
+        }
+
+        let pitch_travel = d
+            .strips
+            .iter()
+            .flat_map(|s| &s.controls)
+            .find(|c| c.input == Input::Elevator)
+            .map(|c| if c.sign > 0.0 { (c.min, c.max) } else { (-c.max, -c.min) })
+            .ok_or("no strip carries the elevator")?;
+
+        let inertia = d.inertia.matrix();
+        if d.mass <= 0.0 || inertia.determinant() <= 0.0 {
+            return Err("mass and inertia must be positive".into());
+        }
+        let body_wash = d
+            .bodies
+            .iter()
+            .map(|b| {
+                let (along, off) = behind(b.at);
+                let inside = along > 0.0 && off.length() < SLIPSTREAM_RADIUS * rotor.radius;
+                (if inside { 1.0 } else { 0.0 }, along, off)
+            })
+            .collect();
+        Ok(Aircraft {
+            name: d.name.clone(),
+            mass: d.mass,
+            inertia,
+            inertia_inverse: inertia.inverse(),
+            wing_area: d.wing_area,
+            wing_span: d.wing_span,
+            chord: d.chord,
+            strips,
+            influence,
+            influence_delayed,
+            wake_length,
+            bodies: d.bodies.clone(),
+            body_wash,
+            aero: d.aero,
+            flaps,
+            rotor,
+            engine: d.engine,
+            pitch_control: d.pitch_control,
+            pitch_travel,
+            flap_time: d.flap_time,
+            contacts: d.contacts.clone(),
+            hull: d.hull.clone(),
+            description: d,
+        })
+    }
+
+    /// The same aircraft loaded differently: another mass, with the
+    /// centre of gravity `forward` metres ahead of the reference one.
+    ///
+    /// Every position in the description is from the centre of gravity,
+    /// so they all shift. The moments of inertia are scaled with the
+    /// mass, which keeps the radii of gyration: right for a load spread
+    /// like the aircraft, an approximation for one that is not.
+    pub fn loaded(&self, mass: f64, forward: f64) -> Aircraft {
+        let shift = DVec3::new(-forward, 0.0, 0.0);
+        let mut d = self.description.clone();
+        let k = mass / d.mass;
+        d.mass = mass;
+        d.inertia = Inertia { xx: d.inertia.xx * k, yy: d.inertia.yy * k, zz: d.inertia.zz * k, xz: d.inertia.xz * k };
+        for s in &mut d.strips {
+            s.a += shift;
+            s.b += shift;
+        }
+        for b in &mut d.bodies {
+            b.at += shift;
+            for p in &mut b.profile {
+                p[0] += shift.x;
+            }
+        }
+        d.propeller.hub += shift;
+        for c in &mut d.contacts {
+            c.pos += shift;
+        }
+        for p in &mut d.hull.points {
+            *p += shift;
+        }
+        Aircraft::new(d).expect("a loaded aircraft is as valid as the one it came from")
     }
 }

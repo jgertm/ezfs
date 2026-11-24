@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "gallery", "geodesy", "input", "model", "perf", "render", "server", "sim", "terrain", "tiler"]
+members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "model", "perf", "render", "server", "sim", "terrain", "tiler"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -28,6 +28,7 @@ tiff = "0.11"
 tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "sync"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+toml_edit = "0.23"
 tower-http = { version = "0.6", features = ["compression-gzip"] }
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # Must match the wasm-bindgen CLI that rules_rust_wasm_bindgen ships.

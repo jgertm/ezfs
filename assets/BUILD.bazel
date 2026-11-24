@@ -1,5 +1,2 @@
-filegroup(
-    name = "aircraft",
-    srcs = glob(["aircraft/*.toml"]),
-    visibility = ["//visibility:public"],
-)
+# This package holds the aircraft macros (aircraft/aircraft.bzl); each
+# aircraft, the terrain and the geoid are packages of their own below it.

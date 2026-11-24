@@ -3,22 +3,24 @@
 use glam::EulerRot;
 use serde::{Deserialize, Serialize};
 
-use crate::aero::{SEA_LEVEL_DENSITY, air_data};
+use crate::aero::{air_data, equivalent_airspeed};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
-use geodesy::local;
 use crate::ground::ground_loads;
 use crate::state::{Controls, State};
+use geodesy::local;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Telemetry {
     /// Latitude and longitude, rad.
     pub lat: f64,
     pub lon: f64,
-    /// Indicated airspeed, m/s.
+    /// Indicated airspeed, m/s: equivalent airspeed, what an instrument
+    /// without errors shows. A handbook's "calibrated" airspeed.
     pub ias: f64,
     /// True airspeed, m/s.
     pub tas: f64,
+    pub mach: f64,
     /// Altitude above sea level, m.
     pub altitude: f64,
     /// Height above the ground directly below, m.
@@ -29,11 +31,21 @@ pub struct Telemetry {
     pub heading: f64,
     pub pitch: f64,
     pub roll: f64,
-    /// Angle of attack, rad.
+    /// Angle of attack and sideslip, rad.
     pub alpha: f64,
+    pub beta: f64,
+    /// Engine speed, rev/min.
+    pub rpm: f64,
+    /// Where the flaps are, 0 to 1.
+    pub flap: f64,
+    /// Fraction of the wing's flow that is attached, by area.
+    pub attached: f64,
     pub stalled: bool,
     pub on_ground: bool,
 }
+
+/// Below this attached fraction the wing counts as stalled.
+const STALLED: f64 = 0.6;
 
 pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     let local = local(s.pos);
@@ -42,11 +54,19 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     let air = air_data(s, altitude, earth.temperature_offset);
     let to_ned = local.frame.conjugate();
     let (yaw, pitch, roll) = (to_ned * s.att).to_euler(EulerRot::ZYX);
+    let (area, attached) = ac
+        .strips
+        .iter()
+        .zip(&s.attached)
+        .filter(|(strip, _)| strip.main)
+        .fold((0.0, 0.0), |(area, sum), (strip, f)| (area + strip.area, sum + strip.area * f));
+    let attached = if area > 0.0 { attached / area } else { 1.0 };
     Telemetry {
         lat: g.lat,
         lon: g.lon,
-        ias: air.tas * (air.density / SEA_LEVEL_DENSITY).sqrt(),
+        ias: equivalent_airspeed(&air),
         tas: air.tas,
+        mach: air.mach,
         altitude,
         height: g.height - (earth.ground)(g.lat, g.lon),
         vertical_speed: -(to_ned * s.vel).z,
@@ -54,7 +74,37 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         pitch,
         roll,
         alpha: air.alpha,
-        stalled: air.tas > 5.0 && air.alpha.abs() > ac.lift.stall_alpha,
+        beta: air.beta,
+        rpm: s.engine_speed * 60.0 / std::f64::consts::TAU,
+        flap: s.flap,
+        attached,
+        stalled: air.tas > 5.0 && attached < STALLED,
         on_ground: ground_loads(ac, earth, s, &local, &Controls::default()).on_ground,
+    }
+}
+
+/// What the engine and propeller are doing.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Powerplant {
+    /// Power at the shaft, W.
+    pub power: f64,
+    /// The same as a fraction of rated power.
+    pub power_fraction: f64,
+    /// Fuel burnt, kg/s.
+    pub fuel_flow: f64,
+    /// Force along the propeller's shaft, N.
+    pub thrust: f64,
+}
+
+pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powerplant {
+    let g = local(s.pos).geodetic;
+    let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon), earth.temperature_offset);
+    let power = ac.engine.torque(c.throttle, s.engine_speed, &air.air) * s.engine_speed;
+    let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
+    Powerplant {
+        power,
+        power_fraction: power / ac.engine.rated_power,
+        fuel_flow: ac.engine.fuel_flow(c.throttle, s.engine_speed, &air.air),
+        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced).thrust,
     }
 }

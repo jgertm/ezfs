@@ -4,11 +4,12 @@
 //! The world frame is ECEF (see `geodesy`). The body frame is FRD
 //! (forward, right, down).
 
-use glam::{DMat3, DQuat, DVec3, EulerRot};
+use glam::{DMat3, DQuat, DVec2, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 
-use crate::aircraft::{Aircraft, Contact};
+use crate::aircraft::{Aircraft, Contact, MAX_STRIPS};
 use crate::earth::Earth;
+use crate::ground::MAX_CONTACTS;
 use geodesy::gravity::normal_gravity;
 use geodesy::{Geodetic, ned_frame, to_ecef};
 
@@ -25,12 +26,35 @@ pub struct State {
     /// Angular velocity (roll, pitch, yaw rates), body frame, rad/s.
     pub omega: DVec3,
     pub crashed: bool,
+    /// Speed of the engine's shaft, rad/s.
+    pub engine_speed: f64,
+    /// Velocity the propeller induces at its disc, m/s.
+    pub induced: f64,
+    /// Where the flaps are, 0 (up) to 1; they follow the lever.
+    pub flap: f64,
+    /// Where the elevator is, rad, positive trailing edge down. Not
+    /// integrated: recorded each step for instruments and drawing.
+    pub elevator: f64,
+    /// Circulation of each strip, m^2/s, in the order of the aircraft's
+    /// strips; the copy that strips downstream feel, which lags it; and
+    /// the fraction of each strip's flow that is attached. See `aero`.
+    pub circulation: [f64; MAX_STRIPS],
+    pub wake: [f64; MAX_STRIPS],
+    pub attached: [f64; MAX_STRIPS],
+    /// Deflection of each contact's tyre at the ground, along and across
+    /// the wheel, m. See `ground`.
+    pub tyres: [DVec2; MAX_CONTACTS],
 }
+
+/// Engine speed a flight starts with in the air, rad/s (2300 rev/min);
+/// it finds its own within a second or two.
+const AIRBORNE_ENGINE_SPEED: f64 = 240.0;
 
 /// Pilot inputs, already shaped. Stick axes are -1..1, the rest 0..1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Controls {
-    /// Positive pulls the stick back (nose up).
+    /// Positive pulls the stick back (nose up). 0 is hands off, with the
+    /// elevator floating where the trim tab holds it; see `aero`.
     pub pitch: f64,
     /// Positive rolls right.
     pub roll: f64,
@@ -38,8 +62,11 @@ pub struct Controls {
     pub yaw: f64,
     pub throttle: f64,
     pub brake: f64,
-    /// Pitch trim, added to the pitch stick.
+    /// Pitch trim tab, -1 to 1; positive trims nose up.
     pub trim: f64,
+    /// Flap lever, 0 (up) to 1 (fully down).
+    #[serde(default)]
+    pub flaps: f64,
 }
 
 impl State {
@@ -55,6 +82,14 @@ impl State {
             att,
             omega: DVec3::ZERO,
             crashed: false,
+            engine_speed: AIRBORNE_ENGINE_SPEED,
+            induced: 0.0,
+            flap: 0.0,
+            elevator: 0.0,
+            circulation: [0.0; MAX_STRIPS],
+            wake: [0.0; MAX_STRIPS],
+            attached: [1.0; MAX_STRIPS],
+            tyres: [DVec2::ZERO; MAX_CONTACTS],
         }
     }
 
@@ -68,6 +103,8 @@ impl State {
         let level = State::at(Geodetic { lat, lon, height }, 0.0, 0.0);
         State {
             att: level.att * att,
+            // Idling, near enough; the engine settles it.
+            engine_speed: crate::propulsion::rad_per_s(700.0),
             ..level
         }
     }

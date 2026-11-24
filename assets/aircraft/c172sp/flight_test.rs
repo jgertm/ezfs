@@ -9,7 +9,7 @@ use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telem
 const EARTH: &Earth = &Earth::SMOOTH;
 
 fn aircraft() -> Aircraft {
-    Aircraft::from_toml(include_str!("flight.toml")).unwrap()
+    flightlab::load("assets/aircraft/c172sp/flight.json")
 }
 
 fn parked(ac: &Aircraft) -> State {
@@ -17,7 +17,7 @@ fn parked(ac: &Aircraft) -> State {
     State::parked(ac, EARTH, site.lat, site.lon, 2.0)
 }
 
-fn fly(ac: &Aircraft, start: State, duration: f64, pilot: impl Fn(&State, &Telemetry) -> Controls) -> State {
+fn fly(ac: &Aircraft, start: State, duration: f64, mut pilot: impl FnMut(&State, &Telemetry) -> Controls) -> State {
     let steps = (duration / DT).round() as usize;
     (0..steps).fold(start, |s, _| {
         let t = telemetry(ac, EARTH, &s);
@@ -49,13 +49,15 @@ fn stands_on_its_wheels_as_drawn() {
     assert!(!end.crashed);
     assert!(t.on_ground);
     assert!(end.vel.length() < 0.01, "still moving at {}", end.vel);
-    // It was put down the way it stands: nothing settles or bounces.
-    assert!((end.pos - start.pos).length() < 0.002, "moved {} m", (end.pos - start.pos).length());
+    // It was put down the way it stands: nothing settles or bounces. The
+    // idling propeller leans it a few millimetres into its tyres.
+    assert!((end.pos - start.pos).length() < 0.008, "moved {} m", (end.pos - start.pos).length());
     // The model is drawn level with its tyres on the ground, and that is
     // where the springs hold the flight model.
     let drawn = (model.aircraft.reference_cg.y - model.aircraft.ground_y) as f64;
     assert!((t.height - drawn).abs() < 0.003, "sits {} m up, drawn {drawn}", t.height);
-    assert!(t.pitch.abs() < 0.002, "sits at pitch {}", t.pitch);
+    // Level, but for the idling propeller's pull against the brakes.
+    assert!(t.pitch.abs() < 0.004, "sits at pitch {}", t.pitch);
     assert!(t.roll.abs() < 0.001, "sits at roll {}", t.roll);
 }
 
@@ -117,15 +119,20 @@ fn gear_legs_follow_the_springs() {
 #[test]
 fn takes_off_and_climbs() {
     let ac = aircraft();
-    // Full power, rotate at 28 m/s (the handbook's 55 KIAS), then hold eight degrees nose up.
-    let pilot = |s: &State, t: &Telemetry| Controls {
-        throttle: 1.0,
-        pitch: if t.ias < 28.0 {
+    // Full power, the nose up at 28 m/s (the handbook's 55 KIAS), then
+    // eight degrees nose up, straight ahead.
+    let mut straight = flightlab::Straight::new(&Controls::default(), 2.0);
+    let pilot = |s: &State, t: &Telemetry| {
+        let pitch = if t.ias < 28.0 {
             0.0
         } else {
-            (4.0 * (8f64.to_radians() - t.pitch) - 1.5 * s.omega.y).clamp(-1.0, 1.0)
-        },
-        ..Controls::default()
+            let target = if t.on_ground { 6f64 } else { 8f64 }.to_radians();
+            (4.0 * (target - t.pitch) - 1.5 * s.omega.y).clamp(-1.0, 1.0)
+        };
+        let (roll, yaw) = straight.fly(s, t);
+        let off = (2.0 - t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        let (roll, yaw) = if t.on_ground { (0.0, (3.0 * off - 1.5 * s.omega.z).clamp(-1.0, 1.0)) } else { (roll, yaw) };
+        Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::default() }
     };
     let end = fly(&ac, parked(&ac), 90.0, pilot);
     let t = telemetry(&ac, EARTH, &end);

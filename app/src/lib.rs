@@ -549,7 +549,7 @@ fn on_change(app: &Shared, paths: Vec<String>) {
     let app = app.clone();
     wasm_bindgen_futures::spawn_local(async move {
         let mut notes = Vec::new();
-        if changed(".toml") {
+        if changed("flight.json") {
             notes.push(match reload_aircraft(&app).await {
                 Ok(()) => "aircraft reloaded".to_string(),
                 Err(e) => e.as_string().unwrap_or_default(),
@@ -573,8 +573,8 @@ fn on_change(app: &Shared, paths: Vec<String>) {
 
 #[cfg(feature = "hot_reload")]
 async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
-    let text = assets::load(assets::AIRCRAFT).await?;
-    let aircraft = Aircraft::from_toml(&text).map_err(error)?;
+    let text = assets::load_text(assets::AIRCRAFT).await?;
+    let aircraft = Aircraft::from_json(&text).map_err(error)?;
     let app = &mut *app.borrow_mut();
     app.visual = Visual::new(app.visual.model.clone(), &aircraft);
     app.aircraft = aircraft;
@@ -621,14 +621,14 @@ async fn run() -> Result<(), JsValue> {
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
     let (text, model, shaders, geoid, terrain) = futures_util::future::try_join5(
-        assets::load(assets::AIRCRAFT),
+        assets::load_text(assets::AIRCRAFT),
         load_model(),
         assets::shaders(),
         assets::load_bytes(assets::GEOID),
         tiles::open(),
     )
     .await?;
-    let aircraft = Aircraft::from_toml(&text).map_err(error)?;
+    let aircraft = Aircraft::from_json(&text).map_err(error)?;
     let visual = Visual::new(model, &aircraft);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
 

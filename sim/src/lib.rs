@@ -8,13 +8,16 @@ pub mod atmosphere;
 pub mod dynamics;
 pub mod earth;
 pub mod ground;
+pub mod propulsion;
+pub mod section;
 pub mod state;
 pub mod telemetry;
+pub mod vortex;
 
 pub use aircraft::Aircraft;
-pub use dynamics::{DT, step};
+pub use dynamics::{DT, Rates, rates, step};
 pub use ::geodesy;
 pub use earth::{Earth, Surface};
 pub use geodesy::Geodetic;
 pub use state::{Controls, State};
-pub use telemetry::{Telemetry, telemetry};
+pub use telemetry::{Powerplant, Telemetry, powerplant, telemetry};

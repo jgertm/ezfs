@@ -136,14 +136,15 @@ rust_test(
     name = "flight_test",
     size = "small",
     srcs = ["flight_test.rs"],
-    compile_data = ["//assets:aircraft"],
     data = [
         ":terrain",
+        "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
     ],
     edition = "2024",
     deps = [
         ":built",
+        "//flightlab",
         "//sim",
         "//terrain",
         "@crates//:glam",

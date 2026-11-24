@@ -8,7 +8,7 @@ use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telem
 use terrain::{Geoid, Tiles};
 
 fn aircraft() -> Aircraft {
-    Aircraft::from_toml(include_str!("../aircraft/light_single.toml")).unwrap()
+    Aircraft::from_json(&fs::read_to_string("assets/aircraft/c172sp/flight.json").unwrap()).unwrap()
 }
 
 /// The world as built: every tile is there to be read when a flight gets
@@ -62,17 +62,20 @@ fn fly(
     earth: &Earth,
     start: State,
     duration: f64,
-    pilot: impl Fn(&State, &Telemetry) -> Controls,
+    mut pilot: impl FnMut(&State, &Telemetry) -> Controls,
 ) -> (State, Vec<Telemetry>) {
     let steps = (duration / DT).round() as usize;
     let per_second = (1.0 / DT).round() as usize;
-    (0..steps).fold((start, Vec::new()), |(s, mut trace), i| {
+    let mut trace = Vec::new();
+    let mut s = start;
+    for i in 0..steps {
         let t = telemetry(ac, earth, &s);
         if i % per_second == 0 {
             trace.push(t);
         }
-        (step(ac, earth, &s, &pilot(&s, &t), DT), trace)
-    })
+        s = step(ac, earth, &s, &pilot(&s, &t), DT);
+    }
+    (s, trace)
 }
 
 /// Distance over the ground between two states, m.
@@ -88,6 +91,7 @@ const BRAKES: Controls = Controls {
     throttle: 0.0,
     brake: 1.0,
     trim: 0.0,
+    flaps: 0.0,
 };
 
 #[test]
@@ -121,14 +125,19 @@ fn takes_off_from_livermore() {
         let field = telemetry(&ac, earth, &start).altitude;
         assert!((110.0..130.0).contains(&field), "Livermore is at {field} m");
 
-        let pilot = |s: &State, t: &Telemetry| Controls {
-            throttle: 1.0,
-            pitch: if t.ias < 28.0 {
+        let mut straight = flightlab::Straight::new(&Controls::default(), heading);
+        let pilot = |s: &State, t: &Telemetry| {
+            let pitch = if t.ias < 28.0 {
                 0.0
             } else {
-                (4.0 * (8f64.to_radians() - t.pitch) - 1.5 * s.omega.y).clamp(-1.0, 1.0)
-            },
-            ..Controls::default()
+                let target = if t.on_ground { 6f64 } else { 8f64 }.to_radians();
+                (4.0 * (target - t.pitch) - 1.5 * s.omega.y).clamp(-1.0, 1.0)
+            };
+            let (roll, yaw) = straight.fly(s, t);
+            let off = (heading - t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            let (roll, yaw) =
+                if t.on_ground { (0.0, (3.0 * off - 1.5 * s.omega.z).clamp(-1.0, 1.0)) } else { (roll, yaw) };
+            Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::default() }
         };
         let (end, trace) = fly(&ac, earth, start, 60.0, pilot);
         let t = telemetry(&ac, earth, &end);
@@ -202,11 +211,18 @@ fn flies_into_mount_diablo() {
         let start = Geodetic::from_degrees(37.8816, -122.005, 0.0);
         let height = 900.0 + (earth.sea_level)(start.lat, start.lon);
         let start = State::at(Geodetic { height, ..start }, 90f64.to_radians(), 50.0);
-        let cruise = |_: &State, _: &Telemetry| Controls {
-            throttle: 0.6,
-            ..Controls::default()
+        // Trimmed for level flight at this speed, a pilot keeping the
+        // wings level and the heading.
+        let trimmed = flightlab::trim::trim(&ac, &Earth::SMOOTH, &flightlab::trim::Problem::level(900.0, 50.0));
+        let start = State { pos: start.pos, vel: start.att * (trimmed.state.att.conjugate() * trimmed.state.vel), att: start.att, ..trimmed.state };
+        let cruise = |earth_heading: f64| {
+            let mut straight = flightlab::Straight::new(&trimmed.controls, earth_heading);
+            move |s: &State, t: &Telemetry| {
+                let (roll, yaw) = straight.fly(s, t);
+                Controls { roll, yaw, ..trimmed.controls }
+            }
         };
-        let (end, trace) = fly(&ac, earth, start, 240.0, cruise);
+        let (end, trace) = fly(&ac, earth, start, 240.0, cruise(90f64.to_radians()));
         assert!(end.crashed, "flew through the mountain");
         let last = trace.last().unwrap();
         assert!(last.altitude > 600.0, "came down at {} m", last.altitude);
@@ -220,7 +236,7 @@ fn flies_into_mount_diablo() {
             sea_level: &sea_level,
             temperature_offset: 0.0,
         };
-        let (end, _) = fly(&ac, &bare, start, 240.0, cruise);
+        let (end, _) = fly(&ac, &bare, start, 240.0, cruise(90f64.to_radians()));
         assert!(!end.crashed);
     });
 }

@@ -28,9 +28,11 @@ against them) and `:reference_test`.
         test_srcs = ["flight_test.rs"],
     )
 
-gives `:flight_consistency_test` (the flight model states the same
-airplane as the airframe data) and `:flight_test` (the simulation flies
-it, with the built model at hand to compare against). See assets/aircraft/README.md for what each aircraft directory holds.
+gives `:flight` (the file `flight.json`: the flight model the simulation
+loads, built from both files), `:flight_consistency_test` (the flight
+data states the same airplane as the airframe data) and a test for each
+of `test_srcs` (the simulation flies it, with the built model and the
+reference data at hand to compare against). See assets/aircraft/README.md for what each aircraft directory holds.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -144,8 +146,17 @@ aircraft_reference = macro(
     },
 )
 
-def _aircraft_flight_impl(name, visibility, airframe, flight, model, test_srcs):
+def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, test_srcs):
     native.exports_files([flight.name], visibility = visibility)
+    built = name + ".json"
+    native.genrule(
+        name = name,
+        srcs = [airframe, flight],
+        outs = [built],
+        cmd = "$(execpath //tools/aircraft:build_flight) --airframe $(execpath {}) --flight $(execpath {}) --out $@".format(airframe, flight),
+        tools = ["//tools/aircraft:build_flight"],
+        visibility = visibility,
+    )
     py_test(
         name = name + "_consistency_test",
         size = "small",
@@ -161,19 +172,20 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, test_srcs):
         legacy_create_init = 0,
         deps = ["//tools/aircraft:lib"],
     )
-    rust_test(
-        name = name + "_test",
-        size = "small",
-        srcs = test_srcs,
-        compile_data = [flight],
-        data = [model],
-        edition = "2024",
-        deps = [
-            "//model",
-            "//sim",
-            "@crates//:glam",
-        ],
-    )
+    for src in test_srcs:
+        rust_test(
+            name = "{}_{}".format(name, src.name.removesuffix(".rs")).replace("flight_flight", "flight"),
+            size = "medium",
+            srcs = [src],
+            data = [model, built] + ([reference] if reference else []),
+            edition = "2024",
+            deps = [
+                "//flightlab",
+                "//model",
+                "//sim",
+                "@crates//:glam",
+            ],
+        )
 
 aircraft_flight = macro(
     doc = "An aircraft's flight model file, tested for agreement with its airframe data and flown by the simulation.",
@@ -182,6 +194,7 @@ aircraft_flight = macro(
         "airframe": attr.label(mandatory = True, configurable = False, doc = "The airframe TOML, whose [[flight_check]] entries say what the two files share."),
         "flight": attr.label(mandatory = True, configurable = False, doc = "The flight model TOML."),
         "model": attr.label(mandatory = True, configurable = False, doc = "The aircraft_model target; the test finds its `.glb` among its data files."),
-        "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust test that loads the flight model with include_str! and flies it. It may use the `sim`, `model` and `glam` crates."),
+        "reference": attr.label(configurable = False, doc = "The aircraft_reference target, for tests that fly against the published data."),
+        "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust tests, one target each: `flight_test.rs` is `:<name>_test`, any other `x.rs` is `:<name>_x`. They read the built flight model, the model and the reference data from their runfiles, and may use the `sim`, `flightlab`, `model` and `glam` crates."),
     },
 )

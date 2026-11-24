@@ -1,18 +1,55 @@
 //! Ground contact: spring-damper landing gear with tyre friction. Worked
 //! out in the local NED frame at the aircraft. The ground under each
 //! contact point is a plane with the terrain's slope there.
+//!
+//! **Tyres.** A tyre grips through its own elasticity: the tread in
+//! contact with the ground stays put while the wheel moves, the carcass
+//! deflects, and the deflection is the force. Each contact carries that
+//! deflection as two numbers of state, along and across the wheel, in
+//! metres at the ground. Across the wheel,
+//!
+//!     dz/dt = v_side - (|v_roll| / L + |v_side| / z_max) z,    F = -k z
+//!
+//! - standing still, z follows the wheel's sideways movement and the
+//!   tyre is a spring: a parked aircraft does not creep;
+//! - rolling, tread that has deflected leaves the contact patch and
+//!   fresh tread arrives, over the relaxation length L, so z settles at
+//!   L tan(slip angle): the side force grows with the slip angle, which
+//!   is how a tyre corners;
+//! - sliding, z stops at z_max, where the force is all the friction
+//!   there is.
+//!
+//! This is the stretched-string tyre of von Schlippe, as in Smiley and
+//! Horne, "Mechanical properties of pneumatic tires with special
+//! reference to modern aircraft tires", NASA TR R-64 (1960). Their
+//! cornering force levels off at a slip angle between 5 and 10 degrees;
+//! 7 is used, with a relaxation length of a quarter of a metre, about
+//! the footprint of a light aircraft's tyre. Those two and the friction
+//! coefficient fix k: full friction at z_max = L tan(7 deg).
+//!
+//! Along the wheel the same, without the rolling term: a free wheel
+//! turns, so only rolling resistance and the brakes hold it, and they
+//! hold a standing aircraft like a spring until the force passes what
+//! they can give.
 
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec2, DVec3};
 
 use crate::aircraft::{Aircraft, Contact};
 use crate::earth::{Earth, Surface};
-use geodesy::Local;
 use crate::state::{Controls, State};
+use geodesy::Local;
 
-/// Slip speeds (m/s) over which friction builds to its full value. Keeps
-/// friction well behaved at rest instead of chattering around zero.
-const ROLL_SLIP: f64 = 0.05;
-const SIDE_SLIP: f64 = 0.3;
+/// The most contact points an aircraft may have: the state holds a tyre
+/// deflection for each.
+pub const MAX_CONTACTS: usize = 8;
+
+/// Slip angle at which a rolling tyre gives all its side force, rad, and
+/// the distance it rolls to take up a new deflection, m.
+const FULL_SLIP_ANGLE: f64 = 0.12;
+const RELAXATION_LENGTH: f64 = 0.25;
+/// Damping of the tyre's elasticity, as a fraction of critical for the
+/// load it carries. Rubber is lossy.
+const TYRE_DAMPING: f64 = 0.4;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GroundLoads {
@@ -22,6 +59,10 @@ pub struct GroundLoads {
     pub moment: DVec3,
     pub on_ground: bool,
     pub crashed: bool,
+    /// For each contact, how fast its tyre's deflection (along, across)
+    /// is being fed, m/s, and the rate at which it relaxes, 1/s.
+    pub tyre_feed: [DVec2; MAX_CONTACTS],
+    pub tyre_decay: [DVec2; MAX_CONTACTS],
 }
 
 /// The aircraft's motion as seen from the ground beneath it.
@@ -61,8 +102,16 @@ impl Motion<'_> {
     }
 }
 
-/// Lever arm and force of one contact, local NED, if it touches.
-fn contact_force(m: &Motion, c: &Controls, contact: &Contact) -> Option<(DVec3, DVec3)> {
+/// One contact that touches: its lever arm and force, local NED, and
+/// how its tyre's deflection is changing.
+struct Touch {
+    arm: DVec3,
+    force: DVec3,
+    feed: DVec2,
+    decay: DVec2,
+}
+
+fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2, gravity: f64) -> Option<Touch> {
     let depth = m.depth(contact.pos);
     if depth <= 0.0 {
         return None;
@@ -79,12 +128,40 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact) -> Option<(DVec3, 
     let heading = m.att * DVec3::new(cos_s, sin_s, 0.0);
     let forward = (heading - out * heading.dot(out)).normalize_or_zero();
     let right = forward.cross(out);
+    let slip = DVec2::new(vel.dot(forward), vel.dot(right));
 
-    let mu_long = contact.mu_roll + contact.mu_brake * c.brake.clamp(0.0, 1.0);
-    let long = -mu_long * normal * (vel.dot(forward) / ROLL_SLIP).clamp(-1.0, 1.0);
-    let side = -contact.mu_side * normal * (vel.dot(right) / SIDE_SLIP).clamp(-1.0, 1.0);
+    // The tyre's stiffness is such that it gives all its side friction
+    // at the deflection of the full slip angle.
+    let most = DVec2::new(contact.mu_roll + contact.mu_brake * c.brake.clamp(0.0, 1.0), contact.mu_side) * normal;
+    let full_side = RELAXATION_LENGTH * FULL_SLIP_ANGLE.tan();
+    let stiffness = contact.mu_side * normal / full_side;
+    // The damping is for a tyre standing still; one that rolls sheds its
+    // deflection by rolling.
+    let damping = 2.0 * TYRE_DAMPING * (stiffness * normal / gravity).sqrt() / (1.0 + slip.x * slip.x);
+    let grip = |i: usize| (-stiffness * deflection[i] - damping * slip[i]).clamp(-most[i], most[i]);
+    // Deflections at which each direction slides.
+    let full = most / stiffness.max(1e-9);
+    let decay = DVec2::new(
+        slip.x.abs() / full.x.max(1e-9),
+        slip.x.abs() / RELAXATION_LENGTH + slip.y.abs() / full.y.max(1e-9),
+    );
 
-    Some((arm, forward * long + right * side + out * normal))
+    Some(Touch {
+        arm,
+        force: forward * grip(0) + right * grip(1) + out * normal,
+        feed: slip,
+        decay,
+    })
+}
+
+/// A tyre's deflection a step later: fed at `feed`, relaxing at `decay`.
+/// Off the ground it springs back at once.
+pub fn tyre_after(deflection: DVec2, feed: DVec2, decay: DVec2, touching: bool, dt: f64) -> DVec2 {
+    if !touching {
+        return DVec2::ZERO;
+    }
+    // Backward Euler, which is stable however fast the wheel rolls.
+    (deflection + feed * dt) / (DVec2::ONE + decay * dt)
 }
 
 /// How far each of the aircraft's contact points is below the ground, m,
@@ -124,19 +201,21 @@ pub fn ground_loads(
         .iter()
         .any(|k| m.depth(k.pos) > k.max_compression);
 
-    ac.contacts
-        .iter()
-        .filter_map(|k| contact_force(&m, c, k))
-        .fold(
-            GroundLoads {
-                crashed: hull_hit || collapsed,
-                ..GroundLoads::default()
-            },
-            |acc, (arm, force)| GroundLoads {
-                force: acc.force + local.frame * force,
-                moment: acc.moment + m.att.conjugate() * arm.cross(force),
-                on_ground: true,
-                ..acc
-            },
-        )
+    let gravity = geodesy::gravity::normal_gravity(s.pos).length();
+    let mut loads = GroundLoads { crashed: hull_hit || collapsed, ..GroundLoads::default() };
+    for (i, k) in ac.contacts.iter().enumerate().take(MAX_CONTACTS) {
+        if let Some(touch) = contact_force(&m, c, k, s.tyres[i], gravity) {
+            loads.force += local.frame * touch.force;
+            loads.moment += m.att.conjugate() * touch.arm.cross(touch.force);
+            loads.on_ground = true;
+            loads.tyre_feed[i] = touch.feed;
+            loads.tyre_decay[i] = touch.decay;
+        }
+    }
+    loads
+}
+
+/// Which contacts touch the ground.
+pub fn touching(loads: &GroundLoads, i: usize) -> bool {
+    loads.tyre_feed[i] != DVec2::ZERO || loads.tyre_decay[i] != DVec2::ZERO
 }

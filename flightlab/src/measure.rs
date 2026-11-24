@@ -1,0 +1,454 @@
+//! Measurements: the manoeuvres and conditions that published figures
+//! come from, each returning the figure.
+//!
+//! Two kinds. Steady figures (a rate of climb, a cruising speed, a glide
+//! ratio) are read off a trim (`trim`). The tests then fly on from that
+//! trim and check the aircraft really stays there. Figures that are a
+//! manoeuvre (a stall, a take-off, a landing, the period of an
+//! oscillation) are flown.
+
+use glam::DVec3;
+use sim::{Aircraft, Controls, DT, Earth, State, Telemetry, powerplant, rates, telemetry};
+
+use crate::trim::{Problem, Steady, Trimmed, Variable, settle, state, trim};
+use crate::{FOOT, Loop, Sample, Straight, fly, ground_track};
+
+/// True airspeed, m/s, for an equivalent airspeed at a height and day.
+pub fn true_airspeed(equivalent: f64, altitude: f64, earth: &Earth) -> f64 {
+    let density = sim::atmosphere::air(altitude, earth.temperature_offset).density;
+    equivalent * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt()
+}
+
+// ---------------------------------------------------------------------
+// Steady figures.
+
+/// A steady climb or descent at an equivalent airspeed and throttle.
+pub fn climb(ac: &Aircraft, earth: &Earth, altitude: f64, equivalent: f64, throttle: f64, flap: f64) -> Trimmed {
+    let speed = true_airspeed(equivalent, altitude, earth);
+    trim(ac, earth, &Problem { flap, ..Problem::at_throttle(altitude, speed, throttle) })
+}
+
+/// Rate of climb of a trim, m/s.
+pub fn rate_of_climb(t: &Trimmed) -> f64 {
+    t.steady.speed * t.steady.gamma.sin()
+}
+
+/// Level cruise at an engine speed (rev/min). `guess` is a true
+/// airspeed to start from, m/s.
+pub fn cruise(ac: &Aircraft, earth: &Earth, altitude: f64, rpm: f64, guess: f64) -> Trimmed {
+    trim(ac, earth, &Problem::level_at_engine_speed(altitude, sim::propulsion::rad_per_s(rpm), guess))
+}
+
+/// The equivalent airspeed of the flattest power-off glide, m/s, and its
+/// glide ratio, searched between two speeds.
+pub fn best_glide(ac: &Aircraft, earth: &Earth, altitude: f64, between: (f64, f64)) -> (f64, f64) {
+    let ratio = |v: f64| {
+        let t = climb(ac, earth, altitude, v, 0.0, 0.0);
+        if t.converged { -1.0 / t.steady.gamma.tan() } else { 0.0 }
+    };
+    // Golden section: the ratio has one maximum.
+    let phi = 0.5 * (5f64.sqrt() - 1.0);
+    let (mut lo, mut hi) = between;
+    let (mut a, mut b) = (hi - phi * (hi - lo), lo + phi * (hi - lo));
+    let (mut fa, mut fb) = (ratio(a), ratio(b));
+    while hi - lo > 0.1 {
+        if fa > fb {
+            (hi, b, fb) = (b, a, fa);
+            a = hi - phi * (hi - lo);
+            fa = ratio(a);
+        } else {
+            (lo, a, fa) = (a, b, fb);
+            b = lo + phi * (hi - lo);
+            fb = ratio(b);
+        }
+    }
+    let v = 0.5 * (lo + hi);
+    (v, ratio(v))
+}
+
+/// The lowest equivalent airspeed, m/s, at which the aircraft can be
+/// held in a steady power-off glide: the speed a slow approach to the
+/// stall ends at. Found by trimming at one angle of attack after
+/// another, with the stick, and taking the slowest that the elevator
+/// can hold.
+pub fn stall_speed_steady(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64) -> f64 {
+    let density = sim::atmosphere::air(altitude, earth.temperature_offset).density;
+    let mut start = Problem::at_throttle(altitude, 35.0, 0.0).start;
+    let mut slowest = f64::MAX;
+    for step in 0..40 {
+        let alpha = (2.0 + step as f64 * 0.5).to_radians();
+        let problem = Problem {
+            flap,
+            stick_free: false,
+            tab: 0.5,
+            given: [Variable::Alpha, Variable::Throttle],
+            start: Steady { alpha, throttle: 0.0, ..start },
+            ..Problem::at_throttle(altitude, 35.0, 0.0)
+        };
+        let t = trim(ac, earth, &problem);
+        if !t.converged {
+            // Past the top of the lift curve, or out of elevator.
+            if slowest < f64::MAX {
+                break;
+            }
+            continue;
+        }
+        start = t.steady;
+        slowest = slowest.min(t.steady.speed * (density / sim::atmosphere::SEA_LEVEL_DENSITY).sqrt());
+    }
+    slowest
+}
+
+// ---------------------------------------------------------------------
+// Coefficients and stability derivatives, for comparing with textbooks.
+
+/// Aerodynamic coefficients of the whole aircraft without the
+/// propeller's own forces, on the reference area, span and chord: lift
+/// and drag in the plane of symmetry relative to the flight path, side
+/// force and the three moments in body axes about the centre of gravity.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Coefficients {
+    pub lift: f64,
+    pub drag: f64,
+    pub side: f64,
+    pub roll: f64,
+    pub pitch: f64,
+    pub yaw: f64,
+}
+
+/// Coefficients of a state once its aerodynamic states have settled.
+pub fn coefficients(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> (Coefficients, f64) {
+    let s = settle(ac, earth, *s, c, 300);
+    let e = rates(ac, earth, &s, c).evaluation;
+    let force = e.loads.force - e.rotor.force;
+    let moment = e.loads.moment - ac.rotor.hub.cross(e.rotor.force) - e.rotor.moment;
+    let t = telemetry(ac, earth, &s);
+    let density = sim::atmosphere::air(t.altitude, earth.temperature_offset).density;
+    let qs = 0.5 * density * t.tas * t.tas * ac.wing_area;
+    let (sin, cos) = t.alpha.sin_cos();
+    (
+        Coefficients {
+            lift: (force.x * sin - force.z * cos) / qs,
+            drag: -(force.x * cos + force.z * sin) / qs,
+            side: force.y / qs,
+            roll: moment.x / (qs * ac.wing_span),
+            pitch: moment.y / (qs * ac.chord),
+            yaw: moment.z / (qs * ac.wing_span),
+        },
+        e.elevator,
+    )
+}
+
+/// The classical stability and control derivatives, per radian, rates
+/// per unit of p b / 2V (roll, yaw) or q c / 2V (pitch).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Derivatives {
+    /// Lift and drag coefficients in the trimmed flight.
+    pub lift: f64,
+    pub drag: f64,
+    pub lift_alpha: f64,
+    pub pitch_alpha: f64,
+    pub lift_q: f64,
+    pub pitch_q: f64,
+    pub lift_elevator: f64,
+    pub pitch_elevator: f64,
+    pub side_beta: f64,
+    pub roll_beta: f64,
+    pub yaw_beta: f64,
+    pub roll_p: f64,
+    pub yaw_p: f64,
+    pub roll_r: f64,
+    pub yaw_r: f64,
+    pub roll_aileron: f64,
+    pub yaw_aileron: f64,
+    pub side_rudder: f64,
+    pub roll_rudder: f64,
+    pub yaw_rudder: f64,
+}
+
+/// Derivatives about a trimmed flight, by central differences. `p` is
+/// the problem the trim solved. Elevator, aileron and rudder are per
+/// radian of surface: the mean of the two ailerons, and the rudder
+/// measured as the simulation's travel says.
+pub fn derivatives(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed) -> Derivatives {
+    let base_controls = t.controls;
+    let at = |x: &Steady, omega: DVec3, c: &Controls| {
+        let s = State { omega, ..state(p, x, &t.state) };
+        coefficients(ac, earth, &s, c)
+    };
+    let x = t.steady;
+    let (base, _) = at(&x, DVec3::ZERO, &base_controls);
+    let v = x.speed;
+    let h = 0.01;
+
+    let slope = |plus: Coefficients, minus: Coefficients, by: f64| Coefficients {
+        lift: (plus.lift - minus.lift) / by,
+        drag: (plus.drag - minus.drag) / by,
+        side: (plus.side - minus.side) / by,
+        roll: (plus.roll - minus.roll) / by,
+        pitch: (plus.pitch - minus.pitch) / by,
+        yaw: (plus.yaw - minus.yaw) / by,
+    };
+    let in_state = |f: &dyn Fn(f64) -> Steady| {
+        slope(at(&f(h), DVec3::ZERO, &base_controls).0, at(&f(-h), DVec3::ZERO, &base_controls).0, 2.0 * h)
+    };
+    let in_rate = |axis: DVec3, length: f64| {
+        // h is the non-dimensional rate.
+        let omega = axis * (h * 2.0 * v / length);
+        slope(at(&x, omega, &base_controls).0, at(&x, -omega, &base_controls).0, 2.0 * h)
+    };
+    let alpha = in_state(&|d| Steady { alpha: x.alpha + d, ..x });
+    let beta = in_state(&|d| Steady { beta: x.beta + d, ..x });
+    let (roll, pitch, yaw) =
+        (in_rate(DVec3::X, ac.wing_span), in_rate(DVec3::Y, ac.chord), in_rate(DVec3::Z, ac.wing_span));
+
+    // Controls: move the stick a little and divide by how far the surface went.
+    let stick = 0.1;
+    let (up, e_up) = at(&x, DVec3::ZERO, &Controls { pitch: stick, ..base_controls });
+    let (down, e_down) = at(&x, DVec3::ZERO, &Controls { pitch: -stick, ..base_controls });
+    let elevator = slope(up, down, e_up - e_down);
+    let travel = |input: sim::aircraft::Input| {
+        let (count, sum) = ac
+            .strips
+            .iter()
+            .flat_map(|s| s.controls.iter().flatten())
+            .filter(|k| k.input == input)
+            .fold((0.0, 0.0), |(n, sum), k| (n + 1.0, sum + 0.5 * (k.max - k.min)));
+        sum / count
+    };
+    let aileron = slope(
+        at(&x, DVec3::ZERO, &Controls { roll: base_controls.roll + stick, ..base_controls }).0,
+        at(&x, DVec3::ZERO, &Controls { roll: base_controls.roll - stick, ..base_controls }).0,
+        2.0 * stick * travel(sim::aircraft::Input::Aileron),
+    );
+    // Positive rudder is trailing edge left, which is left pedal.
+    let rudder = slope(
+        at(&x, DVec3::ZERO, &Controls { yaw: base_controls.yaw - stick, ..base_controls }).0,
+        at(&x, DVec3::ZERO, &Controls { yaw: base_controls.yaw + stick, ..base_controls }).0,
+        2.0 * stick * travel(sim::aircraft::Input::Rudder),
+    );
+    Derivatives {
+        lift: base.lift,
+        drag: base.drag,
+        lift_alpha: alpha.lift,
+        pitch_alpha: alpha.pitch,
+        lift_q: pitch.lift,
+        pitch_q: pitch.pitch,
+        lift_elevator: elevator.lift,
+        pitch_elevator: elevator.pitch,
+        side_beta: beta.side,
+        roll_beta: beta.roll,
+        yaw_beta: beta.yaw,
+        roll_p: roll.roll,
+        yaw_p: roll.yaw,
+        roll_r: yaw.roll,
+        yaw_r: yaw.yaw,
+        roll_aileron: aileron.roll,
+        yaw_aileron: aileron.yaw,
+        side_rudder: rudder.side,
+        roll_rudder: rudder.roll,
+        yaw_rudder: rudder.yaw,
+    }
+}
+
+// ---------------------------------------------------------------------
+// Flown figures.
+
+/// The engine's speed, rev/min, standing on the brakes at a throttle
+/// setting, once it has settled.
+pub fn static_rpm(ac: &Aircraft, earth: &Earth, throttle: f64) -> f64 {
+    let site = crate::site();
+    let start = State::parked(ac, earth, site.lat, site.lon, 0.0);
+    let held = Controls { throttle, brake: 1.0, ..Controls::default() };
+    let (end, _) = fly(ac, earth, start, 20.0, 250, |_, _| held);
+    telemetry(ac, earth, &end).rpm
+}
+
+/// A stall flown the way a handbook's is measured: from a trimmed
+/// power-off glide, slowing by one knot a second with the stick until
+/// it is fully back or the nose falls. Returns the lowest equivalent
+/// airspeed reached, m/s, and the record of the flight.
+pub fn stall_flown(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64, from: f64) -> (f64, Vec<Sample>) {
+    let speed = true_airspeed(from, altitude, earth);
+    let entry = trim(ac, earth, &Problem { flap, ..Problem::at_throttle(altitude, speed, 0.0) });
+    assert!(entry.converged, "no trimmed glide to enter the stall from");
+    let mut straight = Straight::new(&entry.controls, 0.0);
+    let mut stick = Loop::new(0.0, 0.05, 0.0, (0.0, 1.0));
+    let mut previous = from;
+    let knot_per_second = crate::KNOT;
+    let (_, trace) = fly(ac, earth, entry.state, 60.0, 25, |s: &State, t: &Telemetry| {
+        // Pull to hold the deceleration; once fully back, hold it there.
+        let slowing = (previous - t.ias) / DT;
+        previous = t.ias;
+        let pitch = stick.output(knot_per_second - slowing, 0.0);
+        let (roll, yaw) = straight.fly(s, t);
+        Controls { pitch, roll, yaw, ..entry.controls }
+    });
+    let lowest = trace.iter().map(|x| x.telemetry.ias).fold(f64::MAX, f64::min);
+    (lowest, trace)
+}
+
+/// Distances of a take-off, m.
+#[derive(Clone, Copy, Debug)]
+pub struct Takeoff {
+    /// From brake release to the wheels leaving the ground.
+    pub ground_roll: f64,
+    /// From brake release to 50 ft above the runway.
+    pub over_obstacle: f64,
+    /// Equivalent airspeeds at those two points, m/s.
+    pub liftoff_speed: f64,
+    pub obstacle_speed: f64,
+}
+
+/// A short-field take-off as handbooks describe it: flaps set, full
+/// throttle against the brakes, brakes off, the nose raised so that the
+/// aircraft leaves the ground at `liftoff` and climbs at `climb`
+/// (equivalent airspeeds, m/s) through 50 ft.
+pub fn takeoff(ac: &Aircraft, earth: &Earth, flap: f64, liftoff: f64, climb: f64) -> Option<(Takeoff, Vec<Sample>)> {
+    let site = crate::site();
+    let parked = State { flap, ..State::parked(ac, earth, site.lat, site.lon, 0.0) };
+    let held = Controls { throttle: 1.0, brake: 1.0, flaps: flap, ..Controls::default() };
+    let (ready, _) = fly(ac, earth, parked, 8.0, 250, |_, _| held);
+
+    let mut pitch = Loop::new(6.0, 4.0, -1.5, (-1.0, 1.0));
+    let mut straight = Straight::new(&Controls::default(), 0.0);
+    let mut airborne = false;
+    let (_, trace) = fly(ac, earth, ready, 90.0, 5, |s: &State, t: &Telemetry| {
+        airborne |= !t.on_ground && t.height > 1.5;
+        // On the ground: the nose comes up shortly before lift-off speed,
+        // to an attitude the aircraft flies off at. In the air: hold the
+        // climb speed with pitch.
+        let target = if airborne {
+            (10f64.to_radians() + 0.04 * (t.ias - climb)).clamp(2f64.to_radians(), 15f64.to_radians())
+        } else if t.ias > liftoff - 3.0 * crate::KNOT {
+            6.5f64.to_radians()
+        } else {
+            0.0
+        };
+        let stick = if t.ias > liftoff - 3.0 * crate::KNOT { pitch.output(target - t.pitch, s.omega.y) } else { 0.0 };
+        // On the ground the feet steer and the wings are held level; in
+        // the air the wings stay level and the feet centre the ball.
+        straight.heading = t.heading;
+        let (roll, yaw) = straight.fly(s, t);
+        let yaw = if t.on_ground {
+            let off = (-t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            (3.0 * off - 1.5 * s.omega.z).clamp(-1.0, 1.0)
+        } else {
+            yaw
+        };
+        Controls { throttle: 1.0, pitch: stick, roll, yaw, flaps: flap, ..Controls::default() }
+    });
+    let ground = trace[0].telemetry.height;
+    let off = trace.iter().rposition(|x| x.telemetry.on_ground)? + 1;
+    let over = trace.iter().position(|x| x.telemetry.height - ground >= 50.0 * FOOT)?;
+    let along = |i: usize| ground_track(&ready, &trace[i].state, 0.0).0;
+    Some((
+        Takeoff {
+            ground_roll: along(off.min(trace.len() - 1)),
+            over_obstacle: along(over),
+            liftoff_speed: trace[off.min(trace.len() - 1)].telemetry.ias,
+            obstacle_speed: trace[over].telemetry.ias,
+        },
+        trace,
+    ))
+}
+
+/// Distances of a landing, m.
+#[derive(Clone, Copy, Debug)]
+pub struct Landing {
+    /// From touchdown to a stop.
+    pub ground_roll: f64,
+    /// From 50 ft above the runway to a stop.
+    pub over_obstacle: f64,
+    /// Equivalent airspeed, m/s, and rate of descent, m/s, at touchdown.
+    pub touchdown_speed: f64,
+    pub touchdown_sink: f64,
+}
+
+/// A short-field landing as handbooks describe it: a steady power-off
+/// approach at `approach` (equivalent airspeed, m/s) through 50 ft, a
+/// flare to touch down on the main wheels, then the brakes held on with
+/// the stick back.
+pub fn landing(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64) -> Option<(Landing, Vec<Sample>)> {
+    let ground = (earth.ground)(crate::site().lat, crate::site().lon);
+    let start_height = 40.0;
+    let glide = climb(ac, earth, ground + start_height, approach, 0.0, flap);
+    if !glide.converged {
+        return None;
+    }
+    let mut straight = Straight::new(&glide.controls, 0.0);
+    let sink = -rate_of_climb(&glide);
+    let mut touched = false;
+    let mut stick = 0.0;
+    let (_, trace) = fly(ac, earth, glide.state, 80.0, 5, |s: &State, t: &Telemetry| {
+        touched |= t.on_ground;
+        let wheels = t.height - trace_height(ac);
+        let (roll, yaw) = straight.fly(s, t);
+        if touched {
+            // Stick back for weight on the main wheels, brakes on.
+            stick += (1.0 - stick) * DT;
+            let off = (-t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            let yaw = (2.0 * off - 1.0 * s.omega.z).clamp(-1.0, 1.0);
+            return Controls { pitch: stick, roll, yaw, brake: 1.0, ..glide.controls };
+        }
+        // The flare: below a few metres, ask for a sink rate that falls
+        // with height, and pull to get it.
+        if wheels < 6.0 {
+            let wanted = (sink * wheels / 6.0).max(0.3);
+            let error = -t.vertical_speed - wanted;
+            stick = (stick + 0.6 * error * DT + 0.0 * s.omega.y).clamp(0.0, 1.0);
+        }
+        Controls { pitch: stick, roll, yaw, ..glide.controls }
+    });
+    let over = trace.iter().position(|x| x.telemetry.height - trace_height(ac) <= 50.0 * FOOT)?;
+    let down = trace.iter().position(|x| x.telemetry.on_ground)?;
+    let stopped = trace.iter().position(|x| x.telemetry.on_ground && x.telemetry.tas < 0.5)?;
+    let along = |i: usize| ground_track(&glide.state, &trace[i].state, 0.0).0;
+    Some((
+        Landing {
+            ground_roll: along(stopped) - along(down),
+            over_obstacle: along(stopped) - along(over),
+            touchdown_speed: trace[down].telemetry.ias,
+            touchdown_sink: -trace[down.saturating_sub(1)].telemetry.vertical_speed,
+        },
+        trace,
+    ))
+}
+
+/// Height of the centre of gravity above the ground with the wheels
+/// just touching, m.
+fn trace_height(ac: &Aircraft) -> f64 {
+    ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max)
+}
+
+/// Fuel flow of a steady flight, kg/s, and its power as a fraction of
+/// rated power.
+pub fn fuel_and_power(ac: &Aircraft, earth: &Earth, t: &Trimmed) -> (f64, f64) {
+    let p = powerplant(ac, earth, &t.state, &t.controls);
+    (p.fuel_flow, p.power_fraction)
+}
+
+/// Period, s, and damping ratio of a decaying oscillation, from the
+/// times and values of a record of something that oscillates about
+/// `about`. Uses the first few peaks either side; `None` if it does not
+/// swing through at least three.
+pub fn oscillation(times: &[f64], values: &[f64], about: f64) -> Option<(f64, f64)> {
+    let x: Vec<f64> = values.iter().map(|v| v - about).collect();
+    // Extremes: where the slope changes sign.
+    let peaks: Vec<(f64, f64)> = (1..x.len() - 1)
+        .filter(|&i| (x[i] - x[i - 1]) * (x[i + 1] - x[i]) < 0.0)
+        .map(|i| (times[i], x[i]))
+        .collect();
+    if peaks.len() < 3 {
+        return None;
+    }
+    let used = &peaks[..peaks.len().min(7)];
+    let half_periods: Vec<f64> = used.windows(2).map(|w| w[1].0 - w[0].0).collect();
+    let period = 2.0 * half_periods.iter().sum::<f64>() / half_periods.len() as f64;
+    // Successive extremes shrink by exp(-zeta pi / sqrt(1 - zeta^2)).
+    let ratios: Vec<f64> = used.windows(2).filter(|w| w[0].1.abs() > 1e-9).map(|w| (w[1].1 / w[0].1).abs()).collect();
+    let decrement = -(ratios.iter().map(|r| r.ln()).sum::<f64>() / ratios.len() as f64);
+    let zeta = decrement / (std::f64::consts::PI.powi(2) + decrement * decrement).sqrt();
+    // The period above is the damped one, which is what is observed.
+    Some((period, zeta))
+}

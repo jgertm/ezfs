@@ -94,6 +94,23 @@ pub fn apply(
         },
         // The help panel and the gamepad setup belong to the page.
         Command::ToggleHelp | Command::SetUpPad => *flight,
+        Command::FlapsDown => with_flap_lever(flight, 1.0),
+        Command::FlapsUp => with_flap_lever(flight, -1.0),
+        Command::ToggleFuel => Flight {
+            controls: Controls { cutoff: !flight.controls.cutoff, ..flight.controls },
+            ..*flight
+        },
+    }
+}
+
+/// The flap lever moves a notch at a time.
+pub const FLAP_NOTCHES: f64 = 3.0;
+
+fn with_flap_lever(flight: &Flight, notches: f64) -> Flight {
+    let lever = ((flight.controls.flaps * FLAP_NOTCHES).round() + notches).clamp(0.0, FLAP_NOTCHES);
+    Flight {
+        controls: Controls { flaps: lever / FLAP_NOTCHES, ..flight.controls },
+        ..*flight
     }
 }
 
@@ -119,7 +136,7 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     // What turns for show: the propeller with the engine, the wheels with
     // the ground. A wrecked aircraft's engine has stopped.
     let simulated = steps * DT;
-    let turning = if state.crashed { 0.0 } else { sim::aero::engine_rpm(ac, controls.throttle) * TAU / 60.0 };
+    let turning = if state.crashed { 0.0 } else { state.engine_speed };
     let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,

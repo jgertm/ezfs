@@ -1,0 +1,21 @@
+[package]
+name = "flightlab"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "fit"
+path = "src/fit.rs"
+
+[[bin]]
+name = "bench"
+path = "src/bench.rs"
+
+[dependencies]
+clap = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sim = { path = "../sim" }
+toml = { workspace = true }
+toml_edit = { workspace = true }

@@ -782,6 +782,118 @@ side = "max"
 margin = 0.5
 
 # ---------------------------------------------------------------------------
+# What the flight model is built from (tools/aircraft/build_flight.py):
+# lifting surfaces to cut into strips, bodies that only have drag, and the
+# propeller. Still in stations and inches; a number may be the path of one
+# elsewhere in this file. See ../README.md for the keys.
+
+[[aero.surface]]
+name = "wing"
+section = "wing"
+source = "mm:6-15-00 p1, poh:1-2"
+basis = "derived"
+note = "The planform, position and section tables above, as stations: centreline, root rib, break, tip. From the break outwards the chord and leading edge carry on in straight lines through the last rib (WS 208, chord 44) to the tip at BL 216, which gives the tip fairing the area of its rounded outline; incidence falls linearly from the root rib to the last rib and is held from there. Dihedral starts at the root rib. Area 174.5 sq ft against the published 174."
+mirror = true
+span_axis = "bl"
+beside_body = true              # it sits on top of the cabin and feels the flow round it
+# [FS of leading edge, BL, WL of leading edge, chord, incidence in degrees]
+stations = [
+  [24.6, 0.0, 24.5, 64.0, 1.5],
+  [24.6, 23.62, 24.5, 64.0, 1.5],
+  [24.6, 100.5, 26.83, 64.0, 0.25],
+  [31.05, 216.0, 30.32, 42.5, -1.5],
+]
+strips = [1, 3, 4]
+controls = [
+  { part = "flap_right", mirror_part = "flap_left", from = "flap.inboard_ws", to = "flap.outboard_ws", chord_fraction = [0.30, 0.30] },
+  { part = "aileron_right", mirror_part = "aileron_left", from = "aileron.inboard_ws", to = "aileron.outboard_ws", chord = ["aileron.inboard_chord", "aileron.outboard_chord"] },
+]
+
+[[aero.surface]]
+name = "horizontal_tail"
+section = "tail"
+source = "poh:1-2, mm:6-15-00 p2"
+basis = "derived"
+note = "Stabilizer and elevator as one surface, from their tables: straight leading and trailing edges from the centreline to the tip. Incidence is an estimate: no source we hold gives the stabilizer's setting."
+mirror = true
+span_axis = "bl"
+stations = [
+  [199.08, 0.0, -17.6, 51.7, -3.0],
+  [211.88, 68.0, -17.6, 29.6, -3.0],
+]
+strips = [4]
+controls = [
+  { part = "elevator", from = 0.0, to = "stabilizer.half_span", chord = ["elevator.root_chord", "elevator.tip_chord"] },
+  { part = "elevator_tab", side = "right", from = "elevator_tab.inboard_bl", to = "elevator_tab.outboard_bl", chord = ["elevator_tab.chord", "elevator_tab.chord"] },
+]
+
+[[aero.surface]]
+name = "fin"
+section = "tail"
+source = "poh:1-3"
+basis = "derived"
+note = "Fin and rudder as one surface, from the top of the tailcone (WL -15) to the tip: the leading edge of [fin], the trailing edge that the published length fixes, swept 26 degrees above WL -10.5. The dorsal fin is left out. The rudder's share of the chord is from the hinge line of [rudder]."
+span_axis = "wl"
+# Its root is on the tailcone with the tailplane across it. USAF DATCOM
+# (section 5.3.1.1) gives fins so placed about 1.55 times their geometric
+# aspect ratio.
+aspect_factor = 1.55
+stations = [
+  [181.2, 0.0, -15.0, 68.9, 0.0],
+  [244.0, 0.0, 40.5, 31.0, 0.0],
+]
+strips = [4]
+controls = [
+  { part = "rudder", from = -15.0, to = 40.5, chord_fraction = [0.294, 0.62] },
+]
+
+[[aero.body]]
+name = "fuselage"
+source = "poh:1-2, poh:1-3, poh:6-11"
+basis = "measured"
+note = "The cross-sections of [fuselage.profile]; `fullness` is the area of a section over that of its bounding rectangle, 0.9 for these rounded boxes."
+sections = "fuselage.profile.sections"
+fullness = 0.9
+
+[[aero.body]]
+name = "main_gear"
+mirror_name = "main_gear_left"
+source = "poh:1-3"
+basis = "measured"
+note = "A main wheel in its fairing and the leg down to it, at the axle. Areas in square inches seen from ahead, from the side and from above, from the sizes in [gear.fairings] and the leg (2 in by about 45 in)."
+at = ["gear.main_axle.0", "gear.main_axle.1", "gear.main_axle.2"]
+areas = [200.0, 400.0, 300.0]
+
+[[aero.body]]
+name = "nose_gear"
+source = "poh:1-3"
+basis = "measured"
+note = "The nose wheel in its fairing and the strut, at the axle."
+at = ["gear.nose_axle.0", "gear.nose_axle.1", "gear.nose_axle.2"]
+areas = [120.0, 250.0, 200.0]
+
+[[aero.body]]
+name = "wing_strut"
+mirror_name = "wing_strut_left"
+source = "poh:7-5, poh:1-2"
+basis = "measured"
+note = "One wing strut, at its middle: 94 in long between the ends in [wing.strut], 1.6 in thick and 4.5 in in chord."
+at = [37.0, 60.0, -3.6]
+areas = [150.0, 210.0, 360.0]
+
+[aero.propeller]
+source = "tcds:p18"
+basis = "derived"
+note = "Diameter and blade count are published. The pitch, 60 in, is the last two digits of the propeller's designation, 1A170E/JHA7660 (76 in diameter, 60 in pitch at three-quarter radius); the blade angle elsewhere is taken as that of a constant pitch. The disc is put midway along the spinner. The blade's planform is in no source we hold: `blade` is typical of metal fixed-pitch propellers of this size, and flight.toml scales it."
+hub = [-40.0, 0.0, "datum.waterline.propeller_axis_wl"]
+diameter = "propeller.diameter"
+blades = "propeller.blades"
+pitch = 60.0
+rotation = "clockwise"          # seen from behind
+# [radius over tip radius, chord over tip radius]
+blade = [[0.2, 0.11], [0.3, 0.135], [0.45, 0.15], [0.6, 0.145], [0.75, 0.125], [0.9, 0.095], [1.0, 0.06]]
+
+# ---------------------------------------------------------------------------
 # What flight.toml must agree with. `field` is a path in flight.toml
 # (contacts are addressed by name); the airframe value is converted to SI
 # with `unit` ("length", "weight", "angle") or an explicit `scale`.
@@ -811,29 +923,10 @@ unit = "length"
 tolerance = 1e-4
 
 [[flight_check]]
-field = "engine.power"
+field = "engine.rated_power"
 equals = "propeller.power_hp"
 scale = 745.69987
 tolerance = 1.0
-
-# The flight model has one travel per surface: the mean of up and down.
-[[flight_check]]
-field = "deflection.elevator"
-mean_abs = "parts.elevator.travel"
-unit = "angle"
-tolerance = 1e-4
-
-[[flight_check]]
-field = "deflection.aileron"
-mean_abs = "parts.aileron_left.travel"
-unit = "angle"
-tolerance = 1e-4
-
-[[flight_check]]
-field = "deflection.rudder"
-mean_abs = "parts.rudder.travel_parallel_to_waterline"
-unit = "angle"
-tolerance = 1e-4
 
 [[flight_check]]
 field = "contacts.nose.steer_max"
@@ -842,7 +935,7 @@ unit = "angle"
 tolerance = 1e-4
 
 [[flight_check]]
-field = "engine.max_rpm"
+field = "engine.rated_rpm"
 equals = "propeller.max_rpm"
 scale = 1.0
 tolerance = 0.5

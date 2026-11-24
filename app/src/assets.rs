@@ -1,11 +1,11 @@
-//! Data files the app needs at startup. Small text files are fetched from
-//! the dev server with hot reload, so they can change without a rebuild,
-//! and compiled in otherwise. Binary ones, the aircraft's model among
-//! them, are always fetched.
+//! Data files the app needs at startup. Shaders are fetched from the dev
+//! server with hot reload, so they can change without a rebuild, and
+//! compiled in otherwise. What the build makes (the aircraft's flight
+//! model and its shape among them) is always fetched.
 
 use wasm_bindgen::JsValue;
 
-pub const AIRCRAFT: &str = "assets/aircraft/c172sp/flight.toml";
+pub const AIRCRAFT: &str = "assets/aircraft/c172sp/flight.json";
 pub const MODEL: &str = "assets/aircraft/c172sp/c172sp.glb";
 pub const SHADER_COMMON: &str = "render/shaders/common.wgsl";
 pub const SHADER_WORLD: &str = "render/shaders/world.wgsl";
@@ -52,7 +52,6 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
 #[cfg(not(feature = "hot_reload"))]
 pub async fn load(path: &str) -> Result<String, JsValue> {
     match path {
-        AIRCRAFT => Ok(include_str!("../../assets/aircraft/c172sp/flight.toml")),
         SHADER_COMMON => Ok(include_str!("../../render/shaders/common.wgsl")),
         SHADER_WORLD => Ok(include_str!("../../render/shaders/world.wgsl")),
         SHADER_TERRAIN => Ok(include_str!("../../render/shaders/terrain.wgsl")),

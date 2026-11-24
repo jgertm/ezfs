@@ -1,0 +1,321 @@
+//! Steady flight: the attitude, controls and power at which the
+//! aircraft does not accelerate.
+//!
+//! Straight flight with the wings level is described by nine numbers:
+//! angle of attack, sideslip, pitch control, throttle, flight path
+//! angle, true airspeed, engine speed, aileron and rudder. Seven
+//! equations must hold: no linear acceleration (three), no angular
+//! acceleration (three), and the engine's torque equal to the
+//! propeller's. So two of the nine are given and the rest follow: speed
+//! and a level path give the throttle; speed and throttle give the climb
+//! angle; engine speed and a level path give the cruising speed.
+//!
+//! The equations are the simulation's own (`sim::rates`), solved by
+//! Newton's method with a finite-difference Jacobian. The aerodynamic
+//! states (circulations, separation, propeller inflow) are run to their
+//! steady values for every trial.
+//!
+//! The aircraft flies wings level with whatever sideslip that takes
+//! (little: it balances the propeller's side loads), on a heading of
+//! north. "No acceleration" is relative to the earth, in the earth's
+//! turning axes: the centripetal acceleration of following the earth's
+//! curve, a part in two thousand of gravity at light-aircraft speeds, is
+//! left in.
+
+use glam::{DQuat, DVec3, EulerRot};
+use sim::geodesy::{ned_frame, to_ecef};
+use sim::{Aircraft, Controls, Earth, Geodetic, State, rates};
+
+/// The nine numbers of a steady straight flight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Steady {
+    /// Rad.
+    pub alpha: f64,
+    pub beta: f64,
+    /// The trim tab, -1 to 1, if the stick is free; the stick if not.
+    pub pitch: f64,
+    pub throttle: f64,
+    /// Flight path angle, rad, positive climbing.
+    pub gamma: f64,
+    /// True airspeed, m/s.
+    pub speed: f64,
+    /// Rad/s.
+    pub engine_speed: f64,
+    pub aileron: f64,
+    pub rudder: f64,
+}
+
+/// One of the numbers of `Steady`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Variable {
+    Alpha,
+    Beta,
+    Pitch,
+    Throttle,
+    Gamma,
+    Speed,
+    EngineSpeed,
+    Aileron,
+    Rudder,
+}
+
+const VARIABLES: [Variable; 9] = [
+    Variable::Alpha,
+    Variable::Beta,
+    Variable::Pitch,
+    Variable::Throttle,
+    Variable::Gamma,
+    Variable::Speed,
+    Variable::EngineSpeed,
+    Variable::Aileron,
+    Variable::Rudder,
+];
+
+impl Steady {
+    fn get(&self, v: Variable) -> f64 {
+        match v {
+            Variable::Alpha => self.alpha,
+            Variable::Beta => self.beta,
+            Variable::Pitch => self.pitch,
+            Variable::Throttle => self.throttle,
+            Variable::Gamma => self.gamma,
+            Variable::Speed => self.speed,
+            Variable::EngineSpeed => self.engine_speed,
+            Variable::Aileron => self.aileron,
+            Variable::Rudder => self.rudder,
+        }
+    }
+
+    fn set(&mut self, v: Variable, x: f64) {
+        match v {
+            Variable::Alpha => self.alpha = x.clamp(-0.4, 0.6),
+            Variable::Beta => self.beta = x.clamp(-0.4, 0.4),
+            Variable::Pitch => self.pitch = x.clamp(-1.0, 1.0),
+            Variable::Throttle => self.throttle = x.clamp(0.0, 1.0),
+            Variable::Gamma => self.gamma = x.clamp(-1.2, 1.2),
+            Variable::Speed => self.speed = x.clamp(5.0, 400.0),
+            Variable::EngineSpeed => self.engine_speed = x.clamp(10.0, 600.0),
+            Variable::Aileron => self.aileron = x.clamp(-1.0, 1.0),
+            Variable::Rudder => self.rudder = x.clamp(-1.0, 1.0),
+        }
+    }
+}
+
+/// What is asked of a trim.
+#[derive(Clone, Copy, Debug)]
+pub struct Problem {
+    /// Height above sea level, m.
+    pub altitude: f64,
+    /// Flap position, 0 to 1.
+    pub flap: f64,
+    /// With the stick free, `Steady::pitch` is the trim tab and the stick
+    /// is centred. Otherwise it is the stick, with the tab here.
+    pub stick_free: bool,
+    pub tab: f64,
+    /// The two numbers that are given; the other seven are solved for.
+    pub given: [Variable; 2],
+    /// Where to start: the given numbers, and a guess at the rest.
+    pub start: Steady,
+}
+
+impl Problem {
+    /// Level flight at a true airspeed, stick free: the usual start.
+    pub fn level(altitude: f64, speed: f64) -> Problem {
+        Problem {
+            altitude,
+            flap: 0.0,
+            stick_free: true,
+            tab: 0.0,
+            given: [Variable::Speed, Variable::Gamma],
+            start: Steady {
+                alpha: 0.05,
+                beta: 0.0,
+                pitch: 0.0,
+                throttle: 0.6,
+                gamma: 0.0,
+                speed,
+                engine_speed: 240.0,
+                aileron: 0.0,
+                rudder: 0.0,
+            },
+        }
+    }
+
+    /// A climb or descent at a true airspeed and a throttle setting.
+    pub fn at_throttle(altitude: f64, speed: f64, throttle: f64) -> Problem {
+        let level = Problem::level(altitude, speed);
+        Problem {
+            given: [Variable::Speed, Variable::Throttle],
+            start: Steady { throttle, engine_speed: if throttle > 0.5 { 250.0 } else { 120.0 }, ..level.start },
+            ..level
+        }
+    }
+
+    /// Level flight at an engine speed, rad/s, with a guess at the speed.
+    pub fn level_at_engine_speed(altitude: f64, engine_speed: f64, speed: f64) -> Problem {
+        let level = Problem::level(altitude, speed);
+        Problem {
+            given: [Variable::EngineSpeed, Variable::Gamma],
+            start: Steady { engine_speed, ..level.start },
+            ..level
+        }
+    }
+}
+
+/// A trim's outcome.
+#[derive(Clone, Copy, Debug)]
+pub struct Trimmed {
+    pub steady: Steady,
+    /// The aircraft in that flight, aerodynamic states settled, at the
+    /// test site heading north, and the controls that hold it there.
+    pub state: State,
+    pub controls: Controls,
+    /// Largest remaining acceleration, in m/s^2 or rad/s^2.
+    pub residual: f64,
+    pub converged: bool,
+}
+
+pub fn controls(p: &Problem, x: &Steady) -> Controls {
+    Controls {
+        pitch: if p.stick_free { 0.0 } else { x.pitch },
+        trim: if p.stick_free { x.pitch } else { p.tab },
+        roll: x.aileron,
+        yaw: x.rudder,
+        throttle: x.throttle,
+        brake: 0.0,
+        flaps: p.flap,
+    }
+}
+
+/// The rigid-body state of a steady flight, with the aerodynamic states
+/// taken from `from`.
+pub fn state(p: &Problem, x: &Steady, from: &State) -> State {
+    let site = crate::site();
+    let position = Geodetic { height: p.altitude, ..site };
+    let ned = ned_frame(site.lat, site.lon);
+    // Wind axes (x along the flight path), then back through sideslip and
+    // angle of attack to the body.
+    let att = ned * DQuat::from_euler(EulerRot::ZYX, 0.0, x.gamma, 0.0)
+        * DQuat::from_rotation_z(-x.beta)
+        * DQuat::from_rotation_y(x.alpha);
+    State {
+        time: 0.0,
+        pos: to_ecef(position),
+        vel: ned * DVec3::new(x.speed * x.gamma.cos(), 0.0, -x.speed * x.gamma.sin()),
+        att,
+        omega: DVec3::ZERO,
+        crashed: false,
+        engine_speed: x.engine_speed,
+        flap: p.flap,
+        ..*from
+    }
+}
+
+/// Runs the aerodynamic states to their steady values with the rigid
+/// body held.
+pub fn settle(ac: &Aircraft, earth: &Earth, s: State, c: &Controls, rounds: usize) -> State {
+    (0..rounds).fold(s, |s, _| sim::dynamics::relaxed(ac, &s, &rates(ac, earth, &s, c).evaluation, 0.02))
+}
+
+/// The seven accelerations that must vanish, with the settled state.
+fn residual(ac: &Aircraft, earth: &Earth, p: &Problem, x: &Steady, from: &State, rounds: usize) -> ([f64; 7], State) {
+    let c = controls(p, x);
+    let s = settle(ac, earth, state(p, x, from), &c, rounds);
+    let r = rates(ac, earth, &s, &c);
+    let a = s.att.conjugate() * r.acceleration;
+    let w = r.angular_acceleration;
+    // The shaft's is scaled to the size of the others.
+    ([a.x, a.y, a.z, w.x, w.y, w.z, r.shaft_acceleration * 0.01], s)
+}
+
+fn norm(r: &[f64; 7]) -> f64 {
+    r.iter().fold(0.0, |m, x| m.max(x.abs()))
+}
+
+/// Solves `a x = b` by Gaussian elimination with partial pivoting.
+fn solve(mut a: [[f64; 7]; 7], mut b: [f64; 7]) -> Option<[f64; 7]> {
+    for col in 0..7 {
+        let pivot = (col..7).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        if a[pivot][col].abs() < 1e-12 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        for row in col + 1..7 {
+            let k = a[row][col] / a[col][col];
+            for j in col..7 {
+                a[row][j] -= k * a[col][j];
+            }
+            b[row] -= k * b[col];
+        }
+    }
+    let mut x = [0.0; 7];
+    for row in (0..7).rev() {
+        let sum: f64 = (row + 1..7).map(|j| a[row][j] * x[j]).sum();
+        x[row] = (b[row] - sum) / a[row][row];
+    }
+    Some(x)
+}
+
+/// Accelerations below this, m/s^2 or rad/s^2, count as steady.
+const STEADY: f64 = 1e-5;
+
+pub fn trim(ac: &Aircraft, earth: &Earth, p: &Problem) -> Trimmed {
+    let free: Vec<Variable> = VARIABLES.iter().copied().filter(|v| !p.given.contains(v)).collect();
+    assert_eq!(free.len(), 7, "exactly two variables are given");
+    let step = |v: Variable| match v {
+        Variable::Speed => 0.05,
+        Variable::EngineSpeed => 0.2,
+        _ => 1e-4,
+    };
+
+    let blank = State::at(crate::site(), 0.0, 0.0);
+    let mut x = p.start;
+    let (mut r, mut s) = residual(ac, earth, p, &x, &blank, 600);
+    for _ in 0..40 {
+        if norm(&r) < STEADY {
+            break;
+        }
+        // Jacobian by forward differences, each column from the settled
+        // state of the current point.
+        let mut jacobian = [[0.0; 7]; 7];
+        for (col, &v) in free.iter().enumerate() {
+            let mut moved = x;
+            moved.set(v, x.get(v) + step(v));
+            let h = moved.get(v) - x.get(v);
+            let h = if h == 0.0 {
+                moved.set(v, x.get(v) - step(v));
+                moved.get(v) - x.get(v)
+            } else {
+                h
+            };
+            let (rm, _) = residual(ac, earth, p, &moved, &s, 150);
+            for row in 0..7 {
+                jacobian[row][col] = (rm[row] - r[row]) / h;
+            }
+        }
+        let Some(dx) = solve(jacobian, r.map(|v| -v)) else { break };
+        // Take the Newton step, or as much of it as helps.
+        let mut scale = 1.0;
+        let mut improved = false;
+        while scale > 1e-3 {
+            let mut trial = x;
+            for (&v, d) in free.iter().zip(dx) {
+                trial.set(v, x.get(v) + scale * d);
+            }
+            let (rt, st) = residual(ac, earth, p, &trial, &s, 150);
+            if norm(&rt) < norm(&r) {
+                (x, r, s) = (trial, rt, st);
+                improved = true;
+                break;
+            }
+            scale *= 0.5;
+        }
+        if !improved {
+            break;
+        }
+    }
+    // Let the last of the lag out and measure what is left.
+    let (r, s) = residual(ac, earth, p, &x, &s, 400);
+    Trimmed { steady: x, state: s, controls: controls(p, &x), residual: norm(&r), converged: norm(&r) < 1e-3 }
+}

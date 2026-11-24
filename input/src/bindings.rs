@@ -30,6 +30,12 @@ pub enum Command {
     /// Starts, or abandons, setting a gamepad's layout up (`setup.rs`):
     /// the page's affair too.
     SetUpPad,
+    /// The flap lever, a notch at a time.
+    FlapsDown,
+    FlapsUp,
+    /// Cuts the fuel off, or turns it back on: with it off the engine
+    /// stops firing and the propeller windmills.
+    ToggleFuel,
 }
 
 /// What a binding moves.
@@ -101,7 +107,9 @@ const fn keys(
 /// a few percent, holding takes two seconds over the whole travel, the
 /// same as the keys.
 ///
-/// The d-pad trims like the stick moves: up is nose down.
+/// The d-pad trims like the stick moves: up is nose down. The shoulder
+/// buttons work the flap lever a notch at a time, the right one down:
+/// they are under the fingers on final with both thumbs busy.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Pitch,
@@ -144,6 +152,22 @@ pub const BINDINGS: &[Binding] = &[
         pad_label: "d-pad ↑ ↓",
     },
     Binding {
+        action: Action::Do(Command::FlapsUp),
+        what: "flaps up a notch",
+        keys: keys(&["KeyZ"], &[]),
+        keys_label: "Z",
+        pad: Some(PadInput::Button(4)),
+        pad_label: "L1",
+    },
+    Binding {
+        action: Action::Do(Command::FlapsDown),
+        what: "flaps down a notch",
+        keys: keys(&["KeyX"], &[]),
+        keys_label: "X",
+        pad: Some(PadInput::Button(5)),
+        pad_label: "R1",
+    },
+    Binding {
         action: Action::Brake,
         what: "brakes",
         keys: keys(&["Space"], &[]),
@@ -182,6 +206,14 @@ pub const BINDINGS: &[Binding] = &[
         keys_label: "2",
         pad: Some(PadInput::Button(2)),
         pad_label: "left button",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleFuel),
+        what: "fuel off, on",
+        keys: keys(&["KeyK"], &[]),
+        keys_label: "K",
+        pad: None,
+        pad_label: "",
     },
     Binding {
         action: Action::Do(Command::ToggleHelp),

@@ -1,0 +1,266 @@
+"""Build an aircraft's flight model file from its airframe and flight data.
+
+    build_flight --airframe airframe.toml --flight flight.toml --out <id>.flight.json
+
+`airframe.toml` gives the geometry, in the manufacturer's stations and
+units, under [aero]: lifting surfaces, bodies and the propeller.
+`flight.toml` gives what geometry cannot: mass properties, section and
+flap behaviour, drag coefficients, the engine, the landing gear. The
+output is everything the simulation needs, in SI and body axes (x
+forward, y right, z down, from the reference centre of gravity), with
+each surface cut into strips. `sim/src/aircraft.rs` reads it;
+assets/aircraft/README.md describes both inputs.
+
+Pure functions over plain data, and nothing about any one aircraft.
+"""
+
+import argparse
+import json
+import math
+import sys
+import tomllib
+
+import airframe as af
+
+# Words of a part's `moves` direction, as unit vectors in body axes.
+DIRECTIONS = {"down": (0, 0, 1), "up": (0, 0, -1), "left": (0, -1, 0), "right": (0, 1, 0)}
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog="build_flight", description=__doc__.split("\n")[0])
+    parser.add_argument("--airframe", required=True)
+    parser.add_argument("--flight", required=True)
+    parser.add_argument("--out", required=True)
+    return parser.parse_args(argv)
+
+
+def add(a, b):
+    return tuple(x + y for x, y in zip(a, b))
+
+
+def sub(a, b):
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def scale(a, k):
+    return tuple(x * k for x in a)
+
+
+def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def unit(a):
+    return scale(a, 1.0 / math.sqrt(dot(a, a)))
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def rotate(v, axis, angle):
+    """`v` turned about the unit vector `axis` by `angle`, right-handed."""
+    c, s = math.cos(angle), math.sin(angle)
+    return add(add(scale(v, c), scale(cross(axis, v), s)), scale(axis, dot(axis, v) * (1.0 - c)))
+
+
+def body(airframe, station):
+    """A station-frame point [FS, BL, WL] in body axes at the reference centre of gravity, metres."""
+    cg, metre = airframe["cg"]["reference"], airframe["units"]["length_m"]
+    fs, bl, wl = station
+    return ((cg["fs"] - fs) * metre, (bl - cg.get("bl", 0.0)) * metre, (cg["wl"] - wl) * metre)
+
+
+def numbers(airframe, values):
+    return [af.number(airframe, v) for v in values]
+
+
+def station_at(stations, axis, coordinate):
+    """The surface's leading edge, chord and incidence at a span coordinate, interpolated between stations."""
+    for s0, s1 in zip(stations, stations[1:]):
+        if min(s0[axis], s1[axis]) <= coordinate <= max(s0[axis], s1[axis]):
+            t = (coordinate - s0[axis]) / (s1[axis] - s0[axis])
+            return [lerp(a, b, t) for a, b in zip(s0, s1)]
+    raise ValueError("span coordinate {} is off the surface".format(coordinate))
+
+
+def edges(stations, axis, counts):
+    """Span coordinates of the strip edges: each pair of stations cut into its number of equal strips."""
+    if len(counts) != len(stations) - 1:
+        raise ValueError("`strips` needs one count for each pair of stations")
+    out = [stations[0][axis]]
+    for s0, s1, count in zip(stations, stations[1:], counts):
+        out += [lerp(s0[axis], s1[axis], (k + 1) / count) for k in range(count)]
+    return out
+
+
+def strip_controls(airframe, surface, axis, lo, hi, chord, normal, mirrored):
+    """The controls on the strip between span coordinates lo and hi."""
+    out = []
+    for control in surface.get("controls", []):
+        side = control.get("side", "both")
+        if (side == "right" and mirrored) or (side == "left" and not mirrored):
+            continue
+        start, end = sorted(numbers(airframe, [control["from"], control["to"]]))
+        overlap = min(hi, end) - max(lo, start)
+        if overlap <= 1e-9:
+            continue
+        name = control.get("mirror_part", control["part"]) if mirrored else control["part"]
+        part = airframe["parts"][name]
+        t = (0.5 * (max(lo, start) + min(hi, end)) - start) / (end - start)
+        if "chord_fraction" in control:
+            fraction = lerp(*control["chord_fraction"], t)
+        else:
+            fraction = lerp(*numbers(airframe, control["chord"]), t) / chord
+        towards = dot(DIRECTIONS[part["moves"][1]], normal)
+        if part["moves"][0] != "aft" or abs(towards) < 0.5:
+            raise ValueError("{}: `moves` must take the trailing edge along the surface's lift direction".format(name))
+        out.append({
+            "input": part["control"],
+            "sense": float(part["sense"]),
+            "sign": -math.copysign(1.0, towards),
+            "min": math.radians(part["travel"][0]),
+            "max": math.radians(part["travel"][1]),
+            "chord_fraction": fraction,
+            "span_fraction": overlap / (hi - lo),
+        })
+    return out
+
+
+def surface_strips(airframe, surface):
+    """One surface cut into strips, in body axes. A mirrored surface runs from the left tip to the right."""
+    metre = airframe["units"]["length_m"]
+    axis = {"bl": 1, "wl": 2}[surface["span_axis"]]
+    stations = [numbers(airframe, s) for s in surface["stations"]]
+    cuts = edges(stations, axis, surface["strips"])
+    aft = (-1.0, 0.0, 0.0)
+
+    def half(mirrored):
+        flip = (lambda p: (p[0], -p[1], p[2])) if mirrored else (lambda p: p)
+        strips = []
+        for lo, hi in zip(cuts, cuts[1:]):
+            ends = [station_at(stations, axis, c) for c in (lo, hi)]
+            leading = [flip(body(airframe, e[:3])) for e in ends]
+            # The line always runs the same way along the surface.
+            if mirrored:
+                ends, leading = ends[::-1], leading[::-1]
+            span = unit(sub(leading[1], leading[0]))
+            chord_dirs = [rotate(aft, span, math.radians(e[4])) for e in ends]
+            quarter = [add(le, scale(d, 0.25 * e[3] * metre)) for le, d, e in zip(leading, chord_dirs, ends)]
+            chord = 0.5 * (ends[0][3] + ends[1][3])
+            chord_dir = unit(add(*chord_dirs))
+            normal = unit(cross(chord_dir, sub(quarter[1], quarter[0])))
+            strips.append({
+                "surface": surface["name"],
+                "section": surface["section"],
+                "a": quarter[0],
+                "b": quarter[1],
+                "chord": chord * metre,
+                "chord_dir": chord_dir,
+                "controls": strip_controls(airframe, surface, axis, min(lo, hi), max(lo, hi), chord, normal, mirrored),
+                "aspect_factor": surface.get("aspect_factor", 1.0),
+                "beside_body": surface.get("beside_body", False),
+            })
+        return strips[::-1] if mirrored else strips
+
+    return half(True) + half(False) if surface.get("mirror") else half(False)
+
+
+def profile_body(airframe, spec):
+    """A body given as cross-sections [FS, top WL, bottom WL, half width, ...]: its areas, volume and centre line."""
+    metre = airframe["units"]["length_m"]
+    sections = af.at(airframe, spec["sections"])
+    fullness = spec["fullness"]
+    area = lambda s: fullness * (s[1] - s[2]) * 2.0 * s[3]
+    side = plan = volume = moment_fs = moment_wl = 0.0
+    for s0, s1 in zip(sections, sections[1:]):
+        length = s1[0] - s0[0]
+        heights = [s[1] - s[2] for s in (s0, s1)]
+        panel = 0.5 * (heights[0] + heights[1]) * length
+        side += panel
+        plan += (s0[3] + s1[3]) * length
+        volume += 0.5 * (area(s0) + area(s1)) * length
+        moment_fs += panel * 0.5 * (s0[0] + s1[0])
+        moment_wl += panel * 0.25 * (s0[1] + s0[2] + s1[1] + s1[2])
+    at = body(airframe, (moment_fs / side, 0.0, moment_wl / side))
+    profile = []
+    for s in sections:
+        x, y, z = body(airframe, (s[0], 0.0, 0.5 * (s[1] + s[2])))
+        profile.append([x, y, z, math.sqrt(area(s) / math.pi) * metre])
+    return {
+        "at": at,
+        "areas": [max(area(s) for s in sections) * metre**2, side * metre**2, plan * metre**2],
+        "volume": volume * metre**3,
+        "profile": profile,
+    }
+
+
+def bodies(airframe, flight):
+    out = []
+    for spec in airframe["aero"].get("body", []):
+        if "sections" in spec:
+            geometry = profile_body(airframe, spec)
+        else:
+            metre = airframe["units"]["length_m"]
+            geometry = {
+                "at": body(airframe, numbers(airframe, spec["at"])),
+                "areas": [a * metre**2 for a in numbers(airframe, spec["areas"])],
+            }
+        names = [spec["name"]] + ([spec["mirror_name"]] if "mirror_name" in spec else [])
+        for i, name in enumerate(names):
+            behaviour = flight.get("bodies", {}).get(spec["name"])
+            if behaviour is None:
+                raise ValueError("flight file has no [bodies.{}]".format(spec["name"]))
+            at = geometry["at"] if i == 0 else (geometry["at"][0], -geometry["at"][1], geometry["at"][2])
+            out.append({**geometry, **behaviour, "name": name, "at": at})
+    return out
+
+
+def propeller(airframe, flight):
+    spec = airframe["aero"]["propeller"]
+    metre = airframe["units"]["length_m"]
+    radius = 0.5 * af.number(airframe, spec["diameter"]) * metre
+    pitch = af.number(airframe, spec["pitch"]) * metre
+    stations = [
+        {"radius": x * radius, "chord": c * radius, "pitch": math.atan(pitch / (2.0 * math.pi * x * radius))}
+        for x, c in spec["blade"]
+    ]
+    up, right = math.radians(spec.get("axis_up", 0.0)), math.radians(spec.get("axis_right", 0.0))
+    return {
+        **flight["propeller"],
+        "hub": body(airframe, numbers(airframe, spec["hub"])),
+        "axis": unit((math.cos(up) * math.cos(right), math.sin(right), -math.sin(up))),
+        "radius": radius,
+        "blades": af.number(airframe, spec["blades"]),
+        "direction": {"clockwise": 1.0, "counterclockwise": -1.0}[spec["rotation"]],
+        "stations": stations,
+    }
+
+
+def build(airframe, flight):
+    """The flight model file's contents."""
+    out = {k: v for k, v in flight.items() if k not in ("bodies", "fit")}
+    out["strips"] = [s for surface in airframe["aero"]["surface"] for s in surface_strips(airframe, surface)]
+    out["bodies"] = bodies(airframe, flight)
+    out["propeller"] = propeller(airframe, flight)
+    return out
+
+
+def main(argv):
+    args = parse_args(argv)
+    with open(args.airframe, "rb") as f:
+        airframe = tomllib.load(f)
+    with open(args.flight, "rb") as f:
+        flight = tomllib.load(f)
+    with open(args.out, "w") as f:
+        json.dump(build(airframe, flight), f, indent=1)
+        f.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
