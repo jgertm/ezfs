@@ -1,0 +1,41 @@
+"""Chrome for Testing, with the shared libraries it needs.
+
+A headless Chrome that runs on a machine with no GPU, no display and no
+browser installed. It carries SwiftShader, a software Vulkan, which gives
+it a WebGPU adapter anywhere.
+
+- `@chrome//:headless_shell` is Google's prebuilt chrome-headless-shell.
+  https://googlechromelabs.github.io/chrome-for-testing/
+- `@chrome//:libs` is every shared library it links against, from Debian
+  packages pinned in libs.lock.json (see resolve.py), and a set of fonts.
+
+Only the dynamic loader and glibc come from the machine, as they do for
+the prebuilt Rust toolchain.
+"""
+
+module(name = "chrome")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "chrome_headless_shell",
+    build_file_content = """
+exports_files(["chrome-headless-shell"])
+
+filegroup(
+    name = "files",
+    srcs = glob(["**"], exclude = ["locales/**", "hyphen-data/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b",
+    strip_prefix = "chrome-headless-shell-linux64",
+    url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-headless-shell-linux64.zip",
+)
+
+debian_libs = use_repo_rule("//:libs.bzl", "debian_libs")
+
+debian_libs(
+    name = "chrome_libs",
+    lock = "//:libs.lock.json",
+)

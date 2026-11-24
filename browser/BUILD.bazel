@@ -1,0 +1,43 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+# Drives the pinned headless Chrome, which has WebGPU on a software
+# Vulkan. Needs no GPU, display or installed browser.
+rust_library(
+    name = "browser",
+    srcs = ["src/lib.rs"],
+    data = [
+        "@chrome//:files",
+        "@chrome//:headless_shell",
+        "@chrome//:libs",
+        "@chrome//:libs_root",
+    ],
+    edition = "2024",
+    rustc_env = {
+        "CHROME": "$(rlocationpath @chrome//:headless_shell)",
+        "LIBS_ROOT": "$(rlocationpath @chrome//:libs_root)",
+    },
+    # The pinned Chrome is the Linux x86-64 build.
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:base64",
+        "@crates//:serde_json",
+        "@crates//:tungstenite",
+        "@rules_rust//rust/runfiles",
+    ],
+)
+
+# Loads a page and saves a picture of it:
+#   bazelisk run //browser:capture -- http://localhost:8765/ /tmp/a.png
+rust_binary(
+    name = "capture",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    deps = [
+        ":browser",
+        "@crates//:clap",
+    ],
+)

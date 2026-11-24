@@ -1,0 +1,27 @@
+exports_files(["libs.lock.json"])
+
+alias(
+    name = "headless_shell",
+    actual = "@chrome_headless_shell//:chrome-headless-shell",
+    visibility = ["//visibility:public"],
+)
+
+# Everything chrome-headless-shell loads from beside itself: resources,
+# ANGLE and SwiftShader.
+alias(
+    name = "files",
+    actual = "@chrome_headless_shell//:files",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "libs_root",
+    actual = "@chrome_libs//:ROOT",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "libs",
+    actual = "@chrome_libs//:files",
+    visibility = ["//visibility:public"],
+)
