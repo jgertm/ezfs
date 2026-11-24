@@ -1,8 +1,8 @@
 # Aircraft
 
-`light_single.toml` is the aircraft the app flies today: flight model
-coefficients and a box model in one file. Newer aircraft get a directory
-each, built with the macros in `aircraft.bzl`:
+An aircraft is a directory, built with the macros in `aircraft.bzl`. The
+app flies `c172sp/`. `light_single.toml` is a flight model on its own,
+which the simulation's tests fly (`sim/tests/flight.rs`).
 
 | File | What |
 |---|---|
@@ -10,7 +10,7 @@ each, built with the macros in `aircraft.bzl`:
 | `model.py` | `build(airframe)`: the shape as a model description (see `tools/blender/README.md`) |
 | `flight.toml` | Flight model, same schema as `light_single.toml` |
 | `reference/*.toml` | Published performance and loading data, with citations, for validating the flight model |
-| `flight_test.rs` | Loads `flight.toml` and flies it |
+| `flight_test.rs` | Loads `flight.toml` and flies it, and holds it to the built model |
 | `README.md` | Sources, what is exact and what is not, anything a reader must know |
 | `BUILD.bazel` | `aircraft_model(...)`, `aircraft_reference(...)`, `aircraft_flight(...)` |
 
@@ -40,8 +40,8 @@ All three are right-handed. From station (FS, BL, WL), scaled to metres:
     model = (BL, WL, FS)
     body  = (FS_cg - FS, BL, WL_cg - WL)
 
-The model frame is the renderer's body frame (`app/src/scene.rs`) moved
-to the datum. The origin is the datum rather than the centre of gravity
+The renderer draws in the model frame (`app/src/scene.rs` places it so
+that `reference_cg` is where the simulation is). The origin is the datum rather than the centre of gravity
 because the centre of gravity moves with loading and the airframe does
 not. A model file records one reference centre of gravity, the loading
 its `flight.toml` describes.
@@ -54,8 +54,9 @@ glTF 2.0 binary, one file per aircraft.
   holds `name`, `icao_type`, `units`, `axes`, `origin`, `reference_cg`
   (model frame, metres), `reference_weight_kg`, `ground_y` (height of the
   ground under the wheels with the aircraft standing normally),
-  `controls` (the inputs the moving parts respond to, see below) and
-  `sources`.
+  `pilot_eye` (where the pilot's eyes are, model frame: the cockpit
+  camera), `controls` (the inputs the moving parts respond to, see below)
+  and `sources`.
 - One node per part, named in lower snake case with `_left` or `_right`
   last (`aileron_left`, `main_wheel_right`). A part that moves with
   another is its child (`elevator_tab` under `elevator`, wheels under gear
@@ -65,6 +66,14 @@ glTF 2.0 binary, one file per aircraft.
   hinge line, the wheel's axle, the propeller hub.
 - Materials are flat: base colour, metallic and roughness. No textures
   and no texture coordinates. Normals are included.
+- Surfaces are closed and single sided, wound counter-clockwise seen from
+  outside: the renderer does not draw their backs, and refuses a
+  material marked `doubleSided`.
+- At most 64 nodes and 32 materials, which is what the renderer takes in
+  one draw.
+
+`model/` is the loader: it reads exactly this, and its tests read the
+built Cessna.
 
 ### Moving parts
 
@@ -97,8 +106,35 @@ Where the simulation already has a control, its sign is kept
 aircraft with other inputs (spoilers, gear retraction, a second
 propeller) declares them under new names; nothing else needs to change.
 
-`render_model.py` and the model test both pose nodes through these
-records, so the convention is exercised on every build.
+`render_model.py`, the model test and the simulator (`model::pose`) all
+pose nodes through these records, so the convention is exercised on every
+build.
+
+### What the simulator drives
+
+The app (`app/src/scene.rs`) gives these inputs values; a node driven by
+any other name stays as drawn.
+
+| Input | Value |
+|---|---|
+| `elevator`, `aileron`, `rudder` | The flight model's surface commands, -1 to 1 |
+| `elevator_trim` | Pitch trim, -1 to 1 |
+| `nose_wheel_steering` | The steering angle the flight model gives the pedals, as a fraction of the node's travel |
+| `propeller` | Radians turned, from the flight model's engine speed |
+| `wheel` | Radians rolled. Each node gets the distance rolled over its own radius, which is the height of its origin above `ground_y`, so wheels of different sizes turn at different rates |
+
+Gear legs are found by position, not by name. A limited node whose lowest
+point, at its negative stop, coincides with one of the flight model's
+contact points is that contact's leg, and is moved so that the wheel
+rises by as much as the contact is pressed into the ground. So:
+
+- a strut or leg that gives under load is a `hinge` or `slide` whose
+  negative limit is the position with no weight on the wheels and whose
+  zero is the aircraft standing normally;
+- the flight model's contact point for that wheel is the bottom of the
+  tyre at that negative limit, and its spring is as stiff as it takes to
+  carry the wheel's share of the reference weight at zero. `c172sp/
+  flight.toml` shows the sum.
 
 ## Airframe files
 
@@ -186,6 +222,7 @@ In the manufacturer's station frame and units.
 | `[units]` | `length`, `weight` (names, for readers) and `length_m`, `weight_kg` (one unit in SI). Angles are degrees |
 | `[sources.<key>]` | As above |
 | `[cg.reference]` | `weight`, `fs`, `wl` (and `bl` if off the centreline): the loading `flight.toml` describes |
+| `[cabin.pilot_eye]` | `fs`, `bl`, `wl`: where the pilot's eyes are |
 | `[livery.materials.<name>]` | `color` (linear RGB), `metallic`, `roughness`: every material the model uses |
 | `[controls.<name>]` | `positive`, and `range` or `unit = "rad"` |
 | `[parts.<node>]` | One per moving node, below |
@@ -277,7 +314,11 @@ handbook disagrees with itself, and say so in `notes`.
 `flight.toml` uses the schema of `light_single.toml`, in body axes at
 `[cg.reference]`. Say in its header which numbers are sourced and which
 are not. `flight_test.rs` loads it with `include_str!("flight.toml")`
-and at least stands the aircraft on its wheels and takes off.
+and at least stands the aircraft on its wheels and takes off. It can
+read the built model too (`model::load` on `assets/aircraft/<id>/
+<id>.glb`), and should check that the aircraft stands where the model is
+drawn and that its contact points are where the wheels hang, as
+`c172sp/flight_test.rs` does.
 
 ### 6. `BUILD.bazel` and `README.md`
 

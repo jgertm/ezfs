@@ -129,6 +129,14 @@ baggage_area_2 = 123.0        # FS 108 to 142, 50 lb
 fuel = 48.0
 oil = -13.1
 
+[cabin.pilot_eye]
+source = "poh:6-9"
+basis = "estimated"
+note = "Where the pilot's eyes are, in the left front seat. FS is the published front seat arm (adjustable 34 to 46); the butt line and waterline are typical of the type and in no source we hold."
+fs = 37.0
+bl = -9.5
+wl = 13.0
+
 # ---------------------------------------------------------------------------
 # Fuselage
 
@@ -335,6 +343,13 @@ ground_wl = -49.6
 main_leg_root = [60.0, 12.0, -29.0]
 main_leg_diameter = 2.0
 nose_strut_top = [-2.5, 0.0, -24.0]
+
+[gear.unloaded]
+source = "poh:1-3"
+basis = "derived"
+note = "The bottom of each tyre with no weight on the wheels: the nose strut at its extension limit (parts.nose_strut, 3 in along a strut raked 21.8 degrees) and the main legs at theirs (parts.main_gear_leg_*, 2 degrees about the leg root). Both limits are estimates. The flight model's springs start here and carry the reference weight at ground_wl, so the aircraft stands as drawn."
+nose = [-8.614, 0.0, -52.385]         # FS, BL, WL
+main = [57.5, 49.813, -50.928]        # right-hand wheel
 
 [gear.tires]
 source = "tcds:p20, mm:6-10-00 p2"
@@ -826,19 +841,26 @@ mean_abs = "parts.nose_gear_steering.pedal_travel"
 unit = "angle"
 tolerance = 1e-4
 
+[[flight_check]]
+field = "engine.max_rpm"
+equals = "propeller.max_rpm"
+scale = 1.0
+tolerance = 0.5
+
 # Contact points: [FS, BL, WL] here, body axes at the reference CG there.
+# They are the tyres with the gear unloaded; see [gear.unloaded].
 [[flight_check]]
 field = "contacts.nose.pos"
-station = ["gear.nose_axle.0", 0.0, "gear.ground_wl"]
+station = ["gear.unloaded.nose.0", 0.0, "gear.unloaded.nose.2"]
 tolerance = 1e-3
 
 [[flight_check]]
 field = "contacts.right main.pos"
-station = ["gear.main_axle.0", "gear.main_axle.1", "gear.ground_wl"]
+station = ["gear.unloaded.main.0", "gear.unloaded.main.1", "gear.unloaded.main.2"]
 tolerance = 1e-3
 
 [[flight_check]]
 field = "contacts.left main.pos"
-station = ["gear.main_axle.0", "gear.main_axle.1", "gear.ground_wl"]
+station = ["gear.unloaded.main.0", "gear.unloaded.main.1", "gear.unloaded.main.2"]
 mirror = true
 tolerance = 1e-3

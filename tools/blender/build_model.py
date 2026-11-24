@@ -44,6 +44,9 @@ def load_build(path):
 def make_material(name, spec):
     material = bpy.data.materials.new(name)
     material.use_nodes = True
+    # Every piece is a closed shape seen from outside, so its materials are
+    # single sided; the exporter writes `doubleSided` otherwise.
+    material.use_backface_culling = True
     shader = material.node_tree.nodes["Principled BSDF"]
     shader.inputs["Base Color"].default_value = (*spec["color"], 1.0)
     shader.inputs["Metallic"].default_value = spec["metallic"]

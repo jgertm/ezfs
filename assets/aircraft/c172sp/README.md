@@ -92,10 +92,23 @@ transcribed as printed, with a note.
 
 ## Flight model
 
-`flight.toml` is in the simulation's existing schema. Mass, wing
-geometry, power, control travel and wheel positions come from
-`airframe.toml` and a test keeps them equal. The aerodynamic
-coefficients and inertia are still the textbook values of
+`flight.toml` is in the simulation's existing schema, and is what the app
+flies. Mass, wing geometry, power, rated engine speed, control travel and
+wheel positions come from `airframe.toml` and a test keeps them equal.
+The aerodynamic coefficients and inertia are still the textbook values of
 `light_single.toml`: the file flies, but has not been tuned against
 `reference/`. The schema has one travel per control surface, so the
 unequal up and down travels are averaged there.
+
+The gear springs start where the model's wheels hang with no weight on
+them (`[gear.unloaded]` in `airframe.toml`: the nose strut 3 in out, the
+main legs 2 degrees down) and are as stiff as it takes to carry 2550 lb
+at the drawn height, which makes 32.7 kN/m at the nose and 134 kN/m at
+each main wheel. Both extension limits are estimates, so the stiffnesses
+are too; what is exact is that the parked aircraft stands level on the
+three-view's ground line, which `flight_test.rs` checks against the built
+model. Idle engine speed (600 RPM) is assumed.
+
+The pilot's eye point (`[cabin.pilot_eye]`) is an estimate: the front
+seat's published arm, with a typical height and offset. The model has no
+cabin interior.

@@ -48,6 +48,8 @@ that meet exactly, lofted bodies with rows of points pinned to given
 heights, bodies of revolution.
 
 `build_model.py` is the only place a description meets Blender. It makes
-one object per part, recomputes normals, marks sharp edges and exports.
+one object per part, recomputes normals so that every closed piece faces
+outwards, marks sharp edges and exports. Materials are single sided,
+which the simulator's renderer relies on.
 
 The output is reproducible: building twice gives the same bytes.

@@ -1,0 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "model",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:glam",
+        "@crates//:gltf",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+# Reads the real Cessna and moves its parts.
+rust_test(
+    name = "c172sp_test",
+    size = "small",
+    srcs = ["tests/c172sp.rs"],
+    data = ["//assets/aircraft/c172sp"],
+    edition = "2024",
+    deps = [
+        ":model",
+        "@crates//:glam",
+    ],
+)

@@ -1,6 +1,8 @@
 //! The 172S flight model file loads and flies: parked, it stays put on its
-//! wheels; at full power it takes off and climbs.
+//! wheels, standing the way the model is drawn; at full power it takes off
+//! and climbs.
 
+use glam::{DVec3, Vec3};
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telemetry};
 
 /// An earth with no terrain: the ground is the ellipsoid.
@@ -23,19 +25,93 @@ fn fly(ac: &Aircraft, start: State, duration: f64, pilot: impl Fn(&State, &Telem
     })
 }
 
+fn model() -> model::Model {
+    // Bazel runs tests among their data files.
+    model::load(&std::fs::read("assets/aircraft/c172sp/c172sp.glb").unwrap()).unwrap()
+}
+
+/// A point of the model in the flight model's body axes: forward, right
+/// and down from the reference centre of gravity.
+fn to_body(model: &model::Model, point: Vec3) -> DVec3 {
+    let from_cg = (point - model.aircraft.reference_cg).as_dvec3();
+    DVec3::new(-from_cg.z, from_cg.x, -from_cg.y)
+}
+
 #[test]
-fn stands_on_its_wheels() {
+fn stands_on_its_wheels_as_drawn() {
     let ac = aircraft();
+    let model = model();
     let brakes = Controls { brake: 1.0, ..Controls::default() };
-    let end = fly(&ac, parked(&ac), 20.0, |_, _| brakes);
+    let start = parked(&ac);
+    let end = fly(&ac, start, 20.0, |_, _| brakes);
     let t = telemetry(&ac, EARTH, &end);
 
     assert!(!end.crashed);
     assert!(t.on_ground);
     assert!(end.vel.length() < 0.01, "still moving at {}", end.vel);
-    assert!(t.pitch.abs() < 0.05, "sits at pitch {}", t.pitch);
-    assert!(t.roll.abs() < 0.01, "sits at roll {}", t.roll);
-    assert!((0.8..1.4).contains(&t.height), "sits {} m up", t.height);
+    // It was put down the way it stands: nothing settles or bounces.
+    assert!((end.pos - start.pos).length() < 0.002, "moved {} m", (end.pos - start.pos).length());
+    // The model is drawn level with its tyres on the ground, and that is
+    // where the springs hold the flight model.
+    let drawn = (model.aircraft.reference_cg.y - model.aircraft.ground_y) as f64;
+    assert!((t.height - drawn).abs() < 0.003, "sits {} m up, drawn {drawn}", t.height);
+    assert!(t.pitch.abs() < 0.002, "sits at pitch {}", t.pitch);
+    assert!(t.roll.abs() < 0.001, "sits at roll {}", t.roll);
+}
+
+#[test]
+fn springs_start_where_the_wheels_hang() {
+    let ac = aircraft();
+    let model = model();
+    // The gear with no weight on it.
+    let extended = model::pose(&model, |_, a| match a.control.as_str() {
+        "nose_strut" | "main_gear_flex" => -1.0,
+        _ => 0.0,
+    });
+    for (contact, wheel) in [("nose", "nose_wheel"), ("left main", "main_wheel_left"), ("right main", "main_wheel_right")] {
+        let node = model.node(wheel).unwrap();
+        let to_model = extended[node];
+        let axle = to_body(&model, to_model.transform_point3(Vec3::ZERO));
+        let lowest = model::triangles(&model, node)
+            .flatten()
+            .map(|p| to_body(&model, to_model.transform_point3(p)).z)
+            .fold(f64::MIN, f64::max);
+        let pos = ac.contacts.iter().find(|c| c.name == contact).unwrap().pos;
+        let apart = pos - DVec3::new(axle.x, axle.y, lowest);
+        assert!(apart.abs().max_element() < 0.005, "{contact}: {pos} is {apart} from the tyre");
+    }
+}
+
+#[test]
+fn gear_legs_follow_the_springs() {
+    let ac = aircraft();
+    let model = model();
+    let reference_cg = model.aircraft.reference_cg;
+    let contacts: Vec<Vec3> = ac
+        .contacts
+        .iter()
+        .map(|c| reference_cg + Vec3::new(c.pos.y as f32, -c.pos.z as f32, -c.pos.x as f32))
+        .collect();
+    let legs = model::legs(&model, &contacts);
+    let mut found: Vec<(&str, &str)> = legs
+        .iter()
+        .map(|leg| (model.nodes[leg.node].name.as_str(), ac.contacts[leg.contact].name.as_str()))
+        .collect();
+    found.sort();
+    assert_eq!(found, [
+        ("main_gear_leg_left", "left main"),
+        ("main_gear_leg_right", "right main"),
+        ("nose_strut", "nose"),
+    ]);
+    // In the air the gear hangs; parked, each leg is where it is drawn.
+    let depths = sim::ground::contact_depths(&ac, EARTH, &parked(&ac));
+    for leg in &legs {
+        assert_eq!(leg.input(0.0), -1.0);
+        assert_eq!(leg.input(-1.0), -1.0);
+        let standing = leg.input(depths[leg.contact] as f32);
+        assert!(standing.abs() < 0.05, "{} stands at {standing}", model.nodes[leg.node].name);
+        assert_eq!(leg.input(1.0), 1.0);
+    }
 }
 
 #[test]

@@ -548,6 +548,7 @@ def gear_parts(airframe):
 def metadata(airframe):
     """What a loader needs besides geometry, in SI and the model file's axes."""
     cg, gear, units = airframe["cg"]["reference"], airframe["gear"], airframe["units"]
+    eye = airframe["cabin"]["pilot_eye"]
     metre = units["length_m"]
     to_model = lambda fs, bl, wl: [bl * metre, wl * metre, fs * metre]
     return {
@@ -559,6 +560,7 @@ def metadata(airframe):
         "reference_cg": to_model(cg["fs"], 0.0, cg["wl"]),
         "reference_weight_kg": cg["weight"] * units["weight_kg"],
         "ground_y": gear["ground_wl"] * metre,
+        "pilot_eye": to_model(eye["fs"], eye["bl"], eye["wl"]),
         "controls": airframe["controls"],
         "sources": {key: "{} ({}), {}".format(s["title"], s.get("number", "-"), s.get("revision", "")) for key, s in airframe["sources"].items()},
     }

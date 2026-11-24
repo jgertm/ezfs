@@ -28,6 +28,7 @@ aircraft_flight(
     name = "flight",
     airframe = "airframe.toml",
     flight = "flight.toml",
+    model = ":c172sp",
     test_srcs = ["flight_test.rs"],
     visibility = ["//visibility:public"],
 )

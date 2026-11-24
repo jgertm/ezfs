@@ -24,12 +24,13 @@ against them) and `:reference_test`.
         name = "flight",
         airframe = "airframe.toml",
         flight = "flight.toml",
+        model = ":c172sp",
         test_srcs = ["flight_test.rs"],
     )
 
 gives `:flight_consistency_test` (the flight model states the same
 airplane as the airframe data) and `:flight_test` (the simulation flies
-it). See assets/aircraft/README.md for what each aircraft directory holds.
+it, with the built model at hand to compare against). See assets/aircraft/README.md for what each aircraft directory holds.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -143,7 +144,7 @@ aircraft_reference = macro(
     },
 )
 
-def _aircraft_flight_impl(name, visibility, airframe, flight, test_srcs):
+def _aircraft_flight_impl(name, visibility, airframe, flight, model, test_srcs):
     native.exports_files([flight.name], visibility = visibility)
     py_test(
         name = name + "_consistency_test",
@@ -165,8 +166,13 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, test_srcs):
         size = "small",
         srcs = test_srcs,
         compile_data = [flight],
+        data = [model],
         edition = "2024",
-        deps = ["//sim"],
+        deps = [
+            "//model",
+            "//sim",
+            "@crates//:glam",
+        ],
     )
 
 aircraft_flight = macro(
@@ -175,6 +181,7 @@ aircraft_flight = macro(
     attrs = {
         "airframe": attr.label(mandatory = True, configurable = False, doc = "The airframe TOML, whose [[flight_check]] entries say what the two files share."),
         "flight": attr.label(mandatory = True, configurable = False, doc = "The flight model TOML."),
-        "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust test that loads the flight model with include_str! and flies it."),
+        "model": attr.label(mandatory = True, configurable = False, doc = "The aircraft_model target; the test finds its `.glb` among its data files."),
+        "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust test that loads the flight model with include_str! and flies it. It may use the `sim`, `model` and `glam` crates."),
     },
 )

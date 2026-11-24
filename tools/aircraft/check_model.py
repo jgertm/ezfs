@@ -212,7 +212,7 @@ def convention_problems(nodes, airframe, max_triangles):
     if len(roots) != 1 or "aircraft" not in nodes[roots[0]]["extras"]:
         return ["expected one root node carrying an 'aircraft' record"], None
     root = nodes[roots[0]]["extras"]["aircraft"]
-    for key in ("name", "units", "axes", "origin", "reference_cg", "reference_weight_kg", "ground_y", "controls", "sources"):
+    for key in ("name", "units", "axes", "origin", "reference_cg", "reference_weight_kg", "ground_y", "pilot_eye", "controls", "sources"):
         if key not in root:
             problems.append("root record lacks {!r}".format(key))
     metre, cg = airframe["units"]["length_m"], airframe["cg"]["reference"]
@@ -221,6 +221,8 @@ def convention_problems(nodes, airframe, max_triangles):
         problems.append("reference_cg {} is not the airframe's {}".format(root.get("reference_cg"), expected))
     if abs(root.get("reference_weight_kg", 0.0) - cg["weight"] * airframe["units"]["weight_kg"]) > 1e-6:
         problems.append("reference_weight_kg is not the airframe's reference weight")
+    if len(root.get("pilot_eye", [])) != 3:
+        problems.append("pilot_eye must be a point: [x, y, z] in the model frame")
     if root.get("controls") != airframe["controls"]:
         problems.append("root controls differ from the airframe's [controls]")
     for name, control in airframe["controls"].items():
