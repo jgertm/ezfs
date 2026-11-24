@@ -4,8 +4,10 @@ filegroup(
     srcs = [
         "index.html",
         "//app",
-        "//assets:aircraft",
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/c172sp:flight.toml",
         "//assets/geoid:egm2008",
+        "//assets/terrain",
         "//render:shaders",
     ],
     visibility = ["//visibility:public"],

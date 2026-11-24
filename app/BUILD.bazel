@@ -12,7 +12,7 @@ rust_shared_library(
     # Embedded in optimised builds; fetched at runtime otherwise.
     compile_data = select({
         ":opt": [
-            "//assets:aircraft",
+            "//assets/aircraft/c172sp:flight.toml",
             "//render:shaders",
         ],
         "//conditions:default": [],
@@ -25,6 +25,8 @@ rust_shared_library(
     edition = "2024",
     target_compatible_with = ["@platforms//cpu:wasm32"],
     deps = [
+        "@crates//:futures-util",
+        "//model",
         "//render",
         "//sim",
         "//terrain",

@@ -2,6 +2,7 @@
 //! snapshot of `Flight` survives a page reload.
 
 use std::collections::HashSet;
+use std::f64::consts::TAU;
 
 use serde::{Deserialize, Serialize};
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, step};
@@ -28,6 +29,10 @@ pub struct Flight {
     pub chase_heading: f64,
     /// Frame time not yet consumed by fixed simulation steps, s.
     pub leftover: f64,
+    /// How far the propeller has turned, rad, less whole turns.
+    pub propeller: f64,
+    /// How far the wheels have rolled along the ground, m.
+    pub rolled: f64,
 }
 
 /// One-shot actions, triggered on key press.
@@ -60,6 +65,8 @@ impl Flight {
             paused: false,
             chase_heading: site.heading,
             leftover: 0.0,
+            propeller: 0.0,
+            rolled: 0.0,
         }
     }
 
@@ -120,6 +127,9 @@ fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
     current + (target - current).clamp(-rate * dt, rate * dt)
 }
 
+/// How far pitch trim goes either way, as a fraction of the stick's travel.
+pub const TRIM_RANGE: f64 = 0.5;
+
 /// Turns held keys into control positions. A key is all or nothing, so
 /// the stick travels toward the key at a limited rate and springs back
 /// when released; throttle and trim stay where they are left.
@@ -133,7 +143,7 @@ pub fn shape(prev: &Controls, keys: &Keys, dt: f64) -> Controls {
         yaw: stick(prev.yaw, axis(keys, &["KeyE"], &["KeyQ"])),
         throttle: (prev.throttle + 0.5 * dt * axis(keys, &["KeyR", "PageUp"], &["KeyF", "PageDown"]))
             .clamp(0.0, 1.0),
-        trim: (prev.trim + 0.1 * dt * axis(keys, &["KeyG"], &["KeyT"])).clamp(-0.5, 0.5),
+        trim: (prev.trim + 0.1 * dt * axis(keys, &["KeyG"], &["KeyT"])).clamp(-TRIM_RANGE, TRIM_RANGE),
         brake: axis(keys, &["Space"], &[]),
     }
 }
@@ -154,11 +164,19 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, keys: &Keys, dt: f64)
     let state = (0..steps as usize)
         .fold(flight.state, |s, _| step(ac, earth, &s, &controls, DT));
 
-    let heading = sim::telemetry(ac, earth, &state).heading;
+    let telemetry = sim::telemetry(ac, earth, &state);
+    let heading = telemetry.heading;
     let follow = 1.0 - (-3.0 * dt).exp();
+    // What turns for show: the propeller with the engine, the wheels with
+    // the ground. A wrecked aircraft's engine has stopped.
+    let simulated = steps * DT;
+    let turning = if state.crashed { 0.0 } else { sim::aero::engine_rpm(ac, controls.throttle) * TAU / 60.0 };
+    let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,
         controls,
+        propeller: (flight.propeller + turning * simulated).rem_euclid(TAU),
+        rolled: flight.rolled + rolling * simulated,
         chase_heading: flight.chase_heading
             + follow * angle_between(flight.chase_heading, heading),
         leftover: time - steps * DT,

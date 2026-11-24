@@ -8,8 +8,12 @@ mod hud;
 #[cfg(feature = "hot_reload")]
 mod reload;
 mod scene;
+mod start;
+mod terrain_view;
+mod tiles;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
@@ -19,10 +23,11 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, Window};
 use airport::Site;
 use flight::{Flight, Keys};
 use hud::Hud;
-use render::Renderer;
+use render::{Renderer, View};
 use scene::Visual;
 use sim::{Aircraft, Earth};
-use terrain::Geoid;
+use terrain::{Geoid, TileId, Tiles};
+use tiles::SharedTiles;
 
 /// Longest frame the simulation will try to catch up on, s. A tab that
 /// was in the background resumes instead of fast-forwarding.
@@ -34,6 +39,12 @@ struct App {
     aircraft: Aircraft,
     visual: Visual,
     geoid: Geoid,
+    terrain: SharedTiles,
+    /// The bounds of every tile that has a mesh in the renderer.
+    meshes: HashMap<TileId, terrain_view::Bounds>,
+    /// When each loaded tile was last of use, as a frame count.
+    last_used: HashMap<TileId, u64>,
+    frame: u64,
     site: Site,
     flight: Flight,
     keys: Keys,
@@ -41,19 +52,40 @@ struct App {
     hud: Hud,
     last_frame: Option<f64>,
     frames: hud::FrameCounter,
+    /// Whether the page has been told that the picture is complete.
+    settled: bool,
+    /// Draw nothing until the picture is complete.
+    still: bool,
 }
 
 type Shared = Rc<RefCell<App>>;
 
-/// Runs `f` with the earth as it currently is: no terrain yet, so the
-/// ground everywhere is the sea.
-fn with_earth<R>(geoid: &Geoid, f: impl FnOnce(&Earth) -> R) -> R {
+/// Runs `f` with the earth as it is currently known: the ground from the
+/// terrain tiles that are loaded, and the sea where none is.
+fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
+    let ground = |lat: f64, lon: f64| {
+        tiles
+            .height(lat.to_degrees(), lon.to_degrees())
+            .unwrap_or_else(|| sea_level(lat, lon))
+    };
     f(&Earth {
-        ground: &sea_level,
+        ground: &ground,
         sea_level: &sea_level,
     })
 }
+
+/// How far ahead of the aircraft terrain is loaded for the flight model,
+/// in degrees: about three kilometres.
+const TERRAIN_REACH: f64 = 0.03;
+
+/// Below this height above the ground, m, the flight waits for the
+/// finest terrain under the aircraft before it carries on.
+const TERRAIN_NEEDED_BELOW: f64 = 300.0;
+
+/// How many terrain tiles are given their meshes in one frame while the
+/// flight is paused.
+const MESHES_WHILE_PAUSED: usize = 12;
 
 fn error(e: impl ToString) -> JsValue {
     JsValue::from_str(&e.to_string())
@@ -86,14 +118,106 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.resize(size.0, size.1);
     }
 
-    let (flight, view, telemetry) = with_earth(&app.geoid, |earth| {
-        let flight = flight::tick(&app.aircraft, earth, &app.flight, &app.keys, dt);
-        let view = scene::view(&app.visual, earth, &app.site, &flight);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state))
+    let cache = app.terrain.borrow();
+    let (flight, view, telemetry, waiting) = with_earth(&app.geoid, &cache.tiles, |earth| {
+        // Close to the ground, the ground must be the real one: hold the
+        // flight until the finest terrain under the aircraft has arrived.
+        let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
+        let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
+        let waiting = !complete && before.height < TERRAIN_NEEDED_BELOW;
+        let flight = if waiting {
+            app.flight
+        } else {
+            flight::tick(&app.aircraft, earth, &app.flight, &app.keys, dt)
+        };
+        let view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight);
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting)
     });
+    // Choose the terrain to draw, and note what would make it better.
+    let (width, height) = app.renderer.size();
+    let eye = terrain_view::Eye {
+        position: view.camera_pos,
+        rotation: view.camera_rot.as_dquat(),
+        fov_y: view.fov_y as f64,
+        aspect: width as f64 / height as f64,
+        pixels: height as f64,
+    };
+    let selection = terrain_view::select(&cache.tiles, &app.meshes, &eye);
+    let needed = tiles::around(
+        &cache.tiles,
+        telemetry.lat.to_degrees(),
+        telemetry.lon.to_degrees(),
+        TERRAIN_REACH,
+    );
+
+    // Give one waiting tile its mesh; more would make the frame late.
+    // While paused nothing moves, so a late frame costs nothing.
+    let meshes = if flight.paused { MESHES_WHILE_PAUSED } else { 1 };
+    for tile in selection.mesh.iter().take(meshes).filter_map(|&id| cache.tiles.get(id)) {
+        let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid);
+        app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
+        app.meshes.insert(tile.id, bounds);
+    }
+    // The picture is complete once nothing would make it better.
+    let settled = selection.fetch.is_empty()
+        && selection.mesh.is_empty()
+        && !waiting
+        && cache.is_idle();
+    drop(cache);
+    if settled != app.settled {
+        app.settled = settled;
+        if let Some(body) = app.window.document().and_then(|d| d.body()) {
+            let _ = body.set_attribute("data-settled", &settled.to_string());
+        }
+    }
+
+    app.frame += 1;
+    for &id in selection.used.iter().chain(&needed) {
+        app.last_used.insert(id, app.frame);
+    }
+    forget_unused(app);
+    // The ground under the aircraft comes first, then the view.
+    tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch));
+
     app.flight = flight;
-    app.renderer.render(&view);
-    app.hud.show(&hud::readouts(&app.flight, &telemetry));
+    app.hud.set("tiles", &selection.draws.len().to_string());
+    if settled || !app.still {
+        let stats = app.renderer.render(&View {
+            terrain: selection.draws,
+            ..view
+        });
+        // Nothing was drawn if the surface was not ready; keep the last counts.
+        if !stats.passes.is_empty() {
+            app.hud.set("triangles", &format!("{:.0}", stats.triangles() as f64 / 1000.0));
+            app.hud.set("draws", &stats.draw_calls().to_string());
+            app.hud.set("memory", &format!("{:.0}", stats.memory_bytes() as f64 / (1 << 20) as f64));
+        }
+    }
+    app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
+}
+
+/// How many frames a tile may go unused before it is dropped, and how
+/// many tiles are kept regardless.
+const KEEP_FRAMES: u64 = 600;
+const KEEP_TILES: usize = 160;
+
+/// Drops tiles, and their meshes, that have been of no use for a while.
+fn forget_unused(app: &mut App) {
+    let mut cache = app.terrain.borrow_mut();
+    let loaded: Vec<TileId> = cache.tiles.loaded().collect();
+    if loaded.len() <= KEEP_TILES {
+        return;
+    }
+    for id in loaded {
+        let idle = app.frame - app.last_used.get(&id).copied().unwrap_or(app.frame);
+        if idle > KEEP_FRAMES {
+            cache.tiles.remove(id);
+            app.last_used.remove(&id);
+            if app.meshes.remove(&id).is_some() {
+                app.renderer.drop_tile(terrain_view::key(id));
+            }
+        }
+    }
 }
 
 fn animate(app: Shared) {
@@ -138,9 +262,12 @@ fn watch_keyboard(app: &Shared) {
             let app = &mut *app.borrow_mut();
             if !event.repeat() {
                 if let Some(command) = flight::command(&code) {
-                    app.flight = with_earth(&app.geoid, |earth| {
+                    let cache = app.terrain.borrow();
+                    let flight = with_earth(&app.geoid, &cache.tiles, |earth| {
                         flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
                     });
+                    drop(cache);
+                    app.flight = flight;
                 }
                 if code == "KeyH" {
                     toggle_help(&app.window);
@@ -188,6 +315,12 @@ fn on_change(app: &Shared, paths: Vec<String>) {
                 Err(e) => e.as_string().unwrap_or_default(),
             });
         }
+        if changed(".glb") {
+            notes.push(match reload_model(&app).await {
+                Ok(()) => "model reloaded".to_string(),
+                Err(e) => e.as_string().unwrap_or_default(),
+            });
+        }
         if changed(".wgsl") {
             notes.push(match reload_shaders(&app).await {
                 Ok(()) => "shaders reloaded".to_string(),
@@ -202,11 +335,20 @@ fn on_change(app: &Shared, paths: Vec<String>) {
 async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
     let text = assets::load(assets::AIRCRAFT).await?;
     let aircraft = Aircraft::from_toml(&text).map_err(error)?;
-    let visual = Visual::from_toml(&text).map_err(error)?;
     let app = &mut *app.borrow_mut();
-    app.renderer.set_cuboids(&scene::cuboids(&visual));
+    app.visual = Visual::new(app.visual.model.clone(), &aircraft);
     app.aircraft = aircraft;
-    app.visual = visual;
+    Ok(())
+}
+
+/// Swaps in the aircraft's model. A model the renderer cannot take
+/// leaves the current one in place.
+#[cfg(feature = "hot_reload")]
+async fn reload_model(app: &Shared) -> Result<(), JsValue> {
+    let model = load_model().await?;
+    let app = &mut *app.borrow_mut();
+    app.renderer.set_model(&model).map_err(error)?;
+    app.visual = Visual::new(model, &app.aircraft);
     Ok(())
 }
 
@@ -214,6 +356,11 @@ async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
 async fn reload_shaders(app: &Shared) -> Result<(), JsValue> {
     let shaders = assets::shaders().await?;
     app.borrow_mut().renderer.set_shaders(&shaders).map_err(error)
+}
+
+async fn load_model() -> Result<model::Model, JsValue> {
+    let file = assets::load_bytes(assets::MODEL).await?;
+    model::load(&file).map_err(|e| error(format!("{}: {e}", assets::MODEL)))
 }
 
 /// Swaps the loading indicator for the HUD panels.
@@ -231,11 +378,19 @@ async fn run() -> Result<(), JsValue> {
         .ok_or("no #view canvas")?
         .dyn_into()?;
 
-    let text = assets::load(assets::AIRCRAFT).await?;
+    // Everything the first frame needs, asked for at once: on a slow
+    // link the round trips would otherwise queue up behind each other.
+    let (text, model, shaders, geoid, terrain) = futures_util::future::try_join5(
+        assets::load(assets::AIRCRAFT),
+        load_model(),
+        assets::shaders(),
+        assets::load_bytes(assets::GEOID),
+        tiles::open(),
+    )
+    .await?;
     let aircraft = Aircraft::from_toml(&text).map_err(error)?;
-    let visual = Visual::from_toml(&text).map_err(error)?;
-    let shaders = assets::shaders().await?;
-    let geoid = Geoid::decode(&assets::load_bytes(assets::GEOID).await?).map_err(error)?;
+    let visual = Visual::new(model, &aircraft);
+    let geoid = Geoid::decode(&geoid).map_err(error)?;
 
     let (width, height) = pixel_size(&window, &canvas);
     canvas.set_width(width);
@@ -245,7 +400,7 @@ async fn run() -> Result<(), JsValue> {
         width,
         height,
         &shaders,
-        &scene::cuboids(&visual),
+        &visual.model,
     )
     .await
     .map_err(error)?;
@@ -257,12 +412,29 @@ async fn run() -> Result<(), JsValue> {
     #[cfg(not(feature = "hot_reload"))]
     let restored = None;
 
+    // The ground under the runway has to be there before an aircraft can
+    // be stood on it.
     let site = airport::site(&airport::KPAO);
+    let start = start::parse(&window.location().search()?).map_err(error)?;
+    let (lat, lon) = start::place(&start, &site);
+    tiles::load_at(&terrain, lat, lon).await?;
+    let flight = restored.unwrap_or_else(|| {
+        with_earth(&geoid, &terrain.borrow().tiles, |earth| {
+            start::flight(&start, &aircraft, earth, &site)
+        })
+    });
+    if start.bare {
+        if let Some(body) = document.body() {
+            let _ = body.class_list().add_1("bare");
+        }
+    }
     let app = Rc::new(RefCell::new(App {
-        flight: restored.unwrap_or_else(|| {
-            with_earth(&geoid, |earth| Flight::on_runway(&aircraft, earth, &site))
-        }),
+        flight,
         geoid,
+        terrain,
+        meshes: HashMap::new(),
+        last_used: HashMap::new(),
+        frame: 0,
         site,
         window,
         canvas,
@@ -273,6 +445,8 @@ async fn run() -> Result<(), JsValue> {
         hud: Hud::new(document),
         last_frame: None,
         frames: hud::FrameCounter::default(),
+        settled: false,
+        still: start.still,
     }));
     {
         let app = &mut *app.borrow_mut();

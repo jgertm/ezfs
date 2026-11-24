@@ -8,6 +8,7 @@ rust_binary(
     data = ["//web:site"],
     edition = "2024",
     tags = ["ibazel_notify_changes"],
+    visibility = ["//gallery:__pkg__"],
     deps = [
         "@crates//:axum",
         "@crates//:clap",

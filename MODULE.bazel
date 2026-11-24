@@ -32,6 +32,14 @@ local_path_override(
     path = "third_party/natural_earth",
 )
 
+# Headless Chrome with a software WebGPU, likewise. Tests drive the real
+# page with it; nothing has to be installed on the machine.
+bazel_dep(name = "chrome")
+local_path_override(
+    module_name = "chrome",
+    path = "third_party/chrome",
+)
+
 # C toolchain for linking host tools and tests. Zig-based, so nothing has
 # to be installed on the machine.
 bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")
@@ -69,7 +77,7 @@ crate.from_cargo(
 )
 use_repo(crate, "crates")
 
-# --- Aircraft models: Python and Blender (see tools/blender/README.md) ---
+# Aircraft models: Python and Blender (see tools/blender/README.md).
 bazel_dep(name = "rules_python", version = "2.5.1")
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
@@ -82,4 +90,3 @@ python.toolchain(
 # the aircraft models.
 blender = use_extension("//tools/blender:repo.bzl", "blender")
 use_repo(blender, "blender")
-# --- end aircraft models ---

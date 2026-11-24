@@ -11,10 +11,47 @@ The only prerequisite is [bazelisk](https://github.com/bazelbuild/bazelisk);
 the Rust and C toolchains are downloaded by Bazel.
 
     tools/ibazel run //server     # dev server with hot reload, port 8765
-    bazelisk test //...           # scripted flights through the flight model
+    bazelisk test //...           # scripted flights, data checks, pictures of the page in a browser
 
 `tools/ibazel run //server -- 9000` picks another port. The server listens
 on all interfaces.
+
+## Testing in a browser
+
+`//gallery:reference_test` loads the real page in a real browser, draws
+each scene of `gallery/scenes.toml` with WebGPU and compares it with its
+picture in `gallery/reference/`. A scene is a place, a height and a
+heading, with the flight paused there. When a picture changes on purpose,
+look at the new one and accept it:
+
+    bazelisk run //gallery:render                       # all scenes, into gallery/reference/
+    bazelisk run //gallery:render -- --only kpao-runway --out /tmp/gallery
+
+`//gallery:webgl2_test` draws one scene in the same browser started
+without WebGPU, checks that the page fell back to WebGL2 and that the
+picture is the one WebGPU drew. `--webgl2` on `//gallery:render` draws any
+scene that way.
+
+`//browser:capture` takes a picture of any page by hand:
+
+    tools/ibazel run //server
+    bazelisk run //browser:capture -- http://localhost:8765/ /tmp/kpao.png \
+        --until "document.body.dataset.settled === 'true'"
+
+The browser is headless Chrome for Testing, downloaded by Bazel together
+with every shared library it links against (`third_party/chrome/`). WebGPU
+runs on SwiftShader, the software Vulkan that Chrome ships, so no GPU,
+display or installed browser is needed; only the dynamic loader and glibc
+(2.36 or later) come from the machine. Linux x86-64 only.
+
+This is Chrome's real WebGPU implementation, so it finds what a browser
+would reject: shaders, limits, buffer and texture usage. It draws on the
+CPU, a frame in several seconds, so it says nothing about speed.
+
+`browser/` drives Chrome over the DevTools protocol: load a page, evaluate
+JavaScript, read the console, take a screenshot. To update Chrome, change
+the version and checksum in `third_party/chrome/MODULE.bazel`; to update
+its libraries, rerun `third_party/chrome/resolve.py`.
 
 ## Hot reload
 
@@ -23,11 +60,58 @@ the browser what changed:
 
 | Change | Effect |
 |---|---|
-| `assets/aircraft/*.toml` | swapped into the running flight |
+| an aircraft's `flight.toml` or `.glb` | swapped into the running flight |
 | `render/shaders/*.wgsl` | pipelines rebuilt; errors shown on the page |
 | Rust code, `index.html` | page reloads and the flight resumes where it was |
 
 Builds with `-c opt` embed the assets and leave hot reload out.
+
+## Rendering
+
+`render/` draws a frame as a short list of passes, `PASSES` in
+`render/src/gpu.rs`, each into render targets declared beside it:
+
+| Pass | Draws | Into |
+|---|---|---|
+| scene | terrain, the aircraft, then the sky where nothing else is | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
+| tonemap | the scene through the tone curve | the canvas |
+
+- **Light is in physical units.** The scene shaders work in linear light:
+  luminance in cd/m², illuminance in lux, surface colours as reflectances.
+  The sun gives 95,000 lx and the sky 13,900 lx on level ground, a clear
+  day with the sun 45° up; `render/shaders/common.wgsl` has the values and
+  where they come from, and is the one place lighting is computed.
+- **Exposure** is a camera setting, an exposure value at ISO 100, in the
+  frame's `View`. It is fixed at 13.6, a camera set for a sunny day
+  (`app/src/scene.rs`). The scene is stored already multiplied by the
+  exposure, which keeps the sun's disc within what 16-bit floats hold.
+- **Tone curve.** `render/shaders/tonemap.wgsl` maps the exposed scene to
+  the display with Stephen Hill's fit of the ACES reference rendering and
+  output transforms, then encodes it as sRGB.
+- **Depth** on WebGPU is reversed with no far plane: 1 at the near plane,
+  0.2 m, falling towards 0 at infinity, in 32-bit floats. That tells
+  centimetres apart at the horizon and lets the GPU reject hidden
+  fragments before shading them.
+- **WebGL2** is the fallback where a browser has no WebGPU. It is the same
+  renderer, passes and shaders, with two differences. Depth is written by
+  the fragment shader as the logarithm of distance, because WebGL's clip
+  space cannot carry reversed depth with its precision; that costs the
+  early rejection. And the device is asked only for the limits WebGL2
+  guarantees, where on WebGPU it is given all the adapter has. Features
+  that need WebGPU (compute shaders, for one) will not come to WebGL2.
+  It needs `EXT_color_buffer_float` for the scene's target, and says so
+  on the page if the browser lacks it.
+- **Shader variants.** The few lines that differ between the two are
+  marked `#if NAME` / `#else` / `#endif` in the WGSL and chosen when the
+  shaders are assembled (`render/src/shader.rs`).
+- **Counts.** `Renderer::render` returns the draw calls and triangles of
+  each pass and the bytes held in render targets and in vertex and index
+  buffers. The page shows the totals.
+
+Not there yet: the samples of the scene are averaged before the tone
+curve, so an edge against something far brighter, such as the sun's
+disc, is not smoothed; nothing meters the scene, so the exposure does
+not adapt; and there are no GPU timings.
 
 ## World
 
@@ -63,8 +147,87 @@ altimeter reads about a metre less than the published figure there.
 
 Still simplified: gravity is a constant 9.80665 m/s² along the ellipsoid's
 normal, the earth's rotation is ignored, and the atmosphere model stops at
-the troposphere. The simulator does not use terrain yet: its ground is the
-sea, with a placeholder runway where Palo Alto's (KPAO) runway 31 is.
+the troposphere. There is no engine model: thrust is constant power, and
+engine speed, which only turns the propeller that is drawn, follows the
+throttle alone.
+
+## Aircraft
+
+The simulator flies the Cessna 172S in `assets/aircraft/c172sp/`: its
+flight model is `flight.toml` and its shape is `c172sp.glb`, a glTF
+binary that the build makes from `model.py` with a pinned Blender.
+`assets/aircraft/README.md` is the contract for both files and says how
+to add an aircraft; `tools/blender/README.md` describes the build.
+
+- **Loading.** `model/` reads the `.glb` into plain data: nodes, meshes,
+  flat materials and the root's record of where the centre of gravity,
+  the ground and the pilot's eyes are. Nothing about the Cessna is in
+  code.
+- **Placing.** The flight model's position is the centre of gravity and
+  the model's origin is the manufacturer's datum, so the model is drawn
+  with its `reference_cg` at the simulation's position. The cockpit
+  camera sits at the model's `pilot_eye`.
+- **Moving parts.** Each frame the app poses the model's nodes from the
+  flight: elevator, ailerons, rudder and trim tab from the controls, the
+  nose wheel from the pedals, the propeller from engine speed, the wheels
+  from the distance rolled, and the gear legs from how far the flight
+  model's springs are pressed in. Flaps stay up: the flight model has
+  none.
+- **Standing.** The flight model's gear springs start where the model's
+  wheels hang with no weight on them and are as stiff as it takes to
+  carry the aircraft where the model is drawn, so parked it stands with
+  its tyres on the ground; tests hold both files to that.
+- **Drawing.** One draw call: every vertex carries its node and its
+  material. Surfaces are lit with the metallic-roughness model of glTF
+  (GGX specular and Lambert diffuse from the sun, the sky and the ground
+  as ambient light and as a reflection); `lit` in
+  `render/shaders/common.wgsl` is the one place that does it. A model may
+  have 64 nodes and 32 materials.
+- **Shadow.** The terrain shader casts the aircraft's shadow from at most
+  24 boxes, fitted to the model's triangles when it is loaded
+  (`model/src/cover.rs`).
+
+Not there yet: the model has no cabin interior, so the cockpit view shows
+only what is outside the fuselage; the glazing is opaque; the propeller is
+drawn as blades at every speed, not as a disc; and the aircraft casts no
+shadow on itself. `assets/aircraft/light_single.toml` is a second flight
+model, without a shape, that the simulation's own tests fly.
+
+## Terrain in the simulator
+
+The simulator flies over the terrain tiles described below. It fetches
+them as they are needed, starting from the two tiles that cover the world.
+
+- **Ground.** The flight model's ground is the finest tile loaded under
+  each wheel, and the wheels stand on its slope. Close to the ground the
+  flight waits until the finest terrain under the aircraft has arrived.
+- **Drawing.** Each tile is a mesh placed on the ellipsoid. Every frame
+  the quadtree is walked from the top and a tile is replaced by its
+  children wherever its samples would be more than a few pixels apart, so
+  detail follows the camera. Depth holds from 0.2 m in front of the
+  camera to the horizon; Rendering, above, says how.
+- **Triangles.** A tile is drawn a quarter at a time, each quarter with
+  as few triangles as hold its shape to within a pixel: flat ground and
+  open water take very few, a shoreline or a ridge keeps them all.
+- **Loading.** Built for a slow link, where the cost is round trips, not
+  bytes. Everything the first frame needs is asked for at once. Tiles
+  are asked for ahead of the ones above them arriving, from where they
+  are rather than what is in them, so the ground under the camera does
+  not take a round trip per quadtree level. Up to 24 requests are in
+  flight; over HTTP/2 they share a connection, over HTTP/1.1 the browser
+  sends six at a time. Each tile is asked for under a digest of its
+  directory, taken from the index, and the server marks such answers
+  immutable, so after the first visit a reload fetches the index and no
+  tiles.
+- **Colour.** There is no imagery yet. Land is coloured by height and
+  slope, which knows nothing of climate, and water is drawn where tiles
+  mark it. A placeholder runway is painted on the ground where Palo
+  Alto's (KPAO) runway 31 is, and flights start there.
+
+Known rough edges: lighting shows faint seams at tile edges, because a
+tile's edge normals are worked out without its neighbours; detail pops in
+as finer tiles arrive; and lakes that the tiles do not mark as water are
+drawn as land.
 
 ## Terrain tiles
 
@@ -140,31 +303,22 @@ having been checked.
 | `geodesy/` | The ellipsoid, coordinate conversions and reference frame transformations |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
+| `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `app/` | Browser entry point: input, HUD, hot reload |
 | `server/` | Dev server |
-| `assets/aircraft/` | Aircraft definitions: flight model coefficients and shape |
+| `browser/` | Drives headless Chrome for tests and screenshots |
+| `gallery/` | Fixed scenes, their reference pictures, and the tests that draw them |
+| `assets/aircraft/` | Aircraft: flight models, airframe data, model scripts, published reference data |
+| `tools/aircraft/` | Checks of an aircraft's files against each other |
+| `tools/blender/` | Bazel rules that build and render models with a pinned Blender |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
 | `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
 | `third_party/natural_earth/` | Bazel module declaring the lake outline download |
-| `assets/aircraft/c172sp/` | Cessna 172S: sourced airframe data, a model built by Blender, handbook performance data |
-| `tools/blender/` | Pinned Blender and the rules that run it on Python model scripts |
-| `tools/aircraft/` | Checks for built models and reference data |
-
-## Aircraft models
-
-Aircraft shapes are Python, built into glTF by a pinned Blender that Bazel
-downloads; nothing is modelled by hand. `assets/aircraft/README.md` has
-the conventions (frames, units, part names, how control surfaces are
-described), `tools/blender/README.md` how the build works.
-
-    bazelisk build //assets/aircraft/c172sp:c172sp_preview   # look at it
-    bazelisk test //assets/aircraft/...
-
-The renderer does not load these models yet; it still draws boxes.
+| `third_party/chrome/` | Bazel module declaring headless Chrome and the libraries it needs |
 
 ## Conventions
 

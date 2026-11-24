@@ -13,6 +13,8 @@
   .hidden { display: none; }
   /* Until the app is running there is nothing for the panels to show. */
   body.loading .panel { visibility: hidden; }
+  /* ?bare: the picture alone, for the gallery. */
+  body.bare .panel, body.bare #warning { display: none !important; }
   body:not(.loading) #loading { display: none; }
 
   #instruments { bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; }
@@ -61,6 +63,9 @@
   <div id="brake"></div>
   <div><span id="camera"></span> view</div>
   <div><span id="fps">–</span> fps · <span id="backend">–</span></div>
+  <div><span id="tiles">–</span> terrain tiles</div>
+  <div><span id="triangles">–</span>k triangles · <span id="draws">–</span> draws</div>
+  <div><span id="memory">–</span> MiB of targets and meshes</div>
 </div>
 
 <div id="instruments" class="panel">

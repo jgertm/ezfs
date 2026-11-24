@@ -10,7 +10,7 @@ use crate::flight::Flight;
 
 /// Versioned: a snapshot from before a change to the state's meaning must
 /// not be restored as if it were current.
-const SNAPSHOT_KEY: &str = "flightsim.flight.v3";
+const SNAPSHOT_KEY: &str = "flightsim.flight.v4";
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok()?

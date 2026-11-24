@@ -1,0 +1,129 @@
+//! Where and how a session starts, from the page's query string.
+//!
+//! With no query the flight starts on the runway. A query places the
+//! aircraft anywhere, which is how the gallery's scenes are set up:
+//!
+//! | Key | Meaning | Default |
+//! |---|---|---|
+//! | `lat`, `lon` | position, degrees | the runway |
+//! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
+//! | `heading` | true heading, degrees | the runway's |
+//! | `speed` | true airspeed when airborne, m/s | 60 |
+//! | `camera` | `chase` or `cockpit` | `chase` |
+//! | `paused` | present: the flight starts paused | absent |
+//! | `bare` | present: no panels over the picture | absent |
+//! | `still` | present: nothing is drawn until the terrain is complete | absent |
+
+use sim::{Aircraft, Controls, Earth, Geodetic, State};
+
+use crate::airport::Site;
+use crate::flight::{Camera, Flight};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    /// Latitude and longitude, degrees.
+    pub place: Option<(f64, f64)>,
+    pub agl: f64,
+    /// Degrees.
+    pub heading: Option<f64>,
+    pub speed: f64,
+    pub camera: Camera,
+    pub paused: bool,
+    pub bare: bool,
+    /// Draw nothing until the picture is complete. Loading is then not
+    /// held up by frames nobody looks at, which matters where a frame
+    /// takes a second to draw.
+    pub still: bool,
+}
+
+impl Default for Start {
+    fn default() -> Start {
+        Start {
+            place: None,
+            agl: 0.0,
+            heading: None,
+            speed: 60.0,
+            camera: Camera::Chase,
+            paused: false,
+            bare: false,
+            still: false,
+        }
+    }
+}
+
+/// Reads a query string, with or without its leading `?`.
+pub fn parse(query: &str) -> Result<Start, String> {
+    let number = |key: &str, value: &str| {
+        value
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .ok_or_else(|| format!("{key}={value}: not a number"))
+    };
+    let mut start = Start::default();
+    let (mut lat, mut lon) = (None, None);
+    for pair in query.trim_start_matches('?').split('&').filter(|p| !p.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        match key {
+            "lat" => lat = Some(number(key, value)?),
+            "lon" => lon = Some(number(key, value)?),
+            "agl" => start.agl = number(key, value)?.max(0.0),
+            "heading" => start.heading = Some(number(key, value)?),
+            "speed" => start.speed = number(key, value)?,
+            "camera" => {
+                start.camera = match value {
+                    "chase" => Camera::Chase,
+                    "cockpit" => Camera::Cockpit,
+                    _ => return Err(format!("camera={value}: chase or cockpit")),
+                }
+            }
+            "paused" => start.paused = true,
+            "bare" => start.bare = true,
+            "still" => start.still = true,
+            _ => return Err(format!("{key}: not a known setting")),
+        }
+    }
+    start.place = match (lat, lon) {
+        (Some(lat), Some(lon)) => Some((lat, lon)),
+        (None, None) => None,
+        _ => return Err("lat and lon go together".into()),
+    };
+    Ok(start)
+}
+
+/// The point whose terrain must be loaded before `flight` can be called.
+pub fn place(start: &Start, site: &Site) -> (f64, f64) {
+    start.place.unwrap_or_else(|| {
+        let runway = site.on_centreline(30.0 - site.length / 2.0);
+        (runway.lat.to_degrees(), runway.lon.to_degrees())
+    })
+}
+
+pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
+    let on_runway = Flight::on_runway(ac, earth, site);
+    let heading = start.heading.map_or(site.heading, f64::to_radians);
+    let (lat, lon) = place(start, site);
+    let (lat, lon) = (lat.to_radians(), lon.to_radians());
+    let placed = if start.agl > 0.0 {
+        let height = (earth.ground)(lat, lon) + start.agl;
+        Flight {
+            state: State::at(Geodetic { lat, lon, height }, heading, start.speed),
+            controls: Controls {
+                throttle: 0.6,
+                ..Controls::default()
+            },
+            ..on_runway
+        }
+    } else {
+        Flight {
+            state: State::parked(ac, earth, lat, lon, heading),
+            ..on_runway
+        }
+    };
+    Flight {
+        camera: start.camera,
+        paused: start.paused,
+        chase_heading: heading,
+        ..placed
+    }
+}

@@ -54,6 +54,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("wasm") => "application/wasm",
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
+        Some("glb") => "model/gltf-binary",
         // Terrain data, already compressed.
         Some("ter" | "geoid") => BINARY,
         _ => "text/plain; charset=utf-8",
@@ -87,9 +88,13 @@ fn files(root: &Path, dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Content hashes of the files a browser might need to reload for.
+/// Terrain tiles are left out: there are tens of thousands, and a page
+/// picks up changed ones through its cache checks anyway.
 fn hashes(root: &Path) -> Hashes {
     files(root, root)
         .into_iter()
+        .filter(|name| !name.ends_with(".ter"))
         .filter_map(|name| Some((name.clone(), hash(&fs::read(root.join(name)).ok()?))))
         .collect()
 }
@@ -124,7 +129,11 @@ async fn file(State(site): State<Site>, uri: Uri, headers: HeaderMap) -> Respons
         return StatusCode::NOT_FOUND.into_response();
     };
     let etag = format!("\"{:016x}\"", hash(&body));
-    let caching = [(ETAG, etag.clone()), (CACHE_CONTROL, "no-cache".into())];
+    // A request that names a version of the file (`?v=<digest>`, as the
+    // app does for terrain tiles) can be answered once and for all.
+    let versioned = uri.query().is_some_and(|q| q.split('&').any(|pair| pair.starts_with("v=")));
+    let lifetime = if versioned { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let caching = [(ETAG, etag.clone()), (CACHE_CONTROL, lifetime.into())];
     if headers.get(IF_NONE_MATCH).is_some_and(|sent| sent.as_bytes() == etag.as_bytes()) {
         return (StatusCode::NOT_MODIFIED, caching).into_response();
     }
