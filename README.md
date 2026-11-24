@@ -160,7 +160,11 @@ What the table and the file hold, for each scene and size:
   longest. Browsers round timestamps so that a page cannot use them to
   spy on the machine: Chrome to 0.1 ms unless
   `chrome://flags/#enable-webgpu-developer-features` is on. It leaves out
-  the browser's compositor and the page's own code. Browsers without
+  the browser's compositor and the page's own code. The total for a frame
+  is the time from the start of its first pass to the end of its last,
+  not the sum of the passes: a GPU that puts off a pass's work until it
+  has the whole frame, as Apple's do, stamps the passes so that they
+  overlap, and the split between them means little there. Browsers without
   `timestamp-query`, and WebGL2, report none.
 - **Frame ms** is the time from one frame to the next. The browser
   starts a frame at most once per refresh of the display, so 16.7 on a

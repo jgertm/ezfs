@@ -172,6 +172,10 @@ pub struct Stats {
     /// the aircraft.
     pub vertex_bytes: u64,
     pub index_bytes: u64,
+    /// GPU time from the start of the first pass to the end of the last,
+    /// ms, in a frame that reports pass times. Not their sum: on a GPU
+    /// that defers a pass's work the passes' times overlap.
+    pub gpu_frame_ms: Option<f64>,
 }
 
 impl Stats {
@@ -188,10 +192,10 @@ impl Stats {
         self.target_bytes + self.vertex_bytes + self.index_bytes
     }
 
-    /// The GPU time of all passes together, ms, in a frame that reports
-    /// them: see `PassStats::gpu_ms`.
+    /// The GPU time of the frame, ms, in a frame that reports it: see
+    /// `gpu_frame_ms`.
     pub fn gpu_ms(&self) -> Option<f64> {
-        self.passes.iter().map(|pass| pass.gpu_ms).sum()
+        self.gpu_frame_ms
     }
 }
 

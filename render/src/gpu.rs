@@ -784,13 +784,13 @@ impl Timing {
 
     /// The pass times of the latest frame whose timestamps have arrived
     /// since this was last called, if any did.
-    fn arrived(&mut self) -> Option<Vec<Option<f64>>> {
+    fn arrived(&mut self) -> Option<(Vec<Option<f64>>, Option<f64>)> {
         let mut latest = None;
         while let Some(front) = self.reading.front() {
             match front.poll() {
                 Read::Waiting => break,
                 Read::Done(bytes) => {
-                    latest = Some(pass_times(&bytes, self.period));
+                    latest = Some((pass_times(&bytes, self.period), frame_time(&bytes, self.period)));
                     self.free.extend(self.reading.pop_front().map(|read| read.buffer));
                 }
                 // The buffer is not used again: one frame fewer is timed
@@ -815,6 +815,18 @@ fn pass_times(timestamps: &[u8], period: f32) -> Vec<Option<f64>> {
         .chunks_exact(2)
         .map(|pass| Some(pass[1].checked_sub(pass[0])? as f64 * period as f64 / 1e6))
         .collect()
+}
+
+/// The time from the start of a frame's first pass to the end of its
+/// last, ms, from the same timestamps. This, not the sum of the pass
+/// times, is what the frame cost the GPU: a GPU that puts off a pass's
+/// work until it has seen the whole frame, as Apple's do, stamps the
+/// passes so that they overlap, and their sum counts that work twice.
+fn frame_time(timestamps: &[u8], period: f32) -> Option<f64> {
+    let tick = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().expect("eight bytes"));
+    let first = tick(timestamps.first_chunk::<8>()?);
+    let last = tick(timestamps.last_chunk::<8>()?);
+    Some(last.checked_sub(first)? as f64 * period as f64 / 1e6)
 }
 
 /// Counts how much of the picture each draw of the world shades, by
@@ -1343,6 +1355,7 @@ impl Renderer {
             target_bytes: self.targets.bytes,
             vertex_bytes: self.aircraft.vertex_bytes + self.tiles.len() as u64 * tile_vertex_bytes,
             index_bytes: self.aircraft.index_bytes + self.tile_index_bytes,
+            gpu_frame_ms: None,
         };
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
@@ -1368,6 +1381,7 @@ impl Renderer {
         // What the GPU has sent back since the last frame, and whether
         // there is room to measure this one.
         let times = self.timing.as_mut().and_then(Timing::arrived);
+        stats.gpu_frame_ms = times.as_ref().and_then(|(_, frame)| *frame);
         let counts = self.counts_arrived();
         let timed = self.timing.as_mut().and_then(|timing| timing.free.pop());
         let counted = self.counting.asked && self.counting.reading.is_none();
@@ -1386,7 +1400,7 @@ impl Renderer {
             });
             let mut pass = self.begin_pass(&mut encoder, &surface, desc, wgpu::Color::BLACK, timestamps);
             let mut drawn = PassStats {
-                gpu_ms: times.as_ref().and_then(|times| times[i]),
+                gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
                 ..pass_stats(desc, self.config.format, self.config.width, self.config.height)
             };
             for &draw in desc.draws {
@@ -1643,6 +1657,10 @@ mod tests {
         let timestamps: Vec<u8> = [1_000_000u64, 3_500_000, 9, 8].iter().flat_map(|t| t.to_le_bytes()).collect();
         assert_eq!(pass_times(&timestamps, 1.0), [Some(2.5), None]);
         assert_eq!(pass_times(&timestamps, 2.0), [Some(5.0), None]);
+        // From the first stamp to the last, whatever lies between.
+        let overlapping: Vec<u8> = [0u64, 7_000_000, 1_000_000, 9_000_000].iter().flat_map(|t| t.to_le_bytes()).collect();
+        assert_eq!(pass_times(&overlapping, 1.0), [Some(7.0), Some(8.0)]);
+        assert_eq!(frame_time(&overlapping, 1.0), Some(9.0));
     }
 
     #[test]

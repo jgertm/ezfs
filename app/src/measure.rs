@@ -76,6 +76,8 @@ pub struct Bench {
     /// arrived, the time of each pass, ms.
     passes: Vec<&'static str>,
     gpu_ms: Vec<Vec<f64>>,
+    /// The GPU time of each of those frames, first pass to last.
+    gpu_frame_ms: Vec<f64>,
 }
 
 /// One frame, as the benchmark sees it.
@@ -96,6 +98,7 @@ impl Bench {
             cpu_ms: Vec::new(),
             passes: Vec::new(),
             gpu_ms: Vec::new(),
+            gpu_frame_ms: Vec::new(),
         }
     }
 
@@ -129,13 +132,14 @@ pub fn record(bench: Bench, frame: &Frame) -> Bench {
     if let Some(times) = times.filter(|_| (bench.gpu_ms.len() as u32) < bench.frames) {
         bench.passes = frame.stats.passes.iter().map(|pass| pass.name).collect();
         bench.gpu_ms.push(times);
+        bench.gpu_frame_ms.extend(frame.stats.gpu_ms().map(rounded));
     }
     bench
 }
 
 /// What was measured, once `done`. None before any frame was timed.
 pub fn result(bench: &Bench, counts: Counts) -> Option<Measured> {
-    let totals: Vec<f64> = bench.gpu_ms.iter().map(|passes| passes.iter().sum()).collect();
+    let totals = &bench.gpu_frame_ms;
     let pass_times = |(i, name): (usize, &&str)| {
         let times: Vec<f64> = bench.gpu_ms.iter().map(|passes| passes[i]).collect();
         Some(PassTime {
@@ -149,6 +153,6 @@ pub fn result(bench: &Bench, counts: Counts) -> Option<Measured> {
         frame_ms: distribution(&bench.frame_ms)?,
         cpu_ms: distribution(&bench.cpu_ms)?,
         gpu_ms: bench.passes.iter().enumerate().filter_map(pass_times).collect(),
-        gpu_total_ms: distribution(&totals),
+        gpu_total_ms: distribution(totals),
     })
 }
