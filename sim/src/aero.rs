@@ -75,6 +75,14 @@ pub fn thrust(ac: &Aircraft, air: &AirData, throttle: f64) -> f64 {
     throttle.clamp(0.0, 1.0) * available / air.v_body.x.max(v_min)
 }
 
+/// Engine speed, rev/min. It follows the throttle alone: there is no
+/// engine model yet, and a fixed-pitch propeller really turns faster as
+/// the airspeed rises.
+pub fn engine_rpm(ac: &Aircraft, throttle: f64) -> f64 {
+    let e = &ac.engine;
+    e.idle_rpm + throttle.clamp(0.0, 1.0) * (e.max_rpm - e.idle_rpm)
+}
+
 pub fn aero_loads(ac: &Aircraft, air: &AirData, omega: DVec3, c: &Controls) -> Loads {
     let thrust = DVec3::new(thrust(ac, air, c.throttle), 0.0, 0.0);
     if air.tas < 0.1 {

@@ -29,6 +29,9 @@ pub struct Engine {
     pub power: f64,
     pub prop_efficiency: f64,
     pub static_thrust: f64,
+    /// Crankshaft speed with the throttle closed and wide open, rev/min.
+    pub idle_rpm: f64,
+    pub max_rpm: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 //! Ground contact: spring-damper landing gear with tyre friction. Worked
-//! out in the local NED frame at the aircraft, with the ground under each
-//! contact point treated as level.
+//! out in the local NED frame at the aircraft. The ground under each
+//! contact point is a plane with the terrain's slope there.
 
 use glam::{DQuat, DVec3};
 
@@ -35,11 +35,29 @@ struct Motion<'a> {
     omega: DVec3,
 }
 
+/// Distance either side of a point over which the ground's slope is
+/// measured, m.
+const SLOPE_BASE: f64 = 0.5;
+
 impl Motion<'_> {
-    /// How far a body-frame point is below the ground, m.
+    /// How far a body-frame point is below the ground, m, measured
+    /// straight down.
     fn depth(&self, point: DVec3) -> f64 {
         let at = self.local.offset(self.att * point);
         (self.ground)(at.lat, at.lon) - at.height
+    }
+
+    /// The unit vector out of the ground under a body-frame point, local
+    /// NED.
+    fn normal(&self, point: DVec3) -> DVec3 {
+        let arm = self.att * point;
+        let height = |north: f64, east: f64| {
+            let at = self.local.offset(arm + DVec3::new(north, east, 0.0));
+            (self.ground)(at.lat, at.lon)
+        };
+        let rise_north = (height(SLOPE_BASE, 0.0) - height(-SLOPE_BASE, 0.0)) / (2.0 * SLOPE_BASE);
+        let rise_east = (height(0.0, SLOPE_BASE) - height(0.0, -SLOPE_BASE)) / (2.0 * SLOPE_BASE);
+        DVec3::new(-rise_north, -rise_east, -1.0).normalize()
     }
 }
 
@@ -49,21 +67,40 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact) -> Option<(DVec3, 
     if depth <= 0.0 {
         return None;
     }
+    let out = m.normal(contact.pos);
     let arm = m.att * contact.pos;
     let vel = m.vel + m.att * m.omega.cross(contact.pos);
-    let normal = (contact.stiffness * depth + contact.damping * vel.z).max(0.0);
+    // Compression and its rate are measured square to the ground.
+    let compression = depth * -out.z;
+    let normal = (contact.stiffness * compression - contact.damping * vel.dot(out)).max(0.0);
 
     // Wheel heading on the ground plane, steered for the nose wheel.
     let (sin_s, cos_s) = (c.yaw.clamp(-1.0, 1.0) * contact.steer_max).sin_cos();
     let heading = m.att * DVec3::new(cos_s, sin_s, 0.0);
-    let forward = DVec3::new(heading.x, heading.y, 0.0).normalize_or_zero();
-    let right = DVec3::Z.cross(forward);
+    let forward = (heading - out * heading.dot(out)).normalize_or_zero();
+    let right = forward.cross(out);
 
     let mu_long = contact.mu_roll + contact.mu_brake * c.brake.clamp(0.0, 1.0);
     let long = -mu_long * normal * (vel.dot(forward) / ROLL_SLIP).clamp(-1.0, 1.0);
     let side = -contact.mu_side * normal * (vel.dot(right) / SIDE_SLIP).clamp(-1.0, 1.0);
 
-    Some((arm, forward * long + right * side - DVec3::Z * normal))
+    Some((arm, forward * long + right * side + out * normal))
+}
+
+/// How far each of the aircraft's contact points is below the ground, m,
+/// measured straight down, in the order of `Aircraft::contacts`. Negative
+/// for a point clear of the ground.
+pub fn contact_depths(ac: &Aircraft, earth: &Earth, s: &State) -> Vec<f64> {
+    let local = geodesy::local(s.pos);
+    let to_ned = local.frame.conjugate();
+    let m = Motion {
+        local: &local,
+        ground: earth.ground,
+        att: to_ned * s.att,
+        vel: to_ned * s.vel,
+        omega: s.omega,
+    };
+    ac.contacts.iter().map(|k| m.depth(k.pos)).collect()
 }
 
 pub fn ground_loads(

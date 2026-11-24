@@ -4,10 +4,11 @@
 //! The world frame is ECEF (see `geodesy`). The body frame is FRD
 //! (forward, right, down).
 
-use glam::{DQuat, DVec3, EulerRot};
+use glam::{DMat3, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 
-use crate::aircraft::Aircraft;
+use crate::aircraft::{Aircraft, Contact};
+use crate::dynamics::GRAVITY;
 use crate::earth::Earth;
 use geodesy::{Geodetic, ned_frame, to_ecef};
 
@@ -57,10 +58,81 @@ impl State {
         }
     }
 
-    /// Standing still on the ground, wheels just touching.
+    /// Standing still on level ground with its weight on its wheels.
     pub fn parked(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> State {
-        let lowest = ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max);
-        let height = (earth.ground)(lat, lon) + lowest;
-        State::at(Geodetic { lat, lon, height }, heading, 0.0)
+        let stance = stance(ac);
+        let height = (earth.ground)(lat, lon) + stance.height;
+        let att = DQuat::from_euler(EulerRot::ZYX, heading, stance.pitch, stance.roll);
+        let level = State::at(Geodetic { lat, lon, height }, 0.0, 0.0);
+        State {
+            att: level.att * att,
+            ..level
+        }
     }
+}
+
+/// How an aircraft stands on level ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stance {
+    /// Height of the centre of gravity above the ground, m.
+    pub height: f64,
+    /// Rad.
+    pub pitch: f64,
+    pub roll: f64,
+}
+
+/// Where the gear springs carry the aircraft's weight with no moment left
+/// over: the height and attitude it settles at.
+///
+/// For small angles the force of a spring that bears is linear in all
+/// three, so for a given set of bearing contacts this is one 3 x 3 solve.
+/// Which contacts bear is not known beforehand (a tail skid does not), so
+/// every set is tried; the right one is the one whose own contacts are all
+/// pressed into the ground and whose others are all clear of it. There is
+/// only one, because the springs' energy is convex. With nothing to stand
+/// on, the wheels just touch.
+pub fn stance(ac: &Aircraft) -> Stance {
+    let weight = ac.mass * GRAVITY;
+    let touching = Stance {
+        height: ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max),
+        pitch: 0.0,
+        roll: 0.0,
+    };
+    // How far below the ground a contact is: z - height - x pitch + y roll.
+    let slope = |c: &Contact| DVec3::new(-1.0, -c.pos.x, c.pos.y);
+    let solve = |bearing: &dyn Fn(usize) -> bool| {
+        // Vertical force, pitching moment and rolling moment, each as
+        // coefficients of (height, pitch, roll) and a constant.
+        let (matrix, constant) = ac
+            .contacts
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| bearing(*i))
+            .fold((DMat3::ZERO, DVec3::ZERO), |(m, k), (_, c)| {
+                let lever = DVec3::new(1.0, c.pos.x, c.pos.y);
+                let row = |i: usize| slope(c) * (c.stiffness * lever[i]);
+                (
+                    m + DMat3::from_cols(row(0), row(1), row(2)).transpose(),
+                    k + lever * (c.stiffness * c.pos.z),
+                )
+            });
+        (matrix.determinant().abs() > 1e-6)
+            .then(|| matrix.inverse() * (DVec3::new(weight, 0.0, 0.0) - constant))
+    };
+    (1u32..1 << ac.contacts.len())
+        .filter(|set| set.count_ones() >= 3)
+        .find_map(|set| {
+            let bearing = |i: usize| set & (1 << i) != 0;
+            let solved = solve(&bearing)?;
+            let consistent = ac.contacts.iter().enumerate().all(|(i, c)| {
+                let depth = c.pos.z + slope(c).dot(solved);
+                (depth > 0.0) == bearing(i)
+            });
+            consistent.then_some(Stance {
+                height: solved.x,
+                pitch: solved.y,
+                roll: solved.z,
+            })
+        })
+        .unwrap_or(touching)
 }
