@@ -501,8 +501,7 @@ dependencies = [
  "browser",
  "clap",
  "png",
- "serde",
- "toml",
+ "serde_json",
 ]
 
 [[package]]

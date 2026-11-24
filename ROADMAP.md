@@ -79,8 +79,8 @@ Nothing below can be judged without these.
 
 | Item | Why | Size |
 |---|---|---|
-| ~~Render tests on a real or software GPU, with reference images~~ | Done on a software GPU: `//gallery:reference_test` | M |
-| ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done: WebGL2 keeps the same passes with logarithmic depth and its own limits, and is tested by `//gallery:webgl2_test` | M |
+| ~~Render tests on a real or software GPU, with reference images~~ | Done on a software GPU: `//gallery/...` | M |
+| ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done: WebGL2 keeps the same passes with logarithmic depth and its own limits, and is tested by `//gallery:kpao-runway_webgl2_test` | M |
 | ~~HDR linear pipeline: physical light units, exposure, tone mapping~~ | Done. The exposure is fixed; metering is in milestone 1 | M |
 | ~~Reversed floating-point depth on WebGPU~~ | Done | S |
 | Frame graph and GPU timing | Passes are a declared list and report their counts and memory. GPU timestamp queries and a benchmark page are still to do; each pass needs a budget | M |

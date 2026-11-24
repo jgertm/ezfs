@@ -43,13 +43,13 @@ types, including supersonic ones. Design for that.
 - `tools/ibazel run //server` is the dev server with hot reload, on port
   8765. Under ibazel the server process survives rebuilds, so restart it
   by hand after changing the server itself.
-- `//gallery:reference_test` draws the scenes of `gallery/scenes.toml`
-  with the real page in a pinned headless Chrome, WebGPU on a software
-  Vulkan, and compares them with `gallery/reference/`.
-  `//gallery:webgl2_test` does one scene on the WebGL2 fallback.
-  `bazelisk run //gallery:render -- --only <scene> --out <dir>` draws
-  scenes to look at, and without arguments accepts new references; use it
-  to look at rendering changes. `bazelisk run //browser:capture -- <url>
+- The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
+  page in a pinned headless Chrome, WebGPU on a software Vulkan, one
+  cached build action per scene. `bazelisk test //gallery/...` compares
+  them with `gallery/reference/`; `bazelisk build //gallery:<scene>` draws
+  one to look at (`bazel-bin/gallery/<scene>.png`); `bazelisk run
+  //gallery:accept` accepts new references. Look at the pictures after
+  any rendering change. `bazelisk run //browser:capture -- <url>
   <out.png>` takes a screenshot of any page the same way. A frame takes
   several seconds, so none of this is for timing.
 - The machine is NixOS with no system C compiler; toolchains are hermetic.

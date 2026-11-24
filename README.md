@@ -18,19 +18,25 @@ on all interfaces.
 
 ## Testing in a browser
 
-`//gallery:reference_test` loads the real page in a real browser, draws
-each scene of `gallery/scenes.toml` with WebGPU and compares it with its
-picture in `gallery/reference/`. A scene is a place, a height and a
-heading, with the flight paused there. When a picture changes on purpose,
-look at the new one and accept it:
+The gallery is a set of scenes, each a place, a height and a heading
+with the flight paused there, listed in `gallery/BUILD.bazel`. Each scene
+is drawn by a build action: the real page, in a real browser, on WebGPU.
+Bazel draws scenes side by side and draws again only what changed.
 
-    bazelisk run //gallery:render                       # all scenes, into gallery/reference/
-    bazelisk run //gallery:render -- --only kpao-runway --out /tmp/gallery
+    bazelisk test //gallery/...                # draw, and compare with gallery/reference/
+    bazelisk build //gallery:kpao-runway       # one scene: bazel-bin/gallery/kpao-runway.png
+    bazelisk run //gallery:accept              # make gallery/reference/ what is drawn now
 
-`//gallery:webgl2_test` draws one scene in the same browser started
-without WebGPU, checks that the page fell back to WebGL2 and that the
-picture is the one WebGPU drew. `--webgl2` on `//gallery:render` draws any
-scene that way.
+Each scene has a test, `//gallery:<scene>_test`, that fails when the
+picture no longer matches its reference. When a picture changes on
+purpose, look at the new one and accept it. Beside each reference picture
+is a record of what drawing it took (triangles, draw calls, memory), the
+same on every machine, so a change in cost shows up in review.
+
+`//gallery:kpao-runway_webgl2` draws one scene in the same browser
+started without WebGPU; its test checks that the page fell back to WebGL2
+and that the picture is the one WebGPU drew. `//gallery:draw` draws any
+view by hand, on either.
 
 `//browser:capture` takes a picture of any page by hand:
 

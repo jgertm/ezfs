@@ -1,63 +1,21 @@
-//! The gallery: fixed scenes, drawn by the real page in the pinned
-//! headless Chrome, on WebGPU or on WebGL2.
+//! Drawing and comparing the gallery's scenes.
 //!
-//! `scenes.toml` lists the scenes. A scene becomes a query string for the
-//! page (see `app/src/start.rs`), always paused and without the HUD, so
-//! the same scene gives the same picture every time.
+//! A scene is drawn by the real page in the pinned headless Chrome. Its
+//! address (see `app/src/start.rs`) places the aircraft, pauses the
+//! flight and hides the HUD, so the same scene gives the same picture
+//! every time. `defs.bzl` turns each scene into a build action.
 
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
 use browser::Chrome;
-use serde::Deserialize;
 
 /// Picture size, pixels.
 pub const WIDTH: u32 = 1280;
 pub const HEIGHT: u32 = 720;
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Scene {
-    /// File name of the picture, without `.png`.
-    pub name: String,
-    pub title: String,
-    /// What the scene is there to show.
-    pub about: String,
-    /// Degrees. Without them the scene is the default start.
-    pub lat: Option<f64>,
-    pub lon: Option<f64>,
-    /// Height above the ground, m.
-    pub agl: Option<f64>,
-    /// True heading, degrees.
-    pub heading: Option<f64>,
-    pub camera: String,
-}
-
-#[derive(Deserialize)]
-struct File {
-    scene: Vec<Scene>,
-}
-
-pub fn scenes(text: &str) -> Result<Vec<Scene>, toml::de::Error> {
-    toml::from_str::<File>(text).map(|file| file.scene)
-}
-
-/// The page's query string for a scene.
-pub fn query(scene: &Scene) -> String {
-    let number = |key: &str, value: Option<f64>| value.map(|v| format!("&{key}={v}"));
-    [
-        Some(format!("?paused&bare&still&camera={}", scene.camera)),
-        number("lat", scene.lat),
-        number("lon", scene.lon),
-        number("agl", scene.agl),
-        number("heading", scene.heading),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
-}
 
 /// The dev server, stopped when dropped.
 pub struct Server {
@@ -72,12 +30,19 @@ impl Drop for Server {
     }
 }
 
-/// Starts the dev server on a free port and waits until it answers. The
-/// server is among this program's runfiles, as is the site it serves.
-pub fn serve() -> io::Result<Server> {
+/// Starts the dev server at `executable` on a free port and waits until
+/// it answers. The server serves the directory it runs in, which is the
+/// root of its runfiles: the site, laid out as the page asks for it.
+pub fn serve(executable: &Path) -> io::Result<Server> {
+    let executable = executable.canonicalize()?;
+    let mut runfiles = executable.clone().into_os_string();
+    runfiles.push(".runfiles/_main");
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let server = Server {
-        child: Command::new("server/server").arg(port.to_string()).spawn()?,
+        child: Command::new(&executable)
+            .arg(port.to_string())
+            .current_dir(&runfiles)
+            .spawn()?,
         port,
     };
     let start = Instant::now();
@@ -104,13 +69,14 @@ pub struct Picture {
     pub seconds: f64,
 }
 
-/// Loads a scene and takes its picture once the terrain is all there.
-pub fn draw(chrome: &mut Chrome, server: &Server, scene: &Scene) -> io::Result<Picture> {
+/// Loads the page with `query` and takes its picture once the terrain
+/// is all there.
+pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Picture> {
     let start = Instant::now();
-    chrome.open(&format!("http://localhost:{}/{}", server.port, query(scene)))?;
+    chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
     chrome.wait_for(
         "document.body?.dataset.settled === 'true'",
-        Duration::from_secs(600),
+        Duration::from_secs(900),
     )?;
     // Two more frames: the one that reported being settled is on screen.
     chrome.evaluate(
@@ -176,26 +142,4 @@ pub fn difference(a: &[u8], b: &[u8]) -> Result<f64, String> {
         .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE))
         .count();
     Ok(differing as f64 / a.len() as f64)
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-/// A page showing every scene's picture, to be saved beside them.
-pub fn index_html(scenes: &[Scene]) -> String {
-    let figures: String = scenes
-        .iter()
-        .map(|scene| {
-            format!(
-                "<figure id=\"{name}\">\n  <a href=\"{name}.png\"><img src=\"{name}.png\" width=\"{WIDTH}\" height=\"{HEIGHT}\" alt=\"{title}\" loading=\"lazy\"></a>\n  <figcaption><b>{title}</b> <code>{name}</code><br>{about}</figcaption>\n</figure>\n",
-                name = escape(&scene.name),
-                title = escape(&scene.title),
-                about = escape(&scene.about),
-            )
-        })
-        .collect();
-    format!(
-        "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>flightsim gallery</title>\n<style>\n  body {{ margin: 0 auto; padding: 24px 16px; max-width: 1280px; background: #14181d; color: #dfe5ea; font: 15px/1.5 system-ui, sans-serif; }}\n  figure {{ margin: 0 0 40px; }}\n  img {{ display: block; width: 100%; height: auto; border-radius: 4px; }}\n  figcaption {{ margin-top: 8px; color: #aab4be; }}\n  figcaption b {{ color: #fff; }}\n  code {{ margin-left: 8px; color: #7d8a96; }}\n</style>\n<h1>flightsim gallery</h1>\n<p>Drawn by <code style=\"margin:0\">bazelisk run //gallery:render</code> from <code style=\"margin:0\">gallery/scenes.toml</code>.</p>\n{figures}"
-    )
 }

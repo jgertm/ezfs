@@ -1,0 +1,6 @@
+{
+  "backend": "WebGPU",
+  "draw_calls": 203,
+  "memory_mib": 260,
+  "triangles": 1631000
+}
