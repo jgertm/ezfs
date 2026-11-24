@@ -16,10 +16,12 @@ mod codec;
 mod geoid;
 mod index;
 mod pack;
+mod store;
 mod tile;
 
 pub use address::TileId;
 pub use codec::{DecodeError, decode, encode};
 pub use geoid::Geoid;
 pub use index::{Index, IndexError, TileSet};
+pub use store::Tiles;
 pub use tile::{GRID, QUANTUM, Tile};

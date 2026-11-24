@@ -10,7 +10,7 @@
 //!
 //! ```json
 //! {
-//!   "format": 1,
+//!   "format": 2,
 //!   "sets": [
 //!     {
 //!       "name": "bay_area",
@@ -18,7 +18,8 @@
 //!       "root_level": 8,
 //!       "block_level": 8,
 //!       "leaf_level": 13,
-//!       "roots": [[81, 180], [82, 180]]
+//!       "roots": [[81, 180], [82, 180]],
+//!       "digests": {"bay_area_8_81_180": "3f9a01c2d4e5b677"}
 //!     }
 //!   ]
 //! }
@@ -29,15 +30,21 @@
 //! `<name>_<block level>_<x>_<y>/<level>/<x>/<y>.ter`. Tiles above the
 //! block level, if the roots are, go by root:
 //! `<name>_top_<root level>_<x>_<y>/<level>/<x>/<y>.ter`.
+//!
+//! `digests` gives a digest of each directory's contents, written by the
+//! tiler (`tiler/src/index.rs`). A tile asked for as `<path>?v=<digest>`
+//! never changes, so the server lets browsers keep it for good; after a
+//! rebuild the digest, and so the address, is different. A set without
+//! digests is fetched without them and checked with the server each time.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::Deserialize;
 
 use crate::address::TileId;
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct TileSet {
@@ -52,6 +59,11 @@ pub struct TileSet {
     pub leaf_level: u8,
     /// (x, y) of each root tile, at `root_level`.
     pub roots: BTreeSet<(u32, u32)>,
+    /// A digest of each of the set's directories, by directory name. A
+    /// tile's file is the same for as long as its directory's digest is,
+    /// so a file fetched under a digest can be kept for good.
+    #[serde(default)]
+    pub digests: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,8 +149,9 @@ impl Index {
         Index::new(file.sets)
     }
 
-    /// The path of a tile's file, or `None` if no set holds the tile.
-    pub fn locate(&self, id: TileId) -> Option<String> {
+    /// The set holding a tile, and the name of the directory its file
+    /// is in.
+    fn directory(&self, id: TileId) -> Option<(&TileSet, String)> {
         self.sets.iter().find_map(|set| {
             let root = set.root_of(id)?;
             let (group, top) = if id.level >= set.block_level {
@@ -146,16 +159,22 @@ impl Index {
             } else {
                 (root, "top_")
             };
-            Some(format!(
-                "{}/{}_{top}{}_{}_{}/{}",
-                set.dir,
-                set.name,
-                group.level,
-                group.x,
-                group.y,
-                id.path()
-            ))
+            let name = format!("{}_{top}{}_{}_{}", set.name, group.level, group.x, group.y);
+            Some((set, name))
         })
+    }
+
+    /// The path of a tile's file, or `None` if no set holds the tile.
+    pub fn locate(&self, id: TileId) -> Option<String> {
+        let (set, directory) = self.directory(id)?;
+        Some(format!("{}/{directory}/{}", set.dir, id.path()))
+    }
+
+    /// The digest of the directory a tile's file is in, if the index
+    /// has one.
+    pub fn digest(&self, id: TileId) -> Option<&str> {
+        let (set, directory) = self.directory(id)?;
+        set.digests.get(&directory).map(String::as_str)
     }
 
     pub fn exists(&self, id: TileId) -> bool {
@@ -191,6 +210,7 @@ mod tests {
 
     fn set(name: &str, root_level: u8, leaf_level: u8, roots: &[(u32, u32)]) -> TileSet {
         TileSet {
+            digests: BTreeMap::new(),
             name: name.into(),
             dir: "tiles".into(),
             root_level,
@@ -264,15 +284,21 @@ mod tests {
 
     #[test]
     fn reads_json() {
-        let json = r#"{"format": 1, "sets": [{"name": "region", "dir": "tiles",
-            "root_level": 3, "block_level": 3, "leaf_level": 5, "roots": [[4, 2], [5, 2]]}]}"#;
-        assert_eq!(
-            Index::from_json(json).unwrap(),
-            Index::new(vec![set("region", 3, 5, &[(4, 2), (5, 2)])]).unwrap()
-        );
+        let json = r#"{"format": 2, "sets": [{"name": "region", "dir": "tiles",
+            "root_level": 3, "block_level": 3, "leaf_level": 5, "roots": [[4, 2], [5, 2]],
+            "digests": {"region_3_4_2": "0123456789abcdef"}}]}"#;
+        let index = Index::from_json(json).unwrap();
+        let mut region = set("region", 3, 5, &[(4, 2), (5, 2)]);
+        region.digests.insert("region_3_4_2".into(), "0123456789abcdef".into());
+        assert_eq!(index, Index::new(vec![region]).unwrap());
+        // A tile under the first root has its directory's digest; one
+        // under the second, whose directory has none, does not.
+        let leaf = |x, y| TileId { level: 5, x, y };
+        assert_eq!(index.digest(leaf(16, 8)), Some("0123456789abcdef"));
+        assert_eq!(index.digest(leaf(20, 8)), None);
         assert!(matches!(
-            Index::from_json(r#"{"format": 2, "sets": []}"#),
-            Err(IndexError::UnsupportedFormat(2))
+            Index::from_json(r#"{"format": 3, "sets": []}"#),
+            Err(IndexError::UnsupportedFormat(3))
         ));
     }
 }

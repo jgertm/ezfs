@@ -194,9 +194,10 @@ def _terrain_index_impl(ctx):
                         fail("tile sets %s and %s both hold tile %d/%d/%d" %
                              (a.name, b.name, one.root_level, x, y))
 
-    out = ctx.actions.declare_file(ctx.label.name + ".json")
-    ctx.actions.write(out, json.encode_indent({
-        "format": 1,
+    # The layout is known here; the digests need the built tiles.
+    layout = ctx.actions.declare_file(ctx.label.name + "_layout.json")
+    ctx.actions.write(layout, json.encode_indent({
+        "format": 2,
         "sets": [
             {
                 "name": s.name,
@@ -209,6 +210,22 @@ def _terrain_index_impl(ctx):
             for s in sets
         ],
     }, indent = "  ") + "\n")
+
+    dirs = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.sets])
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    args = ctx.actions.args()
+    args.add("index")
+    args.add("--layout", layout)
+    args.add("--out", out)
+    args.add_all(dirs, expand_directories = False)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = depset([layout], transitive = [dirs]),
+        outputs = [out],
+        mnemonic = "TerrainIndex",
+        progress_message = "Indexing %{label}",
+    )
     return [DefaultInfo(files = depset(
         [out],
         transitive = [target[DefaultInfo].files for target in ctx.attr.sets],
@@ -218,10 +235,12 @@ terrain_index = rule(
     implementation = _terrain_index_impl,
     doc = """All terrain there is: an index of tile sets, and their tiles.
 
-The index, `<name>.json`, says which tiles exist and where their files
-are; `terrain::Index` reads it. Sets must not overlap.""",
+The index, `<name>.json`, says which tiles exist, where their files are,
+and a digest of each directory of them; `terrain::Index` reads it. Sets
+must not overlap.""",
     attrs = {
         "sets": attr.label_list(mandatory = True, providers = [TileSetInfo]),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },
 )
 

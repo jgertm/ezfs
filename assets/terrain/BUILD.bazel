@@ -101,3 +101,20 @@ rust_test(
     edition = "2024",
     deps = ["//terrain"],
 )
+
+rust_test(
+    name = "flight_test",
+    size = "small",
+    srcs = ["flight_test.rs"],
+    compile_data = ["//assets:aircraft"],
+    data = [
+        ":terrain",
+        "//assets/geoid:egm2008",
+    ],
+    edition = "2024",
+    deps = [
+        "//sim",
+        "//terrain",
+        "@crates//:glam",
+    ],
+)

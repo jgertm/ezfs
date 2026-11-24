@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
 # Cuts source elevation data into terrain tiles. Run by the rules in
 # //terrain:tiles.bzl, not by hand.
@@ -14,8 +14,17 @@ rust_binary(
         "@crates//:miniz_oxide",
         "@crates//:png",
         "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:sha2",
         "@crates//:shapefile",
         "@crates//:tiff",
         "@crates//:toml",
     ],
+)
+
+rust_test(
+    name = "tiler_test",
+    size = "small",
+    crate = ":tiler",
+    edition = "2024",
 )

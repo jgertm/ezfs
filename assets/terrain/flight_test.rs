@@ -1,0 +1,225 @@
+//! Scripted flights over the built terrain.
+
+use std::cell::RefCell;
+use std::fs;
+
+use sim::geodesy;
+use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telemetry};
+use terrain::{Geoid, Index, Tiles};
+
+fn aircraft() -> Aircraft {
+    Aircraft::from_toml(include_str!("../aircraft/light_single.toml")).unwrap()
+}
+
+/// The world as built: every tile is there to be read when a flight gets
+/// to it.
+struct World {
+    geoid: Geoid,
+    tiles: RefCell<Tiles>,
+}
+
+impl World {
+    fn open() -> World {
+        let index = Index::from_json(&fs::read_to_string("assets/terrain/terrain.json").unwrap()).unwrap();
+        World {
+            geoid: Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap(),
+            tiles: RefCell::new(Tiles::new(index)),
+        }
+    }
+
+    /// Ground height above the ellipsoid at a point in radians, loading
+    /// whatever tiles it takes to know it in full detail.
+    fn ground(&self, lat: f64, lon: f64) -> f64 {
+        let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+        let mut tiles = self.tiles.borrow_mut();
+        for id in tiles.chain(lat, lon) {
+            if !tiles.is_loaded(id) {
+                let path = tiles.index.locate(id).unwrap();
+                tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+            }
+        }
+        tiles.height(lat, lon).unwrap()
+    }
+
+    fn sea_level(&self, lat: f64, lon: f64) -> f64 {
+        self.geoid.height(lat.to_degrees(), lon.to_degrees())
+    }
+
+    /// Runs `f` with this world as the simulation's earth.
+    fn with_earth<R>(&self, f: impl FnOnce(&Earth) -> R) -> R {
+        let ground = |lat: f64, lon: f64| self.ground(lat, lon);
+        let sea_level = |lat: f64, lon: f64| self.sea_level(lat, lon);
+        f(&Earth {
+            ground: &ground,
+            sea_level: &sea_level,
+        })
+    }
+}
+
+/// Flies for `duration` seconds and returns the telemetry once a second.
+fn fly(
+    ac: &Aircraft,
+    earth: &Earth,
+    start: State,
+    duration: f64,
+    pilot: impl Fn(&State, &Telemetry) -> Controls,
+) -> (State, Vec<Telemetry>) {
+    let steps = (duration / DT).round() as usize;
+    let per_second = (1.0 / DT).round() as usize;
+    (0..steps).fold((start, Vec::new()), |(s, mut trace), i| {
+        let t = telemetry(ac, earth, &s);
+        if i % per_second == 0 {
+            trace.push(t);
+        }
+        (step(ac, earth, &s, &pilot(&s, &t), DT), trace)
+    })
+}
+
+/// Distance over the ground between two states, m.
+fn moved(from: &State, to: &State) -> f64 {
+    let ned = geodesy::local(from.pos).frame.conjugate() * (to.pos - from.pos);
+    ned.truncate().length()
+}
+
+const BRAKES: Controls = Controls {
+    pitch: 0.0,
+    roll: 0.0,
+    yaw: 0.0,
+    throttle: 0.0,
+    brake: 1.0,
+    trim: 0.0,
+};
+
+#[test]
+fn stands_on_the_runway_at_palo_alto() {
+    let ac = aircraft();
+    World::open().with_earth(|earth| {
+        let (lat, lon) = (37.4611f64.to_radians(), -122.1150f64.to_radians());
+        let start = State::parked(&ac, earth, lat, lon, 5.55);
+        let (end, _) = fly(&ac, earth, start, 20.0, |_, _| BRAKES);
+        let t = telemetry(&ac, earth, &end);
+
+        assert!(t.on_ground && !end.crashed);
+        assert!(moved(&start, &end) < 0.1, "drifted {} m", moved(&start, &end));
+        // The field is a couple of metres above sea level, 30 m below the
+        // ellipsoid.
+        assert!((0.0..5.0).contains(&t.altitude), "{} m above sea level", t.altitude);
+        assert!((0.5..1.5).contains(&t.height), "{} m above the ground", t.height);
+        let above_ellipsoid = geodesy::from_ecef(end.pos).height;
+        assert!((-33.0..-27.0).contains(&above_ellipsoid), "{above_ellipsoid} m above the ellipsoid");
+    });
+}
+
+#[test]
+fn takes_off_from_livermore() {
+    let ac = aircraft();
+    World::open().with_earth(|earth| {
+        // Runway 25R, from its eastern end.
+        let (lat, lon) = (37.6940f64.to_radians(), -121.8070f64.to_radians());
+        let heading = 255f64.to_radians();
+        let start = State::parked(&ac, earth, lat, lon, heading);
+        let field = telemetry(&ac, earth, &start).altitude;
+        assert!((110.0..130.0).contains(&field), "Livermore is at {field} m");
+
+        let pilot = |s: &State, t: &Telemetry| Controls {
+            throttle: 1.0,
+            pitch: if t.ias < 28.0 {
+                0.0
+            } else {
+                (4.0 * (8f64.to_radians() - t.pitch) - 1.5 * s.omega.y).clamp(-1.0, 1.0)
+            },
+            ..Controls::default()
+        };
+        let (end, trace) = fly(&ac, earth, start, 60.0, pilot);
+        let t = telemetry(&ac, earth, &end);
+
+        assert!(!end.crashed);
+        let liftoff = trace.iter().position(|t| !t.on_ground).expect("never left the ground");
+        assert!(liftoff < 35, "took {liftoff} s to lift off");
+        assert!(t.altitude > field + 80.0, "only climbed to {} m", t.altitude);
+        assert!(t.height > 60.0, "{} m above the ground", t.height);
+    });
+}
+
+#[test]
+fn holds_on_a_slope_with_brakes_and_rolls_without() {
+    let ac = aircraft();
+    World::open().with_earth(|earth| {
+        // The steepest way uphill from a point, and how steep it is there.
+        let steepest = |lat: f64, lon: f64| {
+            // Measured between where the nose wheel and the main wheels
+            // stand, so that it is the slope the aircraft sits on.
+            let rise = |heading: f64| {
+                let here = geodesy::local(geodesy::to_ecef(Geodetic { lat, lon, height: 0.0 }));
+                let at = |along: f64| {
+                    let p = here.offset(glam::DVec3::new(along * heading.cos(), along * heading.sin(), 0.0));
+                    (earth.ground)(p.lat, p.lon)
+                };
+                (at(1.3) - at(-0.35)) / 1.65
+            };
+            (0..36)
+                .map(|n| (n as f64 * 10.0).to_radians())
+                .map(|heading| (heading, rise(heading)))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap()
+        };
+        // A moderate hillside somewhere in the Diablo foothills.
+        let (lat, lon, uphill, slope) = (0..400)
+            .map(|n| (37.80f64.to_radians(), (-121.99 + n as f64 * 0.0005).to_radians()))
+            .map(|(lat, lon)| {
+                let (uphill, slope) = steepest(lat, lon);
+                (lat, lon, uphill, slope)
+            })
+            .find(|&(_, _, _, slope)| (0.08..0.12).contains(&slope))
+            .expect("no moderate slope along the line");
+
+        let start = State::parked(&ac, earth, lat, lon, uphill);
+        let (held, _) = fly(&ac, earth, start, 20.0, |_, _| BRAKES);
+        let t = telemetry(&ac, earth, &held);
+        assert!(!held.crashed && t.on_ground);
+        assert!(moved(&start, &held) < 0.5, "slid {} m on the brakes", moved(&start, &held));
+        // Standing nose up the slope, and a little more: holding itself on
+        // the brakes shifts weight off the nose wheel onto the mains.
+        let extra = t.pitch - slope.atan();
+        assert!((0.0..0.06).contains(&extra), "pitch {} on a slope of {slope}", t.pitch);
+
+        // Brakes off, it rolls backwards down the hill.
+        let (rolled, _) = fly(&ac, earth, held, 10.0, |_, _| Controls::default());
+        assert!(!rolled.crashed);
+        assert!(moved(&held, &rolled) > 5.0, "rolled only {} m", moved(&held, &rolled));
+        let lower = telemetry(&ac, earth, &held).altitude - telemetry(&ac, earth, &rolled).altitude;
+        assert!(lower > 0.3, "ended {lower} m lower");
+    });
+}
+
+#[test]
+fn flies_into_mount_diablo() {
+    let ac = aircraft();
+    let world = World::open();
+    world.with_earth(|earth| {
+        // Level at 900 m above sea level, 8 km west of the summit and
+        // heading for it; the summit is at 1173 m.
+        let start = Geodetic::from_degrees(37.8816, -122.005, 0.0);
+        let height = 900.0 + (earth.sea_level)(start.lat, start.lon);
+        let start = State::at(Geodetic { height, ..start }, 90f64.to_radians(), 50.0);
+        let cruise = |_: &State, _: &Telemetry| Controls {
+            throttle: 0.6,
+            ..Controls::default()
+        };
+        let (end, trace) = fly(&ac, earth, start, 240.0, cruise);
+        assert!(end.crashed, "flew through the mountain");
+        let last = trace.last().unwrap();
+        assert!(last.altitude > 600.0, "came down at {} m", last.altitude);
+        // The ground rose to meet it: it was well clear to begin with.
+        assert!(trace[0].height > 500.0, "started {} m above the ground", trace[0].height);
+
+        // The same flight with no terrain carries on.
+        let sea_level = |lat: f64, lon: f64| world.sea_level(lat, lon);
+        let bare = Earth {
+            ground: &sea_level,
+            sea_level: &sea_level,
+        };
+        let (end, _) = fly(&ac, &bare, start, 240.0, cruise);
+        assert!(!end.crashed);
+    });
+}

@@ -2,6 +2,7 @@
 
 mod elevation;
 mod geoid;
+mod index;
 mod lakes;
 mod ocean;
 mod preview;
@@ -69,6 +70,17 @@ enum Command {
         out: PathBuf,
         /// GeoTIFF elevation models covering the block
         sources: Vec<PathBuf>,
+    },
+    /// Complete a terrain index with a digest of each directory of tiles
+    Index {
+        /// The index without digests, as the build wrote it
+        #[arg(long)]
+        layout: PathBuf,
+        /// File to write the index to
+        #[arg(long)]
+        out: PathBuf,
+        /// Every directory of tiles of every set in the index
+        dirs: Vec<PathBuf>,
     },
     /// Build the levels above a set's blocks from the blocks' top tiles
     Top {
@@ -284,6 +296,10 @@ fn run(command: Command) -> Result<(), String> {
             let ocean = ocean::find(&mut grid)?;
             let lakes = lakes::find(&mut grid, &ocean, &lakes, &lake_surfaces)?;
             Water::new(ocean, lakes).write(&out)
+        }
+        Command::Index { layout, out, dirs } => {
+            let text = fs::read_to_string(&layout).map_err(|e| format!("{}: {e}", layout.display()))?;
+            write(&out, index::build(&text, &dirs)?.as_bytes())
         }
         Command::Geoid {
             cells_per_degree,
