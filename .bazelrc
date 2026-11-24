@@ -20,3 +20,5 @@ test --test_env=PATH
 # then reuses the terrain tiles, the aircraft models and compiled crates
 # instead of building them again.
 build --disk_cache=~/.cache/flightsim-bazel-disk
+# Kept under this size: the least recently used outputs go first.
+build --experimental_disk_cache_gc_max_size=100G

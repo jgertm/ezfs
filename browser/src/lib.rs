@@ -51,8 +51,9 @@ pub enum Graphics {
 }
 
 /// How long Chrome may take to answer one command. Generous, because a
-/// frame drawn on the CPU can take seconds.
-const PATIENCE: Duration = Duration::from_secs(120);
+/// frame drawn on the CPU takes seconds, and many times longer when the
+/// machine is busy with other builds.
+const PATIENCE: Duration = Duration::from_secs(900);
 
 /// A running Chrome with one page open.
 pub struct Chrome {
