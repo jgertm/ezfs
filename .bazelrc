@@ -15,3 +15,8 @@ test --test_output=errors
 
 # Bazel's test wrapper needs coreutils, which NixOS does not keep in /bin.
 test --test_env=PATH
+
+# Share built outputs between checkouts of this repository. A new worktree
+# then reuses the terrain tiles, the aircraft models and compiled crates
+# instead of building them again.
+build --disk_cache=~/.cache/flightsim-bazel-disk
