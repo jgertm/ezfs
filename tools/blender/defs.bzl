@@ -101,6 +101,7 @@ def _blender_render_impl(ctx):
     arguments.add("--width", ctx.attr.width)
     arguments.add("--height", ctx.attr.height)
     arguments.add("--samples", ctx.attr.samples)
+    arguments.add_all(ctx.attr.focus, before_each = "--focus")
     for name, value in ctx.attr.pose.items():
         arguments.add("--pose", "{}={}".format(name, value))
     for view, out in outs.items():
@@ -127,6 +128,9 @@ loader will get, not what the authoring script meant.""",
         "views": attr.string_list(
             default = ["quarter", "side", "top", "front"],
             doc = "Any of quarter, rear_quarter, side, top, front, below.",
+        ),
+        "focus": attr.string_list(
+            doc = "Node names. The pictures frame these nodes and their children instead of the whole model.",
         ),
         "pose": attr.string_dict(
             doc = "Control name to position in [-1, 1] (0 to 1 for one-sided controls), applied through the articulation data in the file.",

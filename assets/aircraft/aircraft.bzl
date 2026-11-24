@@ -8,6 +8,8 @@
 
 gives `:c172sp` (the file `c172sp.glb`), `:c172sp_preview` and
 `:c172sp_preview_deflected` (PNG renderings) and `:c172sp_model_test`.
+Each entry of `details`, a name and the nodes to look at, adds
+`:c172sp_detail_<name>`: close views of those nodes.
 
     aircraft_reference(
         name = "reference",
@@ -34,7 +36,7 @@ load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
-def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, max_triangles):
+def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, details, max_triangles):
     glb = name + ".glb"
     blender_model(
         name = name,
@@ -57,6 +59,14 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
         pose = deflected_pose,
         visibility = visibility,
     )
+    for detail, nodes in details.items():
+        blender_render(
+            name = "{}_detail_{}".format(name, detail),
+            model = glb,
+            focus = nodes,
+            views = ["quarter", "side", "top", "front"],
+            visibility = visibility,
+        )
     py_test(
         name = name + "_model_test",
         size = "small",
@@ -94,6 +104,11 @@ aircraft_model = macro(
             },
             configurable = False,
             doc = "Control positions for the second set of previews.",
+        ),
+        "details": attr.string_list_dict(
+            default = {},
+            configurable = False,
+            doc = "Close-up previews: a name for each, and the nodes it frames (with their children).",
         ),
         "max_triangles": attr.int(default = 40000, configurable = False),
     },

@@ -48,6 +48,8 @@ def parse_args(argv):
                         help="one of {} and where to write it".format(", ".join(VIEWS)))
     parser.add_argument("--pose", action="append", type=key_value, default=[], metavar="CONTROL=VALUE",
                         help="control position, -1 to 1")
+    parser.add_argument("--focus", action="append", default=[], metavar="NODE",
+                        help="frame only this node and its children (repeatable); default is the whole model")
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--samples", type=int, default=24)
@@ -83,11 +85,16 @@ def apply_pose(pose):
             obj.rotation_quaternion = Quaternion(axis, amount) @ obj.rotation_quaternion
 
 
-def bounds():
+def bounds(focus=()):
+    """Box around the meshes, or around the nodes named in `focus` and their children."""
     bpy.context.view_layer.update()
+    missing = [name for name in focus if name not in bpy.data.objects]
+    if missing:
+        raise SystemExit("no such node to focus on: {}".format(", ".join(missing)))
+    chosen = {o for name in focus for o in [bpy.data.objects[name], *bpy.data.objects[name].children_recursive]}
     points = [
         obj.matrix_world @ Vector(corner)
-        for obj in bpy.data.objects if obj.type == "MESH"
+        for obj in bpy.data.objects if obj.type == "MESH" and (not focus or obj in chosen)
         for corner in obj.bound_box
     ]
     low = Vector(min(p[i] for p in points) for i in range(3))
@@ -172,7 +179,7 @@ def main(argv):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.model))
     apply_pose({name: float(value) for name, value in args.pose})
-    low, high = bounds()
+    low, high = bounds(args.focus)
 
     roots = [obj for obj in bpy.data.objects if "aircraft" in obj]
     ground_z = plain(roots[0]["aircraft"])["ground_y"] if roots else low.z

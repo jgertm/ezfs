@@ -249,9 +249,9 @@ protrusion = 0.5
 [wing.strut]
 source = "poh:7-5, poh:1-2"
 basis = "measured"
-note = "Lower end at the base of the forward door post, upper end on the front spar; positions scaled off the front view."
-lower = [30.0, 20.5, -27.0]   # FS, BL, WL
-upper = [44.0, 100.0, 19.8]
+note = "Lower end at the base of the forward door post, on the fuselage skin; upper end under the front spar, on the wing. Positions scaled off the front view. The model carries each end into the surface it meets."
+lower = [30.0, -27.0]         # FS, WL; the butt line is where the skin is
+upper = [44.0, 100.0, 19.8]   # FS, BL, WL
 chord = 4.5
 thickness = 1.6
 
@@ -261,30 +261,35 @@ thickness = 1.6
 [stabilizer]
 source = "poh:1-2, mm:6-15-00 p2"
 basis = "measured"
-note = "Span is published (136 in). The hinge line is taken at the rear spar station, FS 228.68. Chords scaled off the plan view."
+note = "Span is published (136 in). The hinge line is taken at the rear spar station, FS 228.68. Outline scaled off the plan view at 2.52 px/in (the span fixes that scale): the leading edge is one straight line from the centreline to the tip corner, and outboard of the elevator horn the stabilizer carries on to the full span ahead of the horn."
 half_span = 68.0
 wl = -17.6
 hinge_fs = 228.68
-root_chord_ahead_of_hinge = 27.8
-tip_chord_ahead_of_hinge = 12.7
-tip_bl = 62.0                 # straight leading edge to here, then the tip
+root_chord_ahead_of_hinge = 29.6   # at BL 0
+tip_chord_ahead_of_hinge = 16.8    # the same straight leading edge carried out to half_span
+tip_corner = [4.0, 8.0]            # rounding of the leading edge tip corner: along the span, along the chord
 thickness_ratio = 0.09
 
 [elevator]
 source = "poh:1-2"
 basis = "measured"
-root_chord = 14.7             # hinge to trailing edge
-tip_chord = 12.0
-root_bl = 3.0
-horn_chord = 9.5              # balance horn ahead of the hinge, outboard of tip_bl
+note = "The inboard end is cut on a slant, which clears the rudder at full travel."
+root_chord = 22.1             # hinge to trailing edge at BL 0
+tip_chord = 12.8              # the same straight trailing edge carried out to half_span
+root_bl = 2.5                 # inboard end at the hinge
+root_trailing_bl = 9.4        # inboard end at the trailing edge
+horn_bl = 60.0                # the balance horn is outboard of this
+horn_chord = 7.8              # horn ahead of the hinge
+horn_gap = 0.5                # between the horn and the stabilizer ahead of it
+tip_corner = 2.3              # rounding of the trailing edge tip corner
 
 [elevator_tab]
 source = "poh:1-2, poh:7-6"
 basis = "measured"
 note = "On the right elevator only."
-inboard_bl = 13.5
-outboard_bl = 56.5
-chord = 5.5
+inboard_bl = 13.9
+outboard_bl = 46.9
+chord = 5.4
 
 [fin]
 source = "poh:1-3"
@@ -345,6 +350,17 @@ nose_diameter = 14.2
 nose_width = 5.0
 main_diameter = 17.5
 main_width = 6.3
+
+[gear.fairings]
+source = "poh:1-3"
+basis = "estimated"
+note = "Speed fairings. Lengths and widths are judged from the three-view; each is as tall as it must be to clear its tyre by `tyre_clearance` over the top, and leaves the tyre showing below `open_below_axle`, a fraction of the tyre radius."
+nose_length = 30.0
+nose_width = 8.8
+main_length = 33.0
+main_width = 9.4
+tyre_clearance = 1.2
+open_below_axle = 0.4
 
 # ---------------------------------------------------------------------------
 # Moving parts. Each entry becomes a node of the same name in the model file.
@@ -658,6 +674,14 @@ nodes = ["propeller"]
 axis = "fs"
 equals = "fuselage.nose.spinner_tip_fs"
 
+# Each wing runs through the cabin roof to the centreline.
+[[checks.dimension]]
+what = "right wing inboard end"
+measure = "min"
+nodes = ["wing_right"]
+axis = "bl"
+equals = 0.0
+
 # The published height is a maximum, with the nose gear depressed. Standing
 # normally the tail is lower, but not by more than the nose gear accounts for.
 [[checks.dimension]]
@@ -668,6 +692,79 @@ axis = "wl"
 above = "gear.ground_wl"
 at_most = "overall.height_max"
 at_least = 92.0
+
+# Speed fairings enclose their tyres except underneath.
+[[checks.covers]]
+what = "fairing over nose wheel"
+outer = ["nose_wheel_fairing"]
+inner = ["nose_wheel"]
+axis = "wl"
+side = "max"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing ahead of nose wheel"
+outer = ["nose_wheel_fairing"]
+inner = ["nose_wheel"]
+axis = "fs"
+side = "min"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing behind nose wheel"
+outer = ["nose_wheel_fairing"]
+inner = ["nose_wheel"]
+axis = "fs"
+side = "max"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing over left main wheel"
+outer = ["main_wheel_fairing_left"]
+inner = ["main_wheel_left"]
+axis = "wl"
+side = "max"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing ahead of left main wheel"
+outer = ["main_wheel_fairing_left"]
+inner = ["main_wheel_left"]
+axis = "fs"
+side = "min"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing behind left main wheel"
+outer = ["main_wheel_fairing_left"]
+inner = ["main_wheel_left"]
+axis = "fs"
+side = "max"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing over right main wheel"
+outer = ["main_wheel_fairing_right"]
+inner = ["main_wheel_right"]
+axis = "wl"
+side = "max"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing ahead of right main wheel"
+outer = ["main_wheel_fairing_right"]
+inner = ["main_wheel_right"]
+axis = "fs"
+side = "min"
+margin = 0.5
+
+[[checks.covers]]
+what = "fairing behind right main wheel"
+outer = ["main_wheel_fairing_right"]
+inner = ["main_wheel_right"]
+axis = "fs"
+side = "max"
+margin = 0.5
 
 # ---------------------------------------------------------------------------
 # What flight.toml must agree with. `field` is a path in flight.toml

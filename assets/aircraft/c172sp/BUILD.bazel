@@ -3,6 +3,13 @@ load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "air
 aircraft_model(
     name = "c172sp",
     airframe = "airframe.toml",
+    # Places where parts meet, which the whole-aircraft previews are too far away to show.
+    details = {
+        "main_gear": ["main_gear_leg_left"],
+        "nose_gear": ["nose_gear_steering"],
+        "tail": ["stabilizer"],
+        "strut": ["main_gear_leg_left", "flap_left"],
+    },
     model = "model.py",
     visibility = ["//visibility:public"],
 )

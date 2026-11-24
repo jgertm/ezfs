@@ -95,6 +95,28 @@ def dimension_problems(nodes, airframe):
     return problems
 
 
+def cover_problems(nodes, airframe):
+    """Problems with parts that should hide other parts on one side."""
+    problems = []
+    checks = airframe["checks"]
+    metre = airframe["units"]["length_m"]
+    for check in checks.get("covers", []):
+        axis, side = af.AXES[check["axis"]], check["side"]
+        pick = (lambda span: span[1]) if side == "max" else (lambda span: -span[0])
+        try:
+            outer = pick(glb.extent(points_of(nodes, selected(nodes, check["outer"])), axis)) / metre
+            inner = pick(glb.extent(points_of(nodes, selected(nodes, check["inner"])), axis)) / metre
+        except (KeyError, ValueError) as error:
+            problems.append("{}: cannot measure: {!r}".format(check["what"], error))
+            continue
+        margin = af.number(airframe, check.get("margin", 0.0))
+        ok = outer - inner >= margin
+        print("{:28s} {:9.2f}   expected at least {:g}   {}".format(check["what"], outer - inner, margin, "ok" if ok else "FAIL"))
+        if not ok:
+            problems.append("{}: covered by {:.2f}, expected at least {:g}".format(check["what"], outer - inner, margin))
+    return problems
+
+
 def ground_problems(nodes, airframe, root):
     """Problems with how the model stands on the ground."""
     metre = airframe["units"]["length_m"]
@@ -232,6 +254,7 @@ def main(argv):
     problems += more
     if root is not None:
         problems += dimension_problems(nodes, airframe)
+        problems += cover_problems(nodes, airframe)
         problems += ground_problems(nodes, airframe, root)
         problems += part_problems(nodes, airframe)
     print("{} nodes, {} triangles, {} moving parts".format(

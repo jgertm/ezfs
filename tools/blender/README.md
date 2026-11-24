@@ -31,7 +31,7 @@ one macro per aircraft.
 | Rule | Does |
 |---|---|
 | `blender_model` | Runs `build_model.py`: calls `build(airframe)` in a model script and exports the description it returns as a glTF binary |
-| `blender_render` | Runs `render_model.py`: reads a `.glb` back, poses it through its articulation records and renders named views to PNG |
+| `blender_render` | Runs `render_model.py`: reads a `.glb` back, poses it through its articulation records and renders named views to PNG. `focus` frames the listed nodes instead of the whole model, for a close look at one part |
 
 Both scripts take their arguments after Blender's `--` and parse them
 with argparse; run either with `--help` to see them.

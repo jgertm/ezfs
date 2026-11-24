@@ -16,6 +16,7 @@ each, built with the macros in `aircraft.bzl`:
 
     bazelisk build //assets/aircraft/c172sp                    # c172sp.glb
     bazelisk build //assets/aircraft/c172sp:c172sp_preview     # PNG views
+    bazelisk build //assets/aircraft/c172sp:c172sp_detail_tail # close views of one part
     bazelisk test //assets/aircraft/...
 
 `c172sp/` is the worked example. [Adding an aircraft](#adding-an-aircraft)
@@ -221,6 +222,21 @@ ground), and a list of `[[checks.dimension]]`:
 Declare one for every overall dimension the documents publish: length,
 span, height, tail span, track, wheel base, propeller or rotor diameter,
 and where the datum is.
+
+A list of `[[checks.covers]]` says which parts enclose others, so a tyre
+coming out through its fairing fails the test:
+
+| Key | Content |
+|---|---|
+| `what` | Name shown in the test output |
+| `outer`, `inner` | Lists of nodes, each with everything below it |
+| `axis`, `side` | The `outer` nodes must reach further than the `inner` ones towards the `min` or `max` of this axis |
+| `margin` | By at least this much (a number or a path); default 0 |
+
+Parts that join must overlap, not just touch: carry a wing into the
+fuselage, a strut into the wing. Look at the joints close up with
+`details` in the BUILD file (`:<name>_detail_<detail>`) before calling
+the model done.
 
 **`[[flight_check]]`**: `field` is a path in `flight.toml` (contact
 points by name: `"contacts.left main.pos"`), `tolerance` is in SI, and one

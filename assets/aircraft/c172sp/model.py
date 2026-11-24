@@ -62,6 +62,13 @@ def fuselage_curves(airframe):
     return {"top": column(1), "bottom": column(2), "half_width": column(3), "z_mid": column(4), "exponent": column(5)}
 
 
+def fuselage_half_width(airframe, fs, wl):
+    """The butt line of the fuselage skin at a station and height."""
+    c = {name: curve(fs) for name, curve in fuselage_curves(airframe).items()}
+    theta = g.theta_at_height(c["z_mid"], c["top"], c["bottom"], c["exponent"], wl)
+    return g.superellipse_point(c["half_width"], c["z_mid"], c["top"], c["bottom"], c["exponent"], theta)[0]
+
+
 def fuselage_material(airframe, band, fs):
     glazing, stripe = airframe["fuselage"]["glazing"], airframe["fuselage"]["stripe"]
     within = lambda span: span[0] <= fs <= span[1]
@@ -117,7 +124,8 @@ def wing_station(airframe, ws):
         "le": (
             pos["root_leading_edge_fs"] + plan["tip_leading_edge_aft"] * outboard,
             ws,
-            pos["root_leading_edge_wl"] + (ws - wing["root_ws"]) * tan(sec["dihedral"]),
+            # Dihedral starts at the root rib; the centre section is flat.
+            pos["root_leading_edge_wl"] + max(0.0, ws - wing["root_ws"]) * tan(sec["dihedral"]),
         ),
         "chord": g.lerp(plan["root_chord"], plan["tip_chord"], outboard),
         "chord_dir": (math.cos(incidence), 0.0, -math.sin(incidence)),
@@ -169,13 +177,19 @@ def wing_parts(airframe, side):
         (tip_centre[0], tip_y, tip_centre[2]), RIGHT, 10,
     )
     strut = airframe["wing"]["strut"]
-    strut_dir = g.unit(g.sub(strut["upper"], strut["lower"]))
+    foot_fs, foot_wl = strut["lower"]
+    strut_foot = (foot_fs, fuselage_half_width(airframe, foot_fs, foot_wl), foot_wl)
+    strut_dir = g.unit(g.sub(strut["upper"], strut_foot))
     strut_across = g.unit(g.cross(strut_dir, AFT))
     strut_section = g.ellipse(AFT, strut_across, strut["chord"] / 2, strut["thickness"] / 2, 14)
+    # The strut ends inside the wing: carry its line up to the chord plane there.
+    over = station(strut["upper"][1])
+    strut_top = g.add(strut["upper"], g.scale(strut_dir, (chord_point(over, 0.3)[2] - strut["upper"][2]) / strut_dir[2]))
 
     fixed = [
-        # Root stub between the cabin side and the first rib.
-        piece("paint_white", g.surface([station(20.0), station(flap["inboard_ws"])], chordwise=16)),
+        # The centre section: the wing runs through the cabin roof to the centreline,
+        # where it meets the other side.
+        piece("paint_white", g.surface([station(0.0), station(flap["inboard_ws"])], chordwise=16)),
         piece("paint_white", g.surface([station(ws) for ws in flap_span], x1=flap_x, chordwise=14)),
         piece("paint_white", g.surface(
             [with_x(ws, x1=aileron_hinge_fraction(airframe, ws)) for ws in aileron_span], chordwise=14)),
@@ -183,7 +197,7 @@ def wing_parts(airframe, side):
         piece("paint_accent", wing_tip(airframe)),
         piece("strobe_clear", strobe),
         piece("aluminium", g.tube(
-            [g.sub(strut["lower"], g.scale(strut_dir, 1.0)), g.add(strut["upper"], g.scale(strut_dir, 1.5))],
+            [g.sub(strut_foot, g.scale(strut_dir, 2.0)), strut_top],
             lambda i: strut_section)),
     ]
     flap_pieces = [piece("paint_white", g.surface([station(ws) for ws in flap_span], x0=flap_x, chordwise=6))]
@@ -216,9 +230,13 @@ def wing_parts(airframe, side):
 # --- horizontal tail -----------------------------------------------------
 
 def tail_station(airframe, bl):
-    """The horizontal tail section at butt line `bl`, stabilizer and elevator as one aerofoil."""
+    """The horizontal tail section at butt line `bl`, stabilizer and elevator as one aerofoil.
+
+    The leading and trailing edges are straight from the centreline to the
+    tip. `hinge` is the chord fraction of the hinge line.
+    """
     stab, elev = airframe["stabilizer"], airframe["elevator"]
-    t = min(bl / stab["tip_bl"], 1.0)
+    t = bl / stab["half_span"]
     ahead = g.lerp(stab["root_chord_ahead_of_hinge"], stab["tip_chord_ahead_of_hinge"], t)
     chord = ahead + g.lerp(elev["root_chord"], elev["tip_chord"], t)
     return {
@@ -231,11 +249,49 @@ def tail_station(airframe, bl):
     }
 
 
+def corner_setback(distance_from_tip, across, along):
+    """How far a rounded tip corner pulls an edge back, a quarter ellipse `across` by `along`."""
+    inside = min(1.0, max(0.0, 1.0 - distance_from_tip / across))
+    return along * (1.0 - math.sqrt(1.0 - inside ** 2))
+
+
+def stabilizer_tip_station(airframe, bl):
+    """The stabilizer outboard of the horn: the part of the tail section ahead of the horn.
+
+    Towards the tip the leading edge corner is rounded; the section keeps
+    its trailing edge and shrinks towards it.
+    """
+    stab, elev = airframe["stabilizer"], airframe["elevator"]
+    st = tail_station(airframe, bl)
+    back = corner_setback(stab["half_span"] - bl, *stab["tip_corner"])
+    chord = st["chord"] - back
+    ahead = st["hinge"] * st["chord"] - back
+    return {**st, "le": g.add(st["le"], g.scale(AFT, back)), "chord": chord,
+            "x1": (ahead - elev["horn_chord"] - elev["horn_gap"]) / chord}
+
+
+def horn_station(airframe, bl):
+    """The elevator outboard of `horn_bl`: an aerofoil of its own from the horn's nose to the trailing edge.
+
+    It is as thick at the hinge as the tail section inboard of it, so the
+    elevator's surface carries on across the step in its leading edge.
+    """
+    stab, elev = airframe["stabilizer"], airframe["elevator"]
+    st = tail_station(airframe, bl)
+    behind = st["chord"] * (1.0 - st["hinge"]) - corner_setback(stab["half_span"] - bl, elev["tip_corner"], elev["tip_corner"])
+    chord = elev["horn_chord"] + behind
+    half_thickness_at_hinge = st["section"][0](st["hinge"]) * st["chord"]
+    unit_section = g.naca4(0.0, 0.4, 1.0)[0](elev["horn_chord"] / chord) * chord
+    return {**st, "le": (stab["hinge_fs"] - elev["horn_chord"], bl, stab["wl"]), "chord": chord,
+            "section": g.naca4(0.0, 0.4, half_thickness_at_hinge / unit_section)}
+
+
 def tail_parts(airframe):
     stab, elev, tab = airframe["stabilizer"], airframe["elevator"], airframe["elevator_tab"]
     station = lambda bl: tail_station(airframe, bl)
     fixed_x = lambda bl: {**station(bl), "x1": station(bl)["hinge"]}
     tab_x = lambda bl: 1.0 - tab["chord"] / station(bl)["chord"]
+    half_span, horn_bl = stab["half_span"], elev["horn_bl"]
 
     def elevator_strip(bl0, bl1, cut_for_tab=False):
         def st(bl):
@@ -243,25 +299,33 @@ def tail_parts(airframe):
             return {**s, "x0": s["hinge"], "x1": tab_x(bl) if cut_for_tab else 1.0}
         return g.surface([st(bl0), st(bl1)], chordwise=5)
 
-    tip = station(stab["tip_bl"])
-    horn_chord = elev["horn_chord"] + elev["tip_chord"]
-    horn = lambda bl, k: {
-        **tip,
-        "le": (stab["hinge_fs"] - elev["horn_chord"] * k, bl, stab["wl"]),
-        "chord": elev["tip_chord"] + elev["horn_chord"] * k,
-        "section": g.naca4(0.0, 0.4, stab["thickness_ratio"] * tip["chord"] / horn_chord),
-    }
-    horn_mesh = g.surface([horn(stab["tip_bl"], 1.0), horn(stab["half_span"] - 2.0, 1.0), horn(stab["half_span"], 0.75)], chordwise=8)
+    # The slanted inboard end: from almost nothing at the hinge to the full chord.
+    root = station(elev["root_bl"])
+    root_end = g.surface([
+        {**root, "x0": root["hinge"], "x1": root["hinge"] + 0.02},
+        {**station(elev["root_trailing_bl"]), "x0": station(elev["root_trailing_bl"])["hinge"]},
+    ], chordwise=5)
 
-    stabilizer_right = [piece("paint_white", g.surface([fixed_x(1.0), fixed_x(stab["tip_bl"])], chordwise=12))]
+    tip_levels = [horn_bl] + [half_span - stab["tip_corner"][0] * f for f in (1.0, 0.7, 0.4, 0.2, 0.08, 0.0)]
+    stabilizer_tip = g.surface([stabilizer_tip_station(airframe, bl) for bl in tip_levels], chordwise=8)
+    horn_levels = [horn_bl] + [half_span - elev["tip_corner"] * f for f in (1.0, 0.6, 0.3, 0.1, 0.0)]
+    horn_mesh = g.surface([horn_station(airframe, bl) for bl in horn_levels], chordwise=8)
+
+    stabilizer_right = [
+        piece("paint_white", g.surface([fixed_x(0.0), fixed_x(horn_bl)], chordwise=12)),
+        piece("paint_white", stabilizer_tip),
+    ]
+    inboard = elev["root_trailing_bl"]
     plain_half = [
-        piece("paint_white", elevator_strip(elev["root_bl"], stab["tip_bl"])),
+        piece("paint_white", root_end),
+        piece("paint_white", elevator_strip(inboard, horn_bl)),
         piece("paint_white", horn_mesh),
     ]
     tab_half = [
-        piece("paint_white", elevator_strip(elev["root_bl"], tab["inboard_bl"])),
+        piece("paint_white", root_end),
+        piece("paint_white", elevator_strip(inboard, tab["inboard_bl"])),
         piece("paint_white", elevator_strip(tab["inboard_bl"], tab["outboard_bl"], cut_for_tab=True)),
-        piece("paint_white", elevator_strip(tab["outboard_bl"], stab["tip_bl"])),
+        piece("paint_white", elevator_strip(tab["outboard_bl"], horn_bl)),
         piece("paint_white", horn_mesh),
     ]
     tab_stations = [{**station(bl), "x0": tab_x(bl)} for bl in (tab["inboard_bl"], tab["outboard_bl"])]
@@ -319,7 +383,9 @@ def fin_parts(airframe):
     curves = fuselage_curves(airframe)
     station = lambda wl: fin_station(airframe, wl)
     foot = r["bottom_wl"] + 0.25 * (r["trailing_edge_break_wl"] - r["bottom_wl"])
-    fin_levels = g.subdivide([fin["root_leading_edge"][1] - 5.0, r["top_wl"]], 14.0)
+    # The fin starts inside the tailcone all along its root, the tailcone's low aft end included.
+    buried = curves["top"](airframe["fuselage"]["stations"]["tailcone_end"]) - 1.5
+    fin_levels = g.subdivide([min(buried, fin["root_leading_edge"][1] - 5.0), r["top_wl"]], 14.0)
     rudder_levels = [r["bottom_wl"], foot] + g.subdivide([r["trailing_edge_break_wl"], r["top_wl"]], 14.0)
 
     # The dorsal fin: a thin plate from the tailcone top up to the fin's leading edge.
@@ -397,15 +463,28 @@ def wheel(centre, diameter, width):
     return [piece("rubber", tyre), piece("aluminium", hub)]
 
 
-def wheel_fairing(axle, length, height, width):
-    """A speed fairing: a teardrop of revolution, flattened sideways, open to the tyre below."""
-    centre = g.add(axle, (1.5, 0.0, 1.8))
-    body = g.revolve(
-        [(length * (t - 0.42), height / 2 * math.sin(math.pi * t ** 0.62) ** 0.8) for t in (0.0, 0.04, 0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 1.0)],
-        centre, AFT, 16,
-    )
-    squash = width / height
-    return piece("paint_white", g.transformed(body, lambda v: (v[0], centre[1] + (v[1] - centre[1]) * squash, v[2])))
+def wheel_fairing(axle, tyre_diameter, length, width, clearance, open_below):
+    """A speed fairing around the tyre on `axle`, the lower part of the tyre showing beneath it.
+
+    A teardrop of superellipse sections, deepest and widest over the axle.
+    Its top clears the tyre by `clearance`; its underside is `open_below`
+    tyre radii below the axle, and the tyre comes out through it.
+    """
+    r = tyre_diameter / 2
+    widest = 0.327                     # where along the length `fullness` peaks
+    mid = axle[2] + 0.2 * r            # height of greatest width
+    fullness = lambda t: math.sin(math.pi * t ** 0.62) ** 0.8
+
+    def ring(t):
+        f = fullness(t)
+        return g.banded_ring(
+            axle[0] + (t - widest) * length, width / 2 * f, mid,
+            mid + (axle[2] + r + clearance - mid) * f, mid - (mid - axle[2] + open_below * r) * f,
+            2.5, [], [8],
+        )
+
+    body = g.loft([ring(t) for t in (0.012, 0.04, 0.09, 0.16, 0.25, 0.33, 0.42, 0.55, 0.7, 0.85, 0.95, 0.995)])
+    return piece("paint_white", g.transformed(body, lambda v: (v[0], v[1] + axle[1], v[2])))
 
 
 def cylinder(a, b, radius, segments=12):
@@ -413,7 +492,10 @@ def cylinder(a, b, radius, segments=12):
 
 
 def gear_parts(airframe):
-    gear, sizes, parts = airframe["gear"], airframe["gear"]["tire_sizes"], airframe["parts"]
+    gear, sizes, fairings = airframe["gear"], airframe["gear"]["tire_sizes"], airframe["gear"]["fairings"]
+    fairing = lambda axle, which: wheel_fairing(
+        axle, sizes[which + "_diameter"], fairings[which + "_length"], fairings[which + "_width"],
+        fairings["tyre_clearance"], fairings["open_below_axle"])
     nose_axle, top = tuple(gear["nose_axle"]), tuple(gear["nose_strut_top"])
     # The strut runs from its top to a point above the tyre, on the line towards the axle.
     fork_top = g.add(nose_axle, (1.0, 0.0, sizes["nose_diameter"] / 2 + 1.4))
@@ -435,7 +517,7 @@ def gear_parts(airframe):
              parent="nose_gear_steering", articulation=articulation(airframe, "nose_strut", g.scale(down, -1.0))),
         part("nose_wheel", nose_axle, wheel(nose_axle, sizes["nose_diameter"], sizes["nose_width"]),
              parent="nose_strut", articulation=articulation(airframe, "nose_wheel", LEFT)),
-        part("nose_wheel_fairing", nose_axle, [wheel_fairing(nose_axle, 30.0, 12.0, 7.6)], parent="nose_strut"),
+        part("nose_wheel_fairing", nose_axle, [fairing(nose_axle, "nose")], parent="nose_strut"),
     ]
 
     def main(side):
@@ -454,7 +536,7 @@ def gear_parts(airframe):
                  articulation=articulation(airframe, "main_gear_leg_" + name, AFT if side > 0 else FORWARD)),
             part("main_wheel_" + name, flip(axle), sided(wheel(axle, sizes["main_diameter"], sizes["main_width"])),
                  parent="main_gear_leg_" + name, articulation=articulation(airframe, "main_wheel_" + name, LEFT)),
-            part("main_wheel_fairing_" + name, flip(axle), sided([wheel_fairing(axle, 33.0, 13.0, 9.4)]),
+            part("main_wheel_fairing_" + name, flip(axle), sided([fairing(axle, "main")]),
                  parent="main_gear_leg_" + name),
         ]
 
