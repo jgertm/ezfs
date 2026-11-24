@@ -211,8 +211,16 @@ const BRIGHTEST = 60000.0;
 // A luminance as the scene's target stores it: multiplied by the
 // camera's exposure, so that the values kept are near 1 whatever the
 // light and the 16-bit floats are used where they are finest.
+//
+// With COUNT the scene is not drawn but counted: every fragment writes 1,
+// which is added up to tell how much of the picture each draw shades.
+// See `Counting` in render/src/gpu.rs.
 fn exposed(luminance: vec3f) -> vec4f {
+#if COUNT
+    return vec4f(1.0);
+#else
     return vec4f(clamp(luminance * frame.exposure.x, vec3f(0.0), vec3f(BRIGHTEST)), 1.0);
+#endif
 }
 
 // What a fragment of a surface writes: its colour, and on WebGL2 its

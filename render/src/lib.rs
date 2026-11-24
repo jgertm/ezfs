@@ -119,7 +119,38 @@ pub struct PassStats {
     pub name: &'static str,
     pub draw_calls: u32,
     pub triangles: u64,
-    // GPU time, from timestamp queries, belongs here once it is measured.
+    /// Pixels of the pass's colour target, and samples in each.
+    pub pixels: u64,
+    pub samples: u32,
+    /// Bytes of render target the pass writes if every sample of every
+    /// target it has is written once: colour, depth, and the target the
+    /// colour is resolved into.
+    pub bytes_written: u64,
+    /// The GPU time of the pass, ms, where it can be measured: WebGPU
+    /// with the `timestamp-query` feature.
+    ///
+    /// It is the time of an earlier frame: the GPU answers a few frames
+    /// after it is asked. Each measurement is reported once, in the
+    /// frame it arrives in, and this is None in the frames between and
+    /// wherever nothing is measured. Browsers round it: `gpu::Timing`
+    /// says how.
+    pub gpu_ms: Option<f64>,
+}
+
+/// One kind of thing a pass draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawStats {
+    pub name: &'static str,
+    /// The name of the pass it is drawn in.
+    pub pass: &'static str,
+    /// The size of its fragment shader.
+    pub cost: shader::FragmentCost,
+    /// How many times over its pass's target the draw's fragments were
+    /// shaded: 0.4 if it shaded 40% of the samples once. Always known
+    /// for a draw that fills its target. For the others it is counted
+    /// when asked for (`Renderer::count_fragments`) and reported once,
+    /// in the frame the count arrives in.
+    pub coverage: Option<f64>,
 }
 
 /// How much work a frame asked of the GPU, and how much memory the
@@ -130,6 +161,8 @@ pub struct Stats {
     /// One entry per pass, in the order they ran. Empty when nothing was
     /// drawn.
     pub passes: Vec<PassStats>,
+    /// One entry per kind of thing drawn, in the order they were.
+    pub draws: Vec<DrawStats>,
     /// Terrain tiles with a mesh on the GPU, drawn or not.
     pub tiles_held: u32,
     /// Bytes of render targets: every sample of every target the passes
@@ -153,6 +186,12 @@ impl Stats {
     /// Everything the renderer holds on the GPU that is counted, bytes.
     pub fn memory_bytes(&self) -> u64 {
         self.target_bytes + self.vertex_bytes + self.index_bytes
+    }
+
+    /// The GPU time of all passes together, ms, in a frame that reports
+    /// them: see `PassStats::gpu_ms`.
+    pub fn gpu_ms(&self) -> Option<f64> {
+        self.passes.iter().map(|pass| pass.gpu_ms).sum()
     }
 }
 
