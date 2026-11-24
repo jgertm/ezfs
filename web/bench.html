@@ -83,7 +83,8 @@
   const sizes = (params.get("sizes") ?? "picture,screen").split(",");
   const timeout = Number(params.get("timeout") ?? 600) * 1000;
 
-  const view = document.getElementById("scene");
+  // The frame a scene is loaded in. Each scene gets a new one: see `time`.
+  let view = document.getElementById("scene");
   const progress = document.getElementById("progress");
   const rows = document.querySelector("#results tbody");
 
@@ -93,11 +94,12 @@
   async function adapterInfo() {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
     const info = adapter?.info ?? await adapter?.requestAdapterInfo?.();
-    if (info) {
+    // Some browsers have WebGPU and say nothing of the adapter.
+    if (info && (info.vendor || info.architecture || info.device || info.description)) {
       const { vendor = "", architecture = "", device = "", description = "" } = info;
       return { vendor, architecture, device, description };
     }
-    // Without WebGPU, what WebGL says of the GPU, where it says anything.
+    // Otherwise, what WebGL says of the GPU, where it says anything.
     const gl = document.createElement("canvas").getContext("webgl2");
     const names = gl?.getExtension("WEBGL_debug_renderer_info");
     if (!names) return null;
@@ -113,13 +115,22 @@
   // it. The result is a `perf::Measured`.
   async function time(scene, size, gallery) {
     const pixels = size === "picture" ? `&pixels=${gallery.width}x${gallery.height}` : "";
-    view.src = `/${scene.query}&bench=${frames}${pixels}`;
+    const address = new URL(`/${scene.query}&bench=${frames}${pixels}`, location.href);
+    // A new frame for every scene. A frame that is given a new address
+    // keeps showing the scene before until the new page arrives, and
+    // that scene's finished result would be taken for this one's: every
+    // scene after the first would be over at once, with the first one's
+    // numbers.
+    const fresh = view.cloneNode(false);
+    fresh.src = address.href;
+    view.replaceWith(fresh);
+    view = fresh;
     const start = performance.now();
     while (performance.now() - start < timeout) {
       await sleep(100);
-      // While the frame is still on the page before, there is no body
-      // of the new one to read.
-      const body = view.contentWindow?.location.search.includes("bench=") && view.contentDocument?.body;
+      // Until this scene's own page is in the frame there is nothing of
+      // it to read.
+      const body = view.contentWindow?.location.search === address.search && view.contentDocument?.body;
       if (!body) continue;
       if (body.dataset.bench) return JSON.parse(body.dataset.bench);
       // The simulator shows what stopped it in its status panel.

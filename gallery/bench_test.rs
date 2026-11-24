@@ -23,7 +23,7 @@ fn the_benchmark_runs_and_is_saved() {
         .expect("the server");
     let mut chrome = browser::Chrome::launch(1280, 720, browser::Graphics::WebGpu).expect("Chrome");
     chrome
-        .open(&format!("http://localhost:{}/bench?frames=3&scenes=kpao-runway&sizes=picture", server.port))
+        .open(&format!("http://localhost:{}/bench?frames=3&scenes=kpao-runway,lake-tahoe&sizes=picture", server.port))
         .expect("the page");
     let outcome = chrome
         .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(800))
@@ -40,8 +40,15 @@ fn the_benchmark_runs_and_is_saved() {
     assert_eq!(files[0].file_stem().unwrap().to_str(), Some(perf::slug(&report).as_str()));
     assert!(!report.time.is_empty() && !report.user_agent.is_empty());
 
-    // One scene at the gallery's size, with the counts of its record.
-    assert_eq!(report.runs.len(), 1);
+    // Two scenes at the gallery's size, each with its own counts: a
+    // scene must not be given the numbers of the one before it.
+    assert_eq!(report.runs.len(), 2);
+    assert_eq!(report.runs[1].scene, "lake-tahoe");
+    assert_ne!(
+        report.runs[0].result.counts.triangles(),
+        report.runs[1].result.counts.triangles(),
+        "both scenes report the same frame"
+    );
     let run = &report.runs[0];
     assert_eq!((run.scene.as_str(), run.size), ("kpao-runway", perf::Size::Picture));
     let result = &run.result;
@@ -57,7 +64,7 @@ fn the_benchmark_runs_and_is_saved() {
 
     // The page shows the run in its table.
     let rows = chrome.evaluate("document.querySelectorAll('#results tbody tr').length").expect("the table");
-    assert_eq!(rows, 1);
+    assert_eq!(rows, 2);
     let row = chrome.evaluate("document.querySelector('#results tbody tr').textContent").expect("the row");
     assert!(row.as_str().is_some_and(|row| row.contains("kpao-runway") && row.contains("1280")), "{row}");
 }
