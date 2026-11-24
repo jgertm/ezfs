@@ -17,6 +17,26 @@ def _overlaps(source, level, x, y):
     return (source.west < west + size and west < source.east and
             source.south < south + size and south < source.north)
 
+def _page_levels(root_level, block_level, leaf_level):
+    """The quadtree levels a set's index pages are rooted at.
+
+    A page lists the tiles from its level down to the next page level,
+    and the pages there (see terrain/src/page.rs). It may hold six levels
+    of tiles, or five and the pages below them. A page is rooted at the
+    block level, so that each lies in one directory; from there the
+    levels go up five at a time, and from the leaves up to there six and
+    then five at a time, which leaves the smallest pages at the top,
+    where everyone starts.
+    """
+    levels = [block_level]
+    for level in range(block_level - 5, root_level, -5):
+        levels.append(level)
+    if block_level > root_level:
+        levels.append(root_level)
+    for level in range(leaf_level - 5, block_level, -5):
+        levels.append(level)
+    return sorted(levels)
+
 def _block_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     args = ctx.actions.args()
@@ -25,6 +45,7 @@ def _block_impl(ctx):
     args.add("--x", ctx.attr.x)
     args.add("--y", ctx.attr.y)
     args.add("--leaf", ctx.attr.leaf_level)
+    args.add_joined("--page-levels", ctx.attr.page_levels, join_with = ",")
     args.add("--datum", ctx.attr.datum)
     args.add("--egm2008", ctx.file.egm2008)
     inputs = ctx.files.srcs + [ctx.file.egm2008]
@@ -51,12 +72,13 @@ def _block_impl(ctx):
 
 _block = rule(
     implementation = _block_impl,
-    doc = "One quadtree tile and everything below it, as a directory of tile files.",
+    doc = "One quadtree tile and everything below it, as a directory of tile files and their index pages.",
     attrs = {
         "level": attr.int(mandatory = True),
         "x": attr.int(mandatory = True),
         "y": attr.int(mandatory = True),
         "leaf_level": attr.int(mandatory = True),
+        "page_levels": attr.int_list(mandatory = True),
         "srcs": attr.label_list(allow_files = [".tif"]),
         "datum": attr.string(mandatory = True, values = ["nad83-navd88", "wgs84-egm2008"]),
         "egm2008": attr.label(mandatory = True, allow_single_file = [".tif"]),
@@ -76,6 +98,8 @@ def _top_impl(ctx):
     args.add("--x", ctx.attr.x)
     args.add("--y", ctx.attr.y)
     args.add("--block-level", ctx.attr.block_level)
+    args.add("--leaf", ctx.attr.leaf_level)
+    args.add_joined("--page-levels", ctx.attr.page_levels, join_with = ",")
     args.add("--out", out.path)
     args.add_all(ctx.files.blocks, expand_directories = False)
     ctx.actions.run(
@@ -90,12 +114,14 @@ def _top_impl(ctx):
 
 _top = rule(
     implementation = _top_impl,
-    doc = "The levels of a root tile above its blocks, built from the blocks' top tiles.",
+    doc = "The levels of a root tile above its blocks, built from the blocks' top tiles, with their index pages.",
     attrs = {
         "level": attr.int(mandatory = True),
         "x": attr.int(mandatory = True),
         "y": attr.int(mandatory = True),
         "block_level": attr.int(mandatory = True),
+        "leaf_level": attr.int(mandatory = True),
+        "page_levels": attr.int_list(mandatory = True),
         "blocks": attr.label_list(mandatory = True),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },
@@ -146,6 +172,7 @@ TileSetInfo = provider(
         "root_level": "quadtree level of its root tiles",
         "block_level": "quadtree level its files are grouped into directories at",
         "leaf_level": "finest level it holds",
+        "page_levels": "quadtree levels its index pages are rooted at",
         "roots": "list of (x, y) of its root tiles",
     },
 )
@@ -159,6 +186,7 @@ def _tile_set_impl(ctx):
             root_level = ctx.attr.root_level,
             block_level = ctx.attr.block_level,
             leaf_level = ctx.attr.leaf_level,
+            page_levels = ctx.attr.page_levels,
             roots = [[int(n) for n in root.split(",")] for root in ctx.attr.roots],
         ),
     ]
@@ -169,6 +197,7 @@ _tile_set = rule(
         "root_level": attr.int(mandatory = True),
         "block_level": attr.int(mandatory = True),
         "leaf_level": attr.int(mandatory = True),
+        "page_levels": attr.int_list(mandatory = True),
         "roots": attr.string_list(mandatory = True),
         "blocks": attr.label_list(mandatory = True),
     },
@@ -194,10 +223,10 @@ def _terrain_index_impl(ctx):
                         fail("tile sets %s and %s both hold tile %d/%d/%d" %
                              (a.name, b.name, one.root_level, x, y))
 
-    # The layout is known here; the digests need the built tiles.
+    # The layout is known here; the digests of each set's top pages need
+    # the built directories. The format is in tiler/src/index.rs.
     layout = ctx.actions.declare_file(ctx.label.name + "_layout.json")
     ctx.actions.write(layout, json.encode_indent({
-        "format": 2,
         "sets": [
             {
                 "name": s.name,
@@ -205,6 +234,7 @@ def _terrain_index_impl(ctx):
                 "root_level": s.root_level,
                 "block_level": s.block_level,
                 "leaf_level": s.leaf_level,
+                "page_levels": s.page_levels,
                 "roots": s.roots,
             }
             for s in sets
@@ -235,9 +265,10 @@ terrain_index = rule(
     implementation = _terrain_index_impl,
     doc = """All terrain there is: an index of tile sets, and their tiles.
 
-The index, `<name>.json`, says which tiles exist, where their files are,
-and a digest of each directory of them; `terrain::Index` reads it. Sets
-must not overlap.""",
+`<name>.json` is the root of the index: the sets, where their files are,
+and the digest of the top index page under each root tile. The pages,
+which lie among the tiles, say which tiles exist and give a digest of
+each; `terrain::Index` reads both. Sets must not overlap.""",
     attrs = {
         "sets": attr.label_list(mandatory = True, providers = [TileSetInfo]),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
@@ -329,8 +360,10 @@ def terrain_tiles(
     and everything below it, into a directory named
     `<name>_<block level>_<x>_<y>` holding tiles at `<level>/<x>/<y>.ter`.
     If the blocks are below the roots, one more action per root builds the
-    levels above them into `<name>_top_<root level>_<x>_<y>`. List the set
-    in a `terrain_index` to publish it.
+    levels above them into `<name>_top_<root level>_<x>_<y>`. Each action
+    also writes the index pages of its directory, `<level>/<x>/<y>.page`,
+    with a digest of every tile in it. List the set in a `terrain_index`
+    to publish it.
 
     Args:
       name: the set's name, and the target for all its tiles.
@@ -359,6 +392,7 @@ def terrain_tiles(
     if block_level == None:
         block_level = root_level
     span = 1 << (block_level - root_level)
+    page_levels = _page_levels(root_level, block_level, leaf_level)
 
     blocks = []
     for root_x, root_y in roots:
@@ -371,6 +405,7 @@ def terrain_tiles(
                     x = x,
                     y = y,
                     leaf_level = leaf_level,
+                    page_levels = page_levels,
                     datum = source_datum,
                     egm2008 = egm2008,
                     geoid18 = geoid18,
@@ -395,6 +430,8 @@ def terrain_tiles(
                 x = x,
                 y = y,
                 block_level = block_level,
+                leaf_level = leaf_level,
+                page_levels = page_levels,
                 blocks = blocks,
             )
             tops.append(top)
@@ -404,6 +441,7 @@ def terrain_tiles(
         root_level = root_level,
         block_level = block_level,
         leaf_level = leaf_level,
+        page_levels = page_levels,
         roots = ["%d,%d" % (x, y) for x, y in roots],
         blocks = blocks + tops,
         **kwargs

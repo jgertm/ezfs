@@ -2,13 +2,10 @@
 
 use std::fs;
 
-use terrain::{GRID, Geoid, Index, Tile, TileId};
+use built::index;
+use terrain::{GRID, Geoid, Tile, TileId};
 
 const LEAF_LEVEL: u8 = 7;
-
-fn index() -> Index {
-    Index::from_json(&fs::read_to_string("assets/terrain/terrain.json").unwrap()).unwrap()
-}
 
 fn load(id: TileId) -> Tile {
     let path = index().locate(id).unwrap_or_else(|| panic!("no tile {id:?}"));

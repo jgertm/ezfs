@@ -14,7 +14,8 @@ the Rust and C toolchains are downloaded by Bazel.
     bazelisk test //...           # scripted flights, data checks, pictures of the page in a browser
 
 `tools/ibazel run //server -- 9000` picks another port. The server listens
-on all interfaces.
+on all interfaces. With `--log-requests` it prints each file it is asked
+for, which shows what a page load costs in requests.
 
 ## Controls
 
@@ -362,15 +363,19 @@ them as they are needed, starting from the two tiles that cover the world.
   as few triangles as hold its shape to within a pixel: flat ground and
   open water take very few, a shoreline or a ridge keeps them all.
 - **Loading.** Built for a slow link, where the cost is round trips, not
-  bytes. Everything the first frame needs is asked for at once. Tiles
-  are asked for ahead of the ones above them arriving, from where they
-  are rather than what is in them, so the ground under the camera does
-  not take a round trip per quadtree level. Up to 24 requests are in
-  flight; over HTTP/2 they share a connection, over HTTP/1.1 the browser
-  sends six at a time. Each tile is asked for under a digest of its
-  directory, taken from the index, and the server marks such answers
-  immutable, so after the first visit a reload fetches the index and no
-  tiles.
+  bytes. Everything the first frame needs is asked for at once. From
+  nothing, the terrain takes three round trips: the root of the terrain
+  index; then every page of the index on the way down to the start,
+  together; then every tile there. Tiles are asked for ahead of the ones
+  above them arriving, from where they are rather than what is in them,
+  and pages of the index ahead of the pages above them, so the ground
+  under the camera does not take a round trip per quadtree level. Up to
+  24 requests are in flight; over HTTP/2 they share a connection, over
+  HTTP/1.1 the browser sends six at a time. Every tile and every page is
+  asked for under a digest, taken from the index, and the server marks
+  such answers immutable. So after the first visit a reload asks for the
+  root of the index and nothing else, and after a rebuild for the root
+  and what changed below it.
 - **Colour.** There is no imagery yet. Land is coloured by height and
   slope, which knows nothing of climate, and water is drawn where tiles
   mark it. A placeholder runway is painted on the ground where Palo
@@ -394,14 +399,58 @@ height and a water fraction, from none to all; where there is water the
 height is that of its surface. The file format is described in
 `terrain/src/codec.rs`.
 
-Tiles are published in sets. A set is every tile from a list of root tiles
+Tiles are published in sets. A set is the tiles under a list of root tiles
 down to a leaf level, and sets may not overlap, so coverage of any shape
 and depth is a list of sets: a coarse one for the whole world, regions
-below it, finer patches below those. `//assets/terrain:terrain` builds the
-index of all sets, `terrain.json`, which says which tiles exist and where
-their files are; the build fails if two sets claim the same tile. A new
-set's roots belong one level below the leaves of the set above it, so that
-every tile has a parent.
+below it, finer patches below those. The build fails if two sets claim
+the same tile. A new set's roots belong one level below the leaves of the
+set above it, so that every tile has a parent.
+
+`//assets/terrain:terrain` builds the index of all sets, which says which
+tiles exist, where their files are and what version each is. It is a
+tree, so that no part of it grows with the world:
+
+- The root, `terrain.json`, lists the sets and, for each root tile, the
+  digest of the index page there. It is the one file a browser checks
+  again on every visit.
+- A page lists the tiles of a few quadtree levels under one tile: which
+  exist, and a digest of each one's file. Unless it is at the bottom, it
+  also lists the pages below it, with a digest of each. A page holds at
+  most 1365 digests of 8 bytes, 11 kB.
+- A digest therefore stands for everything below it. Tiles and pages are
+  fetched as `<path>?v=<digest>` and never change at that address. A
+  rebuild that changes one tile gives a new address to that tile, to the
+  page that lists it and to the pages above that, and changes the root;
+  every other file keeps its address, and a browser that has it does not
+  ask again.
+
+One address is less lasting: a page wanted before the page above it has
+arrived is asked for under the digest of a page further up, to save a
+round trip, and that digest changes with anything else below that page.
+`terrain/src/index.rs` has the reasoning.
+
+Today's sets are whole subtrees, but the pages say tile by tile what
+exists, so a set may have holes: a tile exists only if its parent does.
+Until the page that lists a tile has arrived, the simulator does not know
+whether the tile exists, and says so rather than guess
+(`terrain::Presence`). The formats, and what they take from 3D Tiles,
+PMTiles and quantized-mesh, are described in `terrain/src/index.rs` and
+`terrain/src/page.rs`.
+
+What that comes to, with pages rooted at the levels given:
+
+| | Tiles | Pages | Index |
+|---|---|---|---|
+| root, `terrain.json` | | | 1.5 kB |
+| `world`, pages at levels 0 and 3 | 43,690 | 2 of 0.7 kB, 128 of 2.8 kB | 358 kB |
+| `bay_area`, pages at level 8 | 12,285 | 9 of 11.1 kB | 100 kB |
+| the world to level 13, pages at 0, 3 and 8 | 179 million | 2 of 0.7 kB, 128 of 11.1 kB, 131,072 of 11.1 kB | 1.5 GB |
+
+The last row is not built; it is there to show how the index grows. Its
+root would be no larger than the world's is now, since the root lists
+root tiles and not directories, and a start anywhere would fetch three
+pages, 23 kB. Five more levels of tiles add one level of pages. Where a
+set has holes, an area with no tiles has no pages either.
 
 There are two sets:
 
@@ -425,7 +474,10 @@ A set is built in blocks, one action each, and the files of a block live
 in one directory under `bazel-bin/assets/terrain`:
 `<set>_<block level>_<x>_<y>/<level>/<x>/<y>.ter`. The world's blocks are
 at level 3, and its three levels above that are in
-`world_top_0_<x>_<y>`.
+`world_top_0_<x>_<y>`. The action that fills a directory also writes the
+index pages for it, beside the tiles as `<level>/<x>/<y>.page`, so a
+directory that is not rebuilt is not hashed again; the root of the index
+is made from the top pages alone.
 
 ETOPO also gives the bed, not the surface, of a few lakes, and nothing in
 it says which. The build settles that with Natural Earth's lake outlines

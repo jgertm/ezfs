@@ -4,25 +4,26 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use terrain::{Index, TileId, Tiles};
+use terrain::{Fetch, Index, Item, Page, TileId, Tiles};
 use wasm_bindgen::JsValue;
 
 use crate::assets;
 
-/// How many tiles may be on their way at once. Over HTTP/2 they share
-/// one connection; over HTTP/1.1 the browser queues all but six.
+/// How many files may be on their way at once, tiles and pages of the
+/// index together. Over HTTP/2 they share one connection; over HTTP/1.1
+/// the browser queues all but six.
 const MAX_IN_FLIGHT: usize = 24;
 
 pub struct TileCache {
     pub tiles: Tiles,
-    /// Tiles asked for and not yet arrived.
-    in_flight: HashSet<TileId>,
-    /// Tiles that could not be fetched or read; not asked for again.
-    failed: HashSet<TileId>,
+    /// Tiles and index pages asked for and not yet arrived.
+    in_flight: HashSet<Item>,
+    /// Addresses that could not be fetched or read; not asked for again.
+    failed: HashSet<String>,
 }
 
 impl TileCache {
-    /// Whether no tile is on its way.
+    /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty()
     }
@@ -30,6 +31,9 @@ impl TileCache {
 
 pub type SharedTiles = Rc<RefCell<TileCache>>;
 
+/// Fetches the root of the terrain index. It says what sets of tiles
+/// there are; which tiles, and under what digests, is in the index's
+/// pages, fetched as they are needed like the tiles themselves.
 pub async fn open() -> Result<SharedTiles, JsValue> {
     let json = assets::load_text(assets::TERRAIN_INDEX).await?;
     let index = Index::from_json(&json).map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -40,68 +44,110 @@ pub async fn open() -> Result<SharedTiles, JsValue> {
     })))
 }
 
-async fn fetch(cache: &SharedTiles, id: TileId) -> Result<(), JsValue> {
-    // Asked for under its directory's digest, a tile can be kept by the
-    // browser for good: see `tiler/src/index.rs`.
-    let path = {
-        let index = &cache.borrow().tiles.index;
-        let path = index.locate(id).ok_or_else(|| JsValue::from_str("no such tile"))?;
-        match index.digest(id) {
-            Some(digest) => format!("{path}?v={digest}"),
-            None => path,
+/// Fetches a tile or a page of the index and takes it in. Each is asked
+/// for under a digest, so the browser can keep it for good: see
+/// `terrain/src/index.rs`.
+async fn fetch(cache: &SharedTiles, fetch: &Fetch) -> Result<(), JsValue> {
+    let address = fetch.address();
+    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let bytes = assets::load_bytes(&address).await?;
+    // What arrives must be what was asked for, or it would be asked for
+    // again and again.
+    match fetch.item {
+        Item::Tile(id) => {
+            let tile = terrain::decode(&bytes).map_err(|e| error(&e))?;
+            if tile.id != id {
+                return Err(error(&"holds another tile"));
+            }
+            cache.borrow_mut().tiles.insert(tile);
         }
-    };
-    let bytes = assets::load_bytes(&path).await?;
-    let tile = terrain::decode(&bytes).map_err(|e| JsValue::from_str(&format!("{path}: {e}")))?;
-    cache.borrow_mut().tiles.insert(tile);
+        Item::Page(root) => {
+            let page = Page::decode(&bytes).map_err(|e| error(&e))?;
+            if page.root != root {
+                return Err(error(&"holds another page"));
+            }
+            cache.borrow_mut().tiles.index.insert_page(page).map_err(|e| error(&e))?;
+        }
+    }
     Ok(())
 }
 
-/// Loads every tile there is at a point given in degrees, all at once,
-/// and waits for them.
+/// What to fetch next to come by the `wanted` tiles that are not loaded,
+/// in their order: a tile the index knows, or the index pages that will
+/// say whether there is one.
+fn towards(tiles: &Tiles, wanted: impl IntoIterator<Item = TileId>) -> Vec<Fetch> {
+    let mut seen = HashSet::new();
+    wanted
+        .into_iter()
+        .filter(|&id| !tiles.is_loaded(id))
+        .flat_map(|id| tiles.index.towards(id))
+        .filter(|fetch| seen.insert(fetch.item))
+        .collect()
+}
+
+/// Loads every tile there is at a point given in degrees, and waits for
+/// them. That takes two round trips to the server: one for all the
+/// index pages on the way down to the point, asked for at once, and one
+/// for all the tiles they list.
 pub async fn load_at(cache: &SharedTiles, lat: f64, lon: f64) -> Result<(), JsValue> {
-    let chain = cache.borrow().tiles.chain(lat, lon);
-    let missing = chain.into_iter().filter(|&id| !cache.borrow().tiles.is_loaded(id));
-    futures_util::future::try_join_all(missing.map(|id| fetch(cache, id))).await?;
-    Ok(())
+    loop {
+        let fetches = {
+            let tiles = &cache.borrow().tiles;
+            towards(tiles, tiles.candidates(lat, lon))
+        };
+        if fetches.is_empty() {
+            return Ok(());
+        }
+        let results = futures_util::future::join_all(fetches.iter().map(|f| fetch(cache, f))).await;
+        // A page asked for ahead of the one above it may not exist; the
+        // one above will say. Anything known to exist has to arrive. The
+        // topmost page asked for is always known to, so each turn either
+        // learns something or fails.
+        for (fetch, result) in fetches.iter().zip(results) {
+            if fetch.certain {
+                result?;
+            }
+        }
+    }
 }
 
-/// Starts fetching the first of the `wanted` tiles that are neither
-/// loaded nor on their way, as far as the limit on concurrent fetches
-/// allows. Call it every frame with the tiles in order of importance.
+/// Starts fetching what it takes to come by the `wanted` tiles, as far
+/// as the limit on concurrent fetches allows. Call it every frame with
+/// the tiles in order of importance.
 pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
-    let start: Vec<TileId> = {
+    let start: Vec<Fetch> = {
         let c = cache.borrow();
         let free = MAX_IN_FLIGHT.saturating_sub(c.in_flight.len());
-        wanted
+        towards(&c.tiles, wanted)
             .into_iter()
-            .filter(|id| {
-                !c.tiles.is_loaded(*id) && !c.in_flight.contains(id) && !c.failed.contains(id)
-            })
+            .filter(|fetch| !c.in_flight.contains(&fetch.item) && !c.failed.contains(&fetch.address()))
             .take(free)
             .collect()
     };
-    for id in start {
-        cache.borrow_mut().in_flight.insert(id);
+    for wanted in start {
+        cache.borrow_mut().in_flight.insert(wanted.item);
         let cache = cache.clone();
         wasm_bindgen_futures::spawn_local(async move {
-            let result = fetch(&cache, id).await;
+            let result = fetch(&cache, &wanted).await;
             let mut c = cache.borrow_mut();
-            c.in_flight.remove(&id);
+            c.in_flight.remove(&wanted.item);
+            // A page that was not there under a digest from above it is
+            // asked for again under its own, if it turns out to exist.
             if result.is_err() {
-                c.failed.insert(id);
+                c.failed.insert(wanted.address());
             }
         });
     }
 }
 
-/// The tiles the flight model needs around a point given in degrees: the
-/// full chain under the point itself, then under points `reach` degrees
-/// either side, so that the ground is there before the aircraft is.
+/// The tiles the flight model needs around a point given in degrees:
+/// every tile there is or may be at the point itself, then at points
+/// `reach` degrees either side, so that the ground is there before the
+/// aircraft is.
 pub fn around(tiles: &Tiles, lat: f64, lon: f64, reach: f64) -> Vec<TileId> {
     let mut wanted = Vec::new();
     for (dlat, dlon) in [(0.0, 0.0), (reach, 0.0), (-reach, 0.0), (0.0, reach), (0.0, -reach)] {
-        for id in tiles.chain(lat + dlat, lon + dlon) {
+        for id in tiles.candidates(lat + dlat, lon + dlon) {
             if !wanted.contains(&id) {
                 wanted.push(id);
             }

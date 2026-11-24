@@ -1,104 +1,229 @@
-//! Completes a terrain index with a digest of each directory of tiles.
+//! Writes the root of the terrain index.
 //!
-//! The build writes the index's layout: which sets there are and which
-//! tiles they hold. This adds, for every directory of a set, a digest of
-//! the files in it. The app asks for a tile under its directory's digest,
-//! so the server can tell browsers to keep the file for good: a rebuild
-//! that changes tiles changes the digest, and with it the address.
+//! The build writes the index's layout: the sets there are, their levels
+//! and their root tiles. Every directory of tiles already holds its
+//! index pages (see `pages`). This completes the layout with the digest
+//! of the top page under each root tile, which makes it the root of the
+//! index as `terrain::Index` reads it. Only those few pages are read: no
+//! tile is hashed here.
+//!
+//! The layout is JSON, the root of the index without its format number
+//! and with each root tile as `[x, y]`:
+//!
+//! ```json
+//! {"sets": [{"name": "bay_area", "dir": "assets/terrain", "root_level": 8,
+//!            "block_level": 8, "leaf_level": 13, "page_levels": [8],
+//!            "roots": [[81, 180], [82, 180]]}]}
+//! ```
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
+use serde::Deserialize;
+use terrain::{Digest, Index, TileId, TileSet};
 
-/// Hex digits of the SHA-256 kept as a directory's digest: 64 bits,
-/// plenty to tell versions of one directory apart.
-const DIGITS: usize = 16;
-
-/// Every file under `dir`, as (path relative to `dir`, full path).
-fn files(dir: &Path, under: &Path, found: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
-    for entry in fs::read_dir(under).map_err(|e| format!("{}: {e}", under.display()))? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.is_dir() {
-            files(dir, &path, found)?;
-        } else {
-            let relative = path.strip_prefix(dir).map_err(|e| e.to_string())?;
-            found.push((relative.to_string_lossy().replace('\\', "/"), path));
-        }
-    }
-    Ok(())
+#[derive(Deserialize)]
+struct Layout {
+    sets: Vec<SetLayout>,
 }
 
-/// A digest of a directory's files: of each file's path, length and
-/// bytes, in order of path.
-fn digest(dir: &Path) -> Result<String, String> {
-    let mut found = Vec::new();
-    files(dir, dir, &mut found)?;
-    found.sort();
-    let mut hash = Sha256::new();
-    for (name, path) in found {
-        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        hash.update((name.len() as u64).to_le_bytes());
-        hash.update(name.as_bytes());
-        hash.update((bytes.len() as u64).to_le_bytes());
-        hash.update(&bytes);
-    }
-    let hex: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(hex[..DIGITS].to_string())
+#[derive(Deserialize)]
+struct SetLayout {
+    name: String,
+    dir: String,
+    root_level: u8,
+    block_level: u8,
+    leaf_level: u8,
+    page_levels: Vec<u8>,
+    roots: Vec<(u32, u32)>,
 }
 
-/// Whether a directory called `directory` belongs to the set `name`:
-/// `<name>_<level>_<x>_<y>` or `<name>_top_<level>_<x>_<y>`. Checked in
-/// full, because one set's name can begin another's.
-fn belongs(directory: &str, name: &str) -> bool {
-    let Some(rest) = directory.strip_prefix(name).and_then(|rest| rest.strip_prefix('_')) else {
-        return false;
-    };
-    let numbers: Vec<&str> = rest.strip_prefix("top_").unwrap_or(rest).split('_').collect();
-    numbers.len() == 3 && numbers.iter().all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// The index for `layout` with the digests of `dirs` added to the sets
-/// they belong to. Every directory must belong to exactly one set.
+/// The root of the index for `layout`, with the top pages found in
+/// `dirs`, the directories of every set in it.
 pub fn build(layout: &str, dirs: &[PathBuf]) -> Result<String, String> {
-    let mut index: Value = serde_json::from_str(layout).map_err(|e| format!("layout: {e}"))?;
-    let sets = index["sets"].as_array_mut().ok_or("layout: no sets")?;
-    let mut digests: Vec<Map<String, Value>> = vec![Map::new(); sets.len()];
-    for dir in dirs {
-        let directory = dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| format!("{}: no name", dir.display()))?;
-        let owners: Vec<usize> = sets
-            .iter()
-            .enumerate()
-            .filter(|(_, set)| set["name"].as_str().is_some_and(|name| belongs(directory, name)))
-            .map(|(n, _)| n)
-            .collect();
-        let [owner] = owners[..] else {
-            return Err(format!("{directory}: belongs to {} sets", owners.len()));
+    let layout: Layout = serde_json::from_str(layout).map_err(|e| format!("layout: {e}"))?;
+    let by_name: HashMap<&str, &Path> = dirs
+        .iter()
+        .filter_map(|dir| Some((dir.file_name()?.to_str()?, dir.as_path())))
+        .collect();
+    let sets = layout.sets.into_iter().map(|set| {
+        // Without its top pages yet, to ask where they are.
+        let mut set = TileSet {
+            name: set.name,
+            dir: set.dir,
+            root_level: set.root_level,
+            block_level: set.block_level,
+            leaf_level: set.leaf_level,
+            page_levels: set.page_levels,
+            roots: set.roots.into_iter().map(|root| (root, Digest([0; 8]))).collect(),
         };
-        digests[owner].insert(directory.to_string(), json!(digest(dir)?));
-    }
-    for (set, digests) in sets.iter_mut().zip(digests) {
-        set["digests"] = Value::Object(digests);
-    }
-    serde_json::to_string_pretty(&index)
-        .map(|text| text + "\n")
-        .map_err(|e| e.to_string())
+        let pages: Vec<Digest> = set
+            .roots
+            .keys()
+            .map(|&(x, y)| {
+                let root = TileId { level: set.root_level, x, y };
+                let directory = set.directory(root);
+                let dir = by_name
+                    .get(directory.as_str())
+                    .ok_or(format!("tile set {}: its directory {directory} was not given", set.name))?;
+                let path = dir.join(root.page_path());
+                let page = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                Ok(Digest::of(&page))
+            })
+            .collect::<Result<_, String>>()?;
+        for (digest, page) in set.roots.values_mut().zip(pages) {
+            *digest = page;
+        }
+        Ok(set)
+    });
+    let index = Index::new(sets.collect::<Result<_, String>>()?).map_err(|e| e.to_string())?;
+    Ok(index.to_json())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pages::{self, Paging};
+    use std::collections::BTreeMap;
+    use terrain::{Item, Page, Presence};
+
+    // A small set with all the parts of a large one: two root tiles at
+    // level 1, their upper levels in a directory each, blocks at level 3
+    // down to level 5, and three levels of pages.
+    const ROOTS: [(u32, u32); 2] = [(0, 0), (3, 1)];
+    const BLOCK_LEVEL: u8 = 3;
+    const LEAF_LEVEL: u8 = 5;
+    const PAGE_LEVELS: [u8; 3] = [1, 3, 5];
+
+    fn roots() -> impl Iterator<Item = TileId> {
+        ROOTS.into_iter().map(|(x, y)| TileId { level: 1, x, y })
+    }
+
+    /// Builds the set's pages and the root of its index over the tile
+    /// files in `site`, the way the build's actions do: each block, then
+    /// the levels above the blocks, then the root. Returns the root.
+    fn index(site: &Path) -> String {
+        let paging = Paging {
+            page_levels: &PAGE_LEVELS,
+            leaf_level: LEAF_LEVEL,
+        };
+        let blocks: Vec<PathBuf> = roots()
+            .flat_map(|root| root.descendants(BLOCK_LEVEL))
+            .map(|block| site.join(format!("toy_{BLOCK_LEVEL}_{}_{}", block.x, block.y)))
+            .collect();
+        for dir in &blocks {
+            let block = pages::block_of(dir).unwrap();
+            pages::write(dir, block, LEAF_LEVEL, &paging, &HashMap::new()).unwrap();
+        }
+        let tops: Vec<PathBuf> = roots()
+            .map(|root| site.join(format!("toy_top_1_{}_{}", root.x, root.y)))
+            .collect();
+        for (dir, root) in tops.iter().zip(roots()) {
+            pages::write(dir, root, BLOCK_LEVEL - 1, &paging, &pages::blocks(&blocks).unwrap()).unwrap();
+        }
+        let layout = serde_json::json!({"sets": [{
+            "name": "toy",
+            "dir": site.to_str().unwrap(),
+            "root_level": 1,
+            "block_level": BLOCK_LEVEL,
+            "leaf_level": LEAF_LEVEL,
+            "page_levels": PAGE_LEVELS,
+            "roots": ROOTS,
+        }]});
+        build(&layout.to_string(), &[blocks, tops].concat()).unwrap()
+    }
+
+    /// Loads the whole index from its root, and returns it with the
+    /// address of every page and tile it leads to.
+    fn addresses(root: &str) -> (Index, BTreeMap<Item, String>) {
+        let mut index = Index::from_json(root).unwrap();
+        let mut found = BTreeMap::new();
+        loop {
+            let pages = index.unloaded_pages();
+            if pages.is_empty() {
+                break;
+            }
+            for fetch in pages {
+                let file = fs::read(&fetch.path).unwrap();
+                assert_eq!(Digest::of(&file), fetch.version, "{}", fetch.path);
+                index.insert_page(Page::decode(&file).unwrap()).unwrap();
+                found.insert(fetch.item, fetch.address());
+            }
+        }
+        for (id, digest) in index.tiles() {
+            let [fetch] = &index.towards(id)[..] else {
+                panic!("{id:?}");
+            };
+            assert_eq!(fetch.version, digest);
+            assert_eq!(Digest::of(&fs::read(&fetch.path).unwrap()), digest, "{}", fetch.path);
+            found.insert(fetch.item, fetch.address());
+        }
+        (index, found)
+    }
 
     #[test]
-    fn directories_belong_to_the_set_named_in_full() {
-        assert!(belongs("bay_area_8_81_180", "bay_area"));
-        assert!(belongs("bay_area_top_8_81_180", "bay_area"));
-        assert!(!belongs("bay_area_8_81_180", "bay"));
-        assert!(!belongs("bay_area_8_81", "bay_area"));
-        assert!(!belongs("world_3_0_x", "world"));
+    fn changing_a_tile_changes_its_address_and_those_of_the_pages_above_it() {
+        let site = PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join("toy");
+        // Every tile but those under one tile of level 4.
+        let hole = TileId { level: 4, x: 29, y: 13 };
+        let set = Index::new(vec![serde_json::from_value(serde_json::json!({
+            "name": "toy", "dir": site.to_str().unwrap(), "root_level": 1, "block_level": BLOCK_LEVEL,
+            "leaf_level": LEAF_LEVEL, "page_levels": PAGE_LEVELS,
+            "roots": ROOTS.map(|(x, y)| serde_json::json!({"x": x, "y": y, "page": "0000000000000000"})),
+        }))
+        .unwrap()])
+        .unwrap();
+        let file = |id: TileId| PathBuf::from(set.locate(id).unwrap());
+        let mut tiles = 0;
+        for id in (1..=LEAF_LEVEL).flat_map(|level| roots().flat_map(move |root| root.descendants(level))) {
+            if id.level > hole.level && id.ancestor(hole.level) == hole {
+                continue;
+            }
+            crate::write(&file(id), format!("tile {}", id.path()).as_bytes()).unwrap();
+            tiles += 1;
+        }
+        assert_eq!(tiles, 2 * 341 - 4);
+
+        let root_before = index(&site);
+        let (before, addresses_before) = addresses(&root_before);
+        // The index holds every tile there is and no other, and knows
+        // that there is nothing in the hole.
+        assert_eq!(before.tiles().count(), tiles);
+        assert_eq!(before.presence(hole.children()[0]), Presence::Absent);
+        assert!(matches!(before.presence(hole), Presence::Present(_)));
+        // 2 top pages, 32 for the blocks, and one for each tile at
+        // level 5 that exists.
+        let pages = addresses_before.keys().filter(|item| matches!(item, Item::Page(_))).count();
+        assert_eq!(pages, 2 + 32 + 512 - 4);
+
+        // One tile changes, and everything is built again.
+        let changed = TileId { level: 5, x: 61, y: 30 };
+        crate::write(&file(changed), b"another tile").unwrap();
+        let root_after = index(&site);
+        let (_, addresses_after) = addresses(&root_after);
+
+        // New addresses: the tile's, and those of the pages from the one
+        // that lists it up to the top. Everything else is where it was.
+        let different: Vec<Item> = addresses_before
+            .iter()
+            .filter(|(item, address)| addresses_after[item] != **address)
+            .map(|(item, _)| *item)
+            .collect();
+        assert_eq!(addresses_before.len(), addresses_after.len());
+        assert_eq!(
+            different,
+            vec![
+                Item::Tile(changed),
+                Item::Page(changed.ancestor(1)),
+                Item::Page(changed.ancestor(3)),
+                Item::Page(changed),
+            ]
+        );
+        // In the root, only the root tile above it has a new digest.
+        let digests = |root: &str| Index::from_json(root).unwrap().sets[0].roots.clone();
+        let (was, is) = (digests(&root_before), digests(&root_after));
+        assert_ne!(was[&(3, 1)], is[&(3, 1)]);
+        assert_eq!(was[&(0, 0)], is[&(0, 0)]);
     }
 }

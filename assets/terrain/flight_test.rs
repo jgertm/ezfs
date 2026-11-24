@@ -5,7 +5,7 @@ use std::fs;
 
 use sim::geodesy;
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telemetry};
-use terrain::{Geoid, Index, Tiles};
+use terrain::{Geoid, Tiles};
 
 fn aircraft() -> Aircraft {
     Aircraft::from_toml(include_str!("../aircraft/light_single.toml")).unwrap()
@@ -20,10 +20,9 @@ struct World {
 
 impl World {
     fn open() -> World {
-        let index = Index::from_json(&fs::read_to_string("assets/terrain/terrain.json").unwrap()).unwrap();
         World {
             geoid: Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap(),
-            tiles: RefCell::new(Tiles::new(index)),
+            tiles: RefCell::new(Tiles::new(built::index().clone())),
         }
     }
 

@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//terrain:tiles.bzl", "terrain_index", "terrain_tiles", "water")
 
 # All the terrain there is. Sets must not overlap; each tile belongs to
@@ -78,6 +78,30 @@ terrain_tiles(
     visibility = ["//visibility:public"],
 )
 
+# The index as built, every page of it read from the files: what the
+# tests below look tiles up in.
+rust_library(
+    name = "built",
+    testonly = True,
+    srcs = ["built.rs"],
+    data = [":terrain"],
+    edition = "2024",
+    deps = ["//terrain"],
+)
+
+# The index against the files: every tile listed under the digest it has,
+# and no file unlisted. Hashes every tile.
+rust_test(
+    name = "index_test",
+    size = "medium",
+    srcs = ["index_test.rs"],
+    edition = "2024",
+    deps = [
+        ":built",
+        "//terrain",
+    ],
+)
+
 rust_test(
     name = "bay_area_test",
     size = "small",
@@ -87,7 +111,10 @@ rust_test(
         "//assets/geoid:egm2008",
     ],
     edition = "2024",
-    deps = ["//terrain"],
+    deps = [
+        ":built",
+        "//terrain",
+    ],
 )
 
 rust_test(
@@ -99,7 +126,10 @@ rust_test(
         "//assets/geoid:egm2008",
     ],
     edition = "2024",
-    deps = ["//terrain"],
+    deps = [
+        ":built",
+        "//terrain",
+    ],
 )
 
 rust_test(
@@ -113,6 +143,7 @@ rust_test(
     ],
     edition = "2024",
     deps = [
+        ":built",
         "//sim",
         "//terrain",
         "@crates//:glam",

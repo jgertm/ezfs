@@ -29,6 +29,7 @@ const HEADER: usize = 20;
 pub enum DecodeError {
     NotATile,
     NotAGeoid,
+    NotAPage,
     UnsupportedVersion(u8),
     UnsupportedGrid(u16),
     Corrupt,
@@ -39,7 +40,8 @@ impl fmt::Display for DecodeError {
         match self {
             DecodeError::NotATile => write!(f, "not a terrain tile"),
             DecodeError::NotAGeoid => write!(f, "not a geoid model"),
-            DecodeError::UnsupportedVersion(v) => write!(f, "unsupported tile format version {v}"),
+            DecodeError::NotAPage => write!(f, "not a page of the terrain index"),
+            DecodeError::UnsupportedVersion(v) => write!(f, "unsupported format version {v}"),
             DecodeError::UnsupportedGrid(n) => write!(f, "unsupported tile grid of {n} samples"),
             DecodeError::Corrupt => write!(f, "corrupt terrain data"),
         }

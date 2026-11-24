@@ -2,14 +2,11 @@
 
 use std::fs;
 
-use terrain::{GRID, Geoid, Index, Tile, TileId};
+use built::index;
+use terrain::{GRID, Geoid, Presence, Tile, TileId};
 
 const ROOT_LEVEL: u8 = 8;
 const LEAF_LEVEL: u8 = 13;
-
-fn index() -> Index {
-    Index::from_json(&fs::read_to_string("assets/terrain/terrain.json").unwrap()).unwrap()
-}
 
 fn load(id: TileId) -> Tile {
     let path = index().locate(id).unwrap_or_else(|| panic!("no tile {id:?}"));
@@ -62,13 +59,13 @@ fn index_matches_the_files() {
         }
         // The world set holds the root's parent, so the quadtree is
         // unbroken from the top down.
-        assert!(index.exists(root.ancestor(ROOT_LEVEL - 1)));
+        assert!(matches!(index.presence(root.ancestor(ROOT_LEVEL - 1)), Presence::Present(_)));
     }
     // The finest tile at Palo Alto is a leaf, and nothing exists below
     // the leaves. Away from the region the world set is all there is.
     let palo_alto = index.finest(37.4611, -122.1150).unwrap();
     assert_eq!(palo_alto.level, LEAF_LEVEL);
-    assert!(!index.exists(palo_alto.children()[0]));
+    assert_eq!(index.presence(palo_alto.children()[0]), Presence::Absent);
     assert_eq!(index.finest(40.7, -74.0).map(|id| id.level), Some(ROOT_LEVEL - 1));
 }
 

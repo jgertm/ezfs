@@ -7,7 +7,7 @@ use glam::{DQuat, DVec3};
 use render::terrain::{GRID, STRIDES, TerrainVertex, VERTICES, grid_vertex, skirt_vertex};
 use render::{TileDraw, TileMesh};
 use sim::geodesy::{self, Geodetic, WGS84};
-use terrain::{Geoid, Tile, TileId, Tiles};
+use terrain::{Geoid, Presence, Tile, TileId, Tiles};
 
 /// A tile's key in the renderer.
 pub fn key(id: TileId) -> u64 {
@@ -259,6 +259,7 @@ pub struct Selection {
     /// should be kept.
     pub used: Vec<TileId>,
     /// Tiles that would be drawn if they were loaded, most wanted first.
+    /// Some may turn out not to exist, where the index has not said yet.
     pub fetch: Vec<TileId>,
     /// Tiles that are loaded and would be drawn if they had a mesh.
     pub mesh: Vec<TileId>,
@@ -292,7 +293,9 @@ impl Selecting<'_> {
     /// the tile is, since what is in it is not known yet. Fetching one
     /// level only after the level above has arrived would cost a round
     /// trip to the server per level, a dozen from the whole earth down to
-    /// the ground under the aircraft.
+    /// the ground under the aircraft. A tile the index cannot yet say
+    /// exists is asked for all the same: that fetches the pages of the
+    /// index that will say, ahead of need like the tiles.
     fn ahead(&mut self, id: TileId) {
         let (centre, radius) = whereabouts(id);
         if !self.eye.sees(centre, radius)
@@ -301,7 +304,7 @@ impl Selecting<'_> {
             return;
         }
         for child in id.children() {
-            if !self.tiles.index.exists(child) || self.out.fetch.len() >= MOST_AHEAD {
+            if self.tiles.index.presence(child) == Presence::Absent || self.out.fetch.len() >= MOST_AHEAD {
                 continue;
             }
             if self.tiles.is_loaded(child) {
@@ -327,7 +330,7 @@ impl Selecting<'_> {
         let mut here = [true; 4];
         if refine {
             for (quadrant, child) in id.children().into_iter().enumerate() {
-                if !self.tiles.index.exists(child) {
+                if self.tiles.index.presence(child) == Presence::Absent {
                     continue;
                 }
                 if self.ready(child) {

@@ -83,6 +83,12 @@ impl TileId {
     pub fn path(self) -> String {
         format!("{}/{}/{}.ter", self.level, self.x, self.y)
     }
+
+    /// File path of the index page rooted at this tile, beside the
+    /// tile's own file.
+    pub fn page_path(self) -> String {
+        format!("{}/{}/{}.page", self.level, self.x, self.y)
+    }
 }
 
 #[cfg(test)]

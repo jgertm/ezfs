@@ -9,19 +9,22 @@
 //! tiles, each 180 degrees square, side by side; every level below halves
 //! the tile size. A tile holds a square grid of heights whose outermost
 //! samples lie exactly on its edges, so neighbours share their edge
-//! samples. Which tiles exist is recorded in an index; see `index`.
+//! samples. Which tiles exist is recorded in an index, a tree of pages
+//! under a small root; see `index` and `page`.
 
 mod address;
 mod codec;
 mod geoid;
 mod index;
 mod pack;
+mod page;
 mod store;
 mod tile;
 
 pub use address::TileId;
 pub use codec::{DecodeError, decode, encode};
 pub use geoid::Geoid;
-pub use index::{Index, IndexError, TileSet};
+pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};
+pub use page::{DIGEST_BYTES, Digest, MAX_DIGESTS, Page, PageError, extent as page_extent};
 pub use store::Tiles;
 pub use tile::{GRID, QUANTUM, Tile};

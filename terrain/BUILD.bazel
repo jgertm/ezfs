@@ -9,6 +9,7 @@ rust_library(
         "@crates//:miniz_oxide",
         "@crates//:serde",
         "@crates//:serde_json",
+        "@crates//:sha2",
     ],
 )
 

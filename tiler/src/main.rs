@@ -5,6 +5,7 @@ mod geoid;
 mod index;
 mod lakes;
 mod ocean;
+mod pages;
 mod preview;
 mod raster;
 mod source;
@@ -20,6 +21,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use terrain::{Geoid, Tile, TileId};
 
 use elevation::{Elevation, Nad83Navd88, Wgs84Egm2008};
+use pages::Paging;
 use water::Water;
 use raster::Raster;
 use source::{Bounds, Source};
@@ -65,18 +67,21 @@ enum Command {
         /// Water file of the fallback relief model
         #[arg(long)]
         fallback_water: Option<PathBuf>,
-        /// Directory to write tiles into, at their tile paths
+        /// Quadtree levels the set's index pages are rooted at, from its root level down
+        #[arg(long, required = true, value_delimiter = ',')]
+        page_levels: Vec<u8>,
+        /// Directory to write tiles into, at their tile paths, and their index pages
         #[arg(long)]
         out: PathBuf,
         /// GeoTIFF elevation models covering the block
         sources: Vec<PathBuf>,
     },
-    /// Complete a terrain index with a digest of each directory of tiles
+    /// Write the root of the terrain index: its sets, and the digest of each one's top pages
     Index {
-        /// The index without digests, as the build wrote it
+        /// The sets and their root tiles, as the build wrote them
         #[arg(long)]
         layout: PathBuf,
-        /// File to write the index to
+        /// File to write the root of the index to
         #[arg(long)]
         out: PathBuf,
         /// Every directory of tiles of every set in the index
@@ -96,10 +101,16 @@ enum Command {
         /// Quadtree level of the blocks; tiles are built above it only
         #[arg(long)]
         block_level: u8,
-        /// Directory to write tiles into, at their tile paths
+        /// Finest quadtree level of the set
+        #[arg(long)]
+        leaf: u8,
+        /// Quadtree levels the set's index pages are rooted at, from its root level down
+        #[arg(long, required = true, value_delimiter = ',')]
+        page_levels: Vec<u8>,
+        /// Directory to write tiles into, at their tile paths, and their index pages
         #[arg(long)]
         out: PathBuf,
-        /// Directories of tiles, as written by `block`
+        /// Directories of tiles and index pages, as written by `block`
         dirs: Vec<PathBuf>,
     },
     /// Find the ocean and the lakes in a global relief model
@@ -201,7 +212,8 @@ fn write_levels(mut raster: Raster, top: u8, out: &Path) -> Result<(), String> {
     }
 }
 
-/// Every tile at `level` under the given directories.
+/// Every tile at `level` under the given directories. Index pages lie
+/// beside the tiles and are passed over.
 fn tiles_at(dirs: &[PathBuf], level: u8) -> Result<HashMap<TileId, Rc<Tile>>, String> {
     let entries = |dir: &Path| {
         fs::read_dir(dir)
@@ -212,6 +224,9 @@ fn tiles_at(dirs: &[PathBuf], level: u8) -> Result<HashMap<TileId, Rc<Tile>>, St
     for dir in dirs {
         for column in entries(&dir.join(level.to_string()))? {
             for file in entries(&column)? {
+                if file.extension().is_none_or(|extension| extension != "ter") {
+                    continue;
+                }
                 let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
                 let tile = terrain::decode(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
                 tiles.insert(tile.id, Rc::new(tile));
@@ -234,6 +249,7 @@ fn run(command: Command) -> Result<(), String> {
             water,
             fallback,
             fallback_water,
+            page_levels,
             out,
             sources,
         } => {
@@ -269,22 +285,35 @@ fn run(command: Command) -> Result<(), String> {
                     Box::new(relief(path, required(&water, "water")?, &egm2008, bounds)?)
                 }
             };
-            write_levels(raster::sample(block, leaf, elevation.as_ref())?, level, &out)
+            write_levels(raster::sample(block, leaf, elevation.as_ref())?, level, &out)?;
+            let paging = Paging {
+                page_levels: &page_levels,
+                leaf_level: leaf,
+            };
+            pages::write(&out, block, leaf, &paging, &HashMap::new())
         }
         Command::Top {
             level,
             x,
             y,
             block_level,
+            leaf,
+            page_levels,
             out,
             dirs,
         } => {
             if block_level <= level {
                 return Err("--block-level must be below the tile's level".into());
             }
+            let top = TileId { level, x, y };
             let tiles = tiles_at(&dirs, block_level)?;
-            let raster = raster::stitch(TileId { level, x, y }, block_level, |id| tiles.get(&id).cloned())?;
-            write_levels(raster::halve(&raster), level, &out)
+            let raster = raster::stitch(top, block_level, |id| tiles.get(&id).cloned())?;
+            write_levels(raster::halve(&raster), level, &out)?;
+            let paging = Paging {
+                page_levels: &page_levels,
+                leaf_level: leaf,
+            };
+            pages::write(&out, top, block_level - 1, &paging, &pages::blocks(&dirs)?)
         }
         Command::Water {
             lakes,

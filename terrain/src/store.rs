@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::address::TileId;
-use crate::index::Index;
+use crate::index::{Index, Presence};
 use crate::tile::Tile;
 
 pub struct Tiles {
@@ -44,24 +44,33 @@ impl Tiles {
         self.loaded.keys().copied()
     }
 
-    /// Every existing tile that contains a point given in degrees, from
-    /// the coarsest to the finest: what to load for full detail there.
+    /// Every tile containing a point given in degrees that is known to
+    /// exist, from the coarsest to the finest.
     pub fn chain(&self, lat: f64, lon: f64) -> Vec<TileId> {
-        let finest = self.index.finest(lat, lon).map_or(0, |id| id.level);
-        (0..=finest)
-            .map(|level| TileId::containing(level, lat, lon))
-            .filter(|&id| self.index.exists(id))
-            .collect()
+        let known = |(id, presence)| matches!(presence, Presence::Present(_)).then_some(id);
+        self.index.column(lat, lon).into_iter().filter_map(known).collect()
+    }
+
+    /// Every tile containing a point given in degrees that exists or
+    /// may, as far as the index's pages say so far, from the coarsest to
+    /// the finest: what to load for full detail there.
+    pub fn candidates(&self, lat: f64, lon: f64) -> Vec<TileId> {
+        self.index.column(lat, lon).into_iter().map(|(id, _)| id).collect()
     }
 
     /// The finest loaded tile containing a point given in degrees.
     pub fn finest_loaded(&self, lat: f64, lon: f64) -> Option<&Rc<Tile>> {
-        self.chain(lat, lon).into_iter().rev().find_map(|id| self.loaded.get(&id))
+        (0..=self.index.deepest())
+            .rev()
+            .find_map(|level| self.loaded.get(&TileId::containing(level, lat, lon)))
     }
 
-    /// Whether the finest tile there is at a point is loaded.
+    /// Whether the finest tile there is at a point is loaded. It is not
+    /// while the index has yet to say which tile that is.
     pub fn is_complete(&self, lat: f64, lon: f64) -> bool {
-        self.index.finest(lat, lon).is_none_or(|id| self.is_loaded(id))
+        let column = self.index.column(lat, lon);
+        column.iter().all(|(_, presence)| *presence != Presence::Unknown)
+            && column.last().is_none_or(|&(id, _)| self.is_loaded(id))
     }
 
     /// Height of the ground above the ellipsoid at a point given in
@@ -79,7 +88,7 @@ impl Tiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::TileSet;
+    use crate::index::testing::{complete, paged, set};
     use crate::tile::GRID;
 
     fn flat(id: TileId, metres: f32) -> Tile {
@@ -87,18 +96,7 @@ mod tests {
     }
 
     fn tiles() -> Tiles {
-        Tiles::new(
-            Index::new(vec![TileSet {
-                digests: Default::default(),
-                name: "world".into(),
-                dir: "tiles".into(),
-                root_level: 0,
-                block_level: 0,
-                leaf_level: 3,
-                roots: [(0, 0), (1, 0)].into_iter().collect(),
-            }])
-            .unwrap(),
-        )
+        Tiles::new(complete(vec![set("world", 0, 0, 3, &[(0, 0), (1, 0)])]))
     }
 
     #[test]
@@ -120,5 +118,35 @@ mod tests {
 
         tiles.remove(TileId::containing(3, lat, lon));
         assert_eq!(tiles.height(lat, lon), Some(10.0));
+    }
+
+    #[test]
+    fn nothing_is_complete_before_the_index_says_what_there_is() {
+        // The world to level 3, with pages at levels 0 and 2.
+        let (world, pages) = paged(set("world", 0, 2, 3, &[(0, 0), (1, 0)]), |_| true);
+        let mut tiles = Tiles::new(Index::new(vec![world]).unwrap());
+        let (lat, lon) = (37.5, -122.1);
+        let at = |level| TileId::containing(level, lat, lon);
+
+        // No page loaded: every level may have a tile, none is known to.
+        assert_eq!(tiles.candidates(lat, lon).len(), 4);
+        assert!(tiles.chain(lat, lon).is_empty());
+        assert!(!tiles.is_complete(lat, lon));
+
+        // With the top page, levels 0 and 1 are known. Loading them all
+        // is not having the finest there is: level 2 and 3 are open.
+        let page = |root| pages.iter().find(|page| page.root == root).unwrap().clone();
+        tiles.index.insert_page(page(at(0))).unwrap();
+        assert_eq!(tiles.chain(lat, lon), vec![at(0), at(1)]);
+        tiles.insert(flat(at(0), 10.0));
+        tiles.insert(flat(at(1), 20.0));
+        assert_eq!(tiles.height(lat, lon), Some(20.0));
+        assert!(!tiles.is_complete(lat, lon));
+
+        tiles.index.insert_page(page(at(2))).unwrap();
+        assert_eq!(tiles.chain(lat, lon), tiles.candidates(lat, lon));
+        assert!(!tiles.is_complete(lat, lon));
+        tiles.insert(flat(at(3), 30.0));
+        assert!(tiles.is_complete(lat, lon));
     }
 }
