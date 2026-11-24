@@ -164,12 +164,13 @@ fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<W
     if !surface.fits(&grid) {
         return Err(format!("{} is not the water of {}", water.display(), path.display()));
     }
-    let heights = grid
+    let relief = grid
         .window(bounds)?
-        .ok_or(format!("{}: does not cover the block", path.display()))?
-        .map(|col, row, height| surface.surface(col, row, height));
+        .ok_or(format!("{}: does not cover the block", path.display()))?;
+    let wet = |col: usize, row: usize, height: f32| if surface.is_water(col, row, height) { 1.0 } else { 0.0 };
     Ok(Wgs84Egm2008 {
-        heights,
+        water: relief.clone().map(wet),
+        heights: relief.map(|col, row, height| surface.surface(col, row, height)),
         geoid: covering(egm2008, bounds)?,
     })
 }

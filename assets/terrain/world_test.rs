@@ -18,6 +18,11 @@ fn load(id: TileId) -> Tile {
     tile
 }
 
+/// Fraction of water at the world set's finest level.
+fn water(lat: f64, lon: f64) -> f64 {
+    load(TileId::containing(LEAF_LEVEL, lat, lon)).water(lat, lon)
+}
+
 /// Height above sea level at the world set's finest level.
 fn height(lat: f64, lon: f64) -> f64 {
     let sea_level = Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap();
@@ -122,6 +127,44 @@ fn lakes_are_at_their_surfaces() {
         let found = height(lat, lon);
         // Lake levels move by a metre or more with the seasons and years.
         assert!((found - surface).abs() < 5.0, "{name}: {found} m, expected {surface}");
+    }
+}
+
+#[test]
+fn water_is_marked_as_water() {
+    for (name, lat, lon) in [
+        ("mid Pacific", 0.0, -150.0),
+        ("Black Sea", 43.0, 34.0),
+        ("Arctic Ocean", 88.0, 40.0),
+        ("Lake Superior", 47.7, -87.5),
+        ("Lake Baikal", 53.5, 108.0),
+        ("Caspian Sea", 42.0, 51.0),
+        ("Lagoa Mirim", -32.8, -52.9),
+    ] {
+        assert!(water(lat, lon) > 0.99, "{name}: water {}", water(lat, lon));
+    }
+    for (name, lat, lon) in [
+        ("Sahara", 23.0, 12.0),
+        ("Death Valley", 36.24, -116.83),
+        ("Dead Sea shore", 31.75, 35.50),
+        ("Tibetan plateau", 33.0, 88.0),
+        ("Antarctic plateau", -80.0, 90.0),
+        ("Isle Royale, in Lake Superior", 48.0, -88.8),
+        ("Olkhon Island, in Lake Baikal", 53.15, 107.4),
+        ("Kansas", 38.5, -98.0),
+    ] {
+        assert!(water(lat, lon) < 0.01, "{name}: water {}", water(lat, lon));
+    }
+    // Lakes the relief model has at their surface are not marked: nothing
+    // in it says they are water. See the README.
+    assert!(water(-1.0, 33.0) < 0.01, "Lake Victoria");
+
+    // Coarse levels keep the oceans and blur the coasts.
+    for level in 0..LEAF_LEVEL {
+        let tile = load(TileId::containing(level, 0.0, -150.0));
+        assert!(tile.water(0.0, -150.0) > 0.99, "level {level}: the Pacific");
+        let tile = load(TileId::containing(level, 23.0, 12.0));
+        assert!(tile.water(23.0, 12.0) < 0.01, "level {level}: the Sahara");
     }
 }
 

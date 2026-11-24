@@ -15,17 +15,41 @@ pub struct Tile {
     /// Heights above the ellipsoid in units of `QUANTUM`, row by row from the
     /// south edge, each row west to east. `GRID * GRID` of them.
     pub heights: Vec<i32>,
+    /// How much of the ground around each sample is water, from 0 for
+    /// none to 255 for all, in the same order as the heights. Where it
+    /// is water, the height is that of the water's surface.
+    pub water: Vec<u8>,
 }
 
 impl Tile {
-    /// Builds a tile from heights in metres.
-    pub fn from_metres(id: TileId, metres: impl IntoIterator<Item = f32>) -> Tile {
+    /// Builds a tile from heights in metres and the fraction of water
+    /// at each sample, from 0 to 1.
+    pub fn new(
+        id: TileId,
+        metres: impl IntoIterator<Item = f32>,
+        water: impl IntoIterator<Item = f32>,
+    ) -> Tile {
         let heights: Vec<i32> = metres
             .into_iter()
             .map(|m| (m as f64 / QUANTUM).round() as i32)
             .collect();
+        let water: Vec<u8> = water
+            .into_iter()
+            .map(|w| (w.clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect();
         assert_eq!(heights.len(), GRID * GRID, "a tile is {GRID} samples square");
-        Tile { id, heights }
+        assert_eq!(water.len(), GRID * GRID, "a tile is {GRID} samples square");
+        Tile { id, heights, water }
+    }
+
+    /// Builds a tile of dry land from heights in metres.
+    pub fn from_metres(id: TileId, metres: impl IntoIterator<Item = f32>) -> Tile {
+        Tile::new(id, metres, std::iter::repeat_n(0.0, GRID * GRID))
+    }
+
+    /// Fraction of water at grid sample (column `i`, row `j`), 0 to 1.
+    pub fn water_at(&self, i: usize, j: usize) -> f64 {
+        self.water[j * GRID + i] as f64 / 255.0
     }
 
     /// Height of grid sample (column `i`, row `j`), m.
@@ -42,18 +66,28 @@ impl Tile {
         (low as f64 * QUANTUM, high as f64 * QUANTUM)
     }
 
-    /// Height at a latitude and longitude in degrees, interpolated between
-    /// the surrounding samples. Points outside the tile take the height of
-    /// the nearest edge.
-    pub fn height(&self, lat: f64, lon: f64) -> f64 {
+    /// Interpolates a per-sample quantity at a latitude and longitude in
+    /// degrees. Points outside the tile take the value at the nearest
+    /// edge.
+    fn interpolate(&self, lat: f64, lon: f64, at: impl Fn(usize, usize) -> f64) -> f64 {
         let cells = (GRID - 1) as f64;
         let u = ((lon - self.id.west()) / self.id.size() * cells).clamp(0.0, cells);
         let v = ((lat - self.id.south()) / self.id.size() * cells).clamp(0.0, cells);
         let (i, j) = ((u as usize).min(GRID - 2), (v as usize).min(GRID - 2));
         let (fu, fv) = (u - i as f64, v - j as f64);
-        let south = self.at(i, j) * (1.0 - fu) + self.at(i + 1, j) * fu;
-        let north = self.at(i, j + 1) * (1.0 - fu) + self.at(i + 1, j + 1) * fu;
+        let south = at(i, j) * (1.0 - fu) + at(i + 1, j) * fu;
+        let north = at(i, j + 1) * (1.0 - fu) + at(i + 1, j + 1) * fu;
         south * (1.0 - fv) + north * fv
+    }
+
+    /// Height at a latitude and longitude in degrees, m.
+    pub fn height(&self, lat: f64, lon: f64) -> f64 {
+        self.interpolate(lat, lon, |i, j| self.at(i, j))
+    }
+
+    /// Fraction of water at a latitude and longitude in degrees, 0 to 1.
+    pub fn water(&self, lat: f64, lon: f64) -> f64 {
+        self.interpolate(lat, lon, |i, j| self.water_at(i, j))
     }
 }
 
@@ -85,6 +119,24 @@ mod tests {
         let tile = ramp();
         assert_eq!(tile.height(-80.0, -179.0), 0.0);
         assert_eq!(tile.height(80.0, 179.0), 256.0 + 2560.0);
+    }
+
+    #[test]
+    fn interpolates_water() {
+        let id = TileId { level: 13, x: 2634, y: 5800 };
+        // Water in the western half.
+        let tile = Tile::new(
+            id,
+            std::iter::repeat_n(0.0, GRID * GRID),
+            (0..GRID * GRID).map(|n| if n % GRID < GRID / 2 { 1.0 } else { 0.0 }),
+        );
+        let (lat, west) = id.sample_position(10, 40);
+        let (_, east) = id.sample_position(GRID - 10, 40);
+        assert_eq!(tile.water(lat, west), 1.0);
+        assert_eq!(tile.water(lat, east), 0.0);
+        let (_, a) = id.sample_position(GRID / 2 - 1, 40);
+        let (_, b) = id.sample_position(GRID / 2, 40);
+        assert!((tile.water(lat, (a + b) / 2.0) - 0.5).abs() < 1e-6);
     }
 
     #[test]

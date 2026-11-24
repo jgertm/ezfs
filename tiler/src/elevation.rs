@@ -5,12 +5,19 @@ use geodesy::{Geodetic, wgs84_to_nad83};
 
 use crate::source::Source;
 
-/// Somewhere to get ground heights from.
+/// The surface along a line of latitude.
+pub struct Row {
+    /// Heights above the WGS 84 ellipsoid, m. NaN where there is no data.
+    pub heights: Vec<f32>,
+    /// How much of the surface is water, from 0 to 1.
+    pub water: Vec<f32>,
+}
+
+/// Somewhere to get the surface from.
 pub trait Elevation {
-    /// Heights above the WGS 84 ellipsoid, m, along a line of latitude at
-    /// each of the given longitudes, all in degrees. NaN where there is
-    /// no data.
-    fn row(&self, lat: f64, lons: &[f64]) -> Result<Vec<f32>, String>;
+    /// The surface along a line of latitude at each of the given
+    /// longitudes, all in degrees.
+    fn row(&self, lat: f64, lons: &[f64]) -> Result<Row, String>;
 }
 
 fn uncovered(what: &str, lat: f64, lon: f64) -> String {
@@ -20,15 +27,18 @@ fn uncovered(what: &str, lat: f64, lon: f64) -> String {
 /// Heights above the EGM2008 geoid at WGS 84 positions: the datums of
 /// global models such as ETOPO 2022.
 pub struct Wgs84Egm2008 {
-    /// Heights above the geoid. Open ocean must already be at zero.
+    /// Heights above the geoid, with water at its surface.
     pub heights: Source,
+    /// 1 where a cell of `heights` is water and 0 where it is not.
+    pub water: Source,
     /// EGM2008: the height of the geoid above the WGS 84 ellipsoid.
     pub geoid: Source,
 }
 
 impl Elevation for Wgs84Egm2008 {
-    fn row(&self, lat: f64, lons: &[f64]) -> Result<Vec<f32>, String> {
-        lons.iter()
+    fn row(&self, lat: f64, lons: &[f64]) -> Result<Row, String> {
+        let heights = lons
+            .iter()
             .map(|&lon| {
                 let geoid = self
                     .geoid
@@ -36,7 +46,12 @@ impl Elevation for Wgs84Egm2008 {
                     .ok_or_else(|| uncovered("EGM2008 geoid model", lat, lon))?;
                 Ok(self.heights.at(lat, lon).map_or(f32::NAN, |h| (h + geoid) as f32))
             })
-            .collect()
+            .collect::<Result<_, String>>()?;
+        let water = lons
+            .iter()
+            .map(|&lon| self.water.at(lat, lon).unwrap_or(0.0) as f32)
+            .collect();
+        Ok(Row { heights, water })
     }
 }
 
@@ -61,15 +76,19 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 }
 
 impl Elevation for Nad83Navd88 {
-    fn row(&self, lat: f64, lons: &[f64]) -> Result<Vec<f32>, String> {
+    fn row(&self, lat: f64, lons: &[f64]) -> Result<Row, String> {
         let (Some(&west), Some(&east)) = (lons.first(), lons.last()) else {
-            return Ok(Vec::new());
+            return Ok(Row {
+                heights: Vec::new(),
+                water: Vec::new(),
+            });
         };
         // The shift between the frames is a metre or so and changes by
         // millimetres across a row, so work it out at the ends and
         // interpolate between them.
         let ends = [west, east].map(|lon| wgs84_to_nad83(Geodetic::from_degrees(lat, lon, 0.0)));
-        let mut heights = lons
+        let is_water = |h: f32| h.is_nan() || h == 0.0;
+        let samples = lons
             .iter()
             .map(|&lon| {
                 let t = if east > west { (lon - west) / (east - west) } else { 0.0 };
@@ -94,23 +113,25 @@ impl Elevation for Nad83Navd88 {
                     .heights
                     .iter()
                     .find_map(|s| {
-                        s.at_with(nad_lat, nad_lon, |h| {
-                            if h.is_nan() || h == 0.0 { sea } else { h as f64 }
-                        })
+                        let height = s.at_with(nad_lat, nad_lon, |h| if is_water(h) { sea } else { h as f64 })?;
+                        let water = s.at_with(nad_lat, nad_lon, |h| if is_water(h) { 1.0 } else { 0.0 })?;
+                        Some(((height + to_ellipsoid) as f32, water as f32))
                     })
-                    .map_or(f32::NAN, |h| (h + to_ellipsoid) as f32))
+                    .unwrap_or((f32::NAN, 0.0)))
             })
-            .collect::<Result<Vec<f32>, String>>()?;
+            .collect::<Result<Vec<(f32, f32)>, String>>()?;
+        let (mut heights, mut water): (Vec<f32>, Vec<f32>) = samples.into_iter().unzip();
 
         if heights.iter().any(|h| h.is_nan()) {
             if let Some(fallback) = &self.fallback {
-                for (height, other) in heights.iter_mut().zip(fallback.row(lat, lons)?) {
-                    if height.is_nan() {
-                        *height = other;
+                let other = fallback.row(lat, lons)?;
+                for n in 0..heights.len() {
+                    if heights[n].is_nan() {
+                        (heights[n], water[n]) = (other.heights[n], other.water[n]);
                     }
                 }
             }
         }
-        Ok(heights)
+        Ok(Row { heights, water })
     }
 }

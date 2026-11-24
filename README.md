@@ -73,9 +73,11 @@ sea, with a placeholder runway where Palo Alto's (KPAO) runway 31 is.
     bazelisk build //assets/terrain:world_preview
 
 Tiles are a quadtree over latitude and longitude: level 0 is two tiles of
-180 degrees, and each level halves the size. A tile is a 257 x 257 grid of
-heights whose edge samples are shared with its neighbours. The file format
-is described in `terrain/src/codec.rs`.
+180 degrees, and each level halves the size. A tile is a 257 x 257 grid
+whose edge samples are shared with its neighbours. Each sample has a
+height and a water fraction, from none to all; where there is water the
+height is that of its surface. The file format is described in
+`terrain/src/codec.rs`.
 
 Tiles are published in sets. A set is every tile from a list of root tiles
 down to a leaf level, and sets may not overlap, so coverage of any shape
@@ -119,7 +121,12 @@ basin is filled to that height; otherwise the build fails and names the
 lake. The table holds the Great Lakes, Lake Baikal, the Caspian Sea,
 Baker Lake and two sea-level lagoons.
 
-What this cannot catch: a lake with no outline, which means small ones
+Water is marked where the sources say there is water: the open ocean and
+the lakes in that table for ETOPO, and everything 3DEP marks. A lake that
+ETOPO has at its surface is at the right height but not marked as water,
+because nothing in ETOPO says it is one.
+
+What the lake check cannot catch: a lake with no outline, which means small ones
 and, as it turned out, the Caspian, which is in the table by hand; and a
 lake whose bed is itself flat, which looks like a surface and is wrong by
 the lake's depth. Two valley reservoirs are listed as left alone without

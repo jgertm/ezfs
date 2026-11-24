@@ -9,7 +9,9 @@ use terrain::{GRID, Geoid, TileId};
 
 const CELLS: usize = GRID - 1;
 
-/// Map colour for a height above sea level in metres: water, then lowland green through
+const WATER: [f64; 3] = [0.25, 0.42, 0.62];
+
+/// Map colour for land at a height above sea level in metres: lowland green through
 /// tan and brown to pale rock.
 fn tint(height: f64) -> [f64; 3] {
     const STOPS: [(f64, [f64; 3]); 6] = [
@@ -21,7 +23,7 @@ fn tint(height: f64) -> [f64; 3] {
         (1400.0, [0.92, 0.90, 0.88]),
     ];
     if height < STOPS[0].0 {
-        return [0.25, 0.42, 0.62];
+        return STOPS[0].1;
     }
     STOPS
         .windows(2)
@@ -56,6 +58,11 @@ pub fn write(dirs: &[PathBuf], level: u8, sea_level: &Geoid, out: &Path) -> Resu
             .get(&(x0 + (px / CELLS) as u32, y0 + (py / CELLS) as u32))
             .map(|tile| tile.at(px % CELLS, py % CELLS))
     };
+    let wetness = |px: usize, py: usize| {
+        tiles
+            .get(&(x0 + (px / CELLS) as u32, y0 + (py / CELLS) as u32))
+            .map_or(1.0, |tile| tile.water_at(px % CELLS, py % CELLS))
+    };
     let origin = TileId { level, x: x0, y: y0 };
     let step = TileId::size_at(level) / CELLS as f64;
     // Ground distance between samples, m.
@@ -73,8 +80,12 @@ pub fn write(dirs: &[PathBuf], level: u8, sea_level: &Geoid, out: &Path) -> Resu
             let east = (above_sea(px + 1, py) - above_sea(px.saturating_sub(1), py))
                 / (2.0 * spacing * lat.to_radians().cos());
             let north = (above_sea(px, py + 1) - above_sea(px, py.saturating_sub(1))) / (2.0 * spacing);
-            let shade = if h < 0.5 { 1.0 } else { (1.0 + 2.5 * (north - east)).clamp(0.35, 1.5) };
-            pixels.extend(tint(h).map(|c| (c * shade * 255.0).clamp(0.0, 255.0) as u8));
+            let shade = (1.0 + 2.5 * (north - east)).clamp(0.35, 1.5);
+            let land = tint(h).map(|c| c * shade);
+            let wet = wetness(px, py);
+            pixels.extend([0, 1, 2].map(|c| {
+                ((land[c] * (1.0 - wet) + WATER[c] * wet) * 255.0).clamp(0.0, 255.0) as u8
+            }));
         }
     }
 

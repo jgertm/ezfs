@@ -55,6 +55,11 @@ impl Water {
             .map_or(height, |&(_, _, surface)| height.max(surface))
     }
 
+    /// Whether a cell whose relief is `height` is under water.
+    pub fn is_water(&self, col: usize, row: usize, height: f32) -> bool {
+        self.ocean.is_ocean(col, row) || self.surface(col, row, height) > height
+    }
+
     pub fn write(&self, path: &Path) -> Result<(), String> {
         let (width, height) = self.ocean.size();
         let ocean = compress_to_vec_zlib(self.ocean.to_bytes(), 6);

@@ -18,7 +18,10 @@ pub struct Raster {
     pub level: u8,
     pub margin: usize,
     pub side: usize,
+    /// Heights above the ellipsoid, m.
     pub data: Vec<f32>,
+    /// Fraction of water, 0 to 1.
+    pub water: Vec<f32>,
 }
 
 fn margin(block: TileId, level: u8) -> usize {
@@ -56,13 +59,15 @@ pub fn sample(block: TileId, level: u8, elevation: &dyn Elevation) -> Result<Ras
     let lons: Vec<f64> = (0..side).map(|col| position(block.x, col) - 180.0).collect();
 
     let mut data = Vec::with_capacity(side * side);
+    let mut water = Vec::with_capacity(side * side);
     for row in 0..side {
         let lat = (position(block.y, row) - 90.0).clamp(-90.0, 90.0);
-        let heights = elevation.row(lat, &lons)?;
-        if let Some(col) = heights.iter().position(|h| h.is_nan()) {
+        let surface = elevation.row(lat, &lons)?;
+        if let Some(col) = surface.heights.iter().position(|h| h.is_nan()) {
             return Err(format!("no elevation data at {lat}, {}", lons[col]));
         }
-        data.extend(heights);
+        data.extend(surface.heights);
+        water.extend(surface.water);
     }
     Ok(Raster {
         block,
@@ -70,6 +75,7 @@ pub fn sample(block: TileId, level: u8, elevation: &dyn Elevation) -> Result<Ras
         margin,
         side,
         data,
+        water,
     })
 }
 
@@ -106,22 +112,25 @@ pub fn stitch(block: TileId, level: u8, tile: impl Fn(TileId) -> Option<Rc<Tile>
                 };
                 // The world's east edge is its west edge again.
                 let column = if tx < 0 { cells } else { x - tx * cells };
-                tile(id).map(|t| t.at(column as usize, (y - ty * cells) as usize) as f32)
+                let row = (y - ty * cells) as usize;
+                tile(id).map(|t| (t.at(column as usize, row) as f32, t.water_at(column as usize, row) as f32))
             })
     };
 
     let mut data = Vec::with_capacity(side * side);
+    let mut water = Vec::with_capacity(side * side);
     for row in 0..side {
         let y = south + row as i64 - margin as i64;
         for col in 0..side {
             let x = west + col as i64 - margin as i64;
             let inside = |v: i64, low: i64| v.clamp(low, low + span);
-            let height = (y >= 0)
+            let (height, wet) = (y >= 0)
                 .then(|| at(x, y))
                 .flatten()
                 .or_else(|| at(inside(x, west), inside(y, south)))
                 .ok_or(format!("no tile at level {level} for sample {x}, {y}"))?;
             data.push(height);
+            water.push(wet);
         }
     }
     Ok(Raster {
@@ -130,6 +139,7 @@ pub fn stitch(block: TileId, level: u8, tile: impl Fn(TileId) -> Option<Rc<Tile>
         margin,
         side,
         data,
+        water,
     })
 }
 
@@ -139,27 +149,30 @@ pub fn stitch(block: TileId, level: u8, tile: impl Fn(TileId) -> Option<Rc<Tile>
 pub fn halve(fine: &Raster) -> Raster {
     let level = fine.level - 1;
     let side = side(fine.block, level);
-    let at = |col: usize, row: usize| fine.data[row * fine.side + col];
     // Weights 1, 2, 1 around the centre; the outermost samples have no
     // neighbour beyond them and reuse the edge.
     let blend = |a: f32, b: f32, c: f32| (a + 2.0 * b + c) / 4.0;
     let around = |n: usize| (n.saturating_sub(1), n, (n + 1).min(fine.side - 1));
-
-    let mut data = Vec::with_capacity(side * side);
-    for row in 0..side {
-        let (south, middle, north) = around(2 * row);
-        data.extend((0..side).map(|col| {
-            let (west, centre, east) = around(2 * col);
-            let line = |row: usize| blend(at(west, row), at(centre, row), at(east, row));
-            blend(line(south), line(middle), line(north))
-        }));
-    }
+    let smooth = |values: &[f32]| {
+        let at = |col: usize, row: usize| values[row * fine.side + col];
+        let mut coarse = Vec::with_capacity(side * side);
+        for row in 0..side {
+            let (south, middle, north) = around(2 * row);
+            coarse.extend((0..side).map(|col| {
+                let (west, centre, east) = around(2 * col);
+                let line = |row: usize| blend(at(west, row), at(centre, row), at(east, row));
+                blend(line(south), line(middle), line(north))
+            }));
+        }
+        coarse
+    };
     Raster {
         block: fine.block,
         level,
         margin: margin(fine.block, level),
         side,
-        data,
+        data: smooth(&fine.data),
+        water: smooth(&fine.water),
     }
 }
 
@@ -170,13 +183,15 @@ impl Raster {
         self.block.descendants(self.level).map(move |id| {
             let col = (id.x - self.block.x * span) as usize * CELLS + self.margin;
             let row = (id.y - self.block.y * span) as usize * CELLS + self.margin;
-            Tile::from_metres(
-                id,
-                (0..GRID).flat_map(|j| {
-                    let start = (row + j) * self.side + col;
-                    self.data[start..start + GRID].iter().copied()
-                }),
-            )
+            let window = |values: &'_ [f32]| {
+                (0..GRID)
+                    .flat_map(|j| {
+                        let start = (row + j) * self.side + col;
+                        values[start..start + GRID].iter().copied()
+                    })
+                    .collect::<Vec<f32>>()
+            };
+            Tile::new(id, window(&self.data), window(&self.water))
         })
     }
 }

@@ -1,6 +1,6 @@
 //! The tile file format.
 //!
-//! A 16-byte header, then a zlib stream:
+//! A 20-byte header, then two packed planes:
 //!
 //! | bytes | content                         |
 //! |-------|---------------------------------|
@@ -10,9 +10,10 @@
 //! | 2     | samples per side, little endian |
 //! | 4     | x, little endian                |
 //! | 4     | y, little endian                |
+//! | 4     | bytes of heights, little endian |
 //!
-//! The stream holds the heights, packed as described in `pack`. Nothing
-//! is lost beyond the quantisation already in `Tile`.
+//! First the heights, then the water fractions, each packed as described
+//! in `pack`. Nothing is lost beyond the quantisation already in `Tile`.
 
 use std::fmt;
 
@@ -21,8 +22,8 @@ use crate::pack::{pack, unpack};
 use crate::tile::{GRID, Tile};
 
 const MAGIC: &[u8; 4] = b"FSTT";
-const VERSION: u8 = 1;
-const HEADER: usize = 16;
+const VERSION: u8 = 2;
+const HEADER: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DecodeError {
@@ -54,7 +55,11 @@ pub fn encode(tile: &Tile) -> Vec<u8> {
     file.extend_from_slice(&(GRID as u16).to_le_bytes());
     file.extend_from_slice(&tile.id.x.to_le_bytes());
     file.extend_from_slice(&tile.id.y.to_le_bytes());
-    file.extend_from_slice(&pack(&tile.heights, GRID));
+    let heights = pack(&tile.heights, GRID);
+    let water: Vec<i32> = tile.water.iter().map(|&w| w as i32).collect();
+    file.extend_from_slice(&(heights.len() as u32).to_le_bytes());
+    file.extend_from_slice(&heights);
+    file.extend_from_slice(&pack(&water, GRID));
     file
 }
 
@@ -76,8 +81,17 @@ pub fn decode(file: &[u8]) -> Result<Tile, DecodeError> {
         y: word(12),
     };
 
-    let heights = unpack(&file[HEADER..], GRID, GRID * GRID).ok_or(DecodeError::Corrupt)?;
-    Ok(Tile { id, heights })
+    let water_at = HEADER + word(16) as usize;
+    if file.len() < water_at {
+        return Err(DecodeError::Corrupt);
+    }
+    let heights = unpack(&file[HEADER..water_at], GRID, GRID * GRID).ok_or(DecodeError::Corrupt)?;
+    let water = unpack(&file[water_at..], GRID, GRID * GRID)
+        .ok_or(DecodeError::Corrupt)?
+        .into_iter()
+        .map(|w| u8::try_from(w).map_err(|_| DecodeError::Corrupt))
+        .collect::<Result<_, _>>()?;
+    Ok(Tile { id, heights, water })
 }
 
 #[cfg(test)]
@@ -86,12 +100,14 @@ mod tests {
 
     fn hills() -> Tile {
         let id = TileId { level: 13, x: 2634, y: 5800 };
-        Tile::from_metres(
+        Tile::new(
             id,
             (0..GRID * GRID).map(|n| {
                 let (x, y) = ((n % GRID) as f32, (n / GRID) as f32);
                 400.0 + 300.0 * (x / 40.0).sin() * (y / 55.0).cos() - 2.0 * y
             }),
+            // A lake in one corner, with a soft shore.
+            (0..GRID * GRID).map(|n| (1.5 - ((n % GRID) + (n / GRID)) as f32 / 60.0).clamp(0.0, 1.0)),
         )
     }
 
@@ -107,7 +123,8 @@ mod tests {
         let heights = (0..GRID * GRID)
             .map(|n| [i32::MAX, i32::MIN, 0, -1][n % 4])
             .collect();
-        let tile = Tile { id, heights };
+        let water = (0..GRID * GRID).map(|n| [0, 255, 1, 254][n % 4]).collect();
+        let tile = Tile { id, heights, water };
         assert_eq!(decode(&encode(&tile)), Ok(tile));
     }
 

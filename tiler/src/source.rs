@@ -269,6 +269,7 @@ impl Grid {
 }
 
 /// A window cut from a grid.
+#[derive(Clone)]
 pub struct Source {
     /// Longitude and latitude of the window's first value, and the
     /// spacing between values, degrees.

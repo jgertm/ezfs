@@ -116,6 +116,31 @@ fn water_is_at_sea_level() {
 }
 
 #[test]
+fn water_is_marked_as_water() {
+    let water = |lat: f64, lon: f64| load(TileId::containing(LEAF_LEVEL, lat, lon)).water(lat, lon);
+    for (name, lat, lon) in [
+        ("San Francisco Bay", 37.70, -122.28),
+        ("San Pablo Bay", 38.06, -122.38),
+        ("Pacific off Half Moon Bay", 37.50, -122.90),
+        ("Pacific beyond the 3DEP files", 36.7, -123.03),
+        ("Monterey Bay", 36.80, -121.95),
+    ] {
+        assert!(water(lat, lon) > 0.99, "{name}: water {}", water(lat, lon));
+    }
+    for (name, lat, lon) in [
+        ("Palo Alto airport", 37.4611, -122.1150),
+        ("Mount Diablo", 37.8816, -121.9142),
+        ("San Francisco, Twin Peaks", 37.7544, -122.4477),
+        ("Central Valley beyond the 3DEP files", 37.5, -120.96),
+        ("Angel Island", 37.862, -122.431),
+        // Below sea level behind its levees, and dry.
+        ("Delta island", 38.03, -121.62),
+    ] {
+        assert!(water(lat, lon) < 0.01, "{name}: water {}", water(lat, lon));
+    }
+}
+
+#[test]
 fn heights_are_above_the_ellipsoid() {
     // Sea level here is some 32 m below the WGS 84 ellipsoid, so the bay,
     // stored as a height above the ellipsoid, is well below zero.
