@@ -247,6 +247,7 @@ def build(airframe, flight):
     out["strips"] = [s for surface in airframe["aero"]["surface"] for s in surface_strips(airframe, surface)]
     out["bodies"] = bodies(airframe, flight)
     out["propeller"] = propeller(airframe, flight)
+    out["datum"] = body(airframe, (0.0, 0.0, 0.0))
     return out
 
 

@@ -13,6 +13,7 @@
 //! chosen pressure altitude, on a day a chosen amount warmer than
 //! standard, with no wind.
 
+pub mod fitting;
 pub mod measure;
 pub mod reference;
 pub mod trim;

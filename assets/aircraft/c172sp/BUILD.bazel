@@ -30,6 +30,12 @@ aircraft_flight(
     flight = "flight.toml",
     model = ":c172sp",
     reference = ":reference",
-    test_srcs = ["flight_test.rs"],
+    fit = "fit.rs",
+    handbook = "handbook.rs",
+    test_srcs = [
+        "flight_test.rs",
+        "handling_test.rs",
+        "performance_test.rs",
+    ],
     visibility = ["//visibility:public"],
 )

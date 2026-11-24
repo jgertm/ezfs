@@ -31,6 +31,10 @@ pub struct Description {
     pub wing_area: f64,
     pub wing_span: f64,
     pub chord: f64,
+    /// Where the origin of the manufacturer's stations is, so that a
+    /// loading given as a station can be turned into a shift of the
+    /// centre of gravity.
+    pub datum: DVec3,
     pub sections: BTreeMap<String, Section>,
     /// How each control's surfaces behave, by input.
     pub flaps: BTreeMap<Input, Flap>,
@@ -265,6 +269,12 @@ pub struct Aircraft {
     pub influence_delayed: Vec<DVec3>,
     /// Distance the wake travels between the two, m.
     pub wake_length: f64,
+    /// Runs of neighbouring strips, as ranges of indices, whose mirror
+    /// images in the ground are taken together as one horseshoe. The
+    /// images are at least twice the height away, where the detail of
+    /// the loading no longer shows, and there are far fewer of them to
+    /// work out. Surfaces that stand upright have none.
+    pub image_groups: Vec<(usize, usize)>,
     pub bodies: Vec<Body>,
     /// Whether each body's centre is in the slipstream, and how far
     /// behind the disc and off the shaft.
@@ -280,6 +290,9 @@ pub struct Aircraft {
     pub contacts: Vec<Contact>,
     pub hull: Hull,
 }
+
+/// Strips to a mirror image.
+const IMAGE_GROUP: usize = 3;
 
 /// Nominal slipstream radius over the propeller's, between the disc
 /// (1) and the fully contracted wake of a static propeller (0.71).
@@ -471,6 +484,20 @@ impl Aircraft {
             }
         }
 
+        // Groups of up to three neighbours on a surface that lies flat.
+        let mut image_groups: Vec<(usize, usize)> = Vec::new();
+        for (i, strip) in strips.iter().enumerate() {
+            if strip.normal.z.abs() < 0.7 {
+                continue;
+            }
+            match image_groups.last_mut() {
+                Some((start, end)) if *end == i && i - *start < IMAGE_GROUP && d.strips[*start].surface == d.strips[i].surface => {
+                    *end = i + 1
+                }
+                _ => image_groups.push((i, i + 1)),
+            }
+        }
+
         let pitch_travel = d
             .strips
             .iter()
@@ -504,6 +531,7 @@ impl Aircraft {
             influence,
             influence_delayed,
             wake_length,
+            image_groups,
             bodies: d.bodies.clone(),
             body_wash,
             aero: d.aero,
@@ -543,6 +571,7 @@ impl Aircraft {
             }
         }
         d.propeller.hub += shift;
+        d.datum += shift;
         for c in &mut d.contacts {
             c.pos += shift;
         }

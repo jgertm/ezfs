@@ -36,7 +36,7 @@ reference data at hand to compare against). See assets/aircraft/README.md for wh
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
 def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, details, max_triangles):
@@ -146,7 +146,7 @@ aircraft_reference = macro(
     },
 )
 
-def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, test_srcs):
+def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, test_srcs, handbook, fit):
     native.exports_files([flight.name], visibility = visibility)
     built = name + ".json"
     native.genrule(
@@ -176,7 +176,8 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
         rust_test(
             name = "{}_{}".format(name, src.name.removesuffix(".rs")).replace("flight_flight", "flight"),
             size = "medium",
-            srcs = [src],
+            srcs = [src] + ([handbook] if handbook else []),
+            crate_root = src,
             data = [model, built] + ([reference] if reference else []),
             edition = "2024",
             deps = [
@@ -187,6 +188,25 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             ],
         )
 
+    if fit:
+        rust_binary(
+            name = name + "_fit",
+            srcs = [fit, handbook],
+            crate_root = fit,
+            args = [
+                "--flight",
+                "$(rootpath :{})".format(built),
+                "--reference",
+                native.package_name() + "/reference",
+                "--source",
+                "{}/{}".format(native.package_name(), flight.name),
+            ],
+            data = [built, reference],
+            edition = "2024",
+            visibility = visibility,
+            deps = ["//flightlab", "//sim"],
+        )
+
 aircraft_flight = macro(
     doc = "An aircraft's flight model file, tested for agreement with its airframe data and flown by the simulation.",
     implementation = _aircraft_flight_impl,
@@ -195,6 +215,8 @@ aircraft_flight = macro(
         "flight": attr.label(mandatory = True, configurable = False, doc = "The flight model TOML."),
         "model": attr.label(mandatory = True, configurable = False, doc = "The aircraft_model target; the test finds its `.glb` among its data files."),
         "reference": attr.label(configurable = False, doc = "The aircraft_reference target, for tests that fly against the published data."),
+        "handbook": attr.label(configurable = False, doc = "Rust file listing the aircraft's checks against its reference data (`pub fn checks`); compiled into every test and the fit tool, which include it with `#[path]`."),
+        "fit": attr.label(configurable = False, doc = "Rust file whose `main` is the fit tool, giving `:<name>_fit`."),
         "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust tests, one target each: `flight_test.rs` is `:<name>_test`, any other `x.rs` is `:<name>_x`. They read the built flight model, the model and the reference data from their runfiles, and may use the `sim`, `flightlab`, `model` and `glam` crates."),
     },
 )

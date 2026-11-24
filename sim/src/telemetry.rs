@@ -99,12 +99,13 @@ pub struct Powerplant {
 pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powerplant {
     let g = local(s.pos).geodetic;
     let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon), earth.temperature_offset);
-    let power = ac.engine.torque(c.throttle, s.engine_speed, &air.air) * s.engine_speed;
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
+    let ram = ac.rotor.ram(&air.air, flow, s.induced);
+    let power = ac.engine.torque(c.throttle, s.engine_speed, &air.air, ram, !c.cutoff) * s.engine_speed;
     Powerplant {
         power,
         power_fraction: power / ac.engine.rated_power,
-        fuel_flow: ac.engine.fuel_flow(c.throttle, s.engine_speed, &air.air),
+        fuel_flow: if c.cutoff { 0.0 } else { ac.engine.fuel_flow(c.throttle, s.engine_speed, &air.air, ram) },
         thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced).thrust,
     }
 }

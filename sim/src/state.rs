@@ -67,6 +67,9 @@ pub struct Controls {
     /// Flap lever, 0 (up) to 1 (fully down).
     #[serde(default)]
     pub flaps: f64,
+    /// Fuel cut off: the engine stops firing and the propeller turns it.
+    #[serde(default)]
+    pub cutoff: bool,
 }
 
 impl State {

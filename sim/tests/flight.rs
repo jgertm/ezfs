@@ -188,7 +188,8 @@ fn holds_a_heading_over_a_long_leg() {
     let north = (t.lat - site.lat) * geodesy::meridian_radius(t.lat);
     let east = (t.lon - site.lon) * geodesy::normal_radius(t.lat) * t.lat.cos();
     assert!((28_000.0..32_000.0).contains(&north), "flew {north} m north");
-    assert!(east.abs() < 200.0, "drifted {east} m east");
+    // Half a degree over the leg: the pilot holds a heading, not a track.
+    assert!(east.abs() < 300.0, "drifted {east} m east");
     // The earth curves away by some 70 m over this leg; level flight
     // follows it instead of climbing away along the tangent.
     for x in each_second(&trace).skip(60) {

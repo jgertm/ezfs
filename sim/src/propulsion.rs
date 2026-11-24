@@ -44,7 +44,7 @@
 //! to a power of the air temperature. Friction and pumping take a torque
 //! that grows with speed. So
 //!
-//!     Q = Q_i (b delta theta^-n  -  f (1 + w / w_rated) / 2)
+//!     Q = Q_i (b delta theta^-n  -  f (1 + w / w_rated) / 2  -  p delta (1 - b))
 //!
 //! with b the air breathed per revolution as a fraction of full
 //! throttle's, delta and theta the ambient
@@ -52,8 +52,12 @@
 //! and f the friction fraction; half the friction torque is there at any
 //! speed and half grows with it, which is how friction mean effective
 //! pressure behaves (Heywood, "Internal Combustion Engine
-//! Fundamentals", 1988, section 13.6). Q_i is such that the rated power
-//! comes out at rated speed at sea level.
+//! Fundamentals", 1988, section 13.6). The last term is the work of
+//! pumping the air in past the throttle, which the pistons do against
+//! the difference between exhaust and manifold pressure: nothing at
+//! full throttle, and p of the full-throttle torque with the manifold
+//! at a vacuum. Q_i is such that the rated power comes out at rated
+//! speed at sea level.
 //!
 //! The throttle is an opening that the engine draws its air through.
 //! Wide open it does not restrict; nearly closed it passes a fixed flow
@@ -72,8 +76,9 @@
 //! checks. The mixture is not a control: power is at best-power mixture
 //! everywhere, and fuel flow is that of a leaned engine in cruise, a
 //! fixed amount of fuel per unit of work done on the pistons. The engine
-//! cannot be stopped or started, and fuel burnt does not lighten the
-//! aircraft.
+//! can be starved (`Controls::cutoff`), after which the propeller turns
+//! it; it cannot be stopped or started otherwise, and fuel burnt does
+//! not lighten the aircraft.
 
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -99,6 +104,16 @@ pub struct Engine {
     pub closed_throttle: f64,
     /// Fuel per unit of work done on the pistons, leaned for cruise, kg/J.
     pub indicated_fuel: f64,
+    /// Pumping torque with the manifold at a vacuum, as a fraction of the
+    /// torque done on the pistons at full throttle: ambient pressure over
+    /// the full-throttle indicated mean effective pressure, 1 bar over 10
+    /// to 13 for unsupercharged aircraft engines.
+    pub pumping: f64,
+    /// Fraction of the dynamic pressure of the air coming at the intake
+    /// (the flight speed and the propeller's wash) that is recovered as
+    /// pressure ahead of the throttle. 0 for a flush or sheltered
+    /// intake, towards 1 for a forward-facing scoop.
+    pub ram_recovery: f64,
 }
 
 /// Shaft speed, rad/s, for rev/min.
@@ -113,24 +128,38 @@ impl Engine {
     }
 
     /// How much air the engine breathes per revolution, relative to full
-    /// throttle at sea level.
-    fn breathing(&self, throttle: f64, speed: f64, air: &Air) -> f64 {
-        let t = throttle.clamp(0.0, 1.0);
-        let relative = speed.max(0.0) / rad_per_s(self.rated_rpm);
-        let manifold = 1.0 / (1.0 + relative * (1.0 - t) / (t + self.closed_throttle));
-        manifold * air.pressure / SEA_LEVEL_PRESSURE
+    /// throttle at sea level. `ram` is the dynamic pressure at the
+    /// intake, Pa.
+    fn breathing(&self, throttle: f64, speed: f64, air: &Air, ram: f64) -> f64 {
+        self.manifold(throttle, speed) * (air.pressure + self.ram_recovery * ram) / SEA_LEVEL_PRESSURE
             * (SEA_LEVEL_TEMPERATURE / air.temperature).powf(self.temperature_exponent)
     }
 
-    /// Torque at the shaft, N m, at a shaft speed in rad/s.
-    pub fn torque(&self, throttle: f64, speed: f64, air: &Air) -> f64 {
+    /// Torque at the shaft, N m, at a shaft speed in rad/s. An engine
+    /// that is not `firing` (no fuel, or no spark) does no work on its
+    /// pistons and is left with its friction and pumping.
+    pub fn torque(&self, throttle: f64, speed: f64, air: &Air, ram: f64, firing: bool) -> f64 {
+        let breathing = if firing { self.breathing(throttle, speed, air, ram) } else { 0.0 };
+        let pressure = air.pressure / SEA_LEVEL_PRESSURE;
+        // The manifold's pressure over ambient is the breathing without
+        // its density terms.
+        let manifold = self.manifold(throttle, speed);
         self.indicated_torque()
-            * (self.breathing(throttle, speed, air) - self.friction * 0.5 * (1.0 + speed / rad_per_s(self.rated_rpm)))
+            * (breathing
+                - self.friction * 0.5 * (1.0 + speed / rad_per_s(self.rated_rpm))
+                - self.pumping * pressure * (1.0 - manifold))
     }
 
-    /// Fuel burnt, kg/s.
-    pub fn fuel_flow(&self, throttle: f64, speed: f64, air: &Air) -> f64 {
-        self.indicated_fuel * self.indicated_torque() * self.breathing(throttle, speed, air) * speed.max(0.0)
+    /// Manifold pressure over ambient.
+    fn manifold(&self, throttle: f64, speed: f64) -> f64 {
+        let t = throttle.clamp(0.0, 1.0);
+        let relative = speed.max(0.0) / rad_per_s(self.rated_rpm);
+        1.0 / (1.0 + relative * (1.0 - t) / (t + self.closed_throttle))
+    }
+
+    /// Fuel burnt by a firing engine, kg/s.
+    pub fn fuel_flow(&self, throttle: f64, speed: f64, air: &Air, ram: f64) -> f64 {
+        self.indicated_fuel * self.indicated_torque() * self.breathing(throttle, speed, air, ram) * speed.max(0.0)
     }
 }
 
@@ -258,6 +287,13 @@ impl Rotor {
         })
     }
 
+    /// Dynamic pressure of the air passing through the disc, Pa: what an
+    /// engine intake behind the propeller meets.
+    pub fn ram(&self, air: &Air, flow: DVec3, induced: f64) -> f64 {
+        let through = (-flow.dot(self.axis) + induced).max(0.0);
+        0.5 * air.density * through * through
+    }
+
     pub fn disc_area(&self) -> f64 {
         std::f64::consts::PI * self.radius * self.radius
     }
@@ -367,6 +403,8 @@ mod tests {
             temperature_exponent: 1.0,
             closed_throttle: 0.045,
             indicated_fuel: 7.0e-8,
+            pumping: 0.08,
+            ram_recovery: 0.0,
         }
     }
 
@@ -374,7 +412,7 @@ mod tests {
     fn rated_power_at_rated_speed_at_sea_level() {
         let e = engine();
         let w = rad_per_s(2700.0);
-        assert!((e.torque(1.0, w, &air(0.0, 0.0)) * w - 134_226.0).abs() < 1e-6);
+        assert!((e.torque(1.0, w, &air(0.0, 0.0), 0.0, true) * w - 134_226.0).abs() < 1e-6);
     }
 
     #[test]
@@ -386,7 +424,7 @@ mod tests {
             let a = air(height, 0.0);
             let sigma = a.density / crate::atmosphere::SEA_LEVEL_DENSITY;
             let expected = (sigma - 0.117) / 0.883;
-            let got = e.torque(1.0, w, &a) * w / 134_226.0;
+            let got = e.torque(1.0, w, &a, 0.0, true) * w / 134_226.0;
             assert!((got - expected).abs() < 1e-9, "{height} m: {got} against {expected}");
         }
     }

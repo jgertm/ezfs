@@ -112,6 +112,8 @@ pub struct Problem {
     /// is centred. Otherwise it is the stick, with the tab here.
     pub stick_free: bool,
     pub tab: f64,
+    /// Engine starved of fuel, the propeller turning it.
+    pub cutoff: bool,
     /// The two numbers that are given; the other seven are solved for.
     pub given: [Variable; 2],
     /// Where to start: the given numbers, and a guess at the rest.
@@ -126,6 +128,7 @@ impl Problem {
             flap: 0.0,
             stick_free: true,
             tab: 0.0,
+            cutoff: false,
             given: [Variable::Speed, Variable::Gamma],
             start: Steady {
                 alpha: 0.05,
@@ -184,6 +187,7 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         throttle: x.throttle,
         brake: 0.0,
         flaps: p.flap,
+        cutoff: p.cutoff,
     }
 }
 

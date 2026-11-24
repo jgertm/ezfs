@@ -246,7 +246,8 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     let hub_flow = flow_at(ac.rotor.hub);
     let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced);
     let slipstream = Slipstream::new(&ac.rotor, air, hub_flow, &rotor, s.induced);
-    let engine_torque = ac.engine.torque(c.throttle, s.engine_speed, air);
+    let ram = ac.rotor.ram(air, hub_flow, s.induced);
+    let engine_torque = ac.engine.torque(c.throttle, s.engine_speed, air, ram, !c.cutoff);
 
     // The flow at each strip, outside and inside the slipstream.
     let mut flows = [DVec3::ZERO; MAX_STRIPS];
@@ -275,12 +276,22 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
             let fade = ((begins - g.height) / (begins - full)).min(1.0);
             let wind = -a.v_body / a.tas;
             let level = (wind - g.up * wind.dot(g.up)).try_normalize().unwrap_or(DVec3::NEG_X);
-            for (j, source) in ac.strips.iter().enumerate() {
-                let strength = fade * s.circulation[j];
+            for &(start, end) in &ac.image_groups {
+                // One horseshoe for the group, with the mean of its
+                // circulations by span.
+                let (first, last) = (&ac.strips[start].horseshoe, &ac.strips[end - 1].horseshoe);
+                let (mut sum, mut span) = (0.0, 0.0);
+                for j in start..end {
+                    let width = (ac.strips[j].horseshoe.b - ac.strips[j].horseshoe.a).length();
+                    sum += width * s.circulation[j];
+                    span += width;
+                }
+                let strength = fade * sum / span;
                 if strength == 0.0 {
                     continue;
                 }
-                let mirrored = image(&crate::vortex::Horseshoe { downstream: level, ..source.horseshoe }, g.up, g.height);
+                let group = crate::vortex::Horseshoe { a: first.a, b: last.b, downstream: level, core: first.core };
+                let mirrored = image(&group, g.up, g.height);
                 for (i, strip) in ac.strips.iter().enumerate() {
                     let v = induced(&mirrored, strip.at, false) * strength;
                     flows[i] += v;

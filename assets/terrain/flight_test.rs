@@ -92,6 +92,7 @@ const BRAKES: Controls = Controls {
     brake: 1.0,
     trim: 0.0,
     flaps: 0.0,
+    cutoff: false,
 };
 
 #[test]

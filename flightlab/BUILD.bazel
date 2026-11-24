@@ -4,33 +4,16 @@ rust_library(
     name = "flightlab",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = [
-            "src/fit.rs",
-            "src/bench.rs",
-        ],
+        exclude = ["src/bench.rs"],
     ),
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//sim",
-        "@crates//:glam",
-        "@crates//:toml",
-    ],
-)
-
-# Fits an aircraft's flight model to its reference data; see
-# assets/aircraft/README.md. Each aircraft has a target that runs it.
-rust_binary(
-    name = "fit",
-    srcs = ["src/fit.rs"],
-    edition = "2024",
-    visibility = ["//visibility:public"],
-    deps = [
-        ":flightlab",
-        "//sim",
         "@crates//:clap",
         "@crates//:glam",
         "@crates//:serde_json",
+        "@crates//:toml",
         "@crates//:toml_edit",
     ],
 )
