@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_shared_library")
+load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 
 config_setting(
@@ -26,6 +26,7 @@ rust_shared_library(
     target_compatible_with = ["@platforms//cpu:wasm32"],
     deps = [
         "@crates//:futures-util",
+        "//input",
         "//model",
         "//perf",
         "//render",
@@ -49,4 +50,21 @@ rust_wasm_bindgen(
     target = "web",
     visibility = ["//visibility:public"],
     wasm_file = ":app_wasm",
+)
+
+# Flies the page in the pinned headless Chrome with a made-up gamepad.
+rust_test(
+    name = "gamepad_test",
+    size = "large",
+    srcs = ["tests/gamepad.rs"],
+    data = ["//server"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server)"},
+    # Chrome talks to the server over the loopback interface.
+    tags = ["requires-network"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
 )

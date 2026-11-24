@@ -4,6 +4,7 @@
 mod airport;
 mod assets;
 mod flight;
+mod gamepad;
 mod hud;
 mod measure;
 #[cfg(feature = "hot_reload")]
@@ -22,8 +23,9 @@ use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, Window};
 
 use airport::Site;
-use flight::{Flight, Keys};
+use flight::Flight;
 use hud::Hud;
+use input::{Command, Inputs, Keys};
 use render::{DrawStats, Renderer, View};
 use scene::Visual;
 use sim::{Aircraft, Earth};
@@ -49,6 +51,10 @@ struct App {
     site: Site,
     flight: Flight,
     keys: Keys,
+    /// The gamepad that flies, this frame and the one before.
+    pads: input::Tracking,
+    /// The controls as last written to the page: see `frame`.
+    controls_shown: Option<sim::Controls>,
     renderer: Renderer,
     hud: Hud,
     last_frame: Option<f64>,
@@ -160,7 +166,20 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.resize(size.0, size.1);
     }
 
+    // The gamepads are asked, not listened to: the browser has no events
+    // for sticks and buttons. A pad that was plugged in or pulled out
+    // shows as a change in what is read.
+    let (pads, commands) = input::gamepad::poll(&app.pads, &gamepad::read(&app.window));
+    app.pads = pads;
+    for command in commands {
+        obey(app, command);
+    }
+    let pad = app.pads.pad.as_ref();
+    app.hud.set("pad", &pad.map(input::gamepad::describe).unwrap_or_default());
+    app.hud.set_html("help-rows", &hud::help_table(&input::help(pad.is_some())));
+
     let cache = app.terrain.borrow();
+    let inputs = Inputs::new(&app.keys, &app.pads);
     let (flight, view, telemetry, waiting) = with_earth(&app.geoid, &cache.tiles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
@@ -170,7 +189,7 @@ fn frame(app: &mut App, now: f64) {
         let flight = if waiting {
             app.flight
         } else {
-            flight::tick(&app.aircraft, earth, &app.flight, &app.keys, dt)
+            flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
         };
         let view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting)
@@ -230,6 +249,17 @@ fn frame(app: &mut App, now: f64) {
     tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch));
 
     app.flight = flight;
+    // The control positions, for tests that drive the page: the
+    // instruments show only some of them.
+    if app.controls_shown != Some(flight.controls) {
+        app.controls_shown = Some(flight.controls);
+        if let (Some(body), Ok(controls)) = (
+            app.window.document().and_then(|d| d.body()),
+            serde_json::to_string(&flight.controls),
+        ) {
+            let _ = body.set_attribute("data-controls", &controls);
+        }
+    }
     app.hud.set("tiles", &selection.draws.len().to_string());
     if settled || !app.still {
         // With the picture complete, have its shading counted, once.
@@ -360,16 +390,8 @@ fn watch_keyboard(app: &Shared) {
             let code = event.code();
             let app = &mut *app.borrow_mut();
             if !event.repeat() {
-                if let Some(command) = flight::command(&code) {
-                    let cache = app.terrain.borrow();
-                    let flight = with_earth(&app.geoid, &cache.tiles, |earth| {
-                        flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
-                    });
-                    drop(cache);
-                    app.flight = flight;
-                }
-                if code == "KeyH" {
-                    toggle_help(&app.window);
+                if let Some(command) = input::key_command(&code) {
+                    obey(app, command);
                 }
             }
             // Keep the browser from scrolling or navigating on flight keys.
@@ -389,6 +411,20 @@ fn watch_keyboard(app: &Shared) {
         let app = app.clone();
         move |_: web_sys::Event| app.borrow_mut().keys.clear()
     });
+}
+
+/// Carries out a command from a key or a gamepad button.
+fn obey(app: &mut App, command: Command) {
+    if command == Command::ToggleHelp {
+        toggle_help(&app.window);
+        return;
+    }
+    let cache = app.terrain.borrow();
+    let flight = with_earth(&app.geoid, &cache.tiles, |earth| {
+        flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
+    });
+    drop(cache);
+    app.flight = flight;
 }
 
 fn toggle_help(window: &Window) {
@@ -540,6 +576,8 @@ async fn run() -> Result<(), JsValue> {
         aircraft,
         visual,
         keys: Keys::new(),
+        pads: input::Tracking::default(),
+        controls_shown: None,
         renderer,
         hud: Hud::new(document),
         last_frame: None,

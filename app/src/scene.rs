@@ -11,7 +11,8 @@ use sim::geodesy::{self, meridian_radius, normal_radius};
 use sim::{Aircraft, Earth};
 
 use crate::airport::Site;
-use crate::flight::{Camera, Flight, TRIM_RANGE};
+use crate::flight::{Camera, Flight};
+use input::TRIM_RANGE;
 
 /// The aircraft as it is drawn: its model, and what is worked out once
 /// from the model and the flight model together.

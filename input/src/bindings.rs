@@ -1,0 +1,244 @@
+//! What every key and every gamepad control does: one table, `BINDINGS`.
+//! The mapping (`controls`, `key_command`, `gamepad::poll`) reads it, and
+//! so does the help panel on the page (`help`), so the two cannot disagree.
+//!
+//! Gamepad controls are named by their index in the Gamepad API's
+//! "standard" layout (https://www.w3.org/TR/gamepad/#remapping):
+//!
+//! | Axis | | Button | | Button | |
+//! |---|---|---|---|---|---|
+//! | 0 | left stick, right is positive | 0 | bottom face button | 8 | select / back / minus |
+//! | 1 | left stick, down is positive | 1 | right face button | 9 | start / menu / plus |
+//! | 2 | right stick, right is positive | 2 | left face button | 10, 11 | left, right stick pressed |
+//! | 3 | right stick, down is positive | 3 | top face button | 12, 13 | d-pad up, down |
+//! | | | 4, 5 | left, right shoulder (L1, R1) | 14, 15 | d-pad left, right |
+//! | | | 6, 7 | left, right trigger (L2, R2) | 16 | home |
+//!
+//! Face buttons are named by where they are, not by their letter: the
+//! bottom one is A on an Xbox pad and B on a Nintendo-style one, which
+//! most 8BitDo pads are.
+
+/// One-shot actions, triggered when a key or button goes down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    StartOnRunway,
+    StartInAir,
+    ToggleCamera,
+    TogglePause,
+    /// Shows or hides the help panel: the page's affair, not the flight's.
+    ToggleHelp,
+}
+
+/// What a binding moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    /// The stick and pedals, -1..1: positive pulls back, rolls right,
+    /// pushes the right pedal.
+    Pitch,
+    Roll,
+    Yaw,
+    /// Moved at a rate while the input is held, and left where they are:
+    /// positive opens the throttle, trims nose up.
+    Throttle,
+    Trim,
+    /// Applied while held.
+    Brake,
+    Do(Command),
+}
+
+/// Keys, as `KeyboardEvent.code` values. Codes name physical keys, so
+/// bindings are the same on every keyboard layout. For an action with
+/// one direction (brakes, commands) the keys are in `positive`.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyInput {
+    pub positive: &'static [&'static str],
+    pub negative: &'static [&'static str],
+}
+
+/// A gamepad control, by its index in the standard layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PadInput {
+    /// A stick axis, positive as the Gamepad API has it: right and down.
+    Axis(usize),
+    /// Two buttons that push an action either way.
+    Buttons { positive: usize, negative: usize },
+    Button(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Binding {
+    pub action: Action,
+    /// What the help panel says this does, and how it names the inputs.
+    pub what: &'static str,
+    pub keys: KeyInput,
+    pub keys_label: &'static str,
+    pub pad: Option<PadInput>,
+    pub pad_label: &'static str,
+}
+
+const fn keys(
+    positive: &'static [&'static str],
+    negative: &'static [&'static str],
+) -> KeyInput {
+    KeyInput { positive, negative }
+}
+
+/// The default bindings, for a keyboard and a twin-stick gamepad.
+///
+/// The gamepad's throttle is on the triggers, as a rate: the right one
+/// opens it, the left one closes it, and it stays where it is left. The
+/// alternative was the right stick's other axis. That stick already
+/// carries the rudder, and a thumb does not move in a straight line:
+/// steering down the runway would nudge the power, and changing power
+/// would kick the rudder. A sprung stick also cannot hold a throttle
+/// position, so it would be a rate there too, with nothing gained. The
+/// triggers are independent of both sticks. Some pads' triggers are
+/// switches that report only 0 or 1 (several 8BitDo models); as a rate
+/// that costs nothing but the choice of speed: a tap moves the throttle
+/// a few percent, holding takes two seconds over the whole travel, the
+/// same as the keys.
+///
+/// The d-pad trims like the stick moves: up is nose down.
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        action: Action::Pitch,
+        what: "pitch (S, stick back: nose up)",
+        keys: keys(&["KeyS", "ArrowDown"], &["KeyW", "ArrowUp"]),
+        keys_label: "W S / ↑ ↓",
+        pad: Some(PadInput::Axis(1)),
+        pad_label: "left stick ↕",
+    },
+    Binding {
+        action: Action::Roll,
+        what: "roll",
+        keys: keys(&["KeyD", "ArrowRight"], &["KeyA", "ArrowLeft"]),
+        keys_label: "A D / ← →",
+        pad: Some(PadInput::Axis(0)),
+        pad_label: "left stick ↔",
+    },
+    Binding {
+        action: Action::Yaw,
+        what: "rudder, nose wheel",
+        keys: keys(&["KeyE"], &["KeyQ"]),
+        keys_label: "Q E",
+        pad: Some(PadInput::Axis(2)),
+        pad_label: "right stick ↔",
+    },
+    Binding {
+        action: Action::Throttle,
+        what: "throttle up, down",
+        keys: keys(&["KeyR", "PageUp"], &["KeyF", "PageDown"]),
+        keys_label: "R F",
+        pad: Some(PadInput::Buttons { positive: 7, negative: 6 }),
+        pad_label: "R2 L2",
+    },
+    Binding {
+        action: Action::Trim,
+        what: "trim nose down, up",
+        keys: keys(&["KeyG"], &["KeyT"]),
+        keys_label: "T G",
+        pad: Some(PadInput::Buttons { positive: 13, negative: 12 }),
+        pad_label: "d-pad ↑ ↓",
+    },
+    Binding {
+        action: Action::Brake,
+        what: "brakes",
+        keys: keys(&["Space"], &[]),
+        keys_label: "Space",
+        pad: Some(PadInput::Button(0)),
+        pad_label: "bottom button",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleCamera),
+        what: "camera",
+        keys: keys(&["KeyC"], &[]),
+        keys_label: "C",
+        pad: Some(PadInput::Button(3)),
+        pad_label: "top button",
+    },
+    Binding {
+        action: Action::Do(Command::TogglePause),
+        what: "pause",
+        keys: keys(&["KeyP"], &[]),
+        keys_label: "P",
+        pad: Some(PadInput::Button(9)),
+        pad_label: "start",
+    },
+    Binding {
+        action: Action::Do(Command::StartOnRunway),
+        what: "start on runway",
+        keys: keys(&["Digit1", "Backspace"], &[]),
+        keys_label: "1",
+        pad: Some(PadInput::Button(8)),
+        pad_label: "select",
+    },
+    Binding {
+        action: Action::Do(Command::StartInAir),
+        what: "start on final",
+        keys: keys(&["Digit2"], &[]),
+        keys_label: "2",
+        pad: Some(PadInput::Button(2)),
+        pad_label: "left button",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleHelp),
+        what: "hide this",
+        keys: keys(&["KeyH"], &[]),
+        keys_label: "H",
+        pad: Some(PadInput::Button(1)),
+        pad_label: "right button",
+    },
+];
+
+/// The help panel's rows, a cell at a time: keys, what they do, and
+/// between the two the gamepad's control when a pad is connected.
+pub fn help(with_pad: bool) -> Vec<Vec<&'static str>> {
+    BINDINGS
+        .iter()
+        .map(|b| {
+            let pad = with_pad.then_some(b.pad_label);
+            [Some(b.keys_label), pad, Some(b.what)].into_iter().flatten().collect()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_has_a_gamepad_column_only_with_a_pad() {
+        let without = help(false);
+        let with = help(true);
+        assert_eq!(without.len(), BINDINGS.len());
+        assert!(without.iter().all(|row| row.len() == 2));
+        assert!(with.iter().all(|row| row.len() == 3));
+        assert!(with.contains(&vec!["R F", "R2 L2", "throttle up, down"]));
+        assert!(without.contains(&vec!["Space", "brakes"]));
+    }
+
+    #[test]
+    fn nothing_is_bound_twice() {
+        let keys: Vec<&str> = BINDINGS
+            .iter()
+            .flat_map(|b| b.keys.positive.iter().chain(b.keys.negative).copied())
+            .collect();
+        let pad: Vec<String> = BINDINGS
+            .iter()
+            .flat_map(|b| match b.pad {
+                Some(PadInput::Axis(axis)) => vec![format!("axis {axis}")],
+                Some(PadInput::Buttons { positive, negative }) => {
+                    vec![format!("button {positive}"), format!("button {negative}")]
+                }
+                Some(PadInput::Button(button)) => vec![format!("button {button}")],
+                None => vec![],
+            })
+            .collect();
+        for (i, key) in keys.iter().enumerate() {
+            assert!(!keys[i + 1..].contains(key), "{key} is bound twice");
+        }
+        for (i, control) in pad.iter().enumerate() {
+            assert!(!pad[i + 1..].contains(control), "{control} is bound twice");
+        }
+    }
+}

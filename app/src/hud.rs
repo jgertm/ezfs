@@ -7,6 +7,17 @@ use web_sys::{Document, Element};
 
 use crate::flight::{Camera, Flight};
 
+/// The help panel's table, as HTML, from the rows `input::help` gives.
+pub fn help_table(rows: &[Vec<&str>]) -> String {
+    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;");
+    rows.iter()
+        .map(|row| {
+            let cells: String = row.iter().map(|cell| format!("<td>{}</td>", escape(cell))).collect();
+            format!("<tr>{cells}</tr>")
+        })
+        .collect()
+}
+
 const KNOTS: f64 = 1.943_844;
 const FEET: f64 = 3.280_84;
 const FEET_PER_MINUTE: f64 = 196.850_4;
@@ -101,6 +112,17 @@ impl Hud {
             element.set_text_content(Some(text));
         }
         self.shown.insert(id.into(), text.into());
+    }
+
+    /// Like `set`, for an element's contents as HTML.
+    pub fn set_html(&mut self, id: &str, html: &str) {
+        if self.shown.get(id).is_some_and(|shown| shown == html) {
+            return;
+        }
+        if let Some(element) = self.document.get_element_by_id(id) {
+            element.set_inner_html(html);
+        }
+        self.shown.insert(id.into(), html.into());
     }
 
     pub fn show(&mut self, readouts: &[(&'static str, String)]) {

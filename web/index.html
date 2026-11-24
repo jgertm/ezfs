@@ -27,6 +27,7 @@
              text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); pointer-events: none; }
   #flags { top: 16px; right: 16px; text-align: right; }
   #brake { color: #ffb02e; font-weight: 700; }
+  #pad:empty { display: none; }
 
   #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
              width: 240px; text-align: center; letter-spacing: 0.08em; color: #9db0c2; }
@@ -43,7 +44,7 @@
   #help { top: 16px; left: 16px; }
   #help table { border-collapse: collapse; }
   #help td { padding: 1px 0; }
-  #help td:first-child { color: #9db0c2; padding-right: 14px; }
+  #help td:not(:last-child) { color: #9db0c2; padding-right: 14px; }
   #status { bottom: 16px; left: 16px; margin: 0; max-width: 46vw; max-height: 40vh; overflow: auto;
             white-space: pre-wrap; font: inherit; color: #ffd28a; }
   #status:empty { display: none; }
@@ -62,6 +63,7 @@
 <div id="flags" class="panel">
   <div id="brake"></div>
   <div><span id="camera"></span> view</div>
+  <div id="pad"></div>
   <div><span id="fps">–</span> fps · <span id="frame-ms">–</span> ms · <span id="backend">–</span></div>
   <div title="GPU time of the render passes, where the browser measures it">GPU <span id="gpu-ms">–</span> ms</div>
   <div><span id="tiles">–</span> terrain tiles</div>
@@ -78,19 +80,10 @@
   <div class="readout"><b id="trim">–</b><span>TRIM</span></div>
 </div>
 
+<!-- The rows are the bindings table of input/src/bindings.rs, written
+     by the app: the keys, and a gamepad's controls while one is connected. -->
 <div id="help" class="panel">
-  <table>
-    <tr><td>W S / ↑ ↓</td><td>pitch (S pulls back)</td></tr>
-    <tr><td>A D / ← →</td><td>roll</td></tr>
-    <tr><td>Q E</td><td>rudder, nose wheel</td></tr>
-    <tr><td>R F</td><td>throttle up, down</td></tr>
-    <tr><td>T G</td><td>trim nose down, up</td></tr>
-    <tr><td>Space</td><td>brakes</td></tr>
-    <tr><td>C</td><td>camera</td></tr>
-    <tr><td>P</td><td>pause</td></tr>
-    <tr><td>1 / 2</td><td>start on runway / on final</td></tr>
-    <tr><td>H</td><td>hide this</td></tr>
-  </table>
+  <table id="help-rows"></table>
 </div>
 
 <pre id="status" class="panel"></pre>
