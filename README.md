@@ -26,12 +26,16 @@ Bazel draws scenes side by side and draws again only what changed.
     bazelisk test //gallery/...                # draw, and compare with gallery/reference/
     bazelisk build //gallery:kpao-runway       # one scene: bazel-bin/gallery/kpao-runway.png
     bazelisk run //gallery:accept              # make gallery/reference/ what is drawn now
+    bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
 
 Each scene has a test, `//gallery:<scene>_test`, that fails when the
-picture no longer matches its reference. When a picture changes on
-purpose, look at the new one and accept it. Beside each reference picture
-is a record of what drawing it took (triangles, draw calls, memory), the
-same on every machine, so a change in cost shows up in review.
+picture no longer matches its reference or drawing it is over budget.
+When a picture changes on purpose, look at the new one and accept it.
+`//gallery:compare` writes, for every scene that no longer matches, one
+PNG with the reference on the left and the new picture on the right, and
+prints where. Beside each reference picture is a record of what drawing
+it took, the same on every machine, so a change in cost shows up in
+review; Performance, below, says what is in it.
 
 `//gallery:kpao-runway_webgl2` draws one scene in the same browser
 started without WebGPU; its test checks that the page fell back to WebGL2
@@ -53,6 +57,89 @@ display or installed browser is needed; only the dynamic loader and glibc
 This is Chrome's real WebGPU implementation, so it finds what a browser
 would reject: shaders, limits, buffer and texture usage. It draws on the
 CPU, a frame in several seconds, so it says nothing about speed.
+
+## Performance
+
+Speed is measured where there is a GPU and budgeted where there is not.
+
+**Counts**, on any machine. Each scene's record, `gallery/reference/<scene>.json`,
+holds what drawing it asks of the GPU:
+
+| Field | What |
+|---|---|
+| `triangles`, `draw_calls` | per frame, and per pass under `passes` |
+| `memory_mib` | render targets and meshes held on the GPU |
+| `bytes_written` | bytes of render target the passes write: every sample of colour, depth and resolved colour, once |
+| `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it |
+| `draws[].coverage` | how many times over the picture that draw was shaded |
+| `overdraw` | the same for the scene's pass as a whole: 1 is every sample shaded once |
+| `fragment_operations` | shader operations run per frame: coverage times pixels times shader size, summed |
+| `predicted` | GPU time on each benchmarked device; see below |
+
+Coverage is counted by the page itself, with `?overdraw` in its address:
+the scene's pass is drawn once more with every fragment adding 1 to a
+channel of its own, and the result is read back and averaged
+(`Counting` in `render/src/gpu.rs`). WebGPU only.
+
+The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
+these, and `//gallery:<scene>_test` fails for a scene over any of them. A
+comment there says how to raise one on purpose.
+
+**Timings**, on the device you fly on. With the dev server running, open
+
+    http://<server>:8765/bench
+
+in that device's browser, with the window as large as you fly with, and
+leave it in front until it shows a table: about three minutes. It draws
+every scene of the gallery with the flight frozen, 300 frames each, at
+the size of the gallery's pictures and at the size of the window, and
+posts the result to the server, which saves it as `perf/<adapter>.json`.
+Commit that file. `?frames=`, `?scenes=a,b` and `?sizes=picture` or
+`screen` shorten the run.
+
+What the table and the file hold, for each scene and size:
+
+- **GPU ms** is the real measure: the time the GPU spent on each render
+  pass, from WebGPU timestamp queries, as median, 95th percentile and
+  longest. Browsers round timestamps so that a page cannot use them to
+  spy on the machine: Chrome to 0.1 ms unless
+  `chrome://flags/#enable-webgpu-developer-features` is on. It leaves out
+  the browser's compositor and the page's own code. Browsers without
+  `timestamp-query`, and WebGL2, report none.
+- **Frame ms** is the time from one frame to the next. The browser
+  starts a frame at most once per refresh of the display, so 16.7 on a
+  60 Hz display says only "at least 60 a second".
+- **Page ms** is what the simulator's own code took per frame.
+- The counts above, the canvas size, the device pixel ratio, the adapter
+  as WebGPU names it, and the user agent.
+
+The page shows the frame rate, the frame time and the GPU time of the
+passes beside each other while flying, too.
+
+**Predictions.** Once a `perf/*.json` is in the repository, the build
+fits a model to it,
+
+    gpu_ms = a * triangles + b * fragment_operations + c * draw_calls + d
+
+by least squares with no coefficient below zero (`perf/src/model.rs`),
+and every scene's record gains the GPU time its counts come to on that
+device: at the picture's size, and filling the device's window, which is
+the first times how much longer that device took at its window's size in
+the benchmark. The budget's `gpu_ms`, 16.6, is held against the second.
+So a change that would cost the laptop its 60 frames a second fails a
+test on a server that has no GPU. With no file in `perf/` that part is
+skipped, and the test says so in its output.
+
+What the server does not measure: time. `//gallery:bench_test` runs the
+whole benchmark in headless Chrome, one scene and three frames, to keep
+the page, the timing and the saving working; its numbers are of a CPU
+pretending to be a GPU and are thrown away.
+
+What nothing measures yet: fragment shading is counted by sample, so the
+extra a GPU pays where many small triangles share a pixel is not in the
+model's terms; a shader's loops count once however often they run; and
+the model has never been checked against a real GPU, because no
+benchmark has been committed.
 
 `browser/` drives Chrome over the DevTools protocol: load a page, evaluate
 JavaScript, read the console, take a screenshot. To update Chrome, change
@@ -110,14 +197,18 @@ Builds with `-c opt` embed the assets and leave hot reload out.
 - **Shader variants.** The few lines that differ between the two are
   marked `#if NAME` / `#else` / `#endif` in the WGSL and chosen when the
   shaders are assembled (`render/src/shader.rs`).
-- **Counts.** `Renderer::render` returns the draw calls and triangles of
-  each pass and the bytes held in render targets and in vertex and index
-  buffers. The page shows the totals.
+- **Counts and times.** `Renderer::render` returns, for each pass, its
+  draw calls and triangles, the bytes it writes and, on WebGPU with
+  timestamp queries, the GPU time it took; for each draw, the size of
+  its fragment shader; and the bytes held in render targets and in
+  vertex and index buffers. Times come back from the GPU a few frames
+  late and are never waited for. The page shows the totals; Performance,
+  above, says what is done with them.
 
 Not there yet: the samples of the scene are averaged before the tone
 curve, so an edge against something far brighter, such as the sun's
-disc, is not smoothed; nothing meters the scene, so the exposure does
-not adapt; and there are no GPU timings.
+disc, is not smoothed; and nothing meters the scene, so the exposure
+does not adapt.
 
 ## World
 
@@ -312,9 +403,10 @@ having been checked.
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `app/` | Browser entry point: input, HUD, hot reload |
-| `server/` | Dev server |
+| `server/` | Dev server: the site, hot reload, and the benchmarks posted to it |
 | `browser/` | Drives headless Chrome for tests and screenshots |
-| `gallery/` | Fixed scenes, their reference pictures, and the tests that draw them |
+| `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
+| `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
 | `assets/aircraft/` | Aircraft: flight models, airframe data, model scripts, published reference data |
 | `tools/aircraft/` | Checks of an aircraft's files against each other |
 | `tools/blender/` | Bazel rules that build and render models with a pinned Blender |

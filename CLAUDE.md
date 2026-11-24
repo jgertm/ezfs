@@ -52,4 +52,15 @@ types, including supersonic ones. Design for that.
   any rendering change. `bazelisk run //browser:capture -- <url>
   <out.png>` takes a screenshot of any page the same way. A frame takes
   several seconds, so none of this is for timing.
+- After a rendering change, `bazelisk run //gallery:compare -- --out
+  <dir>` writes a before-and-after PNG for each scene that changed and
+  prints the paths.
+- Cost is budgeted here, not timed: each scene's record of counts
+  (`gallery/reference/<scene>.json`) is held to the budget in
+  `gallery/BUILD.bazel` by its test. Real timings come from a device
+  with a GPU opening `/bench` on the dev server, which saves them to
+  `perf/`; never write a `perf/*.json` by hand. README, "Performance".
+- Each scene keeps several cores busy. On a machine busy with other
+  builds a scene can time out taking its picture;
+  `--local_resources=cpu=16` draws fewer at once.
 - The machine is NixOS with no system C compiler; toolchains are hermetic.

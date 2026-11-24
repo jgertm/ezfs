@@ -67,6 +67,7 @@ dependencies = [
  "glam",
  "js-sys",
  "model",
+ "perf",
  "render",
  "serde",
  "serde_json",
@@ -500,7 +501,9 @@ version = "0.1.0"
 dependencies = [
  "browser",
  "clap",
+ "perf",
  "png",
+ "serde",
  "serde_json",
 ]
 
@@ -1030,6 +1033,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "perf"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1257,6 +1268,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "perf",
  "serde_json",
  "tokio",
  "tokio-stream",

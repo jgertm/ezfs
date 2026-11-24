@@ -63,11 +63,17 @@ the ground and world-wide coverage come after, and cost far more.
   16-bit float target, then exposed for a fixed camera setting and tone
   mapped with the ACES curve. Depth is reversed floating point on WebGPU.
   A frame is a list of named passes that report their draw calls,
-  triangles and the memory held; there are no GPU timings yet.
+  triangles, the bytes they write, how much each draw shades and with
+  how large a shader, the memory held and, where the browser has
+  timestamp queries, their GPU time.
 - WebGPU is the primary path. WebGL2 is a fallback with the same passes
   and shaders and logarithmic depth; it will not get what needs WebGPU.
 - Both paths are tested in headless Chrome on a software GPU against
-  reference pictures. Performance has never been measured on a real GPU.
+  reference pictures, and every scene's counts are held to a budget by
+  the build. A benchmark page, `/bench`, times the same scenes on a real
+  GPU, and the build predicts each scene's GPU time on that device from
+  its counts. No device has been benchmarked yet: performance has still
+  never been measured on a real GPU.
 
 ## Milestones
 
@@ -83,7 +89,7 @@ Nothing below can be judged without these.
 | ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done: WebGL2 keeps the same passes with logarithmic depth and its own limits, and is tested by `//gallery:kpao-runway_webgl2_test` | M |
 | ~~HDR linear pipeline: physical light units, exposure, tone mapping~~ | Done. The exposure is fixed; metering is in milestone 1 | M |
 | ~~Reversed floating-point depth on WebGPU~~ | Done | S |
-| Frame graph and GPU timing | Passes are a declared list and report their counts and memory. GPU timestamp queries and a benchmark page are still to do; each pass needs a budget | M |
+| ~~Frame graph and GPU timing~~ | Done but for the measurement itself: passes are a declared list with counts, memory and GPU timestamp queries; scenes have budgets the build enforces; `/bench` times them on a real GPU and a model predicts GPU time from counts. Still to do: run `/bench` on the laptop and commit the result, then check the model against it. Budgets are per scene, not yet per pass | M |
 | Worker threads for tile decoding and meshing | Loading must not stall frames | M |
 | ~~glTF loader with PBR materials and node animation~~ | Done for flat materials and rigid nodes (`model/`). Textures, skinning and keyframe animation are not read; nothing uses them yet | M |
 | Compressed textures (KTX2 / Basis) through the Bazel pipeline | Texture memory is the scarcest resource in a browser | M |
@@ -291,6 +297,75 @@ Three places near the default start that need no imagery:
 - **Hangar One at Moffett Field**: a bespoke landmark, in view on the
   final-approach scene.
 - **Dumbarton Bridge**: a bridge generator and a terrain correction.
+
+## Beyond the picture
+
+Asked for, and outside rendering. Not yet ordered against the milestones.
+
+### Shorelines (part of Places)
+
+The Bay Area's shoreline is wrong in many places: the water mask comes
+from the elevation data, which knows nothing of tides, salt ponds or
+levees. An early step of the places pipeline builds the mask from what is
+actually water:
+
+- Surveyed shoreline and water polygons where they exist (NOAA's
+  Continually Updated Shoreline Product at mean high water, USGS National
+  Hydrography Dataset), as build inputs.
+- Water classified from the near-infrared band of aerial imagery, where
+  they do not or are out of date.
+- An agent as critic: it compares the drawn tile from above with the
+  imagery and writes corrections for what the two sources get wrong. It
+  does not trace coastlines by hand.
+
+### Controllers (S)
+
+Gamepads through the browser's Gamepad API, first an 8BitDo Bluetooth
+controller: analogue pitch, roll, yaw and throttle, buttons for brakes,
+trim, flaps and camera. Bindings as data.
+
+### Flight model (L)
+
+The present model is one set of linear stability derivatives per
+aircraft. Replace it with one built up from the airframe:
+
+- Lifting surfaces cut into strips, each with a section polar over the
+  whole range of angle of attack, seeing its own local airflow: the
+  aircraft's rotation, propeller slipstream, the wing's downwash on the
+  tail. Stalls, wing drop, spin entry, damping and adverse yaw then come
+  from geometry instead of being scripted.
+- Induced effects from a lifting-line solution, with the ground as a
+  mirror image, which gives ground effect.
+- A propeller model (thrust and torque against advance ratio) and an
+  engine model (power against manifold pressure, speed, mixture and
+  altitude), with slipstream, torque and gyroscopic effects.
+- Trim as what it is: a tab that moves the stick-free equilibrium.
+- Flaps. Compressibility and wave drag for fast aircraft.
+- The remaining world shortcuts listed in the README: gravity that
+  varies, the earth's rotation, the atmosphere above 11 km, wind and
+  turbulence.
+
+The geometry is already in each aircraft's `airframe.toml`.
+
+### Flight model validation (M per aircraft)
+
+Scripted flights that measure what the handbook publishes, against
+`assets/aircraft/<type>/reference/`: stall speeds, rate of climb against
+altitude, cruise speed and fuel flow, take-off and landing distances,
+glide ratio. Handling, which handbooks do not give (short-period and
+phugoid periods, roll rate, Dutch roll), is checked against published
+flight-test reports. A fitting tool, not a person, adjusts a small set of
+physically meaningful factors until the tests pass, and records what it
+changed and why.
+
+### Virtual reality (L)
+
+Through WebXR, in the browser. Open questions before it is planned: the
+state of WebXR on WebGPU in the browsers that matter, against driving
+WebXR from the WebGL2 path. What it asks of the renderer whatever the
+answer: two views a frame at 72 to 90 Hz, about five times the pixels of
+a 1080p monitor, and no page elements over the picture, so instruments
+have to be drawn in the cockpit.
 
 ## What code cannot close
 
