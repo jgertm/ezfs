@@ -206,6 +206,8 @@ const ANSWERS: &[(&str, &str, &str)] = &[
     ("Press the left face button", "hold(3, true)", "hold(3, false)"),
     ("Press start", "hold(11, true)", "hold(11, false)"),
     ("Press select", "hold(10, true)", "hold(10, false)"),
+    ("Press the left shoulder button", "hold(6, true)", "hold(6, false)"),
+    ("Press the right shoulder button", "hold(7, true)", "hold(7, false)"),
 ];
 
 /// The odd pad's layout as the page has saved it, or null.
@@ -243,7 +245,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     // The setup asks for each control the bindings use; the pad answers,
     // except for one that is skipped.
     key(chrome, "KeyM")?;
-    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 13')", PATIENCE)?;
+    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 15')", PATIENCE)?;
     let mut asked = 0;
     loop {
         let question = text(chrome, "setup")?;
@@ -251,7 +253,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
             break;
         }
         asked += 1;
-        assert!(asked <= 13, "the setup does not end: {question}");
+        assert!(asked <= 15, "the setup does not end: {question}");
         if question.contains("Press the right face button") {
             key(chrome, "Enter")?;
         } else {
@@ -266,7 +268,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
         let next = format!("document.getElementById('setup').textContent !== {}", Value::from(question));
         chrome.wait_for(&next, PATIENCE)?;
     }
-    assert_eq!(asked, 13);
+    assert_eq!(asked, 15);
     chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;
     assert_eq!(help_columns(chrome)?, 3);
     assert_ne!(chrome.evaluate(SAVED)?, Value::Null);

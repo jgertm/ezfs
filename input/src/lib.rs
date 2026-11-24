@@ -308,10 +308,10 @@ mod tests {
     #[test]
     fn the_shoulder_buttons_work_the_flap_lever_once_a_press() {
         let press = |button: usize| {
-            let (tracking, _) = gamepad::poll(&Tracking::default(), &[resting()]);
-            let (tracking, _) = gamepad::poll(&tracking, &[resting()]);
-            let (tracking, down) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])]);
-            let (_, held) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])]);
+            let (tracking, _) = gamepad::poll(&Tracking::default(), &[resting()], &gamepad::Saved::new());
+            let (tracking, _) = gamepad::poll(&tracking, &[resting()], &gamepad::Saved::new());
+            let (tracking, down) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])], &gamepad::Saved::new());
+            let (_, held) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])], &gamepad::Saved::new());
             (down, held)
         };
         assert_eq!(press(5), (vec![Command::FlapsDown], vec![]));

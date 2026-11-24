@@ -39,7 +39,7 @@ written from the same table the simulator reads its bindings from,
 | pause | P | start |
 | start on runway | 1 | select |
 | start on final | 2 | left face button |
-| fuel off, on | M | |
+| fuel off, on | K | |
 | hide the help | H | right face button |
 | set up a gamepad | M | |
 
