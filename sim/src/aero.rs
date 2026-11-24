@@ -5,12 +5,7 @@ use glam::DVec3;
 use crate::aircraft::Aircraft;
 use crate::state::{Controls, State};
 
-pub const SEA_LEVEL_DENSITY: f64 = 1.225;
-
-/// ISA troposphere air density, kg/m^3, for an altitude in metres.
-pub fn density(altitude: f64) -> f64 {
-    SEA_LEVEL_DENSITY * (1.0 - 2.25577e-5 * altitude).max(0.0).powf(4.2559)
-}
+pub use crate::atmosphere::{SEA_LEVEL_DENSITY, density};
 
 /// The air as the aircraft sees it.
 #[derive(Clone, Copy, Debug)]
@@ -29,10 +24,10 @@ pub struct AirData {
 }
 
 /// `altitude` is the aircraft's height above sea level, m.
-pub fn air_data(s: &State, altitude: f64) -> AirData {
+pub fn air_data(s: &State, altitude: f64, temperature_offset: f64) -> AirData {
     let v_body = s.att.conjugate() * s.vel;
     let tas = v_body.length();
-    let density = density(altitude);
+    let density = crate::atmosphere::air(altitude, temperature_offset).density;
     let (alpha, beta) = if tas > 0.1 {
         (
             v_body.z.atan2(v_body.x),

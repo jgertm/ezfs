@@ -8,8 +8,8 @@ use glam::{DMat3, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 
 use crate::aircraft::{Aircraft, Contact};
-use crate::dynamics::GRAVITY;
 use crate::earth::Earth;
+use geodesy::gravity::normal_gravity;
 use geodesy::{Geodetic, ned_frame, to_ecef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,8 +60,10 @@ impl State {
 
     /// Standing still on level ground with its weight on its wheels.
     pub fn parked(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> State {
-        let stance = stance(ac);
-        let height = (earth.ground)(lat, lon) + stance.height;
+        let ground = (earth.ground)(lat, lon);
+        let gravity = normal_gravity(to_ecef(Geodetic { lat, lon, height: ground })).length();
+        let stance = stance(ac, gravity);
+        let height = ground + stance.height;
         let att = DQuat::from_euler(EulerRot::ZYX, heading, stance.pitch, stance.roll);
         let level = State::at(Geodetic { lat, lon, height }, 0.0, 0.0);
         State {
@@ -90,9 +92,10 @@ pub struct Stance {
 /// every set is tried; the right one is the one whose own contacts are all
 /// pressed into the ground and whose others are all clear of it. There is
 /// only one, because the springs' energy is convex. With nothing to stand
-/// on, the wheels just touch.
-pub fn stance(ac: &Aircraft) -> Stance {
-    let weight = ac.mass * GRAVITY;
+/// on, the wheels just touch. `gravity` is its strength where the
+/// aircraft stands, m/s^2.
+pub fn stance(ac: &Aircraft, gravity: f64) -> Stance {
+    let weight = ac.mass * gravity;
     let touching = Stance {
         height: ac.contacts.iter().map(|c| c.pos.z).fold(0.0, f64::max),
         pitch: 0.0,

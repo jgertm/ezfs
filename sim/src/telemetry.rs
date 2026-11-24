@@ -39,7 +39,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     let local = local(s.pos);
     let g = local.geodetic;
     let altitude = g.height - (earth.sea_level)(g.lat, g.lon);
-    let air = air_data(s, altitude);
+    let air = air_data(s, altitude, earth.temperature_offset);
     let to_ned = local.frame.conjugate();
     let (yaw, pitch, roll) = (to_ned * s.att).to_euler(EulerRot::ZYX);
     Telemetry {

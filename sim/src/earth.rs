@@ -15,6 +15,9 @@ pub struct Earth<'a> {
     pub ground: Surface<'a>,
     /// Mean sea level: the geoid.
     pub sea_level: Surface<'a>,
+    /// How much warmer than the standard atmosphere the air is, at every
+    /// height, K. See `atmosphere`.
+    pub temperature_offset: f64,
 }
 
 /// The ellipsoid itself, for a surface with nothing on it.
@@ -27,5 +30,6 @@ impl Earth<'static> {
     pub const SMOOTH: Earth<'static> = Earth {
         ground: &ellipsoid,
         sea_level: &ellipsoid,
+        temperature_offset: 0.0,
     };
 }

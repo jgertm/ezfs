@@ -4,6 +4,7 @@
 
 pub mod aero;
 pub mod aircraft;
+pub mod atmosphere;
 pub mod dynamics;
 pub mod earth;
 pub mod ground;

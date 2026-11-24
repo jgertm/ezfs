@@ -12,6 +12,7 @@
 //! ellipsoid. See `sim::Earth`.
 
 mod frames;
+pub mod gravity;
 
 use glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};

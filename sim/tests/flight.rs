@@ -97,6 +97,7 @@ fn altitude_is_measured_from_sea_level() {
     let earth = Earth {
         ground: &ground,
         sea_level: &sea_level,
+        temperature_offset: 0.0,
     };
     let site = palo_alto();
     let start = State::parked(&ac, &earth, site.lat, site.lon, 1.0);
