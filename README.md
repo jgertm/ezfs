@@ -32,11 +32,14 @@ written from the same table the simulator reads its bindings from,
 | rudder, nose wheel | Q E | right stick ↔ |
 | throttle up, down | R F | right, left trigger (R2, L2) |
 | trim nose down, up | T G | d-pad ↑ ↓ |
+| flaps up a notch | Z | left shoulder (L1) |
+| flaps down a notch | X | right shoulder (R1) |
 | brakes, while held | Space | bottom face button |
 | camera | C | top face button |
 | pause | P | start |
 | start on runway | 1 | select |
 | start on final | 2 | left face button |
+| fuel off, on | M | |
 | hide the help | H | right face button |
 | set up a gamepad | M | |
 
@@ -82,6 +85,11 @@ and B on a Nintendo-style one, as most 8BitDo pads are.
   where they are left: the throttle over its whole travel in two
   seconds, less fast on a trigger pressed part of the way. Triggers that
   are switches work the same.
+- **Stick, trim and flaps.** The stick's centre is "hands off": the
+  elevator floats where the trim tab holds it, and the stick moves it
+  from there. Trim until the aircraft holds its speed with the stick let
+  go. The flap lever has three notches, 10, 20 and 30 degrees, and the
+  flaps take about three seconds a notch to follow it.
 - **With the keyboard.** Both work at once. On each of pitch, roll and
   rudder a deflected stick has the control and the keys have it
   otherwise; keys move a control at a limited rate, because a key is all
@@ -483,7 +491,7 @@ percent of real time, and allocates nothing.
 Not there yet: the model has no cabin interior, so the cockpit view shows
 only what is outside the fuselage; the glazing is opaque; the propeller is
 drawn as blades at every speed, not as a disc; and the aircraft casts no
-shadow on itself. There is no key for the fuel cut-off.
+shadow on itself.
 
 ## Terrain in the simulator
 

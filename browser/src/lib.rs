@@ -266,6 +266,15 @@ impl Chrome {
         }
     }
 
+    /// Presses or releases a key in the page, as a keyboard would: `code`
+    /// is the `KeyboardEvent.code` of the physical key ("KeyR", "Space").
+    /// A key stays down until it is released.
+    pub fn key(&mut self, code: &str, down: bool) -> io::Result<()> {
+        let kind = if down { "rawKeyDown" } else { "keyUp" };
+        self.call("Input.dispatchKeyEvent", json!({"type": kind, "code": code, "key": code}))
+            .map(|_| ())
+    }
+
     /// Starts loading `url` in the page.
     pub fn open(&mut self, url: &str) -> io::Result<()> {
         let result = self.call("Page.navigate", json!({"url": url}))?;

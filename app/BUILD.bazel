@@ -67,3 +67,20 @@ rust_test(
         "@crates//:serde_json",
     ],
 )
+
+# Takes off in the page in the pinned headless Chrome, from the keyboard.
+rust_test(
+    name = "keyboard_test",
+    size = "large",
+    srcs = ["tests/keyboard.rs"],
+    data = ["//server"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server)"},
+    # Chrome talks to the server over the loopback interface.
+    tags = ["requires-network"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
