@@ -1,0 +1,34 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# What drawing costs: the counts a frame is made of, the timings a real
+# GPU reports for them, and the model that predicts one from the other.
+rust_library(
+    name = "perf",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "perf_test",
+    size = "small",
+    crate = ":perf",
+    edition = "2024",
+)
+
+# Benchmark results, one file per graphics adapter, as the dev server
+# saved them from a browser that ran /bench (see README, "Performance").
+# They are inputs of the build: the gallery predicts each scene's GPU
+# time on these devices. There may be none.
+filegroup(
+    name = "measurements",
+    srcs = glob(
+        ["*.json"],
+        allow_empty = True,
+    ),
+    visibility = ["//visibility:public"],
+)
