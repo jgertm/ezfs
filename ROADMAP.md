@@ -68,6 +68,11 @@ the ground and world-wide coverage come after, and cost far more.
   timestamp queries, their GPU time.
 - WebGPU is the primary path. WebGL2 is a fallback with the same passes
   and shaders and logarithmic depth; it will not get what needs WebGPU.
+- Controllers: flown with the keyboard or a gamepad through the
+  browser's Gamepad API, from one table of bindings. Tested with the
+  mapping's own tests and a made-up pad in headless Chrome. Not there:
+  rebinding on the page, joysticks, throttle quadrants and pedals as
+  such (they show up as unrecognised pads), rumble.
 - Both paths are tested in headless Chrome on a software GPU against
   reference pictures, and every scene's counts are held to a budget by
   the build. A benchmark page, `/bench`, times the same scenes on a real

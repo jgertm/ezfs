@@ -16,6 +16,55 @@ the Rust and C toolchains are downloaded by Bazel.
 `tools/ibazel run //server -- 9000` picks another port. The server listens
 on all interfaces.
 
+## Controls
+
+Keyboard, or a gamepad. The help panel on the page lists both, and is
+written from the same table the simulator reads its bindings from,
+`BINDINGS` in `input/src/bindings.rs`; change a binding there.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| pitch (S, stick back: nose up) | W S / ↑ ↓ | left stick ↕ |
+| roll | A D / ← → | left stick ↔ |
+| rudder, nose wheel | Q E | right stick ↔ |
+| throttle up, down | R F | right, left trigger (R2, L2) |
+| trim nose down, up | T G | d-pad ↑ ↓ |
+| brakes, while held | Space | bottom face button |
+| camera | C | top face button |
+| pause | P | start |
+| start on runway | 1 | select |
+| start on final | 2 | left face button |
+| hide the help | H | right face button |
+
+Face buttons are named by position: the bottom one is A on an Xbox pad
+and B on a Nintendo-style one, as most 8BitDo pads are.
+
+- **Connecting.** The browser's Gamepad API needs a secure context:
+  HTTPS, or `localhost`. A browser shows a pad to a page only once a
+  button on it is pressed with the page in front; that first press does
+  nothing else. The pad's name then appears with the flags at the top
+  right, and its controls in the help panel. With several pads, the one
+  last used flies.
+- **Layout.** Bindings are in the Gamepad API's standard layout. A pad
+  the browser does not recognise is read by a guess that
+  `input/src/gamepad.rs` describes, and the page says "layout guessed":
+  expect the left stick to work and the rest perhaps not. Put a pad with
+  a mode switch in a mode the browser knows; on an 8BitDo that is
+  usually X-input (X).
+- **Sticks.** A deflected stick is the control's position at once. A
+  round deadzone of 0.12 of the travel is taken out and the rest
+  stretched over the whole travel, then shaped by
+  0.3 x³ + 0.7 x, which is gentler around the centre.
+- **Throttle and trim** move while the trigger or d-pad is held and stay
+  where they are left: the throttle over its whole travel in two
+  seconds, less fast on a trigger pressed part of the way. Triggers that
+  are switches work the same.
+- **With the keyboard.** Both work at once. On each of pitch, roll and
+  rudder a deflected stick has the control and the keys have it
+  otherwise; keys move a control at a limited rate, because a key is all
+  or nothing. Throttle and trim take both, the brakes the harder of the
+  two.
+
 ## Testing in a browser
 
 The gallery is a set of scenes, each a place, a height and a heading
@@ -57,6 +106,12 @@ display or installed browser is needed; only the dynamic loader and glibc
 This is Chrome's real WebGPU implementation, so it finds what a browser
 would reject: shaders, limits, buffer and texture usage. It draws on the
 CPU, a frame in several seconds, so it says nothing about speed.
+
+`//app:gamepad_test` flies the page with a gamepad: it replaces the
+page's `navigator.getGamepads` with one reporting a made-up pad, moves
+its sticks and buttons, and reads what the simulator made of them from
+the HUD and from the body's `data-controls`, where the page keeps the
+control positions as JSON for this purpose.
 
 ## Performance
 
@@ -402,7 +457,8 @@ having been checked.
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
-| `app/` | Browser entry point: input, HUD, hot reload |
+| `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
+| `app/` | Browser entry point: reads keys and gamepads, HUD, hot reload |
 | `server/` | Dev server: the site, hot reload, and the benchmarks posted to it |
 | `browser/` | Drives headless Chrome for tests and screenshots |
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
