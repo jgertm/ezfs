@@ -1,0 +1,68 @@
+// The last pass: from the scene's exposed linear light to the colours the
+// display is sent. Stands alone; common.wgsl is not prepended.
+//
+// Lines starting with # choose between variants; see render/src/shader.rs.
+
+// The scene, resolved: linear Rec. 709 light times the camera's exposure,
+// as `exposed` in common.wgsl stores it.
+@group(0) @binding(0) var scene: texture_2d<f32>;
+
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    return vec4f(corner, 0.0, 1.0);
+}
+
+// The tone curve: the ACES reference rendering and output transforms for
+// an sRGB display, as fitted by Stephen Hill (the "ACESFitted" function of
+// BakingLab, github.com/TheRealMJP/BakingLab, ACES.hlsl; MIT licence).
+//
+// Scene light has no upper bound and a display does. This curve has the
+// shoulder of film, so that sunlit white paint and the sky near the sun
+// roll off towards white instead of clipping, and a toe that keeps
+// contrast in shade. Unlike the per-channel fits of the same curve
+// (Narkowicz, "ACES Filmic Tone Mapping Curve", 2016) it works in the ACES
+// primaries, so a bright saturated colour loses saturation as it nears
+// white instead of shifting hue. It renders middle grey 0.8 of a stop
+// darker than it was exposed (0.18 comes out as 0.106), which the
+// exposure chosen in app/src/scene.rs allows for.
+//
+// Takes and returns linear Rec. 709; the result is within 0 to 1.
+fn tone_curve(exposed: vec3f) -> vec3f {
+    // sRGB to XYZ, D65 to D60, to the AP1 primaries, and the rendering
+    // transform's desaturation.
+    let to_aces = mat3x3f(
+        vec3f(0.59719, 0.07600, 0.02840),
+        vec3f(0.35458, 0.90834, 0.13383),
+        vec3f(0.04823, 0.01566, 0.83777),
+    );
+    // The output transform's desaturation, AP1 to XYZ, D60 to D65, to sRGB.
+    let from_aces = mat3x3f(
+        vec3f(1.60475, -0.10208, -0.00327),
+        vec3f(-0.53108, 1.10813, -0.07276),
+        vec3f(-0.07367, -0.00605, 1.07602),
+    );
+    let v = to_aces * exposed;
+    let a = v * (v + 0.0245786) - 0.000090537;
+    let b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return clamp(from_aces * (a / b), vec3f(0.0), vec3f(1.0));
+}
+
+// The sRGB encoding of linear light: IEC 61966-2-1:1999.
+fn srgb(light: vec3f) -> vec3f {
+    let low = light * 12.92;
+    let high = 1.055 * pow(light, vec3f(1.0 / 2.4)) - 0.055;
+    return select(high, low, light <= vec3f(0.0031308));
+}
+
+@fragment
+fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let display = tone_curve(textureLoad(scene, vec2i(position.xy), 0).rgb);
+#if ENCODE_SRGB
+    // The surface takes encoded values as they are.
+    return vec4f(srgb(display), 1.0);
+#else
+    // The surface's format encodes what is written to it.
+    return vec4f(display, 1.0);
+#endif
+}

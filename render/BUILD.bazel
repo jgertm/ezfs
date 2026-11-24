@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 rust_library(
     name = "render",
@@ -6,6 +6,7 @@ rust_library(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//model",
         "@crates//:bytemuck",
         "@crates//:glam",
         "@crates//:naga",
@@ -17,4 +18,13 @@ filegroup(
     name = "shaders",
     srcs = glob(["shaders/*.wgsl"]),
     visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "render_test",
+    size = "small",
+    # The shaders are compiled into the test, which checks them.
+    compile_data = [":shaders"],
+    crate = ":render",
+    edition = "2024",
 )

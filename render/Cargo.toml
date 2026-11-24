@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
+model = { path = "../model" }
 naga = { workspace = true }
 wgpu = { workspace = true }
