@@ -1,0 +1,304 @@
+# Roadmap to photorealistic rendering
+
+What has to exist before this simulator's picture can stand next to
+Microsoft Flight Simulator 2024's. It covers rendering, the data rendering
+depends on, and the infrastructure both need. Flight dynamics, systems,
+avionics, audio and multiplayer are out of scope here.
+
+Sizes are rough judgements, not estimates: **S** days, **M** weeks,
+**L** months, **XL** open-ended, because it is mostly content or data.
+
+## What "on par" means, and what stands in the way
+
+MSFS 2024's picture is the product of four things. Only the first is
+mainly a programming problem.
+
+1. **A renderer**: physically based lighting, atmosphere, volumetric
+   clouds, water, vegetation, temporal anti-aliasing and upscaling.
+2. **Imagery and 3D data for the whole planet**: sub-metre aerial
+   photography, photogrammetry of hundreds of cities, and machine-learned
+   buildings and trees everywhere else.
+3. **Hand-made content**: thousands of airports, landmarks and aircraft
+   built by artists.
+4. **A streaming service** that delivers petabytes of it on demand.
+
+Three constraints shape everything below.
+
+- **Data licensing is the binding constraint, not code.** Public-domain
+  data is excellent for the United States (NAIP imagery at 60 cm, 3DEP
+  lidar at 1 m) and coarse elsewhere (Sentinel-2 imagery at 10 m).
+  Sub-metre imagery and city photogrammetry for the rest of the world are
+  commercial. Parity over the Bay Area is a rendering project. Parity
+  over the planet is a data-acquisition project.
+- **The browser sets a ceiling.** WebGPU has no hardware ray tracing, so
+  ray-traced shadows, reflections and global illumination have to be
+  approximated. Memory is capped at a few gigabytes, and everything is
+  downloaded, so texture and geometry budgets are a fraction of a native
+  title's.
+- **Content does not come from engineering.** Detailed cockpits, airports
+  and landmarks are artist-years. The roadmap builds the pipelines; it
+  cannot build the content.
+
+A useful intermediate target: **photoreal from 2,000 ft and above over
+the Bay Area, in any weather and at any time of day.** That is reachable
+with public data and is where milestones 0 to 6 lead. Close-up realism on
+the ground and world-wide coverage come after, and cost far more.
+
+## Where we are
+
+- Terrain: world at 600 m, Bay Area at 10 m, streamed as tiles, drawn
+  with level of detail, coloured by height and slope. No imagery.
+- Water: a mask, flat, with sky reflection and sun glint.
+- Sky: a gradient with a sun disc. No atmosphere model, no clouds, one
+  fixed time of day.
+- Aircraft: the Cessna 172S, loaded from glTF, with flat
+  metallic-roughness materials and moving control surfaces, propeller,
+  wheels and gear legs. No cabin interior, opaque glazing, no propeller
+  disc. A second model (Pilatus PC-21) exists on a branch.
+- Lighting: one sun, ambient light from the sky and the ground, an
+  analytic aircraft shadow on the terrain from boxes fitted to the
+  model. No shadow maps, so the aircraft does not shade itself; no
+  anti-aliasing beyond 4x MSAA.
+- Pipeline: the scene is drawn in linear light and physical units into a
+  16-bit float target, then exposed for a fixed camera setting and tone
+  mapped with the ACES curve. Depth is reversed floating point on WebGPU.
+  A frame is a list of named passes that report their draw calls,
+  triangles and the memory held; there are no GPU timings yet.
+- WebGPU is the primary path. WebGL2 is a fallback with the same passes
+  and shaders and logarithmic depth; it will not get what needs WebGPU.
+- Both paths are tested in headless Chrome on a software GPU against
+  reference pictures. Performance has never been measured on a real GPU.
+
+## Milestones
+
+Each depends on the ones before it unless noted.
+
+### 0. Foundations (L)
+
+Nothing below can be judged without these.
+
+| Item | Why | Size |
+|---|---|---|
+| ~~Render tests on a real or software GPU, with reference images~~ | Done on a software GPU: `//gallery:reference_test` | M |
+| ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done: WebGL2 keeps the same passes with logarithmic depth and its own limits, and is tested by `//gallery:webgl2_test` | M |
+| ~~HDR linear pipeline: physical light units, exposure, tone mapping~~ | Done. The exposure is fixed; metering is in milestone 1 | M |
+| ~~Reversed floating-point depth on WebGPU~~ | Done | S |
+| Frame graph and GPU timing | Passes are a declared list and report their counts and memory. GPU timestamp queries and a benchmark page are still to do; each pass needs a budget | M |
+| Worker threads for tile decoding and meshing | Loading must not stall frames | M |
+| ~~glTF loader with PBR materials and node animation~~ | Done for flat materials and rigid nodes (`model/`). Textures, skinning and keyframe animation are not read; nothing uses them yet | M |
+| Compressed textures (KTX2 / Basis) through the Bazel pipeline | Texture memory is the scarcest resource in a browser | M |
+
+Exit: the Cessna model flies over the terrain at a measured 60 fps on a
+mid-range laptop GPU, with a reference-image test guarding it.
+
+### 1. Sky and light (L)
+
+The largest single step in perceived realism, and independent of data.
+
+| Item | Size |
+|---|---|
+| Physically based atmosphere: precomputed scattering, aerial perspective | M |
+| Sun, moon and stars from date, time and position | S |
+| Sky as the light source: image-based ambient and reflections | M |
+| Cascaded shadow maps for terrain and objects; contact shadows | M |
+| Ambient occlusion (screen-space, horizon-based) | S |
+| Auto-exposure and night adaptation | S |
+
+Exit: sunrise to night at any place and date looks right against
+photographs, with the terrain shadowing itself.
+
+### 2. Ground from altitude (L, plus XL for data beyond the US)
+
+| Item | Size |
+|---|---|
+| Imagery tile layer built by Bazel from NAIP (US) and Sentinel-2 (world) | L |
+| Colour balancing across acquisition dates; shadow and cloud removal | L |
+| Virtual texturing or clipmaps to stream imagery within a memory budget | L |
+| Terrain normals from neighbours; normal maps for detail below mesh resolution | M |
+| Continuous level of detail with morphing, replacing pops and skirts | M |
+| Finer terrain where it exists (3DEP 1 m lidar) as deeper tile sets | M |
+
+Exit: the Bay Area from 2,000 ft is recognisable street by street. This
+is the first point at which screenshots invite comparison with MSFS.
+
+### 3. Water (M to L)
+
+| Item | Size |
+|---|---|
+| Ocean waves (FFT), foam, shore break, depth colour from bathymetry | L |
+| Reflection and refraction (screen-space plus sky) | M |
+| Lakes and rivers from vector data, at imagery resolution | M |
+| Wet and tidal shorelines | S |
+
+Bathymetry is already in the ETOPO source and discarded by the tiler.
+
+### 4. Ground up close (L to XL)
+
+Aerial imagery turns to blur below a few hundred feet. MSFS hides this
+with generated detail.
+
+| Item | Size |
+|---|---|
+| Land-cover classification layer (ESA WorldCover, 10 m) | M |
+| Detail materials blended over imagery by class: grass, rock, sand, crops | L |
+| Trees and forests: instanced, placed from land cover and canopy-height data, with wind and impostors | L |
+| Grass and ground cover near the camera | M |
+| Seasons and snow cover | L |
+
+### 5. The built world (XL)
+
+| Item | Size |
+|---|---|
+| Buildings generated from footprints and heights (Overture, OSM, Microsoft footprints) | L |
+| Roads, bridges, power lines, rail from vector data | L |
+| Airports: runways, taxiways, aprons, markings, signs and lighting from open data | L |
+| Terrain flattening and blending under airports and roads | M |
+| Night lighting of roads and buildings | M |
+| Photogrammetry cities as 3D tiles | XL, licensing |
+| Hand-made airports and landmarks | XL, content |
+
+The placeholder runway ends here.
+
+### 6. Weather (L)
+
+| Item | Size |
+|---|---|
+| Volumetric clouds, ray-marched, with temporal reprojection | L |
+| Cloud shadows; fog, haze and visibility tied to the atmosphere | M |
+| Precipitation, including rain on the canopy; lightning | M |
+| Live weather from forecast models and airport reports | M |
+| Wet runways and snow on the ground | M |
+
+Clouds are the second-largest step in perceived realism after the sky.
+
+### 7. Aircraft (L, plus XL for content)
+
+| Item | Size |
+|---|---|
+| Textured PBR exteriors: paint, decals, wear | M per aircraft |
+| Lights: landing, navigation, strobe, beacon, with volumetric beams | M |
+| Glass: canopy reflections, refraction, rain | M |
+| Propeller blur, heat haze, contrails, tyre smoke | M |
+| Cockpit interiors with drawn instruments and displays | XL per aircraft |
+
+### 8. Image quality (L)
+
+| Item | Size |
+|---|---|
+| Temporal anti-aliasing and temporal upscaling | L |
+| Screen-space reflections; reflection probes | M |
+| Global illumination approximation without ray tracing | L |
+| Bloom, motion blur, lens effects, colour grading | M |
+| HDR display output | S |
+
+MSFS 2024 uses hardware ray tracing and vendor upscalers (DLSS, FSR).
+Neither is available in a browser, so this is where a visible gap remains
+whatever is built.
+
+### 9. World scale (XL)
+
+| Item | Size |
+|---|---|
+| Datum conversions and sources per country, for terrain and imagery | L per region |
+| Polar tile scheme | M |
+| Build pipeline on cloud machines; world imagery is petabyte-scale | XL |
+| Hosting, versioning and a content delivery network | L |
+| Client disk cache and offline regions | M |
+| GPU-driven drawing: culling and level of detail in compute shaders | L |
+| Quality tiers for integrated and discrete GPUs | M |
+
+## Order and dependencies
+
+- 0 unblocks everything. 1 and 6 need no new data and give the largest
+  visual return; 1 comes first because clouds are lit by the atmosphere.
+- 2 needs the imagery pipeline, the largest engineering item that is not
+  mostly content.
+- 3, 4, 5 and 7 are largely independent of each other once 0 to 2 exist,
+  and can be done in parallel.
+- 8 should follow 1 to 6: temporal techniques are tuned against real
+  scenes.
+- 9 runs alongside from milestone 2 onwards, a region at a time.
+
+## Places: matching the real world, with agents
+
+Runs alongside the milestones, starting with milestone 1. The aim is for
+individual airports, landmarks and regions to match the real place, built
+by language-model agents the way the Cessna was: an agent writes code and
+sourced data, Bazel builds the asset, and a harness scores the result
+against the real thing. No agent produces a binary asset directly.
+
+### Layers
+
+A tile is baked from these, each overriding the one before.
+
+1. **Base data**: elevation, imagery, land cover, vector data (OSM,
+   Overture, FAA airport data).
+2. **Generators**: shared, tested code that turns data into geometry:
+   buildings from footprints, runways and taxiways, bridges, hangars,
+   trees.
+3. **Region style profiles**: generator parameters for an area (roof
+   shapes, wall colours, tree species).
+4. **Corrections**: small declarative patches, each with a reason and a
+   source: flatten the ground under an apron, undo a bridge the elevation
+   data turned into a dam, fix the water mask.
+5. **Places**: a directory per airport or landmark, like
+   `assets/aircraft/c172sp/`: facts with citations, a parametric model
+   script, reference views.
+
+Most agent work belongs in layers 3 and 4. Bespoke models in layer 5 are
+for what is recognisable from the air.
+
+### How a place is judged
+
+- **Measured facts**, as tests: runway ends against FAA data, heights
+  against published figures or lidar, footprints against vector data.
+- **Overhead comparison**: the tile drawn from above against the aerial
+  photograph. Needs the imagery layer of milestone 2.
+- **Posed photographs**: a reference photograph with a known camera
+  position, drawn from the same spot, judged by a critic agent that sees
+  only the pictures and the facts, then by a person in the gallery.
+
+One place is one branch and one pull request, with before and after
+gallery pictures: research, model, build, draw, critique, repeat a
+bounded number of times.
+
+### Rules
+
+- Every place and tile has a triangle, texture and byte budget, enforced
+  by the build, and levels of detail.
+- Every asset records its sources and licences. Reference photographs
+  are openly licensed (Wikimedia Commons, USGS, Mapillary) and are kept
+  as URL and hash, not committed. Nothing is derived from copyrighted 3D
+  models or from map services whose terms forbid it.
+- Every place is reviewed by a person before it is merged. This can be
+  relaxed to sampling once the critic's scores have proved trustworthy.
+
+### What it needs
+
+| Item | Size |
+|---|---|
+| Feature layer in the tile format; instanced object drawing | L |
+| Place harness: posed views, fact tests, critic step, before/after pictures | M |
+| First generators: runway and taxiway, hangar, bridge | M each |
+| Terrain and water corrections applied by the tiler | M |
+
+### Pilot
+
+Three places near the default start that need no imagery:
+
+- **Palo Alto airport (KPAO)** from FAA and OSM data: exercises a
+  generator and replaces the placeholder runway.
+- **Hangar One at Moffett Field**: a bespoke landmark, in view on the
+  final-approach scene.
+- **Dumbarton Bridge**: a bridge generator and a terrain correction.
+
+## What code cannot close
+
+- Global sub-metre imagery and city photogrammetry: a licensing budget.
+- Thousands of hand-made airports, landmarks and cockpits: an art team.
+- Hardware ray tracing and vendor upscalers: not in WebGPU today.
+
+With public data and no art team, the realistic end state is a simulator
+that is hard to tell from MSFS 2024 at altitude over well-covered regions,
+visibly simpler on the ground and in cockpits, and coarser outside the
+United States.
