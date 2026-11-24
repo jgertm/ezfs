@@ -64,16 +64,20 @@
 //! # Asking before knowing
 //!
 //! Whether a tile exists is known once the page that lists it is loaded,
-//! and until then it is not: `presence` says which. Loading a page takes
-//! its digest, which is in the page above. So as not to take a round
-//! trip to the server per page level, a page may be asked for before the
-//! one above it has arrived, under the digest of the nearest page above
-//! that is known, down from the one in the root. That is as sound as
-//! asking under its own: a page's digest settles everything below it.
-//! It is a second address for the same file, and one that changes with
-//! anything else under that page above, so a page fetched this way is
-//! fetched again after such a change. Tiles are only ever asked for
-//! under their own digests.
+//! and until then it is not: `presence` says which. So as not to take a
+//! round trip to the server per page level, a page may be asked for
+//! before the one above it has arrived.
+//!
+//! A page is therefore not asked for under its own digest, which only
+//! the page above knows, but under the digest of the page at the top of
+//! its set, which is in the root. That is as sound: a page's digest
+//! settles everything below it. And it gives each page one address,
+//! whichever of the pages arrives first, so a browser never fetches or
+//! keeps the same page twice. The price is that every page of a set is
+//! fetched again after any change under its top page. Pages are small
+//! and only those on the way to what is being looked at are fetched.
+//! Tiles are asked for under their own digests, so a tile is fetched
+//! again only when it has itself changed.
 //!
 //! # Where this comes from
 //!
@@ -160,12 +164,16 @@ pub struct Fetch {
     pub item: Item,
     /// Where the file is served.
     pub path: String,
-    /// The digest to ask for it under.
+    /// The digest to ask for it under. A tile's is its own. A page's is
+    /// that of the page at the top of its set, which is in the index's
+    /// root and changes whenever anything below it does: a page can then
+    /// be asked for before the page above it has arrived, and is always
+    /// asked for at the same address, so a browser never holds the same
+    /// page twice.
     pub version: Digest,
-    /// Whether the file is known to exist, which is when `version` is
-    /// its own digest. If not, it is a page asked for ahead of the page
-    /// above it, under a digest from further up, and there may turn out
-    /// to be no such page.
+    /// Whether the file is known to exist. If not, it is a page asked
+    /// for ahead of the page above it, and there may turn out to be no
+    /// such page.
     pub certain: bool,
 }
 
@@ -429,24 +437,24 @@ impl Index {
             Presence::Unknown => {}
         }
         let root = id.ancestor(set.root_level);
-        // The digest to ask for the next page under, and whether it is
-        // that page's own.
-        let mut version = set.roots[&(root.x, root.y)];
+        // Every page under a root is asked for under the root page's
+        // digest; `certain` is whether the next page is known to exist.
+        let version = set.roots[&(root.x, root.y)];
         let mut certain = true;
         let mut fetches = Vec::new();
         let levels = set.page_levels.iter().take_while(|&&level| level <= id.level);
         for (n, &level) in levels.enumerate() {
             let page = id.ancestor(level);
             match self.pages.get(&page) {
-                // A loaded page has the digest of the one below it, and
+                // A loaded page says whether there is one below it, and
                 // nothing above it is needed any more.
                 Some(loaded) => {
                     fetches.clear();
                     let below = set.page_levels.get(n + 1).and_then(|&next| loaded.child(id.ancestor(next)));
-                    let Some(below) = below else {
+                    if below.is_none() {
                         return Vec::new();
-                    };
-                    (version, certain) = (below, true);
+                    }
+                    certain = true;
                 }
                 None => {
                     fetches.push(Fetch {
@@ -754,19 +762,20 @@ mod tests {
         assert_eq!(index.unloaded_pages().len(), 2);
 
         // The top pages loaded: their tiles are known, and the next page
-        // down is asked for under its own digest.
-        let (index, pages) = partly(&[0], |_| true);
+        // down is known to exist. It is still asked for under the top
+        // page's digest, so that its address is the same whichever of
+        // them arrives first.
+        let (index, _) = partly(&[0], |_| true);
         assert_eq!(index.presence(id(1, 1, 0)), Presence::Present(digest(id(1, 1, 0))));
         assert_eq!(index.presence(tile), Presence::Unknown);
         assert_eq!(pages_towards(&index), vec![(id(2, 2, 1), true), (tile, false)]);
-        let below = digest_of(&pages, id(2, 2, 1));
-        assert_eq!(index.towards(tile).iter().map(|f| f.version).collect::<Vec<_>>(), vec![below, below]);
+        assert_eq!(index.towards(tile).iter().map(|f| f.version).collect::<Vec<_>>(), vec![top, top]);
         assert_eq!(index.unloaded_pages().len(), 32);
 
         // A page that arrived ahead of the one above it is used at once.
-        let (index, pages) = partly(&[2], |_| true);
+        let (index, _) = partly(&[2], |_| true);
         assert_eq!(pages_towards(&index), vec![(tile, true)]);
-        assert_eq!(index.towards(tile)[0].version, digest_of(&pages, tile));
+        assert_eq!(index.towards(tile)[0].version, top);
         assert_eq!(index.presence(id(3, 4, 2)), Presence::Present(digest(id(3, 4, 2))));
 
         // Everything loaded: the tile itself, under its own digest.

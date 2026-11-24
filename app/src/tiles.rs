@@ -131,8 +131,7 @@ pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
             let result = fetch(&cache, &wanted).await;
             let mut c = cache.borrow_mut();
             c.in_flight.remove(&wanted.item);
-            // A page that was not there under a digest from above it is
-            // asked for again under its own, if it turns out to exist.
+            // What could not be fetched is not asked for again.
             if result.is_err() {
                 c.failed.insert(wanted.address());
             }
