@@ -48,6 +48,10 @@ struct Cli {
     /// are kept in memory only
     #[arg(long)]
     perf_dir: Option<PathBuf>,
+
+    /// Print a line for each file asked for: the status, the bytes sent and the address
+    #[arg(long)]
+    log_requests: bool,
 }
 
 const INDEX: &str = "web/index.html";
@@ -66,6 +70,8 @@ struct Site {
     perf_dir: Option<Arc<PathBuf>>,
     /// The last benchmark received, as it was or would have been saved.
     last_benchmark: Arc<Mutex<Option<String>>>,
+    /// Whether to print each request.
+    log_requests: bool,
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -76,8 +82,9 @@ fn content_type(path: &Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
         Some("glb") => "model/gltf-binary",
-        // Terrain data, already compressed.
-        Some("ter" | "geoid") => BINARY,
+        // Terrain data, already compressed, and pages of the terrain
+        // index, which are digests and do not compress.
+        Some("ter" | "geoid" | "page") => BINARY,
         _ => "text/plain; charset=utf-8",
     }
 }
@@ -110,12 +117,13 @@ fn files(root: &Path, dir: &Path) -> Vec<String> {
 }
 
 /// Content hashes of the files a browser might need to reload for.
-/// Terrain tiles are left out: there are tens of thousands, and a page
-/// picks up changed ones through its cache checks anyway.
+/// Terrain tiles and the pages of their index are left out: there are
+/// tens of thousands, and a browser comes by changed ones through the
+/// root of the index, which is watched.
 fn hashes(root: &Path) -> Hashes {
     files(root, root)
         .into_iter()
-        .filter(|name| !name.ends_with(".ter"))
+        .filter(|name| !name.ends_with(".ter") && !name.ends_with(".page"))
         .filter_map(|name| Some((name.clone(), hash(&fs::read(root.join(name)).ok()?))))
         .collect()
 }
@@ -142,29 +150,52 @@ fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
         .then(|| root.join(path))
 }
 
-/// Serves a file. `no-cache` with an ETag makes the browser check every
-/// time but skip the download, and reuse its compiled wasm, when the file
-/// is unchanged.
+/// Serves a file.
+///
+/// A request that names a version of the file (`?v=<digest>`, as the app
+/// does for terrain tiles and the pages of their index) is answered once
+/// and for all: `immutable`, and no ETag, because a browser never asks
+/// about such a file again. Anything else gets `no-cache` with an ETag,
+/// which makes the browser check every time but skip the download, and
+/// reuse its compiled wasm, when the file is unchanged.
 async fn file(State(site): State<Site>, uri: Uri, headers: HeaderMap) -> Response {
+    let (response, sent) = answer(&site, &uri, &headers).await;
+    if site.log_requests {
+        println!("{} {sent} {uri}", response.status().as_u16());
+    }
+    response
+}
+
+/// The answer to a request for a file, and how many bytes of the file
+/// are in it.
+async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize) {
+    let missing = || (StatusCode::NOT_FOUND.into_response(), 0);
     let Some(path) = resolve(&site.root, uri.path()) else {
-        return StatusCode::NOT_FOUND.into_response();
+        return missing();
     };
     let Ok(body) = tokio::fs::read(&path).await else {
-        return StatusCode::NOT_FOUND.into_response();
+        return missing();
     };
-    let etag = format!("\"{:016x}\"", hash(&body));
-    // A request that names a version of the file (`?v=<digest>`, as the
-    // app does for terrain tiles) can be answered once and for all.
-    let versioned = uri.query().is_some_and(|q| q.split('&').any(|pair| pair.starts_with("v=")));
-    let lifetime = if versioned { "public, max-age=31536000, immutable" } else { "no-cache" };
-    let caching = [(ETAG, etag.clone()), (CACHE_CONTROL, lifetime.into())];
-    if headers.get(IF_NONE_MATCH).is_some_and(|sent| sent.as_bytes() == etag.as_bytes()) {
-        return (StatusCode::NOT_MODIFIED, caching).into_response();
-    }
+    let sent = body.len();
     // Compression hides the size from the browser; the page's loading bar
     // needs it to show progress.
     let size = [("x-uncompressed-length", body.len().to_string())];
-    (caching, size, [(CONTENT_TYPE, content_type(&path))], body).into_response()
+    let content = [(CONTENT_TYPE, content_type(&path))];
+    if versioned(uri) {
+        let caching = [(CACHE_CONTROL, "public, max-age=31536000, immutable")];
+        return ((caching, size, content, body).into_response(), sent);
+    }
+    let etag = format!("\"{:016x}\"", hash(&body));
+    let caching = [(ETAG, etag.clone()), (CACHE_CONTROL, "no-cache".into())];
+    if headers.get(IF_NONE_MATCH).is_some_and(|known| known.as_bytes() == etag.as_bytes()) {
+        return ((StatusCode::NOT_MODIFIED, caching).into_response(), 0);
+    }
+    ((caching, size, content, body).into_response(), sent)
+}
+
+/// Whether a request names a version of the file it asks for.
+fn versioned(uri: &Uri) -> bool {
+    uri.query().is_some_and(|q| q.split('&').any(|pair| pair.starts_with("v=")))
 }
 
 /// Writes a benchmark into `dir` under a name made from its adapter, and
@@ -255,6 +286,7 @@ async fn main() -> io::Result<()> {
         changes: broadcast::channel(16).0,
         perf_dir: perf_dir.map(Arc::new),
         last_benchmark: Arc::default(),
+        log_requests: cli.log_requests,
     };
     let port = cli.port;
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
