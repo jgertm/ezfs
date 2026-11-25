@@ -98,7 +98,8 @@ and B on a Nintendo-style one, as most 8BitDo pads are.
 
 ## Testing in a browser
 
-The gallery is a set of scenes, each a place, a height and a heading
+The gallery is a set of scenes, each a place, a height, a heading and a
+time (UTC; `DATE` and `TIME` in `gallery/defs.bzl` unless it says)
 with the flight paused there, listed in `gallery/BUILD.bazel`. Each scene
 is drawn by a build action: the real page, in a real browser, on WebGPU.
 Bazel draws scenes side by side and draws again only what changed.
@@ -254,26 +255,96 @@ Builds with `-c opt` embed the assets and leave hot reload out.
 
 ## Rendering
 
-`render/` draws a frame as a short list of passes, `PASSES` in
-`render/src/gpu.rs`, each into render targets declared beside it:
+`render/` draws a frame as a list of passes, `PASSES` in
+`render/src/gpu.rs`, each into render targets declared beside it
+(`TARGETS`). Three run once, when the renderer starts or its shaders
+change; the rest every frame:
 
-| Pass | Draws | Into |
-|---|---|---|
-| scene | terrain, the aircraft, then the sky where nothing else is | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
-| tonemap | the scene through the tone curve | the canvas |
+| Pass | When | Draws | Into |
+|---|---|---|---|
+| transmittance | once | how much light gets through the air from each height at each angle | 256×64 |
+| multiple scattering | once | light scattered more than once, Hillaire's Ψms | 32×32 |
+| irradiance | once | the light the sky sheds on level ground, by height and sun angle | 64×16 |
+| sky view | every frame | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
+| aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and light let through | 2 × 1024×32 |
+| sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera | 256×512 |
+| aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
+| scene | every frame | terrain, the aircraft, then the sky and the stars where nothing else is | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
+| meter | every frame | the scene's average luminance, read back for the exposure | 1 pixel |
+| tonemap | every frame | the scene through night vision and the tone curve | the canvas |
+
+All the tables are 16-bit floats. Every pass is a full-screen triangle
+in a fragment shader but the scene's and the aircraft's shadow map, so
+that WebGL2, which has no compute shaders, draws the same.
 
 - **Light is in physical units.** The scene shaders work in linear light:
-  luminance in cd/m², illuminance in lux, surface colours as reflectances.
-  The sun gives 95,000 lx and the sky 13,900 lx on level ground, a clear
-  day with the sun 45° up; `render/shaders/common.wgsl` has the values and
-  where they come from, and is the one place lighting is computed.
-- **Exposure** is a camera setting, an exposure value at ISO 100, in the
-  frame's `View`. It is fixed at 13.6, a camera set for a sunny day
-  (`app/src/scene.rs`). The scene is stored already multiplied by the
-  exposure, which keeps the sun's disc within what 16-bit floats hold.
+  luminance in cd/m², illuminance in lux, surface colours as reflectances,
+  in the three channels of linear sRGB. `render/shaders/common.wgsl` is
+  the one place surfaces are lit.
+- **The atmosphere** is Hillaire's, "A Scalable and Production Ready Sky
+  and Atmosphere Rendering Technique" (EGSR 2020), with Bruneton's (2017)
+  parametrisation of the transmittance table and his irradiance table,
+  in `render/shaders/atmosphere.wgsl`. It was chosen over Bruneton's
+  four-dimensional scattering tables because its tables are small, the
+  per-frame ones cost a few tens of thousands of texels, and it holds
+  from the ground to space without the precision problems of a 4-D table
+  near the horizon. The air is spherically symmetric about the centre of
+  a sphere fitted to the WGS 84 ellipsoid at the camera (its Gaussian
+  radius of curvature), with sea level as its ground and its top 100 km
+  above; the tables are indexed by height above sea level. What it is
+  made of comes from the build (`sky/src/atmosphere.rs`, World below):
+  Rayleigh scattering over the 1976 standard atmosphere, ozone, and one
+  clear day's aerosol, evaluated at 680, 550 and 440 nm and converted to
+  sRGB as Bruneton does.
+- **The sun and the moon** are where `sky` puts them at the flight's
+  time, lifted by refraction in the air at the camera. Their light
+  reaches a point through the air to it (`lighting` in common.wgsl), is
+  cut off by the earth's horizon there, and is dimmed for the part of
+  the sun an eclipse covers. The moon's disc is shaded by the
+  Lommel-Seeliger law and its brightness follows its phase; moonlight
+  lights the world like a second, dim sun.
+- **Sky light.** The ambient light on a surface is the sky's
+  irradiance at its height and sun angle from the irradiance table, plus
+  light from the ground below; a mirror sees the sky-view table. The
+  sky's own light at night, airglow and faint stars, is a constant
+  luminance from Krisciunas and Schaefer (1991).
+- **The stars** are the 9,096 of the Yale Bright Star Catalogue, each a
+  blur of a few pixels with the illuminance of its magnitude, its colour
+  from its B-V index, dimmed by the air and outshone by the sky by day.
+  They are placed by precession, nutation and the earth's rotation, and
+  moved by their proper motions to the flight's date.
+- **Haze.** Terrain and aircraft are seen through the aerial-perspective
+  volume: what the air scatters into the line of sight is added and what
+  it scatters out taken away, per channel.
+- **Shadows.** The terrain's shadows come from a heightfield around the
+  camera, two levels of 256×256 heights 60 m and 480 m apart (15 and
+  123 km across), made from the loaded tiles (`app/src/heightfield.rs`)
+  whenever the camera has moved 2 km, and marched towards the sun every
+  frame over the curved earth. It stores the clearance a point needs
+  above the ground to see the sun, so the same table shades the ground
+  and the aircraft. The aircraft casts its shadow, on itself and the
+  ground, from a shadow map fitted to the sphere that holds it. This is
+  instead of cascaded shadow maps of the terrain, which would draw its
+  quarter of a thousand tiles and two million triangles again every
+  frame. What it misses: terrain finer than 60 m does not cast shadows,
+  nor terrain more than 46 km towards the sun, and nothing but the
+  aircraft casts a shadow on the aircraft but the terrain.
+- **Exposure** follows a light meter, as an eye adapts: the mean log
+  luminance of the 50th to 95th percentile of the picture, read back a
+  few frames late, sets an exposure value at ISO 100 that gives it the
+  tone curve's middle grey by day and a darker key by night
+  (`render/src/metering.rs`). Flying, the exposure follows over a
+  fraction of a second; in a still picture it jumps there, and the page
+  says the picture is settled only once it has.
+- **Night vision.** In dim light colour fades and turns blue, as the rods
+  take over from the cones (Krawczyk, Myszkowski and Seidel, 2005), in
+  `render/shaders/tonemap.wgsl`.
 - **Tone curve.** `render/shaders/tonemap.wgsl` maps the exposed scene to
   the display with Stephen Hill's fit of the ACES reference rendering and
-  output transforms, then encodes it as sRGB.
+  output transforms, then encodes it as sRGB. The scene is stored
+  already multiplied by the exposure, which keeps the sun's disc within
+  what 16-bit floats hold and a night sky above where they lose
+  precision.
 - **Depth** on WebGPU is reversed with no far plane: 1 at the near plane,
   0.2 m, falling towards 0 at infinity, in 32-bit floats. That tells
   centimetres apart at the horizon and lets the GPU reject hidden
@@ -290,18 +361,18 @@ Builds with `-c opt` embed the assets and leave hot reload out.
 - **Shader variants.** The few lines that differ between the two are
   marked `#if NAME` / `#else` / `#endif` in the WGSL and chosen when the
   shaders are assembled (`render/src/shader.rs`).
-- **Counts and times.** `Renderer::render` returns, for each pass, its
-  draw calls and triangles, the bytes it writes and, on WebGPU with
-  timestamp queries, the GPU time it took; for each draw, the size of
-  its fragment shader; and the bytes held in render targets and in
-  vertex and index buffers. Times come back from the GPU a few frames
-  late and are never waited for. The page shows the totals; Performance,
-  above, says what is done with them.
+- **Counts and times.** `Renderer::render` returns, for each pass of the
+  frame, its draw calls and triangles, the bytes it writes and, on WebGPU
+  with timestamp queries, the GPU time it took; for each draw, the size
+  of its fragment shader; and the bytes held in render targets and in
+  vertex and index buffers. The passes that run once are not in a
+  frame's counts; their tables are in its memory. Times come back from
+  the GPU a few frames late and are never waited for. The page shows the
+  totals; Performance, above, says what is done with them.
 
-Not there yet: the samples of the scene are averaged before the tone
-curve, so an edge against something far brighter, such as the sun's
-disc, is not smoothed; and nothing meters the scene, so the exposure
-does not adapt.
+Not there yet: ambient occlusion; the samples of the scene are averaged
+before the tone curve, so an edge against something far brighter, such
+as the sun's disc, is not smoothed.
 
 ## World
 
@@ -352,6 +423,38 @@ altimeter reads about a metre less than the published figure there.
   height, with heights then being pressure altitudes, which is how
   aircraft handbooks state performance.
 
+### Time and the sky
+
+- **Time** is UTC, kept as seconds since 1970 as POSIX counts them, and
+  runs with the simulation. The page starts at the time in its address,
+  `date=2026-06-21&time=05:42` (UTC), or now. The ephemerides take it to
+  TT with the IERS's leap seconds, and the earth's rotation takes it as
+  UT1 (`sky/src/time.rs`).
+- **The sun** is placed by Meeus's method of lower accuracy
+  ("Astronomical Algorithms", chapter 25) and **the moon** by the
+  truncated ELP-2000/82 of his chapter 47, both turned into the earth's
+  axes by IAU 1976 precession, the main terms of IAU 1980 nutation and
+  Greenwich apparent sidereal time. Seen from anywhere, both are within
+  0.01 degrees of JPL Horizons, a fiftieth of their diameters
+  (`sky/src/lib.rs`, tested at eight places and dates from 1980 to
+  2030).
+- **Refraction** lifts the sun and the moon by Sæmundsson's formula,
+  scaled by the density of the air at the camera.
+- **The moon's light** follows its phase by Allen's law as Krisciunas and
+  Schaefer give it, and an eclipse of the sun dims sunlight by the part
+  of the disc the moon covers.
+- **The stars** are the Yale Bright Star Catalogue, 5th revised edition,
+  with proper motions.
+- **The air** that scatters light: Rayleigh scattering by the formulas of
+  Bodhaine et al. (1999), with today's 420 ppm of CO₂, over the density
+  of the 1976 standard atmosphere; ozone absorption from the
+  cross-sections of Serdyuchenko et al. (2014) in a column of 300 Dobson
+  units; and aerosol for one clear day, optical depth 0.1 at 550 nm.
+  Sunlight is the TSIS-1 solar spectrum, converted to colour with the CIE
+  1931 colour-matching functions: 134.6 klx outside the atmosphere at
+  one astronomical unit (`sky/src/atmosphere.rs`; `//sky:data_test`
+  checks both files the build makes against the real sky).
+
 ### What is still simplified
 
 Each of these is a limit on where the simulation is right. None is
@@ -397,6 +500,49 @@ hidden in the code: the module named says the same.
   different loading moves the centre of gravity and scales the moments
   of inertia with the mass.
 - **Integration** is semi-implicit Euler at 250 steps a second.
+- **The sky** (`sky/`, `render/shaders/atmosphere.wgsl`):
+  - The weather is one clear day everywhere: no clouds, and the same
+    aerosol over sea and desert, at every height above sea level rather
+    than above the ground. Weather is milestone 4.
+  - The atmosphere is a sphere fitted to the ellipsoid at the camera, not
+    the ellipsoid. Along a line of sight to the horizon from anywhere up
+    to 100 km the two part by under 0.03 degrees of dip, under a pixel.
+  - Light is carried in three channels at 680, 550 and 440 nm, not a
+    spectrum; Bruneton found that within a few percent. Light scattered
+    by air is converted as if its spectrum fell as λ^-3 across each
+    channel, light scattered by aerosol as if it were the sun's.
+  - Scattering is single, plus Hillaire's approximation of all higher
+    orders as isotropic. The ozone layer has Bruneton's triangular
+    profile, not a measured one; above 86 km the air's density is the
+    standard atmosphere's top layer carried on.
+  - The ground the sky sees, for light it sends back up and below the
+    horizon where no terrain is drawn, is a sphere at sea level of
+    reflectance 0.15, not the terrain.
+  - Refraction bends only the sun's and the moon's directions, and is the
+    formula for an observer looking up through the whole atmosphere; it
+    is held at its value one degree below the level for what is seen
+    lower, as from an aircraft. Sunlight is not bent on its way through
+    the air, and the sun's disc is neither flattened at the horizon nor
+    darker at its limb.
+  - The night sky's own light is one constant luminance, 22.0 V mag per
+    square arcsecond, grey: no Milky Way, no zodiacal light, no light
+    pollution, and no airglow varying with the solar cycle.
+  - The moon is lit by the sun alone: no earthshine on its dark part, and
+    no lunar eclipse. Moonlight has the sun's colour. Its brightness law
+    leaves out the surge within 7 degrees of full. The moon casts no
+    shadows.
+  - A solar eclipse dims the sunlight everywhere by what is covered as
+    seen from the camera, not by what is covered as seen from each point.
+  - Stars are placed without annual aberration (20 arcseconds) or
+    refraction, and their colours are black bodies.
+  - Time before 1972 takes TAI - UTC as 10 s, and UT1 as UTC: errors of
+    seconds in time, a few arcseconds in the sky. Polar motion is left out.
+- **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
+  terrain more than 46 km away towards the sun; the moon casts none; only
+  the aircraft and the terrain cast shadows on the aircraft.
+- **Exposure**: the eye's quick adaptation is modelled, its slow dark
+  adaptation over tens of minutes is not. How much darker a night looks
+  than a day is a choice (`render/src/metering.rs`).
 
 ## Aircraft
 
@@ -653,6 +799,7 @@ having been checked.
 | `sim/` | Flight model: pure functions over plain data, no browser dependencies |
 | `flightlab/` | Scripted flights, trim, measurements, the fit of a flight model to published figures, and the step benchmark |
 | `geodesy/` | The ellipsoid, coordinate conversions and reference frame transformations |
+| `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
@@ -668,10 +815,12 @@ having been checked.
 | `tools/blender/` | Bazel rules that build and render models with a pinned Blender |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
+| `assets/sky/` | The stars and the atmosphere the page loads |
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
 | `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
 | `third_party/natural_earth/` | Bazel module declaring the lake outline download |
+| `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
 | `third_party/chrome/` | Bazel module declaring headless Chrome and the libraries it needs |
 
 ## Conventions

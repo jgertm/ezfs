@@ -167,7 +167,7 @@ const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetD
 const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD_SIZE as u32);
 
 /// The aircraft's shadow map, texels square.
-const AIRCRAFT_SHADOW_SIZE: u32 = 1024;
+const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
 const TARGETS: [TargetDesc; 13] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
@@ -2489,7 +2489,7 @@ mod tests {
         // The two levels of the heightfield's shadows; the aircraft's
         // shadow map, depth alone.
         assert_eq!(stats[2].bytes_written, 256 * 512 * 8);
-        assert_eq!((stats[3].pixels, stats[3].bytes_written), (1024 * 1024, 1024 * 1024 * 4));
+        assert_eq!((stats[3].pixels, stats[3].bytes_written), (512 * 512, 512 * 512 * 4));
         assert_eq!((stats[4].name, stats[4].pixels, stats[4].samples), ("scene", pixels, 4));
         assert_eq!(stats[4].bytes_written, pixels * (4 * 8 + 4 * 4 + 8));
         assert_eq!((stats[5].pixels, stats[5].bytes_written), (1, 4));

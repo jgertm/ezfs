@@ -173,6 +173,14 @@ fn lighting(height: f32, up: vec3f) -> Lighting {
     let moon = frame.moon_light.xyz * transmittance_to_light(height, mu_m, frame.moon_dir.w);
     let sky = frame.sun_light.xyz * sky_irradiance(height, mu_s) + frame.moon_light.xyz * sky_irradiance(height, mu_m)
         + PI * frame.night.xyz;
+    return lighting_of(sun, moon, sky, up);
+}
+
+// The light at a point from its parts, where `lighting` has worked them
+// out elsewhere: the ground's light follows from them.
+fn lighting_of(sun: vec3f, moon: vec3f, sky: vec3f, up: vec3f) -> Lighting {
+    let mu_s = dot(up, frame.sun_dir.xyz);
+    let mu_m = dot(up, frame.moon_dir.xyz);
     let ground = ground_albedo() / PI * (sun * max(mu_s, 0.0) + moon * max(mu_m, 0.0) + sky);
     return Lighting(sun, moon, sky, ground);
 }

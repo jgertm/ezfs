@@ -36,13 +36,43 @@ struct VsOut {
     @location(2) height: f32,
     @location(3) water: f32,
     @location(4) distance: f32,
+    // The light here, as `lighting` gives it, and the haze between here
+    // and the camera. Both change over kilometres, not over a pixel, and
+    // are worked out at the vertices.
+    @location(5) sun: vec3f,
+    @location(6) moon: vec3f,
+    @location(7) sky: vec3f,
+    @location(8) added: vec3f,
+    @location(9) through: vec3f,
+}
+
+// Up, at a point relative to the camera: away from the centre of the
+// earth, which is straight down from the camera.
+fn up_at(position: vec3f) -> vec3f {
+    return normalize(position + frame.up.xyz * frame.sphere.x);
 }
 
 @vertex
 fn vs(in: VsIn) -> VsOut {
     let position = in.position + tile.offset.xyz;
     let clip = frame.view_proj * vec4f(position, 1.0);
-    return VsOut(clip, position, in.normal_water.xyz, in.height, in.normal_water.w, clip.w);
+    let light = lighting(in.height, up_at(position));
+    let ndc = clip.xy / max(abs(clip.w), 1e-6);
+    let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
+    let haze = haze(pixel, normalize(position), length(position));
+    return VsOut(
+        clip,
+        position,
+        in.normal_water.xyz,
+        in.height,
+        in.normal_water.w,
+        clip.w,
+        light.sun,
+        light.moon,
+        light.sky,
+        haze.added,
+        haze.transmittance,
+    );
 }
 
 fn hash(p: vec2f) -> f32 {
@@ -138,9 +168,7 @@ fn fs(in: VsOut) -> FsOut {
     let grain = sqrt(fwidth(g.x) * fwidth(g.y));
     let runway_grain = fwidth(r);
 
-    // Up, here: away from the centre of the earth, which is straight down
-    // from the camera.
-    let up = normalize(in.position + frame.up.xyz * frame.sphere.x);
+    let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
     let to_eye = normalize(-in.position);
 
@@ -148,7 +176,7 @@ fn fs(in: VsOut) -> FsOut {
     let steepness = 1.0 - dot(normal, up);
     let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position);
 
-    let light = lighting(in.height, up);
+    let light = lighting_of(in.sun, in.moon, in.sky, up);
 
     // Land is matt. The moon casts no shadow.
     let albedo = runway(r, runway_grain, g, land(in.height, steepness, g, grain));
@@ -162,6 +190,5 @@ fn fs(in: VsOut) -> FsOut {
 
     // Aerial perspective: the air between scatters light in and takes
     // some of the ground's out.
-    let haze = haze(in.clip.xy, normalize(in.position), length(in.position));
-    return fs_out(surface * haze.transmittance + haze.added, in.distance);
+    return fs_out(surface * in.through + in.added, in.distance);
 }

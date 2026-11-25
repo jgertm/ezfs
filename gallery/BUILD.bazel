@@ -284,10 +284,14 @@ gallery(
         memory_mib = 400,
         # Exactly what the passes write today at the pictures' size: four
         # samples of 16-bit float colour and of depth, the colour
-        # resolved, 56 bytes a pixel, and 4 for the canvas. It depends on
-        # no scene, so there is nothing to spare: a new render target
-        # means a new number here.
-        bytes_written = 60 * 1280 * 720,
+        # resolved, 56 bytes a pixel, and 4 for the canvas; then the
+        # tables made every frame, which do not grow with the picture: the
+        # sky view (192x108) and the haze volume (2 x 1024x32) at 8 bytes a
+        # texel, the terrain's sun shadows (256x512, 8 bytes), the
+        # aircraft's shadow map (512x512, 4 bytes) and the meter's pixel,
+        # 2,787,332 bytes in all. It depends on no scene, so there is
+        # nothing to spare: a new render target means a new number here.
+        bytes_written = 60 * 1280 * 720 + 2787332,
         overdraw = 1.8,
         fragment_operations = 900 * 1000 * 1000,
         shader_operations = 750,
