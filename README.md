@@ -587,7 +587,8 @@ hidden in the code: the module named says the same.
   speed, so its propeller comes out too efficient and the fit makes up
   for it). The piston engine runs at best-power mixture always; its fuel
   flow is that of a leaned engine in cruise. The turboprop is one lagged
-  state: no ground idle, beta range or reverse, no start, no torque, ITT
+  state, with a ground idle and a ground fine pitch chosen by weight on
+  the wheels: no beta range under the pilot's hand and no reverse, no start, no torque, ITT
   or gas generator limits beyond its power limits, and its low-speed
   power limit is a straight line in airspeed between two fitted speeds.
   A governed propeller keeps its blades where they are when the fuel is

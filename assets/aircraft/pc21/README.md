@@ -205,30 +205,34 @@ Spoilers are their own input, worked by the ailerons.
 
 ### Fitted to the published figures
 
-`bazelisk run //assets/aircraft/pc21:flight_fit` adjusts 13 parameters
-within their stated ranges to 13 of the 18 checks; the tests hold the
-built model to all 18, flown. As fitted (`flight.toml`'s `[fit.record]`):
+`bazelisk run //assets/aircraft/pc21:flight_fit -- --rounds 24` adjusts
+13 parameters within their stated ranges to 13 of the 18 checks; the
+tests hold the built model to all 18, flown. It needs 24 rounds, not
+the default 12: the flown take-offs and landings make the fit's
+landscape rough, and with 12 it stopped in a worse basin (sum of squares
+4.5 and five checks out, against 1.97 and none). As fitted
+(`flight.toml`'s `[fit.record]`):
 
 | Check | Published | Simulated | Tolerance | Source |
 |---|---|---|---|---|
-| stall speed, flaps and gear up | 92 KCAS | 92.3 | 5 % | factsheet |
-| stall speed, landing flap and gear down | 81 KCAS | 81.6 | 5 % | factsheet |
-| best rate of climb, sea level | 4091 ft/min | 4280 | 10 % | factsheet |
-| best rate of climb, 10000 ft | 3325 ft/min | 3692 | 12 %, FINDING | brochure |
-| best rate of climb, 20000 ft | 2125 ft/min | 2198 | 10 % | brochure |
-| time to climb to 10000 ft | 155 s | 149 | 15 % | brochure |
-| time to climb to 20000 ft | 380 s | 368 | 15 % | brochure |
-| maximum level speed, sea level | 323 KTAS | 322.2 | 4 % | factsheet |
-| maximum level speed, 10000 ft | 337 KTAS | 335.2 | 4 % | factsheet |
-| maximum level speed, 20000 ft | 331 KTAS | 326.6 | 4 % | brochure |
-| sustained load factor, sea level | 3.4 g | 3.46 | 10 % | brochure |
-| sustained load factor, 10000 ft | 2.7 g | 2.73 | 10 % | brochure |
-| sustained load factor, 20000 ft | 1.9 g | 1.94 | 10 % | brochure |
+| stall speed, flaps and gear up | 92 KCAS | 91.7 | 5 % | factsheet |
+| stall speed, landing flap and gear down | 81 KCAS | 81.5 | 5 % | factsheet |
+| best rate of climb, sea level | 4091 ft/min | 4284 | 10 % | factsheet |
+| best rate of climb, 10000 ft | 3325 ft/min | 3694 | 12 %, FINDING | brochure |
+| best rate of climb, 20000 ft | 2125 ft/min | 2220 | 10 % | brochure |
+| time to climb to 10000 ft | 155 s | 152 | 15 % | brochure |
+| time to climb to 20000 ft | 380 s | 370 | 15 % | brochure |
+| maximum level speed, sea level | 323 KTAS | 323.2 | 4 % | factsheet |
+| maximum level speed, 10000 ft | 337 KTAS | 334.8 | 4 % | factsheet |
+| maximum level speed, 20000 ft | 331 KTAS | 324.8 | 4 % | brochure |
+| sustained load factor, sea level | 3.4 g | 3.60 | 10 % | brochure |
+| sustained load factor, 10000 ft | 2.7 g | 2.88 | 10 % | brochure |
+| sustained load factor, 20000 ft | 1.9 g | 2.02 | 10 % | brochure |
 | steady roll rate, 250 KEAS, 10000 ft | 200 deg/s | 200.2 | 10 % | brochure |
-| take-off over 50 ft, sea level | 798 m | 754 | 15 % | factsheet |
-| take-off ground roll, sea level | 490 m | 576 | 20 % | brochure |
-| landing over 50 ft, sea level | 1031 m | 1028 | 15 % | factsheet |
-| landing ground roll, sea level | 600 m | 585 | 20 % | brochure |
+| take-off over 50 ft, sea level | 798 m | 724 | 15 % | factsheet |
+| take-off ground roll, sea level | 490 m | 555 | 20 % | brochure |
+| landing over 50 ft, sea level | 1031 m | 983 | 15 % | factsheet |
+| landing ground roll, sea level | 600 m | 534 | 20 % | brochure |
 
 `handbook.rs` says for each why that figure and that tolerance. The
 techniques Pilatus does not publish (lift-off at 95 KEAS, take-off flap
@@ -239,35 +243,47 @@ flight, which leaves out the turn's rates. The range (720 nm) is not
 checked: fuel burnt does not lighten the aircraft. The +8 / -4 g and Vmo
 are structural limits, not checked.
 
-The fitted values: wing stall angle 0.293 rad; flap effectiveness 1.125
-and stall shift 0.259; parasite scale 1.50; the wing's lift-dependent
-profile drag 0.0286; propeller pitch offset 0.091 rad, chord scale 0.74,
-blade section drag 0.025 (the end of its range); the thermodynamic
-lapse exponent -0.57; the 1080 SHP limit holding to 130 KEAS and lifting
-to the full rating by 238 KEAS; aileron effectiveness 0.99; brake
-friction 0.37.
+The fitted values: wing stall angle 0.296 rad; flap effectiveness 1.115
+and stall shift 0.10 (the end of its range); parasite scale 1.48; the
+wing's lift-dependent profile drag 0.0143; propeller pitch offset 0.093
+rad, chord scale 0.74, blade section drag 0.025 (the end of its range);
+the thermodynamic lapse exponent -0.41; the 1080 SHP limit holding to 89
+KEAS and lifting to the full rating by 262 KEAS; aileron effectiveness
+0.99; brake friction 0.25 (the end of its range).
 
 ### Findings
 
 - **The propeller is too efficient** (blade section drag at the top of
   its range, the wing's lift-dependent drag near it, and the climb at
-  10000 ft still 11 % high, held to 12 %). The PC-21's tips are at Mach
+  10000 ft 11 % high, held to 12 %). The PC-21's tips are at Mach
   0.74 standing and about 0.85 at its top speed, where a real blade has
   wave drag the section model does not; so its propeller gives too much
   thrust for its power, and the fit takes it back where it can. The cure
   is compressibility in the blade sections, not a wider range.
 - **The flap does better than a hinged flap of its chord** (effectiveness
-  1.125, above the 0.7 to 1 a slotted hinged flap reaches): the published
-  81-knot Vso asks for it. The PC-21's flap opens a slot as it goes down
+  1.115, above the 0.7 to 1 a slotted hinged flap reaches, and its stall
+  shift at the bottom of its range): the published 81-knot Vso asks for
+  it. The PC-21's flap opens a slot as it goes down
   (drawing, section FF 1) and may move aft; the model's flap keeps its
   chord.
-- **The take-off ground roll is 17 % long against the brochure** but the
-  distance over 50 ft is 6 % short against the factsheet: the two
+- **The landing roll is short with the brakes at their weakest** (brake
+  friction at the bottom of its range): with weight on the wheels and the
+  lever at idle the propeller goes to its ground stop, where windmilling
+  it brakes the aircraft hard. Either Pilatus's figure is with lighter
+  braking, or the estimated ground stop is finer than the real one; it
+  cannot be much coarser, or the aircraft creeps at idle.
+- **The take-off ground roll is 13 % long against the brochure** but the
+  distance over 50 ft is 9 % short against the factsheet: the two
   documents disagree (the brochure's own total is 725 m, the
   factsheet's 798), and the technique is not published.
-- **Standing at flight idle on the brakes** the aircraft pitches nose
-  down by most of a degree: there is no ground idle (`flight_test.rs`
-  checks the stance with the engine stopped).
+- **The simulation had no ground idle or beta range:** at flight idle
+  on its low pitch stop the aircraft crept along the runway with the
+  brakes off, and the page never settled; at any idle power a 2.4 m
+  propeller on that stop out-pulls the tyres' rolling resistance. The
+  turboprop now has a ground idle and the governor a ground stop, both
+  selected by weight on the wheels with the lever at idle (estimated, 15
+  kW and 15 degrees finer than the flight stop); `flight_test.rs` holds it still for half a
+  minute without brakes.
 - The parked stance first came out 0.8 degrees off the drawing: the
   simulation's standing solve was a small-angle one, wrong for an
   aircraft that stands pitched. Fixed in `sim/src/state.rs`, not here.
@@ -284,9 +300,10 @@ What the PC-21 has that the simulation leaves out:
 2. **Mach effects on the airframe** beyond the sections' Prandtl-Glauert
    factor: no drag rise, no shock-induced change of the pitching moment,
    short of the published Mmo of 0.72 and Md of 0.77.
-3. **The engine's ground idle, beta range and reverse:** there is only
-   flight idle, and the propeller goes no finer than its low pitch stop.
-   Flight idle on the brakes pulls the nose down by most of a degree.
+3. **The engine's beta range and reverse:** on the ground at idle the
+   blades go to one estimated ground stop at one estimated ground idle
+   power, selected by weight on the wheels; there is no lever-controlled
+   beta and no reverse.
 4. **The power management's real schedule:** the 1080 SHP limit is a
    straight line in equivalent airspeed between two fitted speeds; the
    climb rating (1425 and 962 SHP) is not separate from take-off; no

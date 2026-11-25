@@ -41,9 +41,8 @@ fn to_body(model: &model::Model, point: Vec3) -> DVec3 {
 fn stands_on_its_wheels_as_drawn() {
     let ac = aircraft();
     let model = model();
-    // The engine stopped: the turboprop has no ground idle, and flight
-    // idle on the brakes pulls the nose down onto its strut by most of a
-    // degree (README.md, what the flight model cannot express).
+    // The engine stopped, so that only the springs hold it: even ground
+    // idle's thrust against the brakes tips it a little.
     let brakes = Controls { brake: 1.0, cutoff: true, ..Controls::default() };
     let start = State { engine_speed: 0.0, ..parked(&ac) };
     let end = fly(&ac, start, 20.0, |_, _| brakes);
@@ -110,13 +109,14 @@ fn gear_legs_follow_the_springs() {
 }
 
 #[test]
-fn idles_on_the_low_pitch_stop_and_holds_its_speed_at_full_power() {
+fn idles_on_the_ground_stop_and_holds_its_speed_at_full_power() {
     let ac = aircraft();
     let governor = ac.rotor.governor.expect("a constant-speed propeller");
     let brakes = Controls { brake: 1.0, ..Controls::default() };
     let idle = fly(&ac, parked(&ac), 20.0, |_, _| brakes);
     let t = telemetry(&ac, EARTH, &idle);
-    assert_eq!(idle.blade_pitch, 0.0, "the blades are on their stop");
+    // At idle on the ground the blades are on their ground stop.
+    assert_eq!(Some(idle.blade_pitch), governor.ground_stop, "the blades are on their ground stop");
     assert!(t.rpm < 0.9 * governor.rpm, "idling at {} rev/min", t.rpm);
 
     // Full power on the brakes, then off them: the governor takes the
@@ -163,6 +163,16 @@ fn takes_off_raises_the_gear_and_climbs() {
     assert!(t.vertical_speed > 8.0, "climbing at {} m/s", t.vertical_speed);
     let governor = ac.rotor.governor.unwrap();
     assert!((t.rpm - governor.rpm).abs() < 0.01 * governor.rpm, "at {} rev/min", t.rpm);
+}
+
+#[test]
+fn stays_put_at_ground_idle_without_the_brakes() {
+    let ac = aircraft();
+    let idle = Controls::default();
+    let start = parked(&ac);
+    let end = fly(&ac, start, 30.0, |_, _| idle);
+    let moved = flightlab::ground_track(&start, &end, 2.0).0;
+    assert!(moved.abs() < 1.0, "crept {moved} m in half a minute");
 }
 
 #[test]
