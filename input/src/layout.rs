@@ -70,6 +70,12 @@ pub fn pressed(source: &Source, raw: &Pad) -> f64 {
             ((axis(*index) - rest) / (full - rest)).clamp(0.0, 1.0)
         }
         Source::Axis { .. } => 0.0,
+        // The same holds for a hat, whose rest is beyond the end of its
+        // range: until it first moves the browser reports 0, which can
+        // lie within reach of one of its directions (down, at 1/7, on a
+        // hat of eight positions), and would read as that direction held.
+        // No position of a hat is at exactly 0 unless the layout says so.
+        Source::Hat { axis: index, at, .. } if axis(*index) == 0.0 && !at.contains(&0.0) => 0.0,
         Source::Hat { axis: index, at, within } => {
             let value = axis(*index);
             at.iter().any(|at| (value - at).abs() <= *within) as u8 as f64
@@ -198,6 +204,18 @@ mod tests {
         for (value, expected) in [(-1.0, 1.0), (-0.7143, 1.0), (1.0, 1.0), (-0.4286, 0.0), (0.7143, 0.0), (1.2857, 0.0)] {
             assert_eq!(pressed(&up, &raw(&[value], &[])), expected, "{value}");
         }
+    }
+
+    #[test]
+    fn a_hat_the_browser_has_not_seen_move_is_released() {
+        // The Ultimate 2C's d-pad down: within reach of 0.
+        let down = Source::Hat { axis: 0, at: vec![0.1428571428571428], within: 0.2857142857142857 };
+        assert_eq!(pressed(&down, &raw(&[0.0], &[])), 0.0);
+        assert_eq!(pressed(&down, &raw(&[0.1428571428571428], &[])), 1.0);
+        assert_eq!(pressed(&down, &raw(&[1.2857142857142856], &[])), 0.0);
+        // A hat with a position at 0 keeps it.
+        let middle = Source::Hat { axis: 0, at: vec![0.0], within: 0.1 };
+        assert_eq!(pressed(&middle, &raw(&[0.0], &[])), 1.0);
     }
 
     #[test]
