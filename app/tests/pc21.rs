@@ -45,24 +45,20 @@ fn clock(chrome: &mut Chrome) -> io::Result<f64> {
     Ok(value.as_f64().unwrap_or(f64::NAN))
 }
 
-/// How far off `heading` the nose is, and how it was turning when that
-/// was last worked out.
+/// The true heading, degrees, to a hundredth: the instrument's whole
+/// degrees are too coarse to tell how fast the nose is turning when the
+/// test looks every few hundredths of a second, as it does on a GPU.
+fn heading_now(chrome: &mut Chrome) -> io::Result<f64> {
+    let value = chrome.evaluate("JSON.parse(document.body.dataset.flight ?? '{}').heading")?;
+    Ok(value.as_f64().unwrap_or(f64::NAN))
+}
+
+/// How far off `heading` the nose was, and when.
 #[derive(Clone, Copy)]
 struct Off {
     degrees: f64,
-    /// Where the nose was, and when, at the start of the stretch its
-    /// turning is being measured over.
-    from: (f64, f64),
-    /// Degrees a second, over the last whole stretch.
-    rate: f64,
+    at: f64,
 }
-
-/// The least stretch of the simulation's time to measure the nose's
-/// turning over, s. The heading is read off the instrument in whole
-/// degrees, and on a GPU the test looks every few hundredths of a
-/// second: from one look to the next the heading either has not changed
-/// or has jumped a degree, which says nothing about how fast it turns.
-const RATE_OVER: f64 = 0.1;
 
 /// How far ahead of where the nose is the pilot looks, seconds of the
 /// simulation: ten frames at the most the page gives a frame. In the
@@ -73,16 +69,12 @@ const LOOK_AHEAD: f64 = 1.0;
 /// Rudder keys towards `heading`, looking `LOOK_AHEAD` ahead.
 fn steer(chrome: &mut Chrome, heading: f64, before: Off) -> io::Result<Off> {
     let at = clock(chrome)?;
-    let degrees = (readout(chrome, "hdg")? - heading + 540.0).rem_euclid(360.0) - 180.0;
-    let (from, rate) = if at - before.from.1 >= RATE_OVER {
-        ((degrees, at), (degrees - before.from.0) / (at - before.from.1))
-    } else {
-        (before.from, before.rate)
-    };
+    let degrees = (heading_now(chrome)? - heading + 540.0).rem_euclid(360.0) - 180.0;
+    let rate = if at > before.at { (degrees - before.degrees) / (at - before.at) } else { 0.0 };
     let ahead = degrees + LOOK_AHEAD * rate;
     chrome.key("KeyE", ahead < -1.0)?;
     chrome.key("KeyQ", ahead > 1.0)?;
-    Ok(Off { degrees, from, rate })
+    Ok(Off { degrees, at })
 }
 
 #[test]
@@ -98,7 +90,7 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> io::Result<()> {
 
     // On its wheels, the gear down, the engine idling.
     chrome.wait_for("document.getElementById('rpm').textContent > 0", Duration::from_secs(300))?;
-    let (field, runway) = (readout(chrome, "alt")?, readout(chrome, "hdg")?);
+    let (field, runway) = (readout(chrome, "alt")?, heading_now(chrome)?);
     assert!(readout(chrome, "ias")? < 3.0, "moving before the throttle is touched");
     assert_eq!(text(chrome, "gear")?, "DOWN");
     assert_eq!(text(chrome, "warning")?, "");
@@ -115,7 +107,7 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> io::Result<()> {
 
     // Power set in two stages, as on a turboprop: half to 40 knots, where
     // the rudder starts to bite, then full; down the runway to 100 knots.
-    let mut off = Off { degrees: 0.0, from: (0.0, clock(chrome)?), rate: 0.0 };
+    let mut off = Off { degrees: 0.0, at: clock(chrome)? };
     loop {
         assert!(Instant::now() < limit, "still at {} kt", readout(chrome, "ias")?);
         assert_eq!(text(chrome, "warning")?, "", "on the runway");

@@ -363,6 +363,9 @@ fn frame(app: &mut App, now: f64) {
         "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
         "datum_height": (datum_height * 1e4).round() / 1e4,
         "ground_speed": (telemetry.ground_speed * 100.0).round() / 100.0,
+        // To a hundredth of a degree, true: the instrument shows whole
+        // degrees, too coarse to tell how fast the nose is turning.
+        "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         // To the millisecond: the simulation's clock, by which a test
         // that steers the page reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
