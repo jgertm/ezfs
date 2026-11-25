@@ -2,11 +2,11 @@
   "backend": "WebGPU",
   "width": 1280,
   "height": 720,
-  "triangles": 807398,
+  "triangles": 825478,
   "draw_calls": 144,
-  "memory_mib": 201,
+  "memory_mib": 202,
   "bytes_written": 58083332,
-  "overdraw": 1.037,
+  "overdraw": 1.042,
   "fragment_operations": null,
   "passes": [
     {
@@ -44,7 +44,7 @@
     {
       "name": "scene",
       "draw_calls": 138,
-      "triangles": 788457,
+      "triangles": 806537,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 51609600
@@ -70,15 +70,15 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 570,
-      "texture_reads": 8,
+      "operations": 626,
+      "texture_reads": 9,
       "coverage": 1.0
     },
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 566,
-      "texture_reads": 8,
+      "operations": 622,
+      "texture_reads": 9,
       "coverage": 1.0
     },
     {
@@ -98,42 +98,42 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 737,
+      "operations": 741,
       "texture_reads": 4,
-      "coverage": 0.371
+      "coverage": 0.376
     },
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 472,
+      "operations": 476,
       "texture_reads": 12,
       "coverage": 0.022
     },
     {
       "name": "sky",
       "pass": "scene",
-      "operations": 148,
+      "operations": 179,
       "texture_reads": 2,
       "coverage": 0.625
     },
     {
       "name": "stars",
       "pass": "scene",
-      "operations": 7,
+      "operations": 11,
       "texture_reads": 0,
       "coverage": 0.019
     },
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 61,
-      "texture_reads": 1,
+      "operations": 215,
+      "texture_reads": 5,
       "coverage": 1.0
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 34,
+      "operations": 53,
       "texture_reads": 1,
       "coverage": 1.0
     }
