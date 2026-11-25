@@ -244,6 +244,18 @@ pub struct Metered {
     pub picture: f64,
     /// The illuminance where the camera is, log2 of lx.
     pub incident: f64,
+    /// The exposure the metered frame was drawn with, EV at ISO 100.
+    /// A reading comes back frames after the frame it is of, and the
+    /// frame drawn when one arrives is drawn before the exposure follows
+    /// it, so this need not be the exposure of the moment. The meter's
+    /// picture is read from exposed light (meter.wgsl), which holds less
+    /// the further the exposure is from right, so a reading speaks only
+    /// for its own exposure.
+    pub ev100: f32,
+    /// The number of the metered frame: `Renderer::frame` when it was
+    /// drawn. A reading of a frame drawn before the picture last changed
+    /// is of another picture.
+    pub frame: u64,
 }
 
 /// The work one pass of a frame asked of the GPU.

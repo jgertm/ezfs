@@ -97,6 +97,10 @@ struct App {
     field: Option<(glam::DVec3, bool)>,
     /// The camera's exposure, which follows the scene's light.
     exposure: render::metering::Exposure,
+    /// The renderer's number for the first frame of the picture as it
+    /// is now: the meter's readings of earlier frames are of another
+    /// picture, and are not used (`Metered::frame`).
+    picture_from: u64,
     /// Draw nothing until the picture is complete.
     still: bool,
     /// The flight moves only when asked: see `step`.
@@ -324,6 +328,7 @@ fn frame(app: &mut App, now: f64) {
     drop(cache);
     if !complete {
         app.exposure.settled = false;
+        app.picture_from = app.renderer.frame();
     }
     // The heights for the terrain's shadows, around the camera, made
     // again once it has moved on or the terrain has come in.
@@ -335,6 +340,8 @@ fn frame(app: &mut App, now: f64) {
         let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid);
         app.renderer.set_heightfield(&field);
         app.field = Some((view.camera_pos, complete));
+        // The shadows change with it.
+        app.picture_from = app.renderer.frame();
     }
     let settled = complete && app.exposure.settled;
     if settled != app.settled {
@@ -421,7 +428,7 @@ fn frame(app: &mut App, now: f64) {
             let reading = measure::probe(&app.measuring.probe, luminances, probe_view, width, height);
             set_body(&app.window, "data-probe", serde_json::to_string(&reading).ok().as_deref());
         }
-        if let Some(reading) = stats.metered {
+        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from) {
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
         }
         // Nothing was drawn if the surface was not ready; keep the last counts.
@@ -1133,6 +1140,7 @@ async fn run() -> Result<(), JsValue> {
         frames: hud::FrameCounter::default(),
         settled: false,
         exposure: render::metering::Exposure::default(),
+        picture_from: 0,
         field: None,
         still: start.still,
         stepped: start.stepped,

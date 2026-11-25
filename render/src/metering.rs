@@ -50,6 +50,17 @@
 //! That is the eye's quick adaptation; its slow dark adaptation, over
 //! tens of minutes, is not modelled. A picture that must not change,
 //! `still`, jumps to it.
+//!
+//! A reading is of the light as exposed (meter.wgsl), and holds less the
+//! further the exposure it was drawn with is from right: a moonless
+//! night drawn at the day's exposure is mostly below what the scene's
+//! 16-bit floats hold. So a reading speaks only for the exposure it was
+//! drawn with (`Metered::ev100`), and the exposure has settled when the
+//! meter, reading a frame drawn at an exposure, asks for that exposure
+//! again. A `still` picture goes from the default exposure through what
+//! each reading asks for until one does, and then stays there: the
+//! exposure it settles at follows from the scene and nothing else, not
+//! from how many frames the readings took to come back.
 
 use crate::Metered;
 
@@ -157,10 +168,15 @@ impl Default for Exposure {
 const SETTLED: f32 = 0.02;
 
 /// The exposure after a reading, `dt` seconds after the last. The first
-/// reading, and every one in a `still` picture, is taken at once.
+/// reading, and every one in a `still` picture, is taken at once, until
+/// a still picture has settled: then it keeps its exposure.
 pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exposure {
     let wanted = target(reading);
-    let ev100 = if still || !exposure.metered {
+    // Whether the frame read asks for the exposure it was drawn with.
+    let agrees = (wanted - reading.ev100).abs() < SETTLED;
+    let ev100 = if still && exposure.settled && agrees {
+        exposure.ev100
+    } else if still || !exposure.metered {
         wanted
     } else {
         let share = rods(adapting_luminance(reading));
@@ -170,7 +186,8 @@ pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exp
     Exposure {
         ev100,
         metered: true,
-        settled: (wanted - exposure.ev100).abs() < SETTLED,
+        // And the exposure from now on is that one, near enough.
+        settled: agrees && (ev100 - reading.ev100).abs() < SETTLED,
     }
 }
 
@@ -184,6 +201,8 @@ mod tests {
         Metered {
             picture: -24.0,
             incident: e.log2(),
+            ev100: 0.0,
+            frame: 0,
         }
     }
 
@@ -204,7 +223,7 @@ mod tests {
     fn day_is_exposed_for_its_light() {
         assert!((target(lx(78_000.0)) - 13.6).abs() < 0.05, "{}", target(lx(78_000.0)));
         // Looking into a bright sky, the picture sets it.
-        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2() };
+        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2(), ev100: 0.0, frame: 0 };
         assert!((target(sunset) - 13.6).abs() < 0.05);
         assert_eq!(darkening(3900.0), 0.0);
         assert!(darkening(200.0) < 0.1);
@@ -233,17 +252,63 @@ mod tests {
         assert!(stars > 0.001, "{stars}");
     }
 
+    /// A meter whose picture holds only what the exposure `ev100` it is
+    /// drawn with lets through, as the scene's 16-bit floats do: light
+    /// more than `range` stops below middle grey is lost, and reads as
+    /// the darkest the meter reads.
+    fn meter(e: f64, scene: f64, range: f64, ev100: f32) -> Metered {
+        let floor = (1.2 * (ev100 as f64).exp2() * KEY).log2() - range;
+        let picture = if scene.log2() < floor { -24.0 } else { scene.log2() };
+        Metered { picture, incident: e.log2(), ev100, frame: 0 }
+    }
+
     #[test]
     fn still_pictures_settle_at_once_and_others_adapt() {
         let night = lx(0.25);
         let first = update(Exposure::default(), night, 0.016, true);
         assert!(!first.settled);
-        let second = update(first, night, 0.016, true);
+        let second = update(first, Metered { ev100: first.ev100, ..night }, 0.016, true);
         assert!(second.settled && second.ev100 == first.ev100);
         // Flying, a change of scene is followed over a fraction of a
         // second.
         let day = update(Exposure::default(), lx(80_000.0), 0.016, false);
         let later = update(day, night, 0.1, false);
         assert!(later.ev100 < day.ev100 && later.ev100 > target(night));
+    }
+
+    /// A still picture settles where the meter, reading a frame drawn at
+    /// an exposure, asks for that exposure: not on a second reading of a
+    /// frame drawn before the exposure moved, which comes back as often
+    /// as not, and asks again for what the first did.
+    #[test]
+    fn a_still_picture_settles_where_its_reading_agrees_with_its_exposure() {
+        // A moonless night whose sky, 1e-3 cd/m², is brighter than the
+        // light on the ground gives, read through a scene that holds 12
+        // stops below middle grey.
+        let read = |ev100: f32| meter(0.001, 1e-3, 12.0, ev100);
+        // Readings of the frames as drawn, each some frames late, and
+        // with each arriving frame drawn before the exposure moves.
+        let settle = |lag: usize| {
+            let mut exposure = Exposure::default();
+            let mut drawn = vec![exposure.ev100; lag + 1];
+            for _ in 0..100 {
+                exposure = update(exposure, read(drawn[0]), 0.016, true);
+                if exposure.settled {
+                    return exposure.ev100;
+                }
+                drawn.remove(0);
+                drawn.push(exposure.ev100);
+            }
+            panic!("not settled: {exposure:?}");
+        };
+        let settled = settle(0);
+        // Where the meter, drawn at it, asks for it.
+        assert!((target(read(settled)) - settled).abs() < SETTLED, "{settled}");
+        // Read at the day's exposure the sky is lost, and the light on
+        // the ground alone asks for another exposure.
+        assert!((target(read(Exposure::default().ev100)) - settled).abs() > 0.5);
+        for lag in 1..4 {
+            assert_eq!(settle(lag), settled, "{lag} frames late");
+        }
     }
 }

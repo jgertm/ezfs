@@ -577,7 +577,14 @@ they are free to change, and have not been yet.
   moonlit one, both darker than day, and the moonless one is still in
   sight on a display. Flying, the exposure follows over a fraction of a
   second; in a still picture it jumps there, and the page says the
-  picture is settled only once it has.
+  picture is settled only once it has. The meter reads light as it was
+  exposed, and a frame drawn far from the right exposure loses the dark
+  of a night in the scene's 16-bit floats, so each reading is taken
+  with the exposure and the number of the frame it is of: the exposure
+  has settled when a frame drawn at it reads as asking for it, and
+  readings of frames from before the picture last changed are dropped.
+  So where a still picture settles follows from the scene alone, not
+  from how many frames late the readings came back.
 - **Night vision.** In dim light colour fades and turns blue, as the rods
   take over from the cones (Krawczyk, Myszkowski and Seidel, 2005), in
   `render/shaders/tonemap.wgsl`. It changes colour, not brightness.

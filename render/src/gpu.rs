@@ -1578,8 +1578,11 @@ pub struct Renderer {
     tone_buffer: wgpu::Buffer,
     pipelines: Pipelines,
     targets: Targets,
-    /// The meter's reading on its way back, if one is.
-    metering: Option<Readback>,
+    /// The meter's reading on its way back, if one is, with the exposure
+    /// of the frame it is of.
+    metering: Option<(Readback, f32, u64)>,
+    /// The number of the next frame drawn.
+    frame: u64,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -1851,6 +1854,7 @@ impl Renderer {
             frame_buffer,
             tone_buffer,
             metering: None,
+            frame: 0,
             probe_asked: None,
             probing: None,
             pipelines,
@@ -1950,6 +1954,11 @@ impl Renderer {
     pub fn set_stars(&mut self, stars: &[Star]) {
         self.stars = star_buffer(&self.device, stars);
         self.star_count = stars.len() as u32;
+    }
+
+    /// The number the next frame drawn will have, as `Metered::frame`.
+    pub fn frame(&self) -> u64 {
+        self.frame
     }
 
     /// Whether the GPU time of each pass is measured: `PassStats::gpu_ms`.
@@ -2229,12 +2238,13 @@ impl Renderer {
             self.probing = Some((Readback::start(buffer), count, uniform.exposure[0]));
         }
         if let Some(buffer) = meter_buffer {
-            self.metering = Some(Readback::start(buffer));
+            self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
         }
         if let Some(buffer) = count_buffer {
             self.counting.asked = false;
             self.counting.reading = Some((Readback::start(buffer), self.config.width, self.config.height));
         }
+        self.frame += 1;
         stats
     }
 
@@ -2350,11 +2360,14 @@ impl Renderer {
     /// The meter's reading that has arrived since this was last called,
     /// if one did. It is of a frame a few frames back.
     fn metered(&mut self) -> Option<Metered> {
-        let reading = match self.metering.as_ref()?.poll() {
+        let (readback, ev100, frame) = self.metering.as_ref()?;
+        let reading = match readback.poll() {
             Read::Waiting => return None,
             Read::Done(bytes) => Some(Metered {
                 picture: meter_reading(bytes[0], bytes[1]),
                 incident: meter_reading(bytes[2], bytes[3]),
+                ev100: *ev100,
+                frame: *frame,
             }),
             Read::Failed => None,
         };

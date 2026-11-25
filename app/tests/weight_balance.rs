@@ -15,9 +15,33 @@ use page::{click, fill, flight, frames, menu, number, open, press};
 const POUND: f64 = 0.453_592_37;
 const INCH: f64 = 0.0254;
 
+/// The height of the airframe's datum once it has come to rest on its
+/// springs: the same to a tenth of a millimetre over a second of the
+/// simulation's clock. The picture settles when the terrain and the
+/// exposure have, which on a fast GPU is before the aircraft dropped
+/// at the start has stopped bouncing.
+fn at_rest(chrome: &mut browser::Chrome) -> io::Result<f64> {
+    let start = std::time::Instant::now();
+    let mut last = flight(chrome)?;
+    loop {
+        frames(chrome, 1)?;
+        let now = flight(chrome)?;
+        let (h0, h1) = (last["datum_height"].as_f64().unwrap(), now["datum_height"].as_f64().unwrap());
+        let elapsed = now["utc"].as_f64().unwrap() - last["utc"].as_f64().unwrap();
+        if elapsed >= 1.0 {
+            if (h1 - h0).abs() < 1e-4 {
+                return Ok(h1);
+            }
+            last = now;
+        }
+        assert!(start.elapsed() < Duration::from_secs(600), "the aircraft did not come to rest: {last}");
+    }
+}
+
 #[test]
 fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
     let (_server, chrome) = &mut open("still")?;
+    let height = at_rest(chrome)?;
     let before = flight(chrome)?;
     assert_eq!(before["aircraft"], "Cessna 172S Skyhawk SP");
     // The reference loading: 2550 lb at FS 44.0.
@@ -87,7 +111,6 @@ fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
 
     // 618 lb lighter, and the weight further forward: the springs let the
     // airframe up, the nose most.
-    let height = before["datum_height"].as_f64().unwrap();
     chrome.wait_for(
         &format!("JSON.parse(document.body.dataset.flight).datum_height > {}", height + 0.002),
         Duration::from_secs(600),
