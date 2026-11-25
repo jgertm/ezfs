@@ -49,12 +49,23 @@ pub fn finite(value: f64) -> f64 {
     if value.is_finite() { value } else { 0.0 }
 }
 
+/// An axis that rests further from 0 than this cannot be at exactly 0
+/// by being at rest: see `pressed`.
+const UNSEEN: f64 = 0.5;
+
 /// How far a button of the standard layout is pressed, 0..1, on a pad as
 /// the browser reports it.
 pub fn pressed(source: &Source, raw: &Pad) -> f64 {
     let axis = |i: usize| finite(raw.axes.get(i).copied().unwrap_or(0.0));
     match source {
         Source::Button(index) => finite(raw.buttons.get(*index).copied().unwrap_or(0.0)).clamp(0.0, 1.0),
+        // A browser reports exactly 0 for an axis it has not yet seen
+        // move, wherever the axis rests. For a trigger that rests at an
+        // end of its travel that would read as half pressed from the
+        // moment the page loads until the trigger is first touched, so
+        // exactly 0 is taken for rest there. A trigger passing through
+        // the middle reads as released for at most a frame.
+        Source::Axis { axis: index, rest, .. } if rest.abs() > UNSEEN && axis(*index) == 0.0 => 0.0,
         Source::Axis { axis: index, rest, full } if full != rest => {
             ((axis(*index) - rest) / (full - rest)).clamp(0.0, 1.0)
         }
@@ -106,10 +117,22 @@ pub struct Known {
 /// To add one: set the pad up on the page (M), open the page with `?pad`
 /// and copy the id and the saved layout from the readout into an entry.
 ///
-/// There is none yet. The 8BitDo Ultimate 2C Wireless over Bluetooth on
-/// macOS in Chrome is such a pad, but all that is known of it so far is
-/// what a wrong guess made of it, which does not pin its axes down.
-pub const KNOWN: &[Known] = &[];
+/// An entry holds for the browser and system it was read on: another
+/// browser may name the pad differently, which then does not match, or
+/// number its axes differently.
+pub const KNOWN: &[Known] = &[Known {
+    // Firefox's form of the id: vendor, product, name.
+    id_contains: "2dc8-301b-8BitDo Ultimate 2C Wireless",
+    source: "the owner's ?pad readout after setting the pad up, Firefox 160 on macOS, 2026-11-25. \
+             The triggers rest at +1 and go to -1; the d-pad is a hat on axis 0, of which only up \
+             and down were asked for.",
+    layout: r#"{"axes":[{"axis":1,"invert":false},{"axis":2,"invert":false},{"axis":3,"invert":false},null],
+        "buttons":[{"Button":0},{"Button":1},{"Button":3},{"Button":4},{"Button":6},{"Button":7},
+        {"Axis":{"axis":6,"rest":1.0,"full":-1.0}},{"Axis":{"axis":5,"rest":1.0,"full":-1.0}},
+        {"Button":10},{"Button":11},null,null,
+        {"Hat":{"axis":0,"at":[-1.0],"within":0.2857142857142857}},
+        {"Hat":{"axis":0,"at":[0.1428571428571428],"within":0.2857142857142857}},null,null,null]}"#,
+}];
 
 /// The layout `table` has for a pad with this id, if any.
 pub fn known_in(table: &[Known], id: &str) -> Option<Layout> {
@@ -149,7 +172,16 @@ mod tests {
         // A trigger that rests at -1.
         let trigger = Source::Axis { axis: 0, rest: -1.0, full: 1.0 };
         assert_eq!(pressed(&trigger, &raw(&[-1.0], &[])), 0.0);
-        assert_eq!(pressed(&trigger, &raw(&[0.0], &[])), 0.5);
+        assert_eq!(pressed(&trigger, &raw(&[0.001], &[])), 0.5005);
+        // Exactly 0 is an axis the browser has not seen move yet: the
+        // trigger is not half pressed, it has not been touched.
+        assert_eq!(pressed(&trigger, &raw(&[0.0], &[])), 0.0);
+        // The same for one that rests at the other end, as the 8BitDo
+        // Ultimate 2C's do.
+        let upside_down = Source::Axis { axis: 0, rest: 1.0, full: -1.0 };
+        assert_eq!(pressed(&upside_down, &raw(&[0.0], &[])), 0.0);
+        assert_eq!(pressed(&upside_down, &raw(&[1.0], &[])), 0.0);
+        assert_eq!(pressed(&upside_down, &raw(&[-1.0], &[])), 1.0);
         assert_eq!(pressed(&trigger, &raw(&[1.0], &[])), 1.0);
         // D-pad up on an axis that has down at its other end.
         let up = Source::Axis { axis: 0, rest: 0.0, full: -1.0 };

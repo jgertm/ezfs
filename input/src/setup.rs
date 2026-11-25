@@ -510,9 +510,9 @@ mod tests {
         assert_eq!(layout.buttons[10], None);
 
         // And the pad reads as a standard one.
-        let pad = apply(&layout, &with(&[(1, -0.5), (0, 0.25), (4, 0.0), (9, HAT[0])], &[1, 10]));
+        let pad = apply(&layout, &with(&[(1, -0.5), (0, 0.25), (4, 0.5), (9, HAT[0])], &[1, 10]));
         assert_eq!(pad.axes, [0.25, 0.5, 0.0, 0.0]);
-        assert_eq!((pad.buttons[6], pad.buttons[7]), (0.0, 0.5));
+        assert_eq!((pad.buttons[6], pad.buttons[7]), (0.0, 0.75));
         assert_eq!((pad.buttons[12], pad.buttons[13]), (1.0, 0.0));
         assert_eq!((pad.buttons[0], pad.buttons[8], pad.buttons[9]), (1.0, 1.0, 0.0));
         let rest = apply(&layout, &resting());
