@@ -363,7 +363,9 @@ fn frame(app: &mut App, now: f64) {
         "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
         "datum_height": (datum_height * 1e4).round() / 1e4,
         "ground_speed": (telemetry.ground_speed * 100.0).round() / 100.0,
-        "utc": app.flight.utc.round(),
+        // To the millisecond: the simulation's clock, by which a test
+        // that steers the page reckons, whatever the frame rate.
+        "utc": (app.flight.utc * 1000.0).round() / 1000.0,
     })
     .to_string();
     if shown != app.flight_shown {

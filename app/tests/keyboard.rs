@@ -8,9 +8,12 @@
 //! positions from the body's `data-controls`, speed, altitude, heading
 //! and engine speed from the instrument readouts.
 //!
-//! Chrome draws on the CPU, a frame in a good part of a second, and the
-//! page gives the simulation at most a tenth of a second for each, so
-//! the half minute of flight takes minutes.
+//! Under the software renderer Chrome draws a frame in a good part of a
+//! second, and the page gives the simulation at most a tenth of a second
+//! for each, so the half minute of flight takes minutes; on a GPU it
+//! runs in real time, many frames to each of the test's looks at the
+//! page. So the test reckons in the simulation's time, the page's
+//! `data-flight` clock, not in frames.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -38,16 +41,35 @@ fn frame(chrome: &mut Chrome) -> io::Result<()> {
     chrome.evaluate("new Promise(done => requestAnimationFrame(() => done(true)))").map(|_| ())
 }
 
+/// The simulation's clock, s.
+fn clock(chrome: &mut Chrome) -> io::Result<f64> {
+    let value = chrome.evaluate("JSON.parse(document.body.dataset.flight ?? '{}').utc")?;
+    Ok(value.as_f64().unwrap_or(f64::NAN))
+}
+
+/// How far off `heading` the nose was, and when.
+#[derive(Clone, Copy)]
+struct Off {
+    degrees: f64,
+    at: f64,
+}
+
+/// How far ahead of where the nose is the pilot looks, seconds of the
+/// simulation: six frames at the most the page gives a frame.
+const LOOK_AHEAD: f64 = 0.6;
+
 /// A pilot's feet, with keys for pedals: holds the key that turns the
-/// nose towards `heading` (degrees), looking a few frames ahead at where
+/// nose towards `heading` (degrees), looking `LOOK_AHEAD` ahead at where
 /// the nose is going, since a key is all or nothing. `before` is how far
-/// off the nose was a frame ago; returns how far off it is now.
-fn steer(chrome: &mut Chrome, heading: f64, before: f64) -> io::Result<f64> {
-    let off = (readout(chrome, "hdg")? - heading + 540.0).rem_euclid(360.0) - 180.0;
-    let ahead = off + 6.0 * (off - before);
+/// off the nose was at the last look; returns how far off it is now.
+fn steer(chrome: &mut Chrome, heading: f64, before: Off) -> io::Result<Off> {
+    let at = clock(chrome)?;
+    let degrees = (readout(chrome, "hdg")? - heading + 540.0).rem_euclid(360.0) - 180.0;
+    let rate = if at > before.at { (degrees - before.degrees) / (at - before.at) } else { 0.0 };
+    let ahead = degrees + LOOK_AHEAD * rate;
     chrome.key("KeyE", ahead < -1.0)?;
     chrome.key("KeyQ", ahead > 1.0)?;
-    Ok(off)
+    Ok(Off { degrees, at })
 }
 
 #[test]
@@ -79,12 +101,12 @@ fn the_keyboard_takes_off_from_the_default_start() -> io::Result<()> {
 
     // Down the runway, steering with the rudder keys, to 55 knots.
     let mut fastest_rpm: f64 = 0.0;
-    let mut off = 0.0;
+    let mut off = Off { degrees: 0.0, at: clock(chrome)? };
     loop {
         assert!(Instant::now() < limit, "still at {} kt", readout(chrome, "ias")?);
         assert_eq!(warning(chrome)?, "", "on the runway");
         off = steer(chrome, runway, off)?;
-        assert!(off.abs() < 20.0, "swerved {off} degrees off the runway");
+        assert!(off.degrees.abs() < 20.0, "swerved {} degrees off the runway", off.degrees);
         fastest_rpm = fastest_rpm.max(readout(chrome, "rpm")?);
         if readout(chrome, "ias")? >= 55.0 {
             break;
