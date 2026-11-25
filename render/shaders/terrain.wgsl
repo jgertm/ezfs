@@ -75,21 +75,34 @@ fn vs(in: VsIn) -> VsOut {
     );
 }
 
-fn hash(p: vec2f) -> f32 {
-    var q = fract(vec3f(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
+// Values from 0 to 1 at the four corners of a cell of whole-number
+// coordinates, (0, 0), (1, 0), (0, 1) and (1, 1) from it: an integer
+// hash, Chris Wellons's "lowbias32" (2018,
+// https://nullprogram.com/blog/2018/07/31/), of the coordinates mixed by
+// multiplying them with odd constants. A corner has the same value
+// whichever of its four cells it is worked out for, on any GPU. A hash in
+// floating point does not: it turns the smallest difference in rounding
+// into a different value, and a compiler may round the same expression
+// differently where it is inlined. Under NVIDIA's Vulkan driver the
+// floating-point hash gave a corner different values in different cells,
+// and the ground a seam along every cell's edge.
+fn corners(cell: vec2f) -> vec4f {
+    let c = bitcast<vec2u>(vec2i(cell));
+    let x = vec4u(c.x, c.x + 1u, c.x, c.x + 1u);
+    let y = vec4u(c.y, c.y, c.y + 1u, c.y + 1u);
+    var h = (x * 0x9e3779b1u) ^ (y * 0x85ebca77u);
+    h = (h ^ (h >> vec4u(16u))) * 0x7feb352du;
+    h = (h ^ (h >> vec4u(15u))) * 0x846ca68bu;
+    h = h ^ (h >> vec4u(16u));
+    // The top 24 bits, which a float holds exactly.
+    return vec4f(h >> vec4u(8u)) / 16777216.0;
 }
 
 fn noise(p: vec2f) -> f32 {
-    let cell = floor(p);
+    let h = corners(floor(p));
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash(cell), hash(cell + vec2f(1.0, 0.0)), u.x),
-        mix(hash(cell + vec2f(0.0, 1.0)), hash(cell + vec2f(1.0, 1.0)), u.x),
-        u.y,
-    );
+    return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
 }
 
 // How much of a pattern with the given feature size survives at this
