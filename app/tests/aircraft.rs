@@ -42,7 +42,7 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     press(chrome, "KeyL")?;
     assert_eq!(menu(chrome)?, "Aircraft");
     let listed = manifest(chrome, "assets/aircraft.json")?;
-    assert_eq!(listed, serde_json::json!([["c172sp", "Cessna 172S Skyhawk SP"]]));
+    assert_eq!(listed, serde_json::json!([["c172sp", "Cessna 172S Skyhawk SP"], ["pc21", "Pilatus PC-21"]]));
     assert_eq!(offered(chrome)?, listed);
     let picture = chrome.evaluate("document.querySelector('#menu button.aircraft img').complete && document.querySelector('#menu button.aircraft img').naturalWidth > 0")?;
     assert_eq!(picture, serde_json::json!(true), "the preview picture did not load");

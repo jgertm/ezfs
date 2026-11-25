@@ -581,13 +581,30 @@ hidden in the code: the module named says the same.
     not flow from below, and casts no sidewash on the fin.
 - **Propulsion** (`sim/src/propulsion.rs`): the propeller's induced
   velocity is uniform over the disc, without swirl in its own inflow,
-  and its tips have only the sections' compressibility rule. The engine
-  runs at best-power mixture always; its fuel flow is that of a leaned
-  engine in cruise; fuel burnt does not lighten the aircraft or empty the
-  tanks (Loading, below); it can be starved (`Controls::cutoff`) but not
-  stopped or started otherwise.
+  and its tips have only the sections' compressibility rule: no wave
+  drag past their critical Mach number, which a turboprop's tips reach
+  (the PC-21's are at Mach 0.74 standing still and 0.85 at its top
+  speed, so its propeller comes out too efficient and the fit makes up
+  for it). The piston engine runs at best-power mixture always; its fuel
+  flow is that of a leaned engine in cruise. The turboprop is one lagged
+  state: no ground idle, beta range or reverse, no start, no torque, ITT
+  or gas generator limits beyond its power limits, and its low-speed
+  power limit is a straight line in airspeed between two fitted speeds.
+  A governed propeller keeps its blades where they are when the fuel is
+  cut, rather than feathering. Fuel burnt does not lighten the aircraft
+  or empty the tanks (Loading, below); an engine can be starved
+  (`Controls::cutoff`) but not stopped or started otherwise.
+- **Landing gear** (`sim/src/ground.rs`): a strut is a linear spring, or
+  two in series for a two-stage one, with linear damping, not a gas
+  spring. Retractable gear carries load only down and locked; its drag
+  goes in proportion to its position, without the doors'. A gear-up
+  landing is a crash.
 - **Controls.** The elevator floats on its hinge moments without
-  inertia or friction; ailerons and rudder are plain positions.
+  inertia or friction; ailerons, spoilers and rudder are plain
+  positions. There is one elevator trim tab input and no rudder trim:
+  geared (Flettner) tabs, a tab that moves with an airbrake and automatic
+  yaw compensation are drawn but not flown. An airbrake is drag only,
+  with no pitching moment of its own.
 - **Loading** (`sim/src/loading.rs`). Loads are point masses at their
   stations (a pair of seats or tanks two half masses). The inertia of a
   loading is the reference loading's with its loads swapped for the new
@@ -649,11 +666,12 @@ hidden in the code: the module named says the same.
 
 ## Aircraft
 
-The simulator flies the Cessna 172S in `assets/aircraft/c172sp/`: its
-flight model is `flight.json`, which the build makes from `airframe.toml`
-(the geometry) and `flight.toml` (what geometry cannot give), and its
-shape is `c172sp.glb`, a glTF binary that the build makes from `model.py`
-with a pinned Blender. `assets/aircraft/README.md` is the contract for
+The simulator flies the Cessna 172S in `assets/aircraft/c172sp/` and the
+Pilatus PC-21 in `assets/aircraft/pc21/`, chosen from the aircraft menu
+(L) or with `aircraft=` in the page's query. Each one's flight model is
+`flight.json`, which the build makes from `airframe.toml` (the geometry)
+and `flight.toml` (what geometry cannot give), and its shape is a glTF
+binary that the build makes from `model.py` with a pinned Blender. `assets/aircraft/README.md` is the contract for
 these files and says how to add an aircraft; `tools/blender/README.md`
 describes the model build.
 
@@ -680,9 +698,17 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   Wieselsberger (`sim/tests/wing.rs`).
 - **Propulsion.** A blade-element propeller with a momentum inflow, on a
   piston engine whose power follows manifold pressure, speed and air
-  density. Thrust, torque, slipstream over the tail, P-factor and
-  gyroscopic moments come out of it; static RPM is what the propeller
-  holds the engine to.
+  density, or on a turboprop: a flat-rated gas generator that lags the
+  power lever, limited by airspeed and by its inlet's pressure and
+  temperature. A propeller is fixed-pitch, or governed to a speed between
+  its low pitch stop and feather. Thrust, torque, slipstream over the
+  tail, P-factor and gyroscopic moments come out of it, along whatever
+  axis the shaft has; static RPM is what the propeller holds the engine
+  to.
+- **Gear and airbrake.** Retractable gear goes up and down at its own
+  rate, not with weight on the wheels, and takes its drag with it; an
+  airbrake comes out at its rate. Roll spoilers rise with the up-going
+  aileron.
 - **Controls.** Flaps are a control. The elevator floats where its hinge
   moment is zero, which the trim tab sets: stick position is how far
   the pilot has moved it from there, so the stick's centre is "hands
@@ -697,11 +723,12 @@ propeller blade corrections, engine friction), each with its meaning,
 range and source. `bazelisk run //assets/aircraft/c172sp:flight_fit`
 adjusts the ones marked for it, within their ranges, to the handbook's
 figures in `reference/`, and writes the values and a record of the fit
-back into `flight.toml`. The tests then hold the built model to 299
-handbook figures (`performance_test.rs`) and to published stability
-derivatives and expected handling (`handling_test.rs`);
-`assets/aircraft/c172sp/README.md` has the outcome and what could not be
-matched.
+back into `flight.toml`. The tests then hold the 172S's built model to
+299 handbook figures (`performance_test.rs`) and to published stability
+derivatives and expected handling (`handling_test.rs`), and the PC-21's
+to the 18 figures Pilatus and its type certificate publish (its flight
+manual is not public); each aircraft's README has the outcome and what
+could not be matched.
 
 The step takes about 22 microseconds natively in cruise and 40 near the
 ground (`bazelisk run -c opt //flightlab:bench`), half a percent to one
@@ -718,10 +745,11 @@ percent of real time, and allocates nothing.
   with its `reference_cg` at the simulation's position. The cockpit
   camera sits at the model's `pilot_eye`.
 - **Moving parts.** Each frame the app poses the model's nodes from the
-  flight: elevator, ailerons, rudder and trim tab from the controls, the
-  nose wheel from the pedals, the propeller from engine speed, the wheels
-  from the distance rolled, and the gear legs from how far the flight
-  model's springs are pressed in. The elevator and the flaps are drawn where the
+  flight: elevator, ailerons, spoilers, rudder and trim tab from the
+  controls, the nose wheel from the pedals, the propeller from engine
+  speed, the wheels from the distance rolled, retractable gear, its doors
+  and an airbrake from where the flight model has them, and the gear
+  legs from how far the flight model's springs are pressed in. The elevator and the flaps are drawn where the
   flight model has them, not where the stick and the lever are.
 - **Standing.** The flight model's gear springs start where the model's
   wheels hang with no weight on them and are as stiff as it takes to

@@ -462,11 +462,13 @@ def tail_station(airframe, bl):
     thickness = g.lerp(stab["thickness_ratio"], stab["tip_thickness_ratio"], min(1.0, bl / stab["tip_bl"]))
     horn = bl >= elev["horn_bl"]
     split = elev["horn_front_fs"] if horn else stab["hinge_fs"]
+    # Set at its incidence about the hinge line.
+    inc = math.radians(stab.get("incidence", 0.0))
     return {
-        "le": (lead, bl, stab["wl"]),
-        "chord": chord,
-        "chord_dir": AFT,
-        "up": UP,
+        "le": (lead, bl, stab["wl"] + (stab["hinge_fs"] - lead) * math.tan(inc)),
+        "chord": chord / math.cos(inc),
+        "chord_dir": (math.cos(inc), 0.0, -math.sin(inc)),
+        "up": (math.sin(inc), 0.0, math.cos(inc)),
         "section": g.naca4(0.0, 0.4, thickness * min(1.0, 900.0 / chord) ** 0.3),
         "split": min(max((split - lead) / chord, 0.01), 0.97),
     }
@@ -498,7 +500,8 @@ def tail_parts(airframe):
     ] + horn
     tab_mesh = [piece("paint_base", g.surface([cut(bl, tab_x(bl)) for bl in (tab["inboard_bl"], tab["outboard_bl"])], chordwise=3))]
     tab_mid = (tab["inboard_bl"] + tab["outboard_bl"]) / 2
-    tab_pivot = (tab["front_fs"], tab_mid, stab["wl"])
+    tab_pivot = (tab["front_fs"], tab_mid,
+                 stab["wl"] + (stab["hinge_fs"] - tab["front_fs"]) * math.tan(math.radians(stab.get("incidence", 0.0))))
     hinge = (stab["hinge_fs"], 0.0, stab["wl"])
     # Both elevator halves have a tab; the right one carries the trim.
     return [

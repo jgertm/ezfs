@@ -50,3 +50,19 @@ aircraft_reference(
     documents = "reference/documents.toml",
     visibility = ["//visibility:public"],
 )
+
+aircraft_flight(
+    name = "flight",
+    airframe = "airframe.toml",
+    fit = "fit.rs",
+    flight = "flight.toml",
+    handbook = "handbook.rs",
+    model = ":pc21",
+    reference = ":reference",
+    test_srcs = [
+        "flight_test.rs",
+        "loading_test.rs",
+        "performance_test.rs",
+    ],
+    visibility = ["//visibility:public"],
+)

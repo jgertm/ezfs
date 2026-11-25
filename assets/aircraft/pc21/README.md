@@ -1,26 +1,32 @@
 # Pilatus PC-21
 
-A tandem-seat turboprop trainer: PT6A-68B of 1600 SHP, five-blade
-propeller, retractable tricycle gear, hydraulic ailerons with roll
-spoilers, a ventral airbrake, a side-opening canopy. Modelled clean (no
-pylons), exterior only, in a plain generic livery.
+A tandem-seat turboprop trainer: a PT6A-68B of 1194 kW (1600 SHP), a
+five-blade constant-speed propeller, retractable tricycle gear,
+hydraulic ailerons with roll spoilers, a ventral airbrake and a canopy
+hinged on the right. Modelled clean (no pylons or stores), exterior only,
+in a plain generic livery.
 
-    bazelisk build //assets/aircraft/pc21                     # pc21.glb
-    bazelisk build //assets/aircraft/pc21:pc21_four_view      # side, top, front, quarter on one sheet
-    bazelisk build //assets/aircraft/pc21:pc21_preview_deflected
-    bazelisk build //assets/aircraft/pc21:pc21_preview_gear_up
+    bazelisk build //assets/aircraft/pc21:all
+    bazelisk build //assets/aircraft/pc21:pc21_four_view          # side, top, front, quarter
+    bazelisk build //assets/aircraft/pc21:pc21_preview_gear_up    # gear up, from five sides with below
+    bazelisk build //assets/aircraft/pc21:pc21_preview_deflected  # every surface, the canopy and airbrake open
+    bazelisk run //assets/aircraft/pc21:flight_fit                # fit flight.toml to the published figures
     bazelisk test //assets/aircraft/pc21:all
+
+The page flies it with `aircraft=pc21`, or from the aircraft menu (L).
+File formats and the contract are in `../README.md`.
 
 ## Sources
 
-The flight manual (Pilatus report 02255) and maintenance manual are not
-public. What is:
+The flight manual (Pilatus report 02255) and the maintenance manual are
+not public. What is:
 
 | Key | Document | What it gives |
 |---|---|---|
-| `tcds` | FOCA type certificate data sheet F 56-35, issue 9 (2026) | Engine and propeller, limitations, weights, centre of gravity limits in percent MAC, every control surface travel, the datum |
+| `tcds` | FOCA type certificate data sheet F 56-35, issue 9 (2026) | Engine and propeller ratings, limitations, weights, centre of gravity limits in percent MAC, every control surface travel, the datum |
 | `tcds_uk` | UK CAA data sheet FA 80, issue 2 (2020) | Span, length, height, wing area, the mean aerodynamic chord (1.785 m), the canopy hinged on the right |
-| `plan` | Pilatus's PC-21 model building plan, with tool drawing 5061021030 at 1:20 | Almost all geometry: frame stations from the firewall, heights from the fuselage reference plane, sections of wing, tail and fuselage, thrust line, dihedral, gear at empty weight |
+| `engine` | EASA engine data sheet IM.E.38, PT6A-68 series (2016), which reproduces Transport Canada's E-24 | The PT6A-68B's 1194 kW and 1014 N of jet thrust, its flat-rating temperature (30.8 C), 100 % propeller speed (1995 rev/min) |
+| `plan` | Pilatus's PC-21 model building plan, with tool drawing 5061021030 at 1:20 | Almost all geometry: frame stations from the firewall, heights from the fuselage reference plane, sections of wing, tail and fuselage, the thrust line, dihedral, the gear at its empty-weight stance; and, on its sticker page, the struts' two-stage charge pressures |
 | `factsheet`, `brochure`, web page | Pilatus marketing | Wheel base and track, fuselage width, headline performance |
 
 `reference/documents.toml` has the URLs and SHA-256 of the copies used.
@@ -29,88 +35,156 @@ public. What is:
 
 Millimetres and kilograms, as Pilatus publishes. FS 0 is the type
 certificate's datum, 3000 mm ahead of the firewall; the drawing's frame
-stations are dimensioned from frame 10, which is the firewall, so a
-drawing station x is FS 3000 + x. That frame 10 is the firewall is read
-from the drawing (it is the origin of the dimensions, with the engine
-frames ahead of it and the windscreen starting on it); it is confirmed by
-the baggage arm, 7100 mm in the data sheet, landing on the baggage door
-the drawing shows between frames 26 and 28. WL 0 is the drawing's
-fuselage reference plane (FRP).
+stations are dimensioned from frame 10, the firewall, so a drawing
+station x is FS 3000 + x. WL 0 is the drawing's fuselage reference plane.
+
+## Checklist
+
+The points of `../README.md`'s checklist, answered.
+
+**Sources**
+
+- *A dimensioned manufacturer's drawing:* Pilatus's tool drawing
+  5061021030, 1:20, two A0 sheets, published as the model building plan.
+  Nothing was read by eye off a brochure.
+- *More than one authority's data sheet:* FOCA (every control travel,
+  weights, centre of gravity limits, the datum) and the UK CAA (the
+  overall dimensions, the mean aerodynamic chord, the canopy's hinge
+  side), and EASA's for the engine.
+- *The drawing's scale against its own dimensions:* 0.3445 px/mm, 1:20
+  at 175 dpi. Fourteen dimensioned frame stations fall within 5 mm of
+  their printed values, the dimensioned heights VF 1 (1130) and VF 2
+  (2588) within 10 mm.
+- *The datum pinned and confirmed:* frame 10 is the firewall (the origin
+  of the station dimensions, the engine frames ahead, the windscreen on
+  it); the data sheet's baggage arm, 7100 mm, lands on the baggage door
+  the drawing shows between frames 26 and 28.
+- *The planform's area:* the measured wing as the flight model has it,
+  integrated, is 15.21 m2 against the published 15.221; its mean
+  aerodynamic chord 1771 mm against the published 1785.
+- *Disagreements and misprints:* length 11.233 m (data sheets) or 11.22
+  (brochure, web page; the data sheets' is used); track 2.74 or 2.73 m
+  (2.74); take-off and landing distances, climb and top speeds that
+  differ between brochure, factsheet and web page (each check in
+  `handbook.rs` names the one it uses and why); the data sheet prints
+  3620 kg as 7964 lb, which is 7981 lb (noted, not corrected).
+
+**Shape**
+
+- *Fuselage lofted from the drawn sections* at their stations, tops and
+  bottoms from the side view, widths from the plan view, the height of
+  greatest width and the squareness from the frame sections. Its width,
+  1000 mm, is published and checked.
+- *The canopy* is the fuselage's own section above the sill line, cut
+  from the same loft, so it follows and fairs into the fuselage; under it
+  a dark deck closes the cockpit.
+- *Fin, tailplane and wing outlines* are the drawn ones. The tailplane's
+  height is the side view's, and its leading edge, tip and elevator horn
+  are the plan view's; the fin's leading edge and rounded top, the
+  rudder's lean and its horn are the side view's. The wing-to-fuselage
+  fillet is not modelled.
+- *Facets:* curved outlines have enough sections that none show at the
+  previews' size; the spinner has 28 segments.
+- *Recognisable features:* the exhaust stubs, the five scimitar blades,
+  the ventral strake, the dorsal fin, the flap hinge brackets and their
+  fairings, the leg fairings, the navigation and tail lights. Not
+  modelled: the chin intake's lip (it is in the fuselage's sections, not
+  as an opening), antennas, the stall strips.
+- *Doors follow the skin:* the main wheel-well doors are plates that
+  follow the wing's lower surface; the nose doors close flush with the
+  belly. The skin is not cut under them: the doors are drawn on it.
+- *Ground attitude and height:* the drawing dash-dots the ground line at
+  empty weight; the model stands on it, 2.1 degrees nose up, and its fin
+  top is then 3749 mm above the ground, the published "typical" height
+  (the drawing's 3763 is with the struts fully extended). Checked.
+- *The thrust line* is tilted as drawn: 4 degrees nose down and 3.5
+  degrees to the right; the flight model's propeller has the same axis.
+
+**Moving parts**
+
+- *Every published travel has a part:* ailerons, spoilers, flaps,
+  elevator, both elevator tabs, rudder, rudder trim tab, airbrake. The
+  aileron Flettner tabs are fixed at 0 by the mandatory Service Bulletin
+  27-015 and are modelled as part of the aileron.
+- *Several motions on one hinge:* the right elevator tab trims, is
+  geared to the elevator and moves with the airbrake: three nested nodes
+  on one hinge line.
+- *Retracted wheels inside their wells and behind their doors:* held by
+  `[[checks.hidden]]` from below for all three wheels, with the doors
+  among what hides them; `:pc21_preview_gear_up` shows it from below.
+- *Not modelled, and why:* nose wheel steering as a moving part (its
+  angle is not published), the canopy's opening angle and the gear's
+  retraction angles are estimates (below).
+
+**Checking**
+
+- *A dimension check for every published overall dimension:* span,
+  length, height, tail span, fuselage width, propeller diameter (about
+  its tilted axis), wheel base, track, the firewall's station, the
+  spinner tip, the elevator hinge.
+- *Broken on purpose:* a canopy hinge direction, the span and the ground
+  attitude each fail the model test for the right reason; a main gear
+  retracted only 40 degrees fails the hidden check with 419 points of
+  each main wheel in view.
+- *Four-view, gear up from below, deflected:* compared with the drawing
+  and the photographs of the plan's detail page. Differences left: the
+  wing has no fillet into the fuselage; the exhausts are simple bent
+  tubes; the main wheel wells are not cut into the skin.
+- *Joints close up:* `:pc21_detail_main_gear`, `_nose_gear`, `_tail`,
+  `_flap`, `_canopy`.
+
+**Flight model**
+
+- *Nothing carried over from another aircraft:* every number in
+  `flight.toml` says where it is from: published (power, speeds,
+  temperatures, jet thrust, travels), derived from this aircraft's
+  geometry (spring stiffnesses, inertia), estimated for its kind
+  (section data, blade inertia, spool time, the gear's timings), or
+  fitted within a stated range.
+- *What the flight test shows:* `flight_test.rs` stands it on its
+  wheels as drawn, idles it, takes off and raises the gear; it shows that
+  these work, not how well. Performance is `performance_test.rs`'s, held
+  to the published figures.
+- *What the schema cannot express:* listed below, item by item.
 
 ## Exact, measured, estimated
 
 Published and matched by the model test: span 9108, length 11233, tail
 span 4000, fuselage width 1000, propeller diameter 2388, wheel base 2410,
-track 2740, height 3749, firewall at FS 3000, every control surface
-travel the data sheet gives.
+track 2740, height 3749, firewall at FS 3000, every control travel.
 
 Measured off the 1:20 drawing, good to about 10 mm where the drawing is
-dimensioned nearby and perhaps 30 mm elsewhere: fuselage outline and
-sections, wing and tail planforms, aerofoil thickness, dihedral plane
-height, flap, spoiler, aileron, elevator, tab and rudder outlines, hinge
-lines (the 88 percent wing line and the elevator hinge are dimensioned),
-the thrust line and spinner, wheel positions and tyre diameters, airbrake
-hinge and size, ventral strake, exhaust stubs. The scan's scale was
-checked against fourteen dimensioned frame stations (all within 5 mm) and
-two dimensioned heights (within 10 mm).
+dimensioned nearby and perhaps 30 mm elsewhere: the fuselage, wing and
+tail outlines and sections, the dihedral plane's height, flap, spoiler,
+aileron, elevator, tab and rudder outlines and hinge lines, the thrust
+line and spinner, wheel positions and tyre diameters, the strut travel
+from the empty-weight stance, airbrake hinge and size, ventral strake,
+exhaust stubs.
 
-**Estimated** (`basis = "estimated"` in `airframe.toml`), to be corrected
-when a source turns up:
+**Estimated** (`basis = "estimated"` in `airframe.toml`), to be
+corrected when a source turns up:
 
 - the aerofoil: a NACA four-digit section of the measured thickness with
-  1.5 percent camber
-- where the mean aerodynamic chord lies (`mac.position`, derived from the
-  measured planform) and so the reference centre of gravity station; its
-  height (WL 200)
-- the reference loading itself: 3100 kg at 26 percent MAC
-- which way the Flettner elevator tabs move with the elevator (taken as
-  with it, from the ratio of the published travels)
-- that the spoilers rise with the up-going aileron and reach full travel
-  at full aileron; their travel is the middle of the published 38.5 to 42
-- the canopy's opening angle (70); the right-hand hinge is published
-- the propeller's direction of rotation (clockwise from the cockpit, as
-  PT6A installations generally) and its blade shape
-- the landing gear's retraction: the main legs fold inwards (the wheel
-  wells on the underside drawing put the wheels there, so this is close to
-  measured), 88 degrees; the nose leg folding aft, 100 degrees
-- the nose bay doors, the main leg fairings, the leg and strut sizes, tyre
-  widths, the further compression of the struts
-- the tailplane's incidence (zero), fin and tail thickness, the livery
-
-Not modelled: nose wheel steering (the angle is not published), the main
-wheel well doors, the aileron tabs as moving parts (they are fixed at 0
-by the mandatory Service Bulletin 27-015), the flap fairings' exact
-shape, antennas, lights other than the navigation and tail lights,
-interior.
-
-## Things a reader would otherwise get wrong
-
-- **The airframe stands nose up.** The drawing dash-dots the ground line
-  at empty weight: the nose tyre touches it 89 mm lower (in the airframe's
-  frame) than the mains, so on level ground the FRP is pitched 2.1
-  degrees nose up. The model's wheels are at that stance, and the root
-  record carries `ground_pitch`. The published 3.749 m "typical" height is
-  measured in it; the drawing's 3.763 m is with the struts fully extended.
-- **The thrust line is tilted** 4 degrees nose down and 3.5 degrees to the
-  right (written on the drawing). The propeller hub is on the centreline,
-  the spinner tip 42 mm to the right of it.
-- **The right elevator tab carries three motions** (trim, Flettner
-  gearing, and 1.75 degrees up with the airbrake out), so it is three
-  nested nodes on one hinge line: `elevator_tab_right_trim` (no geometry)
-  holds `elevator_tab_right_airbrake` (no geometry) holds
-  `elevator_tab_right`.
-- The documents disagree with each other: length 11.233 m (data sheet) or
-  11.22 m (web page, brochure); track 2.74 or 2.73 m; take-off and landing
-  distances, climb rate and maximum speed differ between brochure,
-  factsheet and web page (see `reference/performance.toml`). The data
-  sheet itself prints 3620 kg as 7964 lb. Each is transcribed as printed.
-- The rudder travel (28 degrees each way) is not said to be measured
-  square to the hinge or parallel to the waterline; it is taken as square
-  to the hinge, which leans back 10 degrees.
+  1.5 percent camber; the tailplane's incidence, -2.5 degrees, the
+  setting at which the trim tab's small published travel trims the
+  aircraft over its speed range (zero could not trim it below 140 kt)
+- where the mean aerodynamic chord lies (derived from the measured
+  planform), so the reference centre of gravity's station (26 % MAC at
+  3100 kg) and the envelope's stations; the reference's height (WL 200)
+- the empty weight's arm (derived so that the reference loading is
+  `[cg.reference]`), the seats' and the fuel's arms
+- which way the Flettner tabs move with the elevator; that the spoilers
+  rise with the up-going aileron and reach full travel at full aileron
+- the canopy's opening angle (70); the propeller's direction of rotation
+  and blade planform; the gear's retraction angles (main 95 inwards,
+  close to measured from the wells; nose 100 aft); the doors, leg
+  fairings and leg sizes; the struts' further compression and where
+  their second stage begins
+- tail and fin thickness, the livery
 
 ## Reference data
 
-`reference/` has the limitations from the data sheet (airspeeds, load
+`reference/` has the limitations from the data sheets (airspeeds, load
 factors, weights, engine and propeller, every control surface travel,
 centre of gravity limits for the clean aircraft) and Pilatus's published
 performance: headline figures from the factsheet, brochure and web page,
@@ -119,43 +193,118 @@ sustained load factor by altitude. Every pair of units a document prints
 for one figure is checked against the other. There are no take-off,
 climb or cruise charts: those are in the flight manual.
 
-## What the flight model cannot express
+## Flight model
 
-`flight.toml` follows the schema of `../light_single.toml` as it is. The
-PC-21 needs, and the schema has no place for:
+Built by the build from `airframe.toml`'s `[aero]` and `flight.toml`:
+the wing, tailplane and fin cut into 28 strips, the fuselage, the gear
+legs (which retract) and the airbrake (which deploys) as drag bodies,
+and the five-blade propeller on its tilted shaft, governed at 1995
+rev/min between the low pitch stop (12 degrees at the 30 in station) and
+feather (86), on the PT6A-68B as a turboprop (`sim/src/propulsion.rs`).
+Spoilers are their own input, worked by the ailerons.
 
-1. **Retractable gear.** Contacts are always there; no gear drag, no
-   gear-up landing, no 180 KEAS gear limit.
-2. **Flaps.** No lift, drag or pitching moment from 20 or 34 degrees of
-   flap, so no flapped stall (81 KCAS) or approach.
-3. **Spoilers and the airbrake.** Roll from spoilers, drag from the
-   airbrake, and the automatic elevator tab deflection that goes with it.
-4. **Unequal travel.** One number per surface: the mean of 23 up and 16
-   down, of 17.5 up and 14 down.
-5. **Trim tabs and the automatic yaw compensation** that drives the rudder
-   tab.
-6. **The turboprop.** The model is a constant power falling with air
-   density. The PT6A-68B is flat-rated (power held to altitude), limited
-   by airspeed (1080 SHP at low speed rising to 1600 at high), and has a
-   constant-speed propeller with a minimum pitch of 12 and feather at 86
-   degrees, no reverse. None of that, nor engine response time or torque
-   and temperature limits, can be stated.
-7. **The thrust line.** Thrust acts along the body x axis through the
-   centre of gravity; here it is 4 degrees down and 3.5 degrees right of
-   it, which gives pitch and yaw moments that change with power.
-8. **Propeller effects**: torque, slipstream and P-factor, which the
-   canted thrust line is there to balance.
-9. **Mach effects.** Mmo is 0.72 and Md 0.77; there is no Mach number in
-   the aerodynamics (no drag rise, no compressibility on lift slope or
-   pitching moment).
-10. **Speed-dependent control power and limits**: Vo of 220 KEAS for
-    elevator and rudder, powered (hydraulic) ailerons.
-11. **The stall** has one angle for every configuration and no load factor
-    or wing-drop behaviour; 8 g aerobatics are flown with a linear model.
-12. **Mass and balance that change in flight**: 544 kg of fuel in the
-    wings, a centre of gravity range in percent MAC.
+### Fitted to the published figures
 
-The aerodynamic derivatives other than lift slope, zero-lift drag and
-induced drag are carried over from the light single; they are not PC-21
-data. The schema's numbers that *are* sourced are held to `airframe.toml`
-by `:flight_consistency_test`.
+`bazelisk run //assets/aircraft/pc21:flight_fit` adjusts 13 parameters
+within their stated ranges to 13 of the 18 checks; the tests hold the
+built model to all 18, flown. As fitted (`flight.toml`'s `[fit.record]`):
+
+| Check | Published | Simulated | Tolerance | Source |
+|---|---|---|---|---|
+| stall speed, flaps and gear up | 92 KCAS | 92.3 | 5 % | factsheet |
+| stall speed, landing flap and gear down | 81 KCAS | 81.6 | 5 % | factsheet |
+| best rate of climb, sea level | 4091 ft/min | 4280 | 10 % | factsheet |
+| best rate of climb, 10000 ft | 3325 ft/min | 3692 | 12 %, FINDING | brochure |
+| best rate of climb, 20000 ft | 2125 ft/min | 2198 | 10 % | brochure |
+| time to climb to 10000 ft | 155 s | 149 | 15 % | brochure |
+| time to climb to 20000 ft | 380 s | 368 | 15 % | brochure |
+| maximum level speed, sea level | 323 KTAS | 322.2 | 4 % | factsheet |
+| maximum level speed, 10000 ft | 337 KTAS | 335.2 | 4 % | factsheet |
+| maximum level speed, 20000 ft | 331 KTAS | 326.6 | 4 % | brochure |
+| sustained load factor, sea level | 3.4 g | 3.46 | 10 % | brochure |
+| sustained load factor, 10000 ft | 2.7 g | 2.73 | 10 % | brochure |
+| sustained load factor, 20000 ft | 1.9 g | 1.94 | 10 % | brochure |
+| steady roll rate, 250 KEAS, 10000 ft | 200 deg/s | 200.2 | 10 % | brochure |
+| take-off over 50 ft, sea level | 798 m | 754 | 15 % | factsheet |
+| take-off ground roll, sea level | 490 m | 576 | 20 % | brochure |
+| landing over 50 ft, sea level | 1031 m | 1028 | 15 % | factsheet |
+| landing ground roll, sea level | 600 m | 585 | 20 % | brochure |
+
+`handbook.rs` says for each why that figure and that tolerance. The
+techniques Pilatus does not publish (lift-off at 95 KEAS, take-off flap
+and gear down to 50 ft; landing flap, 105 KEAS down a 3 degree slope
+with power, closed in the flare) are estimates. The sustained load
+factor is measured as the weight at which full power just holds level
+flight, which leaves out the turn's rates. The range (720 nm) is not
+checked: fuel burnt does not lighten the aircraft. The +8 / -4 g and Vmo
+are structural limits, not checked.
+
+The fitted values: wing stall angle 0.293 rad; flap effectiveness 1.125
+and stall shift 0.259; parasite scale 1.50; the wing's lift-dependent
+profile drag 0.0286; propeller pitch offset 0.091 rad, chord scale 0.74,
+blade section drag 0.025 (the end of its range); the thermodynamic
+lapse exponent -0.57; the 1080 SHP limit holding to 130 KEAS and lifting
+to the full rating by 238 KEAS; aileron effectiveness 0.99; brake
+friction 0.37.
+
+### Findings
+
+- **The propeller is too efficient** (blade section drag at the top of
+  its range, the wing's lift-dependent drag near it, and the climb at
+  10000 ft still 11 % high, held to 12 %). The PC-21's tips are at Mach
+  0.74 standing and about 0.85 at its top speed, where a real blade has
+  wave drag the section model does not; so its propeller gives too much
+  thrust for its power, and the fit takes it back where it can. The cure
+  is compressibility in the blade sections, not a wider range.
+- **The flap does better than a hinged flap of its chord** (effectiveness
+  1.125, above the 0.7 to 1 a slotted hinged flap reaches): the published
+  81-knot Vso asks for it. The PC-21's flap opens a slot as it goes down
+  (drawing, section FF 1) and may move aft; the model's flap keeps its
+  chord.
+- **The take-off ground roll is 17 % long against the brochure** but the
+  distance over 50 ft is 6 % short against the factsheet: the two
+  documents disagree (the brochure's own total is 725 m, the
+  factsheet's 798), and the technique is not published.
+- **Standing at flight idle on the brakes** the aircraft pitches nose
+  down by most of a degree: there is no ground idle (`flight_test.rs`
+  checks the stance with the engine stopped).
+- The parked stance first came out 0.8 degrees off the drawing: the
+  simulation's standing solve was a small-angle one, wrong for an
+  aircraft that stands pitched. Fixed in `sim/src/state.rs`, not here.
+
+### What the flight model cannot express
+
+What the PC-21 has that the simulation leaves out:
+
+1. **Propeller tips past their critical Mach number.** The tips run at
+   Mach 0.74 static and about 0.85 at the top speed; the section model
+   has no wave drag there, so the propeller is too efficient, which the
+   fit makes up for with blade drag and lift-dependent drag at the ends
+   of their ranges (Findings).
+2. **Mach effects on the airframe** beyond the sections' Prandtl-Glauert
+   factor: no drag rise, no shock-induced change of the pitching moment,
+   short of the published Mmo of 0.72 and Md of 0.77.
+3. **The engine's ground idle, beta range and reverse:** there is only
+   flight idle, and the propeller goes no finer than its low pitch stop.
+   Flight idle on the brakes pulls the nose down by most of a degree.
+4. **The power management's real schedule:** the 1080 SHP limit is a
+   straight line in equivalent airspeed between two fitted speeds; the
+   climb rating (1425 and 962 SHP) is not separate from take-off; no
+   torque, ITT or gas generator speed limits, no surges.
+5. **Engine start, shutdown and auto-feather:** with the fuel cut the
+   gas generator runs down and the governor keeps the blades where
+   they are, so the propeller windmills instead of feathering.
+6. **Fuel burn:** fuel does not lighten the aircraft or move its centre
+   of gravity (544 kg in the wing tanks).
+7. **The gear's and doors' own drag in transit,** and the doors at all:
+   the gear's drag goes in proportion to its position.
+8. **The airbrake's pitching moment and its automatic elevator tab
+   deflection,** the Flettner tabs' gearing, the rudder trim tab and the
+   automatic yaw compensation: the flight model has one elevator trim
+   tab input and no rudder trim.
+9. **Flaps that move aft:** the flap is a hinged flap of fixed chord;
+   reaching the published Vso takes a flap that does better (Findings).
+10. **Struts as gas springs:** a linear spring with a stiffer second
+    stage stands in for each two-stage oleo.
+11. **Structure:** the +8 / -4 g limits and Vmo are not limits the
+    simulation enforces or checks.
