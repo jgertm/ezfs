@@ -11,10 +11,13 @@
 //! The protocol is JSON over a WebSocket:
 //! https://chromedevtools.github.io/devtools-protocol/
 
+use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader};
 use std::net::TcpStream;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
@@ -85,6 +88,31 @@ impl Renderer {
     }
 }
 
+/// How many of the last lines of Chrome's standard error are kept, for
+/// when it dies.
+const STDERR_LINES: usize = 200;
+
+/// How a process ended, in words: its exit code, or the signal that
+/// ended it.
+fn ended_how(status: ExitStatus) -> String {
+    match (status.code(), status.signal()) {
+        (Some(code), _) => format!("exited with code {code}"),
+        (None, Some(signal)) => {
+            let name = match signal {
+                4 => " (SIGILL)",
+                5 => " (SIGTRAP: a CHECK failed)",
+                6 => " (SIGABRT)",
+                9 => " (SIGKILL: killed, the out-of-memory killer perhaps)",
+                11 => " (SIGSEGV)",
+                15 => " (SIGTERM)",
+                _ => "",
+            };
+            format!("was killed by signal {signal}{name}{}", if status.core_dumped() { ", core dumped" } else { "" })
+        }
+        (None, None) => format!("ended: {status}"),
+    }
+}
+
 /// How long Chrome may take to answer one command. Generous, because a
 /// frame drawn on the CPU takes seconds, and many times longer when the
 /// machine is busy with other builds.
@@ -101,6 +129,9 @@ pub struct Gpu {
 /// A running Chrome with one page open.
 pub struct Chrome {
     child: Child,
+    /// The last `STDERR_LINES` lines Chrome wrote to its standard error,
+    /// which say why it went away when it does.
+    stderr: Arc<Mutex<VecDeque<String>>>,
     socket: WebSocket<TcpStream>,
     session: String,
     sent: u64,
@@ -235,19 +266,29 @@ impl Chrome {
         let address = loop {
             let mut line = String::new();
             if stderr.read_line(&mut line)? == 0 {
-                let _ = child.kill();
-                return Err(other(format!("Chrome exited before listening:\n{seen}")));
+                let ended = child.wait().map_or_else(|e| e.to_string(), ended_how);
+                return Err(other(format!("Chrome {ended} before listening. Its standard error:\n{seen}")));
             }
             if let Some(address) = line.trim().strip_prefix("DevTools listening on ") {
                 break address.to_string();
             }
             seen.push_str(&line);
         };
-        // Keep the pipe drained, or Chrome blocks once it fills.
-        thread::spawn(move || {
-            for line in stderr.lines().map_while(Result::ok) {
-                if env::var_os("CHROME_LOG").is_some() {
-                    eprintln!("chrome: {line}");
+        // Keep the pipe drained, or Chrome blocks once it fills, and the
+        // last of it for when Chrome dies.
+        let kept = Arc::new(Mutex::new(VecDeque::new()));
+        thread::spawn({
+            let kept = kept.clone();
+            move || {
+                for line in stderr.lines().map_while(Result::ok) {
+                    if env::var_os("CHROME_LOG").is_some() {
+                        eprintln!("chrome: {line}");
+                    }
+                    let mut kept = kept.lock().unwrap_or_else(|e| e.into_inner());
+                    if kept.len() == STDERR_LINES {
+                        kept.pop_front();
+                    }
+                    kept.push_back(line);
                 }
             }
         });
@@ -263,6 +304,7 @@ impl Chrome {
 
         let mut chrome = Chrome {
             child,
+            stderr: kept,
             socket,
             session: String::new(),
             sent: 0,
@@ -297,14 +339,14 @@ impl Chrome {
         if !self.session.is_empty() {
             request["sessionId"] = json!(self.session);
         }
-        self.socket
-            .send(Message::text(request.to_string()))
-            .map_err(|e| other(format!("{method}: {e}")))?;
+        if let Err(e) = self.socket.send(Message::text(request.to_string())) {
+            return Err(self.lost(method, e));
+        }
         loop {
-            let message = self
-                .socket
-                .read()
-                .map_err(|e| other(format!("{method}: {e}")))?;
+            let message = match self.socket.read() {
+                Ok(message) => message,
+                Err(e) => return Err(self.lost(method, e)),
+            };
             let Message::Text(text) = message else {
                 continue;
             };
@@ -322,6 +364,31 @@ impl Chrome {
                 };
             }
         }
+    }
+
+    /// The error for a DevTools connection that failed under `method`:
+    /// with whether and how Chrome ended, and the last it wrote to its
+    /// standard error.
+    fn lost(&mut self, method: &str, error: tungstenite::Error) -> io::Error {
+        // A Chrome that is going away takes a moment to be gone.
+        let start = Instant::now();
+        let ended = loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if start.elapsed() < Duration::from_secs(5) => thread::sleep(Duration::from_millis(50)),
+                _ => break None,
+            }
+        };
+        let ended = ended.map_or("Chrome is still running".to_string(), |status| format!("Chrome {}", ended_how(status)));
+        // What the pipe still holds comes through the reader in a moment.
+        thread::sleep(Duration::from_millis(200));
+        let stderr = self.stderr.lock().unwrap_or_else(|e| e.into_inner());
+        let said: Vec<&str> = stderr.iter().map(String::as_str).collect();
+        other(format!(
+            "{method}: {error}\n{ended}. The last {} lines of its standard error:\n{}",
+            said.len(),
+            said.join("\n")
+        ))
     }
 
     /// Presses or releases a key in the page, as a keyboard would: `code`
