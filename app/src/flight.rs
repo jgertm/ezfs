@@ -29,6 +29,10 @@ pub struct Flight {
     pub propeller: f64,
     /// How far the wheels have rolled along the ground, m.
     pub rolled: f64,
+    /// The time, UTC, as seconds since 1970 counted as POSIX does: see
+    /// `sky::time`. It runs with the simulation, and stops when it is
+    /// paused.
+    pub utc: f64,
 }
 
 impl Flight {
@@ -44,6 +48,7 @@ impl Flight {
             leftover: 0.0,
             propeller: 0.0,
             rolled: 0.0,
+            utc: 0.0,
         }
     }
 
@@ -75,10 +80,12 @@ pub fn apply(
     match command {
         Command::StartOnRunway => Flight {
             camera: flight.camera,
+            utc: flight.utc,
             ..Flight::on_runway(ac, earth, site)
         },
         Command::StartInAir => Flight {
             camera: flight.camera,
+            utc: flight.utc,
             ..Flight::in_air(ac, earth, site)
         },
         Command::ToggleCamera => Flight {
@@ -146,6 +153,7 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
         chase_heading: flight.chase_heading
             + follow * angle_between(flight.chase_heading, heading),
         leftover: time - steps * DT,
+        utc: flight.utc + simulated,
         ..*flight
     }
 }

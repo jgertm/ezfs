@@ -1,6 +1,7 @@
-// Shared by the shaders that draw the scene: the per-frame uniform, the
-// sky model, the lighting, and how a fragment's colour and depth are
-// written.
+// Shared by every shader but the tone curve's: the per-frame uniform,
+// the lighting, and how a fragment's colour and depth are written.
+// atmosphere.wgsl follows it; the sun, the moon and the sky's light come
+// from there.
 //
 // Vectors are in earth-centred (ECEF) axes, relative to the camera,
 // unless a name says otherwise.
@@ -12,29 +13,29 @@
 // surface (illuminance). A surface's colour is its reflectance, 0 to 1.
 // Nothing here is encoded for a display: tonemap.wgsl does that.
 //
-// The colours of daylight are points on the CIE daylight locus (CIE
-// 15:2004, section 3.1) by correlated colour temperature, converted to
-// Rec. 709 at luminance 1.
-//
 // Lines starting with # choose between variants of the shader; see
 // render/src/shader.rs.
 
-struct Box {
-    center: vec4f,
-    half: vec4f,
-}
-
 struct Frame {
     view_proj: mat4x4f,
-    // The aircraft model's axes to camera-relative world, and back.
+    // The aircraft model's axes to camera-relative world.
     model: mat4x4f,
-    inv_model: mat4x4f,
+    // Camera-relative world to the aircraft's shadow map: x and y across
+    // it from -1 to 1, depth from 0 towards the sun to 1 away from it.
+    light_view_proj: mat4x4f,
     // Camera basis, scaled so that forward + ndc.x * right + ndc.y * up is
     // the view ray through a pixel.
     cam_right: vec4f,
     cam_up: vec4f,
     cam_forward: vec4f,
+    // Unit vectors towards the sun and the moon; w: their angular radii.
     sun_dir: vec4f,
+    moon_dir: vec4f,
+    // Their illuminance outside the atmosphere, lx; for the moon, w is
+    // the luminance its disc has per unit of the Lommel-Seeliger law
+    // (`moon_disc`).
+    sun_light: vec4f,
+    moon_light: vec4f,
     // xyz: which way is up at the camera. w: camera height above the
     // ground, m.
     up: vec4f,
@@ -42,6 +43,24 @@ struct Frame {
     // to the camera, y: squared distance from the camera to the horizon,
     // z: squared sine of the horizon's dip below level.
     sphere: vec4f,
+    // The atmosphere's sphere, fitted to the ellipsoid at the camera. x:
+    // the radius of sea level, z: the camera's distance from the centre.
+    planet: vec4f,
+    // Level axes at the camera for the sky-view table: x towards the
+    // sun's azimuth, y a quarter turn anticlockwise from it seen from
+    // above.
+    sky_x: vec4f,
+    sky_y: vec4f,
+    // x: the distance the haze volume reaches, m; y: its reciprocal.
+    aerial: vec4f,
+    // x, y: the target's size in pixels; z: the solid angle of a pixel at
+    // the centre, sr.
+    viewport: vec4f,
+    // The light of the night sky from beyond the air, cd/m²: airglow and
+    // the faint stars.
+    night: vec4f,
+    // From the mean equator and equinox of J2000.0 to ECEF: columns.
+    celestial: mat3x3f,
     // Fixed east and north axes that ground patterns are laid out along.
     ground_east: vec4f,
     ground_north: vec4f,
@@ -56,91 +75,119 @@ struct Frame {
     // x: what luminance in cd/m² is multiplied by before it is stored:
     // the camera's exposure, `render::exposure`.
     exposure: vec4f,
-    // x: number of boxes.
-    counts: vec4u,
-    // The aircraft's shape in its model's axes, for its shadow.
-    boxes: array<Box, 24>,
+    // The heightfield the terrain's shadows are marched over: its origin
+    // relative to the camera, and its level axes there; up's w is the
+    // radius of the earth's curvature there.
+    field_origin: vec4f,
+    field_east: vec4f,
+    field_north: vec4f,
+    field_up: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
+// The heights the terrain's shadows are marched over, and the result:
+// sun_shadow.wgsl. Then the aircraft's shadow map: aircraft_shadow.wgsl.
+@group(0) @binding(9) var heightfield: texture_2d<f32>;
+@group(0) @binding(10) var sun_shadow: texture_2d<f32>;
+@group(0) @binding(11) var shadow_sampler: sampler_comparison;
+@group(0) @binding(12) var aircraft_shadow_map: texture_depth_2d;
+
+// The heightfield's levels: HEIGHTFIELD_SIZE heights square, this many
+// metres apart. Mirrored in render/src/lib.rs.
+const HEIGHTFIELD_SIZE = 256.0;
+const HEIGHTFIELD_SPACING = array<f32, 2>(60.0, 480.0);
+
+// Where a camera-relative point is in a level of the sun-shadow table,
+// and whether it is inside the level at all.
+fn sun_shadow_uv(plane: vec2f, level: u32) -> vec3f {
+    let uv = plane / (HEIGHTFIELD_SPACING[level] * HEIGHTFIELD_SIZE) + 0.5;
+    let inside = max(abs(uv.x - 0.5), abs(uv.y - 0.5));
+    let half = 0.5 / HEIGHTFIELD_SIZE;
+    let c = clamp(uv, vec2f(half), vec2f(1.0 - half));
+    return vec3f(c.x, (c.y + f32(level)) * 0.5, inside);
+}
+
+// How much of the sun the terrain leaves a point `above` metres above
+// the ground under it: 1 in the sun, 0 in the shadow of a hill. Points
+// outside the heightfield are taken to be in the sun.
+fn terrain_shadow(p: vec3f, above: f32) -> f32 {
+    let rel = p - frame.field_origin.xyz;
+    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let near = sun_shadow_uv(plane, 0u);
+    let far = sun_shadow_uv(plane, 1u);
+    let c_near = textureSampleLevel(sun_shadow, lut_sampler, near.xy, 0.0).r;
+    let c_far = textureSampleLevel(sun_shadow, lut_sampler, far.xy, 0.0).r;
+    // The fine level where there is one, fading into the coarse one at
+    // its edge; the coarse one fading out at its own.
+    let fine = 1.0 - smoothstep(0.42, 0.48, near.z);
+    let coarse = 1.0 - smoothstep(0.42, 0.48, far.z);
+    let needed = mix(c_far, max(c_near, c_far), fine);
+    let shade = smoothstep(-2.0, 2.0, needed - above);
+    return 1.0 - shade * coarse;
+}
+
+// How much of the sun the aircraft leaves a point: its shadow map, with
+// four taps for a soft edge.
+fn aircraft_shadow(p: vec3f) -> f32 {
+    let light = frame.light_view_proj * vec4f(p, 1.0);
+    let uv = vec2f(light.x * 0.5 + 0.5, 0.5 - light.y * 0.5);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        return 1.0;
+    }
+    let depth = clamp(light.z, 0.0, 1.0) - 0.0005;
+    let texel = 1.0 / vec2f(textureDimensions(aircraft_shadow_map));
+    var lit = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let o = vec2f(f32(i & 1) - 0.5, f32(i >> 1) - 0.5) * texel;
+        lit += textureSampleCompareLevel(aircraft_shadow_map, shadow_sampler, uv + o, depth);
+    }
+    return lit * 0.25;
+}
 
 const PI = 3.14159265;
 
-// Sunlight on a surface square to it, lx, on a clear day with the sun 45°
-// up, which is where scene.rs puts it. The IES clear-sky model gives
-// 127.5 klx * exp(-0.21 m) at relative air mass m = 1 / sin(45°), which
-// is 95 klx (IES Lighting Handbook, 9th ed., 2000, chapter 8, "Daylight
-// availability"). Its colour is daylight of 5500 K, CIE illuminant D55.
-// A stand-in until the atmosphere is modelled.
-const SUN_ILLUMINANCE = 95000.0 * vec3f(1.1038, 0.9871, 0.8235);
-
-// The sun's angular radius, rad: its nominal radius of 695,700 km (IAU
-// 2015 Resolution B3) seen from one astronomical unit, 149,597,870.7 km
-// (IAU 2012 Resolution B2).
-const SUN_RADIUS = 0.0046505;
-
-// The luminance of the sun's disc, cd/m²: its illuminance over the solid
-// angle it fills, about 1.4e9. Even across the disc; the real one is
-// darker at the limb.
-const SUN_LUMINANCE = SUN_ILLUMINANCE / (PI * SUN_RADIUS * SUN_RADIUS);
-
-// The clear sky straight up and at the horizon, cd/m². The horizon is
-// two and a half times as bright as the zenith, which is about what the
-// CIE standard clear sky (ISO 15469:2004, type 12) has around the
-// horizon for a sun this high, and the level is set so that the sky
-// lights level ground with SKY_ILLUMINANCE below. The zenith has the
-// colour of sunlight scattered once by air alone: the spectrum of a
-// 5,778 K black body times wavelength to the power -4, which has the CIE
-// 1931 chromaticity (0.2365, 0.2365). The horizon is daylight of 10,000 K.
-const SKY_ZENITH = 3400.0 * vec3f(0.5933, 0.9991, 2.2074);
-const SKY_HORIZON = 8500.0 * vec3f(0.8242, 1.0116, 1.4031);
-
-// The sky in a direction, without the sun's disc.
-fn sky_dome(dir: vec3f) -> vec3f {
-    let height = clamp(dot(dir, frame.up.xyz), 0.0, 1.0);
-    let toward_sun = max(dot(dir, frame.sun_dir.xyz), 0.0);
-    // Brighter around the sun. Not counted in SKY_ILLUMINANCE.
-    let glow = pow(toward_sun, 6.0) * 2500.0 + pow(toward_sun, 200.0) * 7000.0;
-    return mix(SKY_HORIZON, SKY_ZENITH, sqrt(height)) + SUN_ILLUMINANCE / 95000.0 * glow;
+// The reflectance of the ground seen from above, for lighting things
+// from below: the atmosphere's (atmosphere.misc.z), which the haze and
+// the sky below the horizon use too.
+fn ground_albedo() -> f32 {
+    return atmosphere.misc.z;
 }
 
-fn sky(dir: vec3f) -> vec3f {
-    let sun = frame.sun_dir.xyz;
-    // The sine of the angle from the sun's centre, which keeps its
-    // precision at small angles where the cosine does not.
-    let off = length(cross(dir, sun));
-    let disc = (1.0 - smoothstep(0.9 * SUN_RADIUS, 1.1 * SUN_RADIUS, off)) * step(0.0, dot(dir, sun));
-    return sky_dome(dir) + SUN_LUMINANCE * disc;
+// The light at a point: what arrives there from the sun and the moon
+// through the air, on a surface square to each, lx; what the sky sheds
+// on level ground, lx; and the luminance of level ground lit by all of
+// it, cd/m², for light from below.
+struct Lighting {
+    sun: vec3f,
+    moon: vec3f,
+    sky: vec3f,
+    ground: vec3f,
 }
 
-// What `sky_dome`, without its glow, sheds on level ground, lx: the
-// integral of mix(horizon, zenith, sqrt(h)) * h over the upper hemisphere,
-// h being the cosine of the angle from the zenith. It comes to 13.9 klx;
-// the IES clear-sky model (as above) gives 0.8 + 15.5 sqrt(sin(45°)) =
-// 13.8 klx.
-const SKY_ILLUMINANCE = 2.0 * PI * (0.1 * SKY_HORIZON + 0.4 * SKY_ZENITH);
-
-// The reflectance of the ground seen from above: a stand-in for the
-// terrain's own colour, for lighting things from below.
-const GROUND_ALBEDO = vec3f(0.14, 0.17, 0.11);
-
-// The luminance of that ground, lit by the sun and the sky.
-fn ground_luminance(up: vec3f) -> vec3f {
-    let sun = SUN_ILLUMINANCE * max(dot(frame.sun_dir.xyz, up), 0.0);
-    return GROUND_ALBEDO * (sun + SKY_ILLUMINANCE) / PI;
+// The light at a point `height` metres above sea level whose zenith is
+// `up`.
+fn lighting(height: f32, up: vec3f) -> Lighting {
+    let mu_s = dot(up, frame.sun_dir.xyz);
+    let mu_m = dot(up, frame.moon_dir.xyz);
+    let sun = frame.sun_light.xyz * transmittance_to_light(height, mu_s, frame.sun_dir.w);
+    let moon = frame.moon_light.xyz * transmittance_to_light(height, mu_m, frame.moon_dir.w);
+    let sky = frame.sun_light.xyz * sky_irradiance(height, mu_s) + frame.moon_light.xyz * sky_irradiance(height, mu_m)
+        + PI * frame.night.xyz;
+    let ground = ground_albedo() / PI * (sun * max(mu_s, 0.0) + moon * max(mu_m, 0.0) + sky);
+    return Lighting(sun, moon, sky, ground);
 }
 
-// Illuminance from everywhere but the sun on a surface facing `normal`,
-// lx: the sky from above, the ground's bounce from below. `up` is the
-// vertical where the surface is.
-fn ambient(normal: vec3f, up: vec3f) -> vec3f {
-    return mix(PI * ground_luminance(up), SKY_ILLUMINANCE, dot(normal, up) * 0.5 + 0.5);
+// Illuminance from everywhere but the sun and the moon on a surface
+// facing `normal`, lx: the sky from above, the ground's bounce from
+// below, each taken as even. `up` is the vertical where the surface is.
+fn ambient(light: Lighting, normal: vec3f, up: vec3f) -> vec3f {
+    return mix(PI * light.ground, light.sky, dot(normal, up) * 0.5 + 0.5);
 }
 
 // What a mirror facing along `dir` would show: the sky above the
-// horizon, the ground below it.
-fn surroundings(dir: vec3f, up: vec3f) -> vec3f {
-    return mix(ground_luminance(up), sky_dome(dir), smoothstep(-0.05, 0.05, dot(dir, up)));
+// horizon, as the camera sees it, and the ground below it.
+fn surroundings(light: Lighting, dir: vec3f, up: vec3f) -> vec3f {
+    return mix(light.ground, sky_luminance(dir), smoothstep(-0.05, 0.05, dot(dir, up)));
 }
 
 // A surface as the metallic-roughness model of glTF 2.0 describes it.
@@ -164,44 +211,49 @@ fn mirrored(f0: vec3f, roughness: f32, n_v: f32) -> vec3f {
     return f0 * scale_bias.x + scale_bias.y;
 }
 
-// The luminance a surface sends to the eye. `normal`, `to_eye` and `up`
-// are unit vectors; `sunlit` is 1 in the sun and 0 in shadow.
-//
-// Sunlight is Lambert diffuse plus Cook-Torrance specular with the GGX
-// distribution, the height-correlated Smith visibility term and Schlick's
-// Fresnel term, as in Lagarde and de Rousiers, "Moving Frostbite to
-// Physically Based Rendering", SIGGRAPH 2014 course notes, section 3.1.
-// The rest of the world is `ambient` on the diffuse part and a blurred
-// reflection of `surroundings` on the specular part.
-fn lit(surface: Surface, normal: vec3f, to_eye: vec3f, up: vec3f, sunlit: f32) -> vec3f {
-    let sun = frame.sun_dir.xyz;
-    let half_way = normalize(sun + to_eye);
-    let n_l = max(dot(normal, sun), 0.0);
+// The light a surface reflects to the eye from one light square to
+// `illuminance` lx, `dir` towards it: Lambert diffuse plus
+// Cook-Torrance specular with the GGX distribution, the
+// height-correlated Smith visibility term and Schlick's Fresnel term, as
+// in Lagarde and de Rousiers, "Moving Frostbite to Physically Based
+// Rendering", SIGGRAPH 2014 course notes, section 3.1.
+fn direct(f0: vec3f, diffuse: vec3f, a2: f32, normal: vec3f, to_eye: vec3f, dir: vec3f, illuminance: vec3f) -> vec3f {
+    let half_way = normalize(dir + to_eye);
+    let n_l = max(dot(normal, dir), 0.0);
     let n_v = max(dot(normal, to_eye), 1e-4);
     let n_h = max(dot(normal, half_way), 0.0);
     let v_h = max(dot(to_eye, half_way), 0.0);
+    let d = n_h * n_h * (a2 - 1.0) + 1.0;
+    let distribution = a2 / (PI * d * d);
+    let visibility = 0.5
+        / (n_l * sqrt(n_v * n_v * (1.0 - a2) + a2) + n_v * sqrt(n_l * n_l * (1.0 - a2) + a2) + 1e-5);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
+    return (diffuse / PI * (1.0 - fresnel) + distribution * visibility * fresnel) * illuminance * n_l;
+}
 
+// The luminance a surface sends to the eye. `normal`, `to_eye` and `up`
+// are unit vectors; `sunlit` is 1 in the sun and 0 in shadow.
+//
+// The sun and the moon are `direct` lights. The rest of the world is
+// `ambient` on the diffuse part and a blurred reflection of
+// `surroundings` on the specular part.
+fn lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, up: vec3f, sunlit: f32) -> vec3f {
     // Metals reflect their colour and have no diffuse part.
     let f0 = mix(vec3f(surface.f0), surface.color, surface.metallic);
     let diffuse = surface.color * (1.0 - surface.metallic);
     // Kept away from zero, where the highlight is a single bright pixel.
     let roughness = clamp(surface.roughness, 0.045, 1.0);
     let a2 = pow(roughness, 4.0);
-
-    let d = n_h * n_h * (a2 - 1.0) + 1.0;
-    let distribution = a2 / (PI * d * d);
-    let visibility = 0.5
-        / (n_l * sqrt(n_v * n_v * (1.0 - a2) + a2) + n_v * sqrt(n_l * n_l * (1.0 - a2) + a2) + 1e-5);
-    let fresnel = f0 + (1.0 - f0) * pow(1.0 - v_h, 5.0);
-    let direct = (diffuse / PI * (1.0 - fresnel) + distribution * visibility * fresnel)
-        * SUN_ILLUMINANCE * n_l * sunlit;
+    let n_v = max(dot(normal, to_eye), 1e-4);
+    let lights = direct(f0, diffuse, a2, normal, to_eye, frame.sun_dir.xyz, light.sun * sunlit)
+        + direct(f0, diffuse, a2, normal, to_eye, frame.moon_dir.xyz, light.moon);
 
     // A fully rough surface mirrors its surroundings evenly blurred: the
     // luminance of a matt white surface facing the same way.
     let reflected = reflect(-to_eye, normal);
-    let mirror = mix(surroundings(reflected, up), ambient(reflected, up) / PI, roughness);
-    let indirect = diffuse / PI * ambient(normal, up) + mirror * mirrored(f0, roughness, n_v);
-    return direct + indirect;
+    let mirror = mix(surroundings(light, reflected, up), ambient(light, reflected, up) / PI, roughness);
+    let indirect = diffuse / PI * ambient(light, normal, up) + mirror * mirrored(f0, roughness, n_v);
+    return lights + indirect;
 }
 
 // The largest value the scene's target is given. Its format, Rgba16Float,
@@ -250,6 +302,11 @@ fn fs_out(luminance: vec3f, distance: f32) -> FsOut {
 
 // The depth of what is behind everything else.
 const BEHIND = 1.0;
+
+// What a fragment at infinity writes: the sky and the stars.
+fn fs_out_behind(luminance: vec3f) -> FsOut {
+    return FsOut(exposed(luminance), BEHIND);
+}
 #else
 struct FsOut {
     @location(0) color: vec4f,
@@ -260,25 +317,8 @@ fn fs_out(luminance: vec3f, distance: f32) -> FsOut {
 }
 
 const BEHIND = 0.0;
-#endif
 
-// 1 where the aircraft blocks the sun from a ground point.
-fn shadow(point: vec3f) -> f32 {
-    let origin = (frame.inv_model * vec4f(point, 1.0)).xyz;
-    let dir = (frame.inv_model * vec4f(frame.sun_dir.xyz, 0.0)).xyz;
-    let inv = 1.0 / (dir + vec3f(1e-6));
-    var hit = 0.0;
-    for (var i = 0u; i < frame.counts.x; i++) {
-        let center = frame.boxes[i].center.xyz;
-        let half = frame.boxes[i].half.xyz;
-        let a = (center - half - origin) * inv;
-        let b = (center + half - origin) * inv;
-        let near = max(max(min(a.x, b.x), min(a.y, b.y)), min(a.z, b.z));
-        let far = min(min(max(a.x, b.x), max(a.y, b.y)), max(a.z, b.z));
-        if far >= max(near, 0.0) {
-            hit = 1.0;
-        }
-    }
-    return hit;
+fn fs_out_behind(luminance: vec3f) -> FsOut {
+    return FsOut(exposed(luminance));
 }
-
+#endif

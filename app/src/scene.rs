@@ -6,7 +6,7 @@
 
 use glam::{DMat3, DQuat, DVec2, DVec3, Mat4, Vec3};
 use model::{Articulation, Leg, Model};
-use render::{Ground, Runway, View};
+use render::{Ground, Light, Runway, View};
 use sim::geodesy::{self, meridian_radius, normal_radius};
 use sim::{Aircraft, Earth};
 
@@ -130,21 +130,66 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
     }
 }
 
-/// The camera's exposure, as an exposure value at ISO 100, for the one
-/// time of day there is: a clear day with the sun well up.
-///
-/// A camera set by the sunny 16 rule, f/16 at 1/100 s and ISO 100, shows
-/// a luminance of 3,900 cd/m² as middle grey, 0.18 of the display's
-/// white. That is the standard output sensitivity of ISO 12232: an
-/// exposure of 10 / S lx s gives middle grey, and a luminance L exposes
-/// the sensor to 0.65 L t / N². The tone curve of
-/// render/shaders/tonemap.wgsl gives 0.18 for 0.26, so the exposure that
-/// does the same here is 0.26 / 3,900 per cd/m², which `render::exposure`
-/// gives for this value.
-/// Fixed until the renderer meters the scene itself.
-const DAYLIGHT_EV100: f32 = 13.6;
+/// The luminance of the moonless night sky far from any town, cd/m²:
+/// 22.0 visual magnitudes per square arcsecond at the zenith (Krisciunas
+/// and Schaefer, PASP 103, 1033, 1991, from Garstang), converted by their
+/// equation 1, L = 1.0848e5 * 10^(-0.4 V) cd/m². It is airglow and stars
+/// too faint to be drawn, and is taken as the same everywhere, and grey.
+const NIGHT_SKY: f64 = 1.0848e5 * 1.584_893_2e-9;
 
-pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight) -> View {
+/// The sun, the moon and the stars as the renderer takes them, seen from
+/// `camera` (ECEF) at `utc`, for a sun of `sun_illuminance` (lx at one
+/// astronomical unit, outside the air).
+pub struct Heavens {
+    pub sun: Light,
+    pub moon: Light,
+    pub moon_disc: f32,
+    pub night: Vec3,
+    pub celestial: glam::Mat3,
+}
+
+pub fn heavens(utc: f64, camera: DVec3, sun_illuminance: Vec3) -> Heavens {
+    let sky = sky::sky(utc, camera);
+    let local = geodesy::local(camera);
+    let up = local.frame * DVec3::NEG_Z;
+    // Refraction lifts both by the air at the camera.
+    let air = sim::atmosphere::air(local.geodetic.height.max(-500.0), 0.0);
+    let lift = |dir: DVec3| {
+        let elevation = dir.dot(up).clamp(-1.0, 1.0).asin();
+        let level = dir - up * dir.dot(up);
+        if level.length() < 1e-9 {
+            return dir;
+        }
+        let raised = elevation + sky::refraction(elevation, air.pressure, air.temperature);
+        level.normalize() * raised.cos() + up * raised.sin()
+    };
+    let sun_radius = sky::angular_radius(sky::SUN_RADIUS, sky.sun_distance);
+    let moon_radius = sky::angular_radius(sky::MOON_RADIUS, sky.moon_distance);
+    let uncovered = sky::sun_uncovered(sky.sun, sky.moon, sun_radius, moon_radius);
+    let au = sky::sun::AU / sky.sun_distance;
+    let sun_light = sun_illuminance * (au * au * uncovered) as f32;
+    // Moonlight is sunlight, reflected: its colour is the sun's.
+    let luminance = sun_illuminance.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let moon_light = sun_illuminance / luminance * sky::moon_illuminance(sky.moon_phase_angle, sky.moon_distance) as f32;
+    let disc = moon_radius * moon_radius * std::f64::consts::FRAC_PI_2 * sky::lommel_seeliger(sky.moon_phase_angle);
+    Heavens {
+        sun: Light {
+            direction: lift(sky.sun).as_vec3(),
+            radius: sun_radius as f32,
+            illuminance: sun_light,
+        },
+        moon: Light {
+            direction: lift(sky.moon).as_vec3(),
+            radius: moon_radius as f32,
+            illuminance: moon_light,
+        },
+        moon_disc: (1.0 / disc.max(1e-12)) as f32,
+        night: Vec3::splat(NIGHT_SKY as f32),
+        celestial: sky.celestial_to_ecef.as_mat3(),
+    }
+}
+
+pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3) -> View {
     let (camera_pos, camera_rot, fov_y) = camera(visual, earth, flight);
     // The simulation's position is the centre of gravity; the model's
     // origin is wherever the model says that is from.
@@ -152,8 +197,6 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     let model_origin = flight.state.pos - model_axes * visual.model.aircraft.reference_cg.as_dvec3();
     let local = geodesy::local(camera_pos);
     let g = local.geodetic;
-    let north = local.frame * DVec3::X;
-    let east = local.frame * DVec3::Y;
     let up = local.frame * DVec3::NEG_Z;
 
     // Ground patterns are laid out in the tangent plane at the airport.
@@ -161,6 +204,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     let pattern_north = site.frame * DVec3::X;
     let from_site = camera_pos - site.centre;
 
+    let heavens = heavens(flight.utc, camera_pos, sun_illuminance);
     View {
         camera_pos,
         camera_rot: camera_rot.as_quat(),
@@ -168,13 +212,17 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         aircraft_pos: model_origin,
         aircraft_rot: model_axes.as_quat(),
         aircraft_nodes: pose(visual, ac, earth, flight),
-        // The sun stays put in the local sky: mid-morning, to the south-east
-        // and 45° up, which the sunlight in render/shaders/common.wgsl is for.
-        sun_dir: (east * 0.35 + up * 0.7 - north * 0.6).normalize().as_vec3(),
-        ev100: DAYLIGHT_EV100,
+        sun: heavens.sun,
+        moon: heavens.moon,
+        moon_disc: heavens.moon_disc,
+        night: heavens.night,
+        celestial: heavens.celestial,
+        // Set by the page, from the light meter: exposure.rs.
+        ev100: 0.0,
         ground: Ground {
             up: up.as_vec3(),
             height: g.height - (earth.ground)(g.lat, g.lon),
+            altitude: g.height - (earth.sea_level)(g.lat, g.lon),
             // The sphere that best fits the ellipsoid here.
             radius: (meridian_radius(g.lat) * normal_radius(g.lat)).sqrt(),
             east: pattern_east.as_vec3(),

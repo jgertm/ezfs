@@ -53,7 +53,13 @@ def budget(
         gpu_ms = gpu_ms,
     )
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None):
+# When a scene is, unless it says: a spring morning in California, the
+# sun in the south-east and 50 degrees up. Every scene is fixed in time,
+# so that it draws the same picture whenever it is drawn.
+DATE = "2026-04-20"
+TIME = "17:30"
+
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, date = DATE, time = TIME):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -65,6 +71,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       lon: longitude, degrees.
       agl: height above the ground, m.
       heading: true heading, degrees.
+      date: the date, UTC, as 2026-06-21.
+      time: the time of day, UTC, as 05:42.
     """
     return struct(
         name = name,
@@ -75,12 +83,14 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         lon = lon,
         agl = agl,
         heading = heading,
+        date = date,
+        time = time,
     )
 
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
     query = "?paused&bare&still&overdraw&camera=" + s.camera
-    for key in ["lat", "lon", "agl", "heading"]:
+    for key in ["lat", "lon", "agl", "heading", "date", "time"]:
         value = getattr(s, key)
         if value != None:
             query += "&%s=%s" % (key, value)

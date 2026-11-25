@@ -55,7 +55,15 @@ fn vs(in: VsIn) -> VsOut {
 @fragment
 fn fs(in: VsOut) -> FsOut {
     let surface = Surface(in.color, in.surface.x, in.surface.y, 0.04);
-    // The aircraft does not shade itself yet: every part of it is in the sun.
-    let luminance = lit(surface, normalize(in.normal), normalize(-in.position), frame.up.xyz, 1.0);
-    return fs_out(luminance, in.distance);
+    let up = frame.up.xyz;
+    let normal = normalize(in.normal);
+    // In the shadow of the hills, and of itself: the point is moved a
+    // little out along its normal so as not to shadow itself where it
+    // faces the sun.
+    let sunlit = terrain_shadow(in.position, frame.up.w + dot(in.position, up))
+        * aircraft_shadow(in.position + normal * 0.02);
+    let light = lighting(camera_radius() - ground_radius() + dot(in.position, up), up);
+    let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    let haze = haze(in.clip.xy, normalize(in.position), length(in.position));
+    return fs_out(luminance * haze.transmittance + haze.added, in.distance);
 }

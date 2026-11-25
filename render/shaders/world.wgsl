@@ -1,6 +1,7 @@
 // The sky, drawn as one full-screen triangle behind everything else: at
 // the farthest depth there is, after the rest of the scene, so that only
-// the pixels nothing else covered are shaded.
+// the pixels nothing else covered are shaded. The sky itself comes from
+// the sky-view table; the sun's and the moon's discs are drawn here.
 
 struct VsOut {
     @builtin(position) position: vec4f,
@@ -13,10 +14,45 @@ fn vs(@builtin(vertex_index) index: u32) -> VsOut {
     return VsOut(vec4f(corner, BEHIND, 1.0), corner);
 }
 
+// How much of a disc of angular radius `radius` around `centre` the
+// direction `dir` is in, softened over a tenth of the radius at its edge.
+fn in_disc(dir: vec3f, centre: vec3f, radius: f32) -> f32 {
+    // The sine of the angle from the centre, which keeps its precision
+    // at small angles where the cosine does not.
+    let off = length(cross(dir, centre));
+    return (1.0 - smoothstep(0.9 * radius, 1.1 * radius, off)) * step(0.0, dot(dir, centre));
+}
+
+// The moon's luminance in a direction within its disc, cd/m²: the
+// Lommel-Seeliger law, μ0 / (μ0 + μ), which gives the full moon its
+// flat look, scaled so that the disc gives the moon's illuminance
+// (`moon_light.w`, from `sky::moon_illuminance`).
+fn moon_disc(dir: vec3f) -> vec3f {
+    let centre = frame.moon_dir.xyz;
+    let radius = frame.moon_dir.w;
+    // Where on the disc, as a fraction of its radius, and the normal of
+    // the sphere there.
+    let q = (dir - centre * dot(dir, centre)) / sin(radius);
+    let mu = sqrt(max(1.0 - dot(q, q), 0.0));
+    let normal = q - centre * mu;
+    let mu0 = max(dot(normal, frame.sun_dir.xyz), 0.0);
+    return frame.moon_light.xyz * frame.moon_light.w * mu0 / max(mu0 + mu, 1e-4);
+}
+
 @fragment
-fn fs(in: VsOut) -> @location(0) vec4f {
+fn fs(in: VsOut) -> FsOut {
     let ray = normalize(
         frame.cam_forward.xyz + in.ndc.x * frame.cam_right.xyz + in.ndc.y * frame.cam_up.xyz,
     );
-    return exposed(sky(ray));
+    var luminance = sky_luminance(ray);
+    // The discs, seen through the air, where the ground is not in the way.
+    let r = camera_radius();
+    let mu = dot(ray, frame.up.xyz);
+    let open = step(horizon_mu(r, ground_radius()), mu);
+    let through = transmittance_to_top(r - ground_radius(), mu) * open;
+    let moon = in_disc(ray, frame.moon_dir.xyz, frame.moon_dir.w);
+    let sun = in_disc(ray, frame.sun_dir.xyz, frame.sun_dir.w) * (1.0 - moon);
+    let sun_luminance = frame.sun_light.xyz / (PI * frame.sun_dir.w * frame.sun_dir.w);
+    luminance += (sun * sun_luminance + moon * moon_disc(ray)) * through;
+    return fs_out_behind(luminance);
 }

@@ -30,6 +30,7 @@ rust_shared_library(
         "//perf",
         "//render",
         "//sim",
+        "//sky",
         "//terrain",
         "@crates//:console_error_panic_hook",
         "@crates//:glam",

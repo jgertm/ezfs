@@ -13,23 +13,138 @@
 //! up, z back, from an origin the model chooses.
 
 mod gpu;
+pub mod metering;
 pub mod shader;
 pub mod terrain;
 
-use glam::{DVec2, DVec3, Mat4, Quat, Vec3};
+use std::collections::HashMap;
+
+use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
 pub use gpu::Renderer;
 
-/// WGSL sources. `common` is prepended to `world`, `terrain` and
-/// `aircraft`, which draw the scene; `tonemap` stands alone. All of them
-/// go through `shader::preprocess`.
-#[derive(Clone, Debug)]
+/// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
+/// prepended to every shader but `meter` and `tonemap`, which stand
+/// alone, and
+/// `lut` to those that fill a table. All of them go through
+/// `shader::preprocess`.
+pub const SHADERS: [&str; 16] = [
+    "common",
+    "atmosphere",
+    "lut",
+    "transmittance",
+    "multiple_scattering",
+    "irradiance",
+    "sky_view",
+    "aerial_perspective",
+    "sun_shadow",
+    "aircraft_shadow",
+    "world",
+    "terrain",
+    "aircraft",
+    "stars",
+    "meter",
+    "tonemap",
+];
+
+/// WGSL sources by name: each of `SHADERS`.
+#[derive(Clone, Debug, Default)]
 pub struct Shaders {
-    pub common: String,
-    pub world: String,
-    pub terrain: String,
-    pub aircraft: String,
-    pub tonemap: String,
+    sources: HashMap<String, String>,
+}
+
+impl Shaders {
+    pub fn insert(&mut self, name: &str, source: String) {
+        self.sources.insert(name.to_string(), source);
+    }
+
+    pub fn get(&self, name: &str) -> Result<&str, String> {
+        self.sources.get(name).map(String::as_str).ok_or_else(|| format!("no shader {name}"))
+    }
+}
+
+/// What the atmosphere is made of, as `sky::atmosphere::Atmosphere`
+/// works it out: coefficients per metre at a density of 1, for the
+/// renderer's three channels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Atmosphere {
+    pub rayleigh_scattering: Vec3,
+    pub mie_scattering: Vec3,
+    pub mie_extinction: Vec3,
+    pub mie_g: f32,
+    pub ozone_absorption: Vec3,
+    /// What light the air scatters is multiplied by, per channel.
+    pub scattered: Vec3,
+    /// The top, m above sea level.
+    pub top: f32,
+    /// The reflectance of the ground, for light it sends back up into
+    /// the air and onto things above it.
+    pub ground_albedo: f32,
+    /// Densities of air, aerosol and ozone at heights evenly from sea
+    /// level to `top`: `ATMOSPHERE_SAMPLES` of them.
+    pub density: Vec<Vec3>,
+}
+
+/// How many heights `Atmosphere::density` has.
+pub const ATMOSPHERE_SAMPLES: usize = 64;
+
+/// A star: its direction in the mean equator and equinox of J2000.0 and
+/// its illuminance outside the atmosphere, lx.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Star {
+    pub direction: Vec3,
+    pub illuminance: Vec3,
+}
+
+/// How many heights square each level of a `Heightfield` is.
+pub const HEIGHTFIELD_SIZE: usize = 256;
+
+/// The distance between heights in each level, m: a fine level around
+/// the camera, 15 km across, and a coarse one 123 km across. Mirrored in
+/// shaders/common.wgsl.
+pub const HEIGHTFIELD_SPACING: [f64; 2] = [60.0, 480.0];
+
+/// The terrain around the camera as heights on a grid, which its shadows
+/// are worked out from (shaders/sun_shadow.wgsl).
+///
+/// Each level is `HEIGHTFIELD_SIZE` by `HEIGHTFIELD_SIZE` heights above
+/// the ellipsoid, m, on a plane tangent to the ellipsoid at `origin`,
+/// centred there and laid out along `east` and `north`; the earth curves
+/// away from the plane by the square of the distance over twice
+/// `radius`. `heights` holds level 0 then level 1, each row by row from
+/// the south, each row from the west.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heightfield {
+    pub origin: DVec3,
+    pub east: DVec3,
+    pub north: DVec3,
+    pub up: DVec3,
+    pub radius: f64,
+    pub heights: Vec<f32>,
+}
+
+impl Heightfield {
+    /// Where on the ellipsoid, near enough, the height at column `i`
+    /// and row `j` of `level` is: ECEF, m.
+    pub fn position(origin: DVec3, east: DVec3, north: DVec3, up: DVec3, radius: f64, level: usize, i: usize, j: usize) -> DVec3 {
+        let spacing = HEIGHTFIELD_SPACING[level];
+        let half = HEIGHTFIELD_SIZE as f64 / 2.0;
+        let x = (i as f64 + 0.5 - half) * spacing;
+        let y = (j as f64 + 0.5 - half) * spacing;
+        origin + east * x + north * y - up * ((x * x + y * y) / (2.0 * radius))
+    }
+}
+
+/// The sun or the moon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// Unit vector towards its centre, ECEF.
+    pub direction: Vec3,
+    /// Its angular radius, rad.
+    pub radius: f32,
+    /// Its illuminance outside the atmosphere on a surface square to it,
+    /// lx, as linear sRGB.
+    pub illuminance: Vec3,
 }
 
 /// A terrain tile's mesh: `terrain::VERTICES` vertices in the order
@@ -62,8 +177,17 @@ pub struct View {
     /// Where each node of the model is: its own axes to the model's, as
     /// `model::pose` gives them.
     pub aircraft_nodes: Vec<Mat4>,
-    /// Unit vector pointing at the sun.
-    pub sun_dir: Vec3,
+    pub sun: Light,
+    pub moon: Light,
+    /// The luminance of the moon's disc per unit of the Lommel-Seeliger
+    /// law, cd/m² per lx of `moon.illuminance`: the law integrated over
+    /// the disc gives the moon's illuminance.
+    pub moon_disc: f32,
+    /// The night sky's own luminance from beyond the air, cd/m².
+    pub night: Vec3,
+    /// From the mean equator and equinox of J2000.0, which the stars are
+    /// given in, to ECEF.
+    pub celestial: Mat3,
     /// The camera's exposure setting as an exposure value at ISO 100: see
     /// `exposure`.
     pub ev100: f32,
@@ -80,6 +204,8 @@ pub struct Ground {
     pub up: Vec3,
     /// Camera height above the ground, m.
     pub height: f64,
+    /// Camera height above sea level, m.
+    pub altitude: f64,
     /// Radius of the sphere, m.
     pub radius: f64,
     /// Fixed, level axes that ground patterns are laid out along, and the
@@ -176,6 +302,9 @@ pub struct Stats {
     /// ms, in a frame that reports pass times. Not their sum: on a GPU
     /// that defers a pass's work the passes' times overlap.
     pub gpu_frame_ms: Option<f64>,
+    /// The log-average luminance of a recent frame, log2 of cd/m², in
+    /// the frame its reading arrived in: what an exposure is set from.
+    pub metered: Option<f64>,
 }
 
 impl Stats {

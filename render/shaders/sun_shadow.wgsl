@@ -1,0 +1,54 @@
+// Where the terrain hides the sun: for every point of the heightfield
+// around the camera, how far above the ground a point there must be to
+// see the sun's centre over the terrain towards it. Marched every frame,
+// so that the shadows follow the sun; `terrain_shadow` in common.wgsl
+// reads it.
+//
+// The heightfield is two levels of HEIGHTFIELD_SIZE by HEIGHTFIELD_SIZE
+// heights above the ellipsoid, one above the other: a fine one around
+// the camera and a coarse one over a wider area, both on a plane
+// tangent to the ellipsoid at their origin (render/src/lib.rs,
+// `Heightfield`). The march follows the sun's ray over the curved
+// earth: a ray leaving a point at elevation θ is s tan θ + s² / 2R above
+// it after s metres.
+
+@fragment
+fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let level = select(0u, 1u, at.y >= HEIGHTFIELD_SIZE);
+    let texel = vec2i(i32(at.x), i32(at.y) - i32(level) * i32(HEIGHTFIELD_SIZE));
+    let spacing = HEIGHTFIELD_SPACING[level];
+    let plane = (vec2f(texel) + 0.5 - 0.5 * HEIGHTFIELD_SIZE) * spacing;
+    let radius = frame.field_up.w;
+    // The sun as seen from this point: its zenith leans from the
+    // origin's by the distance over the radius.
+    let up = normalize(frame.field_up.xyz + (plane.x * frame.field_east.xyz + plane.y * frame.field_north.xyz) / radius);
+    let sun = frame.sun_dir.xyz;
+    let sin_e = dot(sun, up);
+    let toward = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
+    let level_length = length(toward);
+    if sin_e < -0.02 {
+        // Below this point's horizon: the earth itself is in the way.
+        return vec4f(1e4, 0.0, 0.0, 1.0);
+    }
+    let tan_e = sin_e / max(sqrt(max(1.0 - sin_e * sin_e, 0.0)), 1e-4);
+    let step = toward / max(level_length, 1e-6);
+    let ground = height_at(level, vec2f(texel) + 0.5);
+    var needed = -1e4;
+    let steps = 96;
+    for (var k = 1; k <= steps; k++) {
+        let s = f32(k) * spacing;
+        let h = height_at(level, vec2f(texel) + 0.5 + step * f32(k));
+        needed = max(needed, h - s * tan_e - s * s / (2.0 * radius));
+    }
+    return vec4f(needed - ground, 0.0, 0.0, 1.0);
+}
+
+// The heightfield's height at a point of a level, in texels from its
+// corner, between its heights, clamped to its edge. Relative to the
+// field's reference height, which a difference does not need.
+fn height_at(level: u32, at: vec2f) -> f32 {
+    let size = HEIGHTFIELD_SIZE;
+    let c = clamp(at, vec2f(0.5), vec2f(size - 0.5));
+    let uv = vec2f(c.x / size, (c.y + f32(level) * size) / (2.0 * size));
+    return textureSampleLevel(heightfield, lut_sampler, uv, 0.0).r;
+}

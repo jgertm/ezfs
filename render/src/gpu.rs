@@ -20,11 +20,14 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::shader::{FragmentCost, fragment_cost, preprocess};
 use crate::terrain::{self, STRIDES, TerrainVertex};
-use crate::{DrawStats, PassStats, Shaders, Stats, TileMesh, View};
+use crate::{
+    ATMOSPHERE_SAMPLES, Atmosphere, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
+    View,
+};
 
-/// How many boxes stand in for the aircraft when it casts its shadow, and
-/// how many nodes and materials a model may have. They size the arrays of
-/// `Frame` in common.wgsl and `Aircraft` in aircraft.wgsl.
+/// How many boxes the aircraft's bounds are worked out from, and how
+/// many nodes and materials a model may have. The last two size the
+/// arrays of `Aircraft` in aircraft.wgsl.
 const MAX_BOXES: usize = 24;
 const MAX_NODES: usize = 64;
 const MAX_MATERIALS: usize = 32;
@@ -97,33 +100,107 @@ fn defines(depth: Depth, surface: wgpu::TextureFormat, counting: bool) -> Vec<&'
 }
 
 /// Something a pass draws into.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Target {
+    /// The atmosphere's tables: see atmosphere.wgsl.
+    Transmittance,
+    MultipleScattering,
+    Irradiance,
+    SkyView,
+    AerialScattering,
+    AerialTransmittance,
+    /// The terrain's heights around the camera, uploaded; what they hide
+    /// of the sun; and the aircraft's shadow map.
+    Heightfield,
+    SunShadow,
+    AircraftShadow,
     /// The scene's colour and depth, multisampled.
     SceneColor,
     SceneDepth,
     /// The scene's colour with its samples averaged.
     Scene,
+    /// The scene's log-average luminance, in one pixel.
+    Meter,
     /// The canvas. The browser owns it, so it is not among `TARGETS`.
     Surface,
 }
 
-/// A render target the renderer owns. All are the size of the surface.
+/// A render target the renderer owns.
 struct TargetDesc {
     target: Target,
     label: &'static str,
     format: wgpu::TextureFormat,
     samples: u32,
+    /// Width and height, pixels; None for the surface's.
+    size: Option<(u32, u32)>,
     /// Whether a later pass reads it as a texture.
     read: bool,
 }
 
-const TARGETS: [TargetDesc; 3] = [
+/// The tables' format: their values span many orders of magnitude, and
+/// they are filtered when read.
+const TABLE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// The sizes of the atmosphere's tables, texels. Mirrored in
+/// atmosphere.wgsl.
+const TRANSMITTANCE_SIZE: (u32, u32) = (256, 64);
+const MULTIPLE_SCATTERING_SIZE: (u32, u32) = (32, 32);
+const IRRADIANCE_SIZE: (u32, u32) = (64, 16);
+const SKY_VIEW_SIZE: (u32, u32) = (192, 108);
+/// The haze volume: this many slices of this many by this many rays,
+/// side by side in one row.
+const AERIAL_SIZE: u32 = 32;
+const AERIAL_ATLAS: (u32, u32) = (AERIAL_SIZE * AERIAL_SIZE, AERIAL_SIZE);
+
+const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetDesc {
+    TargetDesc {
+        target,
+        label,
+        format: TABLE_FORMAT,
+        samples: 1,
+        size: Some(size),
+        read: true,
+    }
+}
+
+/// The two levels of the heightfield, one above the other.
+const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD_SIZE as u32);
+
+/// The aircraft's shadow map, texels square.
+const AIRCRAFT_SHADOW_SIZE: u32 = 1024;
+
+const TARGETS: [TargetDesc; 13] = [
+    table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
+    table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
+    table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
+    table(Target::SkyView, "sky view", SKY_VIEW_SIZE),
+    table(Target::AerialScattering, "aerial scattering", AERIAL_ATLAS),
+    table(Target::AerialTransmittance, "aerial transmittance", AERIAL_ATLAS),
+    // Heights relative to the origin's, in 16-bit floats, which every
+    // GPU filters: to a metre within 2 km of it, to 4 m at 8 km.
+    TargetDesc {
+        target: Target::Heightfield,
+        label: "heightfield",
+        format: wgpu::TextureFormat::R16Float,
+        samples: 1,
+        size: Some(HEIGHTFIELD_TEXELS),
+        read: true,
+    },
+    table(Target::SunShadow, "sun shadow", HEIGHTFIELD_TEXELS),
+    TargetDesc {
+        target: Target::AircraftShadow,
+        label: "aircraft shadow",
+        format: DEPTH_FORMAT,
+        samples: 1,
+        size: Some((AIRCRAFT_SHADOW_SIZE, AIRCRAFT_SHADOW_SIZE)),
+        read: true,
+    },
     TargetDesc {
         target: Target::SceneColor,
         label: "scene colour",
         format: HDR_FORMAT,
         samples: SAMPLES,
+        size: None,
         read: false,
     },
     TargetDesc {
@@ -131,6 +208,7 @@ const TARGETS: [TargetDesc; 3] = [
         label: "scene depth",
         format: DEPTH_FORMAT,
         samples: SAMPLES,
+        size: None,
         read: false,
     },
     TargetDesc {
@@ -138,17 +216,33 @@ const TARGETS: [TargetDesc; 3] = [
         label: "scene",
         format: HDR_FORMAT,
         samples: 1,
+        size: None,
+        read: true,
+    },
+    // Bytes, so that WebGL2 can read it back too.
+    TargetDesc {
+        target: Target::Meter,
+        label: "meter",
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        samples: 1,
+        size: Some((1, 1)),
         read: true,
     },
 ];
 
+fn target_desc(target: Target) -> Option<&'static TargetDesc> {
+    TARGETS.iter().find(|desc| desc.target == target)
+}
+
 /// A target's format and sample count. The surface's format is the
 /// browser's choice.
 fn target_format(target: Target, surface: wgpu::TextureFormat) -> (wgpu::TextureFormat, u32) {
-    TARGETS
-        .iter()
-        .find(|desc| desc.target == target)
-        .map_or((surface, 1), |desc| (desc.format, desc.samples))
+    target_desc(target).map_or((surface, 1), |desc| (desc.format, desc.samples))
+}
+
+/// A target's size, pixels, when the surface is `width` by `height`.
+fn target_size(target: Target, width: u32, height: u32) -> (u32, u32) {
+    target_desc(target).and_then(|desc| desc.size).unwrap_or((width, height))
 }
 
 /// The bytes one sample of a format takes.
@@ -158,23 +252,79 @@ fn texel_bytes(format: wgpu::TextureFormat) -> u64 {
 }
 
 /// One kind of thing a pass draws.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Draw {
+    /// The atmosphere's tables, each one triangle over its target.
+    Transmittance,
+    MultipleScattering,
+    Irradiance,
+    SkyView,
+    Aerial,
+    /// What the terrain hides of the sun, and the aircraft from the sun.
+    SunShadow,
+    AircraftShadow,
     Terrain,
     Aircraft,
     /// The sky, where nothing else was drawn.
     Sky,
+    Stars,
+    /// The scene's average luminance.
+    Meter,
     /// The scene, through the tone curve.
     Tonemap,
 }
 
+const DRAWS: [Draw; 13] = [
+    Draw::Transmittance,
+    Draw::MultipleScattering,
+    Draw::Irradiance,
+    Draw::SkyView,
+    Draw::Aerial,
+    Draw::SunShadow,
+    Draw::AircraftShadow,
+    Draw::Terrain,
+    Draw::Aircraft,
+    Draw::Sky,
+    Draw::Stars,
+    Draw::Meter,
+    Draw::Tonemap,
+];
+
 impl Draw {
     fn name(self) -> &'static str {
         match self {
+            Draw::Transmittance => "transmittance",
+            Draw::MultipleScattering => "multiple scattering",
+            Draw::Irradiance => "irradiance",
+            Draw::SkyView => "sky view",
+            Draw::Aerial => "aerial perspective",
+            Draw::SunShadow => "sun shadow",
+            Draw::AircraftShadow => "aircraft shadow",
             Draw::Terrain => "terrain",
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
+            Draw::Stars => "stars",
+            Draw::Meter => "meter",
             Draw::Tonemap => "tonemap",
+        }
+    }
+
+    /// The WGSL files its shader is put together from, in order.
+    fn sources(self) -> &'static [&'static str] {
+        match self {
+            Draw::Transmittance => &["common", "atmosphere", "lut", "transmittance"],
+            Draw::MultipleScattering => &["common", "atmosphere", "lut", "multiple_scattering"],
+            Draw::Irradiance => &["common", "atmosphere", "lut", "irradiance"],
+            Draw::SkyView => &["common", "atmosphere", "lut", "sky_view"],
+            Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
+            Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
+            Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
+            Draw::Terrain => &["common", "atmosphere", "terrain"],
+            Draw::Aircraft => &["common", "atmosphere", "aircraft"],
+            Draw::Sky => &["common", "atmosphere", "world"],
+            Draw::Stars => &["common", "atmosphere", "stars"],
+            Draw::Meter => &["meter"],
+            Draw::Tonemap => &["tonemap"],
         }
     }
 
@@ -182,41 +332,143 @@ impl Draw {
     /// whatever the scene: a triangle over the whole of it that nothing
     /// can hide.
     fn fills_its_target(self) -> bool {
-        self == Draw::Tonemap
+        !matches!(self, Draw::Terrain | Draw::Aircraft | Draw::Sky | Draw::Stars | Draw::AircraftShadow)
     }
+
+    /// The tables it may read. The frame's bind group has them all; a
+    /// draw that fills one is given a stand-in for it and for those
+    /// made after it.
+    fn stage(self) -> Stage {
+        match self {
+            Draw::Transmittance => Stage::Transmittance,
+            Draw::MultipleScattering => Stage::MultipleScattering,
+            Draw::Irradiance => Stage::Irradiance,
+            Draw::SkyView => Stage::SkyView,
+            Draw::Aerial => Stage::Aerial,
+            Draw::SunShadow => Stage::SunShadow,
+            Draw::AircraftShadow => Stage::AircraftShadow,
+            _ => Stage::Scene,
+        }
+    }
+}
+
+/// How far the tables are made, for the draw that is to read them: each
+/// stage reads those of the stages before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Transmittance,
+    MultipleScattering,
+    Irradiance,
+    SkyView,
+    Aerial,
+    SunShadow,
+    AircraftShadow,
+    Scene,
+}
+
+const STAGES: [Stage; 8] = [
+    Stage::Transmittance,
+    Stage::MultipleScattering,
+    Stage::Irradiance,
+    Stage::SkyView,
+    Stage::Aerial,
+    Stage::SunShadow,
+    Stage::AircraftShadow,
+    Stage::Scene,
+];
+
+/// When a pass runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum When {
+    /// Every frame.
+    Always,
+    /// Once, when the renderer starts and when its shaders change: what
+    /// it draws depends on nothing else.
+    Once,
 }
 
 /// A render pass: what it draws, in order, and into what.
 struct Pass {
     name: &'static str,
-    color: Target,
-    /// Where the colour's samples are averaged into, if it has several.
+    colors: &'static [Target],
+    /// Where the first colour's samples are averaged into, if it has
+    /// several.
     resolve: Option<Target>,
     depth: Option<Target>,
     draws: &'static [Draw],
+    when: When,
 }
 
-/// The frame. Shadow maps, the atmosphere's tables and post effects are
-/// passes to come.
-const PASSES: [Pass; 2] = [
+/// Whether a pass's depth is the scene's, kept as `Depth` says, or a
+/// shadow map's: 0 nearest the sun to 1 farthest, kept for later passes
+/// to read.
+fn is_shadow_map(pass: &Pass) -> bool {
+    pass.depth == Some(Target::AircraftShadow)
+}
+
+const fn table_pass(name: &'static str, colors: &'static [Target], draws: &'static [Draw], when: When) -> Pass {
+    Pass {
+        name,
+        colors,
+        resolve: None,
+        depth: None,
+        draws,
+        when,
+    }
+}
+
+/// The frame. Shadow maps and post effects are passes to come.
+const PASSES: [Pass; 10] = [
+    // The atmosphere's own tables, which depend on nothing but what it
+    // is made of.
+    table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
+    table_pass("multiple scattering", &[Target::MultipleScattering], &[Draw::MultipleScattering], When::Once),
+    table_pass("irradiance", &[Target::Irradiance], &[Draw::Irradiance], When::Once),
+    // The sky and the haze, from where the camera is.
+    table_pass("sky view", &[Target::SkyView], &[Draw::SkyView], When::Always),
+    table_pass(
+        "aerial perspective",
+        &[Target::AerialScattering, Target::AerialTransmittance],
+        &[Draw::Aerial],
+        When::Always,
+    ),
+    // The shadows of the hills and of the aircraft.
+    table_pass("sun shadow", &[Target::SunShadow], &[Draw::SunShadow], When::Always),
+    Pass {
+        name: "aircraft shadow",
+        colors: &[],
+        resolve: None,
+        depth: Some(Target::AircraftShadow),
+        draws: &[Draw::AircraftShadow],
+        when: When::Always,
+    },
     // The world in linear light. Opaque surfaces first, the sky last, so
     // that hidden fragments are rejected by depth before they are shaded.
     Pass {
         name: "scene",
-        color: Target::SceneColor,
+        colors: &[Target::SceneColor],
         resolve: Some(Target::Scene),
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky],
+        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Stars],
+        when: When::Always,
     },
+    // How bright the scene is, for the exposure of the frames to come.
+    table_pass("meter", &[Target::Meter], &[Draw::Meter], When::Always),
     // The scene as the display shows it.
     Pass {
         name: "tonemap",
-        color: Target::Surface,
+        colors: &[Target::Surface],
         resolve: None,
         depth: None,
         draws: &[Draw::Tonemap],
+        when: When::Always,
     },
 ];
+
+/// The passes of every frame, in order.
+fn frame_passes() -> impl Iterator<Item = &'static Pass> {
+    PASSES.iter().filter(|pass| pass.when == When::Always)
+}
 
 /// The pass a draw belongs to.
 fn pass_of(draw: Draw) -> &'static Pass {
@@ -226,21 +478,25 @@ fn pass_of(draw: Draw) -> &'static Pass {
         .expect("every draw is in a pass")
 }
 
-/// What a pass writes, before anything is drawn: the size of its colour
-/// target, and the bytes of every sample of every target it writes,
-/// each written once. All targets are `width` by `height`.
+/// What a pass writes, before anything is drawn: the size of its first
+/// colour target, and the bytes of every sample of every target it
+/// writes, each written once. The surface is `width` by `height`.
 fn pass_stats(pass: &Pass, surface: wgpu::TextureFormat, width: u32, height: u32) -> PassStats {
-    let pixels = width as u64 * height as u64;
+    let pixels = |target: Target| {
+        let (w, h) = target_size(target, width, height);
+        w as u64 * h as u64
+    };
     let bytes = |target: Target| {
         let (format, samples) = target_format(target, surface);
-        pixels * samples as u64 * texel_bytes(format)
+        pixels(target) * samples as u64 * texel_bytes(format)
     };
-    let written = [Some(pass.color), pass.resolve, pass.depth];
+    let written = pass.colors.iter().copied().chain(pass.resolve).chain(pass.depth);
+    let first = pass.colors.first().copied().or(pass.depth).expect("a pass draws into something");
     PassStats {
         name: pass.name,
-        pixels,
-        samples: target_format(pass.color, surface).1,
-        bytes_written: written.into_iter().flatten().map(bytes).sum(),
+        pixels: pixels(first),
+        samples: target_format(first, surface).1,
+        bytes_written: written.map(bytes).sum(),
         ..PassStats::default()
     }
 }
@@ -251,21 +507,72 @@ fn pass_stats(pass: &Pass, surface: wgpu::TextureFormat, width: u32, height: u32
 struct FrameUniform {
     view_proj: [[f32; 4]; 4],
     model: [[f32; 4]; 4],
-    inv_model: [[f32; 4]; 4],
+    light_view_proj: [[f32; 4]; 4],
     cam_right: [f32; 4],
     cam_up: [f32; 4],
     cam_forward: [f32; 4],
     sun_dir: [f32; 4],
+    moon_dir: [f32; 4],
+    sun_light: [f32; 4],
+    moon_light: [f32; 4],
     up: [f32; 4],
     sphere: [f32; 4],
+    planet: [f32; 4],
+    sky_x: [f32; 4],
+    sky_y: [f32; 4],
+    aerial: [f32; 4],
+    viewport: [f32; 4],
+    night: [f32; 4],
+    celestial: [[f32; 4]; 3],
     ground_east: [f32; 4],
     ground_north: [f32; 4],
     ground_camera: [f32; 4],
     runway_axes: [f32; 4],
     runway_size: [f32; 4],
     exposure: [f32; 4],
-    counts: [u32; 4],
-    boxes: [[[f32; 4]; 2]; MAX_BOXES],
+    field_origin: [f32; 4],
+    field_east: [f32; 4],
+    field_north: [f32; 4],
+    field_up: [f32; 4],
+}
+
+/// Mirrors `Atmosphere` in atmosphere.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct AtmosphereUniform {
+    rayleigh_scattering: [f32; 4],
+    mie_scattering: [f32; 4],
+    mie_extinction: [f32; 4],
+    ozone_absorption: [f32; 4],
+    scattered: [f32; 4],
+    misc: [f32; 4],
+    density: [[f32; 4]; ATMOSPHERE_SAMPLES],
+}
+
+fn atmosphere_uniform(atmosphere: &Atmosphere) -> AtmosphereUniform {
+    let mut density = [[0.0; 4]; ATMOSPHERE_SAMPLES];
+    for (slot, d) in density.iter_mut().zip(&atmosphere.density) {
+        // Air and aerosol fall off exponentially, and are interpolated
+        // as logarithms; ozone is not, and can be 0.
+        *slot = [d.x.max(1e-30).ln(), d.y.max(1e-30).ln(), d.z, 0.0];
+    }
+    AtmosphereUniform {
+        rayleigh_scattering: atmosphere.rayleigh_scattering.extend(0.0).to_array(),
+        mie_scattering: atmosphere.mie_scattering.extend(0.0).to_array(),
+        mie_extinction: atmosphere.mie_extinction.extend(0.0).to_array(),
+        ozone_absorption: atmosphere.ozone_absorption.extend(0.0).to_array(),
+        scattered: atmosphere.scattered.extend(0.0).to_array(),
+        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, 0.0],
+        density,
+    }
+}
+
+/// A star as the GPU takes it: one instance of a quad.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct StarVertex {
+    direction: [f32; 3],
+    illuminance: [f32; 3],
 }
 
 /// Mirrors `Aircraft` in aircraft.wgsl.
@@ -307,17 +614,57 @@ fn perspective(fov_y: f32, aspect: f32, near: f32) -> Mat4 {
     ])
 }
 
-fn frame_uniform(view: &View, aspect: f32, boxes: &[model::Aabb]) -> FrameUniform {
+/// How far the haze volume reaches from a camera `altitude` metres above
+/// sea level on a planet of `radius`, m: to the horizon, and beyond it as
+/// far as the highest mountain could still be seen.
+fn aerial_reach(altitude: f64, radius: f64) -> f64 {
+    let horizon = |h: f64| (h.max(0.0) * (2.0 * radius + h.max(0.0))).sqrt();
+    horizon(altitude) + horizon(9000.0)
+}
+
+/// Where the heightfield is: its origin and axes, and the radius of the
+/// earth's curvature there.
+#[derive(Clone, Copy, Debug, Default)]
+struct FieldFrame {
+    /// The height its values are relative to, m above the ellipsoid.
+    reference: f32,
+    origin: glam::DVec3,
+    east: Vec3,
+    north: Vec3,
+    up: Vec3,
+    radius: f64,
+}
+
+/// The aircraft's shadow map's projection, from camera-relative world:
+/// square across the sphere that holds the model, centred `centre` from
+/// the camera, looking along the sunlight.
+fn light_view_proj(sun: Vec3, centre: Vec3, radius: f32) -> Mat4 {
+    let sun = sun.normalize();
+    let reach = radius + 1.0;
+    // Axes across the map, and depth: 0 at `reach` towards the sun from
+    // the centre, 1 as far away from it.
+    let x = sun.any_orthonormal_vector();
+    let y = sun.cross(x);
+    let eye = centre + sun * reach;
+    let row = |axis: Vec3, scale: f32, offset: f32| glam::Vec4::new(axis.x * scale, axis.y * scale, axis.z * scale, offset);
+    Mat4::from_cols(
+        row(x, 1.0 / radius, -x.dot(eye) / radius),
+        row(y, 1.0 / radius, -y.dot(eye) / radius),
+        row(-sun, 1.0 / (2.0 * reach), sun.dot(eye) / (2.0 * reach)),
+        glam::Vec4::new(0.0, 0.0, 0.0, 1.0),
+    )
+    .transpose()
+}
+
+fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
+    let aspect = width as f32 / rows as f32;
     let tan = (view.fov_y / 2.0).tan();
     let model = Mat4::from_rotation_translation(
         view.aircraft_rot,
         (view.aircraft_pos - view.camera_pos).as_vec3(),
     );
     let projection = perspective(view.fov_y, aspect, NEAR);
-    let mut packed = [[[0.0; 4]; 2]; MAX_BOXES];
-    for (slot, b) in packed.iter_mut().zip(boxes) {
-        *slot = [b.center().extend(0.0).to_array(), b.half().extend(0.0).to_array()];
-    }
+    let light = light_view_proj(view.sun.direction, model.transform_point3(bounds.0), bounds.1);
     // The ground sphere, in the terms the shader's intersection needs.
     // Worked out in f64: the quantities differ by many orders of magnitude.
     let ground = &view.ground;
@@ -327,7 +674,27 @@ fn frame_uniform(view: &View, aspect: f32, boxes: &[model::Aabb]) -> FrameUnifor
     let wrapped = ground.camera.rem_euclid(DVec2::splat(PATTERN_PERIOD));
     let (sin, cos) = ground.runway.heading.sin_cos();
 
+    // Level axes for the sky-view table, the first towards the sun.
+    let up = ground.up;
+    let level = view.sun.direction - up * view.sun.direction.dot(up);
+    let sky_x = if level.length() > 1e-4 { level.normalize() } else { up.any_orthonormal_vector() };
+    let sky_y = up.cross(sky_x);
+    let planet_radius = ground.radius;
+    let aerial = aerial_reach(ground.altitude, planet_radius);
+    let pixel = 2.0 * tan / rows as f32;
+    let celestial = view.celestial.to_cols_array_2d().map(|c| [c[0], c[1], c[2], 0.0]);
+
     FrameUniform {
+        moon_dir: view.moon.direction.normalize().extend(view.moon.radius).to_array(),
+        sun_light: view.sun.illuminance.extend(0.0).to_array(),
+        moon_light: view.moon.illuminance.extend(view.moon_disc).to_array(),
+        planet: [planet_radius as f32, 0.0, (planet_radius + ground.altitude) as f32, 0.0],
+        sky_x: sky_x.extend(0.0).to_array(),
+        sky_y: sky_y.extend(0.0).to_array(),
+        aerial: [aerial as f32, 1.0 / aerial as f32, 0.0, 0.0],
+        viewport: [width as f32, rows as f32, pixel * pixel, 0.0],
+        night: view.night.extend(0.0).to_array(),
+        celestial,
         up: ground.up.extend(height as f32).to_array(),
         sphere: [
             reach as f32,
@@ -352,14 +719,16 @@ fn frame_uniform(view: &View, aspect: f32, boxes: &[model::Aabb]) -> FrameUnifor
         ],
         view_proj: (projection * Mat4::from_quat(view.camera_rot.conjugate())).to_cols_array_2d(),
         model: model.to_cols_array_2d(),
-        inv_model: model.inverse().to_cols_array_2d(),
+        light_view_proj: light.to_cols_array_2d(),
         cam_right: (view.camera_rot * Vec3::X * tan * aspect).extend(0.0).to_array(),
         cam_up: (view.camera_rot * Vec3::Y * tan).extend(0.0).to_array(),
         cam_forward: (view.camera_rot * Vec3::NEG_Z).extend(0.0).to_array(),
-        sun_dir: view.sun_dir.normalize().extend(0.0).to_array(),
+        sun_dir: view.sun.direction.normalize().extend(view.sun.radius).to_array(),
         exposure: [crate::exposure(view.ev100), 0.0, 0.0, 0.0],
-        counts: [boxes.len().min(MAX_BOXES) as u32, 0, 0, 0],
-        boxes: packed,
+        field_origin: (field.origin - view.camera_pos).as_vec3().extend(field.reference).to_array(),
+        field_east: field.east.extend(0.0).to_array(),
+        field_north: field.north.extend(0.0).to_array(),
+        field_up: field.up.extend(field.radius as f32).to_array(),
     }
 }
 
@@ -377,51 +746,27 @@ fn validate(name: &str, source: &str) -> Result<naga::Module, String> {
     Ok(module)
 }
 
-/// One pipeline for each `Draw`, and the size of each one's fragment
-/// shader.
+/// A pipeline for each `Draw` of a frame, and the size of each one's
+/// fragment shader.
 struct Pipelines {
-    terrain: wgpu::RenderPipeline,
-    aircraft: wgpu::RenderPipeline,
-    sky: wgpu::RenderPipeline,
-    tonemap: wgpu::RenderPipeline,
-    costs: Costs,
-}
-
-/// The size of the fragment shader of each `Draw`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Costs {
-    terrain: FragmentCost,
-    aircraft: FragmentCost,
-    sky: FragmentCost,
-    tonemap: FragmentCost,
-}
-
-impl Costs {
-    fn of(&self, draw: Draw) -> FragmentCost {
-        match draw {
-            Draw::Terrain => self.terrain,
-            Draw::Aircraft => self.aircraft,
-            Draw::Sky => self.sky,
-            Draw::Tonemap => self.tonemap,
-        }
-    }
+    pipelines: HashMap<Draw, (wgpu::RenderPipeline, FragmentCost)>,
 }
 
 impl Pipelines {
     fn of(&self, draw: Draw) -> &wgpu::RenderPipeline {
-        match draw {
-            Draw::Terrain => &self.terrain,
-            Draw::Aircraft => &self.aircraft,
-            Draw::Sky => &self.sky,
-            Draw::Tonemap => &self.tonemap,
-        }
+        &self.pipelines.get(&draw).expect("a pipeline for every draw asked for").0
+    }
+
+    fn cost(&self, draw: Draw) -> FragmentCost {
+        self.pipelines.get(&draw).map(|(_, cost)| *cost).unwrap_or_default()
     }
 }
 
-/// Pipeline layouts: one with the frame's uniform alone, one with a
+/// Pipeline layouts: one with the frame's bind group alone, one with a
 /// terrain tile's as well, one with the aircraft's, and one with the
 /// scene as a texture.
 struct Layouts {
+    frame_group: wgpu::BindGroupLayout,
     frame: wgpu::PipelineLayout,
     tile: wgpu::PipelineLayout,
     tile_group: wgpu::BindGroupLayout,
@@ -431,39 +776,30 @@ struct Layouts {
     tonemap_group: wgpu::BindGroupLayout,
 }
 
-/// The WGSL of each `Draw`, ready for the GPU.
-struct Sources {
-    sky: String,
-    terrain: String,
-    aircraft: String,
-    tonemap: String,
-    costs: Costs,
+impl Layouts {
+    fn of(&self, draw: Draw) -> &wgpu::PipelineLayout {
+        match draw {
+            Draw::Terrain => &self.tile,
+            Draw::Aircraft | Draw::AircraftShadow => &self.aircraft,
+            Draw::Tonemap | Draw::Meter => &self.tonemap,
+            _ => &self.frame,
+        }
+    }
 }
 
-/// Assembles, preprocesses, checks and sizes up the shaders.
-fn sources(shaders: &Shaders, defines: &[&str]) -> Result<Sources, String> {
-    let source = |name: &str, parts: &[&str]| {
-        let source = preprocess(&parts.join("\n"), defines).map_err(|e| format!("{name}: {e}"))?;
-        let module = validate(name, &source)?;
-        let cost = fragment_cost(&module).ok_or_else(|| format!("{name}: no fragment shader"))?;
-        Ok::<_, String>((source, cost))
+/// Assembles, preprocesses, checks and sizes up a draw's shader.
+fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, FragmentCost), String> {
+    let name = draw.name();
+    let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
+    let source = preprocess(&parts.join("\n"), defines).map_err(|e| format!("{name}: {e}"))?;
+    let module = validate(name, &source)?;
+    // A shadow map is depth alone, with no fragment shader.
+    let cost = match fragment_cost(&module) {
+        Some(cost) => cost,
+        None if pass_of(draw).colors.is_empty() => FragmentCost::default(),
+        None => return Err(format!("{name}: no fragment shader")),
     };
-    let (sky, sky_cost) = source("world.wgsl", &[&shaders.common, &shaders.world])?;
-    let (terrain, terrain_cost) = source("terrain.wgsl", &[&shaders.common, &shaders.terrain])?;
-    let (aircraft, aircraft_cost) = source("aircraft.wgsl", &[&shaders.common, &shaders.aircraft])?;
-    let (tonemap, tonemap_cost) = source("tonemap.wgsl", &[&shaders.tonemap])?;
-    Ok(Sources {
-        sky,
-        terrain,
-        aircraft,
-        tonemap,
-        costs: Costs {
-            terrain: terrain_cost,
-            aircraft: aircraft_cost,
-            sky: sky_cost,
-            tonemap: tonemap_cost,
-        },
-    })
+    Ok((source, cost))
 }
 
 /// What a draw does with its pass's depth target.
@@ -475,66 +811,121 @@ enum DepthUse {
     Behind,
 }
 
-/// The pipelines that draw the frame or, with `counting`, the ones that
-/// count how much of it is shaded: the same in everything but what a
-/// fragment writes and how it is blended. See `Counting`.
+/// Light added to what is there: the stars over the sky.
+const ADD: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::One,
+    dst_factor: wgpu::BlendFactor::One,
+    operation: wgpu::BlendOperation::Add,
+};
+
+/// The pipelines that draw `draws` or, with `counting`, the ones that
+/// count how much of the picture they shade: the same in everything but
+/// what a fragment writes and how it is blended. See `Counting`.
 fn pipelines(
     device: &wgpu::Device,
     layouts: &Layouts,
     surface: wgpu::TextureFormat,
     depth: Depth,
     shaders: &Shaders,
+    draws: &[Draw],
     counting: bool,
 ) -> Result<Pipelines, String> {
-    let Sources {
-        sky: sky_source,
-        terrain: terrain_source,
-        aircraft: aircraft_source,
-        tonemap: tonemap_source,
-        costs,
-    } = sources(shaders, &defines(depth, surface, counting))?;
-    // Counting adds what is drawn to what is there, in the channels the
-    // blend constant picks.
-    let blend = counting.then_some(wgpu::BlendState {
-        color: COUNT_BLEND,
-        alpha: COUNT_BLEND,
-    });
-
-    // A draw's pipeline takes its targets' formats from the pass it is in.
-    let pipeline = |draw: Draw,
-                    label,
-                    layout: &wgpu::PipelineLayout,
-                    source: String,
-                    buffers: &[Option<wgpu::VertexBufferLayout>],
-                    depth_use: Option<DepthUse>,
-                    cull_mode| {
+    let defines = defines(depth, surface, counting);
+    let mut built = HashMap::new();
+    for &draw in draws {
+        let (source, cost) = source(shaders, draw, &defines)?;
         let pass = pass_of(draw);
-        let (format, count) = target_format(pass.color, surface);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
+            label: Some(draw.name()),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
+        let depth_use = match draw {
+            Draw::Terrain | Draw::Aircraft | Draw::AircraftShadow => Some(DepthUse::Surface),
+            Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
+            _ => None,
+        };
         let depth_stencil = pass.depth.zip(depth_use).map(|(target, depth_use)| {
             let (write, compare) = match depth_use {
+                _ if is_shadow_map(pass) => (true, wgpu::CompareFunction::Less),
                 DepthUse::Surface => (true, depth.closer()),
                 DepthUse::Behind => (false, depth.untouched()),
+            };
+            // A shadow map's surfaces are pushed back from the sun a
+            // little, more where they slope away from it, so that a
+            // surface does not shadow itself.
+            let bias = if is_shadow_map(pass) {
+                wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                }
+            } else {
+                Default::default()
             };
             wgpu::DepthStencilState {
                 format: target_format(target, surface).0,
                 depth_write_enabled: Some(write),
                 depth_compare: Some(compare),
                 stencil: Default::default(),
-                bias: Default::default(),
+                bias,
             }
         });
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(layout),
+        // Counting adds what is drawn to what is there, in the channels
+        // the blend constant picks.
+        let blend = if counting {
+            Some(wgpu::BlendState {
+                color: COUNT_BLEND,
+                alpha: COUNT_BLEND,
+            })
+        } else if draw == Draw::Stars {
+            Some(wgpu::BlendState { color: ADD, alpha: ADD })
+        } else {
+            None
+        };
+        let targets: Vec<Option<wgpu::ColorTargetState>> = pass
+            .colors
+            .iter()
+            .map(|&target| {
+                Some(wgpu::ColorTargetState {
+                    format: target_format(target, surface).0,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })
+            })
+            .collect();
+        let model_layout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<ModelVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint16x2],
+        };
+        let terrain_layout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<TerrainVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32],
+        };
+        let star_layout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<StarVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+        };
+        let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
+            Draw::Terrain => vec![Some(terrain_layout)],
+            Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
+            Draw::Stars => vec![Some(star_layout)],
+            _ => vec![],
+        };
+        // The model's surfaces are closed and seen from outside only. A
+        // terrain skirt faces whichever way its edge does.
+        let cull_mode = (draw == Draw::Aircraft).then_some(wgpu::Face::Back);
+        let first = pass.colors.first().copied().or(pass.depth).expect("a target");
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(draw.name()),
+            layout: Some(layouts.of(draw)),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers,
+                buffers: &buffers,
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode,
@@ -542,97 +933,52 @@ fn pipelines(
             },
             depth_stencil,
             multisample: wgpu::MultisampleState {
-                count,
+                count: target_format(first, surface).1,
                 ..Default::default()
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: (!targets.is_empty()).then(|| wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &targets,
             }),
             multiview_mask: None,
             cache: None,
-        })
-    };
-
-    let vertex_layout = wgpu::VertexBufferLayout {
-        array_stride: size_of::<ModelVertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint16x2],
-    };
-    let terrain_layout = wgpu::VertexBufferLayout {
-        array_stride: size_of::<TerrainVertex>() as u64,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32],
-    };
-    Ok(Pipelines {
-        // Not culled: a skirt faces whichever way its edge does.
-        terrain: pipeline(
-            Draw::Terrain,
-            "terrain",
-            &layouts.tile,
-            terrain_source,
-            &[Some(terrain_layout)],
-            Some(DepthUse::Surface),
-            None,
-        ),
-        // The model's surfaces are closed and seen from outside only.
-        aircraft: pipeline(
-            Draw::Aircraft,
-            "aircraft",
-            &layouts.aircraft,
-            aircraft_source,
-            &[Some(vertex_layout)],
-            Some(DepthUse::Surface),
-            Some(wgpu::Face::Back),
-        ),
-        sky: pipeline(Draw::Sky, "sky", &layouts.frame, sky_source, &[], Some(DepthUse::Behind), None),
-        tonemap: pipeline(Draw::Tonemap, "tonemap", &layouts.tonemap, tonemap_source, &[], None, None),
-        costs,
-    })
-}
-
-/// The render targets of `TARGETS`, sized to the surface.
-struct Targets {
-    views: Vec<(Target, wgpu::Texture, wgpu::TextureView)>,
-    /// The scene as the tonemap pass reads it.
-    tonemap_group: wgpu::BindGroup,
-    /// What the targets take on the GPU.
-    bytes: u64,
-}
-
-impl Targets {
-    fn view(&self, target: Target) -> &wgpu::TextureView {
-        let found = self.views.iter().find(|(held, _, _)| *held == target);
-        &found.expect("the target is one of TARGETS").2
+        });
+        built.insert(draw, (pipeline, cost));
     }
-
-    fn texture(&self, target: Target) -> &wgpu::Texture {
-        let found = self.views.iter().find(|(held, _, _)| *held == target);
-        &found.expect("the target is one of TARGETS").1
-    }
+    Ok(Pipelines { pipelines: built })
 }
 
-fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration) -> Targets {
-    let views: Vec<_> = TARGETS
+/// A texture the renderer owns, and the view passes draw into or read.
+struct Held {
+    target: Target,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
+/// Creates the targets of `TARGETS` that `which` picks, the surface
+/// being `width` by `height`.
+fn create_targets(device: &wgpu::Device, width: u32, height: u32, which: impl Fn(&TargetDesc) -> bool) -> Vec<Held> {
+    TARGETS
         .iter()
+        .filter(|desc| which(desc))
         .map(|desc| {
-            // What a pass reads can also be copied out, for `Counting`.
-            let read = if desc.read {
-                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC
+            // What a pass reads can also be copied out, for `Counting`,
+            // and a colour into, for what is uploaded.
+            let read = if desc.read && desc.format.is_depth_stencil_format() {
+                wgpu::TextureUsages::TEXTURE_BINDING
+            } else if desc.read {
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST
             } else {
                 wgpu::TextureUsages::empty()
             };
+            let (w, h) = target_size(desc.target, width, height);
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(desc.label),
                 size: wgpu::Extent3d {
-                    width: config.width,
-                    height: config.height,
+                    width: w,
+                    height: h,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -643,25 +989,187 @@ fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfi
                 view_formats: &[],
             });
             let view = texture.create_view(&Default::default());
-            (desc.target, texture, view)
+            Held { target: desc.target, texture, view }
         })
-        .collect();
-    let bytes = TARGETS
-        .iter()
-        .map(|desc| config.width as u64 * config.height as u64 * desc.samples as u64 * texel_bytes(desc.format))
-        .sum();
-    let scene = &views.iter().find(|(target, _, _)| *target == Target::Scene).expect("a target").2;
+        .collect()
+}
+
+/// The bytes a set of targets takes.
+fn held_bytes(held: &[Held]) -> u64 {
+    held.iter()
+        .map(|h| {
+            let size = h.texture.size();
+            size.width as u64 * size.height as u64 * h.texture.sample_count() as u64 * texel_bytes(h.texture.format())
+        })
+        .sum()
+}
+
+/// The render targets the size of the surface.
+struct Targets {
+    held: Vec<Held>,
+    /// The scene as the tonemap pass reads it.
+    tonemap_group: wgpu::BindGroup,
+}
+
+fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer) -> Targets {
+    let held = create_targets(device, config.width, config.height, |desc| desc.size.is_none());
+    let scene = &held.iter().find(|h| h.target == Target::Scene).expect("a target").view;
     Targets {
         tonemap_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tonemap"),
             layout: &layouts.tonemap_group,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(scene),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(scene),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: tone.as_entire_binding(),
+                },
+            ],
         }),
-        views,
-        bytes,
+        held,
+    }
+}
+
+/// The atmosphere's tables, and the frame's bind group as each stage
+/// sees them.
+struct Tables {
+    held: Vec<Held>,
+    /// A texture that stands in for a table not yet made.
+    _stand_in: wgpu::Texture,
+    _stand_in_depth: wgpu::Texture,
+    groups: Vec<(Stage, wgpu::BindGroup)>,
+}
+
+impl Tables {
+    fn group(&self, stage: Stage) -> &wgpu::BindGroup {
+        &self.groups.iter().find(|(s, _)| *s == stage).expect("a group for every stage").1
+    }
+}
+
+/// How a table is read.
+#[derive(Clone, Copy, PartialEq)]
+enum TableRead {
+    Filtered,
+    /// A depth map, compared.
+    Compared,
+}
+
+/// The textures of the frame's group, after the uniforms and the
+/// samplers: their binding, the target, the stage that makes it and
+/// how it is read. The bindings are those of atmosphere.wgsl and
+/// common.wgsl. The heightfield is uploaded, not made by a stage; it is
+/// there from the first.
+const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 9] = [
+    (3, Target::Transmittance, Stage::Transmittance, TableRead::Filtered),
+    (4, Target::MultipleScattering, Stage::MultipleScattering, TableRead::Filtered),
+    (5, Target::Irradiance, Stage::Irradiance, TableRead::Filtered),
+    (6, Target::SkyView, Stage::SkyView, TableRead::Filtered),
+    (7, Target::AerialScattering, Stage::Aerial, TableRead::Filtered),
+    (8, Target::AerialTransmittance, Stage::Aerial, TableRead::Filtered),
+    (9, Target::Heightfield, Stage::Transmittance, TableRead::Filtered),
+    (10, Target::SunShadow, Stage::SunShadow, TableRead::Filtered),
+    (12, Target::AircraftShadow, Stage::AircraftShadow, TableRead::Compared),
+];
+
+/// The samplers' bindings: filtering the tables, and comparing depth
+/// in the aircraft's shadow map.
+const TABLE_SAMPLER: u32 = 2;
+const SHADOW_SAMPLER: u32 = 11;
+
+fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosphere: &wgpu::Buffer) -> Tables {
+    let held = create_targets(device, 1, 1, |desc| desc.size.is_some());
+    let stand_in_of = |label, format, usage| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let stand_in = stand_in_of("stand-in", TABLE_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING);
+    let stand_in_depth = stand_in_of(
+        "stand-in depth",
+        DEPTH_FORMAT,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
+    let stand_in_view = stand_in.create_view(&Default::default());
+    let stand_in_depth_view = stand_in_depth.create_view(&Default::default());
+    // Clamped across the tables' heights; around the sky-view table's
+    // azimuth, which closes on itself.
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("tables"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    });
+    // 1 where what is drawn is no farther from the sun than the map.
+    let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("shadow"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        compare: Some(wgpu::CompareFunction::LessEqual),
+        ..Default::default()
+    });
+    let groups = STAGES
+        .iter()
+        .map(|&stage| {
+            let mut entries = vec![
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: frame.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: atmosphere.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: TABLE_SAMPLER,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: SHADOW_SAMPLER,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ];
+            for (binding, target, made_by, read) in TABLE_BINDINGS {
+                let view = if made_by < stage {
+                    &held.iter().find(|h| h.target == target).expect("a table").view
+                } else if read == TableRead::Compared {
+                    &stand_in_depth_view
+                } else {
+                    &stand_in_view
+                };
+                entries.push(wgpu::BindGroupEntry {
+                    binding,
+                    resource: wgpu::BindingResource::TextureView(view),
+                });
+            }
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("frame"),
+                layout: &layouts.frame_group,
+                entries: &entries,
+            });
+            (stage, group)
+        })
+        .collect();
+    Tables {
+        held,
+        _stand_in: stand_in,
+        _stand_in_depth: stand_in_depth,
+        groups,
     }
 }
 
@@ -742,7 +1250,7 @@ const TIMED_AT_ONCE: usize = 4;
 /// them as the GPU does. A pass shorter than that reads as 0 or 0.1 ms.
 /// (https://developer.chrome.com/blog/new-in-webgpu-121)
 struct Timing {
-    /// Two timestamps for each of `PASSES`: its start, then its end.
+    /// Two timestamps for each pass of a frame: its start, then its end.
     queries: wgpu::QuerySet,
     /// Where the timestamps are written when a frame's passes are done.
     resolved: wgpu::Buffer,
@@ -754,8 +1262,20 @@ struct Timing {
     period: f32,
 }
 
+/// How many passes run every frame.
+const FRAME_PASS_COUNT: usize = {
+    let (mut n, mut i) = (0, 0);
+    while i < PASSES.len() {
+        if matches!(PASSES[i].when, When::Always) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+};
+
 /// The bytes of a frame's timestamps.
-const TIMESTAMP_BYTES: u64 = (2 * PASSES.len() * size_of::<u64>()) as u64;
+const TIMESTAMP_BYTES: u64 = (2 * FRAME_PASS_COUNT * size_of::<u64>()) as u64;
 
 impl Timing {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Timing {
@@ -771,7 +1291,7 @@ impl Timing {
             queries: device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("pass times"),
                 ty: wgpu::QueryType::Timestamp,
-                count: 2 * PASSES.len() as u32,
+                count: 2 * FRAME_PASS_COUNT as u32,
             }),
             resolved: buffer("pass times", wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
             free: (0..TIMED_AT_ONCE)
@@ -905,6 +1425,37 @@ fn half(bits: u16) -> f32 {
     }
 }
 
+/// The 16-bit float (IEEE 754-2008 binary16) nearest a value, as bits:
+/// rounded to nearest, overflowing to infinity, with subnormals.
+fn f32_to_half(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exponent = ((bits >> 23) & 0xff) as i32;
+    let mantissa = bits & 0x7f_ffff;
+    if exponent == 0xff {
+        return sign | 0x7c00 | if mantissa != 0 { 0x200 } else { 0 };
+    }
+    let e = exponent - 127 + 15;
+    if e >= 0x1f {
+        return sign | 0x7c00;
+    }
+    if e <= 0 {
+        if e < -10 {
+            return sign;
+        }
+        let m = mantissa | 0x80_0000;
+        let shift = (14 - e) as u32;
+        let half = m >> shift;
+        let rest = m & ((1 << shift) - 1);
+        let round = (rest > (1 << (shift - 1))) || (rest == (1 << (shift - 1)) && half & 1 == 1);
+        return sign | (half + round as u32) as u16;
+    }
+    let half = ((e as u32) << 10) | (mantissa >> 13);
+    let rest = mantissa & 0x1fff;
+    let round = rest > 0x1000 || (rest == 0x1000 && half & 1 == 1);
+    sign | (half + round as u32) as u16
+}
+
 /// The mean of each channel of a picture of counts, `width` by `height`
 /// pixels of `HDR_FORMAT` in rows of `count_row_bytes`.
 fn mean_counts(picture: &[u8], width: u32, height: u32) -> [f64; 4] {
@@ -919,6 +1470,14 @@ fn mean_counts(picture: &[u8], width: u32, height: u32) -> [f64; 4] {
     sums.map(|sum| sum / (width as f64 * height as f64))
 }
 
+/// The log2 luminance, cd/m², that the meter's two bytes stand for: see
+/// meter.wgsl.
+fn meter_reading(high: u8, low: u8) -> f64 {
+    const LOWEST: f64 = -24.0;
+    const RANGE: f64 = 48.0;
+    LOWEST + RANGE * (high as f64 + low as f64 / 255.0) / 255.0
+}
+
 /// The aircraft's model on the GPU.
 struct Aircraft {
     vertices: wgpu::Buffer,
@@ -931,8 +1490,22 @@ struct Aircraft {
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     node_count: usize,
-    /// The boxes that cast its shadow, in the model's axes.
-    boxes: Vec<model::Aabb>,
+    /// A sphere that holds it as it was drawn, centre and radius, in the
+    /// model's axes: what its shadow map covers. Moving parts move
+    /// within it.
+    bounds: (Vec3, f32),
+}
+
+/// A sphere around boxes, centred on the box that holds them all.
+fn bounds(boxes: &[model::Aabb]) -> (Vec3, f32) {
+    let low = boxes.iter().map(|b| b.center() - b.half()).fold(Vec3::splat(f32::MAX), Vec3::min);
+    let high = boxes.iter().map(|b| b.center() + b.half()).fold(Vec3::splat(f32::MIN), Vec3::max);
+    if boxes.is_empty() {
+        return (Vec3::ZERO, 1.0);
+    }
+    let centre = (low + high) / 2.0;
+    // Room for a propeller turning and surfaces moving.
+    (centre, (high - low).length() / 2.0 * 1.1)
 }
 
 /// Puts a model's triangles in one vertex and one index buffer, each
@@ -1001,7 +1574,7 @@ fn aircraft(
         }),
         uniform,
         node_count: model.nodes.len(),
-        boxes: model::cover(model, MAX_BOXES),
+        bounds: bounds(&model::cover(model, MAX_BOXES)),
     })
 }
 
@@ -1029,16 +1602,43 @@ pub struct Renderer {
     tile_indices: Vec<(wgpu::Buffer, u32)>,
     /// The size of those buffers together, bytes.
     tile_index_bytes: u64,
-    bind_group: wgpu::BindGroup,
     frame_buffer: wgpu::Buffer,
+    /// The exposure, for the meter and the tone curve.
+    tone_buffer: wgpu::Buffer,
     pipelines: Pipelines,
     targets: Targets,
+    /// The meter's reading on its way back, if one is.
+    metering: Option<Readback>,
+    tables: Tables,
     aircraft: Aircraft,
+    /// One instance for each star, and how many.
+    stars: wgpu::Buffer,
+    star_count: u32,
+    /// Where the heightfield in use is.
+    field: FieldFrame,
     /// The shaders in use, for building the counting pipelines.
     shaders: Shaders,
     /// None where the GPU's clock cannot be read.
     timing: Option<Timing>,
     counting: Counting,
+}
+
+/// Puts the stars in a buffer of instances.
+fn star_buffer(device: &wgpu::Device, stars: &[Star]) -> wgpu::Buffer {
+    let vertices: Vec<StarVertex> = stars
+        .iter()
+        .map(|s| StarVertex {
+            direction: s.direction.to_array(),
+            illuminance: s.illuminance.to_array(),
+        })
+        .collect();
+    // A buffer may not be empty.
+    let bytes: &[u8] = if vertices.is_empty() { &[0; size_of::<StarVertex>()] } else { bytemuck::cast_slice(&vertices) };
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("stars"),
+        contents: bytes,
+        usage: wgpu::BufferUsages::VERTEX,
+    })
 }
 
 impl Renderer {
@@ -1048,6 +1648,8 @@ impl Renderer {
         height: u32,
         shaders: &Shaders,
         model: &model::Model,
+        atmosphere: &Atmosphere,
+        stars: &[Star],
     ) -> Result<Renderer, String> {
         // WebGPU where the browser has it, WebGL2 otherwise.
         let instance = wgpu::util::new_instance_with_webgpu_detection(
@@ -1108,9 +1710,10 @@ impl Renderer {
             .ok_or("the surface is not supported by this adapter")?;
         surface.configure(&device, &config);
 
-        let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("frame"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+        // The frame's group: its uniform, the atmosphere's, and the
+        // tables, which the stars read in their vertex shader.
+        let mut frame_entries = vec![
+            wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
@@ -1119,7 +1722,49 @@ impl Renderer {
                     min_binding_size: None,
                 },
                 count: None,
-            }],
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: TABLE_SAMPLER,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: SHADOW_SAMPLER,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                count: None,
+            },
+        ];
+        for (binding, _, _, read) in TABLE_BINDINGS {
+            let sample_type = match read {
+                TableRead::Filtered => wgpu::TextureSampleType::Float { filterable: true },
+                TableRead::Compared => wgpu::TextureSampleType::Depth,
+            };
+            frame_entries.push(wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            });
+        }
+        let frame_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("frame"),
+            entries: &frame_entries,
         });
         let frame_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("frame"),
@@ -1127,13 +1772,10 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("frame"),
-            layout: &bind_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: frame_buffer.as_entire_binding(),
-            }],
+        let atmosphere_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("atmosphere"),
+            contents: bytemuck::bytes_of(&atmosphere_uniform(atmosphere)),
+            usage: wgpu::BufferUsages::UNIFORM,
         });
         // A terrain tile's uniform and the aircraft's are both read by the
         // vertex shader alone.
@@ -1155,42 +1797,53 @@ impl Renderer {
         let tile_group = vertex_group("tile");
         let aircraft_group = vertex_group("aircraft");
         // The tonemap pass reads the scene texel for texel, unfiltered.
+        // So does the meter, and both know the exposure it was stored with.
         let tonemap_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("tonemap"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
+        let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("tone"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: groups,
+                immediate_size: 0,
+            })
+        };
         let layouts = Layouts {
-            frame: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("frame"),
-                bind_group_layouts: &[Some(&bind_layout)],
-                immediate_size: 0,
-            }),
-            tile: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("tile"),
-                bind_group_layouts: &[Some(&bind_layout), Some(&tile_group)],
-                immediate_size: 0,
-            }),
+            frame: layout("frame", &[Some(&frame_group)]),
+            tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
+            aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
+            tonemap: layout("tonemap", &[Some(&tonemap_group)]),
+            frame_group,
             tile_group,
-            aircraft: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("aircraft"),
-                bind_group_layouts: &[Some(&bind_layout), Some(&aircraft_group)],
-                immediate_size: 0,
-            }),
             aircraft_group,
-            tonemap: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("tonemap"),
-                bind_group_layouts: &[Some(&tonemap_group)],
-                immediate_size: 0,
-            }),
             tonemap_group,
         };
         let mut tile_index_bytes = 0;
@@ -1208,11 +1861,14 @@ impl Renderer {
             })
             .collect();
 
-        let pipelines = pipelines(&device, &layouts, config.format, depth, shaders, false)?;
-        let targets = targets(&device, &layouts, &config);
+        let pipelines = pipelines(&device, &layouts, config.format, depth, shaders, &DRAWS, false)?;
+        let targets = targets(&device, &layouts, &config, &tone_buffer);
+        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
-        Ok(Renderer {
+        let renderer = Renderer {
             surface,
+            stars: star_buffer(&device, stars),
+            star_count: stars.len() as u32,
             device,
             queue,
             backend,
@@ -1222,19 +1878,38 @@ impl Renderer {
             tiles: HashMap::new(),
             tile_indices,
             tile_index_bytes,
-            bind_group,
             frame_buffer,
+            tone_buffer,
+            metering: None,
             pipelines,
             targets,
+            tables,
             aircraft,
             shaders: shaders.clone(),
+            field: FieldFrame::default(),
             timing,
             counting: Counting {
                 pipelines: None,
                 asked: false,
                 reading: None,
             },
-        })
+        };
+        renderer.precompute();
+        Ok(renderer)
+    }
+
+    /// Fills the tables that depend on nothing but the atmosphere: the
+    /// passes of `PASSES` that run once.
+    fn precompute(&self) {
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let view = None;
+        for desc in PASSES.iter().filter(|pass| pass.when == When::Once) {
+            let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
+            for &draw in desc.draws {
+                self.draw(&mut pass, &self.pipelines, draw, view);
+            }
+        }
+        self.queue.submit([encoder.finish()]);
     }
 
     /// The graphics API in use, for display.
@@ -1254,15 +1929,56 @@ impl Renderer {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        self.targets = targets(&self.device, &self.layouts, &self.config);
+        self.targets = targets(&self.device, &self.layouts, &self.config, &self.tone_buffer);
     }
 
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
-        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, self.depth, shaders, false)?;
+        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, self.depth, shaders, &DRAWS, false)?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
+        self.precompute();
         Ok(())
+    }
+
+    /// Replaces the heightfield the terrain's shadows are worked out
+    /// from.
+    pub fn set_heightfield(&mut self, field: &Heightfield) {
+        let size = HEIGHTFIELD_SIZE as u32;
+        assert_eq!(field.heights.len(), 2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE, "two levels of heights");
+        let texture = &self.tables.held.iter().find(|h| h.target == Target::Heightfield).expect("the heightfield").texture;
+        // Relative to the middle of the fine level.
+        let half = HEIGHTFIELD_SIZE / 2;
+        let reference = field.heights[half * HEIGHTFIELD_SIZE + half];
+        let relative: Vec<u16> = field.heights.iter().map(|h| f32_to_half(h - reference)).collect();
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            bytemuck::cast_slice(&relative),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(2 * size),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: size,
+                height: 2 * size,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.field = FieldFrame {
+            reference,
+            origin: field.origin,
+            east: field.east.as_vec3(),
+            north: field.north.as_vec3(),
+            up: field.up.as_vec3(),
+            radius: field.radius,
+        };
+    }
+
+    /// Replaces the stars.
+    pub fn set_stars(&mut self, stars: &[Star]) {
+        self.stars = star_buffer(&self.device, stars);
+        self.star_count = stars.len() as u32;
     }
 
     /// Whether the GPU time of each pass is measured: `PassStats::gpu_ms`.
@@ -1286,8 +2002,9 @@ impl Renderer {
         }
         if self.counting.pipelines.is_none() {
             let (format, depth) = (self.config.format, self.depth);
+            let draws = counted_pass().draws;
             self.counting.pipelines =
-                Some(pipelines(&self.device, &self.layouts, format, depth, &self.shaders, true)?);
+                Some(pipelines(&self.device, &self.layouts, format, depth, &self.shaders, draws, true)?);
         }
         self.counting.asked = true;
         Ok(())
@@ -1352,10 +2069,13 @@ impl Renderer {
             passes: Vec::new(),
             draws: Vec::new(),
             tiles_held: self.tiles.len() as u32,
-            target_bytes: self.targets.bytes,
-            vertex_bytes: self.aircraft.vertex_bytes + self.tiles.len() as u64 * tile_vertex_bytes,
+            target_bytes: held_bytes(&self.targets.held) + held_bytes(&self.tables.held),
+            vertex_bytes: self.aircraft.vertex_bytes
+                + self.tiles.len() as u64 * tile_vertex_bytes
+                + self.stars.size(),
             index_bytes: self.aircraft.index_bytes + self.tile_index_bytes,
             gpu_frame_ms: None,
+            metered: None,
         };
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
@@ -1366,10 +2086,11 @@ impl Renderer {
             }
             _ => return stats,
         };
-        let aspect = self.config.width as f32 / self.config.height as f32;
-        let uniform = frame_uniform(view, aspect, &self.aircraft.boxes);
+        let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
+        self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&uniform.exposure));
+        stats.metered = self.metered();
         // Where each part of the aircraft is. A view made for another model
         // leaves the nodes it does not cover where they were drawn.
         let nodes: Vec<[[f32; 4]; 4]> = (0..self.aircraft.node_count)
@@ -1388,9 +2109,13 @@ impl Renderer {
 
         let surface = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        // The count comes first: the frame's own passes then draw over it.
-        let count_buffer = counted.then(|| self.count(&mut encoder, &surface, view));
-        for (i, desc) in PASSES.iter().enumerate() {
+        let mut count_buffer = None;
+        for (i, desc) in frame_passes().enumerate() {
+            // The count goes just before the pass it counts, after the
+            // tables it reads are made; the pass then draws over it.
+            if counted && desc.name == counted_pass().name {
+                count_buffer = Some(self.count(&mut encoder, &surface, view));
+            }
             let timestamps = self.timing.as_ref().filter(|_| timed.is_some()).map(|timing| {
                 wgpu::RenderPassTimestampWrites {
                     query_set: &timing.queries,
@@ -1398,13 +2123,13 @@ impl Renderer {
                     end_of_pass_write_index: Some(2 * i as u32 + 1),
                 }
             });
-            let mut pass = self.begin_pass(&mut encoder, &surface, desc, wgpu::Color::BLACK, timestamps);
+            let mut pass = self.begin_pass(&mut encoder, Some(&surface), desc, wgpu::Color::BLACK, timestamps);
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
                 ..pass_stats(desc, self.config.format, self.config.width, self.config.height)
             };
             for &draw in desc.draws {
-                let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, view);
+                let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, Some(view));
                 drawn.draw_calls += draw_calls;
                 drawn.triangles += triangles;
                 // A count is of the draws of the counted pass, in order.
@@ -1412,7 +2137,7 @@ impl Renderer {
                 stats.draws.push(DrawStats {
                     name: draw.name(),
                     pass: desc.name,
-                    cost: self.pipelines.costs.of(draw),
+                    cost: self.pipelines.cost(draw),
                     coverage: if draw.fills_its_target() {
                         Some(1.0)
                     } else {
@@ -1422,8 +2147,35 @@ impl Renderer {
             }
             stats.passes.push(drawn);
         }
+        // The meter's pixel, unless the last is still on its way.
+        let meter_buffer = self.metering.is_none().then(|| {
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("meter"),
+                size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let meter = &self.tables.held.iter().find(|h| h.target == Target::Meter).expect("the meter").texture;
+            encoder.copy_texture_to_buffer(
+                meter.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
+                        rows_per_image: None,
+                    },
+                },
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+            buffer
+        });
         if let (Some(timing), Some(buffer)) = (&self.timing, &timed) {
-            encoder.resolve_query_set(&timing.queries, 0..2 * PASSES.len() as u32, &timing.resolved, 0);
+            encoder.resolve_query_set(&timing.queries, 0..2 * FRAME_PASS_COUNT as u32, &timing.resolved, 0);
             encoder.copy_buffer_to_buffer(&timing.resolved, 0, buffer, 0, TIMESTAMP_BYTES);
         }
         self.queue.submit([encoder.finish()]);
@@ -1433,6 +2185,9 @@ impl Renderer {
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
             timing.reading.push_back(Readback::start(buffer));
         }
+        if let Some(buffer) = meter_buffer {
+            self.metering = Some(Readback::start(buffer));
+        }
         if let Some(buffer) = count_buffer {
             self.counting.asked = false;
             self.counting.reading = Some((Readback::start(buffer), self.config.width, self.config.height));
@@ -1440,41 +2195,65 @@ impl Renderer {
         stats
     }
 
-    /// Begins a pass of `PASSES`, with its targets cleared.
+    /// A target to draw into or read.
+    fn view_of(&self, target: Target) -> &wgpu::TextureView {
+        let held = self.targets.held.iter().chain(&self.tables.held);
+        &held.into_iter().find(|h| h.target == target).expect("the target is one of TARGETS").view
+    }
+
+    /// Begins a pass of `PASSES`, with its targets cleared. `surface` is
+    /// the canvas, for a pass that draws into it.
     fn begin_pass<'e>(
         &self,
         encoder: &'e mut wgpu::CommandEncoder,
-        surface: &wgpu::TextureView,
+        surface: Option<&wgpu::TextureView>,
         desc: &Pass,
         clear: wgpu::Color,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites>,
     ) -> wgpu::RenderPass<'e> {
         let target = |target: Target| match target {
-            Target::Surface => surface,
-            held => self.targets.view(held),
+            Target::Surface => surface.expect("the canvas, for the pass that draws into it"),
+            held => self.view_of(held),
         };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
         // neither is kept.
+        let colors: Vec<Option<wgpu::RenderPassColorAttachment>> = desc
+            .colors
+            .iter()
+            .enumerate()
+            .map(|(i, &color)| {
+                let resolve = desc.resolve.filter(|_| i == 0);
+                Some(wgpu::RenderPassColorAttachment {
+                    view: target(color),
+                    depth_slice: None,
+                    resolve_target: resolve.map(target),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: match resolve {
+                            Some(_) => wgpu::StoreOp::Discard,
+                            None => wgpu::StoreOp::Store,
+                        },
+                    },
+                })
+            })
+            .collect();
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(desc.name),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target(desc.color),
-                depth_slice: None,
-                resolve_target: desc.resolve.map(target),
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
-                    store: match desc.resolve {
-                        Some(_) => wgpu::StoreOp::Discard,
-                        None => wgpu::StoreOp::Store,
-                    },
-                },
-            })],
+            color_attachments: &colors,
             depth_stencil_attachment: desc.depth.map(|depth| wgpu::RenderPassDepthStencilAttachment {
                 view: target(depth),
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(self.depth.farthest()),
-                    store: wgpu::StoreOp::Discard,
+                // A shadow map is read by later passes.
+                depth_ops: Some(if is_shadow_map(desc) {
+                    wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }
+                } else {
+                    wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.depth.farthest()),
+                        store: wgpu::StoreOp::Discard,
+                    }
                 }),
                 stencil_ops: None,
             }),
@@ -1490,10 +2269,10 @@ impl Renderer {
     fn count(&self, encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, view: &View) -> wgpu::Buffer {
         let desc = counted_pass();
         let pipelines = self.counting.pipelines.as_ref().expect("built when the count was asked for");
-        let mut pass = self.begin_pass(encoder, surface, desc, wgpu::Color::TRANSPARENT, None);
+        let mut pass = self.begin_pass(encoder, Some(surface), desc, wgpu::Color::TRANSPARENT, None);
         for (&draw, channel) in desc.draws.iter().zip(COUNT_CHANNELS) {
             pass.set_blend_constant(channel);
-            self.draw(&mut pass, pipelines, draw, view);
+            self.draw(&mut pass, pipelines, draw, Some(view));
         }
         drop(pass);
 
@@ -1504,7 +2283,8 @@ impl Renderer {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let counts = self.targets.texture(desc.resolve.expect("the counted pass is resolved"));
+        let resolved = desc.resolve.expect("the counted pass is resolved");
+        let counts = &self.targets.held.iter().find(|h| h.target == resolved).expect("a target").texture;
         encoder.copy_texture_to_buffer(
             counts.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -1524,6 +2304,19 @@ impl Renderer {
         buffer
     }
 
+    /// The scene's log-average luminance, log2 of cd/m², from the meter's
+    /// reading that has arrived since this was last called, if one did.
+    /// It is of a frame a few frames back.
+    fn metered(&mut self) -> Option<f64> {
+        let reading = match self.metering.as_ref()?.poll() {
+            Read::Waiting => return None,
+            Read::Done(bytes) => Some(meter_reading(bytes[0], bytes[1])),
+            Read::Failed => None,
+        };
+        self.metering = None;
+        reading
+    }
+
     /// The count that has arrived since this was last called, if one
     /// did: for each channel of `COUNT_CHANNELS`, how many times over
     /// the target its draw shaded.
@@ -1539,20 +2332,26 @@ impl Renderer {
     }
 
     /// Issues one of a pass's draws with the pipeline `pipelines` has
-    /// for it.
-    fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: &View) -> Drawn {
+    /// for it. The tables made once are drawn without a view.
+    fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: Option<&View>) -> Drawn {
         pass.set_pipeline(pipelines.of(draw));
+        if !matches!(draw, Draw::Tonemap | Draw::Meter) {
+            pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
+        }
         match draw {
-            Draw::Terrain => self.draw_terrain(pass, view),
-            Draw::Aircraft => self.draw_aircraft(pass),
-            Draw::Sky => self.draw_sky(pass),
-            Draw::Tonemap => self.draw_tonemap(pass),
+            Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
+            Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
+            Draw::Stars => self.draw_stars(pass),
+            Draw::Tonemap | Draw::Meter => {
+                pass.set_bind_group(0, &self.targets.tonemap_group, &[]);
+                self.draw_triangle(pass)
+            }
+            _ => self.draw_triangle(pass),
         }
     }
 
     fn draw_terrain(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
         let mut drawn = Drawn::default();
-        pass.set_bind_group(0, &self.bind_group, &[]);
         for draw in &view.terrain {
             let Some(tile) = self.tiles.get(&draw.key) else {
                 continue;
@@ -1578,7 +2377,6 @@ impl Renderer {
     }
 
     fn draw_aircraft(&self, pass: &mut wgpu::RenderPass) -> Drawn {
-        pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_bind_group(1, &self.aircraft.bind_group, &[]);
         pass.set_vertex_buffer(0, self.aircraft.vertices.slice(..));
         pass.set_index_buffer(self.aircraft.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1589,19 +2387,18 @@ impl Renderer {
         }
     }
 
-    /// One triangle that covers the screen.
-    fn draw_sky(&self, pass: &mut wgpu::RenderPass) -> Drawn {
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.draw(0..3, 0..1);
+    /// Two triangles for each star.
+    fn draw_stars(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        pass.set_vertex_buffer(0, self.stars.slice(..));
+        pass.draw(0..6, 0..self.star_count);
         Drawn {
             draw_calls: 1,
-            triangles: 1,
+            triangles: 2 * self.star_count as u64,
         }
     }
 
-    /// One triangle that covers the screen.
-    fn draw_tonemap(&self, pass: &mut wgpu::RenderPass) -> Drawn {
-        pass.set_bind_group(0, &self.targets.tonemap_group, &[]);
+    /// One triangle that covers the target.
+    fn draw_triangle(&self, pass: &mut wgpu::RenderPass) -> Drawn {
         pass.draw(0..3, 0..1);
         Drawn {
             draw_calls: 1,
@@ -1614,40 +2411,90 @@ impl Renderer {
 mod tests {
     use super::*;
 
+    /// The shaders as they are in the repository.
+    fn shaders() -> Shaders {
+        let mut shaders = Shaders::default();
+        let files: [(&str, &str); 16] = [
+            ("common", include_str!("../shaders/common.wgsl")),
+            ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
+            ("lut", include_str!("../shaders/lut.wgsl")),
+            ("transmittance", include_str!("../shaders/transmittance.wgsl")),
+            ("multiple_scattering", include_str!("../shaders/multiple_scattering.wgsl")),
+            ("irradiance", include_str!("../shaders/irradiance.wgsl")),
+            ("sky_view", include_str!("../shaders/sky_view.wgsl")),
+            ("aerial_perspective", include_str!("../shaders/aerial_perspective.wgsl")),
+            ("sun_shadow", include_str!("../shaders/sun_shadow.wgsl")),
+            ("aircraft_shadow", include_str!("../shaders/aircraft_shadow.wgsl")),
+            ("world", include_str!("../shaders/world.wgsl")),
+            ("terrain", include_str!("../shaders/terrain.wgsl")),
+            ("aircraft", include_str!("../shaders/aircraft.wgsl")),
+            ("stars", include_str!("../shaders/stars.wgsl")),
+            ("meter", include_str!("../shaders/meter.wgsl")),
+            ("tonemap", include_str!("../shaders/tonemap.wgsl")),
+        ];
+        assert_eq!(files.map(|(name, _)| name), crate::SHADERS);
+        for (name, source) in files {
+            shaders.insert(name, source.into());
+        }
+        shaders
+    }
+
     /// Every variant of the shaders is valid WGSL. The browser tests draw
     /// with them, which takes minutes; this takes none.
     #[test]
     fn the_shaders_are_valid_in_every_variant() {
-        let shaders = Shaders {
-            common: include_str!("../shaders/common.wgsl").into(),
-            world: include_str!("../shaders/world.wgsl").into(),
-            terrain: include_str!("../shaders/terrain.wgsl").into(),
-            aircraft: include_str!("../shaders/aircraft.wgsl").into(),
-            tonemap: include_str!("../shaders/tonemap.wgsl").into(),
-        };
+        let shaders = shaders();
         for depth in [Depth::Reversed, Depth::Logarithmic] {
             for surface in [wgpu::TextureFormat::Bgra8Unorm, wgpu::TextureFormat::Rgba8UnormSrgb] {
                 for counting in [false, true] {
-                    if let Err(e) = sources(&shaders, &defines(depth, surface, counting)) {
-                        panic!("{depth:?}, {surface:?}, counting {counting}: {e}");
+                    for draw in DRAWS {
+                        if let Err(e) = source(&shaders, draw, &defines(depth, surface, counting)) {
+                            panic!("{depth:?}, {surface:?}, counting {counting}: {e}");
+                        }
                     }
                 }
             }
         }
     }
 
+    /// The uniforms are laid out as WGSL lays them out.
+    #[test]
+    fn the_uniforms_are_the_size_wgsl_makes_them() {
+        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Sky, &[]).unwrap().0).unwrap();
+        let size = |name: &str| {
+            let (_, ty) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some(name)).expect(name);
+            match ty.inner {
+                naga::TypeInner::Struct { span, .. } => span as usize,
+                _ => panic!("{name} is a struct"),
+            }
+        };
+        assert_eq!(size("Frame"), size_of::<FrameUniform>());
+        assert_eq!(size("Atmosphere"), size_of::<AtmosphereUniform>());
+    }
+
     /// A pass is charged every sample of every target it writes.
     #[test]
     fn a_pass_writes_all_of_its_targets() {
         let surface = wgpu::TextureFormat::Bgra8Unorm;
-        let stats: Vec<PassStats> = PASSES.iter().map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
+        let stats: Vec<PassStats> = frame_passes().map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
         let pixels = 1280 * 720;
+        let names: Vec<&str> = stats.iter().map(|s| s.name).collect();
+        assert_eq!(names, ["sky view", "aerial perspective", "sun shadow", "aircraft shadow", "scene", "meter", "tonemap"]);
+        assert_eq!(stats[0].pixels, 192 * 108);
+        assert_eq!(stats[0].bytes_written, 192 * 108 * 8);
+        // Two targets of a row of 32 slices of 32 by 32.
+        assert_eq!(stats[1].bytes_written, 2 * 1024 * 32 * 8);
         // Four samples of 16-bit float colour and of 32-bit depth, and
         // the colour resolved to one.
-        assert_eq!((stats[0].name, stats[0].pixels, stats[0].samples), ("scene", pixels, 4));
-        assert_eq!(stats[0].bytes_written, pixels * (4 * 8 + 4 * 4 + 8));
-        assert_eq!((stats[1].name, stats[1].pixels, stats[1].samples), ("tonemap", pixels, 1));
-        assert_eq!(stats[1].bytes_written, pixels * 4);
+        // The two levels of the heightfield's shadows; the aircraft's
+        // shadow map, depth alone.
+        assert_eq!(stats[2].bytes_written, 256 * 512 * 8);
+        assert_eq!((stats[3].pixels, stats[3].bytes_written), (1024 * 1024, 1024 * 1024 * 4));
+        assert_eq!((stats[4].name, stats[4].pixels, stats[4].samples), ("scene", pixels, 4));
+        assert_eq!(stats[4].bytes_written, pixels * (4 * 8 + 4 * 4 + 8));
+        assert_eq!((stats[5].pixels, stats[5].bytes_written), (1, 4));
+        assert_eq!((stats[6].pixels, stats[6].samples), (pixels, 1));
+        assert_eq!(stats[6].bytes_written, pixels * 4);
     }
 
     #[test]
@@ -1661,6 +2508,40 @@ mod tests {
         let overlapping: Vec<u8> = [0u64, 7_000_000, 1_000_000, 9_000_000].iter().flat_map(|t| t.to_le_bytes()).collect();
         assert_eq!(pass_times(&overlapping, 1.0), [Some(7.0), Some(8.0)]);
         assert_eq!(frame_time(&overlapping, 1.0), Some(9.0));
+    }
+
+    #[test]
+    fn the_meter_reads_what_it_wrote() {
+        assert_eq!(meter_reading(0, 0), -24.0);
+        assert_eq!(meter_reading(255, 0), 24.0);
+        // 10 cd/m², log2 3.32: (3.32 + 24) / 48 * 255 = 145.16.
+        let v = (10f64.log2() + 24.0) / 48.0 * 255.0;
+        let read = meter_reading(v.floor() as u8, ((v - v.floor()) * 255.0).round() as u8);
+        assert!((read - 10f64.log2()).abs() < 0.001);
+    }
+
+    #[test]
+    fn half_floats_are_written() {
+        for value in [0.0f32, 1.0, -2.0, 0.25, 65504.0, 1234.5, -0.001, 2f32.powi(-24), 3.3] {
+            let back = half(f32_to_half(value));
+            assert!((back - value).abs() <= value.abs() / 1024.0 + 1e-9, "{value} {back}");
+        }
+        assert_eq!(f32_to_half(1e6), 0x7c00);
+    }
+
+    /// The aircraft's shadow map holds the sphere it is made for, depth
+    /// running away from the sun.
+    #[test]
+    fn the_shadow_map_holds_the_aircraft() {
+        let sun = Vec3::new(0.3, 0.4, 0.866).normalize();
+        let centre = Vec3::new(5.0, -2.0, 1.0);
+        let m = light_view_proj(sun, centre, 6.0);
+        let at = |p: Vec3| m.project_point3(p);
+        assert!(at(centre).truncate().length() < 1e-5);
+        assert!((at(centre).z - 0.5).abs() < 1e-5);
+        assert!(at(centre + sun * 6.0).z < at(centre).z);
+        let side = sun.any_orthonormal_vector();
+        assert!((at(centre + side * 6.0).truncate().length() - 1.0).abs() < 1e-5);
     }
 
     #[test]

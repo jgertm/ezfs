@@ -1,9 +1,6 @@
 // The ground: terrain tiles as meshes, coloured by height and slope until
-// there is imagery, with water, the aircraft's shadow, and a runway
-// painted where the airport is.
-
-// The distance over which haze takes all but 1/e of the ground's light, m.
-const VISIBILITY = 60000.0;
+// there is imagery, with water, shadows of the hills and of the
+// aircraft, and a runway painted where the airport is.
 
 // Open water. Its colour is what comes back out of the water itself, a
 // few percent and mostly blue-green. It reflects 2% head on, for an index
@@ -149,22 +146,22 @@ fn fs(in: VsOut) -> FsOut {
 
     let normal = normalize(in.normal);
     let steepness = 1.0 - dot(normal, up);
-    let sunlit = 1.0 - shadow(in.position);
+    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position);
 
-    // Land is matt.
+    let light = lighting(in.height, up);
+
+    // Land is matt. The moon casts no shadow.
     let albedo = runway(r, runway_grain, g, land(in.height, steepness, g, grain));
-    let illuminance = SUN_ILLUMINANCE * max(dot(normal, sun), 0.0) * sunlit + ambient(normal, up);
+    let illuminance = light.sun * max(dot(normal, sun), 0.0) * sunlit
+        + light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0) + ambient(light, normal, up);
     let ground = albedo / PI * illuminance;
 
-    // Water is level, and mirrors the sky and the sun.
-    let water = lit(WATER, up, to_eye, up, sunlit);
-    var luminance = mix(ground, water, smoothstep(0.35, 0.65, in.water));
+    // Water is level, and mirrors the sky, the sun and the moon.
+    let water = lit(WATER, light, up, to_eye, up, sunlit);
+    let surface = mix(ground, water, smoothstep(0.35, 0.65, in.water));
 
-    // Aerial perspective: distant ground fades into the horizon.
-    let distance = length(in.position);
-    let away = -to_eye;
-    let haze = sky_dome(normalize(away - up * min(dot(away, up), 0.0)));
-    luminance = mix(haze, luminance, exp(-distance / VISIBILITY));
-
-    return fs_out(luminance, in.distance);
+    // Aerial perspective: the air between scatters light in and takes
+    // some of the ground's out.
+    let haze = haze(in.clip.xy, normalize(in.position), length(in.position));
+    return fs_out(surface * haze.transmittance + haze.added, in.distance);
 }

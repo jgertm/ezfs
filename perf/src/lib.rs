@@ -102,6 +102,9 @@ pub struct Counts {
     pub draws: Vec<Draw>,
 }
 
+/// The name of the pass that draws the world.
+pub const SCENE_PASS: &str = "scene";
+
 impl Counts {
     pub fn triangles(&self) -> u64 {
         self.passes.iter().map(|pass| pass.triangles).sum()
@@ -115,15 +118,15 @@ impl Counts {
         self.passes.iter().map(|pass| pass.bytes_written).sum()
     }
 
-    /// How many times over the picture was shaded by the first pass,
-    /// which draws the world and is where surfaces hide each other: 1
-    /// when every sample was shaded exactly once. None where it was not
-    /// measured.
+    /// How many times over the picture was shaded by the scene's pass,
+    /// `SCENE_PASS`, which draws the world and is where surfaces hide
+    /// each other: 1 when every sample was shaded exactly once. None
+    /// where it was not measured.
     pub fn overdraw(&self) -> Option<f64> {
-        let first = self.passes.first()?;
+        let scene = self.passes.iter().find(|pass| pass.name == SCENE_PASS)?;
         self.draws
             .iter()
-            .filter(|draw| draw.pass == first.name)
+            .filter(|draw| draw.pass == scene.name)
             .map(|draw| draw.coverage)
             .sum()
     }

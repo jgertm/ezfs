@@ -7,6 +7,13 @@
 // as `exposed` in common.wgsl stores it.
 @group(0) @binding(0) var scene: texture_2d<f32>;
 
+struct Tone {
+    // x: the exposure the scene was stored with, `render::exposure`.
+    exposure: vec4f,
+}
+
+@group(0) @binding(1) var<uniform> tone: Tone;
+
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
@@ -55,9 +62,29 @@ fn srgb(light: vec3f) -> vec3f {
     return select(high, low, light <= vec3f(0.0031308));
 }
 
+// Night vision. In dim light the rods take over from the cones: colour
+// fades and what is left takes a blue cast, the Purkinje shift. This is
+// the model of Krawczyk, Myszkowski and Seidel, "Perceptual Effects in
+// Real-time Tone Mapping", Spring Conference on Computer Graphics 2005:
+// the rods' share σ = 0.04 / (0.04 + Y) for a luminance Y in cd/m², and
+// their response, the scotopic luminance V = Y (1.33 (1 + (Y + Z) / X) -
+// 1.68), seen in the blue-grey (1.05, 0.97, 1.27).
+fn night_vision(exposed: vec3f) -> vec3f {
+    // sRGB to XYZ (IEC 61966-2-1:1999).
+    let xyz = mat3x3f(
+        vec3f(0.4124, 0.2126, 0.0193),
+        vec3f(0.3576, 0.7152, 0.1192),
+        vec3f(0.1805, 0.0722, 0.9505),
+    ) * exposed;
+    let y = xyz.y / tone.exposure.x;
+    let rods = 0.04 / (0.04 + max(y, 0.0));
+    let scotopic = max(xyz.y * (1.33 * (1.0 + (xyz.y + xyz.z) / max(xyz.x, 1e-9)) - 1.68), 0.0);
+    return mix(exposed, scotopic * vec3f(1.05, 0.97, 1.27), rods);
+}
+
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let display = tone_curve(textureLoad(scene, vec2i(position.xy), 0).rgb);
+    let display = tone_curve(night_vision(textureLoad(scene, vec2i(position.xy), 0).rgb));
 #if ENCODE_SRGB
     // The surface takes encoded values as they are.
     return vec4f(srgb(display), 1.0);

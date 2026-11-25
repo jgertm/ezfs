@@ -1,0 +1,516 @@
+// The atmosphere: what it is made of, the tables precomputed from it,
+// and how light is scattered and absorbed on its way through.
+//
+// The method is Hillaire's, "A Scalable and Production Ready Sky and
+// Atmosphere Rendering Technique", Eurographics Symposium on Rendering
+// 2020 (Computer Graphics Forum 39(4)): a transmittance table, a table
+// of light scattered more than once, and every frame a table of the sky
+// seen from the camera and a volume of the haze in front of it. The
+// transmittance table is parametrised as in Bruneton, "Precomputed
+// Atmospheric Scattering: a New Implementation" (2017,
+// https://ebruneton.github.io/precomputed_atmospheric_scattering/),
+// whose irradiance table is used for the light the sky sheds on the
+// ground.
+//
+// The atmosphere is spherically symmetric about the centre of a sphere
+// that fits the WGS 84 ellipsoid at the camera (`frame.planet`), with
+// sea level as its ground. Its tables are indexed by height above sea
+// level, not by radius, so they hold wherever the camera is. Light is
+// carried in three channels whose coefficients are those of the
+// wavelengths 680, 550 and 440 nm; render/src/lib.rs, `Atmosphere`,
+// says where each comes from.
+//
+// Lengths are in metres. Lines starting with # choose between variants;
+// see render/src/shader.rs.
+
+// Mirrors `AtmosphereUniform` in render/src/gpu.rs.
+struct Atmosphere {
+    // Per metre, for the three channels, at a density of 1.
+    rayleigh_scattering: vec4f,
+    mie_scattering: vec4f,
+    mie_extinction: vec4f,
+    ozone_absorption: vec4f,
+    // What light scattered by molecules is multiplied by, for the
+    // spectrum within each channel: Bruneton's conversion factors for the
+    // sky over those for the sun. Light scattered by aerosol, whose
+    // spectrum is near the sun's, is not.
+    scattered: vec4f,
+    // x: the Mie phase function's asymmetry g. y: the height of the top
+    // of the atmosphere above sea level. z: the reflectance of the
+    // ground, for light that comes back up from it.
+    misc: vec4f,
+    // The density of air (x), aerosol (y) and ozone (z) relative to
+    // that each coefficient is given at, at DENSITY_SAMPLES heights
+    // evenly from sea level to the top. Air and aerosol are natural
+    // logarithms, ozone as it is.
+    density: array<vec4f, 64>,
+}
+
+const DENSITY_SAMPLES = 64;
+
+@group(0) @binding(1) var<uniform> atmosphere: Atmosphere;
+@group(0) @binding(2) var lut_sampler: sampler;
+@group(0) @binding(3) var transmittance_lut: texture_2d<f32>;
+@group(0) @binding(4) var multiple_scattering_lut: texture_2d<f32>;
+@group(0) @binding(5) var irradiance_lut: texture_2d<f32>;
+@group(0) @binding(6) var sky_view_lut: texture_2d<f32>;
+@group(0) @binding(7) var aerial_scattering_lut: texture_2d<f32>;
+@group(0) @binding(8) var aerial_transmittance_lut: texture_2d<f32>;
+
+// The radius of sea level that the precomputed tables are made with, m:
+// the earth's mean radius, R1 of the IUGG (Moritz, "Geodetic Reference
+// System 1980", Bulletin Géodésique 54, 1980). Only the geometry of the
+// horizon depends on it, which differs from the ellipsoid's by less than
+// 0.03 degrees of dip anywhere up to the top of the atmosphere.
+const R_TABLES = 6371008.8;
+
+// The sizes of the tables, texels. Mirrored in render/src/gpu.rs.
+const TRANSMITTANCE_SIZE = vec2f(256.0, 64.0);
+const MULTIPLE_SCATTERING_SIZE = vec2f(32.0, 32.0);
+const IRRADIANCE_SIZE = vec2f(64.0, 16.0);
+const SKY_VIEW_SIZE = vec2f(192.0, 108.0);
+const AERIAL_SIZE = 32.0;
+
+fn top_height() -> f32 {
+    return atmosphere.misc.y;
+}
+
+// What the air holds at a height above sea level: densities of air,
+// aerosol and ozone.
+fn densities(height: f32) -> vec3f {
+    let x = clamp(height / top_height(), 0.0, 1.0) * f32(DENSITY_SAMPLES - 1);
+    let i = min(u32(x), u32(DENSITY_SAMPLES - 2));
+    let f = x - f32(i);
+    let d = mix(atmosphere.density[i], atmosphere.density[i + 1u], f);
+    return vec3f(exp(d.x), exp(d.y), d.z);
+}
+
+struct Medium {
+    // Scattering by air and by aerosol, and extinction by everything.
+    rayleigh: vec3f,
+    mie: vec3f,
+    extinction: vec3f,
+}
+
+fn medium(height: f32) -> Medium {
+    let d = densities(height);
+    let rayleigh = atmosphere.rayleigh_scattering.xyz * d.x;
+    let mie = atmosphere.mie_scattering.xyz * d.y;
+    let extinction = rayleigh + atmosphere.mie_extinction.xyz * d.y + atmosphere.ozone_absorption.xyz * d.z;
+    return Medium(rayleigh, mie, extinction);
+}
+
+// The Rayleigh phase function, per steradian.
+fn rayleigh_phase(nu: f32) -> f32 {
+    return 3.0 / (16.0 * PI) * (1.0 + nu * nu);
+}
+
+// The Cornette-Shanks phase function for aerosol (Cornette and Shanks,
+// "Physically reasonable analytic expression for the single-scattering
+// phase function", Applied Optics 31(16), 1992), per steradian, as
+// Bruneton (2008, 2017) uses.
+fn mie_phase(nu: f32) -> f32 {
+    let g = atmosphere.misc.x;
+    let k = 3.0 / (8.0 * PI) * (1.0 - g * g) / (2.0 + g * g);
+    return k * (1.0 + nu * nu) / pow(max(1.0 + g * g - 2.0 * g * nu, 1e-6), 1.5);
+}
+
+// Distance from a point at radius r, looking at cosine mu from the
+// zenith, to the sphere of radius `radius` outwards, or -1 if the ray
+// misses it.
+fn to_sphere(r: f32, mu: f32, radius: f32) -> f32 {
+    let disc = r * r * (mu * mu - 1.0) + radius * radius;
+    if disc < 0.0 {
+        return -1.0;
+    }
+    return -r * mu + sqrt(disc);
+}
+
+// Distance to the ground below, or -1 where the ray misses it.
+fn to_ground(r: f32, mu: f32, bottom: f32) -> f32 {
+    let disc = r * r * (mu * mu - 1.0) + bottom * bottom;
+    if disc < 0.0 || mu > 0.0 {
+        return -1.0;
+    }
+    return max(-r * mu - sqrt(disc), 0.0);
+}
+
+// The texture coordinate of a value from 0 to 1 at texel centres.
+fn texel_coord(x: f32, size: f32) -> f32 {
+    return 0.5 / size + x * (1.0 - 1.0 / size);
+}
+
+fn unit_from_texel(u: f32, size: f32) -> f32 {
+    return (u - 0.5 / size) / (1.0 - 1.0 / size);
+}
+
+// Where the transmittance from height h towards the top, at cosine mu
+// from the zenith, is kept: Bruneton (2017), GetTransmittanceTextureUvFromRMu.
+fn transmittance_uv(height: f32, mu: f32) -> vec2f {
+    let bottom = R_TABLES;
+    let top = R_TABLES + top_height();
+    let r = R_TABLES + clamp(height, 0.0, top_height());
+    let h = sqrt(top * top - bottom * bottom);
+    let rho = sqrt(max(r * r - bottom * bottom, 0.0));
+    let d = max(to_sphere(r, mu, top), 0.0);
+    let d_min = top - r;
+    let d_max = rho + h;
+    let x_mu = (d - d_min) / (d_max - d_min);
+    return vec2f(texel_coord(clamp(x_mu, 0.0, 1.0), TRANSMITTANCE_SIZE.x), texel_coord(rho / h, TRANSMITTANCE_SIZE.y));
+}
+
+// The height and cosine that a texel of the transmittance table is for.
+fn transmittance_at(uv: vec2f) -> vec2f {
+    let bottom = R_TABLES;
+    let top = R_TABLES + top_height();
+    let x_mu = unit_from_texel(uv.x, TRANSMITTANCE_SIZE.x);
+    let x_r = unit_from_texel(uv.y, TRANSMITTANCE_SIZE.y);
+    let h = sqrt(top * top - bottom * bottom);
+    let rho = h * x_r;
+    let r = sqrt(rho * rho + bottom * bottom);
+    let d_min = top - r;
+    let d_max = rho + h;
+    let d = d_min + x_mu * (d_max - d_min);
+    var mu = 1.0;
+    if d > 0.0 {
+        mu = clamp((h * h - rho * rho - d * d) / (2.0 * r * d), -1.0, 1.0);
+    }
+    return vec2f(r - R_TABLES, mu);
+}
+
+// Transmittance from a height towards the top at cosine mu, for a ray
+// that does not meet the ground.
+fn transmittance_to_top(height: f32, mu: f32) -> vec3f {
+    return textureSampleLevel(transmittance_lut, lut_sampler, transmittance_uv(height, mu), 0.0).rgb;
+}
+
+// The fraction of a light of angular radius `radius` (rad) at cosine
+// mu_s from the zenith that the ground below leaves in sight, at a
+// height: 0 below the horizon, 1 above it, and in between while the
+// horizon cuts the disc. Bruneton (2017), GetTransmittanceToSun.
+fn above_horizon(height: f32, mu_s: f32, radius: f32) -> f32 {
+    let r = R_TABLES + max(height, 0.0);
+    let sin_h = R_TABLES / r;
+    let cos_h = -sqrt(max(1.0 - sin_h * sin_h, 0.0));
+    return smoothstep(-sin_h * radius, sin_h * radius, mu_s - cos_h);
+}
+
+// The light that reaches a point at a height from a light at cosine
+// mu_s from its zenith, per unit of the light's illuminance outside the
+// atmosphere.
+fn transmittance_to_light(height: f32, mu_s: f32, radius: f32) -> vec3f {
+    return transmittance_to_top(height, mu_s) * above_horizon(height, mu_s, radius);
+}
+
+// Light scattered more than once, per unit of illuminance outside the
+// atmosphere and per unit of scattering coefficient: Hillaire's Ψms.
+fn multiple_scattering(height: f32, mu_s: f32) -> vec3f {
+    let uv = vec2f(
+        texel_coord(mu_s * 0.5 + 0.5, MULTIPLE_SCATTERING_SIZE.x),
+        texel_coord(clamp(height / top_height(), 0.0, 1.0), MULTIPLE_SCATTERING_SIZE.y),
+    );
+    return textureSampleLevel(multiple_scattering_lut, lut_sampler, uv, 0.0).rgb;
+}
+
+// The illuminance the sky sheds on level ground at a height, per unit
+// of the illuminance of a light at cosine mu_s from the zenith outside
+// the atmosphere: everything the air scatters towards it, the light
+// itself not included.
+fn sky_irradiance(height: f32, mu_s: f32) -> vec3f {
+    let uv = vec2f(
+        texel_coord(mu_s * 0.5 + 0.5, IRRADIANCE_SIZE.x),
+        texel_coord(clamp(height / top_height(), 0.0, 1.0), IRRADIANCE_SIZE.y),
+    );
+    return textureSampleLevel(irradiance_lut, lut_sampler, uv, 0.0).rgb;
+}
+
+// A light as the atmosphere sees it at the start of a ray: cosine from
+// the zenith and from the ray, and its angular radius.
+struct Light {
+    mu_s: f32,
+    nu: f32,
+    radius: f32,
+}
+
+// What a ray through the air gathers: light scattered towards its start
+// from each of two lights, per unit of each light's illuminance outside
+// the atmosphere, and the transmittance along it.
+struct Gathered {
+    first: vec3f,
+    second: vec3f,
+    transmittance: vec3f,
+    // The fraction of light that the air along the ray would scatter
+    // towards its start if it came evenly from everywhere: the f_ms of
+    // Hillaire's multiple scattering, before the average over directions.
+    scattered: vec3f,
+}
+
+// Marches a ray from radius r (from the planet's centre, ground at
+// `bottom`), at cosine mu from the zenith, for `length` metres in
+// `steps` steps, and gathers what the air scatters towards its start
+// from two lights. With `isotropic` the lights are scattered evenly in
+// every direction and not at all more than once, which is how the table
+// of multiple scattering is made.
+fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light, steps: u32, isotropic: bool) -> Gathered {
+    var gathered = Gathered(vec3f(0.0), vec3f(0.0), vec3f(1.0), vec3f(0.0));
+    let dt = length / f32(steps);
+    for (var i = 0u; i < steps; i++) {
+        let t = (f32(i) + 0.5) * dt;
+        let r_t = sqrt(max(t * t + 2.0 * r * mu * t + r * r, 0.0));
+        let height = r_t - bottom;
+        let m = medium(height);
+        let step = exp(-m.extinction * dt);
+        // The light scattered in the step reaches the start of the ray
+        // through what lies before the step, and through the step itself
+        // as far as it got: the integral of exp(-extinction s) over it.
+        let through = gathered.transmittance * (1.0 - step) / max(m.extinction, vec3f(1e-12));
+        let scattering = m.rayleigh + m.mie;
+        // What reaches the eye: molecular scattering as a band of the
+        // channel's width sees it, not as at its one wavelength.
+        var rayleigh = m.rayleigh;
+        if !isotropic {
+            rayleigh *= atmosphere.scattered.xyz;
+        }
+        var phase_1 = vec2f(1.0 / (4.0 * PI));
+        var phase_2 = vec2f(1.0 / (4.0 * PI));
+        if !isotropic {
+            phase_1 = vec2f(rayleigh_phase(first.nu), mie_phase(first.nu));
+            phase_2 = vec2f(rayleigh_phase(second.nu), mie_phase(second.nu));
+        }
+        let mu_1 = (r * first.mu_s + t * first.nu) / r_t;
+        let mu_2 = (r * second.mu_s + t * second.nu) / r_t;
+        var once_1 = transmittance_to_light(height, mu_1, first.radius) * (rayleigh * phase_1.x + m.mie * phase_1.y);
+        var once_2 = transmittance_to_light(height, mu_2, second.radius) * (rayleigh * phase_2.x + m.mie * phase_2.y);
+        if !isotropic {
+            once_1 += multiple_scattering(height, mu_1) * (rayleigh + m.mie);
+            once_2 += multiple_scattering(height, mu_2) * (rayleigh + m.mie);
+        }
+        gathered.scattered += scattering * through;
+        gathered.first += once_1 * through;
+        gathered.second += once_2 * through;
+        gathered.transmittance *= step;
+    }
+    return gathered;
+}
+
+// Where a ray from radius r at cosine mu starts and stops in the air:
+// from where it enters the atmosphere, if it starts outside, to where it
+// meets the ground or leaves. x: start, y: end; y < 0 if it misses the
+// atmosphere altogether.
+fn through_air(r: f32, mu: f32, bottom: f32) -> vec2f {
+    let top = bottom + top_height();
+    let exit = to_sphere(r, mu, top);
+    if exit < 0.0 {
+        return vec2f(0.0, -1.0);
+    }
+    var start = 0.0;
+    if r > top {
+        // Outside: it enters where it first meets the top, if it comes
+        // in at all.
+        let disc = r * r * (mu * mu - 1.0) + top * top;
+        start = -r * mu - sqrt(max(disc, 0.0));
+        if start < 0.0 {
+            return vec2f(0.0, -1.0);
+        }
+    }
+    let ground = to_ground(r, mu, bottom);
+    return vec2f(start, select(exit, ground, ground >= 0.0));
+}
+
+// A ray and its lights moved `t` metres along it: the radius, the
+// cosine from the zenith, and the lights' cosines from it, there.
+struct Ray {
+    r: f32,
+    mu: f32,
+    first: Light,
+    second: Light,
+}
+
+fn advance(r: f32, mu: f32, first: Light, second: Light, t: f32) -> Ray {
+    let r_t = sqrt(max(t * t + 2.0 * r * mu * t + r * r, 1.0));
+    return Ray(
+        r_t,
+        (r * mu + t) / r_t,
+        Light((r * first.mu_s + t * first.nu) / r_t, first.nu, first.radius),
+        Light((r * second.mu_s + t * second.nu) / r_t, second.nu, second.radius),
+    );
+}
+
+// The planet, seen from the camera: its centre relative to the camera
+// is -up * planet.z.
+fn camera_radius() -> f32 {
+    return frame.planet.z;
+}
+
+fn ground_radius() -> f32 {
+    return frame.planet.x;
+}
+
+// The cosine of the angle below which a ray from the camera meets the
+// ground, as a cosine from the zenith.
+fn horizon_mu(r: f32, bottom: f32) -> f32 {
+    let s = min(bottom / r, 1.0);
+    return -sqrt(1.0 - s * s);
+}
+
+// Where a direction from the camera is kept in the sky-view table:
+// Hillaire's mapping, with texels gathered at the horizon, and around
+// it the azimuth from the sun, gathered towards the sun.
+fn sky_view_uv(dir: vec3f) -> vec2f {
+    let r = camera_radius();
+    let up = frame.up.xyz;
+    let mu = clamp(dot(dir, up), -1.0, 1.0);
+    let cos_beta = sqrt(max(1.0 - (ground_radius() / max(r, ground_radius())) * (ground_radius() / max(r, ground_radius())), 0.0));
+    let beta = acos(cos_beta);
+    let zenith_horizon = PI - beta;
+    let zenith = acos(mu);
+    var v: f32;
+    if zenith < zenith_horizon {
+        let x = zenith / zenith_horizon;
+        v = (1.0 - sqrt(1.0 - x)) * 0.5;
+    } else {
+        let x = (zenith - zenith_horizon) / max(beta, 1e-5);
+        v = sqrt(clamp(x, 0.0, 1.0)) * 0.5 + 0.5;
+    }
+    let azimuth = atan2(dot(dir, frame.sky_y.xyz), dot(dir, frame.sky_x.xyz));
+    let a = azimuth / PI;
+    let u = 0.5 + 0.5 * sign(a) * sqrt(abs(a));
+    return vec2f(u, texel_coord(v, SKY_VIEW_SIZE.y));
+}
+
+// The direction a texel of the sky-view table is for.
+fn sky_view_dir(uv: vec2f) -> vec3f {
+    let r = camera_radius();
+    let s = ground_radius() / max(r, ground_radius());
+    let cos_beta = sqrt(max(1.0 - s * s, 0.0));
+    let beta = acos(cos_beta);
+    let zenith_horizon = PI - beta;
+    let v = unit_from_texel(uv.y, SKY_VIEW_SIZE.y);
+    var zenith: f32;
+    if v < 0.5 {
+        let c = 1.0 - 2.0 * v;
+        zenith = (1.0 - c * c) * zenith_horizon;
+    } else {
+        let c = 2.0 * v - 1.0;
+        zenith = zenith_horizon + c * c * beta;
+    }
+    let a = 2.0 * uv.x - 1.0;
+    let azimuth = sign(a) * a * a * PI;
+    let horizontal = cos(azimuth) * frame.sky_x.xyz + sin(azimuth) * frame.sky_y.xyz;
+    return cos(zenith) * frame.up.xyz + sin(zenith) * horizontal;
+}
+
+// The sky's luminance in a direction from the camera, sun and moon not
+// included, cd/m², and below the horizon the ground's at the distance
+// the sea-level sphere is met.
+fn sky_luminance(dir: vec3f) -> vec3f {
+    // The table holds it times the exposure, as the scene does, to keep
+    // a night sky within what 16-bit floats resolve.
+    return textureSampleLevel(sky_view_lut, lut_sampler, sky_view_uv(dir), 0.0).rgb / frame.exposure.x;
+}
+
+// The camera's sun and moon, as `march` takes them, for a ray from the
+// camera.
+fn camera_light(dir: vec3f, light: vec3f, radius: f32) -> Light {
+    return Light(dot(light, frame.up.xyz), dot(dir, light), radius);
+}
+
+// The haze between the camera and a point `distance` metres away along
+// a pixel's ray: the light it adds, cd/m², and how much of what is
+// behind it comes through. `pixel` is the fragment's position in pixels.
+struct Haze {
+    added: vec3f,
+    transmittance: vec3f,
+}
+
+// The height below which the haze volume's slices lie, m: nearly all
+// the air's mass and all its haze.
+const HAZE_TOP = 30000.0;
+
+// Where along a ray from the camera the haze volume's slices start: at
+// the camera, or, from above HAZE_TOP, where the ray comes down to it.
+// Most of a ray from near space crosses air too thin to show, and the
+// slices are spent where it does.
+fn haze_start(dir: vec3f) -> f32 {
+    let r = camera_radius();
+    let top = ground_radius() + HAZE_TOP;
+    if r <= top {
+        return 0.0;
+    }
+    let mu = dot(dir, frame.up.xyz);
+    let disc = r * r * (mu * mu - 1.0) + top * top;
+    if disc < 0.0 || mu > 0.0 {
+        return 0.0;
+    }
+    return max(-r * mu - sqrt(disc), 0.0);
+}
+
+// The distance along a ray from the camera of a slice of the haze
+// volume, numbered from 0 and in between: they lie at distances growing
+// as the square of their number after their start.
+fn slice_distance(start: f32, slice: f32) -> f32 {
+    let s = (slice + 0.5) / AERIAL_SIZE;
+    return start + frame.aerial.x * s * s;
+}
+
+// The haze between the camera and a point `distance` metres away along
+// the ray `dir` through the pixel `pixel`.
+fn haze(pixel: vec2f, dir: vec3f, distance: f32) -> Haze {
+    let uv = clamp(pixel / frame.viewport.xy, vec2f(0.0), vec2f(1.0));
+    // The inverse of slice_distance.
+    let w = sqrt(max(distance - haze_start(dir), 0.0) * frame.aerial.y) * AERIAL_SIZE - 0.5;
+    let slice = clamp(floor(w), -1.0, AERIAL_SIZE - 1.0);
+    let f = clamp(w - slice, 0.0, 1.0);
+    // Within a slice, texel centres only, so as not to read the next.
+    let x = clamp(uv.x * AERIAL_SIZE, 0.5, AERIAL_SIZE - 0.5);
+    let y = uv.y;
+    let atlas = AERIAL_SIZE * AERIAL_SIZE;
+    let near = vec2f((max(slice, 0.0) * AERIAL_SIZE + x) / atlas, y);
+    let far = vec2f((min(slice + 1.0, AERIAL_SIZE - 1.0) * AERIAL_SIZE + x) / atlas, y);
+    var s0 = textureSampleLevel(aerial_scattering_lut, lut_sampler, near, 0.0).rgb;
+    var t0 = textureSampleLevel(aerial_transmittance_lut, lut_sampler, near, 0.0).rgb;
+    let s1 = textureSampleLevel(aerial_scattering_lut, lut_sampler, far, 0.0).rgb;
+    let t1 = textureSampleLevel(aerial_transmittance_lut, lut_sampler, far, 0.0).rgb;
+    // Before the first slice, nothing between.
+    if slice < 0.0 {
+        s0 = vec3f(0.0);
+        t0 = vec3f(1.0);
+    }
+    // Beyond the last slice, the last.
+    let g = select(f, 1.0, w >= AERIAL_SIZE - 1.0);
+    return Haze(mix(s0, s1, g) / frame.exposure.x, mix(t0, t1, g));
+}
+
+// The light the air adds along a ray from the camera, up to `distance`
+// metres or the ground, cd/m², and its transmittance, marched in
+// `steps`. With `ground`, where the ray meets the ground the ground at
+// sea level is added, lit by the sun, the moon and the sky: what is seen
+// where no terrain is drawn.
+fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
+    let r = camera_radius();
+    let bottom = ground_radius();
+    let mu = clamp(dot(dir, frame.up.xyz), -1.0, 1.0);
+    let path = through_air(r, mu, bottom);
+    if path.y < 0.0 || distance <= path.x {
+        return Haze(vec3f(0.0), vec3f(1.0));
+    }
+    let end = min(path.y, distance);
+    let sun = camera_light(dir, frame.sun_dir.xyz, frame.sun_dir.w);
+    let moon = camera_light(dir, frame.moon_dir.xyz, frame.moon_dir.w);
+    let start = advance(r, mu, sun, moon, path.x);
+    let g = march(start.r, start.mu, end - path.x, bottom, start.first, start.second, steps, false);
+    var added = g.first * frame.sun_light.xyz + g.second * frame.moon_light.xyz;
+    let ground = to_ground(r, mu, bottom);
+    if ground >= 0.0 && ground <= distance && with_ground {
+        let at = advance(r, mu, sun, moon, ground);
+        let e = frame.sun_light.xyz * (transmittance_to_light(0.0, at.first.mu_s, sun.radius) * max(at.first.mu_s, 0.0)
+                + sky_irradiance(0.0, at.first.mu_s))
+            + frame.moon_light.xyz * (transmittance_to_light(0.0, at.second.mu_s, moon.radius) * max(at.second.mu_s, 0.0)
+                + sky_irradiance(0.0, at.second.mu_s));
+        added += g.transmittance * atmosphere.misc.z / PI * e;
+    } else if ground < 0.0 && distance > 1e11 {
+        // The light of the night sky itself, from beyond the air.
+        added += g.transmittance * frame.night.xyz;
+    }
+    return Haze(added, g.transmittance);
+}

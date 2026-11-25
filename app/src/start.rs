@@ -17,6 +17,8 @@
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
+//! | `date` | the date, UTC, as `2026-06-21` | today |
+//! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -50,6 +52,10 @@ pub struct Start {
     pub bench: Option<u32>,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
+    /// The date, UTC: year, month, day.
+    pub date: Option<(i64, u32, u32)>,
+    /// The time of day, UTC, s.
+    pub time: Option<f64>,
 }
 
 impl Default for Start {
@@ -67,6 +73,8 @@ impl Default for Start {
             overdraw: false,
             bench: None,
             pad: false,
+            date: None,
+            time: None,
         }
     }
 }
@@ -118,6 +126,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 let frames = value.parse().ok().filter(|frames| (1..=MAX_FRAMES).contains(frames));
                 start.bench = Some(frames.ok_or_else(|| format!("bench={value}: a number of frames"))?);
             }
+            "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
+            "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
             _ => return Err(format!("{key}: not a known setting")),
         }
     }
@@ -129,6 +139,39 @@ pub fn parse(query: &str) -> Result<Start, String> {
     Ok(start)
 }
 
+/// A date as `2026-06-21`.
+fn date(value: &str) -> Option<(i64, u32, u32)> {
+    let mut parts = value.splitn(3, '-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: u32 = parts.next()?.parse().ok()?;
+    let day: u32 = parts.next()?.parse().ok()?;
+    let valid = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && sky::time::civil_from_days(sky::time::days_from_civil(year, month, day)) == (year, month, day);
+    valid.then_some((year, month, day))
+}
+
+/// A time of day as `05:42` or `05:42:30`, s.
+fn time_of_day(value: &str) -> Option<f64> {
+    let parts: Vec<&str> = value.split(':').collect();
+    let (h, m, s) = match parts.as_slice() {
+        [h, m] => (h, m, &"0"),
+        [h, m, s] => (h, m, s),
+        _ => return None,
+    };
+    let (h, m, s): (u32, u32, f64) = (h.parse().ok()?, m.parse().ok()?, s.parse().ok()?);
+    (h < 24 && m < 60 && (0.0..60.0).contains(&s)).then_some((h * 3600 + m * 60) as f64 + s)
+}
+
+/// The time to start at, UTC POSIX seconds: the date and time asked
+/// for, each defaulting to that of `now`.
+pub fn utc(start: &Start, now: f64) -> f64 {
+    let today = (now / sky::time::DAY).floor();
+    let day = start.date.map_or(today, |(y, m, d)| sky::time::days_from_civil(y, m, d) as f64);
+    let time = start.time.unwrap_or(now - today * sky::time::DAY);
+    day * sky::time::DAY + time
+}
+
 /// The point whose terrain must be loaded before `flight` can be called.
 pub fn place(start: &Start, site: &Site) -> (f64, f64) {
     start.place.unwrap_or_else(|| {
@@ -137,7 +180,8 @@ pub fn place(start: &Start, site: &Site) -> (f64, f64) {
     })
 }
 
-pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
+/// The flight to start with, at `utc` (POSIX seconds).
+pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64) -> Flight {
     let on_runway = Flight::on_runway(ac, earth, site);
     let heading = start.heading.map_or(site.heading, f64::to_radians);
     let (lat, lon) = place(start, site);
@@ -161,6 +205,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site) -> Fligh
     Flight {
         camera: start.camera,
         paused: start.paused,
+        utc,
         chase_heading: heading,
         ..placed
     }

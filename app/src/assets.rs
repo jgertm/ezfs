@@ -7,11 +7,8 @@ use wasm_bindgen::JsValue;
 
 pub const AIRCRAFT: &str = "assets/aircraft/c172sp/flight.json";
 pub const MODEL: &str = "assets/aircraft/c172sp/c172sp.glb";
-pub const SHADER_COMMON: &str = "render/shaders/common.wgsl";
-pub const SHADER_WORLD: &str = "render/shaders/world.wgsl";
-pub const SHADER_TERRAIN: &str = "render/shaders/terrain.wgsl";
-pub const SHADER_AIRCRAFT: &str = "render/shaders/aircraft.wgsl";
-pub const SHADER_TONEMAP: &str = "render/shaders/tonemap.wgsl";
+pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
+pub const STARS: &str = "assets/sky/stars.bin";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 
@@ -49,34 +46,49 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
     load_text(path).await
 }
 
+/// The path a shader of `render::SHADERS` is served at.
+fn shader_path(name: &str) -> String {
+    format!("render/shaders/{name}.wgsl")
+}
+
 #[cfg(not(feature = "hot_reload"))]
 pub async fn load(path: &str) -> Result<String, JsValue> {
-    match path {
-        SHADER_COMMON => Ok(include_str!("../../render/shaders/common.wgsl")),
-        SHADER_WORLD => Ok(include_str!("../../render/shaders/world.wgsl")),
-        SHADER_TERRAIN => Ok(include_str!("../../render/shaders/terrain.wgsl")),
-        SHADER_AIRCRAFT => Ok(include_str!("../../render/shaders/aircraft.wgsl")),
-        SHADER_TONEMAP => Ok(include_str!("../../render/shaders/tonemap.wgsl")),
-        _ => Err(format!("{path}: unknown asset")),
+    macro_rules! shaders {
+        ($($name:literal),*) => {
+            match path {
+                $(concat!("render/shaders/", $name, ".wgsl") => Ok(include_str!(concat!("../../render/shaders/", $name, ".wgsl"))),)*
+                _ => Err(format!("{path}: unknown asset")),
+            }
+        };
     }
+    shaders!(
+        "common", "atmosphere", "lut", "transmittance", "multiple_scattering", "irradiance", "sky_view",
+        "aerial_perspective", "sun_shadow", "aircraft_shadow", "world", "terrain", "aircraft", "stars", "meter", "tonemap"
+    )
     .map(String::from)
     .map_err(JsValue::from)
 }
 
 pub async fn shaders() -> Result<render::Shaders, JsValue> {
-    let (common, world, terrain, aircraft, tonemap) = futures_util::future::try_join5(
-        load(SHADER_COMMON),
-        load(SHADER_WORLD),
-        load(SHADER_TERRAIN),
-        load(SHADER_AIRCRAFT),
-        load(SHADER_TONEMAP),
-    )
-    .await?;
-    Ok(render::Shaders {
-        common,
-        world,
-        terrain,
-        aircraft,
-        tonemap,
-    })
+    let sources = futures_util::future::try_join_all(render::SHADERS.iter().map(|name| load_shader(name))).await?;
+    let mut shaders = render::Shaders::default();
+    for (name, source) in render::SHADERS.iter().zip(sources) {
+        shaders.insert(name, source);
+    }
+    Ok(shaders)
+}
+
+async fn load_shader(name: &str) -> Result<String, JsValue> {
+    load(&shader_path(name)).await
+}
+
+/// The atmosphere the build worked out: `sky::atmosphere`.
+pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, JsValue> {
+    let text = load_text(ATMOSPHERE).await?;
+    serde_json::from_str(&text).map_err(|e| JsValue::from(format!("{ATMOSPHERE}: {e}")))
+}
+
+/// The stars: `sky::stars`.
+pub async fn stars() -> Result<Vec<sky::stars::Star>, JsValue> {
+    sky::stars::decode(&load_bytes(STARS).await?).map_err(|e| JsValue::from(format!("{STARS}: {e}")))
 }

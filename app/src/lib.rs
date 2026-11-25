@@ -5,6 +5,7 @@ mod airport;
 mod assets;
 mod flight;
 mod gamepad;
+mod heightfield;
 mod hud;
 mod measure;
 #[cfg(feature = "hot_reload")]
@@ -42,6 +43,9 @@ struct App {
     aircraft: Aircraft,
     visual: Visual,
     geoid: Geoid,
+    /// The sun's illuminance at one astronomical unit outside the air,
+    /// lx, as linear sRGB: from the atmosphere the build worked out.
+    sun_illuminance: glam::Vec3,
     terrain: SharedTiles,
     /// The bounds of every tile that has a mesh in the renderer.
     meshes: HashMap<TileId, terrain_view::Bounds>,
@@ -73,6 +77,11 @@ struct App {
     frames: hud::FrameCounter,
     /// Whether the page has been told that the picture is complete.
     settled: bool,
+    /// Where the heightfield for the terrain's shadows was made around,
+    /// and whether the terrain was complete then.
+    field: Option<(glam::DVec3, bool)>,
+    /// The camera's exposure, which follows the scene's light.
+    exposure: render::metering::Exposure,
     /// Draw nothing until the picture is complete.
     still: bool,
     /// The canvas's size in device pixels, where the page's address
@@ -236,7 +245,7 @@ fn frame(app: &mut App, now: f64) {
         } else {
             flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
         };
-        let view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight);
+        let view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting)
     });
     // Choose the terrain to draw, and note what would make it better.
@@ -264,12 +273,28 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
         app.meshes.insert(tile.id, bounds);
     }
-    // The picture is complete once nothing would make it better.
-    let settled = selection.fetch.is_empty()
+    // The picture is complete once nothing would make it better, and
+    // settled once the exposure has caught up with it too.
+    let complete = selection.fetch.is_empty()
         && selection.mesh.is_empty()
         && !waiting
         && cache.is_idle();
     drop(cache);
+    if !complete {
+        app.exposure.settled = false;
+    }
+    // The heights for the terrain's shadows, around the camera, made
+    // again once it has moved on or the terrain has come in.
+    let stale = app.field.is_none_or(|(origin, was_complete)| {
+        let moved = (view.camera_pos - origin).length() > heightfield::REACH;
+        moved || (complete && !was_complete)
+    });
+    if stale && (complete || !app.still) {
+        let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid);
+        app.renderer.set_heightfield(&field);
+        app.field = Some((view.camera_pos, complete));
+    }
+    let settled = complete && app.exposure.settled;
     if settled != app.settled {
         app.settled = settled;
         set_body(&app.window, "data-settled", Some(&settled.to_string()));
@@ -306,7 +331,7 @@ fn frame(app: &mut App, now: f64) {
         }
     }
     app.hud.set("tiles", &selection.draws.len().to_string());
-    if settled || !app.still {
+    if complete || !app.still {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw && app.renderer.counts_fragments();
         if counting && !app.measuring.asked {
@@ -317,8 +342,12 @@ fn frame(app: &mut App, now: f64) {
         }
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
+            ev100: app.exposure.ev100,
             ..view
         });
+        if let Some(luminance) = stats.metered {
+            app.exposure = render::metering::update(app.exposure, luminance, dt, app.still);
+        }
         // Nothing was drawn if the surface was not ready; keep the last counts.
         if !stats.passes.is_empty() {
             app.hud.set("triangles", &format!("{:.0}", stats.triangles() as f64 / 1000.0));
@@ -343,7 +372,9 @@ fn frame(app: &mut App, now: f64) {
 /// the scene's shading is to be waited for.
 fn measure(app: &mut App, stats: &render::Stats, frame_ms: f64, cpu_ms: f64, counting: bool) {
     let measuring = &mut app.measuring;
-    if stats.draws.iter().any(|draw| draw.pass == stats.draws[0].pass && draw.coverage.is_some()) {
+    // The count is of the scene's pass, whose draws' coverage is not
+    // known otherwise.
+    if stats.draws.iter().any(|draw| draw.pass == perf::SCENE_PASS && draw.coverage.is_some()) {
         measuring.counted = Some(stats.draws.clone());
     }
     if counting && measuring.counted.is_none() {
@@ -542,7 +573,7 @@ fn toggle_help(window: &Window) {
 #[cfg(feature = "hot_reload")]
 fn on_change(app: &Shared, paths: Vec<String>) {
     let changed = move |suffix: &str| paths.iter().any(|p| p.ends_with(suffix));
-    if changed(".wasm") || changed(".js") || changed(".html") || changed(".geoid") {
+    if changed(".wasm") || changed(".js") || changed(".html") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
         reload::reload_page(&app.borrow().flight);
         return;
     }
@@ -603,6 +634,39 @@ async fn load_model() -> Result<model::Model, JsValue> {
     model::load(&file).map_err(|e| error(format!("{}: {e}", assets::MODEL)))
 }
 
+/// The atmosphere as the renderer takes it.
+fn render_atmosphere(a: &sky::atmosphere::Atmosphere) -> render::Atmosphere {
+    let v = |x: [f64; 3]| glam::DVec3::from_array(x).as_vec3();
+    render::Atmosphere {
+        rayleigh_scattering: v(a.rayleigh_scattering),
+        mie_scattering: v(a.mie_scattering),
+        mie_extinction: v(a.mie_extinction),
+        mie_g: a.mie_g as f32,
+        ozone_absorption: v(a.ozone_absorption),
+        scattered: v(a.scattered),
+        top: a.top as f32,
+        // The mean reflectance of land, about 0.15 in the visible
+        // (bright deserts and snow aside): until the ground's own colour
+        // is known under every point, the light it sends back up.
+        ground_albedo: 0.15,
+        density: a.density.iter().map(|d| v(*d)).collect(),
+    }
+}
+
+/// The stars as the renderer takes them, where their proper motions
+/// have taken them by `utc`.
+fn render_stars(stars: &[sky::stars::Star], utc: f64) -> Vec<render::Star> {
+    let j2000 = sky::time::utc(2000, 1, 1, 12, 0, 0.0);
+    let years = ((utc - j2000) / (365.25 * sky::time::DAY)) as f32;
+    stars
+        .iter()
+        .map(|s| render::Star {
+            direction: s.at(years),
+            illuminance: s.illuminance,
+        })
+        .collect()
+}
+
 /// Swaps the loading indicator for the HUD panels.
 fn show_page(document: &web_sys::Document) {
     if let Some(body) = document.body() {
@@ -620,12 +684,15 @@ async fn run() -> Result<(), JsValue> {
 
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (text, model, shaders, geoid, terrain) = futures_util::future::try_join5(
-        assets::load_text(assets::AIRCRAFT),
-        load_model(),
-        assets::shaders(),
-        assets::load_bytes(assets::GEOID),
-        tiles::open(),
+    let ((text, model, shaders, geoid, terrain), (atmosphere, stars)) = futures_util::future::try_join(
+        futures_util::future::try_join5(
+            assets::load_text(assets::AIRCRAFT),
+            load_model(),
+            assets::shaders(),
+            assets::load_bytes(assets::GEOID),
+            tiles::open(),
+        ),
+        futures_util::future::try_join(assets::atmosphere(), assets::stars()),
     )
     .await?;
     let aircraft = Aircraft::from_json(&text).map_err(error)?;
@@ -633,6 +700,7 @@ async fn run() -> Result<(), JsValue> {
     let geoid = Geoid::decode(&geoid).map_err(error)?;
 
     let start = start::parse(&window.location().search()?).map_err(error)?;
+    let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
     canvas.set_width(width);
     canvas.set_height(height);
@@ -642,6 +710,8 @@ async fn run() -> Result<(), JsValue> {
         height,
         &shaders,
         &visual.model,
+        &render_atmosphere(&atmosphere),
+        &render_stars(&stars, utc),
     )
     .await
     .map_err(error)?;
@@ -660,7 +730,7 @@ async fn run() -> Result<(), JsValue> {
     tiles::load_at(&terrain, lat, lon).await?;
     let flight = restored.unwrap_or_else(|| {
         with_earth(&geoid, &terrain.borrow().tiles, |earth| {
-            start::flight(&start, &aircraft, earth, &site)
+            start::flight(&start, &aircraft, earth, &site, utc)
         })
     });
     if start.bare {
@@ -671,6 +741,7 @@ async fn run() -> Result<(), JsValue> {
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
+        sun_illuminance: glam::DVec3::from_array(atmosphere.sun_illuminance).as_vec3(),
         terrain,
         meshes: HashMap::new(),
         last_used: HashMap::new(),
@@ -694,6 +765,8 @@ async fn run() -> Result<(), JsValue> {
         last_frame: None,
         frames: hud::FrameCounter::default(),
         settled: false,
+        exposure: render::metering::Exposure::default(),
+        field: None,
         still: start.still,
         pixels: start.pixels,
         gpu_ms: None,

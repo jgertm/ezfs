@@ -8,6 +8,8 @@ filegroup(
         "//assets/aircraft/c172sp",
         "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
+        "//assets/sky:atmosphere",
+        "//assets/sky:stars",
         "//assets/terrain",
         # The scenes the benchmark page goes through: gallery/scenes.json.
         "//gallery:gallery_scenes",
