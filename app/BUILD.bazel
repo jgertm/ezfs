@@ -122,18 +122,18 @@ rust_binary(
     data = [
         ":test_aircraft",
         ":test_aircraft_manifest",
-        "//web:site_without_terrain",
-        "//web:terrain_pack",
+        "//web:packed_site",
     ],
     edition = "2024",
-    # The indexes' paths are compiled in: see PACKS in src/main.rs.
-    compile_data = ["//web:terrain_pack_indexes"],
-    rustc_env = {"SITE_PACKS": "$(rootpaths //web:terrain_pack_indexes)"},
+    # The tars' paths are compiled in: see TARS in src/main.rs.
+    compile_data = ["//web:terrain_tars"],
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     deps = [
         "//perf",
         "@crates//:axum",
         "@crates//:clap",
         "@crates//:serde_json",
+        "@crates//:tar",
         "@crates//:tokio",
         "@crates//:tokio-stream",
         "@crates//:tower-http",

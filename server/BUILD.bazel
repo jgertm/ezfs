@@ -20,30 +20,28 @@ rust_binary(
         "@crates//:axum",
         "@crates//:clap",
         "@crates//:serde_json",
+        "@crates//:tar",
         "@crates//:tokio",
         "@crates//:tokio-stream",
         "@crates//:tower-http",
     ],
 )
 
-# The same server, with the terrain in a few packs rather than 56,000
-# files (src/pack.rs): what the gallery and the browser tests start. An
-# action with it as input has a hundred files instead of 56,000, which
-# matters most when the action runs on the GPU worker, where each file
-# is a request. The dev server serves the files themselves, so that hot
-# reload sees each one.
+# The same server, serving the terrain's tiles from a tar for each tile
+# set (//web:packed_site) rather than from 56,000 files: what the gallery
+# and the browser tests start. An action with it as input has a few
+# hundred files, which matters most when the action runs on the GPU
+# worker, where each file is a call. The dev server serves the files
+# themselves, so that hot reload sees each one.
 rust_binary(
     name = "packed",
     srcs = ["src/main.rs"],
+    # The tars' paths are compiled in: see TARS in src/main.rs.
+    compile_data = ["//web:terrain_tars"],
     crate_root = "src/main.rs",
-    data = [
-        "//web:site_without_terrain",
-        "//web:terrain_pack",
-    ],
+    data = ["//web:packed_site"],
     edition = "2024",
-    # The indexes' paths are compiled in: see PACKS in src/main.rs.
-    compile_data = ["//web:terrain_pack_indexes"],
-    rustc_env = {"SITE_PACKS": "$(rootpaths //web:terrain_pack_indexes)"},
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
@@ -53,21 +51,10 @@ rust_binary(
         "@crates//:axum",
         "@crates//:clap",
         "@crates//:serde_json",
+        "@crates//:tar",
         "@crates//:tokio",
         "@crates//:tokio-stream",
         "@crates//:tower-http",
-    ],
-)
-
-# Packs files for :packed: see src/pack.rs and defs.bzl.
-rust_binary(
-    name = "pack",
-    srcs = ["src/pack.rs"],
-    edition = "2024",
-    visibility = ["//visibility:public"],
-    deps = [
-        "@crates//:clap",
-        "@crates//:serde_json",
     ],
 )
 

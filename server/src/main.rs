@@ -60,10 +60,11 @@ struct Cli {
     log_requests: bool,
 }
 
-/// The packs this server serves files from as well, beside the files
-/// in its directory: runfiles paths of their indexes, separated by
-/// spaces, given when it is built (`//server:packed`). See src/pack.rs.
-const PACKS: Option<&str> = option_env!("SITE_PACKS");
+/// Tars this server serves files from as well, beside the files in its
+/// directory: their runfiles paths, separated by spaces, given when it
+/// is built (`//server:packed`). Each is read once, at start, for where
+/// its files are; a file is then served from its place in the tar.
+const TARS: Option<&str> = option_env!("SITE_TARS");
 
 const INDEX: &str = "web/index.html";
 /// The benchmark page, served at /bench.
@@ -72,35 +73,36 @@ const BINARY: &str = "application/octet-stream";
 
 type Hashes = BTreeMap<String, u64>;
 
-/// Files served from packs: each path as the page asks for it, with
-/// the pack, the offset and the length of its content.
-type Packs = BTreeMap<String, (Arc<PathBuf>, u64, usize)>;
+/// Files served from tars: each path as the page asks for it, with the
+/// tar, the offset and the length of its content.
+type Tarred = BTreeMap<String, (Arc<PathBuf>, u64, usize)>;
 
-/// Reads the indexes of the packs, each a path relative to `root`.
-fn packs(root: &Path, indexes: &str) -> io::Result<Packs> {
-    let mut packs = Packs::new();
-    for index in indexes.split_whitespace() {
-        let file = root.join(index);
-        let json: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)
-            .map_err(|e| io::Error::other(format!("{}: {e}", file.display())))?;
-        let pack = Arc::new(file.with_file_name(json["pack"].as_str().unwrap_or("")));
-        for (path, place) in json["files"].as_object().into_iter().flatten() {
-            let (Some(offset), Some(length)) = (place[0].as_u64(), place[1].as_u64()) else {
-                return Err(io::Error::other(format!("{}: {path}: not [offset, length]", file.display())));
-            };
-            packs.insert(path.clone(), (pack.clone(), offset, length as usize));
+/// Where each regular file of the tars is, each tar a path relative to
+/// `root`. Reads only the headers.
+fn tarred(root: &Path, tars: &str) -> io::Result<Tarred> {
+    let mut files = Tarred::new();
+    for tar in tars.split_whitespace() {
+        let path = Arc::new(root.join(tar));
+        let mut archive = tar::Archive::new(fs::File::open(path.as_ref())?);
+        for entry in archive.entries_with_seek()? {
+            let entry = entry?;
+            if !entry.header().entry_type().is_file() {
+                continue;
+            }
+            let name = entry.path()?.to_string_lossy().trim_start_matches("./").to_string();
+            files.insert(name, (path.clone(), entry.raw_file_position(), entry.size() as usize));
         }
     }
-    Ok(packs)
+    Ok(files)
 }
 
-/// The content of a file served from a pack.
-async fn unpack(packs: &Packs, path: &str) -> Option<Vec<u8>> {
-    let (pack, offset, length) = packs.get(path)?.clone();
+/// The content of a file served from a tar.
+async fn untar(files: &Tarred, path: &str) -> Option<Vec<u8>> {
+    let (tar, offset, length) = files.get(path)?.clone();
     tokio::task::spawn_blocking(move || {
         use std::os::unix::fs::FileExt;
         let mut content = vec![0; length];
-        fs::File::open(pack.as_ref())?.read_exact_at(&mut content, offset)?;
+        fs::File::open(tar.as_ref())?.read_exact_at(&mut content, offset)?;
         io::Result::Ok(content)
     })
     .await
@@ -111,8 +113,8 @@ async fn unpack(packs: &Packs, path: &str) -> Option<Vec<u8>> {
 #[derive(Clone)]
 struct Site {
     root: Arc<PathBuf>,
-    /// Files that are in packs rather than in `root`.
-    packs: Arc<Packs>,
+    /// Files that are in tars rather than in `root`.
+    tarred: Arc<Tarred>,
     /// Carries the changed paths, as a JSON array, after each rebuild.
     changes: broadcast::Sender<String>,
     /// Where benchmarks are saved, if anywhere.
@@ -227,7 +229,7 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
         Ok(body) => body,
         Err(_) => {
             let relative = path.strip_prefix(site.root.as_ref()).ok().and_then(Path::to_str).unwrap_or("");
-            match unpack(&site.packs, relative).await {
+            match untar(&site.tarred, relative).await {
                 Some(body) => body,
                 None => return missing(),
             }
@@ -340,7 +342,7 @@ async fn main() -> io::Result<()> {
     let perf_dir = cli.perf_dir.or(workspace.map(|workspace| workspace.join("perf")));
     let root = std::env::current_dir()?;
     let site = Site {
-        packs: Arc::new(packs(&root, PACKS.unwrap_or(""))?),
+        tarred: Arc::new(tarred(&root, TARS.unwrap_or(""))?),
         root: Arc::new(root),
         changes: broadcast::channel(16).0,
         perf_dir: perf_dir.map(Arc::new),

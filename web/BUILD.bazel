@@ -1,4 +1,5 @@
-load("//server:defs.bzl", "site_pack")
+load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 # Everything the browser loads, at its workspace-relative path.
 filegroup(
@@ -10,19 +11,45 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# The terrain in eight packs, each with its index, for //server:packed.
-site_pack(
-    name = "terrain_pack",
-    srcs = ["//assets/terrain"],
-    parts = 8,
+# The site as //server:packed serves it: the terrain's tiles in a tar
+# for each tile set, at their workspace paths, and the root of its index
+# beside them. An action with it as input has a few hundred files rather
+# than 56,000.
+filegroup(
+    name = "packed_site",
+    srcs = [
+        ":site_without_terrain",
+        ":terrain_index",
+        ":terrain_tars",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+[
+    pkg_tar(
+        name = "terrain_" + tile_set,
+        srcs = ["//assets/terrain:" + tile_set],
+        strip_prefix = strip_prefix.from_root(),
+    )
+    for tile_set in [
+        "bay_area",
+        "world",
+    ]
+]
+
+filegroup(
+    name = "terrain_tars",
+    srcs = [
+        ":terrain_bay_area",
+        ":terrain_world",
+    ],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
-    name = "terrain_pack_indexes",
-    srcs = [":terrain_pack"],
-    output_group = "indexes",
-    visibility = ["//visibility:public"],
+    name = "terrain_index",
+    srcs = ["//assets/terrain"],
+    output_group = "index",
 )
 
 filegroup(

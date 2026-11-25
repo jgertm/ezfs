@@ -29,6 +29,8 @@ terrain_tiles(
     sea_level = "//assets/geoid:egm2008",
     source_datum = "wgs84-egm2008",
     sources = ["@noaa_etopo//:surface_30s"],
+    # //web tars it for //server:packed.
+    visibility = ["//web:__pkg__"],
     water = ":etopo_water",
 )
 

@@ -256,10 +256,14 @@ def _terrain_index_impl(ctx):
         mnemonic = "TerrainIndex",
         progress_message = "Indexing %{label}",
     )
-    return [DefaultInfo(files = depset(
-        [out],
-        transitive = [target[DefaultInfo].files for target in ctx.attr.sets],
-    ))]
+    return [
+        DefaultInfo(files = depset(
+            [out],
+            transitive = [target[DefaultInfo].files for target in ctx.attr.sets],
+        )),
+        # The root of the index alone, without the sets' tiles.
+        OutputGroupInfo(index = depset([out])),
+    ]
 
 terrain_index = rule(
     implementation = _terrain_index_impl,
