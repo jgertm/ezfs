@@ -34,9 +34,14 @@ pub struct Record {
     /// The centre of gravity the flight model is written about.
     pub reference_cg: Vec3,
     pub reference_weight_kg: f32,
-    /// Height of the ground under the wheels with the aircraft standing
-    /// normally.
+    /// Height of the ground under the model origin with the aircraft
+    /// standing normally.
     pub ground_y: f32,
+    /// The attitude it stands at, rad, nose up: the ground rises aft by
+    /// this angle in the model frame. Zero for ground parallel to the
+    /// waterlines.
+    #[serde(default)]
+    pub ground_pitch: f32,
     /// Where the pilot's eyes are.
     pub pilot_eye: Vec3,
     /// The inputs the moving parts respond to, by name.
@@ -328,5 +333,13 @@ impl Model {
 
     pub fn triangle_count(&self) -> usize {
         self.meshes.iter().flat_map(|m| &m.primitives).map(|p| p.indices.len() / 3).sum()
+    }
+}
+
+impl Record {
+    /// How far a point of the model frame is above the ground it stands
+    /// on, measured square to the ground.
+    pub fn height_above_ground(&self, point: Vec3) -> f32 {
+        (point.y - (self.ground_y + point.z * self.ground_pitch.tan())) * self.ground_pitch.cos()
     }
 }

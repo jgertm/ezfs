@@ -2,7 +2,7 @@
 
 Only what the aircraft tests need: the node tree with extras, world
 positions (the models use translations only), vertex positions and
-triangle counts.
+triangles.
 """
 
 import json
@@ -40,7 +40,8 @@ def accessor(gltf, index):
 
 
 def nodes(gltf):
-    """Every node by name: parent, world position, extras, vertices in world space, triangle count.
+    """Every node by name: parent, world position, extras, vertices in world space, triangles
+    (count, and as index triples into the node's vertices).
 
     Raises if a node is rotated or scaled, which the aircraft convention
     forbids: a node's axes are the model's axes.
@@ -61,13 +62,15 @@ def nodes(gltf):
 
     for i, node in enumerate(doc["nodes"]):
         origin = world(i)
-        vertices, triangles, materials = [], 0, set()
+        vertices, triangles, materials, faces = [], 0, set(), []
         if "mesh" in node:
             for primitive in doc["meshes"][node["mesh"]]["primitives"]:
                 points = accessor(gltf, primitive["attributes"]["POSITION"])
+                base = len(vertices)
                 vertices.extend(tuple(a + b for a, b in zip(p, origin)) for p in points)
-                count = doc["accessors"][primitive["indices"]]["count"] if "indices" in primitive else len(points)
-                triangles += count // 3
+                indices = [i for (i,) in accessor(gltf, primitive["indices"])] if "indices" in primitive else list(range(len(points)))
+                triangles += len(indices) // 3
+                faces.extend(tuple(base + i for i in indices[k:k + 3]) for k in range(0, len(indices) - 2, 3))
                 if "material" in primitive:
                     materials.add(doc["materials"][primitive["material"]]["name"])
         out[node["name"]] = {
@@ -76,6 +79,7 @@ def nodes(gltf):
             "extras": node.get("extras", {}),
             "vertices": vertices,
             "triangles": triangles,
+            "faces": faces,
             "materials": materials,
         }
     return out

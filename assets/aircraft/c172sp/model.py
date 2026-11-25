@@ -561,6 +561,7 @@ def metadata(airframe):
         "reference_weight_kg": cg["weight"] * units["weight_kg"],
         "ground_y": gear["ground_wl"] * metre,
         "pilot_eye": to_model(eye["fs"], eye["bl"], eye["wl"]),
+        "ground_pitch": 0.0,
         "controls": airframe["controls"],
         "sources": {key: "{} ({}), {}".format(s["title"], s.get("number", "-"), s.get("revision", "")) for key, s in airframe["sources"].items()},
     }

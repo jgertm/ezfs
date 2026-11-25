@@ -6,7 +6,10 @@
 
 The model is read back from the glTF file and posed through the
 articulation records in it, the way a renderer would, so the pictures
-show what the file holds.
+show what the file holds. It stands in its ground attitude: the root
+record's `ground_pitch` turns it nose up (or down) so the ground under
+its wheels is level. `--sheet` also lays the views out in one picture,
+two to a row, in the order given.
 """
 
 import argparse
@@ -53,6 +56,7 @@ def parse_args(argv):
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--sheet", metavar="PNG", help="also write all views in one picture, two to a row")
     args = parser.parse_args(argv)
     for name, _ in args.view:
         if name not in VIEWS:
@@ -174,15 +178,53 @@ def setup_scene(args, ground_z):
     return scene, camera, ground
 
 
+def stand(roots):
+    """Turn the model into its ground attitude and return the height of the ground under it.
+
+    The root record gives the ground's height under the model origin,
+    `ground_y`, and the attitude the airframe stands at, `ground_pitch`
+    (radians, nose up). Pitching the model about the origin by that much
+    makes the ground level at `ground_y * cos(pitch)`.
+    """
+    if not roots:
+        return None
+    record = plain(roots[0]["aircraft"])
+    pitch = record.get("ground_pitch", 0.0)
+    roots[0].matrix_world = Matrix.Rotation(pitch, 4, "X") @ roots[0].matrix_world
+    return record["ground_y"] * math.cos(pitch)
+
+
+def write_sheet(paths, out):
+    """The pictures at `paths`, two to a row, as one PNG."""
+    import numpy as np
+
+    images = [bpy.data.images.load(os.path.abspath(p)) for p in paths]
+    width, height = images[0].size
+    rows = (len(images) + 1) // 2
+    canvas = np.ones((rows * height, 2 * width, 4), dtype=np.float32)
+    for i, image in enumerate(images):
+        pixels = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        # Blender's pixel rows run bottom to top.
+        bottom = (rows - 1 - i // 2) * height
+        left = (i % 2) * width
+        canvas[bottom:bottom + height, left:left + width] = pixels.reshape(height, width, 4)
+    sheet = bpy.data.images.new("sheet", 2 * width, rows * height, alpha=True)
+    sheet.pixels.foreach_set(canvas.ravel())
+    sheet.filepath_raw = os.path.abspath(out)
+    sheet.file_format = "PNG"
+    sheet.save()
+
+
 def main(argv):
     args = parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.model))
     apply_pose({name: float(value) for name, value in args.pose})
+    ground_z = stand([obj for obj in bpy.data.objects if "aircraft" in obj])
     low, high = bounds(args.focus)
-
-    roots = [obj for obj in bpy.data.objects if "aircraft" in obj]
-    ground_z = plain(roots[0]["aircraft"])["ground_y"] if roots else low.z
+    if ground_z is None:
+        ground_z = low.z
     scene, camera, ground = setup_scene(args, ground_z)
     for view, path in args.view:
         # Seen from below, or straight down, the ground would only hide or flatten the picture.
@@ -190,6 +232,8 @@ def main(argv):
         place_camera(camera, view, low, high, args.width / args.height)
         scene.render.filepath = os.path.abspath(path)
         bpy.ops.render.render(write_still=True)
+    if args.sheet:
+        write_sheet([path for _, path in args.view], args.sheet)
 
 
 if __name__ == "__main__":

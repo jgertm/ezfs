@@ -21,12 +21,14 @@ one file the simulation loads (`tools/aircraft/build_flight.py`).
     bazelisk build //assets/aircraft/c172sp                    # c172sp.glb
     bazelisk build //assets/aircraft/c172sp:c172sp_preview     # PNG views
     bazelisk build //assets/aircraft/c172sp:c172sp_detail_tail # close views of one part
+    bazelisk build //assets/aircraft/c172sp:c172sp_four_view   # side, top, front, quarter on one sheet
     bazelisk build //assets/aircraft/c172sp:flight             # flight.json
     bazelisk run //assets/aircraft/c172sp:flight_fit           # fit flight.toml to the handbook
     bazelisk run //assets/aircraft/c172sp:flight_fit -- --report   # only compare
     bazelisk test //assets/aircraft/...
 
-`c172sp/` is the worked example. [Adding an aircraft](#adding-an-aircraft)
+`c172sp/` is the worked example; `pc21/` is the second, with retractable
+gear, an airbrake, spoilers and a canopy. [Adding an aircraft](#adding-an-aircraft)
 below is the contract: what each file must contain for the tools to accept
 it. The tools know nothing about any particular aircraft; what an
 aircraft has (how many engines, which surfaces, what kind of gear) is
@@ -60,7 +62,10 @@ glTF 2.0 binary, one file per aircraft.
 - One root node named after the aircraft directory. Its `extras.aircraft`
   holds `name`, `icao_type`, `units`, `axes`, `origin`, `reference_cg`
   (model frame, metres), `reference_weight_kg`, `ground_y` (height of the
-  ground under the wheels with the aircraft standing normally),
+  ground under the model origin with the aircraft standing normally),
+  `ground_pitch` (the attitude it stands at, radians nose up: the ground
+  plane rises aft by that angle in the model frame; 0 when the ground is
+  parallel to the waterlines),
   `pilot_eye` (where the pilot's eyes are, model frame: the cockpit
   camera), `controls` (the inputs the moving parts respond to, see below)
   and `sources`.
@@ -68,6 +73,10 @@ glTF 2.0 binary, one file per aircraft.
   last (`aileron_left`, `main_wheel_right`). A part that moves with
   another is its child (`elevator_tab` under `elevator`, wheels under gear
   legs).
+- A node may have no geometry of its own: a joint that only carries
+  children. Two motions of one part about the same hinge (a tab that both
+  trims and is geared to its surface) are nested nodes of that kind, each
+  with its own control; their displacements add.
 - Nodes carry translations only: no rotation, no scale. A node's axes are
   the model's axes, and its origin is the part's pivot: a point on the
   hinge line, the wheel's axle, the propeller hub.
@@ -133,7 +142,7 @@ any other name stays as drawn.
 | `flap` | Where the flaps are, 0 to 1; they follow the lever at the flight model's rate |
 | `nose_wheel_steering` | The steering angle the flight model gives the pedals, as a fraction of the node's travel |
 | `propeller` | Radians turned, from the flight model's engine speed |
-| `wheel` | Radians rolled. Each node gets the distance rolled over its own radius, which is the height of its origin above `ground_y`, so wheels of different sizes turn at different rates |
+| `wheel` | Radians rolled. Each node gets the distance rolled over its own radius, which is the height of its origin above the ground the model stands on (`ground_y`, `ground_pitch`), so wheels of different sizes turn at different rates |
 
 Gear legs are found by position, not by name. A limited node whose lowest
 point, at its negative stop, coincides with one of the flight model's
@@ -274,13 +283,16 @@ The hinge pivot and axis are not here: `model.py` computes them from the
 geometry and the test checks them against `moves`.
 
 **`[checks]`**: `tolerance` (length units), `symmetric` (default true),
-`[checks.ground]` with `wl` and `resting_on` (the nodes that touch the
-ground), and a list of `[[checks.dimension]]`:
+`[checks.ground]` with `wl`, `resting_on` (the nodes that touch the
+ground) and optionally `fs` and `pitch`: the ground is at waterline `wl`
+at station `fs` (default 0) and the aircraft stands `pitch` degrees nose
+up (default 0). Heights above the ground and the resting test are
+measured square to that plane. Then a list of `[[checks.dimension]]`:
 
 | Key | Content |
 |---|---|
 | `what` | Name shown in the test output |
-| `measure` | `extent` (size of the nodes along the axis), `min` or `max` (their extreme, less `above` if given), `origin` (the first node's pivot), `separation` (between the pivots of `from` and `to`) |
+| `measure` | `extent` (size of the nodes along the axis), `min` or `max` (their extreme, less `above` if given), `origin` (the first node's pivot), `separation` (between the pivots of `from` and `to`), `height` (highest point above the ground plane; no `axis`), `diameter` (twice the reach from the first node's articulation axis: a propeller disc whichever way its shaft points; no `axis`) |
 | `nodes` | `"all"`, or a list; each listed node counts with everything below it |
 | `axis` | `fs`, `bl` or `wl` |
 | `equals`, or `at_least` and/or `at_most` | A number, or the path of one in this file (`"overall.length"`, `"gear.nose_axle.0"`) |
@@ -288,6 +300,21 @@ ground), and a list of `[[checks.dimension]]`:
 Declare one for every overall dimension the documents publish: length,
 span, height, tail span, track, wheel base, propeller or rotor diameter,
 and where the datum is.
+
+A list of `[[checks.hidden]]` holds a pose to what can be seen: with the
+controls of `pose` applied (`{ gear = 1 }`), each part moved through its
+own articulation and its ancestors' (a wheel follows its strut and its
+leg), every vertex of the `inner` nodes must be behind the `outer` ones
+seen from `side` (`below`, `above`, `left`, `right`, `ahead`, `behind`):
+a ray from it towards the viewer meets one of their triangles. Declare one
+for each retracting wheel, seen from below, with its doors among `outer`.
+
+| Key | Content |
+|---|---|
+| `what` | Name shown in the test output |
+| `pose` | Control positions, as for the previews |
+| `inner`, `outer` | Lists of nodes, each with everything below it |
+| `side` | Where the viewer is |
 
 A list of `[[checks.covers]]` says which parts enclose others, so a tyre
 coming out through its fairing fails the test:
@@ -303,6 +330,10 @@ Parts that join must overlap, not just touch: carry a wing into the
 fuselage, a strut into the wing. Look at the joints close up with
 `details` in the BUILD file (`:<name>_detail_<detail>`) before calling
 the model done.
+Model the gear at the stance the published height applies to, and say in
+`[gear]` which that is. A drawing usually shows struts extended; its
+static ground line (often dash-dotted, "empty weight") gives the stance
+and the attitude.
 
 **`[[flight_check]]`**: `field` is a path in `flight.toml` (contact
 points by name: `"contacts.left main.pos"`), `tolerance` is in SI, and one
@@ -436,7 +467,12 @@ directory from their runfiles.
 ### 7. `BUILD.bazel` and `README.md`
 
 Call `aircraft_model`, `aircraft_reference` and `aircraft_flight` as
-`c172sp/BUILD.bazel` does, with `exports_files(["airframe.toml"])`. To
+`c172sp/BUILD.bazel` does, with `exports_files(["airframe.toml"])`. Give
+`aircraft_model` a `deflected_pose` that moves every control the aircraft
+has, and `extra_poses` for states that need their own pictures (gear
+retracted: `{"gear_up": ["gear=1"]}` gives `:<name>_preview_gear_up`, a
+sheet of five views including from below). Raise `max_triangles` if the
+shape needs it. To
 offer the aircraft on the page, add it to `//assets:aircraft_manifest`
 in `assets/BUILD.bazel`: its id, airframe file, model, flight model and
 preview target, as the 172S's line there. The page reads the list the
@@ -541,25 +577,14 @@ aircraft's README or the final report.
       tools and why; the schema gaps; and where the pictures are. The
       pictures are build outputs, not files in a temporary directory.
 
-**Tools this needs that do not exist yet.** All six attempts had to add
-the first of these, and the better ones the rest; none of that work is
-on the main line. Add them with the next aircraft, as [below](#if-the-tools-do-not-fit):
-
-- a `diameter` measure about a part's spin axis: a propeller with an odd
-  number of blades has no extent along one axis that equals its disc;
-- a ground attitude in `[checks.ground]`, so heights and the
-  wheels-on-ground test are measured square to a pitched ground;
-- a four-view target and extra posed previews (gear up) from
-  `aircraft_model`;
-- a check of the retracted pose, following a wheel through its leg.
-
 ### Done when
 
     bazelisk test //assets/aircraft/<id>:all
     bazelisk build //assets/aircraft/<id>:all
 
-pass, every point of the checklist above is answered, the previews look
-like the aircraft from every side, the deflected previews show every
+pass, every point of the checklist above is answered, the four-view and
+previews look like the aircraft from every side next to the
+manufacturer's three-view, the deflected and extra previews show every
 surface moving the right way, and breaking a hinge or a dimension on
 purpose makes the model test fail.
 

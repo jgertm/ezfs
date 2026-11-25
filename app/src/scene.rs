@@ -45,7 +45,7 @@ impl Visual {
             .zip(&placed)
             .map(|(node, to_model)| {
                 let rolls = node.articulation.as_ref().is_some_and(|a| a.control == "wheel");
-                rolls.then(|| to_model.w_axis.y - model.aircraft.ground_y)
+                rolls.then(|| model.aircraft.height_above_ground(to_model.w_axis.truncate()))
             })
             .collect();
         Visual {

@@ -16,6 +16,7 @@ import tomllib
 
 import airframe as af
 import glb
+from flightsim_blender import description as desc
 from flightsim_blender import geometry as g
 
 X, Y, Z = 0, 1, 2  # model axes: right, up, aft
@@ -51,11 +52,40 @@ def selected(nodes, names):
     return [n for name in names for n in glb.subtree(nodes, name)]
 
 
+def ground(airframe):
+    """The ground under the wheels as (height at the model origin in metres, attitude in radians).
+
+    `[checks.ground]` gives the ground's waterline `wl` at station `fs`
+    (default 0) and `pitch`, the attitude the airframe stands at in
+    degrees, nose up (default 0, the ground parallel to the waterlines).
+    """
+    spec, metre = airframe["checks"]["ground"], airframe["units"]["length_m"]
+    pitch = math.radians(af.number(airframe, spec.get("pitch", 0.0)))
+    fs, wl = af.number(airframe, spec.get("fs", 0.0)), af.number(airframe, spec["wl"])
+    return (wl - fs * math.tan(pitch)) * metre, pitch
+
+
+def height_above_ground(airframe):
+    """A function from a model-frame point to its height above the ground, metres, square to the ground."""
+    y0, pitch = ground(airframe)
+    return lambda p: (p[Y] - (y0 + p[Z] * math.tan(pitch))) * math.cos(pitch)
+
+
 def measure(nodes, check, airframe):
     """The quantity a dimension check asks for, in the airframe's length unit."""
     metre = airframe["units"]["length_m"]
-    axis = af.AXES[check["axis"]]
     kind = check["measure"]
+    if kind == "height":
+        above = height_above_ground(airframe)
+        return max(above(p) for p in points_of(nodes, selected(nodes, check["nodes"]))) / metre
+    if kind == "diameter":
+        # Twice the reach from the first node's articulation axis: a propeller
+        # or rotor disc, whichever way its shaft points.
+        names = selected(nodes, check["nodes"])
+        node = nodes[names[0]]
+        axis, origin = tuple(node["extras"]["articulation"]["axis"]), node["origin"]
+        return 2 * max(g.norm(g.cross(g.sub(p, origin), axis)) for p in points_of(nodes, names)) / metre
+    axis = af.AXES[check["axis"]]
     if kind == "separation":
         return (nodes[check["to"]]["origin"][axis] - nodes[check["from"]]["origin"][axis]) / metre
     names = selected(nodes, check["nodes"])
@@ -117,25 +147,104 @@ def cover_problems(nodes, airframe):
     return problems
 
 
+def posed(nodes, pose):
+    """The nodes' vertices with the controls in `pose` applied, each node
+    moved by its own articulation and then by each of its ancestors': a
+    wheel follows its strut, which follows its leg."""
+    def chain(name):
+        while name is not None:
+            yield name
+            name = nodes[name]["parent"]
+
+    def move(point, name):
+        for n in chain(name):
+            extras = nodes[n]["extras"].get("articulation")
+            if extras is not None and extras["control"] in pose:
+                point = moved(point, nodes[n], desc.position(extras, pose[extras["control"]]))
+        return point
+
+    return {name: [move(p, name) for p in node["vertices"]] for name, node in nodes.items()}
+
+
+# Looking from a side: the axis along which the view runs, and which way
+# is towards the viewer.
+SIDES = {"below": (Y, -1), "above": (Y, 1), "left": (X, -1), "right": (X, 1), "ahead": (Z, -1), "behind": (Z, 1)}
+
+
+def hidden_problems(nodes, airframe):
+    """`[[checks.hidden]]`: in a pose, every vertex of the `inner` nodes is
+    behind the `outer` ones seen from `side`: a ray from it towards the
+    viewer meets one of their triangles. A retracted wheel must be in its
+    well and behind its doors."""
+    problems = []
+    metre = airframe["units"]["length_m"]
+    for check in airframe["checks"].get("hidden", []):
+        pose = {k: float(v) for k, v in check["pose"].items()}
+        vertices = posed(nodes, pose)
+        axis, toward = SIDES[check["side"]]
+        u, v = [a for a in (X, Y, Z) if a != axis]
+        triangles = [
+            [vertices[name][i] for i in face]
+            for name in selected(nodes, check["outer"])
+            for face in nodes[name]["faces"]
+        ]
+        # Bucket the triangles by where they fall across the view.
+        cell = 0.05
+        grid = {}
+        for t in triangles:
+            for i in range(int(math.floor(min(p[u] for p in t) / cell)), int(math.floor(max(p[u] for p in t) / cell)) + 1):
+                for j in range(int(math.floor(min(p[v] for p in t) / cell)), int(math.floor(max(p[v] for p in t) / cell)) + 1):
+                    grid.setdefault((i, j), []).append(t)
+
+        def covered(p):
+            for t in grid.get((int(math.floor(p[u] / cell)), int(math.floor(p[v] / cell))), []):
+                # Where the ray along the axis through p meets the triangle's plane, by barycentrics in (u, v).
+                (a, b, c) = t
+                d = (b[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (b[v] - a[v])
+                if abs(d) < 1e-12:
+                    continue
+                s = ((p[u] - a[u]) * (c[v] - a[v]) - (c[u] - a[u]) * (p[v] - a[v])) / d
+                r = ((b[u] - a[u]) * (p[v] - a[v]) - (p[u] - a[u]) * (b[v] - a[v])) / d
+                if s < 0 or r < 0 or s + r > 1:
+                    continue
+                along = a[axis] + s * (b[axis] - a[axis]) + r * (c[axis] - a[axis])
+                if (along - p[axis]) * toward > 0:
+                    return True
+            return False
+
+        seen = [p for name in selected(nodes, check["inner"]) for p in vertices[name] if not covered(p)]
+        ok = not seen
+        print("{:28s} {} of {} points seen   {}".format(
+            check["what"], len(seen), sum(len(vertices[n]) for n in selected(nodes, check["inner"])), "ok" if ok else "FAIL"))
+        if not ok:
+            worst = max(seen, key=lambda p: -p[axis] * toward)
+            problems.append("{}: {} points can be seen from {}, e.g. at FS {:.0f} BL {:.0f} WL {:.0f}".format(
+                check["what"], len(seen), check["side"], worst[Z] / metre, worst[X] / metre, worst[Y] / metre))
+    return problems
+
+
 def ground_problems(nodes, airframe, root):
     """Problems with how the model stands on the ground."""
     metre = airframe["units"]["length_m"]
     spec = airframe["checks"]["ground"]
-    ground = af.number(airframe, spec["wl"]) * metre
+    ground_y, pitch = ground(airframe)
+    above = height_above_ground(airframe)
     problems = []
-    if abs(root["ground_y"] - ground) > 1e-6:
-        problems.append("root ground_y {} is not the airframe's ground".format(root["ground_y"]))
+    if abs(root["ground_y"] - ground_y) > 1e-6:
+        problems.append("root ground_y {} is not the airframe's ground, {}".format(root["ground_y"], ground_y))
+    if abs(root.get("ground_pitch", math.nan) - pitch) > 1e-9:
+        problems.append("root ground_pitch {} is not the airframe's, {}".format(root.get("ground_pitch"), pitch))
     slack = airframe["checks"]["tolerance"] * metre
     for name in spec["resting_on"]:
         if name not in nodes:
             problems.append("{}: no such node to rest on".format(name))
             continue
-        lowest = glb.extent(nodes[name]["vertices"], Y)[0]
-        if abs(lowest - ground) > slack:
-            problems.append("{} bottom is {:.2f} from the ground".format(name, (lowest - ground) / metre))
-    lowest = glb.extent(points_of(nodes, list(nodes)), Y)[0]
-    if lowest < ground - slack:
-        problems.append("something reaches {:.2f} below the ground".format((ground - lowest) / metre))
+        lowest = min(above(p) for p in nodes[name]["vertices"])
+        if abs(lowest) > slack:
+            problems.append("{} bottom is {:.2f} from the ground".format(name, lowest / metre))
+    lowest = min(above(p) for p in points_of(nodes, list(nodes)))
+    if lowest < -slack:
+        problems.append("something reaches {:.2f} below the ground".format(-lowest / metre))
     return problems
 
 
@@ -212,7 +321,7 @@ def convention_problems(nodes, airframe, max_triangles):
     if len(roots) != 1 or "aircraft" not in nodes[roots[0]]["extras"]:
         return ["expected one root node carrying an 'aircraft' record"], None
     root = nodes[roots[0]]["extras"]["aircraft"]
-    for key in ("name", "units", "axes", "origin", "reference_cg", "reference_weight_kg", "ground_y", "pilot_eye", "controls", "sources"):
+    for key in ("name", "units", "axes", "origin", "reference_cg", "reference_weight_kg", "ground_y", "ground_pitch", "pilot_eye", "controls", "sources"):
         if key not in root:
             problems.append("root record lacks {!r}".format(key))
     metre, cg = airframe["units"]["length_m"], airframe["cg"]["reference"]
@@ -259,6 +368,7 @@ def main(argv):
         problems += cover_problems(nodes, airframe)
         problems += ground_problems(nodes, airframe, root)
         problems += part_problems(nodes, airframe)
+        problems += hidden_problems(nodes, airframe)
     print("{} nodes, {} triangles, {} moving parts".format(
         len(nodes), sum(n["triangles"] for n in nodes.values()), len(airframe["parts"])))
     for problem in problems:

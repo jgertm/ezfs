@@ -7,7 +7,9 @@
     )
 
 gives `:c172sp` (the file `c172sp.glb`), `:c172sp_preview` and
-`:c172sp_preview_deflected` (PNG renderings) and `:c172sp_model_test`.
+`:c172sp_preview_deflected` (PNG renderings), `:c172sp_four_view` (side,
+top, front and quarter views on one sheet), one `:c172sp_preview_<pose>`
+for each entry of `extra_poses`, and `:c172sp_model_test`.
 Each entry of `details`, a name and the nodes to look at, adds
 `:c172sp_detail_<name>`: close views of those nodes.
 
@@ -39,7 +41,7 @@ load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
-def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, details, max_triangles):
+def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, extra_poses, details, max_triangles):
     glb = name + ".glb"
     blender_model(
         name = name,
@@ -62,6 +64,22 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
         pose = deflected_pose,
         visibility = visibility,
     )
+    blender_render(
+        name = name + "_four_view",
+        model = glb,
+        views = ["side", "top", "front", "quarter"],
+        sheet = True,
+        visibility = visibility,
+    )
+    for pose_name, controls in extra_poses.items():
+        blender_render(
+            name = name + "_preview_" + pose_name,
+            model = glb,
+            views = ["quarter", "rear_quarter", "side", "front", "below"],
+            pose = dict([control.split("=", 1) for control in controls]),
+            sheet = True,
+            visibility = visibility,
+        )
     for detail, nodes in details.items():
         blender_render(
             name = "{}_detail_{}".format(name, detail),
@@ -107,6 +125,11 @@ aircraft_model = macro(
             },
             configurable = False,
             doc = "Control positions for the second set of previews.",
+        ),
+        "extra_poses": attr.string_list_dict(
+            default = {},
+            configurable = False,
+            doc = "More previews, by name: a list of CONTROL=VALUE positions each (`{\"gear_up\": [\"gear=1\"]}` gives `:<name>_preview_gear_up`).",
         ),
         "details": attr.string_list_dict(
             default = {},
