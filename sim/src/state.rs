@@ -208,7 +208,7 @@ pub fn stance(ac: &Aircraft, gravity: f64) -> Stance {
         (matrix.determinant().abs() > 1e-6)
             .then(|| matrix.inverse() * (DVec3::new(weight, 0.0, 0.0) - constant))
     };
-    (1u32..1 << ac.contacts.len())
+    let linear = (1u32..1 << ac.contacts.len())
         .filter(|set| set.count_ones() >= 3)
         .find_map(|set| {
             let bearing = |i: usize| set & (1 << i) != 0;
@@ -217,11 +217,52 @@ pub fn stance(ac: &Aircraft, gravity: f64) -> Stance {
                 let depth = c.pos.z + slope(c).dot(solved);
                 (depth > 0.0) == bearing(i)
             });
-            consistent.then_some(Stance {
-                height: solved.x,
-                pitch: solved.y,
-                roll: solved.z,
-            })
+            consistent.then_some(solved)
+        });
+    match linear {
+        Some(start) => {
+            let exact = refine(ac, weight, start);
+            Stance { height: exact.x, pitch: exact.y, roll: exact.z }
+        }
+        None => touching,
+    }
+}
+
+/// The stance without the small-angle approximation: the contacts where
+/// pitch and roll put them, each spring with its own law, solved by
+/// Newton's method from the linear solution `start` (height, pitch,
+/// roll). For an aircraft that stands pitched, the contacts' height
+/// times the pitch moves their lever arms by centimetres.
+fn refine(ac: &Aircraft, weight: f64, start: DVec3) -> DVec3 {
+    // Vertical force, pitching and rolling moments left over, N and N m.
+    let residual = |x: DVec3| {
+        let (sp, cp) = x.y.sin_cos();
+        let (sr, cr) = x.z.sin_cos();
+        ac.contacts.iter().fold(DVec3::new(-weight, 0.0, 0.0), |sum, c| {
+            // Body to level axes: roll about x, then pitch about y.
+            let (y1, z1) = (c.pos.y * cr - c.pos.z * sr, c.pos.y * sr + c.pos.z * cr);
+            let (x2, z2) = (c.pos.x * cp + z1 * sp, -c.pos.x * sp + z1 * cp);
+            let depth = z2 - x.x;
+            if depth <= 0.0 {
+                return sum;
+            }
+            let force = c.spring(depth);
+            sum + DVec3::new(force, force * x2, -force * y1)
         })
-        .unwrap_or(touching)
+    };
+    let mut x = start;
+    for _ in 0..20 {
+        let r = residual(x);
+        if r.x.abs() < 1e-6 * weight && r.y.abs() < 1e-6 * weight && r.z.abs() < 1e-6 * weight {
+            break;
+        }
+        let h = 1e-6;
+        let column = |d: DVec3| (residual(x + d) - r) / h;
+        let jacobian = DMat3::from_cols(column(DVec3::X * h), column(DVec3::Y * h), column(DVec3::Z * h));
+        if jacobian.determinant().abs() < 1e-12 {
+            break;
+        }
+        x -= jacobian.inverse() * r;
+    }
+    x
 }
