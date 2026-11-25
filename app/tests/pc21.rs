@@ -30,8 +30,31 @@ fn control(chrome: &mut Chrome, name: &str) -> io::Result<f64> {
     Ok(value[name].as_f64().unwrap_or(f64::NAN))
 }
 
+/// Has the page fly one more step, a tenth of a second, and waits for it
+/// to have drawn it. The page is opened with `stepped`, so the
+/// simulation moves only when asked: every look the test takes at the
+/// page is then one step apart, whatever draws it and however busy the
+/// machine is.
 fn frame(chrome: &mut Chrome) -> io::Result<()> {
-    chrome.evaluate("new Promise(done => requestAnimationFrame(() => done(true)))").map(|_| ())
+    chrome
+        .evaluate(
+            "new Promise(done => { document.body.dataset.steps = '1'; \
+             const wait = () => document.body.dataset.steps === '0' ? done(true) : requestAnimationFrame(wait); \
+             requestAnimationFrame(wait); })",
+        )
+        .map(|_| ())
+}
+
+/// Steps the flight until `expression` holds, for at most `steps`.
+fn until(chrome: &mut Chrome, expression: &str, steps: usize) -> io::Result<()> {
+    for _ in 0..steps {
+        let value = chrome.evaluate(expression)?;
+        if value.as_bool() == Some(true) {
+            return Ok(());
+        }
+        frame(chrome)?;
+    }
+    Err(io::Error::other(format!("{expression} still not true after {steps} steps")))
 }
 
 fn press(chrome: &mut Chrome, code: &str) -> io::Result<()> {
@@ -82,14 +105,14 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(320, 180, browser::Graphics::WebGpu, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/?still&aircraft=pc21", server.port))?;
+    chrome.open(&format!("http://localhost:{}/?still&stepped&aircraft=pc21", server.port))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
     let limit = Instant::now() + Duration::from_secs(2400);
     let flight = chrome.evaluate("JSON.parse(document.body.dataset.flight).aircraft")?;
     assert_eq!(flight, "Pilatus PC-21");
 
     // On its wheels, the gear down, the engine idling.
-    chrome.wait_for("document.getElementById('rpm').textContent > 0", Duration::from_secs(300))?;
+    until(chrome, "document.getElementById('rpm').textContent > 0", 600)?;
     let (field, runway) = (readout(chrome, "alt")?, heading_now(chrome)?);
     assert!(readout(chrome, "ias")? < 3.0, "moving before the throttle is touched");
     assert_eq!(text(chrome, "gear")?, "DOWN");
@@ -123,7 +146,7 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> io::Result<()> {
         frame(chrome)?;
     }
     chrome.key("KeyR", true)?;
-    chrome.wait_for("JSON.parse(document.body.dataset.controls).throttle === 1", Duration::from_secs(300))?;
+    until(chrome, "JSON.parse(document.body.dataset.controls).throttle === 1", 600)?;
     chrome.key("KeyR", false)?;
     eprintln!("100 knots after {:?}", Instant::now() - (limit - Duration::from_secs(2400)));
     assert_eq!(control(chrome, "throttle")?, 1.0);

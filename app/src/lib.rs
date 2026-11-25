@@ -99,6 +99,8 @@ struct App {
     exposure: render::metering::Exposure,
     /// Draw nothing until the picture is complete.
     still: bool,
+    /// The flight moves only when asked: see `step`.
+    stepped: bool,
     /// The canvas's size in device pixels, where the page's address
     /// fixes it. Otherwise it follows the window.
     pixels: Option<(u32, u32)>,
@@ -182,6 +184,22 @@ fn set_body(window: &Window, name: &str, value: Option<&str>) {
     }
 }
 
+/// How long the flight moves this frame, s, when it moves only on
+/// request: the longest frame, if the body's `data-steps` counts a step
+/// still to take, and that count is then one less; otherwise not at all.
+/// A test that flies the page asks for a step and waits for the count to
+/// reach 0, so that it sees every step, however fast frames are drawn
+/// and however slowly the test itself is running.
+fn step(window: &Window) -> f64 {
+    let Some(body) = window.document().and_then(|d| d.body()) else { return 0.0 };
+    let left: u32 = body.get_attribute("data-steps").and_then(|steps| steps.parse().ok()).unwrap_or(0);
+    if left == 0 {
+        return 0.0;
+    }
+    let _ = body.set_attribute("data-steps", &(left - 1).to_string());
+    MAX_FRAME
+}
+
 /// The browser's clock, ms.
 fn clock(window: &Window) -> f64 {
     window.performance().map_or(0.0, |performance| performance.now())
@@ -190,7 +208,7 @@ fn clock(window: &Window) -> f64 {
 fn frame(app: &mut App, now: f64) {
     let begun = clock(&app.window);
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
-    let dt = elapsed.clamp(0.0, MAX_FRAME);
+    let dt = if app.stepped { step(&app.window) } else { elapsed.clamp(0.0, MAX_FRAME) };
     app.last_frame = Some(now);
 
     let (frames, rate) = hud::count_frame(app.frames, elapsed);
@@ -1113,6 +1131,7 @@ async fn run() -> Result<(), JsValue> {
         exposure: render::metering::Exposure::default(),
         field: None,
         still: start.still,
+        stepped: start.stepped,
         pixels: start.pixels,
         gpu_ms: None,
         measuring: Measuring {

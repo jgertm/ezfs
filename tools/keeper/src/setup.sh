@@ -11,12 +11,14 @@ inflight=$(( inflight < 2 ? 2 : inflight > 8 ? 8 : inflight ))
 # The container may hold fewer threads than that takes. An action is a
 # server and a Chrome, whose thread pools grow with the cores: 103
 # threads were counted for one scene on 24 cores, taken here as 30 and
-# three a core. With eight at once on a host that allows 768, threads
-# could not be started and servers and Chromes died. Keep to three
-# quarters of what is allowed.
+# three a core; a browser test was counted at 118. Those are what was
+# seen four times a second, not the most there were, and NativeLink's
+# own threads grow with its work. With eight at once on a host that
+# allows 768, and then with five, threads could not be started and
+# servers and Chromes died. So allow each action twice what was counted.
 allowed=$(cat /sys/fs/cgroup/pids.max 2>/dev/null || cat /sys/fs/cgroup/pids/pids.max 2>/dev/null || echo max)
 if [ "$allowed" != max ]; then
-  fits=$(( allowed * 3 / 4 / (30 + 3 * $(nproc)) ))
+  fits=$(( allowed / (2 * (30 + 3 * $(nproc))) ))
   inflight=$(( fits < 1 ? 1 : fits < inflight ? fits : inflight ))
 fi
 sed "s/@INFLIGHT@/$inflight/" >/etc/flightsim/nativelink.json5 <<'CONFIG'

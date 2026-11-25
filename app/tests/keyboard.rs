@@ -36,9 +36,31 @@ fn control(chrome: &mut Chrome, name: &str) -> io::Result<f64> {
     Ok(value[name].as_f64().unwrap_or(f64::NAN))
 }
 
-/// Lets the page draw one more frame.
+/// Has the page fly one more step, a tenth of a second, and waits for it
+/// to have drawn it. The page is opened with `stepped`, so the
+/// simulation moves only when asked: every look the test takes at the
+/// page is then one step apart, whatever draws it and however busy the
+/// machine is.
 fn frame(chrome: &mut Chrome) -> io::Result<()> {
-    chrome.evaluate("new Promise(done => requestAnimationFrame(() => done(true)))").map(|_| ())
+    chrome
+        .evaluate(
+            "new Promise(done => { document.body.dataset.steps = '1'; \
+             const wait = () => document.body.dataset.steps === '0' ? done(true) : requestAnimationFrame(wait); \
+             requestAnimationFrame(wait); })",
+        )
+        .map(|_| ())
+}
+
+/// Steps the flight until `expression` holds, for at most `steps`.
+fn until(chrome: &mut Chrome, expression: &str, steps: usize) -> io::Result<()> {
+    for _ in 0..steps {
+        let value = chrome.evaluate(expression)?;
+        if value.as_bool() == Some(true) {
+            return Ok(());
+        }
+        frame(chrome)?;
+    }
+    Err(io::Error::other(format!("{expression} still not true after {steps} steps")))
 }
 
 /// The simulation's clock, s.
@@ -77,12 +99,12 @@ fn the_keyboard_takes_off_from_the_default_start() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(320, 180, browser::Graphics::WebGpu, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/?still", server.port))?;
+    chrome.open(&format!("http://localhost:{}/?still&stepped", server.port))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
     let limit = Instant::now() + Duration::from_secs(1500);
 
     // Standing on the runway with the engine idling.
-    chrome.wait_for("document.getElementById('rpm').textContent > 0", Duration::from_secs(300))?;
+    until(chrome, "document.getElementById('rpm').textContent > 0", 600)?;
     let (field, runway) = (readout(chrome, "alt")?, readout(chrome, "hdg")?);
     assert!(readout(chrome, "ias")? < 3.0, "moving before the throttle is touched");
     assert!((400.0..1000.0).contains(&readout(chrome, "rpm")?), "idling at {} RPM", readout(chrome, "rpm")?);
@@ -92,11 +114,11 @@ fn the_keyboard_takes_off_from_the_default_start() -> io::Result<()> {
     // the flaps follow.
     chrome.key("KeyX", true)?;
     chrome.key("KeyX", false)?;
-    chrome.wait_for("JSON.parse(document.body.dataset.controls).flaps > 0.3", Duration::from_secs(300))?;
+    until(chrome, "JSON.parse(document.body.dataset.controls).flaps > 0.3", 600)?;
 
     // The throttle key held until it is wide open.
     chrome.key("KeyR", true)?;
-    chrome.wait_for("JSON.parse(document.body.dataset.controls).throttle === 1", Duration::from_secs(600))?;
+    until(chrome, "JSON.parse(document.body.dataset.controls).throttle === 1", 600)?;
     chrome.key("KeyR", false)?;
 
     // Down the runway, steering with the rudder keys, to 55 knots.
