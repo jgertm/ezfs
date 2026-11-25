@@ -201,6 +201,8 @@ const ANSWERS: &[(&str, &str, &str)] = &[
     ("Press the right trigger", "odd.axes[4] = 1; hold(9, true)", "odd.axes[4] = -1; hold(9, false)"),
     ("Press the d-pad up", "odd.axes[9] = -1", "odd.axes[9] = 9 / 7"),
     ("Press the d-pad down", "odd.axes[9] = 1 / 7", "odd.axes[9] = 9 / 7"),
+    ("Press the d-pad left", "odd.axes[9] = 5 / 7", "odd.axes[9] = 9 / 7"),
+    ("Press the d-pad right", "odd.axes[9] = -3 / 7", "odd.axes[9] = 9 / 7"),
     ("Press the bottom face button", "hold(1, true)", "hold(1, false)"),
     ("Press the top face button", "hold(4, true)", "hold(4, false)"),
     ("Press the left face button", "hold(3, true)", "hold(3, false)"),
@@ -245,7 +247,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     // The setup asks for each control the bindings use; the pad answers,
     // except for one that is skipped.
     key(chrome, "KeyM")?;
-    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 15')", PATIENCE)?;
+    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 17')", PATIENCE)?;
     let mut asked = 0;
     loop {
         let question = text(chrome, "setup")?;
@@ -253,7 +255,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
             break;
         }
         asked += 1;
-        assert!(asked <= 15, "the setup does not end: {question}");
+        assert!(asked <= 17, "the setup does not end: {question}");
         if question.contains("Press the right face button") {
             key(chrome, "Enter")?;
         } else {
@@ -268,7 +270,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
         let next = format!("document.getElementById('setup').textContent !== {}", Value::from(question));
         chrome.wait_for(&next, PATIENCE)?;
     }
-    assert_eq!(asked, 15);
+    assert_eq!(asked, 17);
     chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;
     assert_eq!(help_columns(chrome)?, 3);
     assert_ne!(chrome.evaluate(SAVED)?, Value::Null);

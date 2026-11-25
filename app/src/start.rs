@@ -218,7 +218,8 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
-        let state = State::at(Geodetic { lat, lon, height }, heading, start.speed);
+        let controls = Controls { throttle: 0.6, ..Controls::default() };
+        let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
         // Nose up is a turn about the body's right, its y axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians());
         Flight {
@@ -227,10 +228,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
                 vel: att * glam::DVec3::new(start.speed, 0.0, 0.0),
                 ..state
             },
-            controls: Controls {
-                throttle: 0.6,
-                ..Controls::default()
-            },
+            controls,
             ..on_runway
         }
     } else {

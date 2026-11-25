@@ -58,6 +58,8 @@ pub struct Rates {
     pub angular_acceleration: DVec3,
     /// Rate of change of the engine's speed, rad/s^2.
     pub shaft_acceleration: f64,
+    /// Rate at which a governor turns the blades, rad/s.
+    pub pitch_rate: f64,
     pub evaluation: Evaluation,
     pub ground: GroundLoads,
     pub on_ground: bool,
@@ -92,6 +94,7 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
         angular_acceleration: ac.inertia_inverse * (moment - w.cross(ac.inertia * w + spin))
             + s.omega.cross(earth_rate),
         shaft_acceleration,
+        pitch_rate: ac.rotor.governor.map_or(0.0, |g| g.pitch_rate(s.engine_speed, s.blade_pitch)),
         evaluation: e,
         ground,
         on_ground: ground.on_ground,
@@ -103,6 +106,7 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
 pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
     let mut next = State {
         induced: relax(s.induced, e.rotor.induced_target, e.rotor.induced_rate, dt, 1.0),
+        core: relax(s.core, e.core_target, e.core_rate, dt, 1.0),
         elevator: e.elevator,
         ..*s
     };
@@ -140,6 +144,15 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
         omega,
         engine_speed: (s.engine_speed + r.shaft_acceleration * dt).max(0.0),
         flap: s.flap + (c.flaps.clamp(0.0, 1.0) - s.flap).clamp(-dt / ac.flap_time, dt / ac.flap_time),
+        blade_pitch: ac.rotor.governor.map_or(0.0, |g| (s.blade_pitch + r.pitch_rate * dt).clamp(0.0, g.travel)),
+        gear: ac.gear_time.map_or(0.0, |time| {
+            // The squat switch: with weight on the wheels it stays down.
+            let lever = if r.on_ground { s.gear.min(c.gear) } else { c.gear };
+            s.gear + (lever.clamp(0.0, 1.0) - s.gear).clamp(-dt / time, dt / time)
+        }),
+        airbrake: ac.airbrake_time.map_or(0.0, |time| {
+            s.airbrake + (c.airbrake.clamp(0.0, 1.0) - s.airbrake).clamp(-dt / time, dt / time)
+        }),
         tyres,
         ..relaxed(ac, s, &r.evaluation, dt)
     }

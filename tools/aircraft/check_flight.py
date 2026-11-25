@@ -38,7 +38,8 @@ def expected(airframe, check):
     if "mean_abs" in check:
         values = af.at(airframe, check["mean_abs"])
         return [sum(abs(v) for v in values) / len(values) * scale]
-    return [af.number(airframe, check["equals"]) * scale]
+    less = af.number(airframe, check.get("less", 0.0))
+    return [(af.number(airframe, check["equals"]) - less) * scale + check.get("offset", 0.0)]
 
 
 def main(argv):

@@ -7,7 +7,7 @@ use glam::DVec3;
 use sim::aero::{GroundPlane, air_data, evaluate};
 use sim::aircraft::{Aero, Body, Description, Hull, Inertia, Input, PitchControl, StripControl, StripDescription};
 use sim::dynamics::relaxed;
-use sim::propulsion::{BladeStation, Engine, Propeller};
+use sim::propulsion::{BladeStation, Engine, Piston, Propeller};
 use sim::section::{Flap, Section, Subsonic};
 use sim::{Aircraft, Controls, Geodetic, State};
 
@@ -87,8 +87,9 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
             chord_scale: 1.0,
             inertia: 1.0,
             swirl: 0.0,
+            governor: None,
         },
-        engine: Engine {
+        engine: Engine::Piston(Piston {
             rated_power: 1.0,
             rated_rpm: 1000.0,
             friction: 0.1,
@@ -97,9 +98,11 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
             indicated_fuel: 0.0,
             pumping: 0.0,
             ram_recovery: 0.0,
-        },
+        }),
         pitch_control: PitchControl { hinge_alpha: 0.0, hinge_delta: -1.0, hinge_tab: 0.0 },
         flap_time: 1.0,
+        gear_time: None,
+        airbrake_time: None,
         contacts: Vec::new(),
         hull: Hull { points: Vec::new() },
         loading: None,

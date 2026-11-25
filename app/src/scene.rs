@@ -91,6 +91,12 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
             "rudder" => -c.yaw.clamp(-1.0, 1.0),
             // Nose-up trim holds the elevator up with the tab down.
             "elevator_trim" => c.trim.clamp(-1.0, 1.0),
+            // Roll spoilers move with the ailerons.
+            "spoiler" => c.roll.clamp(-1.0, 1.0),
+            "gear" => flight.state.gear,
+            // Doors that open while the gear moves, and are shut down and up.
+            "gear_door" => (4.0 * flight.state.gear.min(1.0 - flight.state.gear)).clamp(0.0, 1.0),
+            "airbrake" => flight.state.airbrake,
             "nose_wheel_steering" if a.max > 0.0 => steering / a.max as f64,
             "propeller" => flight.propeller,
             "wheel" => visual.wheel_radius[node].map_or(0.0, |radius| flight.rolled / radius as f64),

@@ -119,11 +119,14 @@ inputs such as flaps) or `unit = "rad"` for an angle that runs freely
 Where the simulation already has a control, its sign is kept
 (`sim::aircraft::Input`): positive `elevator` and `elevator_trim` are
 trailing edge down, positive `aileron` rolls right, positive `rudder` is
-trailing edge left, `flap` runs from 0 to 1. Those five are the inputs
-the flight model's surfaces can be driven by. An aircraft with other
-inputs (spoilers, gear retraction, a second propeller) declares them
-under new names for its model; for the flight model to feel them, `Input`
-gains a variant.
+trailing edge left, `flap` runs from 0 to 1. With `spoiler` (the
+aileron command, for roll spoilers whose travel is one-sided) those six
+are the inputs the flight model's surfaces can be driven by. Gear
+retraction and an airbrake are not surfaces: they are the flight
+model's `gear_time` and `airbrake_time` and the contacts and bodies that
+retract or deploy with them (below). An aircraft with other inputs (a
+second propeller) declares them under new names for its model; for the
+flight model to feel them, `Input` gains a variant.
 
 `render_model.py`, the model test and the simulator (`model::pose`) all
 pose nodes through these records, so the convention is exercised on every
@@ -139,6 +142,10 @@ any other name stays as drawn.
 | `aileron`, `rudder` | The flight model's surface commands, -1 to 1 |
 | `elevator` | Where the flight model's elevator is, as a fraction of its travel that way: it floats on its trim tab, and the stick moves it from there |
 | `elevator_trim` | The trim tab, -1 to 1 |
+| `spoiler` | The aileron command, -1 to 1: roll spoilers, whose travel is one-sided |
+| `gear` | Where retractable gear is, 0 down and locked to 1 up |
+| `gear_door` | Doors that open while the gear moves and are shut down and up: 1 for most of the travel, 0 at its ends |
+| `airbrake` | Where an airbrake is, 0 in to 1 out |
 | `flap` | Where the flaps are, 0 to 1; they follow the lever at the flight model's rate |
 | `nose_wheel_steering` | The steering angle the flight model gives the pedals, as a fraction of the node's travel |
 | `propeller` | Radians turned, from the flight model's engine speed |
@@ -341,7 +348,7 @@ of:
 
 | Key | Content |
 |---|---|
-| `equals` | Path of the same quantity here, converted with `unit` (`length`, `weight`, `angle`) or `scale` |
+| `equals` | Path of the same quantity here, converted with `unit` (`length`, `weight`, `angle`) or `scale`; `less`, a number or path subtracted first, and `offset`, added after (a temperature in kelvin) |
 | `mean_abs` | Path of a list here (a travel), whose mean magnitude is meant |
 | `station` | `[FS, BL, WL]`, numbers or paths: the point in the station frame; `mirror = true` for the left-hand twin |
 
@@ -372,7 +379,9 @@ bottom, half width, ...]` with `fullness` (a section's area over its
 bounding rectangle's), from which areas, volume and centre line are
 worked out: use this for the fuselage. Or `at = [FS, BL, WL]` and
 `areas = [from ahead, from the side, from above]` in square length
-units, with `mirror_name` for its twin on the left. `flight.toml` must
+units, with `mirror_name` for its twin on the left. `retracts = true`
+marks landing gear whose drag goes when it is up, `airbrake = true` an
+airbrake whose drag goes with how far it is out. `flight.toml` must
 have a `[bodies.<name>]` for each.
 
 **`[aero.propeller]`**: `hub` (`[FS, BL, WL]` of the disc's centre),
@@ -416,15 +425,16 @@ number where it is from.
 |---|---|
 | `name`, `mass`, `wing_area`, `wing_span`, `chord` | Mass at the reference loading; reference dimensions for coefficients |
 | `[inertia]` | `xx`, `yy`, `zz`, `xz`, kg m^2 |
+| `gear_time`, `airbrake_time` | Seconds for retractable gear to go up or down, and for an airbrake to come out: present only if the aircraft has them |
 | `[sections.<name>]` | An aerofoil: `model = "subsonic"` and its lift slope, zero-lift angle, stall angles and sharpness, drag polar, moment, broadside drag, critical Mach number. From the section's published data |
-| `[flaps.<input>]` | For each of `elevator`, `aileron`, `rudder`, `flap`, `elevator_trim` that the surfaces use: `effectiveness`, `saturation`, `stall_shift`, `drag` |
+| `[flaps.<input>]` | For each of `elevator`, `aileron`, `rudder`, `flap`, `elevator_trim`, `spoiler` that the surfaces use: `effectiveness`, `saturation`, `stall_shift`, `drag` |
 | `[aero]` | `circulation_lag`, `parasite_scale`, `profile_scale` |
 | `[bodies.<name>]` | `drag = [along, sideways, vertical]` coefficients on the body's three areas; `munk_factor` for a fuselage |
-| `[propeller]` | `section`, `pitch_offset`, `chord_scale`, `inertia`, `swirl` |
-| `[engine]` | `rated_power`, `rated_rpm`, `friction`, `temperature_exponent`, `closed_throttle`, `pumping`, `ram_recovery`, `indicated_fuel` |
+| `[propeller]` | `section`, `pitch_offset`, `chord_scale`, `inertia`, `swirl`; and `[propeller.governor]` for a constant-speed propeller: `rpm`, `travel` (the blades' turn from the stations' pitch, the low pitch stop, to feather), `gain`, `rate` |
+| `[engine]` | `model = "piston"`: `rated_power`, `rated_rpm`, `friction`, `temperature_exponent`, `closed_throttle`, `pumping`, `ram_recovery`, `indicated_fuel`. `model = "turboprop"`: `rated_power` (the flat rating), `rated_rpm`, `flat_rated_temperature`, `lapse_exponent`, `ram_recovery`, `idle_power`, `low_speed_power`, `low_speed`, `full_power_speed`, `spool_time`, `specific_fuel`, `jet_thrust`. `sim/src/propulsion.rs` has the models |
 | `[pitch_control]` | The elevator's hinge moment coefficients, which decide where it floats |
 | `flap_time` | Seconds for the flaps' whole travel |
-| `[[contacts]]`, `[hull]` | Landing gear and the points that must not touch the ground (at most 8 contacts) |
+| `[[contacts]]`, `[hull]` | Landing gear and the points that must not touch the ground (at most 8 contacts). A contact may have `retracts = true` (it carries load only with the gear down and locked) and `second_stage = { from, stiffness }` for a two-stage strut, stiffer past a compression |
 | `[[fit.parameter]]` | What the fit may adjust: `path` (as in this file; a list of named tables by name, `contacts.left main.mu_brake`), `also` (other paths that take the same value), `start` (the textbook value the fit starts from) and `range`, with a comment saying why that range |
 | `[fit.record]` | Written by the fit: what it started from, what it changed, and every check's outcome |
 

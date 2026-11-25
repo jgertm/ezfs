@@ -1,4 +1,5 @@
-//! A piston engine turning a fixed-pitch propeller.
+//! Engines and propellers: a piston engine or a turboprop, turning a
+//! fixed-pitch or a governed (constant-speed) propeller.
 //!
 //! **Propeller.** Blade-element theory: each blade is cut into stations
 //! with a chord and a pitch angle, and each station is an aerofoil
@@ -79,6 +80,50 @@
 //! can be starved (`Controls::cutoff`), after which the propeller turns
 //! it; it cannot be stopped or started otherwise, and fuel burnt does
 //! not lighten the aircraft.
+//!
+//! **Turboprop.** A free-turbine engine as a mean-value model with one
+//! state, the power its gas generator delivers to the power turbine,
+//! `State::core`. The power lever asks for a power between flight idle
+//! and what is available; the gas generator follows with a first-order
+//! lag, its spool time. What is available is the least of three:
+//!
+//! - the rating, the shaft power the engine is certified to deliver,
+//!   held at any altitude and temperature as long as it can make it (it
+//!   is flat-rated);
+//! - an installation limit that rises with equivalent airspeed, where
+//!   the aircraft's power management restricts low-speed power (for
+//!   torque reaction and P-factor), as a straight line between two
+//!   speeds;
+//! - the thermodynamic limit, set by the turbine temperature. At fixed
+//!   corrected conditions a gas turbine's power scales as delta sqrt
+//!   theta of its inlet (Walsh and Fletcher, "Gas Turbine
+//!   Performance", 2nd edition, 2004, chapter 4, the quasi-dimensionless
+//!   groups); with the turbine temperature held fixed in absolute terms
+//!   it falls faster with inlet temperature than that. So
+//!
+//!       P_thermo = P_rated delta_2 (theta_2 / theta_flat)^n
+//!
+//!   with delta_2 and theta_2 the inlet's total pressure and temperature
+//!   over sea-level standard (ram recovery of the dynamic pressure at
+//!   the intake, full recovery of temperature), theta_flat the inlet
+//!   temperature up to which the engine is flat-rated, which the engine's
+//!   type certificate gives, and n an exponent fitted or estimated per
+//!   engine.
+//!
+//! Torque at the shaft is the power over the shaft's speed, up to the
+//! gearbox's limit, the rated torque. The exhaust adds a jet thrust along
+//! the shaft in proportion to power. Fuel flow is a specific fuel
+//! consumption times the gas generator's power. Starting, the ITT and
+//! gas generator speed limits and the torque surges of a real engine are
+//! not modelled; cut off, the gas generator runs down and the propeller
+//! windmills.
+//!
+//! **Governor.** A constant-speed propeller's blades turn together
+//! (`State::blade_pitch`, added to every station's pitch) to hold the
+//! shaft at a set speed: the governor moves them at a rate in proportion
+//! to the speed error, up to a largest rate, between the low pitch stop
+//! and feather. At low power on the ground it sits on the low pitch stop
+//! and the shaft runs slower; that is the propeller's fine pitch.
 
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -86,8 +131,84 @@ use serde::{Deserialize, Serialize};
 use crate::atmosphere::{Air, SEA_LEVEL_PRESSURE, SEA_LEVEL_TEMPERATURE};
 use crate::section::{FlapEffect, Section};
 
+/// What an engine needs to know at an instant.
+#[derive(Clone, Copy, Debug)]
+pub struct Drive<'a> {
+    pub throttle: f64,
+    /// Shaft speed, rad/s.
+    pub speed: f64,
+    pub air: &'a Air,
+    /// Dynamic pressure at the intake, Pa.
+    pub ram: f64,
+    /// Fuel on.
+    pub firing: bool,
+    /// Flight Mach number and equivalent airspeed, m/s.
+    pub mach: f64,
+    pub equivalent_airspeed: f64,
+    /// A turboprop's gas generator power, W (`State::core`).
+    pub core: f64,
+}
+
+/// An engine. An aircraft's file says which with `model = "..."`.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Engine {
+#[serde(tag = "model", rename_all = "snake_case")]
+pub enum Engine {
+    Piston(Piston),
+    Turboprop(Turboprop),
+}
+
+impl Engine {
+    /// Torque on the shaft, N m.
+    pub fn torque(&self, d: &Drive) -> f64 {
+        match self {
+            Engine::Piston(p) => p.torque(d.throttle, d.speed, d.air, d.ram, d.firing),
+            Engine::Turboprop(t) => t.torque(d),
+        }
+    }
+
+    /// What `State::core` is heading for, and how fast, 1/s.
+    pub fn core_target(&self, d: &Drive) -> (f64, f64) {
+        match self {
+            Engine::Piston(_) => (0.0, 1.0),
+            Engine::Turboprop(t) => (t.demanded(d), 1.0 / t.spool_time),
+        }
+    }
+
+    /// Fuel burnt, kg/s.
+    pub fn fuel_flow(&self, d: &Drive) -> f64 {
+        match self {
+            Engine::Piston(p) => if d.firing { p.fuel_flow(d.throttle, d.speed, d.air, d.ram) } else { 0.0 },
+            Engine::Turboprop(t) => t.specific_fuel * d.core.max(0.0),
+        }
+    }
+
+    /// Force of the exhaust along the shaft, N.
+    pub fn jet_thrust(&self, d: &Drive) -> f64 {
+        match self {
+            Engine::Piston(_) => 0.0,
+            Engine::Turboprop(t) => t.jet_thrust * d.core.max(0.0) / t.rated_power,
+        }
+    }
+
+    /// The power the engine is rated at, W.
+    pub fn rated_power(&self) -> f64 {
+        match self {
+            Engine::Piston(p) => p.rated_power,
+            Engine::Turboprop(t) => t.rated_power,
+        }
+    }
+
+    /// The shaft speed it is rated at, rad/s.
+    pub fn rated_speed(&self) -> f64 {
+        match self {
+            Engine::Piston(p) => rad_per_s(p.rated_rpm),
+            Engine::Turboprop(t) => rad_per_s(t.rated_rpm),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Piston {
     /// Brake power at rated speed, full throttle, sea level standard, W.
     pub rated_power: f64,
     /// Rev/min.
@@ -121,7 +242,7 @@ pub fn rad_per_s(rpm: f64) -> f64 {
     rpm * std::f64::consts::TAU / 60.0
 }
 
-impl Engine {
+impl Piston {
     /// Torque done on the pistons per unit of breathing, N m.
     fn indicated_torque(&self) -> f64 {
         self.rated_power / (1.0 - self.friction) / rad_per_s(self.rated_rpm)
@@ -160,6 +281,91 @@ impl Engine {
     /// Fuel burnt by a firing engine, kg/s.
     pub fn fuel_flow(&self, throttle: f64, speed: f64, air: &Air, ram: f64) -> f64 {
         self.indicated_fuel * self.indicated_torque() * self.breathing(throttle, speed, air, ram) * speed.max(0.0)
+    }
+}
+
+/// A turboprop: see the top of this file.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Turboprop {
+    /// The certified shaft power, W, flat-rated.
+    pub rated_power: f64,
+    /// Shaft speed at 100 %, rev/min. The rated power at this speed is
+    /// the gearbox's torque limit.
+    pub rated_rpm: f64,
+    /// Inlet temperature up to which the rating holds at sea-level
+    /// pressure, K: the type certificate's flat-rating temperature.
+    pub flat_rated_temperature: f64,
+    /// Exponent n of the thermodynamic limit's inlet temperature ratio.
+    /// 0.5 at fixed corrected conditions; less, down to about -2, with
+    /// the turbine temperature limited.
+    pub lapse_exponent: f64,
+    /// Fraction of the intake's dynamic pressure recovered as total
+    /// pressure. 0.7 to 0.95 for a pitot intake behind a propeller.
+    pub ram_recovery: f64,
+    /// Power with the lever at flight idle, W.
+    pub idle_power: f64,
+    /// The installation's low-speed power limit, W, and the equivalent
+    /// airspeeds, m/s, below which it holds and above which the rating
+    /// does, straight between.
+    pub low_speed_power: f64,
+    pub low_speed: f64,
+    pub full_power_speed: f64,
+    /// Time constant of the gas generator, s.
+    pub spool_time: f64,
+    /// Fuel per unit of gas generator power, kg/J.
+    pub specific_fuel: f64,
+    /// Jet thrust of the exhaust at the rated power, N.
+    pub jet_thrust: f64,
+}
+
+impl Turboprop {
+    /// Power available, W.
+    pub fn available(&self, d: &Drive) -> f64 {
+        let (v0, v1) = (self.low_speed, self.full_power_speed);
+        let t = ((d.equivalent_airspeed - v0) / (v1 - v0).max(1e-6)).clamp(0.0, 1.0);
+        let installed = self.low_speed_power + t * (self.rated_power - self.low_speed_power);
+        let delta = (d.air.pressure + self.ram_recovery * d.ram) / SEA_LEVEL_PRESSURE;
+        let theta = d.air.temperature * (1.0 + 0.2 * d.mach * d.mach) / SEA_LEVEL_TEMPERATURE;
+        let flat = self.flat_rated_temperature / SEA_LEVEL_TEMPERATURE;
+        let thermo = self.rated_power * delta * (theta / flat).powf(self.lapse_exponent);
+        installed.min(thermo).min(self.rated_power)
+    }
+
+    /// The power the lever and the fuel ask of the gas generator, W.
+    fn demanded(&self, d: &Drive) -> f64 {
+        if !d.firing {
+            return 0.0;
+        }
+        let top = self.available(d).max(self.idle_power);
+        self.idle_power + d.throttle.clamp(0.0, 1.0) * (top - self.idle_power)
+    }
+
+    fn torque(&self, d: &Drive) -> f64 {
+        let limit = self.rated_power / rad_per_s(self.rated_rpm);
+        (d.core.max(0.0) / d.speed.max(1.0)).min(limit)
+    }
+}
+
+/// A constant-speed propeller's governor.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Governor {
+    /// The speed it holds, rev/min.
+    pub rpm: f64,
+    /// Travel of the blades from the low pitch stop (where the blade
+    /// stations are) to feather, rad.
+    pub travel: f64,
+    /// Rate of blade travel per unit of fractional speed error, rad/s,
+    /// and the fastest the blades turn, rad/s.
+    pub gain: f64,
+    pub rate: f64,
+}
+
+impl Governor {
+    /// How fast the blades turn, rad/s, at a shaft speed and blade pitch.
+    pub fn pitch_rate(&self, speed: f64, pitch: f64) -> f64 {
+        let set = rad_per_s(self.rpm);
+        let rate = (self.gain * (speed - set) / set).clamp(-self.rate, self.rate);
+        if (pitch <= 0.0 && rate < 0.0) || (pitch >= self.travel && rate > 0.0) { 0.0 } else { rate }
     }
 }
 
@@ -203,6 +409,9 @@ pub struct Propeller {
     /// Fraction of the slipstream's rotation that reaches the surfaces
     /// behind; the rest is taken out by the fuselage and wing roots. 0 to 1.
     pub swirl: f64,
+    /// For a constant-speed propeller; none for a fixed-pitch one.
+    #[serde(default)]
+    pub governor: Option<Governor>,
 }
 
 /// Blade elements per blade and positions round the disc.
@@ -228,6 +437,7 @@ pub struct Rotor {
     pub direction: f64,
     pub inertia: f64,
     pub swirl: f64,
+    pub governor: Option<Governor>,
     section: Section,
     elements: [Element; ELEMENTS],
     /// Two unit vectors square to the shaft and to each other.
@@ -281,6 +491,7 @@ impl Rotor {
             direction: p.direction.signum(),
             inertia: p.inertia,
             swirl: p.swirl,
+            governor: p.governor,
             section,
             elements,
             across: [first, axis.cross(first)],
@@ -299,8 +510,9 @@ impl Rotor {
     }
 
     /// Loads for air moving at `flow` relative to the hub (body axes,
-    /// m/s), a shaft speed (rad/s) and an induced velocity (m/s).
-    pub fn loads(&self, air: &Air, flow: DVec3, speed: f64, induced: f64) -> RotorLoads {
+    /// m/s), a shaft speed (rad/s), an induced velocity (m/s) and the
+    /// blades turned `collective` (rad) from their stations' pitch.
+    pub fn loads(&self, air: &Air, flow: DVec3, speed: f64, induced: f64, collective: f64) -> RotorLoads {
         let through = -flow.dot(self.axis);
         let axial = through + induced;
         let mut force = DVec3::ZERO;
@@ -326,7 +538,7 @@ impl Rotor {
                     continue;
                 }
                 let w = w2.sqrt();
-                let alpha = e.pitch - axial.atan2(headwind);
+                let alpha = e.pitch + collective - axial.atan2(headwind);
                 let none = FlapEffect::default();
                 let attached = self.section.steady_attachment(alpha, &none);
                 let c = self.section.coefficients(alpha, w / air.speed_of_sound, attached, &none);
@@ -395,8 +607,8 @@ mod tests {
     use crate::atmosphere::air;
     use crate::section::Subsonic;
 
-    fn engine() -> Engine {
-        Engine {
+    fn engine() -> Piston {
+        Piston {
             rated_power: 134_226.0,
             rated_rpm: 2700.0,
             friction: 0.117,
@@ -427,6 +639,71 @@ mod tests {
             let got = e.torque(1.0, w, &a, 0.0, true) * w / 134_226.0;
             assert!((got - expected).abs() < 1e-9, "{height} m: {got} against {expected}");
         }
+    }
+
+    /// A PT6A-68B as its type certificate rates it: 1194 kW, flat-rated
+    /// to an inlet at 30.8 C (EASA IM.E.38); the rest illustrative.
+    fn turboprop() -> Turboprop {
+        Turboprop {
+            rated_power: 1_194_000.0,
+            rated_rpm: 1995.0,
+            flat_rated_temperature: 273.15 + 30.8,
+            lapse_exponent: -1.0,
+            ram_recovery: 0.8,
+            idle_power: 60_000.0,
+            low_speed_power: 805_000.0,
+            low_speed: 40.0,
+            full_power_speed: 100.0,
+            spool_time: 1.0,
+            specific_fuel: 1.0e-7,
+            jet_thrust: 1014.0,
+        }
+    }
+
+    fn drive(air: &Air, eas: f64, throttle: f64) -> Drive<'_> {
+        Drive { throttle, speed: rad_per_s(1995.0), air, ram: 0.0, firing: true, mach: 0.0, equivalent_airspeed: eas, core: 0.0 }
+    }
+
+    #[test]
+    fn a_turboprop_is_flat_rated_and_limited_at_low_speed() {
+        let t = turboprop();
+        let sea = air(0.0, 0.0);
+        // Fast, at sea level on a standard day: the rating, which it holds
+        // up to the flat-rating temperature and loses above it.
+        assert!((t.available(&drive(&sea, 150.0, 1.0)) - 1_194_000.0).abs() < 1.0);
+        let warm = air(0.0, 30.8 - 15.0 - 0.1);
+        assert!((t.available(&drive(&warm, 150.0, 1.0)) - 1_194_000.0).abs() < 1.0);
+        let hot = air(0.0, 40.0 - 15.0);
+        assert!(t.available(&drive(&hot, 150.0, 1.0)) < 1_170_000.0);
+        // Slow, the installation's limit; between, a straight line.
+        assert!((t.available(&drive(&sea, 30.0, 1.0)) - 805_000.0).abs() < 1.0);
+        assert!((t.available(&drive(&sea, 70.0, 1.0)) - 999_500.0).abs() < 1.0);
+        // High up the thermodynamic limit takes over and falls with pressure.
+        let high = air(6000.0, 0.0);
+        let p6 = t.available(&drive(&high, 150.0, 1.0));
+        assert!(p6 < 1_000_000.0 && p6 > 500_000.0, "{p6}");
+        // The lever runs from idle to all of it.
+        let e = Engine::Turboprop(t);
+        assert!((e.core_target(&drive(&sea, 150.0, 0.0)).0 - 60_000.0).abs() < 1.0);
+        assert!((e.core_target(&drive(&sea, 150.0, 1.0)).0 - 1_194_000.0).abs() < 1.0);
+        // Torque at 100 % speed is the power over the speed; no more than
+        // the rated torque below it.
+        let full = Drive { core: 1_194_000.0, ..drive(&sea, 150.0, 1.0) };
+        assert!((e.torque(&full) * rad_per_s(1995.0) - 1_194_000.0).abs() < 1.0);
+        let slow = Drive { speed: rad_per_s(1000.0), ..full };
+        assert!((e.torque(&slow) - 1_194_000.0 / rad_per_s(1995.0)).abs() < 1e-6);
+        assert!((e.jet_thrust(&full) - 1014.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_governor_turns_the_blades_towards_its_speed_within_their_travel() {
+        let g = Governor { rpm: 2000.0, travel: 1.3, gain: 5.0, rate: 0.3 };
+        let set = rad_per_s(2000.0);
+        assert!(g.pitch_rate(1.05 * set, 0.5) > 0.0, "overspeed coarsens");
+        assert!(g.pitch_rate(0.95 * set, 0.5) < 0.0, "underspeed fines");
+        assert_eq!(g.pitch_rate(0.5 * set, 0.0), 0.0, "on the low pitch stop");
+        assert_eq!(g.pitch_rate(1.5 * set, 1.3), 0.0, "feathered");
+        assert!((g.pitch_rate(2.0 * set, 0.5) - 0.3).abs() < 1e-12, "at most its rate");
     }
 
     fn rotor() -> Rotor {
@@ -467,6 +744,7 @@ mod tests {
             chord_scale: 1.0,
             inertia: 2.0,
             swirl: 1.0,
+            governor: None,
         };
         Rotor::new(&p, blade).unwrap()
     }
@@ -475,10 +753,10 @@ mod tests {
     fn settled(r: &Rotor, flow: DVec3, speed: f64) -> (RotorLoads, f64) {
         let a = air(0.0, 0.0);
         let induced = (0..400).fold(0.0, |v, _| {
-            let l = r.loads(&a, flow, speed, v);
+            let l = r.loads(&a, flow, speed, v, 0.0);
             l.induced_target + (v - l.induced_target) * (-l.induced_rate * 0.004f64).exp()
         });
-        (r.loads(&a, flow, speed, induced), induced)
+        (r.loads(&a, flow, speed, induced, 0.0), induced)
     }
 
     #[test]

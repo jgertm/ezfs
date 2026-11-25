@@ -176,6 +176,7 @@ swirl = 0.5                   # estimated
 
 # Textron Lycoming IO-360-L2A: 180 BHP at 2700 RPM (airframe.toml).
 [engine]
+model = "piston"
 rated_power = 134226.0
 rated_rpm = 2700.0
 friction = 0.08               # fitted

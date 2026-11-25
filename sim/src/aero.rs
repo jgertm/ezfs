@@ -172,6 +172,10 @@ pub struct Evaluation {
     pub rotor: RotorLoads,
     /// Torque of the engine on the shaft, N m.
     pub engine_torque: f64,
+    /// What a turboprop's gas generator power heads for, W, and how
+    /// fast, 1/s.
+    pub core_target: f64,
+    pub core_rate: f64,
     /// Where the surfaces are.
     pub inputs: Inputs,
     /// Deflection of the pitch surface, rad, positive trailing edge down.
@@ -254,10 +258,13 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
 
     // The propeller and its slipstream.
     let hub_flow = flow_at(ac.rotor.hub);
-    let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced);
+    let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced, s.blade_pitch);
     let slipstream = Slipstream::new(&ac.rotor, air, hub_flow, &rotor, s.induced);
     let ram = ac.rotor.ram(air, hub_flow, s.induced);
-    let engine_torque = ac.engine.torque(c.throttle, s.engine_speed, air, ram, !c.cutoff);
+    let drive = drive(a, s, c, ram);
+    let engine_torque = ac.engine.torque(&drive);
+    let (core_target, core_rate) = ac.engine.core_target(&drive);
+    let jet = ac.rotor.axis * ac.engine.jet_thrust(&drive);
 
     // The flow at each strip, outside and inside the slipstream.
     let mut flows = [DVec3::ZERO; MAX_STRIPS];
@@ -326,6 +333,7 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     inputs[Input::Rudder as usize] = -c.yaw.clamp(-1.0, 1.0);
     inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
     inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
+    inputs[Input::Spoiler as usize] = c.roll.clamp(-1.0, 1.0);
     let elevator = pitch_surface(ac, tail_alpha, c, &inputs);
     let (down_stop, up_stop) = (ac.pitch_travel.1, ac.pitch_travel.0);
     inputs[Input::Elevator as usize] = if elevator > 0.0 { elevator / down_stop } else { -elevator / up_stop };
@@ -335,6 +343,8 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         loads: Loads::default(),
         rotor,
         engine_torque,
+        core_target,
+        core_rate,
         inputs,
         elevator,
         circulation: [0.0; MAX_STRIPS],
@@ -383,8 +393,9 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         // with the cross flow alone, so a body at a small angle has
         // almost no cross force and one broadside on has a bluff body's.
         let across = flow.y.hypot(flow.z);
+        let out = if body.retracts { 1.0 - s.gear } else { 1.0 } * if body.airbrake { s.airbrake } else { 1.0 };
         let drag = flow * body.areas * body.drag * DVec3::new(flow.length(), across, across)
-            * (0.5 * air.density * ac.aero.parasite_scale);
+            * (0.5 * air.density * ac.aero.parasite_scale * out);
         e.loads = e.loads + Loads::at(body.at, drag);
         if body.volume > 0.0 {
             // The body moves through the air at -flow.
@@ -392,8 +403,22 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         }
     }
 
-    e.loads = e.loads + Loads { force: rotor.force, moment: ac.rotor.hub.cross(rotor.force) + rotor.moment };
+    e.loads = e.loads + Loads { force: rotor.force + jet, moment: ac.rotor.hub.cross(rotor.force + jet) + rotor.moment };
     e
+}
+
+/// What the engine meets: the controls, the shaft and the air.
+pub fn drive<'a>(a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::propulsion::Drive<'a> {
+    crate::propulsion::Drive {
+        throttle: c.throttle,
+        speed: s.engine_speed,
+        air: &a.air,
+        ram,
+        firing: !c.cutoff,
+        mach: a.mach,
+        equivalent_airspeed: equivalent_airspeed(a),
+        core: s.core,
+    }
 }
 
 /// Deflection of the pitch control's surface, rad, positive trailing

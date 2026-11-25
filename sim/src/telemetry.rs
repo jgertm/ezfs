@@ -38,8 +38,17 @@ pub struct Telemetry {
     pub beta: f64,
     /// Engine speed, rev/min.
     pub rpm: f64,
-    /// Where the flaps are, 0 to 1.
+    /// Where the flaps are, 0 to 1, and that as an angle, rad: the flap
+    /// surfaces' largest travel times it.
     pub flap: f64,
+    #[serde(default)]
+    pub flap_angle: f64,
+    /// Retractable gear, 0 down and locked to 1 up; None for fixed gear.
+    #[serde(default)]
+    pub gear: Option<f64>,
+    /// An airbrake, 0 in to 1 out; None for none.
+    #[serde(default)]
+    pub airbrake: Option<f64>,
     /// Fraction of the wing's flow that is attached, by area.
     pub attached: f64,
     pub stalled: bool,
@@ -80,6 +89,15 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         beta: air.beta,
         rpm: s.engine_speed * 60.0 / std::f64::consts::TAU,
         flap: s.flap,
+        flap_angle: s.flap
+            * ac.strips
+                .iter()
+                .flat_map(|strip| strip.controls.iter().flatten())
+                .filter(|c| c.input == crate::aircraft::Input::Flap)
+                .map(|c| c.max.abs().max(c.min.abs()))
+                .fold(0.0, f64::max),
+        gear: ac.gear_time.map(|_| s.gear),
+        airbrake: ac.airbrake_time.map(|_| s.airbrake),
         attached,
         stalled: air.tas > 5.0 && attached < STALLED,
         on_ground: ground_loads(ac, earth, s, &local, &Controls::default()).on_ground,
@@ -103,11 +121,12 @@ pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powe
     let air = air_at(earth, s, &local(s.pos));
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let ram = ac.rotor.ram(&air.air, flow, s.induced);
-    let power = ac.engine.torque(c.throttle, s.engine_speed, &air.air, ram, !c.cutoff) * s.engine_speed;
+    let drive = crate::aero::drive(&air, s, c, ram);
+    let power = ac.engine.torque(&drive) * s.engine_speed;
     Powerplant {
         power,
-        power_fraction: power / ac.engine.rated_power,
-        fuel_flow: if c.cutoff { 0.0 } else { ac.engine.fuel_flow(c.throttle, s.engine_speed, &air.air, ram) },
-        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced).thrust,
+        power_fraction: power / ac.engine.rated_power(),
+        fuel_flow: ac.engine.fuel_flow(&drive),
+        thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust + ac.engine.jet_thrust(&drive),
     }
 }

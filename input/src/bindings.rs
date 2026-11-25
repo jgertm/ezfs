@@ -36,6 +36,10 @@ pub enum Command {
     /// Cuts the fuel off, or turns it back on: with it off the engine
     /// stops firing and the propeller windmills.
     ToggleFuel,
+    /// The gear lever, up or down, and the airbrake switch, out or in:
+    /// for an aircraft that has them.
+    ToggleGear,
+    ToggleAirbrake,
     /// Opens one of the page's menus, or closes it if it is open.
     Menu(Menu),
 }
@@ -126,7 +130,9 @@ const fn keys(
 ///
 /// The d-pad trims like the stick moves: up is nose down. The shoulder
 /// buttons work the flap lever a notch at a time, the right one down:
-/// they are under the fingers on final with both thumbs busy.
+/// they are under the fingers on final with both thumbs busy. The d-pad's
+/// sideways directions are the gear (left) and the airbrake (right),
+/// switches that are thrown once and left.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Pitch,
@@ -223,6 +229,22 @@ pub const BINDINGS: &[Binding] = &[
         keys_label: "2",
         pad: Some(PadInput::Button(2)),
         pad_label: "left button",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleGear),
+        what: "gear up, down",
+        keys: keys(&["KeyU"], &[]),
+        keys_label: "U",
+        pad: Some(PadInput::Button(14)),
+        pad_label: "d-pad ←",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleAirbrake),
+        what: "airbrake out, in",
+        keys: keys(&["KeyV"], &[]),
+        keys_label: "V",
+        pad: Some(PadInput::Button(15)),
+        pad_label: "d-pad →",
     },
     Binding {
         action: Action::Do(Command::ToggleFuel),

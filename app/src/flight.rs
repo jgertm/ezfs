@@ -63,19 +63,20 @@ impl Flight {
         }
     }
 
-    /// On final for the runway: 5 km out, 300 m above the runway, at 90 kt.
+    /// On final for the runway: 5 km out, 300 m above the runway, at 90
+    /// kt or, for an aircraft whose wing is too heavily loaded for that,
+    /// at the speed where it flies at a lift coefficient of 0.9, well
+    /// short of any wing's stall.
     pub fn in_air(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         let threshold = site.on_centreline(-site.length / 2.0);
         let start = Geodetic {
             height: (earth.ground)(threshold.lat, threshold.lon) + 300.0,
             ..site.on_centreline(-5000.0 - site.length / 2.0)
         };
+        let controls = Controls { throttle: 0.5, ..Controls::default() };
         Flight {
-            state: State::at(start, site.heading, 46.0),
-            controls: Controls {
-                throttle: 0.5,
-                ..Controls::default()
-            },
+            state: State::at(start, site.heading, approach_speed(ac)).airborne(ac, &controls),
+            controls,
             ..Flight::on_runway(ac, earth, site)
         }
     }
@@ -122,7 +123,22 @@ pub fn apply(
             controls: Controls { cutoff: !flight.controls.cutoff, ..flight.controls },
             ..*flight
         },
+        Command::ToggleGear => Flight {
+            controls: Controls { gear: if flight.controls.gear > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
+            ..*flight
+        },
+        Command::ToggleAirbrake => Flight {
+            controls: Controls { airbrake: if flight.controls.airbrake > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
+            ..*flight
+        },
     }
+}
+
+/// The speed a start in the air flies at, m/s.
+fn approach_speed(ac: &Aircraft) -> f64 {
+    let weight = ac.mass * 9.806_65;
+    let lift = 0.5 * sim::atmosphere::SEA_LEVEL_DENSITY * ac.wing_area * 0.9;
+    (weight / lift).sqrt().max(46.0)
 }
 
 /// The flap lever moves a notch at a time.

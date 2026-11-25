@@ -44,6 +44,18 @@ pub struct State {
     /// Deflection of each contact's tyre at the ground, along and across
     /// the wheel, m. See `ground`.
     pub tyres: [DVec2; MAX_CONTACTS],
+    /// A turboprop's gas generator power, W. See `propulsion`.
+    #[serde(default)]
+    pub core: f64,
+    /// A governed propeller's blades, turned from their low pitch stop, rad.
+    #[serde(default)]
+    pub blade_pitch: f64,
+    /// Retractable gear, 0 down and locked to 1 up; and an airbrake, 0
+    /// stowed to 1 out. They follow their levers.
+    #[serde(default)]
+    pub gear: f64,
+    #[serde(default)]
+    pub airbrake: f64,
 }
 
 /// Engine speed a flight starts with in the air, rad/s (2300 rev/min);
@@ -70,6 +82,13 @@ pub struct Controls {
     /// Fuel cut off: the engine stops firing and the propeller turns it.
     #[serde(default)]
     pub cutoff: bool,
+    /// Gear lever, 0 down, 1 up. With weight on the wheels the gear does
+    /// not retract: a squat switch, as retractable gear has.
+    #[serde(default)]
+    pub gear: f64,
+    /// Airbrake switch, 0 in, 1 out.
+    #[serde(default)]
+    pub airbrake: f64,
 }
 
 impl State {
@@ -93,6 +112,33 @@ impl State {
             wake: [0.0; MAX_STRIPS],
             attached: [1.0; MAX_STRIPS],
             tyres: [DVec2::ZERO; MAX_CONTACTS],
+            core: 0.0,
+            blade_pitch: 0.0,
+            gear: 0.0,
+            airbrake: 0.0,
+        }
+    }
+
+    /// The same flight in the air with the engine's states at what the
+    /// controls ask for and the gear up if it retracts: a start aloft.
+    pub fn airborne(self, ac: &Aircraft, c: &Controls) -> State {
+        let air = crate::atmosphere::air(0.0, 0.0);
+        let drive = crate::propulsion::Drive {
+            throttle: c.throttle,
+            speed: self.engine_speed,
+            air: &air,
+            ram: 0.0,
+            firing: !c.cutoff,
+            mach: 0.0,
+            equivalent_airspeed: self.vel.length(),
+            core: 0.0,
+        };
+        let engine_speed = ac.rotor.governor.map_or(self.engine_speed, |g| crate::propulsion::rad_per_s(g.rpm));
+        State {
+            core: ac.engine.core_target(&drive).0,
+            engine_speed,
+            gear: if ac.gear_time.is_some() { c.gear.clamp(0.0, 1.0) } else { 0.0 },
+            ..self
         }
     }
 
@@ -107,7 +153,7 @@ impl State {
         State {
             att: level.att * att,
             // Idling, near enough; the engine settles it.
-            engine_speed: crate::propulsion::rad_per_s(700.0),
+            engine_speed: crate::propulsion::rad_per_s(700.0).min(0.5 * ac.engine.rated_speed()),
             ..level
         }
     }

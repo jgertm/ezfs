@@ -42,6 +42,8 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | pause | P | start |
 | start on runway | 1 | select |
 | start on final | 2 | left face button |
+| gear up, down | U | d-pad ← |
+| airbrake out, in | V | d-pad → |
 | fuel off, on | K | |
 | weight and balance | B | |
 | weather and time of day | O | |
@@ -51,6 +53,10 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
+
+The gear and the airbrake keys do something only for an aircraft that
+has them; the instruments show GEAR and AIRBRAKE for one that does. The
+gear does not come up with weight on the wheels.
 
 ### Menus
 

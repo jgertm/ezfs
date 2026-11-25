@@ -216,7 +216,8 @@ def bodies(airframe, flight):
             if behaviour is None:
                 raise ValueError("flight file has no [bodies.{}]".format(spec["name"]))
             at = geometry["at"] if i == 0 else (geometry["at"][0], -geometry["at"][1], geometry["at"][2])
-            out.append({**geometry, **behaviour, "name": name, "at": at})
+            kinds = {k: spec[k] for k in ("retracts", "airbrake") if k in spec}
+            out.append({**geometry, **behaviour, **kinds, "name": name, "at": at})
     return out
 
 

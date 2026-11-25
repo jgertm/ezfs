@@ -15,6 +15,15 @@
 //! states (circulations, separation, propeller inflow) are run to their
 //! steady values for every trial.
 //!
+//! A governed propeller holds its shaft speed itself: for one, the
+//! engine speed is the governor's and the blades' pitch is solved for
+//! instead. If that pitch is beyond the blades' travel (the governor on
+//! its low pitch stop at low power), the pitch is held at the stop and
+//! the engine speed solved for, as for a fixed-pitch propeller.
+//!
+//! Retractable gear is up in a trim with the flaps up and down with
+//! them down: the configurations handbooks quote ("flaps and gear up").
+//!
 //! The aircraft flies wings level with whatever sideslip that takes
 //! (little: it balances the propeller's side loads), on a heading of
 //! north. "No acceleration" is relative to the earth, in the earth's
@@ -43,6 +52,8 @@ pub struct Steady {
     pub engine_speed: f64,
     pub aileron: f64,
     pub rudder: f64,
+    /// A governed propeller's blades, rad from their low pitch stop.
+    pub blade_pitch: f64,
 }
 
 /// One of the numbers of `Steady`.
@@ -57,9 +68,10 @@ pub enum Variable {
     EngineSpeed,
     Aileron,
     Rudder,
+    BladePitch,
 }
 
-const VARIABLES: [Variable; 9] = [
+const VARIABLES: [Variable; 10] = [
     Variable::Alpha,
     Variable::Beta,
     Variable::Pitch,
@@ -69,6 +81,7 @@ const VARIABLES: [Variable; 9] = [
     Variable::EngineSpeed,
     Variable::Aileron,
     Variable::Rudder,
+    Variable::BladePitch,
 ];
 
 impl Steady {
@@ -83,6 +96,7 @@ impl Steady {
             Variable::EngineSpeed => self.engine_speed,
             Variable::Aileron => self.aileron,
             Variable::Rudder => self.rudder,
+            Variable::BladePitch => self.blade_pitch,
         }
     }
 
@@ -97,6 +111,7 @@ impl Steady {
             Variable::EngineSpeed => self.engine_speed = x.clamp(10.0, 600.0),
             Variable::Aileron => self.aileron = x.clamp(-1.0, 1.0),
             Variable::Rudder => self.rudder = x.clamp(-1.0, 1.0),
+            Variable::BladePitch => self.blade_pitch = x.clamp(-0.5, 1.6),
         }
     }
 }
@@ -140,6 +155,7 @@ impl Problem {
                 engine_speed: 240.0,
                 aileron: 0.0,
                 rudder: 0.0,
+                blade_pitch: 0.0,
             },
         }
     }
@@ -188,7 +204,14 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         brake: 0.0,
         flaps: p.flap,
         cutoff: p.cutoff,
+        gear: gear(p),
+        airbrake: 0.0,
     }
+}
+
+/// The gear lever of a trim: up clean, down with flaps.
+fn gear(p: &Problem) -> f64 {
+    if p.flap > 0.0 { 0.0 } else { 1.0 }
 }
 
 /// The rigid-body state of a steady flight, with the aerodynamic states
@@ -210,7 +233,10 @@ pub fn state(p: &Problem, x: &Steady, from: &State) -> State {
         omega: DVec3::ZERO,
         crashed: false,
         engine_speed: x.engine_speed,
+        blade_pitch: x.blade_pitch,
         flap: p.flap,
+        gear: gear(p),
+        airbrake: 0.0,
         ..*from
     }
 }
@@ -224,7 +250,11 @@ pub fn settle(ac: &Aircraft, earth: &Earth, s: State, c: &Controls, rounds: usiz
 /// The seven accelerations that must vanish, with the settled state.
 fn residual(ac: &Aircraft, earth: &Earth, p: &Problem, x: &Steady, from: &State, rounds: usize) -> ([f64; 7], State) {
     let c = controls(p, x);
-    let s = settle(ac, earth, state(p, x, from), &c, rounds);
+    // A turboprop's gas generator is where the lever puts it: in a
+    // steady flight it has long since spooled up.
+    let s = state(p, x, from);
+    let s = State { core: rates(ac, earth, &s, &c).evaluation.core_target, ..s };
+    let s = settle(ac, earth, s, &c, rounds);
     let r = rates(ac, earth, &s, &c);
     let a = s.att.conjugate() * r.acceleration;
     let w = r.angular_acceleration;
@@ -265,11 +295,48 @@ fn solve(mut a: [[f64; 7]; 7], mut b: [f64; 7]) -> Option<[f64; 7]> {
 const STEADY: f64 = 1e-5;
 
 pub fn trim(ac: &Aircraft, earth: &Earth, p: &Problem) -> Trimmed {
-    let free: Vec<Variable> = VARIABLES.iter().copied().filter(|v| !p.given.contains(v)).collect();
+    let Some(governor) = ac.rotor.governor else {
+        let fixed = Problem { start: Steady { blade_pitch: 0.0, ..p.start }, ..*p };
+        return solve_with(ac, earth, &fixed, Variable::BladePitch);
+    };
+    if p.given.contains(&Variable::EngineSpeed) {
+        return solve_with(ac, earth, p, Variable::BladePitch);
+    }
+    // The governor holds its speed if the blades can reach the pitch
+    // that takes; otherwise they are on a stop. Newton's method finds the
+    // pitch from a start not too far off it: from the one given, then
+    // from across the blades' travel.
+    let starts = [p.start.blade_pitch, 0.15 * governor.travel, 0.45 * governor.travel, 0.75 * governor.travel];
+    let mut t = None;
+    for pitch in starts.into_iter().filter(|&x| x > 0.0) {
+        let governed = Problem {
+            start: Steady { engine_speed: sim::propulsion::rad_per_s(governor.rpm), blade_pitch: pitch, ..p.start },
+            ..*p
+        };
+        let attempt = solve_with(ac, earth, &governed, Variable::EngineSpeed);
+        let found = attempt.converged;
+        t = Some(attempt);
+        if found {
+            break;
+        }
+    }
+    let t = t.expect("at least one start");
+    let pitch = t.steady.blade_pitch;
+    if t.converged && (0.0..=governor.travel).contains(&pitch) {
+        return t;
+    }
+    let held = Problem { start: Steady { blade_pitch: pitch.clamp(0.0, governor.travel), ..p.start }, ..*p };
+    solve_with(ac, earth, &held, Variable::BladePitch)
+}
+
+/// Trims with `held` kept at its starting value as well as the given two.
+fn solve_with(ac: &Aircraft, earth: &Earth, p: &Problem, held: Variable) -> Trimmed {
+    let free: Vec<Variable> = VARIABLES.iter().copied().filter(|v| !p.given.contains(v) && *v != held).collect();
     assert_eq!(free.len(), 7, "exactly two variables are given");
     let step = |v: Variable| match v {
         Variable::Speed => 0.05,
         Variable::EngineSpeed => 0.2,
+        Variable::BladePitch => 1e-3,
         _ => 1e-4,
     };
 

@@ -45,8 +45,19 @@ pub fn readouts(flight: &Flight, t: &Telemetry, loading: bool) -> Vec<(&'static 
         ("thr", format!("{:.0}", c.throttle * 100.0)),
         ("trim", format!("{:+.0}", c.trim * 100.0)),
         ("rpm", format!("{:.0}", (t.rpm / 10.0).round() * 10.0)),
-        // Degrees for an aircraft whose flaps go to 30, as the Cessna's do.
-        ("flaps", format!("{:.0}", t.flap * 30.0)),
+        ("flaps", format!("{:.0}", t.flap_angle.to_degrees())),
+        // Empty, and so hidden, for an aircraft whose gear does not retract.
+        ("gear", match t.gear {
+            None => String::new(),
+            Some(g) if g <= 0.0 => "DOWN".into(),
+            Some(g) if g >= 1.0 => "UP".into(),
+            Some(_) => "MOVING".into(),
+        }),
+        ("airbrake", match t.airbrake {
+            None => String::new(),
+            Some(a) if a <= 0.0 => "IN".into(),
+            Some(_) => "OUT".into(),
+        }),
         ("brake", if c.brake > 0.0 { "BRAKES" } else { "" }.into()),
         ("camera", match flight.camera {
             Camera::Chase => "chase",

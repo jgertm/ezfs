@@ -121,7 +121,7 @@ fn contact_force(m: &Motion, c: &Controls, contact: &Contact, deflection: DVec2,
     let vel = m.vel + m.att * m.omega.cross(contact.pos);
     // Compression and its rate are measured square to the ground.
     let compression = depth * -out.z;
-    let normal = (contact.stiffness * compression - contact.damping * vel.dot(out)).max(0.0);
+    let normal = (contact.spring(compression) - contact.damping * vel.dot(out)).max(0.0);
 
     // Wheel heading on the ground plane, steered for the nose wheel.
     let (sin_s, cos_s) = (c.yaw.clamp(-1.0, 1.0) * contact.steer_max).sin_cos();
@@ -199,11 +199,14 @@ pub fn ground_loads(
     let collapsed = ac
         .contacts
         .iter()
-        .any(|k| m.depth(k.pos) > k.max_compression);
+        .any(|k| !(k.retracts && s.gear > 0.0) && m.depth(k.pos) > k.max_compression);
 
     let gravity = geodesy::gravity::normal_gravity(s.pos).length();
     let mut loads = GroundLoads { crashed: hull_hit || collapsed, ..GroundLoads::default() };
     for (i, k) in ac.contacts.iter().enumerate().take(MAX_CONTACTS) {
+        if k.retracts && s.gear > 0.0 {
+            continue;
+        }
         if let Some(touch) = contact_force(&m, c, k, s.tyres[i], gravity) {
             loads.force += local.frame * touch.force;
             loads.moment += m.att.conjugate() * touch.arm.cross(touch.force);

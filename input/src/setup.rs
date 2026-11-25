@@ -499,6 +499,8 @@ mod tests {
                 Control::Button(7) => with(&[(4, 1.0)], &[9]),
                 Control::Button(12) => with(&[(9, HAT[0])], &[]),
                 Control::Button(13) => with(&[(9, HAT[4])], &[]),
+                Control::Button(14) => with(&[(9, HAT[6])], &[]),
+                Control::Button(15) => with(&[(9, HAT[2])], &[]),
                 Control::Button(0) => with(&[], &[1]),
                 Control::Button(3) => with(&[], &[4]),
                 Control::Button(9) => with(&[], &[11]),
@@ -707,7 +709,7 @@ mod tests {
     fn the_panel_says_what_to_do() {
         let setup = begin(&resting());
         let text = panel(&setup, true);
-        assert!(text.starts_with("Setting up Odd Pad · 1 of 15\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
+        assert!(text.starts_with("Setting up Odd Pad · 1 of 17\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
         assert!(text.ends_with("Enter skips this one · Esc cancels · Backspace forgets the saved layout"));
         assert!(panel(&setup, false).ends_with("Esc cancels"));
         assert_eq!(panel(&walk_through(), false), "");

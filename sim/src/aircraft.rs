@@ -47,6 +47,13 @@ pub struct Description {
     pub pitch_control: PitchControl,
     /// Seconds the flaps take over their whole travel.
     pub flap_time: f64,
+    /// Retractable landing gear: seconds for it to go up or down. None
+    /// for fixed gear.
+    #[serde(default)]
+    pub gear_time: Option<f64>,
+    /// Seconds an airbrake takes to extend fully. None for no airbrake.
+    #[serde(default)]
+    pub airbrake_time: Option<f64>,
     pub contacts: Vec<Contact>,
     pub hull: Hull,
     /// What can be loaded where, and the limits: see `loading`. An
@@ -91,9 +98,12 @@ pub enum Input {
     Rudder,
     Flap,
     ElevatorTrim,
+    /// Roll spoilers: the aileron command, for surfaces that only rise
+    /// (their travel is one-sided) and behave as spoilers, not flaps.
+    Spoiler,
 }
 
-pub const INPUTS: usize = 5;
+pub const INPUTS: usize = 6;
 
 /// Positions of the inputs, each -1 to 1 (0 to 1 for flaps), in the
 /// sense of the aircraft's model: elevator and tab trailing edge down,
@@ -197,6 +207,12 @@ pub struct Body {
     /// `[x, y, z, radius]`, front to back. Empty for none.
     #[serde(default)]
     pub profile: Vec<[f64; 4]>,
+    /// Gear that retracts: its drag goes with the gear's extension.
+    #[serde(default)]
+    pub retracts: bool,
+    /// An airbrake: its drag goes with the airbrake's extension.
+    #[serde(default)]
+    pub airbrake: bool,
 }
 
 /// The reversible pitch control: a surface the pilot holds, trimmed by a
@@ -221,6 +237,32 @@ pub struct Contact {
     pub mu_brake: f64,
     pub steer_max: f64,
     pub max_compression: f64,
+    /// Whether it retracts with the gear. It carries load only with the
+    /// gear down and locked.
+    #[serde(default)]
+    pub retracts: bool,
+    /// A two-stage strut's second stage: past this compression, m, the
+    /// spring stiffens to `stiffness` (N/m) for the compression beyond.
+    #[serde(default)]
+    pub second_stage: Option<SecondStage>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SecondStage {
+    pub from: f64,
+    pub stiffness: f64,
+}
+
+impl Contact {
+    /// The spring's force at a compression, N.
+    pub fn spring(&self, compression: f64) -> f64 {
+        match self.second_stage {
+            Some(stage) if compression > stage.from => {
+                self.stiffness * stage.from + stage.stiffness * (compression - stage.from)
+            }
+            _ => self.stiffness * compression,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -303,6 +345,8 @@ pub struct Aircraft {
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
     pub flap_time: f64,
+    pub gear_time: Option<f64>,
+    pub airbrake_time: Option<f64>,
     pub contacts: Vec<Contact>,
     pub hull: Hull,
 }
@@ -561,6 +605,8 @@ impl Aircraft {
             pitch_control: d.pitch_control,
             pitch_travel,
             flap_time: d.flap_time,
+            gear_time: d.gear_time,
+            airbrake_time: d.airbrake_time,
             contacts: d.contacts.clone(),
             hull: d.hull.clone(),
             description: d,

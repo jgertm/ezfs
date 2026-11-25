@@ -136,6 +136,8 @@ pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
         // Moved by commands, not held inputs.
         flaps: previous.flaps,
         cutoff: previous.cutoff,
+        gear: previous.gear,
+        airbrake: previous.airbrake,
     }
 }
 
