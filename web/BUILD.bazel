@@ -1,6 +1,32 @@
+load("//server:defs.bzl", "site_pack")
+
 # Everything the browser loads, at its workspace-relative path.
 filegroup(
     name = "site",
+    srcs = [
+        ":site_without_terrain",
+        "//assets/terrain",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The terrain in eight packs, each with its index, for //server:packed.
+site_pack(
+    name = "terrain_pack",
+    srcs = ["//assets/terrain"],
+    parts = 8,
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "terrain_pack_indexes",
+    srcs = [":terrain_pack"],
+    output_group = "indexes",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "site_without_terrain",
     srcs = [
         "bench.html",
         "index.html",
@@ -16,7 +42,6 @@ filegroup(
         "//assets/geoid:egm2008",
         "//assets/sky:atmosphere",
         "//assets/sky:stars",
-        "//assets/terrain",
         # The scenes the benchmark page goes through: gallery/scenes.json.
         "//gallery:gallery_scenes",
         "//render:shaders",

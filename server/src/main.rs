@@ -39,9 +39,15 @@ use tower_http::compression::CompressionLayer;
 #[derive(Parser)]
 #[command(about = "Serves the simulator for development, with hot reload")]
 struct Cli {
-    /// Port to listen on, on all interfaces
+    /// Port to listen on
     #[arg(default_value_t = 8765)]
     port: u16,
+
+    /// Address to listen on. All interfaces by default, so that the
+    /// server can be reached from another machine; the gallery and the
+    /// browser tests give 127.0.0.1, the loopback interface alone
+    #[arg(long, default_value = "0.0.0.0")]
+    address: std::net::IpAddr,
 
     /// Directory to save benchmarks posted to /perf in. By default perf/
     /// in the workspace when started with `bazel run`; otherwise they
@@ -54,6 +60,11 @@ struct Cli {
     log_requests: bool,
 }
 
+/// The packs this server serves files from as well, beside the files
+/// in its directory: runfiles paths of their indexes, separated by
+/// spaces, given when it is built (`//server:packed`). See src/pack.rs.
+const PACKS: Option<&str> = option_env!("SITE_PACKS");
+
 const INDEX: &str = "web/index.html";
 /// The benchmark page, served at /bench.
 const BENCH: &str = "web/bench.html";
@@ -61,9 +72,47 @@ const BINARY: &str = "application/octet-stream";
 
 type Hashes = BTreeMap<String, u64>;
 
+/// Files served from packs: each path as the page asks for it, with
+/// the pack, the offset and the length of its content.
+type Packs = BTreeMap<String, (Arc<PathBuf>, u64, usize)>;
+
+/// Reads the indexes of the packs, each a path relative to `root`.
+fn packs(root: &Path, indexes: &str) -> io::Result<Packs> {
+    let mut packs = Packs::new();
+    for index in indexes.split_whitespace() {
+        let file = root.join(index);
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)
+            .map_err(|e| io::Error::other(format!("{}: {e}", file.display())))?;
+        let pack = Arc::new(file.with_file_name(json["pack"].as_str().unwrap_or("")));
+        for (path, place) in json["files"].as_object().into_iter().flatten() {
+            let (Some(offset), Some(length)) = (place[0].as_u64(), place[1].as_u64()) else {
+                return Err(io::Error::other(format!("{}: {path}: not [offset, length]", file.display())));
+            };
+            packs.insert(path.clone(), (pack.clone(), offset, length as usize));
+        }
+    }
+    Ok(packs)
+}
+
+/// The content of a file served from a pack.
+async fn unpack(packs: &Packs, path: &str) -> Option<Vec<u8>> {
+    let (pack, offset, length) = packs.get(path)?.clone();
+    tokio::task::spawn_blocking(move || {
+        use std::os::unix::fs::FileExt;
+        let mut content = vec![0; length];
+        fs::File::open(pack.as_ref())?.read_exact_at(&mut content, offset)?;
+        io::Result::Ok(content)
+    })
+    .await
+    .ok()?
+    .ok()
+}
+
 #[derive(Clone)]
 struct Site {
     root: Arc<PathBuf>,
+    /// Files that are in packs rather than in `root`.
+    packs: Arc<Packs>,
     /// Carries the changed paths, as a JSON array, after each rebuild.
     changes: broadcast::Sender<String>,
     /// Where benchmarks are saved, if anywhere.
@@ -174,8 +223,15 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
     let Some(path) = resolve(&site.root, uri.path()) else {
         return missing();
     };
-    let Ok(body) = tokio::fs::read(&path).await else {
-        return missing();
+    let body = match tokio::fs::read(&path).await {
+        Ok(body) => body,
+        Err(_) => {
+            let relative = path.strip_prefix(site.root.as_ref()).ok().and_then(Path::to_str).unwrap_or("");
+            match unpack(&site.packs, relative).await {
+                Some(body) => body,
+                None => return missing(),
+            }
+        }
     };
     let sent = body.len();
     // Compression hides the size from the browser; the page's loading bar
@@ -282,18 +338,24 @@ async fn main() -> io::Result<()> {
     // other way, by a test for one, has none to write into.
     let workspace = std::env::var_os("BUILD_WORKSPACE_DIRECTORY").map(PathBuf::from);
     let perf_dir = cli.perf_dir.or(workspace.map(|workspace| workspace.join("perf")));
+    let root = std::env::current_dir()?;
     let site = Site {
-        root: Arc::new(std::env::current_dir()?),
+        packs: Arc::new(packs(&root, PACKS.unwrap_or(""))?),
+        root: Arc::new(root),
         changes: broadcast::channel(16).0,
         perf_dir: perf_dir.map(Arc::new),
         last_benchmark: Arc::default(),
         log_requests: cli.log_requests,
     };
-    let port = cli.port;
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
+    let (address, port) = (cli.address, cli.port);
+    let listener = tokio::net::TcpListener::bind((address, port))
         .await
-        .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on port {port}: {e}")))?;
-    println!("flightsim at http://localhost:{port}/ (listening on all interfaces)");
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {address} port {port}: {e}")))?;
+    if address.is_unspecified() {
+        println!("flightsim at http://localhost:{port}/ (listening on all interfaces)");
+    } else {
+        println!("flightsim at http://localhost:{port}/ (listening on {address} only)");
+    }
 
     std::thread::spawn({
         let site = site.clone();
