@@ -273,8 +273,10 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     assert_eq!(help_columns(chrome)?, 3);
     assert_ne!(chrome.evaluate(SAVED)?, Value::Null);
 
-    // And now it flies: stick back and left, the right trigger half way.
-    run(chrome, "odd.axes[1] = -1; odd.axes[0] = -1; odd.axes[4] = 0")?;
+    // And now it flies: stick back and left, the right trigger about
+    // half way. Not at exactly 0, which is what a browser reports for
+    // an axis it has not seen move, and is read as a trigger at rest.
+    run(chrome, "odd.axes[1] = -1; odd.axes[0] = -1; odd.axes[4] = 0.1")?;
     chrome.wait_for(
         "(c => c.pitch === 1 && c.roll === -1 && c.yaw === 0 && c.throttle > 0.02)\
          (JSON.parse(document.body.dataset.controls))",
