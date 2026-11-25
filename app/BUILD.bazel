@@ -160,6 +160,7 @@ rust_binary(
         ("weight_balance", "//server"),
         ("weather", "//server"),
         ("aircraft", ":test_server"),
+        ("pc21", "//server"),
     ]
 ]
 
