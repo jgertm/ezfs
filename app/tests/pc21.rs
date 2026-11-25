@@ -52,7 +52,7 @@ fn steer(chrome: &mut Chrome, heading: f64, before: f64) -> io::Result<f64> {
 fn the_pc21_takes_off_raises_its_gear_and_climbs() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 180, browser::Graphics::WebGpu)?;
+    let chrome = &mut Chrome::launch(320, 180, browser::Graphics::WebGpu, browser::Renderer::of_test()?)?;
     chrome.open(&format!("http://localhost:{}/?still&aircraft=pc21", server.port))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
     let limit = Instant::now() + Duration::from_secs(2400);
