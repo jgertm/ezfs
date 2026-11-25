@@ -40,27 +40,42 @@ types, including supersonic ones. Design for that.
 
 - `bazelisk test //...` runs everything. The first run downloads about
   4 GB of source data.
+- The gallery and the browser tests draw with the renderer of
+  `--//gallery:renderer` (`--renderer`): `gpu`, the default, Chrome on an
+  RTX 3060 rented from vast.ai through Bazel's remote execution, or
+  `software`, Chrome on SwiftShader here. Each has its own references,
+  `gallery/reference/<renderer>/`. `tools/bazel`, which bazelisk runs,
+  starts the keeper (`tools/keeper/`) for `gpu`; it rents a worker on the
+  first remote action and destroys it after 15 idle minutes. The API key
+  is `~/.config/flightsim/vast_api_key`; the keeper's log, journal and
+  state are in `~/.local/state/flightsim/keeper/`. Without a key, offline,
+  or to draw here, add `--renderer=software`. README, "The GPU worker".
+- Only `GallerySceneGpu` actions and `browser_test`s go to the worker:
+  never send anything else there, it is a stranger's machine. A new test
+  that drives Chrome is a `browser_test` (`gallery/renderer.bzl`).
 - `tools/ibazel run //server` is the dev server with hot reload, on port
   8765. Under ibazel the server process survives rebuilds, so restart it
   by hand after changing the server itself.
 - The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
-  page in a pinned headless Chrome, WebGPU on a software Vulkan, one
-  cached build action per scene. `bazelisk test //gallery/...` compares
-  them with `gallery/reference/`; `bazelisk build //gallery:<scene>` draws
-  one to look at (`bazel-bin/gallery/<scene>.png`); `bazelisk run
-  //gallery:accept` accepts new references. Look at the pictures after
-  any rendering change. `bazelisk run //browser:capture -- <url>
-  <out.png>` takes a screenshot of any page the same way. A frame takes
-  several seconds, so none of this is for timing.
+  page in a pinned headless Chrome, one cached build action per scene.
+  `bazelisk test //gallery/...` compares them with the renderer's
+  references; `bazelisk build //gallery:<scene>` draws one to look at
+  (`bazel-bin/gallery/<scene>.png`); `bazelisk run //gallery:accept`
+  accepts new references for the renderer of the flag. A rendering
+  change needs both sets accepted: once with each renderer. Look at the
+  pictures after any rendering change. `bazelisk run //browser:capture
+  -- <url> <out.png>` takes a screenshot of any page with SwiftShader.
+  None of this is for timing.
 - After a rendering change, `bazelisk run //gallery:compare -- --out
   <dir>` writes a before-and-after PNG for each scene that changed and
-  prints the paths.
+  prints the paths; `--against software` puts each GPU picture beside
+  SwiftShader's.
 - Cost is budgeted here, not timed: each scene's record of counts
   (`gallery/reference/<scene>.json`) is held to the budget in
   `gallery/BUILD.bazel` by its test. Real timings come from a device
   with a GPU opening `/bench` on the dev server, which saves them to
   `perf/`; never write a `perf/*.json` by hand. README, "Performance".
-- Each scene keeps several cores busy. On a machine busy with other
-  builds a scene can time out taking its picture;
+- Under `software` each scene keeps several cores busy. On a machine
+  busy with other builds a scene can time out taking its picture;
   `--local_resources=cpu=16` draws fewer at once.
 - The machine is NixOS with no system C compiler; toolchains are hermetic.

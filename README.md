@@ -16,8 +16,17 @@ the Rust and C toolchains are downloaded by Bazel.
     bazelisk run //assets/aircraft/c172sp:flight_fit       # fit the flight model to the handbook
 
 `tools/ibazel run //server -- 9000` picks another port. The server listens
-on all interfaces. With `--log-requests` it prints each file it is asked
-for, which shows what a page load costs in requests.
+on all interfaces, so that another machine can reach it; `--address
+127.0.0.1` keeps it to this one, as the gallery and the browser tests do.
+With `--log-requests` it prints each file it is asked for, which shows
+what a page load costs in requests.
+
+The pictures and the browser tests draw on a GPU rented from vast.ai by
+default, which needs a key (The GPU worker, below). Without one, or
+offline, add `--//gallery:renderer=software` (or `--renderer=software`)
+to draw on this machine's CPU instead:
+
+    bazelisk test //... --renderer=software
 
 ## Controls
 
@@ -161,9 +170,52 @@ with the flight paused there, listed in `gallery/BUILD.bazel`. Each scene
 is drawn by a build action: the real page, in a real browser, on WebGPU.
 Bazel draws scenes side by side and draws again only what changed.
 
-    bazelisk test //gallery/...                # draw, and compare with gallery/reference/
+### Two renderers
+
+What draws is chosen by one flag, `--//gallery:renderer`
+(`gallery/renderer.bzl`; `--renderer` for short):
+
+| Renderer | What draws | Where | References |
+|---|---|---|---|
+| `gpu` (the default, in `.bazelrc`) | Chrome on an NVIDIA RTX 3060, through its Vulkan driver | a GPU worker rented from vast.ai, through Bazel's remote execution | `gallery/reference/gpu/` |
+| `software` | Chrome on SwiftShader, its software Vulkan | this machine, in Bazel's sandbox | `gallery/reference/software/` |
+
+The flag decides which action draws a scene, `GallerySceneGpu` or
+`GallerySceneSoftware`: different actions, with different cache entries,
+so a picture from one never stands in for the other. The tests compare
+with the flag's own references, `//gallery:accept` writes to them, and
+`//gallery:compare` compares within them, or with another renderer's
+under `--against`:
+
+    bazelisk run //gallery:compare -- --against software --out /tmp/both   # each GPU picture beside SwiftShader's
+
+The renderers differ in the last bits of colour: today in at most 0.11%
+of a picture's pixels, on the edges of the aircraft and of distant
+ridges, within the 0.2% the tests allow. They have two sets all the same:
+a picture is held to what the same renderer drew, and a different GPU or
+driver could take them further apart. (They differed in up to 1% until
+the ground's noise was hashed in integers: in floating point, NVIDIA's
+driver drew a seam along the edge of every noise cell. See `corners` in
+`render/shaders/terrain.wgsl`.)
+What a scene asks of the GPU, its counts, is the same on both, but the
+measured `overdraw` differs in its third decimal and each record says
+what drew it, so each set has its own records; the budget is one. Each
+record's `drawn_on` names the renderer, the GPU and its driver; when a
+picture no longer matches, the test says whether the GPU or the driver
+that drew it differs from the reference's, which alone can change a
+picture.
+
+Nothing falls back from one renderer to the other. Under `gpu`, if no
+worker can be had, the build fails and says how to draw with `software`
+instead.
+
+The tests that drive Chrome, `//app:*_test` and `//gallery:bench_test`,
+are `browser_test`s and use the same renderer: under `gpu` they run on
+the worker too.
+
+    bazelisk test //gallery/...                # draw, and compare with gallery/reference/<renderer>/
     bazelisk build //gallery:kpao-runway       # one scene: bazel-bin/gallery/kpao-runway.png
-    bazelisk run //gallery:accept              # make gallery/reference/ what is drawn now
+    bazelisk run //gallery:accept              # make gallery/reference/<renderer>/ what is drawn now
     bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
 
 Each scene has a test, `//gallery:<scene>_test`, that fails when the
@@ -187,14 +239,20 @@ view by hand, on either.
         --until "document.body.dataset.settled === 'true'"
 
 The browser is headless Chrome for Testing, downloaded by Bazel together
-with every shared library it links against (`third_party/chrome/`). WebGPU
-runs on SwiftShader, the software Vulkan that Chrome ships, so no GPU,
-display or installed browser is needed; only the dynamic loader and glibc
-(2.36 or later) come from the machine. Linux x86-64 only.
+with every shared library it links against (`third_party/chrome/`). Under
+`software`, WebGPU runs on SwiftShader, the software Vulkan that Chrome
+ships, so no GPU, display or installed browser is needed; only the
+dynamic loader and glibc (2.36 or later) come from the machine. Linux
+x86-64 only. It is Chrome's real WebGPU implementation, so it finds what a
+browser would reject: shaders, limits, buffer and texture usage; it draws
+a frame in several seconds. Under `gpu` the same Chrome draws on the
+worker's GPU, a frame in a few milliseconds, with the driver a user has.
 
-This is Chrome's real WebGPU implementation, so it finds what a browser
-would reject: shaders, limits, buffer and texture usage. It draws on the
-CPU, a frame in several seconds, so it says nothing about speed.
+The gallery and the browser tests start `//server:packed`: the dev server
+serving the terrain's tiles from a tar for each tile set (`pkg_tar`, in
+`web/BUILD.bazel`), read in place, rather than from 56,000 files. An
+action that runs on the worker uploads what it has as input, and each
+file is a call.
 
 `//app:weight_balance_test`, `//app:weather_test` and
 `//app:aircraft_test` work the menus with the keyboard and the mouse and
@@ -215,11 +273,115 @@ in the standard layout, with triggers that rest at -1 and a hat for a
 d-pad: it must not fly, then goes through the setup, flies, and is still
 set up after the page is loaded again.
 
+## The GPU worker
+
+Under the `gpu` renderer the scenes and the browser tests run on a GPU
+rented from [vast.ai](https://vast.ai), by the hour, through Bazel's
+remote execution. Everything else, compiling, the terrain, Blender, the
+other tests, runs here as always, and is neither sent to the worker nor
+looked up in its cache: the rented machine is a stranger's, and receives
+only what those actions need, the built site, the server, Chrome and its
+libraries.
+
+**How.** Bazelisk runs `tools/bazel` instead of Bazel. For a build, test,
+run or coverage under `gpu`, it makes sure the keeper is running
+(`tools/keeper/`, built by Bazel once for each version of its sources and
+kept in `~/.cache/flightsim/keeper/`) and adds `--config=gpu_worker`
+(`.bazelrc`), which makes the keeper, on 127.0.0.1:47811, Bazel's remote
+executor. Under `--renderer=software` it adds nothing and starts nothing.
+What it adds to a command, measured: about 35 ms under `gpu`, where it
+hashes the keeper's sources and checks that the keeper answers, and
+about 13 ms otherwise.
+
+- Bazel asks the remote executor for its capabilities at the start of
+  every build. The keeper answers that itself, so a build that draws
+  nothing rents nothing and sends nothing anywhere.
+- `GallerySceneGpu` actions go to the worker by their mnemonic. Tests go
+  by `TestRunner` strategy `sandboxed,remote`: `browser_test` marks the
+  tests that drive Chrome as not to be sandboxed here, which `sandboxed`
+  declines, and every other test runs in the sandbox here.
+- `--noremote_accept_cached` and `--noremote_upload_local_results`: no
+  action is looked up in the worker's cache or stored to it from here.
+  The disk cache works as before.
+- The first call that needs the worker makes the keeper rent one: the
+  cheapest offer of the GPU model (an RTX 3060: pictures differ between
+  models and drivers, so there is one model, and its references) that is
+  verified, on demand, at least 98% reliable and at most $0.15 an hour,
+  among those whose round trip from here is at most 80 ms, or that do not
+  answer a ping. The instance is the stock `ubuntu:24.04` image with an
+  on-start script (`tools/keeper/src/onstart.sh`) that installs `libegl1`
+  (without which the NVIDIA Vulkan driver does not load and Chrome
+  quietly draws on a software Vulkan), checks glibc and the GPU, and
+  fetches NativeLink, pinned by checksum. The keeper then measures how
+  fast the machine takes uploads, 64 MB through four SSH connections, and
+  gives up on one slower than 20 MB/s: what vast.ai lists is no guide. It
+  starts NativeLink, content store, scheduler and worker in one process
+  (`tools/keeper/src/nativelink.json5`), on the instance's loopback
+  interface, and forwards to it through four SSH tunnels. Nothing on the
+  instance listens on a public port but SSH. A host has 7 minutes from
+  renting to answering; one that does not make it is destroyed and the
+  next offer tried, three in all.
+- After 15 minutes without remote work the keeper destroys the instance:
+  destroys, because a stopped one still bills its disk.
+- On start the keeper destroys every instance with its label,
+  `flightsim-gpu-worker`, so a keeper that died leaves nothing billing.
+  Each instance has a dead man's switch as well: the keeper's SSH session
+  touches a file every 30 s, and an instance that has not heard from it
+  for 25 minutes destroys itself with the key vast.ai gives each
+  container for that.
+- If no worker can be had, every remote action fails with
+  `UNAVAILABLE` and a message that says why, and that
+  `--//gallery:renderer=software` draws on this machine. That stands for
+  two minutes before the keeper tries again.
+
+**The key.** The keeper reads the vast.ai API key from
+`~/.config/flightsim/vast_api_key` (mode 0600; `--key-file` for another),
+and keeps its SSH key, log, journal and state in
+`~/.local/state/flightsim/keeper/`, never in the repository. The key goes
+to `curl` on its standard input, not its command line.
+
+**Settings.** Put keeper flags in `$FLIGHTSIM_KEEPER_FLAGS`, for example
+`--idle-minutes 5` or `--gpu "RTX 3060" --max-price 0.10`; `keeper --help`
+lists them. A different GPU model needs its own references.
+
+    ~/.cache/flightsim/keeper/keeper-* status   # the instances and the credit left
+    ~/.cache/flightsim/keeper/keeper-* offers   # what it would rent, nearest and cheapest first
+    ~/.cache/flightsim/keeper/keeper-* down     # destroy every instance now
+    tail -f ~/.local/state/flightsim/keeper/log
+
+`~/.local/state/flightsim/keeper/journal` lists every call Bazel made to
+the keeper: a build that draws nothing shows only `GetCapabilities`.
+
+**What it costs.** An RTX 3060 costs about $0.06 an hour, storage
+included; a worker lives for its 15 idle minutes after the last action,
+so a test run costs about 2 cents. Uploads are billed by some hosts at a
+few dollars a terabyte: the first upload to a worker is 1.5 GB.
+
+**How long**, measured. Renting takes about 1 minute when the first
+offer is good, 4 or more when hosts are turned down; the first upload,
+1.2 GB, about 45 s; each scene 5 to 15 s on the worker, of which about 2 s
+are the page and its wasm, 3 to 10 s the terrain loading, and Chrome's
+start 0.1 to 0.6 s. The gallery: about 35 s on a warm worker, 3 minutes
+from a cold keeper, 7.5 minutes with SwiftShader here. The whole suite:
+about 1 minute warm, 6 minutes from a cold keeper (4.5 of them renting),
+15 minutes with `--renderer=software`.
+
+**What comes from the worker, not the build.** The GPU driver, which
+only the host can provide, and with it the pictures' last bits: each
+record says which. The C library: Chrome's libraries need glibc 2.36 or
+later, `ubuntu:24.04` has 2.39, and the on-start script checks. The
+Vulkan loader's configuration and the NVIDIA libraries vast.ai mounts
+into the container. Everything else an action needs is its declared
+inputs.
+
+**Offline, or without a key**: `--renderer=software`. Nothing else
+changes.
+
 ## Performance
 
 Speed is measured where there is a GPU and budgeted where there is not.
 
-**Counts**, on any machine. Each scene's record, `gallery/reference/<scene>.json`,
+**Counts**, on any machine. Each scene's record, `gallery/reference/<renderer>/<scene>.json`,
 holds what drawing it asks of the GPU:
 
 | Field | What |
@@ -942,13 +1104,15 @@ having been checked.
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
 | `app/` | Browser entry point: reads keys and gamepads, HUD, hot reload |
-| `server/` | Dev server: the site, hot reload, and the benchmarks posted to it |
-| `browser/` | Drives headless Chrome for tests and screenshots |
+| `server/` | Dev server: the site, hot reload, and the benchmarks posted to it; for the tests, the terrain from tars |
+| `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
 | `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
 | `assets/aircraft/` | Aircraft: flight models, airframe data, model scripts, published reference data |
 | `tools/aircraft/` | Builds an aircraft's flight model file; checks of an aircraft's files against each other |
 | `tools/blender/` | Bazel rules that build and render models with a pinned Blender |
+| `tools/keeper/` | Rents the GPU worker for Bazel's remote execution and gives it back |
+| `tools/bazel` | What bazelisk runs instead of Bazel: starts the keeper under the gpu renderer |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
 | `assets/sky/` | The stars and the atmosphere the page loads |
