@@ -70,7 +70,7 @@ fn altitude_is_measured_from_sea_level() {
     // plateau 500 m above the sea.
     let sea_level = |_: f64, _: f64| -30.0;
     let ground = |_: f64, _: f64| 470.0;
-    let earth = Earth { ground: &ground, sea_level: &sea_level, temperature_offset: 0.0 };
+    let earth = Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD };
     let site = palo_alto();
     let start = State::parked(&ac, &earth, site.lat, site.lon, 1.0);
     let (end, _) = fly(&ac, &earth, start, 10.0, 1, |_, _| Controls { brake: 1.0, ..Controls::default() });
@@ -88,6 +88,44 @@ fn altitude_is_measured_from_sea_level() {
     assert!((t.altitude - 3000.0).abs() < 1e-6);
     let expected = 50.0 * (sim::atmosphere::density(3000.0) / sim::atmosphere::SEA_LEVEL_DENSITY).sqrt();
     assert!((t.ias - expected).abs() < 1e-9, "indicated {} m/s", t.ias);
+}
+
+#[test]
+fn the_wind_carries_the_aircraft_and_not_its_airspeed() {
+    // The same flight twice, the second in a 10 m/s wind from the north,
+    // the way it flies: the aircraft starts with its airspeed the same and
+    // its speed over the ground 10 m/s less, and through the air it flies
+    // the same, with no pilot.
+    let ac = aircraft();
+    let site = palo_alto();
+    let calm = EARTH;
+    let windy = Earth {
+        weather: sim::atmosphere::Weather {
+            wind: sim::atmosphere::Weather::wind_from(0.0, 10.0),
+            ..sim::atmosphere::Weather::STANDARD
+        },
+        ..EARTH
+    };
+    let cruise = |_: &State, _: &Telemetry| Controls { throttle: 0.7, ..Controls::default() };
+    let (still, _) = fly(&ac, &calm, airborne(site, 1000.0, 50.0, 0.0), 30.0, 1, cruise);
+    let (blown, _) = fly(&ac, &windy, airborne(site, 1000.0, 40.0, 0.0), 30.0, 1, cruise);
+    let (a, b) = (telemetry(&ac, &calm, &still), telemetry(&ac, &windy, &blown));
+    assert!(!still.crashed && !blown.crashed);
+    assert!((a.ias - b.ias).abs() < 0.05, "indicated {} in calm air, {} in the wind", a.ias, b.ias);
+    assert!((a.altitude - b.altitude).abs() < 1.0, "{} m against {} m", a.altitude, b.altitude);
+    // Left to itself it turns, the same way in both; the wind carries the
+    // second along with it, 10 m/s to the south.
+    let ned = |s: &State| sim::geodesy::local(s.pos).frame.conjugate() * s.vel;
+    let carried = ned(&still) - ned(&blown);
+    assert!((carried - DVec3::new(10.0, 0.0, 0.0)).length() < 0.1, "carried at {carried} m/s");
+    // 30 s at 10 m/s: 300 m south.
+    let (along, across) = ground_track(&still, &blown, 0.0);
+    assert!((along + 300.0).abs() < 5.0 && across.abs() < 5.0, "{along} m along, {across} m across");
+
+    // Parked facing into the wind, the airspeed indicator reads the wind.
+    let parked = parked(&ac, site, 0.0);
+    let t = telemetry(&ac, &windy, &parked);
+    assert!((t.tas - 10.0).abs() < 1e-6 && t.ground_speed < 1e-9, "{} m/s through the air", t.tas);
 }
 
 #[test]

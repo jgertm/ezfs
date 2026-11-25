@@ -51,7 +51,7 @@ impl World {
         f(&Earth {
             ground: &ground,
             sea_level: &sea_level,
-            temperature_offset: 0.0,
+            weather: sim::atmosphere::Weather::STANDARD,
         })
     }
 }
@@ -235,7 +235,7 @@ fn flies_into_mount_diablo() {
         let bare = Earth {
             ground: &sea_level,
             sea_level: &sea_level,
-            temperature_offset: 0.0,
+            weather: sim::atmosphere::Weather::STANDARD,
         };
         let (end, _) = fly(&ac, &bare, start, 240.0, cruise(90f64.to_radians()));
         assert!(!end.crashed);

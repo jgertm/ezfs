@@ -9,12 +9,19 @@
 //! Above 86 km the air is no longer mixed and the model changes form;
 //! here the top layer is simply carried on, which is wrong up there.
 //!
-//! A day that is not standard is described by one temperature offset,
-//! applied at every height, with the pressure left as the standard gives
-//! it. Heights are then pressure altitudes, which is how aircraft
+//! A day that is not standard (`Weather`) is described by one
+//! temperature offset, applied at every height, and the pressure at sea
+//! level. The pressure is the standard's, shifted in height so that sea
+//! level has the pressure asked for: a height's pressure altitude is
+//! the height plus the pressure altitude of sea level, which is how an
+//! altimeter set to QNH reckons. The temperature is the standard's at
+//! the pressure altitude plus the offset, which is how aircraft
 //! handbooks state performance ("pressure altitude 4000 ft, 20 C above
 //! standard"). It is not a hydrostatically consistent atmosphere: a real
 //! warm column is also taller.
+
+use glam::DVec3;
+use serde::{Deserialize, Serialize};
 
 /// Standard gravity, m/s^2, by which geopotential height is defined.
 pub const G0: f64 = 9.806_65;
@@ -77,10 +84,68 @@ fn standard(h: f64) -> (f64, f64) {
     (t, p)
 }
 
+/// The weather: the air's departure from the standard atmosphere, and
+/// the wind. The same everywhere and at every height.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Weather {
+    /// How much warmer than standard the air is at every pressure
+    /// altitude, K.
+    pub temperature_offset: f64,
+    /// Pressure at sea level, Pa: QNH.
+    pub sea_level_pressure: f64,
+    /// The air's velocity over the ground in the local north, east and
+    /// down axes, m/s: a wind from the west blows east. Steady, and the
+    /// same down to the ground: there is no boundary layer.
+    pub wind: DVec3,
+}
+
+impl Weather {
+    pub const STANDARD: Weather = Weather {
+        temperature_offset: 0.0,
+        sea_level_pressure: SEA_LEVEL_PRESSURE,
+        wind: DVec3::ZERO,
+    };
+
+    /// The air at a geometric height above sea level, m.
+    pub fn air(&self, height: f64) -> Air {
+        let shift = pressure_altitude(self.sea_level_pressure);
+        air_at(geopotential(height) + shift, self.temperature_offset)
+    }
+
+    /// A wind blowing from `direction` (rad from true north, as winds
+    /// are reported) at `speed` (m/s).
+    pub fn wind_from(direction: f64, speed: f64) -> DVec3 {
+        let (sin, cos) = direction.sin_cos();
+        DVec3::new(-speed * cos, -speed * sin, 0.0)
+    }
+}
+
+impl Default for Weather {
+    fn default() -> Weather {
+        Weather::STANDARD
+    }
+}
+
+/// The geopotential height at which the standard atmosphere has
+/// `pressure` (Pa), within its lowest layer: the inverse of equation
+/// 33a. Exactly 0 at the standard sea-level pressure.
+pub fn pressure_altitude(pressure: f64) -> f64 {
+    let (_, t0, p0, lapse) = LAYERS[0];
+    let t = t0 * (pressure / p0).powf(-GAS_CONSTANT * lapse / G0);
+    (t - t0) / lapse
+}
+
 /// The air at a geometric height above sea level (m), on a day warmer
-/// than standard by `temperature_offset` (K) at every height.
+/// than standard by `temperature_offset` (K) at every height, with the
+/// standard pressure at sea level.
 pub fn air(height: f64, temperature_offset: f64) -> Air {
-    let (standard_temperature, pressure) = standard(geopotential(height));
+    air_at(geopotential(height), temperature_offset)
+}
+
+/// The air at a pressure altitude, as a geopotential height (m), on a
+/// day warmer than standard by `temperature_offset` (K).
+fn air_at(pressure_altitude: f64, temperature_offset: f64) -> Air {
+    let (standard_temperature, pressure) = standard(pressure_altitude);
     // Keep the temperature physical whatever is asked for.
     let temperature = (standard_temperature + temperature_offset).max(100.0);
     Air {
@@ -151,5 +216,41 @@ mod tests {
         let (standard, warm) = (air(2000.0, 0.0), air(2000.0, 20.0));
         assert_eq!(standard.pressure, warm.pressure);
         assert!(close(warm.density, standard.density * standard.temperature / (standard.temperature + 20.0), 1e-12));
+    }
+
+    #[test]
+    fn a_standard_day_is_the_standard_atmosphere() {
+        for height in [0.0, 1500.0, 9000.0, 30_000.0] {
+            assert_eq!(Weather::STANDARD.air(height), air(height, 0.0));
+        }
+    }
+
+    #[test]
+    fn sea_level_has_the_pressure_asked_for() {
+        for hpa in [950.0, 1000.0, 1013.25, 1040.0] {
+            let weather = Weather { sea_level_pressure: hpa * 100.0, ..Weather::STANDARD };
+            let sea = weather.air(0.0);
+            assert!(close(sea.pressure, hpa * 100.0, 1e-9), "{hpa} hPa: {} Pa", sea.pressure);
+        }
+        // A high of 20 hPa: sea level is where the standard is about 168 m
+        // below it (the standard falls 11.96 hPa in its first 100 m, table
+        // 1). The pressure above is up by about as much as at sea level,
+        // and the air, a degree warmer there, a little less dense.
+        let shift = pressure_altitude(103_325.0);
+        assert!((shift + 168.0).abs() < 3.0, "{shift} m");
+        let high = Weather { sea_level_pressure: 103_325.0, ..Weather::STANDARD };
+        let (high, standard) = (high.air(1000.0), air(1000.0, 0.0));
+        let ratio = high.pressure / standard.pressure;
+        assert!((1.019..1.023).contains(&ratio), "{ratio}");
+        assert!((high.temperature - standard.temperature - 168.0 * 0.0065).abs() < 0.03);
+        assert!(close(high.density / standard.density, ratio * standard.temperature / high.temperature, 1e-12));
+    }
+
+    #[test]
+    fn a_wind_is_named_for_where_it_blows_from() {
+        let west = Weather::wind_from(270f64.to_radians(), 10.0);
+        assert!((west - DVec3::new(0.0, 10.0, 0.0)).length() < 1e-12, "{west}");
+        let north = Weather::wind_from(0.0, 5.0);
+        assert!((north - DVec3::new(-5.0, 0.0, 0.0)).length() < 1e-12, "{north}");
     }
 }

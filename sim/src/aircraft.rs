@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 
+use crate::loading::{self, Loading, Loads};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Section};
 use crate::vortex::{Horseshoe, induced};
@@ -48,6 +49,10 @@ pub struct Description {
     pub flap_time: f64,
     pub contacts: Vec<Contact>,
     pub hull: Hull,
+    /// What can be loaded where, and the limits: see `loading`. An
+    /// aircraft without it flies at its reference loading only.
+    #[serde(default)]
+    pub loading: Option<Loading>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -61,6 +66,12 @@ pub struct Inertia {
 }
 
 impl Inertia {
+    /// The products of inertia other than xz are left out: they are zero
+    /// for an aircraft symmetric about its centreline.
+    pub fn from_matrix(m: DMat3) -> Inertia {
+        Inertia { xx: m.x_axis.x, yy: m.y_axis.y, zz: m.z_axis.z, xz: -m.x_axis.z }
+    }
+
     pub fn matrix(&self) -> DMat3 {
         DMat3::from_cols(
             DVec3::new(self.xx, 0.0, -self.xz),
@@ -255,6 +266,11 @@ pub struct Aircraft {
     pub description: Description,
     pub name: String,
     pub mass: f64,
+    /// Where the centre of gravity is, in the body axes of the reference
+    /// loading's, m: zero as built, otherwise as loaded. Every position
+    /// here is from the centre of gravity, so this is what the drawing
+    /// needs to put the airframe where it is.
+    pub cg: DVec3,
     pub inertia: DMat3,
     pub inertia_inverse: DMat3,
     pub wing_area: f64,
@@ -323,6 +339,9 @@ fn fraction_inside(a: DVec3, b: DVec3, origin: DVec3, axis: DVec3, radius: f64) 
 impl Aircraft {
     pub fn from_json(text: &str) -> Result<Aircraft, String> {
         let description: Description = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if let Some(l) = &description.loading {
+            loading::validate(l, description.mass)?;
+        }
         Aircraft::new(description)
     }
 
@@ -522,6 +541,7 @@ impl Aircraft {
         Ok(Aircraft {
             name: d.name.clone(),
             mass: d.mass,
+            cg: DVec3::ZERO,
             inertia,
             inertia_inverse: inertia.inverse(),
             wing_area: d.wing_area,
@@ -549,17 +569,37 @@ impl Aircraft {
 
     /// The same aircraft loaded differently: another mass, with the
     /// centre of gravity `forward` metres ahead of the reference one.
+    /// For a loading by stations, `load` is the right one.
     ///
-    /// Every position in the description is from the centre of gravity,
-    /// so they all shift. The moments of inertia are scaled with the
-    /// mass, which keeps the radii of gyration: right for a load spread
-    /// like the aircraft, an approximation for one that is not.
+    /// The moments of inertia are scaled with the mass, which keeps the
+    /// radii of gyration: right for a load spread like the aircraft, an
+    /// approximation for one that is not.
     pub fn loaded(&self, mass: f64, forward: f64) -> Aircraft {
-        let shift = DVec3::new(-forward, 0.0, 0.0);
-        let mut d = self.description.clone();
+        let d = &self.description;
         let k = mass / d.mass;
+        let inertia = Inertia { xx: d.inertia.xx * k, yy: d.inertia.yy * k, zz: d.inertia.zz * k, xz: d.inertia.xz * k };
+        self.moved(mass, inertia, DVec3::new(forward, 0.0, 0.0))
+    }
+
+    /// The aircraft as built, with `loads` (kg at each of its loading
+    /// stations) instead of its reference loading: the mass, centre of
+    /// gravity and inertia of `loading`. `None` if it has no loading
+    /// data, or is not as built.
+    pub fn load(&self, loads: &Loads) -> Option<Aircraft> {
+        let l = self.description.loading.as_ref().filter(|_| self.cg == DVec3::ZERO)?;
+        let balance = loading::balance(l, self.description.datum, loads);
+        let inertia = loading::inertia(l, self.inertia, loads);
+        Some(self.moved(balance.mass, Inertia::from_matrix(inertia), balance.centre))
+    }
+
+    /// The same aircraft with another mass and inertia, and its centre of
+    /// gravity moved by `by` (body axes, m). Every position in the
+    /// description is from the centre of gravity, so they all shift.
+    fn moved(&self, mass: f64, inertia: Inertia, by: DVec3) -> Aircraft {
+        let shift = -by;
+        let mut d = self.description.clone();
         d.mass = mass;
-        d.inertia = Inertia { xx: d.inertia.xx * k, yy: d.inertia.yy * k, zz: d.inertia.zz * k, xz: d.inertia.xz * k };
+        d.inertia = inertia;
         for s in &mut d.strips {
             s.a += shift;
             s.b += shift;
@@ -568,6 +608,8 @@ impl Aircraft {
             b.at += shift;
             for p in &mut b.profile {
                 p[0] += shift.x;
+                p[1] += shift.y;
+                p[2] += shift.z;
             }
         }
         d.propeller.hub += shift;
@@ -578,6 +620,16 @@ impl Aircraft {
         for p in &mut d.hull.points {
             *p += shift;
         }
-        Aircraft::new(d).expect("a loaded aircraft is as valid as the one it came from")
+        if let Some(l) = &mut d.loading {
+            l.empty.at += shift;
+            for s in &mut l.stations {
+                for at in &mut s.at {
+                    *at += shift;
+                }
+            }
+        }
+        let cg = self.cg + by;
+        let ac = Aircraft::new(d).expect("a loaded aircraft is as valid as the one it came from");
+        Aircraft { cg, ..ac }
     }
 }

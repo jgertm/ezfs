@@ -57,7 +57,7 @@ impl Day {
     pub fn earth<R>(&self, f: impl FnOnce(&Earth) -> R) -> R {
         let elevation = self.elevation;
         let ground = move |_: f64, _: f64| elevation;
-        f(&Earth { ground: &ground, sea_level: &sim::earth::ellipsoid, temperature_offset: self.temperature_offset })
+        f(&Earth { ground: &ground, sea_level: &sim::earth::ellipsoid, weather: sim::atmosphere::Weather { temperature_offset: self.temperature_offset, ..sim::atmosphere::Weather::STANDARD } })
     }
 }
 

@@ -129,6 +129,76 @@ baggage_area_2 = 123.0        # FS 108 to 142, 50 lb
 fuel = 48.0
 oil = -13.1
 
+# What can be loaded where: the weight and balance page. The build turns
+# it into the flight model file's `loading` (sim/src/loading.rs); the
+# centre of gravity envelopes are [cg]'s, one per category listed.
+[loading]
+source = "poh:1-6, poh:6-9, poh:6-12, tcds:p19, tcds:p20"
+basis = "published"
+note = "Arms are [arms]. Baggage limits: 120 lb in area 1, 50 lb in area 2, 120 lb in the two together (POH 1-6 and figure 6-3). Fuel is usable fuel at 6 lb a gallon (POH 6-12); unusable fuel and full oil are in the empty weight."
+categories = ["normal", "utility"]
+# The loading flight.toml describes, in each station's unit: with the
+# empty airplane, 2550 lb at FS 44.0 and WL 0.0, [cg.reference]. Full
+# usable fuel, nothing in the baggage areas, and the front and rear seats
+# solved for the weight and the arm.
+reference = [242.611, 347.389, 0.0, 0.0, 53.0]
+
+[loading.empty]
+source = "poh:6-12"
+basis = "derived"
+note = "The basic empty weight and moment of the handbook's sample loading problem (figure 6-5): 1642 lb and 62.6 thousand lb in, FS 38.12. The standard empty weight, 1663 lb, is published without an arm. No source gives a height: the waterline is the one that puts the reference loading at cg.reference.wl, given the stations' waterlines below."
+weight = 1642.0
+moment = 62600.0
+wl = -1.8015
+
+[[loading.station]]
+name = "Pilot and front passenger"
+basis = "estimated"
+note = "FS is the published arm. Two seats, half the load on each: the butt line is that of the pilot's eye, the waterline that of a seated adult's centre of gravity, about 22 in below the eyes."
+fs = "arms.front_seats"
+bl = 9.5
+wl = -9.0
+
+[[loading.station]]
+name = "Rear passengers"
+basis = "estimated"
+note = "As the front seats."
+fs = "arms.rear_seats"
+bl = 9.5
+wl = -9.0
+
+[[loading.station]]
+name = "Baggage area 1"
+basis = "estimated"
+note = "On the floor, about WL -13."
+fs = "arms.baggage_area_1"
+wl = -8.0
+max = 120.0
+
+[[loading.station]]
+name = "Baggage area 2"
+basis = "estimated"
+note = "As area 1."
+fs = "arms.baggage_area_2"
+wl = -8.0
+max = 50.0
+
+[[loading.station]]
+name = "Fuel"
+basis = "estimated"
+note = "FS is the published arm. A tank in each wing, between the root and about WS 100: the butt line is the middle of that, the waterline the middle of the wing's depth there."
+fs = "arms.fuel"
+bl = 60.0
+wl = 26.0
+unit = "gal"
+unit_weight = 6.0
+max = "weights.fuel_usable_gal"
+
+[[loading.limit]]
+name = "Baggage areas 1 and 2 together"
+stations = ["Baggage area 1", "Baggage area 2"]
+max = 120.0
+
 [cabin.pilot_eye]
 source = "poh:6-9"
 basis = "estimated"

@@ -3,7 +3,7 @@
 use glam::EulerRot;
 use serde::{Deserialize, Serialize};
 
-use crate::aero::{air_data, equivalent_airspeed};
+use crate::aero::{air_at, equivalent_airspeed};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
 use crate::ground::ground_loads;
@@ -27,6 +27,8 @@ pub struct Telemetry {
     pub height: f64,
     /// Climb rate, m/s.
     pub vertical_speed: f64,
+    /// Speed over the ground, along it, m/s.
+    pub ground_speed: f64,
     /// True heading, pitch and roll, rad. Heading is 0..2pi from north.
     pub heading: f64,
     pub pitch: f64,
@@ -51,7 +53,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     let local = local(s.pos);
     let g = local.geodetic;
     let altitude = g.height - (earth.sea_level)(g.lat, g.lon);
-    let air = air_data(s, altitude, earth.temperature_offset);
+    let air = air_at(earth, s, &local);
     let to_ned = local.frame.conjugate();
     let (yaw, pitch, roll) = (to_ned * s.att).to_euler(EulerRot::ZYX);
     let (area, attached) = ac
@@ -70,6 +72,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         altitude,
         height: g.height - (earth.ground)(g.lat, g.lon),
         vertical_speed: -(to_ned * s.vel).z,
+        ground_speed: (to_ned * s.vel).truncate().length(),
         heading: yaw.rem_euclid(std::f64::consts::TAU),
         pitch,
         roll,
@@ -97,8 +100,7 @@ pub struct Powerplant {
 }
 
 pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powerplant {
-    let g = local(s.pos).geodetic;
-    let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon), earth.temperature_offset);
+    let air = air_at(earth, s, &local(s.pos));
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let ram = ac.rotor.ram(&air.air, flow, s.induced);
     let power = ac.engine.torque(c.throttle, s.engine_speed, &air.air, ram, !c.cutoff) * s.engine_speed;

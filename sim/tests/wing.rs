@@ -102,6 +102,7 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
         flap_time: 1.0,
         contacts: Vec::new(),
         hull: Hull { points: Vec::new() },
+        loading: None,
     })
     .unwrap()
 }
@@ -117,7 +118,7 @@ fn polar(ac: &Aircraft, alpha: f64, height: Option<f64>) -> (f64, f64) {
         engine_speed: 0.0,
         ..level
     };
-    let air = air_data(&s, 1000.0, 0.0);
+    let air = air_data(&s, sim::atmosphere::air(1000.0, 0.0), glam::DVec3::ZERO);
     let c = Controls::default();
     // Level flight: the nose is above the horizon by the angle of attack,
     // so "up" leans forward in body axes.

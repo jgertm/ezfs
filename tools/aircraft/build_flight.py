@@ -241,6 +241,52 @@ def propeller(airframe, flight):
     }
 
 
+def loading(airframe):
+    """The weight and balance data, `[loading]`, in SI and body axes; None if there is none."""
+    spec = airframe.get("loading")
+    if spec is None:
+        return None
+    units = airframe["units"]
+    kg, metre = units["weight_kg"], units["length_m"]
+
+    def points(station):
+        fs, wl = af.number(airframe, station["fs"]), af.number(airframe, station["wl"])
+        bl = station.get("bl", 0.0)
+        return [body(airframe, (fs, b, wl)) for b in ((-bl, bl) if bl else (0.0,))]
+
+    stations, per_unit = [], []
+    for s in spec["station"]:
+        unit_kg = s["unit_weight"] * kg if "unit" in s else kg
+        out = {"name": s["name"], "at": points(s)}
+        if "max" in s:
+            out["max"] = af.number(airframe, s["max"]) * unit_kg
+        if "unit" in s:
+            out["unit"] = [s["unit"], unit_kg]
+        stations.append(out)
+        per_unit.append(unit_kg)
+    names = [s["name"] for s in spec["station"]]
+    empty = spec["empty"]
+    cg = airframe["cg"]
+    line = lambda points: [[w * kg, fs * metre] for w, fs in points]
+    return {
+        "units": {"mass": units["weight"], "mass_kg": kg, "arm": units["length"], "arm_m": metre},
+        "empty": {
+            "mass": empty["weight"] * kg,
+            "at": body(airframe, (empty["moment"] / empty["weight"], 0.0, empty["wl"])),
+        },
+        "stations": stations,
+        "reference": [load * k for load, k in zip(spec["reference"], per_unit)],
+        "limits": [
+            {"name": l["name"], "stations": [names.index(n) for n in l["stations"]], "max": l["max"] * kg}
+            for l in spec.get("limit", [])
+        ],
+        "envelopes": [
+            {"name": c, "forward": line(cg[c + "_forward"]), "aft": line(cg[c + "_aft"])}
+            for c in spec["categories"]
+        ],
+    }
+
+
 def build(airframe, flight):
     """The flight model file's contents."""
     out = {k: v for k, v in flight.items() if k not in ("bodies", "fit")}
@@ -248,6 +294,8 @@ def build(airframe, flight):
     out["bodies"] = bodies(airframe, flight)
     out["propeller"] = propeller(airframe, flight)
     out["datum"] = body(airframe, (0.0, 0.0, 0.0))
+    if "loading" in airframe:
+        out["loading"] = loading(airframe)
     return out
 
 

@@ -35,6 +35,7 @@ aircraft_flight(
     test_srcs = [
         "flight_test.rs",
         "handling_test.rs",
+        "loading_test.rs",
         "performance_test.rs",
     ],
     visibility = ["//visibility:public"],

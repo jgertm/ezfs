@@ -66,10 +66,12 @@
 //! or friction: it is where its hinge moment puts it at once. Ailerons
 //! and rudder are plain positions.
 
+use geodesy::Local;
 use glam::DVec3;
 
 use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
-use crate::atmosphere::{Air, SEA_LEVEL_DENSITY, air};
+use crate::atmosphere::{Air, SEA_LEVEL_DENSITY};
+use crate::earth::Earth;
 use crate::propulsion::{RotorLoads, Slipstream};
 use crate::section::{Deflected, FlapEffect, flap_effect};
 use crate::state::{Controls, State};
@@ -96,10 +98,18 @@ pub struct AirData {
 }
 
 /// `altitude` is the aircraft's height above sea level, m.
-pub fn air_data(s: &State, altitude: f64, temperature_offset: f64) -> AirData {
-    let v_body = s.att.conjugate() * s.vel;
+/// The air the aircraft in state `s` meets, at `local` (its position)
+/// over `earth`: the air there, and the aircraft's velocity through it.
+pub fn air_at(earth: &Earth, s: &State, local: &Local) -> AirData {
+    let g = local.geodetic;
+    let air = earth.weather.air(g.height - (earth.sea_level)(g.lat, g.lon));
+    air_data(s, air, local.frame * earth.weather.wind)
+}
+
+/// The aircraft in state `s` in `air` that moves at `wind` (ECEF, m/s).
+pub fn air_data(s: &State, air: Air, wind: DVec3) -> AirData {
+    let v_body = s.att.conjugate() * (s.vel - wind);
     let tas = v_body.length();
-    let air = air(altitude, temperature_offset);
     let (alpha, beta) = if tas > 0.1 {
         (v_body.z.atan2(v_body.x), (v_body.y / tas).clamp(-1.0, 1.0).asin())
     } else {

@@ -8,6 +8,7 @@ pub mod atmosphere;
 pub mod dynamics;
 pub mod earth;
 pub mod ground;
+pub mod loading;
 pub mod propulsion;
 pub mod section;
 pub mod state;

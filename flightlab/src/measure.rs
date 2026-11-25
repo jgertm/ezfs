@@ -15,7 +15,7 @@ use crate::{FOOT, Loop, Sample, Straight, fly, ground_track};
 
 /// True airspeed, m/s, for an equivalent airspeed at a height and day.
 pub fn true_airspeed(equivalent: f64, altitude: f64, earth: &Earth) -> f64 {
-    let density = sim::atmosphere::air(altitude, earth.temperature_offset).density;
+    let density = earth.weather.air(altitude).density;
     equivalent * (sim::atmosphere::SEA_LEVEL_DENSITY / density).sqrt()
 }
 
@@ -152,7 +152,7 @@ pub fn best_glide(ac: &Aircraft, earth: &Earth, altitude: f64, between: (f64, f6
 /// another, with the stick, and taking the slowest that the elevator
 /// can hold.
 pub fn stall_speed_steady(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64) -> f64 {
-    let density = sim::atmosphere::air(altitude, earth.temperature_offset).density;
+    let density = earth.weather.air(altitude).density;
     let mut start = Problem::at_throttle(altitude, 35.0, 0.0).start;
     let mut slowest = f64::MAX;
     for step in 0..40 {
@@ -203,7 +203,7 @@ pub fn coefficients(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> (C
     let force = e.loads.force - e.rotor.force;
     let moment = e.loads.moment - ac.rotor.hub.cross(e.rotor.force) - e.rotor.moment;
     let t = telemetry(ac, earth, &s);
-    let density = sim::atmosphere::air(t.altitude, earth.temperature_offset).density;
+    let density = earth.weather.air(t.altitude).density;
     let qs = 0.5 * density * t.tas * t.tas * ac.wing_area;
     let (sin, cos) = t.alpha.sin_cos();
     (

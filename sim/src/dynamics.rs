@@ -28,7 +28,7 @@
 
 use glam::{DQuat, DVec3};
 
-use crate::aero::{Evaluation, GroundPlane, air_data, evaluate};
+use crate::aero::{Evaluation, GroundPlane, air_at, evaluate};
 use crate::aircraft::Aircraft;
 use crate::earth::Earth;
 use crate::ground::{GroundLoads, ground_loads, tyre_after};
@@ -67,7 +67,7 @@ pub struct Rates {
 pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
     let local = local(s.pos);
     let g = local.geodetic;
-    let air = air_data(s, g.height - (earth.sea_level)(g.lat, g.lon), earth.temperature_offset);
+    let air = air_at(earth, s, &local);
     let plane = GroundPlane {
         up: s.att.conjugate() * (local.frame * DVec3::NEG_Z),
         height: g.height - (earth.ground)(g.lat, g.lon),

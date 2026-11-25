@@ -127,7 +127,7 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, f: impl FnOnce(&Earth) -> R) -> R
     f(&Earth {
         ground: &ground,
         sea_level: &sea_level,
-        temperature_offset: 0.0,
+        weather: sim::atmosphere::Weather::STANDARD,
     })
 }
 
