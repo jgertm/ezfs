@@ -299,6 +299,10 @@ impl Keeper {
     async fn destroy(&self, state: &mut State) {
         if let State::Up { worker, .. } = state {
             let instance = worker.instance;
+            match worker::threads(&self.config, worker).await {
+                Ok(said) => log(&format!("  {said}")),
+                Err(e) => log(&format!("  threads: could not ask: {e}")),
+            }
             let cost = worker.since.elapsed().as_secs_f64() / 3600.0 * worker.offer.price;
             match blocking(|| Vast::new(&self.config.key_file()).and_then(|vast| vast.destroy(instance))) {
                 Ok(()) => log(&format!("destroyed instance {instance}, up {:.0} min, about ${cost:.3}", worker.since.elapsed().as_secs_f64() / 60.0)),

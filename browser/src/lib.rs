@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader};
 use std::net::TcpStream;
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
@@ -50,6 +50,16 @@ const GPU_WEBGPU: &[&str] = &[
     "--ignore-gpu-blocklist",
     "--disable-vulkan-surface",
 ];
+
+/// The most CPUs one Chrome on the GPU worker is given. Chrome sizes its
+/// thread pools by the CPUs it may run on (the renderer's by one less
+/// than that), and the worker's container counts threads against a
+/// limit: on a host of 48 cores one Chrome started 120 threads, 47 of
+/// them in its renderer's pool, inside a container whose CPU quota was
+/// 7.7 cores. Given CPUs no more than the quota, and at most this many,
+/// it starts about 80 whatever the host (tools/keeper/src/setup.sh
+/// counts on that).
+const WORKER_CPUS: usize = 8;
 
 /// Set in the environment of every action on the GPU worker by its
 /// configuration (`tools/keeper/src/worker.json5`), and nowhere else.
@@ -91,6 +101,31 @@ impl Renderer {
 /// How many of the last lines of Chrome's standard error are kept, for
 /// when it dies.
 const STDERR_LINES: usize = 200;
+
+/// The CPUs a Chrome on the GPU worker runs on: as many as the
+/// container's CPU quota allows (`available_parallelism` reads it from
+/// the cgroup), at most `WORKER_CPUS`, a run of them among those this
+/// process may use, starting at a place that differs from one Chrome to
+/// the next so that the Chromes of several actions spread out.
+fn worker_cpus() -> io::Result<libc::cpu_set_t> {
+    // SAFETY: a cpu_set_t is plain bits, and the calls are given its size.
+    unsafe {
+        let mut allowed: libc::cpu_set_t = std::mem::zeroed();
+        if libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), &mut allowed) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let usable: Vec<usize> =
+            (0..libc::CPU_SETSIZE as usize).filter(|&cpu| libc::CPU_ISSET(cpu, &allowed)).collect();
+        let quota = thread::available_parallelism().map_or(1, |n| n.get());
+        let count = quota.min(WORKER_CPUS).min(usable.len()).max(1);
+        let start = std::process::id() as usize * count;
+        let mut chosen: libc::cpu_set_t = std::mem::zeroed();
+        for i in 0..count {
+            libc::CPU_SET(usable[(start + i) % usable.len()], &mut chosen);
+        }
+        Ok(chosen)
+    }
+}
 
 /// How a process ended, in words: its exit code, or the signal that
 /// ended it.
@@ -236,7 +271,22 @@ impl Chrome {
         )
         .map_err(io::Error::other)?;
 
-        let mut child = Command::new(chrome)
+        let mut command = Command::new(chrome);
+        if renderer == Renderer::Gpu {
+            let cpus = worker_cpus()?;
+            // SAFETY: between fork and exec only the system call is made,
+            // on a set built before the fork.
+            unsafe {
+                command.pre_exec(move || {
+                    if libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), &cpus) == 0 {
+                        Ok(())
+                    } else {
+                        Err(io::Error::last_os_error())
+                    }
+                });
+            }
+        }
+        let mut child = command
             .args(match renderer {
                 Renderer::Software => SOFTWARE_WEBGPU,
                 Renderer::Gpu => GPU_WEBGPU,

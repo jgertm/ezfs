@@ -1,25 +1,55 @@
 #!/bin/bash
 # Run by the keeper over SSH once src/onstart.sh is done: starts
 # NativeLink on the loopback interface, with the configuration below.
+# Its last line is what the keeper logs. It fails, and the keeper turns
+# the host down, if the container cannot run two actions at once.
 set -eu
 mkdir -p /etc/flightsim /root/nativelink
+
+# The CPUs the container may use: its cores, or fewer if its CPU quota
+# says so, in cgroup v2's cpu.max or v1's cpu.cfs_quota_us (-1 for
+# none). Hosts of 48 and 24 cores gave containers quotas of 7.7 and 5.8.
+cores=$(nproc)
+if [ -r /sys/fs/cgroup/cpu.max ]; then
+  quota=$(cat /sys/fs/cgroup/cpu.max)
+elif [ -r /sys/fs/cgroup/cpu/cpu.cfs_quota_us ]; then
+  quota="$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us) $(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us)"
+else
+  quota=max
+fi
+cpus=$cores
+if [ "${quota%% *}" != max ] && [ "${quota%% *}" != -1 ]; then
+  set -- $quota
+  cpus=$(( ($1 + $2 - 1) / $2 ))
+  cpus=$(( cpus < cores ? cpus : cores ))
+fi
 # Chrome on the GPU is mostly waiting, but loads the CPU while it
-# compiles the page's wasm and decodes terrain: two actions for every
-# four cores, at least two, at most eight.
-inflight=$(( $(nproc) / 2 ))
+# compiles the page's wasm and decodes terrain: an action for every two
+# CPUs, at least two, at most eight.
+inflight=$(( cpus / 2 ))
 inflight=$(( inflight < 2 ? 2 : inflight > 8 ? 8 : inflight ))
-# The container may hold fewer threads than that takes. An action is a
-# server and a Chrome, whose thread pools grow with the cores: 103
-# threads were counted for one scene on 24 cores, taken here as 30 and
-# three a core; a browser test was counted at 118. Those are what was
-# seen four times a second, not the most there were, and NativeLink's
-# own threads grow with its work. With eight at once on a host that
-# allows 768, and then with five, threads could not be started and
-# servers and Chromes died. So allow each action twice what was counted.
+
+# The container counts threads against a limit (pids.max), and every
+# thread and process in it counts. An action is a test or a scene, its
+# server and at most two Chromes at once, each Chrome given at most 8
+# CPUs (browser/src/lib.rs, WORKER_CPUS), the server a fixed number of
+# threads (server/src/main.rs): at most ACTION threads, measured
+# (src/worker.rs). NativeLink's runtime is tokio's with its defaults
+# (src/bin/nativelink.rs, v1.9.0): a worker thread for each CPU, and
+# for file calls a pool of up to 512 threads, which a burst of calls
+# fills (523 threads were counted in NativeLink at Bazel's first upload)
+# and which nothing in its configuration bounds. RESERVED is the rest:
+# NativeLink's other threads, sshd and the shells.
+ACTION=@ACTION@
+RESERVED=$(( @RESERVED@ + 512 + cpus ))
 allowed=$(cat /sys/fs/cgroup/pids.max 2>/dev/null || cat /sys/fs/cgroup/pids/pids.max 2>/dev/null || echo max)
 if [ "$allowed" != max ]; then
-  fits=$(( allowed / (2 * (30 + 3 * $(nproc))) ))
-  inflight=$(( fits < 1 ? 1 : fits < inflight ? fits : inflight ))
+  fits=$(( (allowed - RESERVED) / ACTION ))
+  if [ "$fits" -lt 2 ]; then
+    echo "$allowed threads allowed leave room for $fits actions of $ACTION threads beside $RESERVED; two are needed" >&2
+    exit 3
+  fi
+  inflight=$(( fits < inflight ? fits : inflight ))
 fi
 sed "s/@INFLIGHT@/$inflight/" >/etc/flightsim/nativelink.json5 <<'CONFIG'
 @CONFIG@
@@ -29,4 +59,4 @@ if ! pgrep -x nativelink >/dev/null; then
   RUST_LOG=warn setsid nohup /usr/local/bin/nativelink /etc/flightsim/nativelink.json5 \
     >>/var/log/nativelink.log 2>&1 </dev/null &
 fi
-echo "NativeLink, $inflight actions at a time, on $(nproc) cores with $allowed threads allowed"
+echo "NativeLink, $inflight actions at a time, on $cpus CPUs ($cores cores) with $allowed threads allowed, $ACTION an action and $RESERVED besides"

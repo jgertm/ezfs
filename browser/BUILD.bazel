@@ -24,6 +24,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "@crates//:base64",
+        "@crates//:libc",
         "@crates//:serde_json",
         "@crates//:tungstenite",
         "@rules_rust//rust/runfiles",

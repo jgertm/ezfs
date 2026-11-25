@@ -117,8 +117,39 @@ fn onstart(config: &Config) -> String {
         .replace("@NATIVELINK_SHA256@", NATIVELINK_SHA256)
 }
 
+/// What one action on the worker takes at most, threads: a test, its
+/// server and two Chromes at once. Measured at 190 on the worker, two
+/// Chromes of 79 threads each given 8 CPUs, the server 22 and the test;
+/// a scene, one Chrome, at about 105. README, "The GPU worker".
+const ACTION_THREADS: u32 = 220;
+/// What the container takes besides the actions and NativeLink's two
+/// thread pools, which setup.sh adds by the CPUs: NativeLink's own
+/// threads (about 15), sshd, the dead man's switch and the keeper's
+/// shells (about 20), measured.
+const RESERVED_THREADS: u32 = 40;
+
 fn setup() -> String {
-    include_str!("setup.sh").replace("@CONFIG@", include_str!("nativelink.json5"))
+    include_str!("setup.sh")
+        .replace("@CONFIG@", include_str!("nativelink.json5"))
+        .replace("@ACTION@", &ACTION_THREADS.to_string())
+        .replace("@RESERVED@", &RESERVED_THREADS.to_string())
+}
+
+/// What the worker's container says of its threads: the limit, how many
+/// there were at most where the kernel counts that (`pids.peak`; "not
+/// counted" where it does not, as Linux 5.15 does not), and how many times a thread or
+/// process could not be started for the limit (`pids.events`).
+pub async fn threads(config: &Config, worker: &Worker) -> io::Result<String> {
+    let (key, _) = ssh_key(&config.state_dir())?;
+    let said = run(
+        config,
+        &key,
+        &worker.ssh,
+        "cd /sys/fs/cgroup; [ -e pids.max ] || cd pids; echo \"threads: $(cat pids.peak 2>/dev/null || echo not counted) at most of $(cat pids.max) allowed; \
+         the limit was hit $(sed -n 's/^max //p' pids.events) times\"",
+    )
+    .await?;
+    Ok(said.trim().to_string())
 }
 
 fn free_port() -> io::Result<u16> {

@@ -33,11 +33,14 @@ chmod 700 /run/flightsim/deadman
 export DEBIAN_FRONTEND=noninteractive
 # libegl1: without it the NVIDIA Vulkan driver does not load and Chrome
 # quietly draws on a software Vulkan. curl: the switch and NativeLink.
+# file: Bazel's test wrapper (tools/test/test-setup.sh) runs it on each
+# file a test leaves in its undeclared outputs, such as //app:pc21_test's
+# picture, for the MIME type in test.outputs_manifest.
 for attempt in 1 2 3; do
-  apt-get update -q && apt-get install -y -q --no-install-recommends libegl1 curl ca-certificates && break
+  apt-get update -q && apt-get install -y -q --no-install-recommends libegl1 curl ca-certificates file && break
   sleep 5
 done
-command -v curl >/dev/null || fail "apt-get could not install curl and libegl1"
+command -v curl >/dev/null && command -v file >/dev/null || fail "apt-get could not install curl, file and libegl1"
 setsid nohup /run/flightsim/deadman >>/var/log/flightsim-deadman.log 2>&1 </dev/null &
 
 # Chrome's libraries are Debian 12's and want glibc 2.36 or later; the

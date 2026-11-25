@@ -311,7 +311,8 @@ about 13 ms otherwise.
   answer a ping. The instance is the stock `ubuntu:24.04` image with an
   on-start script (`tools/keeper/src/onstart.sh`) that installs `libegl1`
   (without which the NVIDIA Vulkan driver does not load and Chrome
-  quietly draws on a software Vulkan), checks glibc and the GPU, and
+  quietly draws on a software Vulkan) and `file` (which Bazel's test
+  wrapper runs on what a test leaves in its undeclared outputs), checks glibc and the GPU, and
   fetches NativeLink, pinned by checksum. The keeper then measures how
   fast the machine takes uploads, 64 MB through four SSH connections, and
   gives up on one slower than 20 MB/s: what vast.ai lists is no guide. It
@@ -321,6 +322,28 @@ about 13 ms otherwise.
   instance listens on a public port but SSH. A host has 7 minutes from
   renting to answering; one that does not make it is destroyed and the
   next offer tried, three in all.
+- **Threads.** The container counts every thread against a limit,
+  `pids.max`, which differs from host to host (768 on one, 1792 on
+  another), and a Chrome that cannot start a thread dies: its GPU process
+  fails, it says `GPU process isn't usable. Goodbye.` and is killed by
+  SIGTRAP, and the test sees its DevTools connection reset. So
+  `tools/keeper/src/setup.sh` runs as many actions at once as the limit
+  has room for, and no more than one for every two CPUs the container's
+  CPU quota gives it (a host of 48 cores gave one 7.7). An action, a
+  test with two Chromes at most and its server, was measured at 190
+  threads, with each Chrome on the worker given at most 8 CPUs, which is
+  what its thread pools grow with (`WORKER_CPUS` in `browser/src/lib.rs`;
+  unpinned, one Chrome started 120 threads on 48 cores), and the
+  server's runtime fixed (`server/src/main.rs`); 220 is counted.
+  NativeLink is counted at what its runtime can reach, 512 threads for
+  file calls (it was seen at 523) and one for each CPU, and 40 for the
+  rest. A host with room for fewer than two actions is turned down. The
+  keeper logs the limit and what it chose when it sets a worker up, and
+  before it destroys one how often the limit was hit (`pids.events`) and,
+  on kernels that count it, the most threads there were (`pids.peak`;
+  the hosts seen so far run Linux 5.15, which does not, so the counts
+  above were sampled every tenth of a second). When Chrome dies under a test,
+  `browser` reports how it ended and the last of its standard error.
 - After 15 minutes without remote work the keeper destroys the instance:
   destroys, because a stopped one still bills its disk.
 - On start the keeper destroys every instance with its label,

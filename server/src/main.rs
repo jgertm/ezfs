@@ -331,8 +331,26 @@ fn watch_builds(site: Site) {
     }
 }
 
-#[tokio::main]
-async fn main() -> io::Result<()> {
+/// The runtime's threads, fixed rather than one for each core as tokio
+/// has them by default: the server answers one browser on this machine,
+/// at most 24 requests at once (README, "Terrain in the simulator"), and
+/// on the GPU worker, a container with a limit on its threads, every
+/// action runs one (tools/keeper/src/setup.sh).
+const WORKER_THREADS: usize = 4;
+/// Threads for reading files, which tokio does off its workers, at most;
+/// tokio's default is 512.
+const BLOCKING_THREADS: usize = 16;
+
+fn main() -> io::Result<()> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(WORKER_THREADS)
+        .max_blocking_threads(BLOCKING_THREADS)
+        .enable_all()
+        .build()?
+        .block_on(serve())
+}
+
+async fn serve() -> io::Result<()> {
     // `bazel run` starts us in the runfiles tree, which mirrors the
     // workspace layout.
     let cli = Cli::parse();
