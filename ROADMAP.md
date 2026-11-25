@@ -63,13 +63,13 @@ the ground and world-wide coverage come after, and cost far more.
   anti-aliasing beyond 4x MSAA.
 - Pipeline: the scene is drawn in linear light and physical units into a
   16-bit float target, then exposed as a light meter and an adapting eye
-  would have it, with night vision, and tone mapped with the ACES curve. Depth is reversed floating point on WebGPU.
+  would have it, with night vision, and tone mapped with the ACES curve. Depth is reversed floating point.
   A frame is a list of named passes that report their draw calls,
   triangles, the bytes they write, how much each draw shades and with
   how large a shader, the memory held and, where the browser has
   timestamp queries, their GPU time.
-- WebGPU is the primary path. WebGL2 is a fallback with the same passes
-  and shaders and logarithmic depth; it will not get what needs WebGPU.
+- WebGPU only. A browser without it is told so and nothing is drawn;
+  the WebGL2 fallback of the first versions was removed.
 - Controllers: flown with the keyboard or a gamepad through the
   browser's Gamepad API, from one table of bindings. Tested with the
   mapping's own tests and made-up pads in headless Chrome. A pad the
@@ -77,8 +77,8 @@ the ground and world-wide coverage come after, and cost far more.
   control by control, and its layout kept. Not there: rebinding on the
   page, a table of known layouts with anything in it, several devices
   flying at once (a joystick with a throttle quadrant and pedals), rumble.
-- Both paths are tested in headless Chrome on a software GPU against
-  reference pictures, and every scene's counts are held to a budget by
+- The page is tested in headless Chrome, on a rented GPU or a software
+  one, against reference pictures, and every scene's counts are held to a budget by
   the build. A benchmark page, `/bench`, times the same scenes on a real
   GPU, and the build predicts each scene's GPU time on that device from
   its counts. No device has been benchmarked yet: performance has still
@@ -95,7 +95,7 @@ Nothing below can be judged without these.
 | Item | Why | Size |
 |---|---|---|
 | ~~Render tests on a real or software GPU, with reference images~~ | Done on a software GPU: `//gallery/...` | M |
-| ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done: WebGL2 keeps the same passes with logarithmic depth and its own limits, and is tested by `//gallery:kpao-runway_webgl2_test` | M |
+| ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done, then WebGL2 removed: WebGPU only | M |
 | ~~HDR linear pipeline: physical light units, exposure, tone mapping~~ | Done | M |
 | ~~Reversed floating-point depth on WebGPU~~ | Done | S |
 | ~~Frame graph and GPU timing~~ | Done but for the measurement itself: passes are a declared list with counts, memory and GPU timestamp queries; scenes have budgets the build enforces; `/bench` times them on a real GPU and a model predicts GPU time from counts. Still to do: run `/bench` on the laptop and commit the result, then check the model against it. Budgets are per scene, not yet per pass | M |
@@ -376,8 +376,8 @@ do it for the next aircraft.
 ### Virtual reality (L)
 
 Through WebXR, in the browser. Open questions before it is planned: the
-state of WebXR on WebGPU in the browsers that matter, against driving
-WebXR from the WebGL2 path. What it asks of the renderer whatever the
+state of WebXR on WebGPU in the browsers that matter; the simulator has
+no WebGL path to drive WebXR from instead. What it asks of the renderer whatever the
 answer: two views a frame at 72 to 90 Hz, about five times the pixels of
 a 1080p monitor, and no page elements over the picture, so instruments
 have to be drawn in the cockpit.

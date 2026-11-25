@@ -3,7 +3,10 @@
 # flightsim
 
 A flight simulator that runs in the browser. Rust compiled to WebAssembly,
-drawn with wgpu (WebGPU, falling back to WebGL2), built with Bazel.
+drawn with wgpu on WebGPU, built with Bazel.
+
+WebGPU is the only graphics API it draws with. A browser without WebGPU
+gets a message saying so, and nothing else: there is no fallback.
 
 ## Running
 
@@ -227,10 +230,7 @@ prints where. Beside each reference picture is a record of what drawing
 it took, the same on every machine, so a change in cost shows up in
 review; Performance, below, says what is in it.
 
-`//gallery:kpao-runway_webgl2` draws one scene in the same browser
-started without WebGPU; its test checks that the page fell back to WebGL2
-and that the picture is the one WebGPU drew. `//gallery:draw` draws any
-view by hand, on either.
+`//gallery:draw` draws any view by hand, on either renderer.
 
 `//browser:capture` takes a picture of any page by hand:
 
@@ -398,7 +398,7 @@ holds what drawing it asks of the GPU:
 Coverage is counted by the page itself, with `?overdraw` in its address:
 the scene's pass is drawn once more with every fragment adding 1 to a
 channel of its own, and the result is read back and averaged
-(`Counting` in `render/src/gpu.rs`). WebGPU only.
+(`Counting` in `render/src/gpu.rs`).
 
 The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A
@@ -428,7 +428,7 @@ What the table and the file hold, for each scene and size:
   not the sum of the passes: a GPU that puts off a pass's work until it
   has the whole frame, as Apple's do, stamps the passes so that they
   overlap, and the split between them means little there. Browsers without
-  `timestamp-query`, and WebGL2, report none.
+  `timestamp-query` report none.
 - **Frame ms** is the time from one frame to the next. The browser
   starts a frame at most once per refresh of the display, so 16.7 on a
   60 Hz display says only "at least 60 a second".
@@ -503,8 +503,10 @@ change; the rest every frame:
 | tonemap | every frame | the scene through night vision and the tone curve | the canvas |
 
 All the tables are 16-bit floats. Every pass is a full-screen triangle
-in a fragment shader but the scene's and the aircraft's shadow map, so
-that WebGL2, which has no compute shaders, draws the same.
+in a fragment shader but the scene's and the aircraft's shadow map. That,
+and the meter's 8-bit pixel, were for WebGL2, which had no compute
+shaders and could not read a float target back; since it was removed
+they are free to change, and have not been yet.
 
 - **Light is in physical units.** The scene shaders work in linear light:
   luminance in cd/m², illuminance in lux, surface colours as reflectances,
@@ -593,22 +595,21 @@ that WebGL2, which has no compute shaders, draws the same.
   shaded once a pixel, are mixed with the sky by how much of the pixel
   they cover in that form too: a disc thousands of times brighter than
   white has an edge, not a block of white pixels.
-- **Depth** on WebGPU is reversed with no far plane: 1 at the near plane,
-  0.2 m, falling towards 0 at infinity, in 32-bit floats. That tells
+- **Depth** is reversed with no far plane: 1 at the near plane, 0.2 m,
+  falling towards 0 at infinity, in 32-bit floats. That tells
   centimetres apart at the horizon and lets the GPU reject hidden
   fragments before shading them.
-- **WebGL2** is the fallback where a browser has no WebGPU. It is the same
-  renderer, passes and shaders, with two differences. Depth is written by
-  the fragment shader as the logarithm of distance, because WebGL's clip
-  space cannot carry reversed depth with its precision; that costs the
-  early rejection. And the device is asked only for the limits WebGL2
-  guarantees, where on WebGPU it is given all the adapter has. Features
-  that need WebGPU (compute shaders, for one) will not come to WebGL2.
-  It needs `EXT_color_buffer_float` for the scene's target, and says so
-  on the page if the browser lacks it.
-- **Shader variants.** The few lines that differ between the two are
-  marked `#if NAME` / `#else` / `#endif` in the WGSL and chosen when the
-  shaders are assembled (`render/src/shader.rs`).
+- **WebGPU only.** The device is given all the limits the adapter has.
+  A browser without WebGPU, or whose WebGPU has no adapter to give, is
+  told so on the page before the terrain or the aircraft is downloaded
+  (`NO_WEBGPU` in
+  `render/src/gpu.rs`), and nothing else happens; `//app:no_webgpu_test`
+  holds the page to that.
+- **Shader variants.** The scene's shaders are built a second time to
+  count shading, where every fragment writes 1 instead of its colour
+  (`COUNT`). The lines that differ are marked `#if NAME` / `#else` /
+  `#endif` in the WGSL and chosen when the shaders are assembled
+  (`render/src/shader.rs`).
 - **Counts and times.** `Renderer::render` returns, for each pass of the
   frame, its draw calls and triangles, the bytes it writes and, on WebGPU
   with timestamp queries, the GPU time it took; for each draw, the size
