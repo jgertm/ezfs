@@ -1,2 +1,23 @@
 # This package holds the aircraft macros (aircraft/aircraft.bzl); each
 # aircraft, the terrain and the geoid are packages of their own below it.
+
+# The aircraft the page offers, `aircraft.json`: tools/aircraft/manifest.py.
+# An aircraft is offered once it is listed here; the first is the default.
+genrule(
+    name = "aircraft_manifest",
+    srcs = [
+        "//assets/aircraft/c172sp:airframe.toml",
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/c172sp:c172sp_preview",
+    ],
+    outs = ["aircraft.json"],
+    cmd = " ".join([
+        "$(execpath //tools/aircraft:manifest) --out $@",
+        "--aircraft c172sp $(execpath //assets/aircraft/c172sp:airframe.toml)",
+        "$(rootpath //assets/aircraft/c172sp) $(rootpath //assets/aircraft/c172sp:flight)",
+        "\"$(rootpaths //assets/aircraft/c172sp:c172sp_preview)\"",
+    ]),
+    tools = ["//tools/aircraft:manifest"],
+    visibility = ["//visibility:public"],
+)

@@ -1,5 +1,7 @@
 load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
 
+exports_files(["airframe.toml"])
+
 aircraft_model(
     name = "c172sp",
     airframe = "airframe.toml",

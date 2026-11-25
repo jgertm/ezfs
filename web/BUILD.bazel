@@ -5,7 +5,10 @@ filegroup(
         "bench.html",
         "index.html",
         "//app",
+        # The aircraft, and the list of them the page reads.
+        "//assets:aircraft_manifest",
         "//assets/aircraft/c172sp",
+        "//assets/aircraft/c172sp:c172sp_preview",
         "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
         "//assets/sky:atmosphere",

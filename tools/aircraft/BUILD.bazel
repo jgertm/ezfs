@@ -24,3 +24,10 @@ py_library(
     imports = [".", "../blender"],
     visibility = ["//visibility:public"],
 )
+
+py_binary(
+    name = "manifest",
+    srcs = ["manifest.py"],
+    legacy_create_init = 0,
+    visibility = ["//visibility:public"],
+)

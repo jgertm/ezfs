@@ -82,6 +82,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
         Some("glb") => "model/gltf-binary",
+        Some("png") => "image/png",
         // Terrain data, already compressed, and pages of the terrain
         // index, which are digests and do not compress.
         Some("ter" | "geoid" | "page") => BINARY,
