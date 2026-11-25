@@ -425,14 +425,123 @@ published, measured and estimated, and anything a reader would otherwise
 get wrong (which attitude the published height applies to, what the
 documents contradict).
 
+### Checklist
+
+Six independent attempts at the same second aircraft, by six different
+agents from the same starting point, all passed every test. Two looked
+like the aircraft. This list is what separated them; the tests do not
+catch most of it, so go through it by hand and answer each point in the
+aircraft's README or the final report.
+
+**Sources**
+
+- [ ] Looked for a dimensioned manufacturer's drawing before reading any
+      shape by eye: the maintenance manual, the manufacturer's own
+      scale-model plans, the type certificate's drawings. The one attempt
+      that read a brochure three-view by eye produced an aircraft nobody
+      would recognise.
+- [ ] Read the type certificate data sheets of more than one authority.
+      They print different things: one gave every control travel, another
+      the mean chord and which side the canopy hinges on.
+- [ ] The drawing's scale is checked against its own printed station
+      lines or dimensions, and the residual is stated (the good attempts:
+      14 stations within 5 mm).
+- [ ] The datum is pinned to a named frame, and confirmed by a published
+      arm that lands on the thing it describes (a baggage arm on the
+      baggage door).
+- [ ] The measured planform, integrated, gives the published wing area.
+      State both numbers.
+- [ ] Where the documents disagree with each other, each figure is
+      transcribed as printed, the one the model uses is named, and why.
+      Misprints (a unit conversion that does not work out) are noted,
+      not silently corrected.
+
+**Shape**
+
+- [ ] The fuselage is lofted from the drawn cross-sections at the drawn
+      stations: not a tube, and with no bump or hollow the drawing's side
+      and top outlines do not have.
+- [ ] The canopy follows the fuselage lines and is faired into them. A
+      canopy that sits on top of the fuselage as a separate lump was the
+      most common fault.
+- [ ] Fin, tailplane and wing outlines are the drawn ones, with their
+      fillets, and sit at the drawn heights. Compare the tailplane's
+      height in the side and front views.
+- [ ] Curved outlines have enough points that no facet shows in the
+      previews: wing tips, tail tips, spinner, canopy.
+- [ ] The features the type is recognised by are there: exhausts,
+      intakes, fairings, flap tracks, strakes, lights.
+- [ ] Doors and fairings follow the skin they close. A door is not a flat
+      slab hanging under the wing.
+- [ ] The aircraft stands in the drawing's ground attitude, and in that
+      attitude its height is the published one. Say which attitude the
+      published height applies to.
+- [ ] The thrust line is tilted as drawn, if it is.
+
+**Moving parts**
+
+- [ ] Every travel the data sheet prints has a part, or a line saying why
+      not (fixed by a service bulletin, geometry not published).
+- [ ] A surface with several published motions (a tab that trims, is
+      geared to its surface and moves with the airbrake) is nested nodes
+      on one hinge, one per motion.
+- [ ] Retracted, every wheel is inside its well and behind its doors.
+      Look from below.
+- [ ] Everything not modelled is listed, with the reason.
+
+**Checking**
+
+- [ ] A `[[checks.dimension]]` for every published overall dimension,
+      wheel base, track and the datum.
+- [ ] Each of these, broken on purpose in a scratch copy, fails the model
+      test for the right reason: a hinge direction, an overall dimension,
+      the ground attitude.
+- [ ] A four-view (side, top, front, quarter) is put beside the drawing
+      and beside photographs, and every difference found is fixed or
+      listed. Then the same for gear up from below, and for the
+      deflected pose.
+- [ ] The joints are looked at close up with `details`.
+
+**Flight model**
+
+- [ ] No number is carried over from another aircraft. What is not
+      published is derived from this aircraft's geometry, or estimated,
+      and marked as such.
+- [ ] A flight test made to pass by adjusting gear springs or thrust
+      until the aircraft takes off shows only that it takes off. Say so;
+      do not present it as performance.
+- [ ] What the aircraft needs that the schema cannot express is listed,
+      item by item. That list is a deliverable: it is how the schema
+      grows.
+
+**Report**
+
+- [ ] Sources; what is published, measured and estimated; what is left
+      out; what the documents contradict; what changed in the shared
+      tools and why; the schema gaps; and where the pictures are. The
+      pictures are build outputs, not files in a temporary directory.
+
+**Tools this needs that do not exist yet.** All six attempts had to add
+the first of these, and the better ones the rest; none of that work is
+on the main line. Add them with the next aircraft, as [below](#if-the-tools-do-not-fit):
+
+- a `diameter` measure about a part's spin axis: a propeller with an odd
+  number of blades has no extent along one axis that equals its disc;
+- a ground attitude in `[checks.ground]`, so heights and the
+  wheels-on-ground test are measured square to a pitched ground;
+- a four-view target and extra posed previews (gear up) from
+  `aircraft_model`;
+- a check of the retracted pose, following a wheel through its leg.
+
 ### Done when
 
     bazelisk test //assets/aircraft/<id>:all
     bazelisk build //assets/aircraft/<id>:all
 
-pass, the previews look like the aircraft from every side, the deflected
-previews show every surface moving the right way, and breaking a hinge
-or a dimension on purpose makes the model test fail.
+pass, every point of the checklist above is answered, the previews look
+like the aircraft from every side, the deflected previews show every
+surface moving the right way, and breaking a hinge or a dimension on
+purpose makes the model test fail.
 
 ### If the tools do not fit
 
