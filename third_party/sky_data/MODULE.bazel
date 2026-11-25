@@ -1,0 +1,46 @@
+"""Data the sky is built from. Each file is public and pinned by checksum.
+
+- bsc5: the Yale Bright Star Catalogue, 5th revised edition (Hoffleit and
+  Warren, 1991), as CDS catalogue V/50, from the Harvard mirror of VizieR.
+- cie_1931: the CIE 1931 2° colour-matching functions at 1 nm (CIE
+  018:2019, doi:10.25039/CIE.DS.xvudnb9b).
+- tsis1_hsrs: the TSIS-1 Hybrid Solar Reference Spectrum, version 2, at
+  1 nm (Coddington et al., 2021 and 2023), as CSV from LASP's LISIRD. LISIRD
+  writes the CSV on request from its netCDF; should its writer change, the
+  checksum will, and the numbers should be compared before repinning.
+- ozone: ozone absorption cross-sections from 213 to 1100 nm at eleven
+  temperatures (Serdyuchenko et al. and Gorshelev et al., Atmos. Meas.
+  Tech. 7, 2014), from the University of Bremen.
+"""
+
+module(name = "sky_data")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "bsc5",
+    downloaded_file_path = "catalog.gz",
+    integrity = "sha256-PcRLHpC+j75bzHZWAyVg9RJ1+YXH4/eDyQKOGDjse+0=",
+    url = "https://vizier.cfa.harvard.edu/ftp/cats/V/50/catalog.gz",
+)
+
+http_file(
+    name = "cie_1931",
+    downloaded_file_path = "CIE_xyz_1931_2deg.csv",
+    integrity = "sha256-+mY+NTWn4HY6dFmTofChkusCdaxGrS0b79diaEHnE8E=",
+    url = "https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv",
+)
+
+http_file(
+    name = "tsis1_hsrs",
+    downloaded_file_path = "tsis1_hsrs_1nm.csv",
+    integrity = "sha256-HPOwfmrJZpxCmtfOnpLVDf10FCLvz/+j0eDutfkBYW8=",
+    url = "https://lasp.colorado.edu/lisird/latis/dap/tsis1_hsrs_1nm.csv",
+)
+
+http_file(
+    name = "ozone",
+    downloaded_file_path = "serdyuchenkogorshelev5digits.dat",
+    integrity = "sha256-TfvwIbdGUSwZLfXw1DxUzubqO0Nlu0kLz27TR/DOcJI=",
+    url = "https://www.iup.uni-bremen.de/gruppen/molspec/downloads/serdyuchenkogorshelev5digits.dat",
+)

@@ -1,0 +1,28 @@
+# The sky the page loads: the stars, and the atmosphere's coefficients.
+# Both are worked out from published data when the simulator is built;
+# `sky/src/stars.rs` and `sky/src/atmosphere.rs` say how and from what.
+
+genrule(
+    name = "stars",
+    srcs = [
+        "@sky_data//:bsc5",
+        "@sky_data//:cie_1931",
+    ],
+    outs = ["stars.bin"],
+    cmd = "$(execpath //sky:stars) --catalogue $(execpath @sky_data//:bsc5) --cie $(execpath @sky_data//:cie_1931) --out $@",
+    tools = ["//sky:stars"],
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "atmosphere",
+    srcs = [
+        "@sky_data//:tsis1_hsrs",
+        "@sky_data//:cie_1931",
+        "@sky_data//:ozone",
+    ],
+    outs = ["atmosphere.json"],
+    cmd = "$(execpath //sky:atmosphere) --sun $(execpath @sky_data//:tsis1_hsrs) --cie $(execpath @sky_data//:cie_1931) --ozone $(execpath @sky_data//:ozone) --out $@",
+    tools = ["//sky:atmosphere"],
+    visibility = ["//visibility:public"],
+)

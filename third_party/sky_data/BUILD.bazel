@@ -1,0 +1,10 @@
+[alias(
+    name = name,
+    actual = "@%s//file" % name,
+    visibility = ["//visibility:public"],
+) for name in [
+    "bsc5",
+    "cie_1931",
+    "tsis1_hsrs",
+    "ozone",
+]]

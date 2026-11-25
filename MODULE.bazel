@@ -32,6 +32,14 @@ local_path_override(
     path = "third_party/natural_earth",
 )
 
+# Star catalogue, colour-matching functions and the spectra the
+# atmosphere is worked out from, likewise.
+bazel_dep(name = "sky_data")
+local_path_override(
+    module_name = "sky_data",
+    path = "third_party/sky_data",
+)
+
 # Headless Chrome with a software WebGPU, likewise. Tests drive the real
 # page with it; nothing has to be installed on the machine.
 bazel_dep(name = "chrome")

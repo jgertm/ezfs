@@ -1,0 +1,71 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+rust_library(
+    name = "sky",
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/bin/**"],
+    ),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "sky_test",
+    size = "small",
+    crate = ":sky",
+    edition = "2024",
+)
+
+# Build tools: run by //assets/sky, not by hand.
+rust_binary(
+    name = "stars",
+    srcs = ["src/bin/stars.rs"],
+    edition = "2024",
+    visibility = ["//assets/sky:__pkg__"],
+    deps = [
+        ":sky",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+    ],
+)
+
+rust_binary(
+    name = "atmosphere",
+    srcs = ["src/bin/atmosphere.rs"],
+    edition = "2024",
+    visibility = ["//assets/sky:__pkg__"],
+    deps = [
+        ":sky",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+# The stars and the atmosphere the build makes, against the real ones.
+rust_test(
+    name = "data_test",
+    size = "small",
+    srcs = ["tests/data.rs"],
+    data = [
+        "//assets/sky:atmosphere",
+        "//assets/sky:stars",
+    ],
+    edition = "2024",
+    env = {
+        "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
+        "STARS": "$(rootpath //assets/sky:stars)",
+    },
+    deps = [
+        ":sky",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
