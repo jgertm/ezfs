@@ -310,6 +310,36 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64) -> Vec<Offer> {
     offers
 }
 
+/// How long a machine that was turned down stays turned down.
+const REMEMBERED: Duration = Duration::from_secs(7 * 24 * 3600);
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+/// The machines turned down in the last week, from `rejected` in the
+/// state directory: a line `<machine> <unix time> <why>` for each. A host
+/// that was slow or never came up is likely to be so again.
+fn rejected(config: &Config) -> Vec<u64> {
+    let text = std::fs::read_to_string(config.state_dir().join("rejected")).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let machine = words.next()?.parse().ok()?;
+            let when: u64 = words.next()?.parse().ok()?;
+            (now().saturating_sub(when) < REMEMBERED.as_secs()).then_some(machine)
+        })
+        .collect()
+}
+
+fn reject(config: &Config, machine: u64, why: &str) {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(config.state_dir().join("rejected"));
+    if let Ok(mut file) = file {
+        let _ = writeln!(file, "{machine} {} {}", now(), why.replace('\n', " "));
+    }
+}
+
 pub fn blocking<T>(work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     // The vast.ai client is blocking: curl, a request at a time.
     tokio::task::block_in_place(work)
@@ -330,7 +360,7 @@ pub async fn rent(config: &Config, vast: &Vast) -> Result<Worker, String> {
         min_ram_gb: config.min_ram_gb,
         avoid: &config.avoid_countries,
     };
-    let mut tried = Vec::new();
+    let mut tried = rejected(config);
     let mut why = Vec::new();
     for attempt in 1..=config.attempts {
         let offers = blocking(|| vast.offers(&wanted)).map_err(|e| format!("looking for offers: {e}"))?;
@@ -370,6 +400,7 @@ pub async fn rent(config: &Config, vast: &Vast) -> Result<Worker, String> {
             Err(e) => {
                 crate::log(&format!("  instance {instance} on machine {}: {e}; destroying it", offer.machine));
                 why.push(format!("machine {}: {e}", offer.machine));
+                reject(config, offer.machine, &e.to_string());
                 if let Err(e) = blocking(|| vast.destroy(instance)) {
                     crate::log(&format!("  could not destroy instance {instance}: {e}"));
                 }

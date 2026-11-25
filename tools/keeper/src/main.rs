@@ -140,8 +140,9 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 420)]
     start_deadline: u64,
 
-    /// How many hosts to try before failing the build's remote work.
-    #[arg(long, global = true, default_value_t = 3)]
+    /// How many hosts to try before failing the build's remote work. A
+    /// host turned down is not tried again for a week.
+    #[arg(long, global = true, default_value_t = 5)]
     attempts: u32,
 
     /// Minutes an instance runs on without hearing from the keeper
