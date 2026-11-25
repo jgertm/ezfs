@@ -109,9 +109,32 @@ const STILL: f64 = 0.02;
 struct Excursion {
     /// Its values while away.
     samples: Vec<f64>,
+    /// The least and the greatest value it has had since it left.
+    low: f64,
+    high: f64,
+    /// For how many snapshots it has not moved.
+    still_for: u32,
     /// Where it came to rest afterwards.
     rest: Option<f64>,
 }
+
+impl Excursion {
+    /// Whether the axis has been well to both sides of 0 after starting
+    /// from exactly 0. That is an axis the browser had not seen move: it
+    /// reported 0, whatever the axis rested at, and the first movement
+    /// showed where it really was. A trigger that rests at -1 and has
+    /// never been touched goes 0, -1, up to +1 while pressed, and back
+    /// to -1. Where it started says nothing of where it rests.
+    fn was_unseen(&self, base: f64) -> bool {
+        base == 0.0 && self.low < -MOVED && self.high > MOVED
+    }
+}
+
+/// How many snapshots an axis that was unseen has to hold still for
+/// before that is taken for its rest: longer than anyone holds a trigger
+/// down who was asked to press it and let go, about three quarters of a
+/// second.
+const SETTLED: u32 = 45;
 
 /// A setup under way.
 #[derive(Clone, Debug, PartialEq)]
@@ -229,16 +252,28 @@ pub fn advance(setup: Setup, pad: &Pad) -> Setup {
     }
     let mut setup = setup;
     let now = axes(pad);
+    let down = buttons(pad);
+    // A trigger that is a button as well is not let go of while the
+    // button is down, wherever its axis is holding still.
+    let holding = setup.pressed.iter().any(|&button| down.get(button).copied().unwrap_or(false))
+        || down.iter().enumerate().any(|(button, down)| *down && !setup.base_buttons.get(button).copied().unwrap_or(false));
     for (axis, &value) in now.iter().enumerate() {
         let base = setup.base_axes.get(axis).copied().unwrap_or(0.0);
         let still = (value - setup.last_axes.get(axis).copied().unwrap_or(value)).abs() < STILL;
         let away = (value - base).abs() > MOVED;
         match setup.moved.get_mut(&axis) {
             Some(excursion) if excursion.rest.is_none() => {
+                excursion.low = excursion.low.min(value);
+                excursion.high = excursion.high.max(value);
+                excursion.still_for = if still { excursion.still_for + 1 } else { 0 };
                 let full = extent(&excursion.samples, base);
-                // Back, or at least half of the way and staying there: a
-                // trigger that the browser had at 0 comes to rest at -1.
-                if (value - full).abs() > (full - base).abs() / 2.0 {
+                if excursion.was_unseen(base) {
+                    // Its rest is where it stays once it is let go of.
+                    if excursion.still_for >= SETTLED && !holding {
+                        excursion.rest = Some(value);
+                    }
+                } else if (value - full).abs() > (full - base).abs() / 2.0 {
+                    // Back, or at least half of the way and staying there.
                     excursion.rest = still.then_some(value);
                 } else if away && excursion.samples.len() < 4096 {
                     excursion.samples.push(value);
@@ -246,12 +281,12 @@ pub fn advance(setup: Setup, pad: &Pad) -> Setup {
             }
             Some(_) => {}
             None if away => {
-                setup.moved.insert(axis, Excursion { samples: vec![value], rest: None });
+                let moved = Excursion { samples: vec![value], low: value, high: value, still_for: 0, rest: None };
+                setup.moved.insert(axis, moved);
             }
             None => {}
         }
     }
-    let down = buttons(pad);
     for (button, _) in down.iter().enumerate().filter(|(_, down)| **down) {
         if !setup.base_buttons.get(button).copied().unwrap_or(false) {
             setup.pressed.insert(button);
@@ -283,8 +318,15 @@ pub fn advance(setup: Setup, pad: &Pad) -> Setup {
         .filter(|(axis, _)| !(for_button && sticks.contains(axis)))
         .map(|(&axis, excursion)| {
             let base = setup.base_axes.get(axis).copied().unwrap_or(0.0);
-            let full = extent(&excursion.samples, base);
-            (Raw::Axis { axis, rest: excursion.rest.unwrap_or(base), full }, (full - base).abs())
+            let rest = excursion.rest.unwrap_or(base);
+            // An axis that was unseen went to the end of its travel
+            // that is furthest from where it turned out to rest.
+            let full = if excursion.was_unseen(base) {
+                if (excursion.high - rest).abs() > (excursion.low - rest).abs() { excursion.high } else { excursion.low }
+            } else {
+                extent(&excursion.samples, base)
+            };
+            (Raw::Axis { axis, rest, full }, (full - rest).abs().max((full - base).abs()))
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(raw, _)| raw);
@@ -581,8 +623,34 @@ mod tests {
         let unseen = with(&[(4, 0.0)], &[]);
         let step = Step { control: Control::Button(7), ask: BUTTONS[7], what: "" };
         let setup = Setup { steps: vec![step], ..begin(&unseen) };
-        let travel = [0.3, 0.8, 1.0, 1.0, 0.4, -0.5, -1.0, -1.0];
-        let setup = travel.iter().fold(setup, |setup, &value| advance(setup, &with(&[(4, value)], &[])));
+        let press = [0.3, 0.8, 1.0, 1.0, 0.4, -0.5];
+        let travel = press.into_iter().chain([-1.0; 60]);
+        let setup = travel.fold(setup, |setup, value| advance(setup, &with(&[(4, value)], &[])));
+        assert_eq!(setup.found, [Some(Raw::Axis { axis: 4, rest: -1.0, full: 1.0 })]);
+    }
+
+    #[test]
+    fn an_unseen_trigger_held_down_is_not_taken_to_rest_there() {
+        // As the 8BitDo Ultimate 2C's did: the first report puts the
+        // axis at its rest, -1; it is pressed to +1 and held for a
+        // while, with its button down, and let go.
+        let unseen = with(&[(4, 0.0)], &[]);
+        let step = Step { control: Control::Button(7), ask: BUTTONS[7], what: "" };
+        let setup = Setup { steps: vec![step.clone()], ..begin(&unseen) };
+        let rising = [-0.99, -0.6, 0.2, 0.9].map(|value| with(&[(4, value)], &[9]));
+        let held = vec![with(&[(4, 1.0)], &[9]); 120];
+        let falling = [0.3, -0.7].map(|value| with(&[(4, value)], &[]));
+        let rested = vec![with(&[(4, -1.0)], &[]); 60];
+        let setup = rising.iter().chain(&held).fold(setup, advance);
+        assert_eq!(setup.found, [], "taken while still held down");
+        let setup = falling.iter().chain(&rested).fold(setup, advance);
+        assert_eq!(setup.found, [Some(Raw::Axis { axis: 4, rest: -1.0, full: 1.0 })]);
+
+        // And without a button to say so, a short hold is told from rest
+        // by how long it lasts.
+        let setup = Setup { steps: vec![step], ..begin(&unseen) };
+        let pressed = [-0.99, 0.2, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0].map(|value| with(&[(4, value)], &[]));
+        let setup = pressed.iter().chain(&rested).fold(setup, advance);
         assert_eq!(setup.found, [Some(Raw::Axis { axis: 4, rest: -1.0, full: 1.0 })]);
     }
 

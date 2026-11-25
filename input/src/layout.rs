@@ -123,12 +123,13 @@ pub struct Known {
 pub const KNOWN: &[Known] = &[Known {
     // Firefox's form of the id: vendor, product, name.
     id_contains: "2dc8-301b-8BitDo Ultimate 2C Wireless",
-    source: "the owner's ?pad readout after setting the pad up, Firefox 160 on macOS, 2026-11-25. \
-             The triggers rest at +1 and go to -1; the d-pad is a hat on axis 0, of which only up \
-             and down were asked for.",
+    source: "the owner's ?pad readout after setting the pad up, Firefox 160 on macOS, 2026-11-25, \
+             with the triggers' ends exchanged: the setup of that day took a trigger held down for \
+             its rest. They rest at -1 and go to +1, on axes 6 (left) and 5 (right); the d-pad is \
+             a hat on axis 0, of which only up and down were asked for.",
     layout: r#"{"axes":[{"axis":1,"invert":false},{"axis":2,"invert":false},{"axis":3,"invert":false},null],
         "buttons":[{"Button":0},{"Button":1},{"Button":3},{"Button":4},{"Button":6},{"Button":7},
-        {"Axis":{"axis":6,"rest":1.0,"full":-1.0}},{"Axis":{"axis":5,"rest":1.0,"full":-1.0}},
+        {"Axis":{"axis":6,"rest":-1.0,"full":1.0}},{"Axis":{"axis":5,"rest":-1.0,"full":1.0}},
         {"Button":10},{"Button":11},null,null,
         {"Hat":{"axis":0,"at":[-1.0],"within":0.2857142857142857}},
         {"Hat":{"axis":0,"at":[0.1428571428571428],"within":0.2857142857142857}},null,null,null]}"#,
@@ -176,8 +177,7 @@ mod tests {
         // Exactly 0 is an axis the browser has not seen move yet: the
         // trigger is not half pressed, it has not been touched.
         assert_eq!(pressed(&trigger, &raw(&[0.0], &[])), 0.0);
-        // The same for one that rests at the other end, as the 8BitDo
-        // Ultimate 2C's do.
+        // The same for one that rests at the other end.
         let upside_down = Source::Axis { axis: 0, rest: 1.0, full: -1.0 };
         assert_eq!(pressed(&upside_down, &raw(&[0.0], &[])), 0.0);
         assert_eq!(pressed(&upside_down, &raw(&[1.0], &[])), 0.0);
