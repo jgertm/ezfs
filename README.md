@@ -270,7 +270,7 @@ change; the rest every frame:
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera | 256×512 |
 | aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
 | scene | every frame | terrain, the aircraft, then the sky and the stars where nothing else is | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
-| meter | every frame | the scene's average luminance, read back for the exposure | 1 pixel |
+| meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
 | tonemap | every frame | the scene through night vision and the tone curve | the canvas |
 
 All the tables are 16-bit floats. Every pass is a full-screen triangle
@@ -306,8 +306,11 @@ that WebGL2, which has no compute shaders, draws the same.
 - **Sky light.** The ambient light on a surface is the sky's
   irradiance at its height and sun angle from the irradiance table, plus
   light from the ground below; a mirror sees the sky-view table. The
-  sky's own light at night, airglow and faint stars, is a constant
-  luminance from Krisciunas and Schaefer (1991).
+  sky's own light at night, airglow and faint stars, is the dark sky of
+  Krisciunas and Schaefer (1991), brighter towards the horizon where a
+  line of sight crosses more of the glowing layer, dimmed by the air
+  along it, and lighting the air itself so that the horizon of a
+  moonless night is not black.
 - **The stars** are the 9,096 of the Yale Bright Star Catalogue, each a
   blur of a few pixels with the illuminance of its magnitude, its colour
   from its B-V index, dimmed by the air and outshone by the sky by day.
@@ -329,22 +332,38 @@ that WebGL2, which has no compute shaders, draws the same.
   frame. What it misses: terrain finer than 60 m does not cast shadows,
   nor terrain more than 46 km towards the sun, and nothing but the
   aircraft casts a shadow on the aircraft but the terrain.
-- **Exposure** follows a light meter, as an eye adapts: the mean log
-  luminance of the 50th to 95th percentile of the picture, read back a
-  few frames late, sets an exposure value at ISO 100 that gives it the
-  tone curve's middle grey by day and a darker key by night
-  (`render/src/metering.rs`). Flying, the exposure follows over a
-  fraction of a second; in a still picture it jumps there, and the page
-  says the picture is settled only once it has.
+- **Exposure** follows a light meter, as an eye adapts
+  (`render/src/metering.rs`). The meter, read back a few frames late,
+  gives the picture's log-average luminance and the illuminance where the
+  camera is. The eye adapts to the first, but never to less than the
+  middle grey that the second gives by ISO 2720, so that black space
+  behind the earth or a night sky does not set it, nor a frame full of
+  white paint. By day that luminance is exposed to the tone curve's
+  middle grey. By night the picture darkens as the eye's sensitivity
+  stops keeping up with the light: by the threshold-versus-intensity
+  curves of rods and cones of Ferwerda et al. (1996), three quarters of
+  their darkening taken, so that a moonless night is darker than a
+  moonlit one, both darker than day, and the moonless one is still in
+  sight on a display. Flying, the exposure follows over a fraction of a
+  second; in a still picture it jumps there, and the page says the
+  picture is settled only once it has.
 - **Night vision.** In dim light colour fades and turns blue, as the rods
   take over from the cones (Krawczyk, Myszkowski and Seidel, 2005), in
-  `render/shaders/tonemap.wgsl`.
+  `render/shaders/tonemap.wgsl`. It changes colour, not brightness.
 - **Tone curve.** `render/shaders/tonemap.wgsl` maps the exposed scene to
   the display with Stephen Hill's fit of the ACES reference rendering and
-  output transforms, then encodes it as sRGB. The scene is stored
-  already multiplied by the exposure, which keeps the sun's disc within
-  what 16-bit floats hold and a night sky above where they lose
-  precision.
+  output transforms, then encodes it as sRGB. Below 2.1 stops under
+  middle grey the fit's toe, which reaches black 6 stops under, is
+  replaced by a straight line through it, so that night is dark and not
+  black.
+- **The scene's target** holds light already multiplied by the
+  exposure, which keeps the sun's disc within what 16-bit floats hold and
+  a night sky above where they lose precision, and compressed as
+  c / (1 + max(c)) (Karis, 2013), so that the four samples of a pixel
+  average as they will be shown. The sky's discs, the sun and the moon,
+  shaded once a pixel, are mixed with the sky by how much of the pixel
+  they cover in that form too: a disc thousands of times brighter than
+  white has an edge, not a block of white pixels.
 - **Depth** on WebGPU is reversed with no far plane: 1 at the near plane,
   0.2 m, falling towards 0 at infinity, in 32-bit floats. That tells
   centimetres apart at the horizon and lets the GPU reject hidden
@@ -524,9 +543,11 @@ hidden in the code: the module named says the same.
     lower, as from an aircraft. Sunlight is not bent on its way through
     the air, and the sun's disc is neither flattened at the horizon nor
     darker at its limb.
-  - The night sky's own light is one constant luminance, 22.0 V mag per
-    square arcsecond, grey: no Milky Way, no zodiacal light, no light
-    pollution, and no airglow varying with the solar cycle.
+  - The night sky's own light is Krisciunas and Schaefer's dark sky of
+    22.0 V mag per square arcsecond at the zenith, grey: no Milky Way, no
+    zodiacal light, no light pollution, and no airglow varying with the
+    solar cycle. The air it lights is taken as lit evenly by it, and as
+    scattering all it takes out.
   - The moon is lit by the sun alone: no earthshine on its dark part, and
     no lunar eclipse. Moonlight has the sun's colour. Its brightness law
     leaves out the surge within 7 degrees of full. The moon casts no
@@ -541,8 +562,10 @@ hidden in the code: the module named says the same.
   terrain more than 46 km away towards the sun; the moon casts none; only
   the aircraft and the terrain cast shadows on the aircraft.
 - **Exposure**: the eye's quick adaptation is modelled, its slow dark
-  adaptation over tens of minutes is not. How much darker a night looks
-  than a day is a choice (`render/src/metering.rs`).
+  adaptation over tens of minutes is not. How much of Ferwerda's
+  darkening of night is shown, three quarters, is a choice for a display
+  of 100 cd/m² (`render/src/metering.rs`), as is where the tone curve's
+  toe begins.
 
 ## Aircraft
 
@@ -655,6 +678,10 @@ them as they are needed, starting from the two tiles that cover the world.
 - **Triangles.** A tile is drawn a quarter at a time, each quarter with
   as few triangles as hold its shape to within a pixel: flat ground and
   open water take very few, a shoreline or a ridge keeps them all.
+  Where a quarter meets another drawn with fewer, or a tile meets one at
+  another level, their edges do not quite meet; a skirt hangs under
+  every edge of every quarter to close the gap, or the eye would see
+  through it to whatever is under the ground.
 - **Loading.** Built for a slow link, where the cost is round trips, not
   bytes. Everything the first frame needs is asked for at once. From
   nothing, the terrain takes three round trips: the root of the terrain

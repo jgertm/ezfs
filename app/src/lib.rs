@@ -108,6 +108,9 @@ struct Measuring {
     /// How many frames to time, and the timing under way.
     frames: Option<u32>,
     bench: Option<measure::Bench>,
+    /// Pixels to read, and whether they have been asked for.
+    probe: Vec<(u32, u32)>,
+    probe_asked: bool,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -301,9 +304,11 @@ fn frame(app: &mut App, now: f64) {
         if !settled {
             // What was measured was of a picture that is no longer the one.
             let Measuring { overdraw, frames, .. } = app.measuring;
+            let probe = std::mem::take(&mut app.measuring.probe);
             app.measuring = Measuring {
                 overdraw,
                 frames,
+                probe,
                 ..Measuring::default()
             };
             set_body(&app.window, "data-stats", None);
@@ -340,13 +345,26 @@ fn frame(app: &mut App, now: f64) {
                 app.hud.set("status", &e);
             }
         }
+        // With the picture settled, have the pixels asked for read, once.
+        if settled && !app.measuring.probe.is_empty() && !app.measuring.probe_asked {
+            app.measuring.probe_asked = true;
+            if let Err(e) = app.renderer.probe(&app.measuring.probe) {
+                app.hud.set("status", &e);
+            }
+        }
+        let probe_view = (view.camera_pos, view.camera_rot, view.fov_y, view.sun.direction, view.moon.direction, app.exposure.ev100);
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
             ev100: app.exposure.ev100,
             ..view
         });
-        if let Some(luminance) = stats.metered {
-            app.exposure = render::metering::update(app.exposure, luminance, dt, app.still);
+        if let Some(luminances) = &stats.probed {
+            let (width, height) = app.renderer.size();
+            let reading = measure::probe(&app.measuring.probe, luminances, probe_view, width, height);
+            set_body(&app.window, "data-probe", serde_json::to_string(&reading).ok().as_deref());
+        }
+        if let Some(reading) = stats.metered {
+            app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
         }
         // Nothing was drawn if the surface was not ready; keep the last counts.
         if !stats.passes.is_empty() {
@@ -773,6 +791,7 @@ async fn run() -> Result<(), JsValue> {
         measuring: Measuring {
             overdraw: start.overdraw,
             frames: start.bench,
+            probe: start.probe.clone(),
             ..Measuring::default()
         },
     }));

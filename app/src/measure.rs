@@ -9,6 +9,9 @@
 //! - `data-bench`, with `?bench=<frames>`, set once that many frames
 //!   have been timed: a `perf::Measured` as JSON.
 //!
+//! - `data-probe`, with `?probe=x,y;...`, set once the picture is settled
+//!   and the pixels have been read: what `Probe` holds, as JSON.
+//!
 //! Timing starts when the picture is complete. The scene should be
 //! paused, so that every frame draws the same thing; the page draws
 //! every frame regardless. The first frames are left out, while the
@@ -155,4 +158,67 @@ pub fn result(bench: &Bench, counts: Counts) -> Option<Measured> {
         gpu_ms: bench.passes.iter().enumerate().filter_map(pass_times).collect(),
         gpu_total_ms: distribution(totals),
     })
+}
+
+/// Pixels of the scene as drawn, before the tone curve, for tests that
+/// check what is drawn against the real world. Directions are in the
+/// camera's local axes: east, north, up.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Probe {
+    /// The exposure the picture was settled at.
+    pub ev100: f32,
+    /// Towards the sun and the moon.
+    pub sun: [f64; 3],
+    pub moon: [f64; 3],
+    pub points: Vec<Point>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Point {
+    pub pixel: (u32, u32),
+    /// The direction the pixel's centre looks in.
+    pub direction: [f64; 3],
+    /// Luminance, cd/m², as linear sRGB, and its Y.
+    pub rgb: [f32; 3],
+    pub luminance: f32,
+}
+
+/// What the probed pixels show, from the camera they were drawn with:
+/// its position, rotation and vertical field of view, the sun's and the
+/// moon's directions and the exposure.
+pub fn probe(
+    pixels: &[(u32, u32)],
+    luminances: &[glam::Vec3],
+    (camera, rotation, fov_y, sun, moon, ev100): (glam::DVec3, glam::Quat, f32, glam::Vec3, glam::Vec3, f32),
+    width: u32,
+    height: u32,
+) -> Probe {
+    let local = sim::geodesy::local(camera);
+    let to_enu = |v: glam::DVec3| {
+        let ned = local.frame.inverse() * v;
+        [ned.y, ned.x, -ned.z]
+    };
+    let tan = (fov_y as f64 / 2.0).tan();
+    let aspect = width as f64 / height as f64;
+    let rotation = rotation.as_dquat();
+    Probe {
+        ev100,
+        sun: to_enu(sun.as_dvec3()),
+        moon: to_enu(moon.as_dvec3()),
+        points: pixels
+            .iter()
+            .zip(luminances)
+            .map(|(&(x, y), l)| {
+                let ndc_x = (x as f64 + 0.5) / width as f64 * 2.0 - 1.0;
+                let ndc_y = 1.0 - (y as f64 + 0.5) / height as f64 * 2.0;
+                let ray = rotation * glam::DVec3::new(ndc_x * tan * aspect, ndc_y * tan, -1.0);
+                Point {
+                    pixel: (x, y),
+                    direction: to_enu(ray.normalize()),
+                    rgb: l.to_array(),
+                    luminance: l.dot(glam::Vec3::new(0.2126, 0.7152, 0.0722)),
+                }
+            })
+            .collect(),
+    }
 }

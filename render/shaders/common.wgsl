@@ -264,13 +264,16 @@ fn lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, up: vec3
     return lights + indirect;
 }
 
-// The largest value the scene's target is given. Its format, Rgba16Float,
-// holds up to 65504; only the sun's disc comes near.
-const BRIGHTEST = 60000.0;
-
 // A luminance as the scene's target stores it: multiplied by the
 // camera's exposure, so that the values kept are near 1 whatever the
-// light and the 16-bit floats are used where they are finest.
+// light, then compressed as c / (1 + max(c)) so that what the four
+// samples of a pixel average to is what they would after the tone curve
+// (Karis, "Tone mapping", 2013,
+// https://graphicrants.blogspot.com/2013/12/tone-mapping.html). Without
+// it a pixel that the sun's or the moon's disc only touches is still far
+// brighter than white, and the disc's edge is a block of white pixels.
+// The tone curve undoes it (`decoded` in tonemap.wgsl), as does anything
+// that reads the scene back.
 //
 // With COUNT the scene is not drawn but counted: every fragment writes 1,
 // which is added up to tell how much of the picture each draw shades.
@@ -279,8 +282,16 @@ fn exposed(luminance: vec3f) -> vec4f {
 #if COUNT
     return vec4f(1.0);
 #else
-    return vec4f(clamp(luminance * frame.exposure.x, vec3f(0.0), vec3f(BRIGHTEST)), 1.0);
+    return vec4f(compressed(luminance), 1.0);
 #endif
+}
+
+// A luminance exposed and compressed as `exposed` stores it. Things that
+// cover only part of a pixel, the discs of the sun and the moon, are
+// mixed with what is behind them in this form.
+fn compressed(luminance: vec3f) -> vec3f {
+    let c = max(luminance * frame.exposure.x, vec3f(0.0));
+    return c / (1.0 + max(max(c.r, c.g), c.b));
 }
 
 // What a fragment of a surface writes: its colour, and on WebGL2 its
@@ -315,6 +326,15 @@ const BEHIND = 1.0;
 fn fs_out_behind(luminance: vec3f) -> FsOut {
     return FsOut(exposed(luminance), BEHIND);
 }
+
+// The same for a colour already in the target's form, `compressed`.
+fn fs_out_behind_stored(stored: vec3f) -> FsOut {
+#if COUNT
+    return FsOut(vec4f(1.0), BEHIND);
+#else
+    return FsOut(vec4f(stored, 1.0), BEHIND);
+#endif
+}
 #else
 struct FsOut {
     @location(0) color: vec4f,
@@ -328,5 +348,13 @@ const BEHIND = 0.0;
 
 fn fs_out_behind(luminance: vec3f) -> FsOut {
     return FsOut(exposed(luminance));
+}
+
+fn fs_out_behind_stored(stored: vec3f) -> FsOut {
+#if COUNT
+    return FsOut(vec4f(1.0));
+#else
+    return FsOut(vec4f(stored, 1.0));
+#endif
 }
 #endif

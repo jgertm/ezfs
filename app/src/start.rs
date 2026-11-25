@@ -8,6 +8,7 @@
 //! | `lat`, `lon` | position, degrees | the runway |
 //! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
 //! | `heading` | true heading, degrees | the runway's |
+//! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
 //! | `speed` | true airspeed when airborne, m/s | 60 |
 //! | `camera` | `chase` or `cockpit` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
@@ -19,6 +20,7 @@
 //! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
+//! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -28,13 +30,15 @@ use sim::{Aircraft, Controls, Earth, Geodetic, State};
 use crate::airport::Site;
 use crate::flight::{Camera, Flight};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Start {
     /// Latitude and longitude, degrees.
     pub place: Option<(f64, f64)>,
     pub agl: f64,
     /// Degrees.
     pub heading: Option<f64>,
+    /// Degrees up, when airborne.
+    pub pitch: f64,
     pub speed: f64,
     pub camera: Camera,
     pub paused: bool,
@@ -56,6 +60,8 @@ pub struct Start {
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
     pub time: Option<f64>,
+    /// Pixels whose luminance to read.
+    pub probe: Vec<(u32, u32)>,
 }
 
 impl Default for Start {
@@ -64,6 +70,7 @@ impl Default for Start {
             place: None,
             agl: 0.0,
             heading: None,
+            pitch: 0.0,
             speed: 60.0,
             camera: Camera::Chase,
             paused: false,
@@ -75,6 +82,7 @@ impl Default for Start {
             pad: false,
             date: None,
             time: None,
+            probe: Vec::new(),
         }
     }
 }
@@ -104,6 +112,17 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "lon" => lon = Some(number(key, value)?),
             "agl" => start.agl = number(key, value)?.max(0.0),
             "heading" => start.heading = Some(number(key, value)?),
+            "pitch" => start.pitch = number(key, value)?.clamp(-90.0, 90.0),
+            "probe" => {
+                let pixel = |p: &str| {
+                    let (x, y) = p.split_once(',')?;
+                    Some((x.parse().ok()?, y.parse().ok()?))
+                };
+                start.probe = value
+                    .split(';')
+                    .map(|p| pixel(p).ok_or_else(|| format!("probe={value}: pixels, as 10,20;30,40")))
+                    .collect::<Result<_, _>>()?;
+            }
             "speed" => start.speed = number(key, value)?,
             "camera" => {
                 start.camera = match value {
@@ -188,8 +207,15 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
+        let state = State::at(Geodetic { lat, lon, height }, heading, start.speed);
+        // Nose up is a turn about the body's right, its y axis.
+        let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians());
         Flight {
-            state: State::at(Geodetic { lat, lon, height }, heading, start.speed),
+            state: State {
+                att,
+                vel: att * glam::DVec3::new(start.speed, 0.0, 0.0),
+                ..state
+            },
             controls: Controls {
                 throttle: 0.6,
                 ..Controls::default()

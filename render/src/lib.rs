@@ -24,8 +24,7 @@ use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 pub use gpu::Renderer;
 
 /// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
-/// prepended to every shader but `meter` and `tonemap`, which stand
-/// alone, and
+/// prepended to every shader but `tonemap`, which stands alone, and
 /// `lut` to those that fill a table. All of them go through
 /// `shader::preprocess`.
 pub const SHADERS: [&str; 16] = [
@@ -238,6 +237,15 @@ pub fn exposure(ev100: f32) -> f32 {
     1.0 / (1.2 * ev100.exp2())
 }
 
+/// What the light meter reads: see shaders/meter.wgsl.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metered {
+    /// The picture's log-average luminance, log2 of cd/m².
+    pub picture: f64,
+    /// The illuminance where the camera is, log2 of lx.
+    pub incident: f64,
+}
+
 /// The work one pass of a frame asked of the GPU.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PassStats {
@@ -302,9 +310,12 @@ pub struct Stats {
     /// ms, in a frame that reports pass times. Not their sum: on a GPU
     /// that defers a pass's work the passes' times overlap.
     pub gpu_frame_ms: Option<f64>,
-    /// The log-average luminance of a recent frame, log2 of cd/m², in
-    /// the frame its reading arrived in: what an exposure is set from.
-    pub metered: Option<f64>,
+    /// The light meter's reading of a recent frame, in the frame it
+    /// arrived in: what an exposure is set from.
+    pub metered: Option<Metered>,
+    /// The pixels asked for with `Renderer::probe`, in the frame they
+    /// arrive in: luminance, cd/m², as linear sRGB.
+    pub probed: Option<Vec<Vec3>>,
 }
 
 impl Stats {

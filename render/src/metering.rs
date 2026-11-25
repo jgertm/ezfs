@@ -1,49 +1,128 @@
-//! The camera's exposure, set from what the scene's light meter reads
+//! The camera's exposure, set from what the light meter reads
 //! (`Stats::metered`), the way an eye adapts.
 //!
-//! The meter gives the scene's log-average luminance L. By day that is
-//! exposed to the tone curve's middle grey, 0.26 before the curve, 0.18
-//! after it (`tonemap.wgsl`), as Reinhard et al. (2002) expose their key.
-//! An eye does not see a night scene as a dim day one, though: the darker
-//! it is, the darker it looks. So the key falls with L, as the square
-//! root of the automatic key value of Krawczyk, Myszkowski and Seidel
-//! ("Perceptual Effects in Real-time Tone Mapping", SCCG 2005, equation
-//! 11), a(L) = 1.03 - 2 / (2 + log10(L + 1)), relative to its value for a
-//! day lit for the sunny-16 rule, 3,900 cd/m², which a camera set to EV
-//! 13.6 shows as middle grey (ISO 12232's standard output sensitivity:
-//! an exposure of 10 / S lx s, at f/16 and 1/100 s). The square root is a
-//! choice, not theirs: their key darkens a moonlit night by 4.5 stops
-//! against day, which on a display leaves the ground black; this
-//! darkens it by 2.2, and the tone curve's night vision makes it look
-//! like night.
+//! The eye adapts to the luminance it sees: the picture's log-average
+//! (Reinhard et al., "Photographic Tone Reproduction for Digital Images",
+//! SIGGRAPH 2002), which the meter reads (shaders/meter.wgsl). But a
+//! picture that is mostly darkness, black space behind the earth's limb
+//! or a night sky over dark ground, does not make the eye that sees it
+//! adapt as if the world were dark: it is adapted to the light the world
+//! is lit by. So the meter also reads the illuminance E where the camera
+//! is, as an incident-light meter would, and the luminance adapted to is
+//! never less than the middle grey that reading gives by ISO 2720 (1974,
+//! "General purpose photographic exposure meters (photoelectric type)"),
+//! L = E K / C, with the calibration constants of a reflected-light meter,
+//! K = 12.5, and of a flat incident-light one, C = 250: one twentieth of
+//! the illuminance. Looking into a sunset, the picture is the brighter;
+//! looking at a sunlit runway, the two agree; looking at the earth from
+//! space, or at a night sky, the light is the brighter.
+//!
+//! By day the luminance adapted to is exposed to the tone curve's middle
+//! grey, 0.26 before the curve and 0.18 after it (tonemap.wgsl).
+//!
+//! An eye does not see a night scene as a dim day one. Below daylight its
+//! sensitivity stops keeping up with the light, and below starlight it
+//! stops growing at all. How far it keeps up is the threshold-versus-
+//! intensity curves of the rods and the cones in Ferwerda, Pattanaik,
+//! Shirley and Greenberg, "A Model of Visual Adaptation for Realistic
+//! Image Synthesis" (SIGGRAPH 1996, equations 1 and 2): the smallest
+//! difference in luminance the adapted eye sees, t(L). Shown to an eye
+//! adapted to a display, a scene adapted to L is to be scaled by the
+//! ratio of thresholds, so the exposure goes as 1 / t(L) rather than
+//! 1 / L. In daylight t is proportional to L (Weber's law) and the two
+//! agree; at night t falls more slowly than L, and so the picture
+//! darkens: by about 3 stops against day for a full-moon night, 9 for a
+//! moonless one.
+//!
+//! On a display of 100 cd/m² that leaves a moonless night entirely
+//! below what it shows. So the exposure takes three quarters of the
+//! model's darkening, in stops: a choice, not Ferwerda's, the most that
+//! leaves the airglow and the stars of a moonless night in sight with the
+//! tone curve's toe (tonemap.wgsl). Less would put a moonless sky above a
+//! moonlit one: its airglow is many times brighter than its starlit
+//! ground, which is most of what the eye adapts to.
 //!
 //! Adaptation takes time: from one reading to the next the exposure goes
 //! a fraction 1 - exp(-dt / τ) of the way to the new one, τ being 0.1 s
 //! for cones and 0.4 s for rods, mixed by the rods' share of vision as
-//! the tone curve's night vision mixes them (Krawczyk et al. 2005). That
-//! is the eye's quick adaptation; its slow dark adaptation, over tens of
-//! minutes, is not modelled. A picture that must not change, `still`,
-//! jumps to it.
+//! the tone curve's night vision mixes them (Krawczyk, Myszkowski and
+//! Seidel, "Perceptual Effects in Real-time Tone Mapping", SCCG 2005).
+//! That is the eye's quick adaptation; its slow dark adaptation, over
+//! tens of minutes, is not modelled. A picture that must not change,
+//! `still`, jumps to it.
 
-/// The exposed value the log-average luminance is given by day, before
-/// the tone curve: its middle grey.
-const DAY_KEY: f64 = 0.26;
+use crate::Metered;
 
-/// The daylight luminance the key is relative to, cd/m².
+/// The exposed value middle grey is given, before the tone curve.
+const KEY: f64 = 0.26;
+
+/// ISO 2720's calibration constants: K for reflected-light meters, C for
+/// flat incident-light ones.
+const K: f64 = 12.5;
+const C: f64 = 250.0;
+
+/// A daylight luminance, cd/m², that the exposure is made to agree with
+/// the eye's at: middle grey on a sunny day, the sunny-16 rule's
+/// 3,900 cd/m².
 const DAY_LUMINANCE: f64 = 3900.0;
 
-/// Krawczyk's automatic key value.
-fn key_value(luminance: f64) -> f64 {
-    1.03 - 2.0 / (2.0 + (luminance + 1.0).log10())
+/// The share of the model's darkening at night that is taken.
+const NIGHT_DARKENING: f64 = 0.75;
+
+/// The luminance the eye adapts to for a reading of the meter, cd/m²:
+/// the picture's log-average, and no less than ISO 2720's middle grey
+/// for the light where the camera is.
+pub fn adapting_luminance(reading: Metered) -> f64 {
+    reading.picture.exp2().max(reading.incident.exp2() * K / C)
 }
 
-/// The exposure value at ISO 100 for a scene of log-average luminance
-/// `2^log2_luminance` cd/m²: the one that gives it the key.
-pub fn target(log2_luminance: f64) -> f32 {
-    let luminance = log2_luminance.exp2();
-    let key = DAY_KEY * (key_value(luminance) / key_value(DAY_LUMINANCE)).sqrt();
-    // render::exposure is 1 / (1.2 * 2^ev); exposed, L is to be the key.
-    (luminance / (1.2 * key)).log2() as f32
+/// log10 of the rods' threshold at a luminance, cd/m²: Ferwerda et al.
+/// (1996), equation 2.
+fn rod_threshold(log_l: f64) -> f64 {
+    if log_l <= -3.94 {
+        -2.86
+    } else if log_l >= -1.44 {
+        log_l - 0.395
+    } else {
+        (0.405 * log_l + 1.6).powf(2.18) - 2.86
+    }
+}
+
+/// log10 of the cones' threshold: Ferwerda et al. (1996), equation 1.
+fn cone_threshold(log_l: f64) -> f64 {
+    if log_l <= -2.6 {
+        -0.72
+    } else if log_l >= 1.9 {
+        log_l - 1.255
+    } else {
+        (0.249 * log_l + 0.65).powf(2.7) - 0.72
+    }
+}
+
+/// log10 of the eye's threshold: whichever of rods and cones sees the
+/// smaller difference.
+fn threshold(luminance: f64) -> f64 {
+    let log_l = luminance.max(1e-12).log10();
+    rod_threshold(log_l).min(cone_threshold(log_l))
+}
+
+/// How many stops darker than a day scene a scene adapted to
+/// `luminance` looks, by Ferwerda's model: 0 in daylight.
+pub fn darkening(luminance: f64) -> f64 {
+    // The exposure going as 1 / L against going as 1 / t, relative to
+    // where they agree.
+    let full = (DAY_LUMINANCE / luminance).log2();
+    let thresholds = (threshold(DAY_LUMINANCE) - threshold(luminance)) * 10f64.log2();
+    (full - thresholds).max(0.0)
+}
+
+/// The exposure value at ISO 100 for a reading of the meter.
+pub fn target(reading: Metered) -> f32 {
+    let luminance = adapting_luminance(reading);
+    // render::exposure is 1 / (1.2 * 2^ev); exposed, middle grey is to
+    // be the key, less the darkening of night.
+    let ev = (luminance / (1.2 * KEY)).log2() + NIGHT_DARKENING * darkening(luminance);
+    ev as f32
 }
 
 /// The rods' share of vision at a luminance, cd/m²: see tonemap.wgsl.
@@ -79,12 +158,12 @@ const SETTLED: f32 = 0.02;
 
 /// The exposure after a reading, `dt` seconds after the last. The first
 /// reading, and every one in a `still` picture, is taken at once.
-pub fn update(exposure: Exposure, log2_luminance: f64, dt: f64, still: bool) -> Exposure {
-    let wanted = target(log2_luminance);
+pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exposure {
+    let wanted = target(reading);
     let ev100 = if still || !exposure.metered {
         wanted
     } else {
-        let share = rods(log2_luminance.exp2());
+        let share = rods(adapting_luminance(reading));
         let tau = share * 0.4 + (1.0 - share) * 0.1;
         exposure.ev100 + (wanted - exposure.ev100) * (1.0 - (-dt / tau).exp()) as f32
     };
@@ -99,29 +178,71 @@ pub fn update(exposure: Exposure, log2_luminance: f64, dt: f64, still: bool) -> 
 mod tests {
     use super::*;
 
-    /// A sunny day is exposed as the sunny-16 rule has it, and night
-    /// darker than a day scaled down.
+    /// A reading of a picture as dark as can be, under an illuminance
+    /// of `e` lx.
+    fn lx(e: f64) -> Metered {
+        Metered {
+            picture: -24.0,
+            incident: e.log2(),
+        }
+    }
+
+    /// Ferwerda's curves join where his pieces meet.
     #[test]
-    fn day_is_exposed_by_the_sunny_16_rule_and_night_darker() {
-        assert!((target(DAY_LUMINANCE.log2()) - 13.6).abs() < 0.05, "{}", target(DAY_LUMINANCE.log2()));
-        // Full moonlight on the ground is about 0.01 cd/m²: 18.6 stops
-        // darker than day, and it is exposed for about two stops less
-        // light than that would give.
-        let moonlit = target(0.01f64.log2());
-        let scaled = 13.6 - (DAY_LUMINANCE / 0.01).log2() as f32;
-        assert!((moonlit - scaled - 2.2).abs() < 0.3, "{moonlit} {scaled}");
+    fn the_thresholds_are_continuous() {
+        for (f, joins) in [(rod_threshold as fn(f64) -> f64, [-3.94, -1.44]), (cone_threshold, [-2.6, 1.9])] {
+            for x in joins {
+                assert!((f(x - 1e-9) - f(x + 1e-9)).abs() < 0.015, "{x}: {} {}", f(x - 1e-9), f(x + 1e-9));
+            }
+        }
+    }
+
+    /// A sunny day is exposed by ISO 2720 for its light: 78 klx, the
+    /// illuminance that makes middle grey the sunny-16 rule's
+    /// 3,900 cd/m², gives EV 13.6.
+    #[test]
+    fn day_is_exposed_for_its_light() {
+        assert!((target(lx(78_000.0)) - 13.6).abs() < 0.05, "{}", target(lx(78_000.0)));
+        // Looking into a bright sky, the picture sets it.
+        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2() };
+        assert!((target(sunset) - 13.6).abs() < 0.05);
+        assert_eq!(darkening(3900.0), 0.0);
+        assert!(darkening(200.0) < 0.1);
+    }
+
+    /// Night is darker than day, and a moonless night darker than a
+    /// moonlit one, by Ferwerda's thresholds halved.
+    #[test]
+    fn night_is_darker_and_starlight_darker_still() {
+        // Full moon high: about 0.25 lx; starlight and airglow about
+        // 0.001 lx.
+        let exposed = |e: f64| {
+            // What middle grey comes to, before the tone curve.
+            let ev = target(lx(e)) as f64;
+            adapting_luminance(lx(e)) / (1.2 * ev.exp2())
+        };
+        let (day, moon, stars) = (exposed(80_000.0), exposed(0.25), exposed(0.001));
+        assert!((day - KEY).abs() < 0.01);
+        assert!(day > 4.0 * moon && moon > 4.0 * stars, "{day} {moon} {stars}");
+        // The model's own darkening: 3.2 stops for the moon, 9 for stars.
+        let moonlit = darkening(adapting_luminance(lx(0.25)));
+        let starlit = darkening(adapting_luminance(lx(0.001)));
+        assert!((moonlit - 3.2).abs() < 0.2 && (starlit - 9.0).abs() < 0.5, "{moonlit} {starlit}");
+        // Still within what a display shows: middle grey above the tone
+        // curve's black.
+        assert!(stars > 0.001, "{stars}");
     }
 
     #[test]
     fn still_pictures_settle_at_once_and_others_adapt() {
-        let night = 0.01f64.log2();
+        let night = lx(0.25);
         let first = update(Exposure::default(), night, 0.016, true);
         assert!(!first.settled);
         let second = update(first, night, 0.016, true);
         assert!(second.settled && second.ev100 == first.ev100);
         // Flying, a change of scene is followed over a fraction of a
         // second.
-        let day = update(Exposure::default(), DAY_LUMINANCE.log2(), 0.016, false);
+        let day = update(Exposure::default(), lx(80_000.0), 0.016, false);
         let later = update(day, night, 0.1, false);
         assert!(later.ev100 < day.ev100 && later.ev100 > target(night));
     }

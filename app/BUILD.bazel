@@ -85,3 +85,27 @@ rust_test(
         "@crates//:serde_json",
     ],
 )
+
+# Draws the sky by day and by night in the pinned headless Chrome and
+# holds its luminance to measurements of the real one.
+rust_test(
+    name = "sky_test",
+    size = "large",
+    srcs = ["tests/sky.rs"],
+    data = [
+        "//assets/sky:atmosphere",
+        "//server",
+    ],
+    edition = "2024",
+    env = {
+        "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
+        "SERVER": "$(rootpath //server)",
+    },
+    # Chrome talks to the server over the loopback interface.
+    tags = ["requires-network"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)

@@ -3,8 +3,8 @@
 //
 // Lines starting with # choose between variants; see render/src/shader.rs.
 
-// The scene, resolved: linear Rec. 709 light times the camera's exposure,
-// as `exposed` in common.wgsl stores it.
+// The scene, resolved: linear Rec. 709 light times the camera's
+// exposure, compressed as `exposed` in common.wgsl stores it.
 @group(0) @binding(0) var scene: texture_2d<f32>;
 
 struct Tone {
@@ -50,9 +50,26 @@ fn tone_curve(exposed: vec3f) -> vec3f {
         vec3f(-0.07367, -0.00605, 1.07602),
     );
     let v = to_aces * exposed;
+    // Below TOE the fit falls faster than the light, to nothing at 0.0034,
+    // 6 stops under middle grey, where it crosses zero: a night scene, all
+    // of it down there, would be black. There it goes as the light does,
+    // through the fit's value at TOE: shadows above it are the fit's.
+    let fitted = rrt_odt(max(v, vec3f(TOE)));
+    let toe = v * (rrt_odt(vec3f(TOE)) / TOE);
+    let curve = select(fitted, toe, v < vec3f(TOE));
+    return clamp(from_aces * curve, vec3f(0.0), vec3f(1.0));
+}
+
+// Where the tone curve's toe begins, exposed: 2.1 stops under the
+// middle grey of 0.26.
+const TOE = 0.06;
+
+// Hill's rational fit of the reference rendering and output transforms,
+// in the ACES primaries.
+fn rrt_odt(v: vec3f) -> vec3f {
     let a = v * (v + 0.0245786) - 0.000090537;
     let b = v * (0.983729 * v + 0.4329510) + 0.238081;
-    return clamp(from_aces * (a / b), vec3f(0.0), vec3f(1.0));
+    return a / b;
 }
 
 // The sRGB encoding of linear light: IEC 61966-2-1:1999.
@@ -68,7 +85,9 @@ fn srgb(light: vec3f) -> vec3f {
 // Real-time Tone Mapping", Spring Conference on Computer Graphics 2005:
 // the rods' share σ = 0.04 / (0.04 + Y) for a luminance Y in cd/m², and
 // their response, the scotopic luminance V = Y (1.33 (1 + (Y + Z) / X) -
-// 1.68), seen in the blue-grey (1.05, 0.97, 1.27).
+// 1.68), seen in the blue-grey (1.05, 0.97, 1.27). V is taken relative to
+// its value for white (D65), 2.57 times Y: the shift is in colour, and
+// how bright night looks is the exposure's business (metering.rs).
 fn night_vision(exposed: vec3f) -> vec3f {
     // sRGB to XYZ (IEC 61966-2-1:1999).
     let xyz = mat3x3f(
@@ -78,13 +97,22 @@ fn night_vision(exposed: vec3f) -> vec3f {
     ) * exposed;
     let y = xyz.y / tone.exposure.x;
     let rods = 0.04 / (0.04 + max(y, 0.0));
-    let scotopic = max(xyz.y * (1.33 * (1.0 + (xyz.y + xyz.z) / max(xyz.x, 1e-9)) - 1.68), 0.0);
+    let scotopic = max(xyz.y * (1.33 * (1.0 + (xyz.y + xyz.z) / max(xyz.x, 1e-9)) - 1.68), 0.0) / 2.57;
     return mix(exposed, scotopic * vec3f(1.05, 0.97, 1.27), rods);
+}
+
+// The scene's exposed light from what its target holds: the inverse of
+// the compression in `exposed` (common.wgsl). 16-bit floats resolve
+// 1 - 1/1024 below 1, so nothing comes back brighter than about 1000
+// times the exposure's middle grey, which is far beyond white.
+fn decoded(stored: vec3f) -> vec3f {
+    let m = min(max(max(stored.r, stored.g), stored.b), 1.0 - 1.0 / 1024.0);
+    return stored / (1.0 - m);
 }
 
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let display = tone_curve(night_vision(textureLoad(scene, vec2i(position.xy), 0).rgb));
+    let display = tone_curve(night_vision(decoded(textureLoad(scene, vec2i(position.xy), 0).rgb)));
 #if ENCODE_SRGB
     // The surface takes encoded values as they are.
     return vec4f(srgb(display), 1.0);

@@ -481,6 +481,22 @@ fn haze(pixel: vec2f, dir: vec3f, distance: f32) -> Haze {
     return Haze(mix(s0, s1, g) / frame.exposure.x, mix(t0, t1, g));
 }
 
+// The light of the night sky itself, airglow and stars too faint to be
+// drawn, in a direction `mu` from the camera's zenith, seen through
+// `transmittance` of air, cd/m². It is brighter towards the horizon, where
+// a line of sight crosses more of the glowing layer high up, and dimmer
+// where the air below takes more of it out: Krisciunas and Schaefer, "A
+// model of the brightness of moonlight", PASP 103, 1033 (1991),
+// equations 2 and 3, B(Z) = B_zen 10^(-0.4 k (X - 1)) X with
+// X = (1 - 0.96 sin² Z)^-1/2, the extinction taken from this atmosphere
+// as the transmittance along the line of sight over that straight up.
+// `frame.night` is B_zen, the zenith's as seen from the ground.
+fn night_sky(mu: f32, transmittance: vec3f) -> vec3f {
+    let x = 1.0 / sqrt(max(1.0 - 0.96 * (1.0 - mu * mu), 0.04));
+    let zenith = transmittance_to_top(camera_radius() - ground_radius(), 1.0);
+    return frame.night.xyz * x * transmittance / max(zenith, vec3f(1e-6));
+}
+
 // The light the air adds along a ray from the camera, up to `distance`
 // metres or the ground, cd/m², and its transmittance, marched in
 // `steps`. With `ground`, where the ray meets the ground the ground at
@@ -499,7 +515,13 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     let moon = camera_light(dir, frame.moon_dir.xyz, frame.moon_dir.w);
     let start = advance(r, mu, sun, moon, path.x);
     let g = march(start.r, start.mu, end - path.x, bottom, start.first, start.second, steps, false);
-    var added = g.first * frame.sun_light.xyz + g.second * frame.moon_light.xyz;
+    // The night sky's own light lights the air too, from every side: a
+    // path lit evenly by a luminance B glows towards B as it grows thick,
+    // as B (1 - T) for a transmittance T along it. Without it the
+    // horizon of a moonless night, where a line of sight crosses the
+    // most air, would be black.
+    var added = g.first * frame.sun_light.xyz + g.second * frame.moon_light.xyz
+        + frame.night.xyz * (1.0 - g.transmittance);
     let ground = to_ground(r, mu, bottom);
     if ground >= 0.0 && ground <= distance && with_ground {
         let at = advance(r, mu, sun, moon, ground);
@@ -509,8 +531,7 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
                 + sky_irradiance(0.0, at.second.mu_s));
         added += g.transmittance * atmosphere.misc.z / PI * e;
     } else if ground < 0.0 && distance > 1e11 {
-        // The light of the night sky itself, from beyond the air.
-        added += g.transmittance * frame.night.xyz;
+        added += night_sky(mu, g.transmittance);
     }
     return Haze(added, g.transmittance);
 }

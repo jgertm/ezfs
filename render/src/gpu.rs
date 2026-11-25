@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use crate::shader::{FragmentCost, fragment_cost, preprocess};
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
-    ATMOSPHERE_SAMPLES, Atmosphere, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
+    Metered, ATMOSPHERE_SAMPLES, Atmosphere, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
     View,
 };
 
@@ -323,7 +323,7 @@ impl Draw {
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
             Draw::Stars => &["common", "atmosphere", "stars"],
-            Draw::Meter => &["meter"],
+            Draw::Meter => &["common", "atmosphere", "lut", "meter"],
             Draw::Tonemap => &["tonemap"],
         }
     }
@@ -452,7 +452,8 @@ const PASSES: [Pass; 10] = [
         draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Stars],
         when: When::Always,
     },
-    // How bright the scene is, for the exposure of the frames to come.
+    // How much light falls where the camera is, for the exposure of the
+    // frames to come.
     table_pass("meter", &[Target::Meter], &[Draw::Meter], When::Always),
     // The scene as the display shows it.
     Pass {
@@ -774,6 +775,8 @@ struct Layouts {
     aircraft_group: wgpu::BindGroupLayout,
     tonemap: wgpu::PipelineLayout,
     tonemap_group: wgpu::BindGroupLayout,
+    /// The frame's group and the scene as the tonemap pass reads it.
+    meter: wgpu::PipelineLayout,
 }
 
 impl Layouts {
@@ -781,7 +784,8 @@ impl Layouts {
         match draw {
             Draw::Terrain => &self.tile,
             Draw::Aircraft | Draw::AircraftShadow => &self.aircraft,
-            Draw::Tonemap | Draw::Meter => &self.tonemap,
+            Draw::Tonemap => &self.tonemap,
+            Draw::Meter => &self.meter,
             _ => &self.frame,
         }
     }
@@ -1470,7 +1474,14 @@ fn mean_counts(picture: &[u8], width: u32, height: u32) -> [f64; 4] {
     sums.map(|sum| sum / (width as f64 * height as f64))
 }
 
-/// The log2 luminance, cd/m², that the meter's two bytes stand for: see
+/// Exposed light from what the scene's target holds: the inverse of the
+/// compression of `exposed` in common.wgsl, as `decoded` in tonemap.wgsl.
+fn decoded(stored: Vec3) -> Vec3 {
+    let m = stored.max_element().min(1.0 - 1.0 / 1024.0);
+    stored / (1.0 - m)
+}
+
+/// The log2 value that two bytes of the meter's pixel stand for: see
 /// meter.wgsl.
 fn meter_reading(high: u8, low: u8) -> f64 {
     const LOWEST: f64 = -24.0;
@@ -1609,6 +1620,10 @@ pub struct Renderer {
     targets: Targets,
     /// The meter's reading on its way back, if one is.
     metering: Option<Readback>,
+    /// Pixels of the scene asked to be read, and those on their way back
+    /// with the exposure they were drawn with: see `probe`.
+    probe_asked: Option<Vec<(u32, u32)>>,
+    probing: Option<(Readback, usize, f32)>,
     tables: Tables,
     aircraft: Aircraft,
     /// One instance for each star, and how many.
@@ -1841,6 +1856,7 @@ impl Renderer {
             tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
             tonemap: layout("tonemap", &[Some(&tonemap_group)]),
+            meter: layout("meter", &[Some(&frame_group), Some(&tonemap_group)]),
             frame_group,
             tile_group,
             aircraft_group,
@@ -1881,6 +1897,8 @@ impl Renderer {
             frame_buffer,
             tone_buffer,
             metering: None,
+            probe_asked: None,
+            probing: None,
             pipelines,
             targets,
             tables,
@@ -2010,6 +2028,79 @@ impl Renderer {
         Ok(())
     }
 
+    /// Asks for the luminance of some pixels of the scene, as drawn in
+    /// the next frame, before the tone curve: `Stats::probed`, in the
+    /// frame the reading arrives in. For tests that check what is drawn
+    /// against the real world. WebGPU only, as `count_fragments` is.
+    pub fn probe(&mut self, pixels: &[(u32, u32)]) -> Result<(), String> {
+        if !self.counts_fragments() {
+            return Err("pixels are read on WebGPU only".into());
+        }
+        self.probe_asked = Some(pixels.to_vec());
+        Ok(())
+    }
+
+    /// Copies the asked-for pixels of the scene into a new buffer, a
+    /// row of 256 bytes for each.
+    fn copy_probe(&self, encoder: &mut wgpu::CommandEncoder, pixels: &[(u32, u32)]) -> wgpu::Buffer {
+        let row = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("probe"),
+            size: row * pixels.len().max(1) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let scene = &self.targets.held.iter().find(|h| h.target == Target::Scene).expect("the scene").texture;
+        for (i, &(x, y)) in pixels.iter().enumerate() {
+            let x = x.min(self.config.width - 1);
+            let y = y.min(self.config.height - 1);
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: scene,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: row * i as u64,
+                        bytes_per_row: Some(row as u32),
+                        rows_per_image: None,
+                    },
+                },
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        buffer
+    }
+
+    /// The probed pixels that have arrived since this was last called,
+    /// if they did: luminance, cd/m², as linear sRGB.
+    fn probed(&mut self) -> Option<Vec<Vec3>> {
+        let (read, count, exposure) = self.probing.as_ref()?;
+        let (count, exposure) = (*count, *exposure);
+        let pixels = match read.poll() {
+            Read::Waiting => return None,
+            Read::Done(bytes) => Some(
+                (0..count)
+                    .map(|i| {
+                        let at = i * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
+                        let channel = |c: usize| half(u16::from_le_bytes([bytes[at + 2 * c], bytes[at + 2 * c + 1]]));
+                        decoded(Vec3::new(channel(0), channel(1), channel(2))) / exposure
+                    })
+                    .collect(),
+            ),
+            Read::Failed => None,
+        };
+        self.probing = None;
+        pixels
+    }
+
     /// Replaces the aircraft's model. On error the current one stays.
     pub fn set_model(&mut self, model: &model::Model) -> Result<(), String> {
         self.aircraft = aircraft(&self.device, &self.layouts.aircraft_group, model)?;
@@ -2076,6 +2167,7 @@ impl Renderer {
             index_bytes: self.aircraft.index_bytes + self.tile_index_bytes,
             gpu_frame_ms: None,
             metered: None,
+            probed: None,
         };
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
@@ -2091,6 +2183,7 @@ impl Renderer {
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&uniform.exposure));
         stats.metered = self.metered();
+        stats.probed = self.probed();
         // Where each part of the aircraft is. A view made for another model
         // leaves the nodes it does not cover where they were drawn.
         let nodes: Vec<[[f32; 4]; 4]> = (0..self.aircraft.node_count)
@@ -2174,6 +2267,11 @@ impl Renderer {
             );
             buffer
         });
+        // The pixels asked for, once the last are back.
+        let probe = match (&self.probe_asked, &self.probing) {
+            (Some(pixels), None) => Some((self.copy_probe(&mut encoder, pixels), pixels.len())),
+            _ => None,
+        };
         if let (Some(timing), Some(buffer)) = (&self.timing, &timed) {
             encoder.resolve_query_set(&timing.queries, 0..2 * FRAME_PASS_COUNT as u32, &timing.resolved, 0);
             encoder.copy_buffer_to_buffer(&timing.resolved, 0, buffer, 0, TIMESTAMP_BYTES);
@@ -2184,6 +2282,10 @@ impl Renderer {
         // Ask for what was measured, now that the commands are with the GPU.
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
             timing.reading.push_back(Readback::start(buffer));
+        }
+        if let Some((buffer, count)) = probe {
+            self.probe_asked = None;
+            self.probing = Some((Readback::start(buffer), count, uniform.exposure[0]));
         }
         if let Some(buffer) = meter_buffer {
             self.metering = Some(Readback::start(buffer));
@@ -2304,13 +2406,15 @@ impl Renderer {
         buffer
     }
 
-    /// The scene's log-average luminance, log2 of cd/m², from the meter's
-    /// reading that has arrived since this was last called, if one did.
-    /// It is of a frame a few frames back.
-    fn metered(&mut self) -> Option<f64> {
+    /// The meter's reading that has arrived since this was last called,
+    /// if one did. It is of a frame a few frames back.
+    fn metered(&mut self) -> Option<Metered> {
         let reading = match self.metering.as_ref()?.poll() {
             Read::Waiting => return None,
-            Read::Done(bytes) => Some(meter_reading(bytes[0], bytes[1])),
+            Read::Done(bytes) => Some(Metered {
+                picture: meter_reading(bytes[0], bytes[1]),
+                incident: meter_reading(bytes[2], bytes[3]),
+            }),
             Read::Failed => None,
         };
         self.metering = None;
@@ -2335,15 +2439,19 @@ impl Renderer {
     /// for it. The tables made once are drawn without a view.
     fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: Option<&View>) -> Drawn {
         pass.set_pipeline(pipelines.of(draw));
-        if !matches!(draw, Draw::Tonemap | Draw::Meter) {
+        if draw != Draw::Tonemap {
             pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         }
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Stars => self.draw_stars(pass),
-            Draw::Tonemap | Draw::Meter => {
+            Draw::Tonemap => {
                 pass.set_bind_group(0, &self.targets.tonemap_group, &[]);
+                self.draw_triangle(pass)
+            }
+            Draw::Meter => {
+                pass.set_bind_group(1, &self.targets.tonemap_group, &[]);
                 self.draw_triangle(pass)
             }
             _ => self.draw_triangle(pass),

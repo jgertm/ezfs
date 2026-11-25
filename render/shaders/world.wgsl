@@ -14,13 +14,16 @@ fn vs(@builtin(vertex_index) index: u32) -> VsOut {
     return VsOut(vec4f(corner, BEHIND, 1.0), corner);
 }
 
-// How much of a disc of angular radius `radius` around `centre` the
-// direction `dir` is in, softened over a tenth of the radius at its edge.
+// How much of a pixel looking along `dir` a disc of angular radius
+// `radius` around `centre` covers. The sky is shaded once a pixel, not
+// once a sample, so its discs are smoothed here over a pixel's width, or
+// the moon, a few pixels across, would be a block of them.
 fn in_disc(dir: vec3f, centre: vec3f, radius: f32) -> f32 {
     // The sine of the angle from the centre, which keeps its precision
     // at small angles where the cosine does not.
     let off = length(cross(dir, centre));
-    return (1.0 - smoothstep(0.9 * radius, 1.1 * radius, off)) * step(0.0, dot(dir, centre));
+    let pixel = sqrt(frame.viewport.z);
+    return (1.0 - smoothstep(radius - 0.5 * pixel, radius + 0.5 * pixel, off)) * step(0.0, dot(dir, centre));
 }
 
 // The moon's luminance in a direction within its disc, cd/m²: the
@@ -32,7 +35,9 @@ fn moon_disc(dir: vec3f) -> vec3f {
     let radius = frame.moon_dir.w;
     // Where on the disc, as a fraction of its radius, and the normal of
     // the sphere there.
-    let q = (dir - centre * dot(dir, centre)) / sin(radius);
+    var q = (dir - centre * dot(dir, centre)) / sin(radius);
+    // Within the pixel at its edge, the edge itself.
+    q = q / max(length(q), 1.0);
     let mu = sqrt(max(1.0 - dot(q, q), 0.0));
     let normal = q - centre * mu;
     let mu0 = max(dot(normal, frame.sun_dir.xyz), 0.0);
@@ -44,7 +49,7 @@ fn fs(in: VsOut) -> FsOut {
     let ray = normalize(
         frame.cam_forward.xyz + in.ndc.x * frame.cam_right.xyz + in.ndc.y * frame.cam_up.xyz,
     );
-    var luminance = sky_luminance(ray);
+    let sky = sky_luminance(ray);
     // The discs, seen through the air, where the ground is not in the way.
     let r = camera_radius();
     let mu = dot(ray, frame.up.xyz);
@@ -53,6 +58,11 @@ fn fs(in: VsOut) -> FsOut {
     let moon = in_disc(ray, frame.moon_dir.xyz, frame.moon_dir.w);
     let sun = in_disc(ray, frame.sun_dir.xyz, frame.sun_dir.w) * (1.0 - moon);
     let sun_luminance = frame.sun_light.xyz / (PI * frame.sun_dir.w * frame.sun_dir.w);
-    luminance += (sun * sun_luminance + moon * moon_disc(ray)) * through;
-    return fs_out_behind(luminance);
+    // Each disc is far brighter than white, so a pixel it only partly
+    // covers is mixed as it will be shown, compressed: as the samples of
+    // a pixel are averaged (`exposed` in common.wgsl).
+    let stored = compressed(sky) * (1.0 - sun - moon)
+        + compressed(sky + sun_luminance * through) * sun
+        + compressed(sky + moon_disc(ray) * through) * moon;
+    return fs_out_behind_stored(stored);
 }
