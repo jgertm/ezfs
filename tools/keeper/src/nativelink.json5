@@ -1,0 +1,84 @@
+// The GPU worker's NativeLink: content store, action cache, scheduler
+// and one worker in a single process, on the loopback interface only.
+// The keeper reaches it through an SSH tunnel. Adapted from NativeLink's
+// nativelink-config/examples/basic_cas.json5; the fields are those of
+// https://docs.nativelink.com/reference/nativelink-config (v1.9.0).
+{
+  stores: [
+    {
+      name: "AC",
+      memory: { eviction_policy: { max_bytes: 100000000 } },
+    },
+    {
+      name: "CAS",
+      fast_slow: {
+        // The worker hard-links inputs from here into each action's
+        // directory, so this is on the same disk as work_directory.
+        fast: {
+          filesystem: {
+            content_path: "/root/nativelink/cas",
+            temp_path: "/root/nativelink/tmp",
+            eviction_policy: { max_bytes: 25000000000 },
+          },
+        },
+        slow: { noop: {} },
+      },
+    },
+  ],
+  schedulers: [
+    {
+      name: "MAIN",
+      // Bazel sends no platform properties, and every action may run on
+      // the one worker.
+      simple: { supported_platform_properties: {} },
+    },
+  ],
+  workers: [
+    {
+      local: {
+        worker_api_endpoint: { uri: "grpc://127.0.0.1:50061" },
+        cas_fast_slow_store: "CAS",
+        upload_action_result: { ac_store: "AC" },
+        work_directory: "/root/nativelink/work",
+        max_inflight_tasks: @INFLIGHT@,
+        // Marks every action as running on the GPU worker: the one
+        // place where Chrome may draw on the GPU, without its sandbox
+        // (browser/src/lib.rs, WORKER_MARK).
+        additional_environment: {
+          FLIGHTSIM_GPU_WORKER: { value: "1" },
+        },
+        platform_properties: {},
+      },
+    },
+  ],
+  servers: [
+    {
+      name: "public",
+      listener: {
+        http: {
+          socket_address: "127.0.0.1:50051",
+          max_decoding_message_size: 67108864,
+          // HTTP/2 flow control. With the default window, 64 KiB, each
+          // upload stream waits a round trip through the tunnel for
+          // every 64 KiB.
+          advanced_http: {
+            experimental_http2_initial_stream_window_size: 16777216,
+            experimental_http2_initial_connection_window_size: 67108864,
+          },
+        },
+      },
+      services: {
+        cas: [{ instance_name: "", cas_store: "CAS" }],
+        ac: [{ instance_name: "", ac_store: "AC" }],
+        execution: [{ instance_name: "", cas_store: "CAS", scheduler: "MAIN" }],
+        capabilities: [{ instance_name: "", remote_execution: { scheduler: "MAIN" } }],
+        bytestream: [{ instance_name: "", cas_store: "CAS" }],
+      },
+    },
+    {
+      name: "worker_api",
+      listener: { http: { socket_address: "127.0.0.1:50061" } },
+      services: { worker_api: { scheduler: "MAIN" }, health: {} },
+    },
+  ],
+}

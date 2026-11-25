@@ -31,3 +31,28 @@ build --experimental_disk_cache_gc_max_size=100G
 # no PATH to speak of, and NixOS has no system Python.
 common --@rules_python//python/config_settings:bootstrap_impl=script
 
+# What draws the gallery and the browser tests (gallery/renderer.bzl):
+# `gpu`, Chrome on a GPU worker rented from vast.ai, or `software`,
+# Chrome on SwiftShader here. --//gallery:renderer=software, or
+# --renderer=software, works offline and rents nothing.
+common --//gallery:renderer=gpu
+common --flag_alias=renderer=//gallery:renderer
+
+# The GPU worker. tools/bazel adds --config=gpu_worker to every build,
+# test, run and coverage under the gpu renderer, once the keeper is
+# listening on this port (tools/keeper/). Only what draws with Chrome is
+# sent there: the GPU scenes by their mnemonic, and the tests that drive
+# Chrome, which `browser_test` marks as not to be sandboxed here
+# (gallery/renderer.bzl). Everything else runs here, and nothing else is
+# looked up in or stored to the worker's cache.
+build:gpu_worker --remote_executor=grpc://127.0.0.1:47811
+build:gpu_worker --spawn_strategy=worker,sandboxed,local
+build:gpu_worker --strategy=GallerySceneGpu=remote
+build:gpu_worker --strategy=TestRunner=sandboxed,remote
+build:gpu_worker --noremote_accept_cached
+build:gpu_worker --noremote_upload_local_results
+# Every output comes back: the worker and its cache are gone 15 minutes
+# after the last remote action.
+build:gpu_worker --remote_download_outputs=all
+# Renting a worker can take minutes, and every call waits for it.
+build:gpu_worker --remote_timeout=1800

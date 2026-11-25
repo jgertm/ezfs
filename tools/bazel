@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Bazelisk runs this instead of Bazel itself, with the real Bazel in
+# $BAZEL_REAL. For a build, test, run or coverage under the gpu renderer,
+# the default of --//gallery:renderer, it makes sure the keeper is running
+# (tools/keeper/: Bazel's remote executor here, renting a GPU worker when
+# there is work for it) and adds --config=gpu_worker, which points Bazel
+# at it. Anything else, and anything with --//gallery:renderer=software,
+# goes to Bazel unchanged: no keeper, no network.
+#
+# The keeper is built by Bazel, once for each version of its sources, and
+# kept in ~/.cache/flightsim/keeper/. Settings for it, such as the GPU
+# model or the idle time, go in $FLIGHTSIM_KEEPER_FLAGS: see
+# `keeper --help`, or README, "The GPU worker".
+set -euo pipefail
+
+real=${BAZEL_REAL:?"tools/bazel: run this through bazelisk"}
+workspace=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+port=47811 # .bazelrc names the same port
+
+# Startup options come before the command.
+startup=()
+args=("$@")
+i=0
+while (( i < ${#args[@]} )) && [[ ${args[i]} == -* ]]; do
+  startup+=("${args[i]}")
+  i=$((i + 1))
+done
+command=${args[i]:-}
+rest=("${args[@]:i+1}")
+
+gpu=0
+case $command in
+  build | test | run | coverage) gpu=1 ;;
+esac
+for arg in "${rest[@]}"; do
+  [[ $arg == -- ]] && break
+  case $arg in
+    --//gallery:renderer=gpu | --renderer=gpu) ;;
+    --//gallery:renderer=* | --renderer=*) gpu=0 ;;
+  esac
+done
+if (( ! gpu )); then
+  exec "$real" "$@"
+fi
+
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/keeper
+state=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/keeper
+mkdir -p "$cache" "$state"
+
+# The keeper's version: a hash of everything it is built from.
+version=$(cd "$workspace" &&
+  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* Cargo.lock MODULE.bazel |
+  sha256sum | cut -c1-16)
+keeper=$cache/keeper-$version
+
+if [[ ! -x $keeper ]]; then
+  echo "tools/bazel: building the keeper (once for each version of tools/keeper)" >&2
+  # Without the remote executor, which is the keeper itself.
+  "$real" "${startup[@]}" build //tools/keeper:keeper >&2
+  install -m 755 "$workspace/bazel-bin/tools/keeper/keeper" "$keeper.tmp"
+  mv "$keeper.tmp" "$keeper"
+  # Older versions go.
+  find "$cache" -name 'keeper-*' ! -name "keeper-$version" -delete
+fi
+
+answers() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
+
+read -r running pid 2>/dev/null <"$state/running" || running=
+if answers && [[ $running != "$version" ]] && [[ -n ${pid:-} ]]; then
+  echo "tools/bazel: replacing keeper $running with $version" >&2
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 100); do answers || break; sleep 0.1; done
+fi
+if ! answers; then
+  # shellcheck disable=SC2086 # the flags are words
+  setsid nohup "$keeper" serve --version "$version" --port "$port" --state "$state" ${FLIGHTSIM_KEEPER_FLAGS:-} \
+    >>"$state/log" 2>&1 </dev/null &
+  for _ in $(seq 100); do answers && break; sleep 0.05; done
+  answers || { echo "tools/bazel: the keeper did not start; see $state/log" >&2; exit 1; }
+fi
+
+exec "$real" "${startup[@]}" "$command" --config=gpu_worker "${rest[@]}"

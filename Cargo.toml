@@ -4,17 +4,22 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "model", "perf", "render", "server", "sim", "sky", "terrain", "tiler"]
+members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "model", "perf", "render", "server", "sim", "sky", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
+bytes = "1"
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
 console_error_panic_hook = "0.1"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Without `import`: models arrive as bytes, and nothing is read from disk.
+# The keeper's gRPC proxy: HTTP/2 without TLS, on the loopback interface.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http2", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 gltf = { version = "1.4", default-features = false, features = ["extras", "names", "utils"] }
 js-sys = "0.3"
 miniz_oxide = "0.9"

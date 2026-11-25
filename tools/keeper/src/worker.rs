@@ -1,0 +1,380 @@
+//! Renting the GPU worker, reaching it, and giving it back.
+//!
+//! The worker is a vast.ai instance of the stock `ubuntu:24.04` image.
+//! Its on-start script (`onstart.sh`) installs what Chrome needs on the
+//! GPU and fetches the pinned NativeLink; over SSH the keeper then starts
+//! NativeLink on the instance's loopback interface (`setup.sh`) and
+//! forwards a local port to it. Nothing on the instance listens on a
+//! public port but SSH.
+
+use std::io;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use tokio::process::{Child, Command};
+
+use crate::Config;
+use crate::vast::{Instance, Offer, Ssh, Vast, Wanted};
+
+/// NativeLink, pinned: https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0
+/// The musl build is static, so it runs on any Linux.
+const NATIVELINK_URL: &str =
+    "https://github.com/TraceMachina/nativelink/releases/download/v1.9.0/nativelink-1.9.0-x86_64-unknown-linux-musl.tar.gz";
+const NATIVELINK_SHA256: &str = "8ddf5f4de8c4488e8507c9f7b760a03f67902dbafea7a5bbaaac720e29e0be0f";
+/// SSH connections to the worker, each with its own tunnel. One TCP
+/// connection carries a window per round trip; several, more.
+const TUNNELS: usize = 4;
+/// The port NativeLink listens on, on the instance's loopback interface.
+const NATIVELINK_PORT: u16 = 50051;
+/// Docker Hub's Ubuntu 24.04. Its glibc is 2.39; Chrome's libraries want
+/// 2.36 or later.
+const IMAGE: &str = "ubuntu:24.04";
+
+/// A rented worker with an open tunnel.
+pub struct Worker {
+    pub instance: u64,
+    pub offer: Offer,
+    pub ssh: Ssh,
+    /// The local ends of the tunnels to NativeLink, one SSH connection
+    /// each.
+    pub ports: Vec<u16>,
+    tunnels: Vec<Child>,
+    pub since: Instant,
+}
+
+impl Worker {
+    /// Whether the tunnels are still up.
+    pub fn alive(&mut self) -> bool {
+        self.tunnels.iter_mut().all(|tunnel| matches!(tunnel.try_wait(), Ok(None)))
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        for tunnel in &mut self.tunnels {
+            let _ = tunnel.start_kill();
+        }
+    }
+}
+
+/// The keeper's SSH key, made on first use. It never leaves `state`.
+pub fn ssh_key(state: &Path) -> io::Result<(PathBuf, String)> {
+    let key = state.join("ssh/id_ed25519");
+    if !key.exists() {
+        std::fs::create_dir_all(key.parent().expect("a directory"))?;
+        let status = std::process::Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "flightsim-gpu-worker", "-f"])
+            .arg(&key)
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other("ssh-keygen failed"));
+        }
+    }
+    let public = std::fs::read_to_string(key.with_extension("pub"))?;
+    Ok((key, public))
+}
+
+fn ssh_command(config: &Config, key: &Path, ssh: &Ssh) -> Command {
+    let mut command = Command::new("ssh");
+    command
+        .arg("-i")
+        .arg(key)
+        .args(["-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"])
+        .arg("-o")
+        .arg(format!("UserKnownHostsFile={}", config.state_dir().join("ssh/known_hosts").display()))
+        .args(["-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"])
+        .args(["-p", &ssh.port.to_string()])
+        .arg(format!("root@{}", ssh.host))
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
+/// Runs `script` on the instance; its output, or why it failed.
+async fn run(config: &Config, key: &Path, ssh: &Ssh, script: &str) -> io::Result<String> {
+    let mut command = ssh_command(config, key, ssh);
+    command.arg(script).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let output = tokio::time::timeout(Duration::from_secs(120), command.output())
+        .await
+        .map_err(|_| io::Error::other("ssh: no answer in two minutes"))??;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Err(io::Error::other(format!(
+            "ssh: {}{}",
+            String::from_utf8_lossy(&output.stdout).trim(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        )))
+    }
+}
+
+fn onstart(config: &Config) -> String {
+    include_str!("onstart.sh")
+        .replace("@DEADMAN@", &(config.deadman_minutes * 60).to_string())
+        .replace("@NATIVELINK_URL@", NATIVELINK_URL)
+        .replace("@NATIVELINK_SHA256@", NATIVELINK_SHA256)
+}
+
+fn setup() -> String {
+    include_str!("setup.sh").replace("@CONFIG@", include_str!("nativelink.json5"))
+}
+
+fn free_port() -> io::Result<u16> {
+    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
+}
+
+/// How fast the machine takes data from here, MB/s: 64 MB of noise,
+/// which nothing compresses, through four SSH connections at once, as the
+/// first upload goes. What vast.ai lists for a machine's bandwidth is no
+/// guide: one listed at 572 Mbit/s took 40.
+async fn upload_rate(config: &Config, key: &Path, ssh: &Ssh) -> io::Result<f64> {
+    use tokio::io::AsyncWriteExt;
+    const EACH: usize = 16 << 20;
+    // Noise from a small generator: xorshift, seeded from the clock.
+    let mut state = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 | 1;
+    let noise: Vec<u8> = (0..EACH / 8)
+        .flat_map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()
+        })
+        .collect();
+    let noise = std::sync::Arc::new(noise);
+    let started = Instant::now();
+    let mut sends = Vec::new();
+    for _ in 0..4 {
+        let mut command = ssh_command(config, key, ssh);
+        command.arg("cat > /dev/null").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = command.spawn()?;
+        let mut stdin = child.stdin.take().expect("piped");
+        let noise = noise.clone();
+        sends.push(tokio::spawn(async move {
+            stdin.write_all(&noise).await?;
+            drop(stdin);
+            child.wait().await
+        }));
+    }
+    let all = async {
+        for send in sends {
+            send.await.map_err(io::Error::other)??;
+        }
+        io::Result::Ok(())
+    };
+    // Slower than a fifth of the least wanted is no better than nothing.
+    let limit = Duration::from_secs_f64((4 * EACH) as f64 / 1e6 / (config.min_upload_mb_per_s / 5.0).max(0.1));
+    match tokio::time::timeout(limit, all).await {
+        Ok(result) => {
+            result?;
+            Ok((4 * EACH) as f64 / 1e6 / started.elapsed().as_secs_f64())
+        }
+        Err(_) => Ok((4 * EACH) as f64 / 1e6 / limit.as_secs_f64()),
+    }
+}
+
+/// Opens the tunnel: a local port to NativeLink on the instance. The
+/// same session keeps the dead man's switch from firing.
+async fn tunnel(config: &Config, key: &Path, ssh: &Ssh) -> io::Result<(Child, u16)> {
+    let port = free_port()?;
+    let mut command = ssh_command(config, key, ssh);
+    command
+        .args(["-o", "ExitOnForwardFailure=yes", "-L"])
+        .arg(format!("127.0.0.1:{port}:127.0.0.1:{NATIVELINK_PORT}"))
+        .arg("while touch /run/flightsim/heartbeat; do sleep 30; done")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let child = command.spawn()?;
+    Ok((child, port))
+}
+
+/// Fails once `deadline` has passed, and otherwise waits a few seconds
+/// before the next look.
+async fn wait(deadline: Instant, what: &str) -> io::Result<()> {
+    if Instant::now() > deadline {
+        return Err(io::Error::other(format!("{what}: not done by the deadline")));
+    }
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    Ok(())
+}
+
+/// Brings one rented instance up to a worker, by `deadline`.
+async fn start(config: &Config, vast: &Vast, instance: u64, offer: &Offer, deadline: Instant) -> io::Result<Worker> {
+    let (key, public) = ssh_key(&config.state_dir())?;
+    let started = Instant::now();
+    blocking(|| vast.attach_key(instance, &public))?;
+    let ssh = loop {
+        let shown: Instance = blocking(|| vast.show(instance))?;
+        if ["exited", "offline", "unknown"].contains(&shown.status.as_str()) {
+            return Err(io::Error::other(format!("the instance is {}: {}", shown.status, shown.message)));
+        }
+        if let Some(ssh) = shown.ssh.filter(|_| shown.status == "running") {
+            break ssh;
+        }
+        wait(deadline, "waiting for the instance to run").await?;
+    };
+    crate::log(&format!("  running after {:.0} s, SSH at {}:{}", started.elapsed().as_secs_f64(), ssh.host, ssh.port));
+    loop {
+        // SSH may not answer yet, or the directory not be there yet.
+        if let Ok(answer) = run(config, &key, &ssh, "cat /run/flightsim/failed 2>/dev/null || ls /run/flightsim").await {
+            if answer.lines().any(|line| line == "ready") {
+                break;
+            }
+            if !answer.contains("heartbeat") && !answer.trim().is_empty() {
+                return Err(io::Error::other(format!("the on-start script failed: {}", answer.trim())));
+            }
+        }
+        wait(deadline, "waiting for the on-start script").await?;
+    }
+    crate::log(&format!("  set up after {:.0} s", started.elapsed().as_secs_f64()));
+    let rate = upload_rate(config, &key, &ssh).await?;
+    crate::log(&format!("  takes uploads at {rate:.0} MB/s"));
+    if rate < config.min_upload_mb_per_s {
+        return Err(io::Error::other(format!(
+            "takes uploads at {rate:.1} MB/s, less than --min-upload-mb-per-s {}",
+            config.min_upload_mb_per_s
+        )));
+    }
+    let said = run(config, &key, &ssh, &setup()).await?;
+    crate::log(&format!("  {}", said.trim()));
+    let (mut tunnels, mut ports) = (Vec::new(), Vec::new());
+    for _ in 0..TUNNELS {
+        let (child, port) = tunnel(config, &key, &ssh).await?;
+        tunnels.push(child);
+        ports.push(port);
+    }
+    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now() };
+    loop {
+        if !worker.alive() {
+            return Err(io::Error::other("an SSH tunnel closed"));
+        }
+        let mut all = true;
+        for &port in &worker.ports {
+            all &= crate::proxy::answers(port).await;
+        }
+        if all {
+            break;
+        }
+        wait(deadline, "waiting for NativeLink").await?;
+    }
+    crate::log(&format!("  NativeLink answers after {:.0} s", started.elapsed().as_secs_f64()));
+    Ok(worker)
+}
+
+/// Round trip to `ip`, ms: the quicker of an ICMP echo and a TCP
+/// handshake with port 22, where the machine's own SSH usually answers,
+/// or refuses, at once. `None` if neither answers within a second.
+fn round_trip(ip: &str) -> Option<f64> {
+    let tcp = std::net::SocketAddr::new(ip.parse().ok()?, 22);
+    let started = Instant::now();
+    let by_tcp = match std::net::TcpStream::connect_timeout(&tcp, Duration::from_secs(1)) {
+        Ok(_) => Some(started.elapsed()),
+        Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => Some(started.elapsed()),
+        Err(_) => None,
+    };
+    let by_ping = std::process::Command::new("ping")
+        .args(["-c", "2", "-W", "1", "-q", ip])
+        .output()
+        .ok()
+        .and_then(|output| {
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            // rtt min/avg/max/mdev = 12.0/12.1/12.2/0.1 ms
+            let numbers = text.lines().find(|line| line.contains("min/avg"))?.split('=').nth(1)?.trim().to_string();
+            numbers.split('/').next()?.parse::<f64>().ok()
+        });
+    let by_tcp = by_tcp.map(|elapsed| elapsed.as_secs_f64() * 1000.0);
+    match (by_tcp, by_ping) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Measures the round trip to every offer, all at once, and puts them in
+/// the order to try: cheapest first among those within `max_rtt_ms`,
+/// then the ones that could not be measured, cheapest first; those
+/// measured further away are dropped. Where a machine is matters more
+/// than vast.ai says: the first upload is 1.5 GB in 56,000 files, and
+/// each connection carries a window per round trip. (Its country labels
+/// are not to be trusted either: "China" answered in 12 ms from the US.)
+pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64) -> Vec<Offer> {
+    let mut offers: Vec<Offer> = std::thread::scope(|scope| {
+        let handles: Vec<_> = offers
+            .into_iter()
+            .map(|offer| scope.spawn(move || Offer { rtt_ms: round_trip(&offer.ip), ..offer }))
+            .collect();
+        handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
+    });
+    offers.retain(|offer| offer.rtt_ms.is_none_or(|rtt| rtt <= max_rtt_ms));
+    offers.sort_by(|a, b| (a.rtt_ms.is_none(), a.price).partial_cmp(&(b.rtt_ms.is_none(), b.price)).expect("prices are numbers"));
+    offers
+}
+
+pub fn blocking<T>(work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    // The vast.ai client is blocking: curl, a request at a time.
+    tokio::task::block_in_place(work)
+}
+
+/// Rents a worker: the cheapest acceptable offer, and the next one if a
+/// host does not come up in time, `config.attempts` times. Every
+/// instance that does not become the worker is destroyed.
+pub async fn rent(config: &Config, vast: &Vast) -> Result<Worker, String> {
+    let wanted = Wanted {
+        gpu: &config.gpu,
+        min_reliability: config.min_reliability,
+        verified: config.verified,
+        on_demand: config.on_demand,
+        max_price: config.max_price,
+        disk_gb: config.disk_gb,
+        min_cpus: config.min_cpus,
+        min_ram_gb: config.min_ram_gb,
+        avoid: &config.avoid_countries,
+    };
+    let mut tried = Vec::new();
+    let mut why = Vec::new();
+    for attempt in 1..=config.attempts {
+        let offers = blocking(|| vast.offers(&wanted)).map_err(|e| format!("looking for offers: {e}"))?;
+        let offers = blocking(|| Ok(measure(offers, config.max_rtt_ms))).expect("measuring does not fail");
+        let Some(offer) = offers.into_iter().find(|offer| !tried.contains(&offer.machine)) else {
+            why.push(format!(
+                "no {} offer is left that is verified, at most ${:.3}/h, at least {} reliable and at most {} ms away",
+                config.gpu, config.max_price, config.min_reliability, config.max_rtt_ms
+            ));
+            break;
+        };
+        tried.push(offer.machine);
+        crate::log(&format!(
+            "renting {} on machine {} in {} ({}), {}, ${:.3}/h, reliability {:.3}, driver {} (attempt {attempt})",
+            config.gpu,
+            offer.machine,
+            offer.place,
+            offer.ip,
+            offer.rtt_ms.map_or("round trip unknown".to_string(), |rtt| format!("{rtt:.0} ms away")),
+            offer.price,
+            offer.reliability,
+            offer.driver
+        ));
+        let bid = (!config.on_demand).then_some(config.max_price);
+        let onstart = onstart(config);
+        let instance = match blocking(|| vast.create(&offer, IMAGE, &config.label, config.disk_gb, &onstart, bid)) {
+            Ok(instance) => instance,
+            Err(e) => {
+                why.push(format!("offer {}: {e}", offer.id));
+                continue;
+            }
+        };
+        crate::status(config, &format!("starting instance {instance}"));
+        let deadline = Instant::now() + Duration::from_secs(config.start_deadline);
+        match start(config, vast, instance, &offer, deadline).await {
+            Ok(worker) => return Ok(worker),
+            Err(e) => {
+                crate::log(&format!("  instance {instance} on machine {}: {e}; destroying it", offer.machine));
+                why.push(format!("machine {}: {e}", offer.machine));
+                if let Err(e) = blocking(|| vast.destroy(instance)) {
+                    crate::log(&format!("  could not destroy instance {instance}: {e}"));
+                }
+            }
+        }
+    }
+    Err(why.join("; "))
+}
