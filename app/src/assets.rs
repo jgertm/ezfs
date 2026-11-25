@@ -3,10 +3,12 @@
 //! compiled in otherwise. What the build makes (the aircraft's flight
 //! model and its shape among them) is always fetched.
 
+use serde::Deserialize;
 use wasm_bindgen::JsValue;
 
-pub const AIRCRAFT: &str = "assets/aircraft/c172sp/flight.json";
-pub const MODEL: &str = "assets/aircraft/c172sp/c172sp.glb";
+/// The list of aircraft, which the build writes from the aircraft it
+/// has (tools/aircraft/manifest.py, `//assets:aircraft_manifest`).
+pub const MANIFEST: &str = "assets/aircraft.json";
 pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
@@ -91,4 +93,26 @@ pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, JsValue> {
 /// The stars: `sky::stars`.
 pub async fn stars() -> Result<Vec<sky::stars::Star>, JsValue> {
     sky::stars::decode(&load_bytes(STARS).await?).map_err(|e| JsValue::from(format!("{STARS}: {e}")))
+}
+
+/// An aircraft the build provides: an entry of the list of aircraft.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub icao_type: String,
+    /// Where its model, its flight model and a picture of it are served.
+    pub model: String,
+    pub flight: String,
+    pub preview: Option<String>,
+}
+
+/// The list of aircraft at `path`. The first is the default.
+pub async fn manifest(path: &str) -> Result<Vec<Entry>, JsValue> {
+    let text = load_text(path).await?;
+    let entries: Vec<Entry> = serde_json::from_str(&text).map_err(|e| JsValue::from(format!("{path}: {e}")))?;
+    if entries.is_empty() {
+        return Err(format!("{path}: no aircraft").into());
+    }
+    Ok(entries)
 }

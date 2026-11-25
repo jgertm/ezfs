@@ -38,6 +38,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, loading: bool) -> Vec<(&'static 
     let c = &flight.controls;
     vec![
         ("ias", format!("{:.0}", t.ias * KNOTS)),
+        ("gs", format!("{:.0}", t.ground_speed * KNOTS)),
         ("alt", format!("{:.0}", (t.altitude * FEET / 10.0).round() * 10.0)),
         ("hdg", format!("{:03.0}", t.heading.to_degrees().round() % 360.0)),
         ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0)),

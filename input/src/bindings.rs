@@ -36,6 +36,19 @@ pub enum Command {
     /// Cuts the fuel off, or turns it back on: with it off the engine
     /// stops firing and the propeller windmills.
     ToggleFuel,
+    /// Opens one of the page's menus, or closes it if it is open.
+    Menu(Menu),
+}
+
+/// The pop-up menus over the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Menu {
+    /// What is loaded where: weight and balance.
+    Loading,
+    /// The weather and the time of day.
+    Weather,
+    /// Which aircraft to fly.
+    Aircraft,
 }
 
 /// What a binding moves.
@@ -56,8 +69,12 @@ pub enum Action {
 }
 
 /// Keys, as `KeyboardEvent.code` values. Codes name physical keys, so
-/// bindings are the same on every keyboard layout. For an action with
-/// one direction (brakes, commands) the keys are in `positive`.
+/// bindings are the same on every keyboard layout. A command may instead
+/// name the character a key types, as `KeyboardEvent.key` gives it ("?"),
+/// for a key that means its character, wherever the layout puts it; a
+/// code is never one character, so the two cannot be confused. For an
+/// action with one direction (brakes, commands) the keys are in
+/// `positive`.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyInput {
     pub positive: &'static [&'static str],
@@ -216,10 +233,34 @@ pub const BINDINGS: &[Binding] = &[
         pad_label: "",
     },
     Binding {
+        action: Action::Do(Command::Menu(Menu::Loading)),
+        what: "weight and balance",
+        keys: keys(&["KeyB"], &[]),
+        keys_label: "B",
+        pad: None,
+        pad_label: "",
+    },
+    Binding {
+        action: Action::Do(Command::Menu(Menu::Weather)),
+        what: "weather and time of day",
+        keys: keys(&["KeyO"], &[]),
+        keys_label: "O",
+        pad: None,
+        pad_label: "",
+    },
+    Binding {
+        action: Action::Do(Command::Menu(Menu::Aircraft)),
+        what: "choose the aircraft",
+        keys: keys(&["KeyL"], &[]),
+        keys_label: "L",
+        pad: None,
+        pad_label: "",
+    },
+    Binding {
         action: Action::Do(Command::ToggleHelp),
-        what: "hide this",
-        keys: keys(&["KeyH"], &[]),
-        keys_label: "H",
+        what: "show, hide these keys",
+        keys: keys(&["?"], &[]),
+        keys_label: "?",
         pad: Some(PadInput::Button(1)),
         pad_label: "right button",
     },

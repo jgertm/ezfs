@@ -8,6 +8,7 @@ mod gamepad;
 mod heightfield;
 mod hud;
 mod measure;
+mod menus;
 #[cfg(feature = "hot_reload")]
 mod reload;
 mod scene;
@@ -21,12 +22,12 @@ use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::{HtmlCanvasElement, KeyboardEvent, Window};
+use web_sys::{Element, HtmlCanvasElement, HtmlInputElement, KeyboardEvent, Window};
 
 use airport::Site;
 use flight::Flight;
 use hud::Hud;
-use input::{Command, Inputs, Keys};
+use input::{Command, Inputs, Keys, Menu};
 use render::{DrawStats, Renderer, View};
 use scene::Visual;
 use sim::{Aircraft, Earth};
@@ -40,7 +41,21 @@ const MAX_FRAME: f64 = 0.1;
 struct App {
     window: Window,
     canvas: HtmlCanvasElement,
+    /// The aircraft as loaded for the flight, and as its file describes
+    /// it: see `set_loads`.
     aircraft: Aircraft,
+    base: Aircraft,
+    /// The aircraft the build provides, and which of them flies.
+    entries: Vec<assets::Entry>,
+    entry: usize,
+    /// How the page was asked to start: where a new aircraft starts.
+    start: start::Start,
+    /// The star catalogue, for placing the stars again at a new date.
+    stars: Vec<sky::stars::Star>,
+    /// The menu that is open, if one is: the flight is held meanwhile.
+    menu: Option<Menu>,
+    /// What `data-flight` last said: see `frame`.
+    flight_shown: String,
     visual: Visual,
     geoid: Geoid,
     /// The sun's illuminance at one astronomical unit outside the air,
@@ -116,8 +131,9 @@ struct Measuring {
 type Shared = Rc<RefCell<App>>;
 
 /// Runs `f` with the earth as it is currently known: the ground from the
-/// terrain tiles that are loaded, and the sea where none is.
-fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, f: impl FnOnce(&Earth) -> R) -> R {
+/// terrain tiles that are loaded, and the sea where none is, in the
+/// flight's weather.
+fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -127,7 +143,7 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, f: impl FnOnce(&Earth) -> R) -> R
     f(&Earth {
         ground: &ground,
         sea_level: &sea_level,
-        weather: sim::atmosphere::Weather::STANDARD,
+        weather,
     })
 }
 
@@ -237,19 +253,24 @@ fn frame(app: &mut App, now: f64) {
 
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
-    let (flight, view, telemetry, waiting) = with_earth(&app.geoid, &cache.tiles, |earth| {
+    let (flight, view, telemetry, waiting, datum_height) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
         let waiting = !complete && before.height < TERRAIN_NEEDED_BELOW;
-        let flight = if waiting {
+        // An open menu holds the flight, as a pause does.
+        let flight = if waiting || app.menu.is_some() {
             app.flight
         } else {
             flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
         };
         let view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting)
+        // How high the airframe's datum is above the ground, for tests:
+        // the centre of gravity moves with the loading, the datum not.
+        let datum = sim::geodesy::from_ecef(flight.state.pos + flight.state.att * app.aircraft.description.datum);
+        let datum_height = datum.height - (earth.ground)(datum.lat, datum.lon);
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting, datum_height)
     });
     // Choose the terrain to draw, and note what would make it better.
     let (width, height) = app.renderer.size();
@@ -334,6 +355,20 @@ fn frame(app: &mut App, now: f64) {
         ) {
             let _ = body.set_attribute("data-controls", &controls);
         }
+    }
+    // What flies and how it is loaded, for tests that drive the page.
+    let shown = serde_json::json!({
+        "aircraft": app.aircraft.name,
+        "mass": (app.aircraft.mass * 1000.0).round() / 1000.0,
+        "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
+        "datum_height": (datum_height * 1e4).round() / 1e4,
+        "ground_speed": (telemetry.ground_speed * 100.0).round() / 100.0,
+        "utc": app.flight.utc.round(),
+    })
+    .to_string();
+    if shown != app.flight_shown {
+        set_body(&app.window, "data-flight", Some(&shown));
+        app.flight_shown = shown;
     }
     app.hud.set("tiles", &selection.draws.len().to_string());
     if complete || !app.still {
@@ -481,14 +516,21 @@ fn watch_keyboard(app: &Shared) {
             if event.ctrl_key() || event.meta_key() || event.alt_key() {
                 return;
             }
-            let code = event.code();
+            let (code, key) = (event.code(), event.key());
             let app = &mut *app.borrow_mut();
+            if menu_key(app, &event, &code, &key) {
+                return;
+            }
             if during_setup(app, &code) {
                 event.prevent_default();
                 return;
             }
+            if code == "Escape" && help_shown(&app.window) {
+                toggle_help(&app.window);
+                return;
+            }
             if !event.repeat() {
-                if let Some(command) = input::key_command(&code) {
+                if let Some(command) = input::key_command(&code, &key) {
                     obey(app, command);
                 }
             }
@@ -509,6 +551,31 @@ fn watch_keyboard(app: &Shared) {
         let app = app.clone();
         move |_: web_sys::Event| app.borrow_mut().keys.clear()
     });
+}
+
+/// Takes a key while a menu is open, and says whether it did: Escape
+/// closes the menu, Enter applies it; in a field the field has the
+/// other keys; elsewhere the keys of the menus and the help work, and
+/// no others.
+fn menu_key(app: &mut App, event: &KeyboardEvent, code: &str, key: &str) -> bool {
+    if app.menu.is_none() {
+        return false;
+    }
+    match code {
+        "Escape" => show_menu(app, None),
+        "Enter" | "NumpadEnter" => apply_menu(app),
+        _ => {
+            let typing = event.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()).is_some();
+            if !typing && !event.repeat() {
+                if let Some(command @ (Command::Menu(_) | Command::ToggleHelp)) = input::key_command(code, key) {
+                    obey(app, command);
+                }
+            }
+            return true;
+        }
+    }
+    event.prevent_default();
+    true
 }
 
 /// Takes a key for the gamepad setup, if one is under way and the key
@@ -570,11 +637,14 @@ fn set_up_pad(app: &mut App) {
 fn obey(app: &mut App, command: Command) {
     match command {
         Command::ToggleHelp => return toggle_help(&app.window),
+        Command::Menu(menu) => return show_menu(app, (app.menu != Some(menu)).then_some(menu)),
+        // Nothing else while a menu is open.
+        _ if app.menu.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
         _ => {}
     }
     let cache = app.terrain.borrow();
-    let flight = with_earth(&app.geoid, &cache.tiles, |earth| {
+    let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
         flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
     });
     drop(cache);
@@ -585,6 +655,229 @@ fn toggle_help(window: &Window) {
     if let Some(help) = window.document().and_then(|d| d.get_element_by_id("help")) {
         let _ = help.class_list().toggle("hidden");
     }
+}
+
+fn help_shown(window: &Window) -> bool {
+    window
+        .document()
+        .and_then(|d| d.get_element_by_id("help"))
+        .is_some_and(|help| !help.class_list().contains("hidden"))
+}
+
+fn element(window: &Window, id: &str) -> Option<Element> {
+    window.document()?.get_element_by_id(id)
+}
+
+/// What a field of the open menu says.
+fn field(window: &Window, id: &str) -> String {
+    element(window, id)
+        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+        .map(|input| input.value())
+        .unwrap_or_default()
+}
+
+fn set_field(window: &Window, id: &str, value: &str) {
+    if let Some(input) = element(window, id).and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
+        input.set_value(value);
+    }
+}
+
+/// The loads at each station of the aircraft as built: as flying, or
+/// its reference loading.
+fn current_loads(app: &App) -> sim::loading::Loads {
+    let reference = app.base.description.loading.as_ref().map(|l| sim::loading::loads(&l.reference));
+    app.flight.loads.or(reference).unwrap_or([0.0; sim::loading::MAX_STATIONS])
+}
+
+/// Opens a menu in place of the one that is open, or with None closes it.
+fn show_menu(app: &mut App, menu: Option<Menu>) {
+    app.menu = menu;
+    // A key held as the menu opened would otherwise stay held.
+    app.keys.clear();
+    let html = match menu {
+        Some(Menu::Loading) => menus::loading(&app.base, &current_loads(app), &app.aircraft),
+        Some(Menu::Weather) => menus::weather(&app.flight.weather, app.flight.utc, app.flight.state.pos),
+        Some(Menu::Aircraft) => menus::aircraft(&app.entries, app.entry),
+        None => String::new(),
+    };
+    if let Some(panel) = element(&app.window, "menu") {
+        panel.set_inner_html(&html);
+        let _ = panel.class_list().toggle_with_force("hidden", menu.is_none());
+    }
+    set_body(&app.window, "data-menu", menu.map(menus::title));
+}
+
+/// The loads the open weight and balance menu's fields say.
+fn loads_in_fields(app: &App) -> Option<sim::loading::Loads> {
+    let l = app.base.description.loading.as_ref()?;
+    let fields: Vec<String> = (0..l.stations.len()).map(|i| field(&app.window, &format!("load-{i}"))).collect();
+    Some(menus::read_loads(l, &fields))
+}
+
+/// The time and weather the open weather menu's fields say.
+fn weather_in_fields(app: &App) -> (f64, sim::atmosphere::Weather) {
+    let f = |id| field(&app.window, id);
+    let utc = menus::read_time(&f("date"), &f("time")).unwrap_or(app.flight.utc);
+    let weather = menus::read_weather(&app.flight.weather, &f("wind-from"), &f("wind-speed"), &f("temperature"), &f("pressure"));
+    (utc, weather)
+}
+
+/// Writes the open menu's summary again, from its fields.
+fn menu_changed(app: &mut App) {
+    let html = match app.menu {
+        Some(Menu::Loading) => loads_in_fields(app).map(|loads| menus::loading_summary(&app.base, &loads)),
+        Some(Menu::Weather) => {
+            let (utc, weather) = weather_in_fields(app);
+            Some(menus::weather_summary(utc, app.flight.state.pos, &weather))
+        }
+        _ => None,
+    };
+    if let (Some(html), Some(summary)) = (html, element(&app.window, "menu-summary")) {
+        summary.set_inner_html(&html);
+    }
+}
+
+/// Makes what the open menu's fields say so, and closes it.
+fn apply_menu(app: &mut App) {
+    match app.menu {
+        Some(Menu::Loading) => {
+            if let Some(loads) = loads_in_fields(app) {
+                set_loads(app, Some(loads));
+            }
+        }
+        Some(Menu::Weather) => {
+            let (utc, weather) = weather_in_fields(app);
+            app.flight.weather = weather;
+            if utc != app.flight.utc {
+                app.flight.utc = utc;
+                app.renderer.set_stars(&render_stars(&app.stars, utc));
+            }
+        }
+        _ => {}
+    }
+    show_menu(app, None);
+}
+
+/// Loads the aircraft as `loads` says (None: its reference loading),
+/// where it is: the airframe stays put and its centre of gravity moves
+/// within it.
+fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
+    let loaded = loads.and_then(|loads| app.base.load(&loads));
+    let ac = loaded.clone().unwrap_or_else(|| app.base.clone());
+    let moved = ac.cg - app.aircraft.cg;
+    let state = &mut app.flight.state;
+    state.vel += state.att * state.omega.cross(moved);
+    state.pos += state.att * moved;
+    app.flight.loads = loads.filter(|_| loaded.is_some());
+    app.visual = Visual::new(app.visual.model.clone(), &ac);
+    app.aircraft = ac;
+}
+
+/// A click in the open menu.
+fn menu_clicked(shared: &Shared, target: Element) {
+    let Ok(Some(button)) = target.closest("[data-action]") else { return };
+    let app = &mut *shared.borrow_mut();
+    match button.get_attribute("data-action").as_deref() {
+        Some("apply") => apply_menu(app),
+        Some("close") => show_menu(app, None),
+        Some("preset") => {
+            let name = button.get_attribute("data-preset").unwrap_or_default();
+            let (utc, _) = weather_in_fields(app);
+            if let Some(time) = menus::preset(&name, utc, app.flight.state.pos) {
+                let (date, time) = menus::fields_for(time);
+                set_field(&app.window, "date", &date);
+                set_field(&app.window, "time", &time);
+                menu_changed(app);
+            }
+        }
+        Some("aircraft") => {
+            // The one flying too: picking an aircraft starts it afresh.
+            let id = button.get_attribute("data-id").unwrap_or_default();
+            let shared = shared.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(e) = switch_aircraft(&shared, &id).await {
+                    let message = e.as_string().unwrap_or_else(|| format!("{e:?}"));
+                    shared.borrow_mut().hud.set("status", &message);
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Flies the aircraft of the list with this id instead: its model and
+/// flight model loaded, the flight started again where the page started
+/// it, in the same weather, at the same time, from the same camera.
+async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
+    let entry = {
+        let app = shared.borrow();
+        app.entries.iter().position(|e| e.id == id).ok_or_else(|| format!("no aircraft {id}"))?
+    };
+    let (flight_path, model_path) = {
+        let e = &shared.borrow().entries[entry];
+        (e.flight.clone(), e.model.clone())
+    };
+    let (text, model) = futures_util::future::try_join(assets::load_text(&flight_path), load_model(&model_path)).await?;
+    let aircraft = Aircraft::from_json(&text).map_err(|e| error(format!("{flight_path}: {e}")))?;
+    let app = &mut *shared.borrow_mut();
+    app.renderer.set_model(&model).map_err(error)?;
+    app.visual = Visual::new(model, &aircraft);
+    app.base = aircraft.clone();
+    app.aircraft = aircraft;
+    app.entry = entry;
+    let before = app.flight;
+    let cache = app.terrain.borrow();
+    let flight = with_earth(&app.geoid, &cache.tiles, before.weather, |earth| {
+        start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
+    });
+    drop(cache);
+    app.flight = flight::Flight {
+        camera: before.camera,
+        paused: before.paused,
+        weather: before.weather,
+        ..flight
+    };
+    remember_aircraft(&app.window, id);
+    show_menu(app, None);
+    Ok(())
+}
+
+/// Puts the aircraft's id in the page's address, so that it is what
+/// flies after a reload.
+fn remember_aircraft(window: &Window, id: &str) {
+    let location = window.location();
+    let (Ok(path), Ok(search)) = (location.pathname(), location.search()) else { return };
+    let mut pairs: Vec<String> = search
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|p| !p.is_empty() && p.split('=').next() != Some("aircraft"))
+        .map(String::from)
+        .collect();
+    pairs.push(format!("aircraft={id}"));
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("{path}?{}", pairs.join("&"))));
+    }
+}
+
+/// Listens to the menu panel's buttons and fields.
+fn watch_menu(app: &Shared) {
+    let Some(panel) = element(&app.borrow().window, "menu") else { return };
+    let click = Closure::<dyn Fn(web_sys::Event)>::new({
+        let app = app.clone();
+        move |event: web_sys::Event| {
+            if let Some(target) = event.target().and_then(|t| t.dyn_into::<Element>().ok()) {
+                menu_clicked(&app, target);
+            }
+        }
+    });
+    let changed = Closure::<dyn Fn(web_sys::Event)>::new({
+        let app = app.clone();
+        move |_: web_sys::Event| menu_changed(&mut app.borrow_mut())
+    });
+    let _ = panel.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+    let _ = panel.add_event_listener_with_callback("input", changed.as_ref().unchecked_ref());
+    click.forget();
+    changed.forget();
 }
 
 /// Applies a hot reload notification from the dev server.
@@ -622,11 +915,17 @@ fn on_change(app: &Shared, paths: Vec<String>) {
 
 #[cfg(feature = "hot_reload")]
 async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
-    let text = assets::load_text(assets::AIRCRAFT).await?;
+    let path = { let app = app.borrow(); app.entries[app.entry].flight.clone() };
+    let text = assets::load_text(&path).await?;
     let aircraft = Aircraft::from_json(&text).map_err(error)?;
     let app = &mut *app.borrow_mut();
-    app.visual = Visual::new(app.visual.model.clone(), &aircraft);
-    app.aircraft = aircraft;
+    // Loaded as it was, if it still can be.
+    let loaded = app.flight.loads.and_then(|loads| aircraft.load(&loads));
+    app.flight.loads = app.flight.loads.filter(|_| loaded.is_some());
+    let flying = loaded.unwrap_or_else(|| aircraft.clone());
+    app.visual = Visual::new(app.visual.model.clone(), &flying);
+    app.base = aircraft;
+    app.aircraft = flying;
     Ok(())
 }
 
@@ -634,7 +933,8 @@ async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
 /// leaves the current one in place.
 #[cfg(feature = "hot_reload")]
 async fn reload_model(app: &Shared) -> Result<(), JsValue> {
-    let model = load_model().await?;
+    let path = { let app = app.borrow(); app.entries[app.entry].model.clone() };
+    let model = load_model(&path).await?;
     let app = &mut *app.borrow_mut();
     app.renderer.set_model(&model).map_err(error)?;
     app.visual = Visual::new(model, &app.aircraft);
@@ -647,9 +947,25 @@ async fn reload_shaders(app: &Shared) -> Result<(), JsValue> {
     app.borrow_mut().renderer.set_shaders(&shaders).map_err(error)
 }
 
-async fn load_model() -> Result<model::Model, JsValue> {
-    let file = assets::load_bytes(assets::MODEL).await?;
-    model::load(&file).map_err(|e| error(format!("{}: {e}", assets::MODEL)))
+async fn load_model(path: &str) -> Result<model::Model, JsValue> {
+    let file = assets::load_bytes(path).await?;
+    model::load(&file).map_err(|e| error(format!("{path}: {e}")))
+}
+
+/// The list of aircraft, which of them `start` asks for, and its flight
+/// model file and model.
+async fn load_aircraft(start: &start::Start) -> Result<(Vec<assets::Entry>, usize, String, model::Model), JsValue> {
+    let entries = assets::manifest(&start.manifest).await?;
+    let entry = match &start.aircraft {
+        Some(id) => entries
+            .iter()
+            .position(|e| &e.id == id)
+            .ok_or_else(|| format!("aircraft={id}: not one of {}", entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>().join(", ")))?,
+        None => 0,
+    };
+    let e = &entries[entry];
+    let (text, model) = futures_util::future::try_join(assets::load_text(&e.flight), load_model(&e.model)).await?;
+    Ok((entries, entry, text, model))
 }
 
 /// The atmosphere as the renderer takes it.
@@ -700,12 +1016,12 @@ async fn run() -> Result<(), JsValue> {
         .ok_or("no #view canvas")?
         .dyn_into()?;
 
+    let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let ((text, model, shaders, geoid, terrain), (atmosphere, stars)) = futures_util::future::try_join(
-        futures_util::future::try_join5(
-            assets::load_text(assets::AIRCRAFT),
-            load_model(),
+    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars)) = futures_util::future::try_join(
+        futures_util::future::try_join4(
+            load_aircraft(&start),
             assets::shaders(),
             assets::load_bytes(assets::GEOID),
             tiles::open(),
@@ -713,11 +1029,8 @@ async fn run() -> Result<(), JsValue> {
         futures_util::future::try_join(assets::atmosphere(), assets::stars()),
     )
     .await?;
-    let aircraft = Aircraft::from_json(&text).map_err(error)?;
-    let visual = Visual::new(model, &aircraft);
+    let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
     let geoid = Geoid::decode(&geoid).map_err(error)?;
-
-    let start = start::parse(&window.location().search()?).map_err(error)?;
     let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
     canvas.set_width(width);
@@ -727,7 +1040,7 @@ async fn run() -> Result<(), JsValue> {
         width,
         height,
         &shaders,
-        &visual.model,
+        &model,
         &render_atmosphere(&atmosphere),
         &render_stars(&stars, utc),
     )
@@ -747,10 +1060,13 @@ async fn run() -> Result<(), JsValue> {
     let (lat, lon) = start::place(&start, &site);
     tiles::load_at(&terrain, lat, lon).await?;
     let flight = restored.unwrap_or_else(|| {
-        with_earth(&geoid, &terrain.borrow().tiles, |earth| {
-            start::flight(&start, &aircraft, earth, &site, utc)
+        with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
+            start::flight(&start, &base, earth, &site, utc)
         })
     });
+    // A flight carried across a reload keeps its loading.
+    let aircraft = flight.loads.and_then(|loads| base.load(&loads)).unwrap_or_else(|| base.clone());
+    let visual = Visual::new(model, &aircraft);
     if start.bare {
         if let Some(body) = document.body() {
             let _ = body.class_list().add_1("bare");
@@ -768,6 +1084,12 @@ async fn run() -> Result<(), JsValue> {
         window,
         canvas,
         aircraft,
+        base,
+        entries,
+        entry,
+        stars,
+        menu: None,
+        flight_shown: String::new(),
         visual,
         keys: Keys::new(),
         pads: input::Tracking::default(),
@@ -794,12 +1116,14 @@ async fn run() -> Result<(), JsValue> {
             probe: start.probe.clone(),
             ..Measuring::default()
         },
+        start,
     }));
     {
         let app = &mut *app.borrow_mut();
         app.hud.set("backend", app.renderer.backend());
     }
     watch_keyboard(&app);
+    watch_menu(&app);
     #[cfg(feature = "hot_reload")]
     reload::listen({
         let app = app.clone();

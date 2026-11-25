@@ -21,6 +21,8 @@
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
+//! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
+//! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -62,6 +64,10 @@ pub struct Start {
     pub time: Option<f64>,
     /// Pixels whose luminance to read.
     pub probe: Vec<(u32, u32)>,
+    /// The aircraft's id in the list of aircraft.
+    pub aircraft: Option<String>,
+    /// Where the list of aircraft is.
+    pub manifest: String,
 }
 
 impl Default for Start {
@@ -83,6 +89,8 @@ impl Default for Start {
             date: None,
             time: None,
             probe: Vec::new(),
+            aircraft: None,
+            manifest: crate::assets::MANIFEST.into(),
         }
     }
 }
@@ -147,6 +155,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
+            "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
+            "aircraft" => start.aircraft = Some(value.into()),
+            "manifest" => start.manifest = value.into(),
             _ => return Err(format!("{key}: not a known setting")),
         }
     }

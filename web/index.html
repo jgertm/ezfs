@@ -42,6 +42,54 @@
   }
 
   #help { top: 16px; left: 16px; }
+  #help-hint { top: 16px; left: 16px; padding: 4px 10px; color: #9db0c2; }
+  #help:not(.hidden) ~ #help-hint { display: none; }
+
+  /* The menus: a dialog over the middle of the picture, in the HUD's
+     colours, a little more opaque so that the form reads over a bright
+     sky. */
+  #menu { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px));
+          max-height: calc(100vh - 32px); overflow: auto; padding: 14px 18px; background: rgba(8, 16, 26, 0.86);
+          box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); box-sizing: border-box; }
+  #menu h2 { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  #menu h2 span { margin-left: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; color: #9db0c2; }
+  #menu table.form { border-collapse: collapse; width: 100%; }
+  #menu td { padding: 2px 8px 2px 0; }
+  #menu td.dim { white-space: nowrap; }
+  #menu td.num { text-align: right; padding-right: 14px; }
+  #menu input { width: 100%; box-sizing: border-box; font: inherit; color: #e8eef4; background: rgba(157, 176, 194, 0.12);
+                border: 1px solid rgba(157, 176, 194, 0.3); border-radius: 4px; padding: 2px 6px; text-align: right;
+                color-scheme: dark; }
+  #menu input[type=date], #menu input[type=time] { text-align: left; }
+  #menu input:focus { outline: none; border-color: #e8eef4; }
+  #menu table.form td:nth-child(2) { width: 120px; }
+  #menu button { font: inherit; color: #e8eef4; background: rgba(157, 176, 194, 0.16); border: 1px solid rgba(157, 176, 194, 0.3);
+                 border-radius: 4px; padding: 3px 12px; cursor: pointer; }
+  #menu button:hover { background: rgba(157, 176, 194, 0.3); }
+  #menu button.primary { background: #e8eef4; color: #0b1622; border-color: #e8eef4; font-weight: 700; }
+  #menu .presets { display: flex; gap: 6px; padding-bottom: 6px; }
+  #menu .presets button { flex: 1; padding: 2px 4px; }
+  #menu .buttons { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+  #menu .hint { margin-left: auto; font-size: 11px; color: #9db0c2; }
+  #menu .dim { color: #9db0c2; font-size: 11px; }
+  #menu p { margin: 8px 0 0; }
+  #menu-summary { margin-top: 10px; }
+  #menu .total { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+  #menu .ok { color: #8fd694; }
+  #menu .bad { color: #ffb02e; }
+  #menu svg.chart { display: block; width: 100%; margin-top: 8px; }
+  #menu .envelope { fill: rgba(143, 214, 148, 0.12); stroke: #8fd694; stroke-width: 1.2; }
+  #menu .envelope.e1 { fill: none; stroke: #9db0c2; stroke-dasharray: 4 3; }
+  #menu .chart text { font-size: 10px; fill: #9db0c2; font-family: inherit; }
+  #menu .point { stroke: #0b1622; stroke-width: 1.5; }
+  #menu .point.ok { fill: #8fd694; }
+  #menu .point.bad { fill: #ffb02e; }
+  #menu .cards { display: flex; flex-direction: column; gap: 8px; }
+  #menu button.aircraft { display: grid; grid-template-columns: 120px 1fr; grid-template-rows: auto auto 1fr; column-gap: 12px;
+                          text-align: left; padding: 8px; }
+  #menu button.aircraft img { grid-row: 1 / 4; width: 120px; height: 72px; object-fit: contain; background: rgba(232, 238, 244, 0.9);
+                              border-radius: 3px; }
+  #menu button.aircraft.current { border-color: #8fd694; }
   #help table { border-collapse: collapse; }
   #help td { padding: 1px 0; }
   #help td:not(:last-child) { color: #9db0c2; padding-right: 14px; }
@@ -80,6 +128,7 @@
 
 <div id="instruments" class="panel">
   <div class="readout"><b id="ias">–</b><span>IAS KT</span></div>
+  <div class="readout"><b id="gs">–</b><span>GS KT</span></div>
   <div class="readout"><b id="alt">–</b><span>ALT FT</span></div>
   <div class="readout"><b id="hdg">–</b><span>HDG</span></div>
   <div class="readout"><b id="vs">–</b><span>VS FPM</span></div>
@@ -90,10 +139,15 @@
 </div>
 
 <!-- The rows are the bindings table of input/src/bindings.rs, written
-     by the app: the keys, and a gamepad's controls while one is connected. -->
-<div id="help" class="panel">
+     by the app: the keys, and a gamepad's controls while one is connected.
+     Hidden until ? is pressed; the hint stands in for it meanwhile. -->
+<div id="help" class="panel hidden">
   <table id="help-rows"></table>
 </div>
+<div id="help-hint" class="panel">? for keys</div>
+
+<!-- The open menu, written by the app: app/src/menus.rs. -->
+<div id="menu" class="panel hidden" role="dialog" aria-modal="true"></div>
 
 <pre id="status" class="panel"></pre>
 <pre id="setup" class="panel"></pre>

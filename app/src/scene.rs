@@ -22,10 +22,15 @@ pub struct Visual {
     /// The nodes that follow the flight model's gear springs. A leg's
     /// contact is an index into `Aircraft::contacts`.
     legs: Vec<Leg>,
+    /// The aircraft's centre of gravity as loaded, in the model frame:
+    /// the point the simulation's position is of.
+    cg: Vec3,
 }
 
-/// A point in the simulation's body axes, in the model frame.
-fn body_to_model(model: &Model, point: DVec3) -> Vec3 {
+/// A point in the body axes of an aircraft loaded with its centre of
+/// gravity at `cg` (`Aircraft::cg`), in the model frame.
+fn body_to_model(model: &Model, cg: DVec3, point: DVec3) -> Vec3 {
+    let point = point + cg;
     model.aircraft.reference_cg + Vec3::new(point.y as f32, -point.z as f32, -point.x as f32)
 }
 
@@ -44,7 +49,8 @@ impl Visual {
             })
             .collect();
         Visual {
-            legs: model::legs(&model, &Vec::from_iter(ac.contacts.iter().map(|k| body_to_model(&model, k.pos)))),
+            legs: model::legs(&model, &Vec::from_iter(ac.contacts.iter().map(|k| body_to_model(&model, ac.cg, k.pos)))),
+            cg: body_to_model(&model, ac.cg, DVec3::ZERO),
             model,
             wheel_radius,
         }
@@ -110,7 +116,7 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
     match flight.camera {
         // A camera's axes are the model's: it looks along the nose.
         Camera::Cockpit => (
-            state.pos + model_axes * (aircraft.pilot_eye - aircraft.reference_cg).as_dvec3(),
+            state.pos + model_axes * (aircraft.pilot_eye - visual.cg).as_dvec3(),
             model_axes,
             70f32.to_radians(),
         ),
@@ -148,12 +154,12 @@ pub struct Heavens {
     pub celestial: glam::Mat3,
 }
 
-pub fn heavens(utc: f64, camera: DVec3, sun_illuminance: Vec3) -> Heavens {
+pub fn heavens(utc: f64, camera: DVec3, sun_illuminance: Vec3, weather: &sim::atmosphere::Weather) -> Heavens {
     let sky = sky::sky(utc, camera);
     let local = geodesy::local(camera);
     let up = local.frame * DVec3::NEG_Z;
     // Refraction lifts both by the air at the camera.
-    let air = sim::atmosphere::air(local.geodetic.height.max(-500.0), 0.0);
+    let air = weather.air(local.geodetic.height.max(-500.0));
     let lift = |dir: DVec3| {
         let elevation = dir.dot(up).clamp(-1.0, 1.0).asin();
         let level = dir - up * dir.dot(up);
@@ -192,9 +198,9 @@ pub fn heavens(utc: f64, camera: DVec3, sun_illuminance: Vec3) -> Heavens {
 pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3) -> View {
     let (camera_pos, camera_rot, fov_y) = camera(visual, earth, flight);
     // The simulation's position is the centre of gravity; the model's
-    // origin is wherever the model says that is from.
+    // origin is wherever the model and the loading say that is from.
     let model_axes = flight.state.att * model_to_body();
-    let model_origin = flight.state.pos - model_axes * visual.model.aircraft.reference_cg.as_dvec3();
+    let model_origin = flight.state.pos - model_axes * visual.cg.as_dvec3();
     let local = geodesy::local(camera_pos);
     let g = local.geodetic;
     let up = local.frame * DVec3::NEG_Z;
@@ -204,7 +210,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     let pattern_north = site.frame * DVec3::X;
     let from_site = camera_pos - site.centre;
 
-    let heavens = heavens(flight.utc, camera_pos, sun_illuminance);
+    let heavens = heavens(flight.utc, camera_pos, sun_illuminance, &earth.weather);
     View {
         camera_pos,
         camera_rot: camera_rot.as_quat(),

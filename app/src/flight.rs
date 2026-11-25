@@ -5,6 +5,8 @@ use std::f64::consts::TAU;
 
 use input::{Command, Inputs};
 use serde::{Deserialize, Serialize};
+use sim::atmosphere::Weather;
+use sim::loading::Loads;
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, step};
 
 use crate::airport::Site;
@@ -33,6 +35,13 @@ pub struct Flight {
     /// `sky::time`. It runs with the simulation, and stops when it is
     /// paused.
     pub utc: f64,
+    /// The weather: see `sim::atmosphere`.
+    #[serde(default)]
+    pub weather: Weather,
+    /// What is loaded at each of the aircraft's stations, kg; None for
+    /// its reference loading, as its flight model file describes it.
+    #[serde(default)]
+    pub loads: Option<Loads>,
 }
 
 impl Flight {
@@ -49,6 +58,8 @@ impl Flight {
             propeller: 0.0,
             rolled: 0.0,
             utc: 0.0,
+            weather: Weather::STANDARD,
+            loads: None,
         }
     }
 
@@ -81,11 +92,15 @@ pub fn apply(
         Command::StartOnRunway => Flight {
             camera: flight.camera,
             utc: flight.utc,
+            weather: flight.weather,
+            loads: flight.loads,
             ..Flight::on_runway(ac, earth, site)
         },
         Command::StartInAir => Flight {
             camera: flight.camera,
             utc: flight.utc,
+            weather: flight.weather,
+            loads: flight.loads,
             ..Flight::in_air(ac, earth, site)
         },
         Command::ToggleCamera => Flight {
@@ -99,8 +114,8 @@ pub fn apply(
             paused: !flight.paused,
             ..*flight
         },
-        // The help panel and the gamepad setup belong to the page.
-        Command::ToggleHelp | Command::SetUpPad => *flight,
+        // The help panel, the menus and the gamepad setup belong to the page.
+        Command::ToggleHelp | Command::SetUpPad | Command::Menu(_) => *flight,
         Command::FlapsDown => with_flap_lever(flight, 1.0),
         Command::FlapsUp => with_flap_lever(flight, -1.0),
         Command::ToggleFuel => Flight {

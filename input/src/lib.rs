@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use sim::Controls;
 
-pub use bindings::{Action, BINDINGS, Binding, Command, PadInput, help};
+pub use bindings::{Action, BINDINGS, Binding, Command, Menu, PadInput, help};
 pub use gamepad::{Pad, Saved, Tracking};
 pub use layout::Layout;
 pub use setup::Setup;
@@ -58,10 +58,12 @@ impl<'a> Inputs<'a> {
     }
 }
 
-/// The command a key gives when it goes down, if any.
-pub fn key_command(code: &str) -> Option<Command> {
+/// The command a key gives when it goes down, if any: by its code (the
+/// physical key) or the character it types (`KeyboardEvent.key`), as
+/// the binding names it.
+pub fn key_command(code: &str, key: &str) -> Option<Command> {
     BINDINGS.iter().find_map(|binding| match binding.action {
-        Action::Do(command) if binding.keys.positive.contains(&code) => Some(command),
+        Action::Do(command) if binding.keys.positive.iter().any(|k| *k == code || *k == key) => Some(command),
         _ => None,
     })
 }
@@ -179,19 +181,26 @@ mod tests {
 
     #[test]
     fn every_command_has_its_key() {
-        assert_eq!(key_command("Digit1"), Some(Command::StartOnRunway));
-        assert_eq!(key_command("Backspace"), Some(Command::StartOnRunway));
-        assert_eq!(key_command("Digit2"), Some(Command::StartInAir));
-        assert_eq!(key_command("KeyC"), Some(Command::ToggleCamera));
-        assert_eq!(key_command("KeyP"), Some(Command::TogglePause));
-        assert_eq!(key_command("KeyH"), Some(Command::ToggleHelp));
-        assert_eq!(key_command("KeyM"), Some(Command::SetUpPad));
-        assert_eq!(key_command("KeyZ"), Some(Command::FlapsUp));
-        assert_eq!(key_command("KeyX"), Some(Command::FlapsDown));
-        assert_eq!(key_command("KeyK"), Some(Command::ToggleFuel));
+        assert_eq!(key_command("Digit1", ""), Some(Command::StartOnRunway));
+        assert_eq!(key_command("Backspace", ""), Some(Command::StartOnRunway));
+        assert_eq!(key_command("Digit2", ""), Some(Command::StartInAir));
+        assert_eq!(key_command("KeyC", ""), Some(Command::ToggleCamera));
+        assert_eq!(key_command("KeyP", ""), Some(Command::TogglePause));
+        // "?" is a character, wherever it is on the keyboard: Shift and
+        // Slash on a US one, Shift and Minus on a German one.
+        assert_eq!(key_command("Slash", "?"), Some(Command::ToggleHelp));
+        assert_eq!(key_command("Minus", "?"), Some(Command::ToggleHelp));
+        assert_eq!(key_command("Slash", "/"), None);
+        assert_eq!(key_command("KeyB", "b"), Some(Command::Menu(Menu::Loading)));
+        assert_eq!(key_command("KeyO", "o"), Some(Command::Menu(Menu::Weather)));
+        assert_eq!(key_command("KeyL", "l"), Some(Command::Menu(Menu::Aircraft)));
+        assert_eq!(key_command("KeyM", ""), Some(Command::SetUpPad));
+        assert_eq!(key_command("KeyZ", ""), Some(Command::FlapsUp));
+        assert_eq!(key_command("KeyX", ""), Some(Command::FlapsDown));
+        assert_eq!(key_command("KeyK", ""), Some(Command::ToggleFuel));
         // Keys that are held, not pressed.
-        assert_eq!(key_command("Space"), None);
-        assert_eq!(key_command("KeyW"), None);
+        assert_eq!(key_command("Space", ""), None);
+        assert_eq!(key_command("KeyW", ""), None);
     }
 
     #[test]
