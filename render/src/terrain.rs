@@ -2,14 +2,16 @@
 //! every tile shares.
 //!
 //! A tile is a square grid of `GRID` vertices a side, in rows from the
-//! south edge, each row west to east, followed by a skirt: a copy of each
+//! south edge, each row west to east, followed by skirts: a copy of each
 //! edge's vertices pushed down into the ground, in the order south,
-//! north, west, east. The skirt hides the cracks where a tile meets a
-//! neighbour drawn at another level of detail.
+//! north, west, east, then the same under the lines between the quadrants,
+//! the middle row and the middle column.
 //!
 //! The grid can be drawn at full detail or thinned by a stride, and a
 //! quadrant at a time, so that a tile can show the quarters that no finer
-//! tile is covering.
+//! tile is covering, each at its own stride. Skirts hide the cracks where
+//! a tile meets a neighbour drawn at another level of detail, and where a
+//! quadrant meets one drawn at another stride.
 
 use bytemuck::{Pod, Zeroable};
 
@@ -43,8 +45,8 @@ impl TerrainVertex {
     }
 }
 
-/// How many vertices a tile has, skirt included.
-pub const VERTICES: usize = GRID * GRID + 4 * GRID;
+/// How many vertices a tile has, skirts included.
+pub const VERTICES: usize = GRID * GRID + 6 * GRID;
 
 /// Index of the grid vertex in column `i`, row `j`.
 pub fn grid_vertex(i: usize, j: usize) -> usize {
@@ -52,14 +54,18 @@ pub fn grid_vertex(i: usize, j: usize) -> usize {
 }
 
 /// Index of the skirt vertex under the `n`th vertex of an edge: 0 south,
-/// 1 north, 2 west, 3 east.
+/// 1 north, 2 west, 3 east, then the lines between the quadrants: 4 the
+/// middle row, 5 the middle column.
 pub fn skirt_vertex(edge: usize, n: usize) -> usize {
     GRID * GRID + edge * GRID + n
 }
 
 /// Indices for drawing a tile at `stride`: its four quadrants one after
 /// another, south-west, south-east, north-west, north-east, each the same
-/// length and each with the skirt along its two outer edges.
+/// length and each with a skirt along all four of its edges. Quadrants
+/// next to each other may be drawn at different strides, and a tile next
+/// to one at another level of detail: where their edges do not meet,
+/// the skirts fill the gap.
 pub fn indices(stride: usize) -> Vec<u32> {
     let half = (GRID - 1) / 2;
     let quad = |a: usize, b: usize, c: usize, d: usize| [a, b, d, a, d, c].map(|v| v as u32);
@@ -99,7 +105,15 @@ pub fn indices(stride: usize) -> Vec<u32> {
                     skirt_vertex(2 + east, j + stride),
                 )
             });
-            ground.chain(along_row).chain(along_column)
+            // And under the quadrant's edges with its neighbours in the
+            // tile: the middle row and the middle column.
+            let inner_row = cells(i0).flat_map(move |i| {
+                quad(grid_vertex(i, half), grid_vertex(i + stride, half), skirt_vertex(4, i), skirt_vertex(4, i + stride))
+            });
+            let inner_column = cells(j0).flat_map(move |j| {
+                quad(grid_vertex(half, j), grid_vertex(half, j + stride), skirt_vertex(5, j), skirt_vertex(5, j + stride))
+            });
+            ground.chain(along_row).chain(along_column).chain(inner_row).chain(inner_column)
         })
         .collect()
 }
@@ -113,8 +127,8 @@ mod tests {
         for stride in STRIDES {
             let indices = indices(stride);
             let cells = (GRID - 1) / 2 / stride;
-            // Each quadrant: its cells, and a skirt along two edges.
-            assert_eq!(indices.len(), 4 * 6 * (cells * cells + 2 * cells));
+            // Each quadrant: its cells, and a skirt along four edges.
+            assert_eq!(indices.len(), 4 * 6 * (cells * cells + 4 * cells));
             assert!(indices.iter().all(|&v| (v as usize) < VERTICES));
             // The four corners of the tile are all used.
             for corner in [(0, 0), (GRID - 1, 0), (0, GRID - 1), (GRID - 1, GRID - 1)] {

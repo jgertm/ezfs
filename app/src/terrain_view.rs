@@ -104,11 +104,15 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
     // The skirt: each edge vertex again, lower by a couple of samples'
     // width, which is more than neighbouring levels of detail differ by.
     let drop = 2.0 * spacing(id);
-    let edges: [fn(usize) -> (usize, usize); 4] = [
+    // The tile's edges, then the lines between its quadrants, which may
+    // be drawn at different strides: `render::terrain::skirt_vertex`.
+    let edges: [fn(usize) -> (usize, usize); 6] = [
         |n| (n, 0),
         |n| (n, GRID - 1),
         |n| (0, n),
         |n| (GRID - 1, n),
+        |n| (n, GRID / 2),
+        |n| (GRID / 2, n),
     ];
     for (edge, at) in edges.into_iter().enumerate() {
         for n in 0..GRID {
