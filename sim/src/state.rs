@@ -132,6 +132,7 @@ impl State {
             mach: 0.0,
             equivalent_airspeed: self.vel.length(),
             core: 0.0,
+            on_ground: false,
         };
         let engine_speed = ac.rotor.governor.map_or(self.engine_speed, |g| crate::propulsion::rad_per_s(g.rpm));
         State {

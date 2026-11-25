@@ -261,7 +261,9 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     let rotor = ac.rotor.loads(air, hub_flow, s.engine_speed, s.induced, s.blade_pitch);
     let slipstream = Slipstream::new(&ac.rotor, air, hub_flow, &rotor, s.induced);
     let ram = ac.rotor.ram(air, hub_flow, s.induced);
-    let drive = drive(a, s, c, ram);
+    // Weight on the wheels: a contact at or below the ground plane.
+    let on_ground = ground.is_some_and(|g| ac.contacts.iter().any(|k| -k.pos.dot(g.up) >= g.height));
+    let drive = crate::propulsion::Drive { on_ground, ..drive(a, s, c, ram) };
     let engine_torque = ac.engine.torque(&drive);
     let (core_target, core_rate) = ac.engine.core_target(&drive);
     let jet = ac.rotor.axis * ac.engine.jet_thrust(&drive);
@@ -418,6 +420,7 @@ pub fn drive<'a>(a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::pr
         mach: a.mach,
         equivalent_airspeed: equivalent_airspeed(a),
         core: s.core,
+        on_ground: false,
     }
 }
 

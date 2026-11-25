@@ -94,7 +94,9 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
         angular_acceleration: ac.inertia_inverse * (moment - w.cross(ac.inertia * w + spin))
             + s.omega.cross(earth_rate),
         shaft_acceleration,
-        pitch_rate: ac.rotor.governor.map_or(0.0, |g| g.pitch_rate(s.engine_speed, s.blade_pitch)),
+        pitch_rate: ac.rotor.governor.map_or(0.0, |g| {
+            g.pitch_rate(s.engine_speed, s.blade_pitch, g.low_stop(ground.on_ground, c.throttle))
+        }),
         evaluation: e,
         ground,
         on_ground: ground.on_ground,
@@ -144,7 +146,9 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
         omega,
         engine_speed: (s.engine_speed + r.shaft_acceleration * dt).max(0.0),
         flap: s.flap + (c.flaps.clamp(0.0, 1.0) - s.flap).clamp(-dt / ac.flap_time, dt / ac.flap_time),
-        blade_pitch: ac.rotor.governor.map_or(0.0, |g| (s.blade_pitch + r.pitch_rate * dt).clamp(0.0, g.travel)),
+        blade_pitch: ac.rotor.governor.map_or(0.0, |g| {
+            (s.blade_pitch + r.pitch_rate * dt).clamp(g.low_stop(r.on_ground, c.throttle).min(s.blade_pitch), g.travel)
+        }),
         gear: ac.gear_time.map_or(0.0, |time| {
             // The squat switch: with weight on the wheels it stays down.
             let lever = if r.on_ground { s.gear.min(c.gear) } else { c.gear };

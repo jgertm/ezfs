@@ -147,6 +147,8 @@ pub struct Drive<'a> {
     pub equivalent_airspeed: f64,
     /// A turboprop's gas generator power, W (`State::core`).
     pub core: f64,
+    /// Weight on the wheels: a turboprop idles at ground idle.
+    pub on_ground: bool,
 }
 
 /// An engine. An aircraft's file says which with `model = "..."`.
@@ -304,6 +306,10 @@ pub struct Turboprop {
     pub ram_recovery: f64,
     /// Power with the lever at flight idle, W.
     pub idle_power: f64,
+    /// Power at ground idle, W, which the engine's control selects with
+    /// weight on the wheels; flight idle if absent.
+    #[serde(default)]
+    pub ground_idle_power: Option<f64>,
     /// The installation's low-speed power limit, W, and the equivalent
     /// airspeeds, m/s, below which it holds and above which the rating
     /// does, straight between.
@@ -336,8 +342,9 @@ impl Turboprop {
         if !d.firing {
             return 0.0;
         }
-        let top = self.available(d).max(self.idle_power);
-        self.idle_power + d.throttle.clamp(0.0, 1.0) * (top - self.idle_power)
+        let idle = if d.on_ground { self.ground_idle_power.unwrap_or(self.idle_power) } else { self.idle_power };
+        let top = self.available(d).max(idle);
+        idle + d.throttle.clamp(0.0, 1.0) * (top - idle)
     }
 
     fn torque(&self, d: &Drive) -> f64 {
@@ -358,14 +365,36 @@ pub struct Governor {
     /// and the fastest the blades turn, rad/s.
     pub gain: f64,
     pub rate: f64,
+    /// The ground stop, rad from the low pitch stop (negative): how fine
+    /// the blades may go with weight on the wheels and the lever at idle,
+    /// where they make little thrust (the start of the beta range). None
+    /// for a propeller that has none.
+    #[serde(default)]
+    pub ground_stop: Option<f64>,
 }
 
+/// Below this, the power lever is at idle.
+const LEVER_AT_IDLE: f64 = 0.02;
+
 impl Governor {
-    /// How fast the blades turn, rad/s, at a shaft speed and blade pitch.
-    pub fn pitch_rate(&self, speed: f64, pitch: f64) -> f64 {
+    /// The finest the blades may go, rad from the low pitch stop.
+    pub fn low_stop(&self, on_ground: bool, throttle: f64) -> f64 {
+        match self.ground_stop {
+            Some(stop) if on_ground && throttle < LEVER_AT_IDLE => stop,
+            _ => 0.0,
+        }
+    }
+
+    /// How fast the blades turn, rad/s, at a shaft speed and blade pitch,
+    /// with `low` the finest they may go.
+    pub fn pitch_rate(&self, speed: f64, pitch: f64, low: f64) -> f64 {
         let set = rad_per_s(self.rpm);
         let rate = (self.gain * (speed - set) / set).clamp(-self.rate, self.rate);
-        if (pitch <= 0.0 && rate < 0.0) || (pitch >= self.travel && rate > 0.0) { 0.0 } else { rate }
+        if pitch < low {
+            // Back up to the flight stop at the governor's rate.
+            return self.rate;
+        }
+        if (pitch <= low && rate < 0.0) || (pitch >= self.travel && rate > 0.0) { 0.0 } else { rate }
     }
 }
 
@@ -651,6 +680,7 @@ mod tests {
             lapse_exponent: -1.0,
             ram_recovery: 0.8,
             idle_power: 60_000.0,
+            ground_idle_power: Some(15_000.0),
             low_speed_power: 805_000.0,
             low_speed: 40.0,
             full_power_speed: 100.0,
@@ -661,7 +691,7 @@ mod tests {
     }
 
     fn drive(air: &Air, eas: f64, throttle: f64) -> Drive<'_> {
-        Drive { throttle, speed: rad_per_s(1995.0), air, ram: 0.0, firing: true, mach: 0.0, equivalent_airspeed: eas, core: 0.0 }
+        Drive { throttle, speed: rad_per_s(1995.0), air, ram: 0.0, firing: true, mach: 0.0, equivalent_airspeed: eas, core: 0.0, on_ground: false }
     }
 
     #[test]
@@ -685,6 +715,8 @@ mod tests {
         // The lever runs from idle to all of it.
         let e = Engine::Turboprop(t);
         assert!((e.core_target(&drive(&sea, 150.0, 0.0)).0 - 60_000.0).abs() < 1.0);
+        let parked = Drive { on_ground: true, ..drive(&sea, 0.0, 0.0) };
+        assert!((e.core_target(&parked).0 - 15_000.0).abs() < 1.0, "ground idle on the ground");
         assert!((e.core_target(&drive(&sea, 150.0, 1.0)).0 - 1_194_000.0).abs() < 1.0);
         // Torque at 100 % speed is the power over the speed; no more than
         // the rated torque below it.
@@ -697,13 +729,20 @@ mod tests {
 
     #[test]
     fn a_governor_turns_the_blades_towards_its_speed_within_their_travel() {
-        let g = Governor { rpm: 2000.0, travel: 1.3, gain: 5.0, rate: 0.3 };
+        let g = Governor { rpm: 2000.0, travel: 1.3, gain: 5.0, rate: 0.3, ground_stop: Some(-0.2) };
         let set = rad_per_s(2000.0);
-        assert!(g.pitch_rate(1.05 * set, 0.5) > 0.0, "overspeed coarsens");
-        assert!(g.pitch_rate(0.95 * set, 0.5) < 0.0, "underspeed fines");
-        assert_eq!(g.pitch_rate(0.5 * set, 0.0), 0.0, "on the low pitch stop");
-        assert_eq!(g.pitch_rate(1.5 * set, 1.3), 0.0, "feathered");
-        assert!((g.pitch_rate(2.0 * set, 0.5) - 0.3).abs() < 1e-12, "at most its rate");
+        assert!(g.pitch_rate(1.05 * set, 0.5, 0.0) > 0.0, "overspeed coarsens");
+        assert!(g.pitch_rate(0.95 * set, 0.5, 0.0) < 0.0, "underspeed fines");
+        assert_eq!(g.pitch_rate(0.5 * set, 0.0, 0.0), 0.0, "on the low pitch stop");
+        assert_eq!(g.pitch_rate(1.5 * set, 1.3, 0.0), 0.0, "feathered");
+        assert!((g.pitch_rate(2.0 * set, 0.5, 0.0) - 0.3).abs() < 1e-12, "at most its rate");
+        // On the ground at idle the blades go finer, to the ground stop;
+        // off it, they come back to the flight stop.
+        assert_eq!(g.low_stop(true, 0.0), -0.2);
+        assert_eq!(g.low_stop(true, 0.5), 0.0);
+        assert_eq!(g.low_stop(false, 0.0), 0.0);
+        assert!(g.pitch_rate(0.5 * set, -0.1, g.low_stop(true, 0.0)) < 0.0, "fines past the flight stop on the ground");
+        assert!(g.pitch_rate(0.5 * set, -0.1, 0.0) > 0.0, "back to the flight stop");
     }
 
     fn rotor() -> Rotor {
