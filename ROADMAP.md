@@ -48,20 +48,22 @@ the ground and world-wide coverage come after, and cost far more.
 
 - Terrain: world at 600 m, Bay Area at 10 m, streamed as tiles, drawn
   with level of detail, coloured by height and slope. No imagery.
-- Water: a mask, flat, with sky reflection and sun glint.
-- Sky: a gradient with a sun disc. No atmosphere model, no clouds, one
-  fixed time of day.
+- Water: a mask, flat, with sky reflection and sun and moon glint.
+- Sky: a physically based atmosphere (Hillaire 2020) from the ground to
+  space, with aerial perspective; the sun, the moon and 9,096 stars
+  where they are at the flight's time and place. No clouds.
 - Aircraft: the Cessna 172S, loaded from glTF, with flat
   metallic-roughness materials and moving control surfaces, propeller,
   wheels and gear legs. No cabin interior, opaque glazing, no propeller
   disc. A second model (Pilatus PC-21) exists on a branch.
-- Lighting: one sun, ambient light from the sky and the ground, an
-  analytic aircraft shadow on the terrain from boxes fitted to the
-  model. No shadow maps, so the aircraft does not shade itself; no
+- Lighting: the sun and the moon through the air, ambient light from the
+  sky's computed irradiance and the ground. The terrain shadows itself
+  from a heightfield marched towards the sun; the aircraft shadows itself
+  and the ground from a shadow map. No ambient occlusion; no
   anti-aliasing beyond 4x MSAA.
 - Pipeline: the scene is drawn in linear light and physical units into a
-  16-bit float target, then exposed for a fixed camera setting and tone
-  mapped with the ACES curve. Depth is reversed floating point on WebGPU.
+  16-bit float target, then exposed as a light meter and an adapting eye
+  would have it, with night vision, and tone mapped with the ACES curve. Depth is reversed floating point on WebGPU.
   A frame is a list of named passes that report their draw calls,
   triangles, the bytes they write, how much each draw shades and with
   how large a shader, the memory held and, where the browser has
@@ -94,7 +96,7 @@ Nothing below can be judged without these.
 |---|---|---|
 | ~~Render tests on a real or software GPU, with reference images~~ | Done on a software GPU: `//gallery/...` | M |
 | ~~Make WebGPU the primary path; decide what WebGL2 keeps~~ | Done: WebGL2 keeps the same passes with logarithmic depth and its own limits, and is tested by `//gallery:kpao-runway_webgl2_test` | M |
-| ~~HDR linear pipeline: physical light units, exposure, tone mapping~~ | Done. The exposure is fixed; metering is in milestone 1 | M |
+| ~~HDR linear pipeline: physical light units, exposure, tone mapping~~ | Done | M |
 | ~~Reversed floating-point depth on WebGPU~~ | Done | S |
 | ~~Frame graph and GPU timing~~ | Done but for the measurement itself: passes are a declared list with counts, memory and GPU timestamp queries; scenes have budgets the build enforces; `/bench` times them on a real GPU and a model predicts GPU time from counts. Still to do: run `/bench` on the laptop and commit the result, then check the model against it. Budgets are per scene, not yet per pass | M |
 | Worker threads for tile decoding and meshing | Loading must not stall frames | M |
@@ -110,12 +112,12 @@ The largest single step in perceived realism, and independent of data.
 
 | Item | Size |
 |---|---|
-| Physically based atmosphere: precomputed scattering, aerial perspective | M |
-| Sun, moon and stars from date, time and position | S |
-| Sky as the light source: image-based ambient and reflections | M |
-| Cascaded shadow maps for terrain and objects; contact shadows | M |
+| ~~Physically based atmosphere: precomputed scattering, aerial perspective~~ Done: Hillaire 2020, coefficients from published spectra | M |
+| ~~Sun, moon and stars from date, time and position~~ Done, within 0.01° of JPL Horizons | S |
+| ~~Sky as the light source: image-based ambient and reflections~~ Done for the sky's irradiance by height and sun angle and mirrors of the sky-view table; ambient light is not directional beyond sky above and ground below | M |
+| ~~Shadows for terrain and objects~~ Done another way than cascades: terrain from a heightfield marched towards the sun, the aircraft from its own shadow map. Still to do: shadows of terrain finer than 60 m | M |
 | Ambient occlusion (screen-space, horizon-based) | S |
-| Auto-exposure and night adaptation | S |
+| ~~Auto-exposure and night adaptation~~ Done: a percentile light meter, an eye's quick adaptation, night vision | S |
 
 Exit: sunrise to night at any place and date looks right against
 photographs, with the terrain shadowing itself.
