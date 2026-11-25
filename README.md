@@ -23,7 +23,10 @@ for, which shows what a page load costs in requests.
 
 Keyboard, or a gamepad. The help panel on the page lists both, and is
 written from the same table the simulator reads its bindings from,
-`BINDINGS` in `input/src/bindings.rs`; change a binding there.
+`BINDINGS` in `input/src/bindings.rs`; change a binding there. The panel
+is hidden until `?` is pressed, with a small "? for keys" in its place;
+`?` is matched as the character typed, so it is Shift and / on a US
+keyboard and wherever the layout puts it on another. Escape closes it.
 
 | | Keyboard | Gamepad |
 |---|---|---|
@@ -40,11 +43,59 @@ written from the same table the simulator reads its bindings from,
 | start on runway | 1 | select |
 | start on final | 2 | left face button |
 | fuel off, on | K | |
-| hide the help | H | right face button |
+| weight and balance | B | |
+| weather and time of day | O | |
+| choose the aircraft | L | |
+| show, hide the keys | ? | right face button |
 | set up a gamepad | M | |
 
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
+
+### Menus
+
+B, O and L open a menu over the picture (`app/src/menus.rs`); the same
+key or Escape closes it, and the mouse works it. While a menu is open
+the flight is held, as a pause holds it, and the keys go to the menu's
+fields. Weight and balance and the weather take effect on Apply (or
+Enter); Close or Escape leaves everything as it was. They have no
+gamepad buttons: a menu needs a pointer or a keyboard anyway.
+
+- **Weight and balance** (B). A field for each loading station of the
+  aircraft flying, from its flight model file (`loading`, built from
+  `airframe.toml`): for the 172S the front seats, the rear seats, the two
+  baggage areas in pounds and the fuel in gallons. Under them the weight
+  and centre of gravity of the loading, each category's verdict
+  (within limits, over its weight, or forward or aft of its limit by
+  how much), any station or group over its limit, and the envelopes
+  drawn with the loading on them, green inside the first and amber
+  outside. The fields start at the loading flying. Apply loads the
+  aircraft where it is, on the ground or in the air: its mass, centre of
+  gravity and inertia change (`Aircraft::load`), the airframe stays
+  where it is and the centre of gravity moves within it. A loading
+  outside the limits can be flown; the menu says so. Starting again (1,
+  2) keeps the loading.
+- **Weather and time** (O). The date and time (UTC), with presets for
+  dawn and dusk (sunrise and sunset), noon and night (the sun at its
+  highest, and lowest in the night after) on the local day at the
+  aircraft (`sky/src/day.rs`); the wind, from a direction (true) at a
+  speed; the temperature and pressure at sea level. The menu shows
+  where the sun is at the time in the fields. These are all the weather
+  the simulation has: there are no clouds, rain, turbulence or
+  visibility to set, because nothing draws or flies them yet. The
+  temperature and pressure change the air the aircraft flies in, and the
+  refraction of the sun and the moon; the time moves the sky; the wind
+  carries the aircraft. A new date also moves the stars by their proper
+  motions. The weather is kept when the flight starts again.
+- **Aircraft** (L). The aircraft the build provides, from the list it
+  writes, `assets/aircraft.json` (`//assets:aircraft_manifest`), each
+  with its name, ICAO type and the preview picture its model build
+  renders. Picking one, the one flying too, loads its model and flight
+  model and starts the flight again where the page started it (its
+  query, or the runway), at the aircraft's reference loading, in the same
+  weather and at the same time. The aircraft's id goes into the page's
+  address, `aircraft=`, so that a reload keeps it. To offer an aircraft,
+  list its targets in that rule; nothing in the app names one.
 
 - **Connecting.** The browser's Gamepad API needs a secure context:
   HTTPS, or `localhost`. A browser shows a pad to a page only once a
@@ -138,6 +189,16 @@ display or installed browser is needed; only the dynamic loader and glibc
 This is Chrome's real WebGPU implementation, so it finds what a browser
 would reject: shaders, limits, buffer and texture usage. It draws on the
 CPU, a frame in several seconds, so it says nothing about speed.
+
+`//app:weight_balance_test`, `//app:weather_test` and
+`//app:aircraft_test` work the menus with the keyboard and the mouse and
+read what came of it from the page: the instruments, and the body's
+`data-flight` (the aircraft's name, mass, centre of gravity as an arm,
+the height of its datum above the ground, its ground speed and the
+time). The weather test also covers the help panel's `?`. The aircraft
+test's second aircraft is the 172S's files under another name and at
+other paths (`:test_aircraft` in `app/BUILD.bazel`), served by
+`//app:test_server` and offered by a list of its own, `manifest=`.
 
 `//app:gamepad_test` flies the page with a gamepad: it replaces the
 page's `navigator.getGamepads` with one reporting a made-up pad, moves
@@ -482,9 +543,13 @@ hidden in the code: the module named says the same.
 - **Gravity** is that of the ellipsoid, not the real earth's: no gravity
   anomalies (a few parts in ten thousand) and no deflection of the
   vertical, although sea level is the EGM2008 geoid.
-- **Air.** No wind, no turbulence, no humidity. A non-standard day is
-  not hydrostatically consistent. Above 86 km the top layer is carried
-  on, which is wrong there.
+- **Air.** The wind is steady and the same everywhere, down to the
+  ground: no boundary layer, no gusts, no turbulence, no wind shear. No
+  humidity. A non-standard day is one temperature offset at every
+  pressure altitude and a sea-level pressure that shifts the standard's
+  profile in height, as an altimeter set to QNH reckons; it is not
+  hydrostatically consistent. Above 86 km the top layer is carried on,
+  which is wrong there.
 - **Aerodynamics** (`sim/src/aero.rs`, `section.rs`, `vortex.rs`):
   - Sections are subsonic: lift and moment get the Prandtl-Glauert
     factor up to a critical Mach number and no more beyond. Sound to
@@ -512,12 +577,21 @@ hidden in the code: the module named says the same.
   velocity is uniform over the disc, without swirl in its own inflow,
   and its tips have only the sections' compressibility rule. The engine
   runs at best-power mixture always; its fuel flow is that of a leaned
-  engine in cruise; fuel burnt does not lighten the aircraft; it can be
-  starved (`Controls::cutoff`) but not stopped or started otherwise.
+  engine in cruise; fuel burnt does not lighten the aircraft or empty the
+  tanks (Loading, below); it can be starved (`Controls::cutoff`) but not
+  stopped or started otherwise.
 - **Controls.** The elevator floats on its hinge moments without
-  inertia or friction; ailerons and rudder are plain positions. A
-  different loading moves the centre of gravity and scales the moments
-  of inertia with the mass.
+  inertia or friction; ailerons and rudder are plain positions.
+- **Loading** (`sim/src/loading.rs`). Loads are point masses at their
+  stations (a pair of seats or tanks two half masses). The inertia of a
+  loading is the reference loading's with its loads swapped for the new
+  ones, so the empty airframe's own inertia never enters, but the
+  reference's is Roskam's for a 172 at 2645 lb and the stations' heights
+  and spans are estimates. The empty weight and arm are those of the
+  handbook's sample airplane. Fuel is a load the pilot sets: the engine's
+  burn does not lighten the aircraft or empty the tanks.
+  `Aircraft::loaded`, which the handbook tests use, scales the inertia
+  with the mass instead.
 - **Integration** is semi-implicit Euler at 250 steps a second.
 - **The sky** (`sky/`, `render/shaders/atmosphere.wgsl`):
   - The weather is one clear day everywhere: no clouds, and the same

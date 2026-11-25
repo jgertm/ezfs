@@ -235,12 +235,28 @@ In the manufacturer's station frame and units.
 | `[sources.<key>]` | As above |
 | `[cg.reference]` | `weight`, `fs`, `wl` (and `bl` if off the centreline): the loading `flight.toml` describes |
 | `[cabin.pilot_eye]` | `fs`, `bl`, `wl`: where the pilot's eyes are |
+| `[loading]` | What can be loaded where, for the weight and balance menu: below. Optional; without it the aircraft flies at its reference loading only |
 | `[livery.materials.<name>]` | `color` (linear RGB), `metallic`, `roughness`: every material the model uses |
 | `[controls.<name>]` | `positive`, and `range` or `unit = "rad"` |
 | `[parts.<node>]` | One per moving node, below |
 | `[checks]` | What the built model is held to, below |
 | `[[flight_check]]` | What `flight.toml` shares with this file, below |
 | `[[aero.surface]]`, `[[aero.body]]`, `[aero.propeller]` | What the flight model is built from, below |
+
+**`[loading]`**, from the handbook's weight and balance section. The
+build writes it into the flight model file as `loading`, in SI and body
+axes (`tools/aircraft/build_flight.py`; the schema is `Loading` in
+`sim/src/loading.rs`), and loading the file checks that its reference
+loading is the file's mass and centre of gravity, to 0.05 kg and 1 mm.
+
+| Key | Content |
+|---|---|
+| `source`, `basis`, `note` | As for any table |
+| `categories` | The envelopes to offer, by name: each `<name>_forward` and `<name>_aft` of `[cg]`, polylines of `[weight, FS]` in rising weight. The last weight is the category's maximum; below the first, the first point's arm holds |
+| `reference` | One load per station, in the station's unit: the loading that with the empty aircraft is `[cg.reference]`, the loading `flight.toml` describes. Solve the seats or whatever is free for it, and say how |
+| `[loading.empty]` | `weight`, `moment` (weight times FS) and `wl` of the empty aircraft, with unusable fuel and oil |
+| `[[loading.station]]` | `name` (what the menu shows), `fs` and `wl` (numbers or paths, as `"arms.front_seats"`), `bl` for a pair either side of the centreline that shares the load (seats, wing tanks), `max` in the station's unit if the handbook gives one, and `unit` and `unit_weight` (weight per unit) for a station counted in something else: fuel in `"gal"` at 6 lb each. At most eight stations |
+| `[[loading.limit]]` | `name`, `stations` (by name) and `max` (weight): a limit on several stations together, as two baggage areas on one floor |
 
 **`[parts.<node>]`**, one for every node that moves, and no node may move
 without one:
@@ -420,7 +436,11 @@ directory from their runfiles.
 ### 7. `BUILD.bazel` and `README.md`
 
 Call `aircraft_model`, `aircraft_reference` and `aircraft_flight` as
-`c172sp/BUILD.bazel` does. In the README, list the sources, what is
+`c172sp/BUILD.bazel` does, with `exports_files(["airframe.toml"])`. To
+offer the aircraft on the page, add it to `//assets:aircraft_manifest`
+in `assets/BUILD.bazel`: its id, airframe file, model, flight model and
+preview target, as the 172S's line there. The page reads the list the
+rule writes; nothing in the app names an aircraft. In the README, list the sources, what is
 published, measured and estimated, and anything a reader would otherwise
 get wrong (which attitude the published height applies to, what the
 documents contradict).
