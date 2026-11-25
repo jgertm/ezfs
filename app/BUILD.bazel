@@ -1,4 +1,5 @@
-load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_test")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 
 config_setting(
@@ -51,6 +52,116 @@ rust_wasm_bindgen(
     visibility = ["//visibility:public"],
     wasm_file = ":app_wasm",
 )
+
+# A second aircraft for :aircraft_test: the 172S's files under another
+# name, at paths of its own, so that the test can tell which it flies.
+py_binary(
+    name = "make_test_aircraft",
+    srcs = ["tests/test_aircraft.py"],
+    legacy_create_init = 0,
+    main = "tests/test_aircraft.py",
+)
+
+genrule(
+    name = "test_aircraft",
+    srcs = [
+        "//assets/aircraft/c172sp:airframe.toml",
+        "//assets/aircraft/c172sp:flight.toml",
+        "//assets/aircraft/c172sp",
+    ],
+    outs = [
+        "test_aircraft/airframe.toml",
+        "test_aircraft/flight.toml",
+        "test_aircraft/flight.json",
+        "test_aircraft/test.glb",
+    ],
+    cmd = " && ".join([
+        " ".join([
+            "$(execpath :make_test_aircraft) --name 'Test Skyhawk' --icao-type TEST",
+            "--airframe $(execpath //assets/aircraft/c172sp:airframe.toml)",
+            "--flight $(execpath //assets/aircraft/c172sp:flight.toml)",
+            "--model $(execpath //assets/aircraft/c172sp) --out $(RULEDIR)/test_aircraft",
+        ]),
+        "$(execpath //tools/aircraft:build_flight) --airframe $(RULEDIR)/test_aircraft/airframe.toml --flight $(RULEDIR)/test_aircraft/flight.toml --out $(RULEDIR)/test_aircraft/flight.json",
+    ]),
+    tools = [
+        ":make_test_aircraft",
+        "//tools/aircraft:build_flight",
+    ],
+)
+
+# The list of aircraft for :aircraft_test: the 172S, as the build lists
+# it, and the test's own.
+genrule(
+    name = "test_aircraft_manifest",
+    srcs = [
+        "//assets/aircraft/c172sp:airframe.toml",
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/c172sp:c172sp_preview",
+        ":test_aircraft",
+    ],
+    outs = ["test_aircraft/aircraft.json"],
+    cmd = " ".join([
+        "$(execpath //tools/aircraft:manifest) --out $@",
+        "--aircraft c172sp $(execpath //assets/aircraft/c172sp:airframe.toml)",
+        "$(rootpath //assets/aircraft/c172sp) $(rootpath //assets/aircraft/c172sp:flight)",
+        "\"$(rootpaths //assets/aircraft/c172sp:c172sp_preview)\"",
+        "--aircraft test $(RULEDIR)/test_aircraft/airframe.toml",
+        "app/test_aircraft/test.glb app/test_aircraft/flight.json ''",
+    ]),
+    tools = ["//tools/aircraft:manifest"],
+)
+
+# The dev server with the test aircraft beside the site.
+rust_binary(
+    name = "test_server",
+    srcs = ["//server:src/main.rs"],
+    crate_root = "//server:src/main.rs",
+    data = [
+        ":test_aircraft",
+        ":test_aircraft_manifest",
+        "//web:site",
+    ],
+    edition = "2024",
+    deps = [
+        "//perf",
+        "@crates//:axum",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+        "@crates//:tokio-stream",
+        "@crates//:tower-http",
+    ],
+)
+
+# The menus, flown in the page in the pinned headless Chrome.
+[
+    rust_test(
+        name = name + "_test",
+        size = "large",
+        srcs = [
+            "tests/page.rs",
+            "tests/{}.rs".format(name),
+        ],
+        crate_root = "tests/{}.rs".format(name),
+        data = [server],
+        edition = "2024",
+        env = {"SERVER": "$(rootpath {})".format(server)},
+        # Chrome talks to the server over the loopback interface.
+        tags = ["requires-network"],
+        deps = [
+            "//browser",
+            "//gallery",
+            "@crates//:serde_json",
+        ],
+    )
+    for name, server in [
+        ("weight_balance", "//server"),
+        ("weather", "//server"),
+        ("aircraft", ":test_server"),
+    ]
+]
 
 # Flies the page in the pinned headless Chrome with a made-up gamepad.
 rust_test(

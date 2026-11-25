@@ -275,6 +275,33 @@ impl Chrome {
             .map(|_| ())
     }
 
+    /// Types one character with a key, as a keyboard would: pressed and
+    /// released, `code` the physical key, `key` the character it gives
+    /// ("?" from "Slash" with Shift on a US keyboard), with Shift held if
+    /// `shift`.
+    pub fn type_key(&mut self, code: &str, key: &str, shift: bool) -> io::Result<()> {
+        let modifiers = if shift { 8 } else { 0 };
+        let event = |kind: &str| json!({"type": kind, "code": code, "key": key, "text": key, "modifiers": modifiers});
+        self.call("Input.dispatchKeyEvent", event("keyDown"))?;
+        self.call("Input.dispatchKeyEvent", event("keyUp")).map(|_| ())
+    }
+
+    /// Clicks the left mouse button at a point of the page, in CSS pixels.
+    pub fn click(&mut self, x: f64, y: f64) -> io::Result<()> {
+        for kind in ["mousePressed", "mouseReleased"] {
+            self.call(
+                "Input.dispatchMouseEvent",
+                json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Types text into whatever has the focus, as a keyboard would.
+    pub fn insert_text(&mut self, text: &str) -> io::Result<()> {
+        self.call("Input.insertText", json!({"text": text})).map(|_| ())
+    }
+
     /// Starts loading `url` in the page.
     pub fn open(&mut self, url: &str) -> io::Result<()> {
         let result = self.call("Page.navigate", json!({"url": url}))?;

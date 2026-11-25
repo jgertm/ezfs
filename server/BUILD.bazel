@@ -1,5 +1,8 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
+# For //app:test_server, the same server with test files beside the site.
+exports_files(["src/main.rs"])
+
 # The dev server. Under ibazel it stays up across rebuilds and is told
 # about them on stdin: tools/ibazel run //server
 rust_binary(

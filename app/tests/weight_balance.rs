@@ -1,0 +1,105 @@
+//! The weight and balance menu in the real page, in the pinned headless
+//! Chrome: opened with its key, filled in with the mouse and keyboard,
+//! and applied; the aircraft standing on the runway then has the mass
+//! and centre of gravity of its new loading, and sits higher, lighter.
+//! Also that the flight is held while the menu is open, and that Escape
+//! closes it without changing anything.
+
+mod page;
+
+use std::io;
+use std::time::Duration;
+
+use page::{click, fill, flight, frames, menu, number, open, press};
+
+const POUND: f64 = 0.453_592_37;
+const INCH: f64 = 0.0254;
+
+#[test]
+fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
+    let (_server, chrome) = &mut open("still")?;
+    let before = flight(chrome)?;
+    assert_eq!(before["aircraft"], "Cessna 172S Skyhawk SP");
+    // The reference loading: 2550 lb at FS 44.0.
+    assert!((before["mass"].as_f64().unwrap() / POUND - 2550.0).abs() < 0.1, "{before}");
+    assert!((before["arm"].as_f64().unwrap() / INCH - 44.0).abs() < 0.01, "{before}");
+
+    // B opens it, with a field for each of the 172S's stations, from its
+    // flight model file.
+    press(chrome, "KeyB")?;
+    assert_eq!(menu(chrome)?, "Weight and balance");
+    let labels = chrome.evaluate("[...document.querySelectorAll('#menu label')].map(l => l.textContent)")?;
+    assert_eq!(
+        labels,
+        serde_json::json!(["Pilot and front passenger", "Rear passengers", "Baggage area 1", "Baggage area 2", "Fuel"])
+    );
+    // The flight is held while it is open.
+    let utc = flight(chrome)?["utc"].clone();
+    frames(chrome, 5)?;
+    assert_eq!(flight(chrome)?["utc"], utc, "the clock ran with the menu open");
+
+    // Escape closes it, and nothing changes.
+    fill(chrome, "load-0", "100")?;
+    press(chrome, "Escape")?;
+    assert_eq!(menu(chrome)?, "");
+    frames(chrome, 2)?;
+    assert_eq!(flight(chrome)?["mass"], before["mass"]);
+
+    // Four people of 170 lb, 100 lb of baggage in area 1 and full tanks:
+    // 1642 + 680 + 100 + 318 = 2740 lb, and 62.6 + 12.58 + 24.82 + 9.5 +
+    // 15.26 = 124.76 thousand lb in, FS 45.53: over the weight, within
+    // the arms.
+    press(chrome, "KeyB")?;
+    for (field, value) in [("load-0", "340"), ("load-1", "340"), ("load-2", "100"), ("load-3", "0"), ("load-4", "53")] {
+        fill(chrome, field, value)?;
+    }
+    let total = number(chrome, "Number(document.getElementById('menu-total').dataset.mass)")?;
+    let arm = number(chrome, "Number(document.getElementById('menu-total').dataset.arm)")?;
+    assert!((total / POUND - 2740.0).abs() < 0.01, "{} lb", total / POUND);
+    assert!((arm / INCH - 45.53).abs() < 0.01, "FS {}", arm / INCH);
+    let verdict = chrome.evaluate("document.getElementById('menu-summary').textContent")?;
+    let verdict = verdict.as_str().unwrap_or("");
+    assert!(verdict.contains("Normal category: 190 lb over its maximum weight"), "{verdict}");
+    assert!(verdict.contains("Utility category: 540 lb over its maximum weight"), "{verdict}");
+
+    // A pilot alone with 20 gal: 1642 + 170 + 120 = 1932 lb, and 62.6 +
+    // 6.29 + 5.76 = 74.65 thousand lb in, FS 38.64: within both
+    // categories.
+    for (field, value) in [("load-0", "170"), ("load-1", "0"), ("load-2", "0"), ("load-4", "20")] {
+        fill(chrome, field, value)?;
+    }
+    let total = number(chrome, "Number(document.getElementById('menu-total').dataset.mass)")?;
+    let arm = number(chrome, "Number(document.getElementById('menu-total').dataset.arm)")?;
+    assert!((total / POUND - 1932.0).abs() < 0.01, "{} lb", total / POUND);
+    assert!((arm / INCH - 38.64).abs() < 0.01, "FS {}", arm / INCH);
+    let verdict = chrome.evaluate("document.getElementById('menu-summary').textContent")?;
+    let verdict = verdict.as_str().unwrap_or("");
+    assert!(verdict.contains("Normal category: within limits") && verdict.contains("Utility category: within limits"), "{verdict}");
+
+    // Applied with the mouse: the menu closes and the aircraft is loaded.
+    click(chrome, "#menu [data-action=apply]")?;
+    assert_eq!(menu(chrome)?, "");
+    // The page says what flies as it draws the next frame.
+    frames(chrome, 1)?;
+    let after = flight(chrome)?;
+    assert!((after["mass"].as_f64().unwrap() - total).abs() < 0.01, "{after}");
+    assert!((after["arm"].as_f64().unwrap() - arm).abs() < 1e-4, "{after}");
+
+    // 618 lb lighter, and the weight further forward: the springs let the
+    // airframe up, the nose most.
+    let height = before["datum_height"].as_f64().unwrap();
+    chrome.wait_for(
+        &format!("JSON.parse(document.body.dataset.flight).datum_height > {}", height + 0.002),
+        Duration::from_secs(600),
+    )?;
+
+    // And it says so when the menu is opened again.
+    press(chrome, "KeyB")?;
+    let now = chrome.evaluate("document.querySelector('#menu p.dim').textContent")?;
+    assert!(now.as_str().unwrap_or("").starts_with("Flying now: 1932 lb at 38.6 in"), "{now}");
+    press(chrome, "Escape")?;
+
+    let problems = gallery::problems(chrome);
+    assert!(problems.is_empty(), "the page reported: {problems:#?}");
+    Ok(())
+}
