@@ -34,21 +34,12 @@ struct Cli {
     /// A JavaScript expression to print the value of, after `--until`.
     #[arg(long)]
     print: Option<String>,
-
-    /// Start Chrome without WebGPU, so that the page has only WebGL2.
-    #[arg(long)]
-    webgl2: bool,
 }
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    let graphics = if cli.webgl2 {
-        browser::Graphics::WebGl2
-    } else {
-        browser::Graphics::WebGpu
-    };
     // By hand, on this machine: the GPU renderer is only for the GPU worker.
-    let mut chrome = browser::Chrome::launch(cli.width, cli.height, graphics, browser::Renderer::Software)?;
+    let mut chrome = browser::Chrome::launch(cli.width, cli.height, browser::Renderer::Software)?;
     chrome.open(&cli.url)?;
     let waited = chrome.wait_for(&cli.until, Duration::from_secs(cli.limit));
     for line in &chrome.console {

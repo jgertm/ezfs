@@ -396,7 +396,7 @@ fn frame(app: &mut App, now: f64) {
     app.hud.set("tiles", &selection.draws.len().to_string());
     if complete || !app.still {
         // With the picture complete, have its shading counted, once.
-        let counting = settled && app.measuring.overdraw && app.renderer.counts_fragments();
+        let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
             app.measuring.asked = true;
             if let Err(e) = app.renderer.count_fragments() {
@@ -1039,6 +1039,10 @@ async fn run() -> Result<(), JsValue> {
         .ok_or("no #view canvas")?
         .dyn_into()?;
 
+    // Before anything is downloaded: without WebGPU nothing can be drawn.
+    if !render::webgpu().await {
+        return Err(error(render::NO_WEBGPU));
+    }
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
@@ -1167,6 +1171,8 @@ pub fn start() {
                 show_page(&document);
                 if let Some(status) = document.get_element_by_id("status") {
                     status.set_text_content(Some(&message));
+                    // Nothing else is on the page to read.
+                    let _ = status.class_list().add_1("fatal");
                 }
             }
         }

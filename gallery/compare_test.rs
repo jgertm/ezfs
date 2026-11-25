@@ -1,6 +1,5 @@
-//! Checks one drawn scene: that it was drawn with the graphics API it
-//! should have been, that it matches its reference picture, and that
-//! drawing it is within the gallery's budget.
+//! Checks one drawn scene: that it matches its reference picture, and
+//! that drawing it is within the gallery's budget.
 //!
 //! The scene is drawn by a build action (`defs.bzl`); this only reads
 //! the result. A scene that no longer matches is either a bug or an
@@ -44,11 +43,6 @@ fn drawn_elsewhere() -> String {
              Accept the new ones only if they look right."
         )
     }
-}
-
-#[test]
-fn drawn_with_the_right_graphics() {
-    assert_eq!(record().backend, input("BACKEND"));
 }
 
 #[test]

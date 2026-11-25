@@ -89,7 +89,7 @@ pub struct Draw {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Counts {
-    /// The graphics API: "WebGPU" or "WebGL2".
+    /// The graphics API, as the page names it: "WebGPU".
     pub backend: String,
     /// The canvas, in device pixels.
     pub width: u32,
@@ -200,7 +200,7 @@ pub struct Measured {
     /// Time the page's own code took to prepare and submit a frame, ms.
     pub cpu_ms: Distribution,
     /// GPU time of each pass, ms, from timestamp queries. Empty where
-    /// the browser has none: WebGL2, or WebGPU without `timestamp-query`.
+    /// the browser has none: WebGPU without `timestamp-query`.
     /// Browsers round the timestamps, Chrome to 0.1 ms.
     pub gpu_ms: Vec<PassTime>,
     /// GPU time of all passes of a frame together, ms.

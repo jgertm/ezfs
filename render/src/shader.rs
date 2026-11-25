@@ -1,9 +1,10 @@
 //! Shader variants, and how large a shader is.
 //!
-//! The renderer draws the same scene on WebGPU and on WebGL2, which
-//! differ in a few places: how depth is kept, and whether the surface
-//! encodes colours itself. Those places are marked in the WGSL with
-//! three directives, each alone on its line:
+//! The renderer builds its scene's shaders twice: once to draw, and once
+//! to count how much of the picture each draw shades (`Counting` in
+//! gpu.rs), where every fragment writes 1 instead of its colour. The few
+//! lines that differ are marked in the WGSL with three directives, each
+//! alone on its line:
 //!
 //! ```text
 //! #if NAME

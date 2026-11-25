@@ -21,7 +21,7 @@ fn the_benchmark_runs_and_is_saved() {
     let saved = PathBuf::from(input("TEST_TMPDIR")).join("perf");
     let server = gallery::serve(Path::new(&input("SERVER")), &["--perf-dir", saved.to_str().expect("a path")])
         .expect("the server");
-    let mut chrome = browser::Chrome::launch(1280, 720, browser::Graphics::WebGpu, browser::Renderer::of_test().expect("a renderer")).expect("Chrome");
+    let mut chrome = browser::Chrome::launch(1280, 720, browser::Renderer::of_test().expect("a renderer")).expect("Chrome");
     chrome
         .open(&format!("http://localhost:{}/bench?frames=3&scenes=kpao-runway,lake-tahoe&sizes=picture", server.port))
         .expect("the page");

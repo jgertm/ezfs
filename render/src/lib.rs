@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::Renderer;
+pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 
 /// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
 /// prepended to every shader but `tonemap`, which stands alone, and

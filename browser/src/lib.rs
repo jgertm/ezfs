@@ -6,8 +6,7 @@
 //! software Vulkan shipped inside Chrome, on any machine, the real
 //! WebGPU implementation drawn slowly on the CPU; or the machine's GPU,
 //! on the GPU worker that the gallery rents (README, "Testing in a
-//! browser"). Chrome can also be started without WebGPU, as a browser
-//! that has only WebGL2.
+//! browser").
 //!
 //! The protocol is JSON over a WebSocket:
 //! https://chromedevtools.github.io/devtools-protocol/
@@ -35,15 +34,6 @@ const SOFTWARE_WEBGPU: &[&str] = &[
     "--use-webgpu-adapter=swiftshader",
 ];
 
-/// What leaves Chrome with WebGL2 and no WebGPU: SwiftShader under ANGLE
-/// alone. Chrome wants to be told that drawing a page's WebGL on the CPU
-/// is intended.
-const SOFTWARE_WEBGL2: &[&str] = &[
-    "--use-angle=swiftshader",
-    "--enable-unsafe-swiftshader",
-    "--disable-features=WebGPU",
-];
-
 /// What makes headless Chrome draw on the machine's GPU through its
 /// Vulkan driver: ANGLE on Vulkan for the page, Chrome's own Vulkan on
 /// the driver rather than SwiftShader, and Dawn on whatever Vulkan
@@ -56,20 +46,6 @@ const GPU_WEBGPU: &[&str] = &[
     "--use-vulkan=native",
     "--ignore-gpu-blocklist",
     "--disable-vulkan-surface",
-];
-
-/// The same with WebGPU left without an adapter, so that the page falls
-/// back to WebGL2, drawn by ANGLE on the GPU. Chrome keeps
-/// `navigator.gpu` whatever its WebGPU features are set to; what it can
-/// be made to do is offer WebGPU only SwiftShader, and refuse that
-/// without `--enable-unsafe-webgpu`.
-const GPU_WEBGL2: &[&str] = &[
-    "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
-    "--use-angle=vulkan",
-    "--use-vulkan=native",
-    "--ignore-gpu-blocklist",
-    "--disable-vulkan-surface",
-    "--use-webgpu-adapter=swiftshader",
 ];
 
 /// Set in the environment of every action on the GPU worker by its
@@ -107,15 +83,6 @@ impl Renderer {
             Renderer::Gpu => "gpu",
         }
     }
-}
-
-/// The graphics APIs Chrome offers a page.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Graphics {
-    /// WebGPU, and WebGL2 with it.
-    WebGpu,
-    /// WebGL2 only, as in a browser without WebGPU.
-    WebGl2,
 }
 
 /// How long Chrome may take to answer one command. Generous, because a
@@ -200,7 +167,7 @@ impl Chrome {
     /// which the worker's container does not have, so there and only
     /// there Chrome runs without it. Anywhere else the GPU renderer is
     /// refused rather than started unsandboxed.
-    pub fn launch(width: u32, height: u32, graphics: Graphics, renderer: Renderer) -> io::Result<Chrome> {
+    pub fn launch(width: u32, height: u32, renderer: Renderer) -> io::Result<Chrome> {
         let on_worker = env::var_os(WORKER_MARK).is_some();
         if renderer == Renderer::Gpu && !on_worker {
             return Err(other(format!(
@@ -239,11 +206,9 @@ impl Chrome {
         .map_err(io::Error::other)?;
 
         let mut child = Command::new(chrome)
-            .args(match (renderer, graphics) {
-                (Renderer::Software, Graphics::WebGpu) => SOFTWARE_WEBGPU,
-                (Renderer::Software, Graphics::WebGl2) => SOFTWARE_WEBGL2,
-                (Renderer::Gpu, Graphics::WebGpu) => GPU_WEBGPU,
-                (Renderer::Gpu, Graphics::WebGl2) => GPU_WEBGL2,
+            .args(match renderer {
+                Renderer::Software => SOFTWARE_WEBGPU,
+                Renderer::Gpu => GPU_WEBGPU,
             })
             .args(if renderer == Renderer::Gpu { &["--no-sandbox"][..] } else { &[] })
             .arg("--remote-debugging-port=0")
@@ -393,6 +358,12 @@ impl Chrome {
     /// Types text into whatever has the focus, as a keyboard would.
     pub fn insert_text(&mut self, text: &str) -> io::Result<()> {
         self.call("Input.insertText", json!({"text": text})).map(|_| ())
+    }
+
+    /// Runs `script` in every page loaded from now on, before the page's
+    /// own scripts.
+    pub fn before_every_page(&mut self, script: &str) -> io::Result<()> {
+        self.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": script})).map(|_| ())
     }
 
     /// Starts loading `url` in the page.

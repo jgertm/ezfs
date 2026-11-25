@@ -8,12 +8,6 @@ use std::{fs, io};
 use clap::{Parser, ValueEnum};
 
 #[derive(Clone, Copy, ValueEnum)]
-enum Graphics {
-    Webgpu,
-    Webgl2,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
 enum Renderer {
     Software,
     Gpu,
@@ -29,10 +23,6 @@ struct Cli {
     /// The page's query string, from its `?` on: see app/src/start.rs.
     #[arg(long)]
     query: String,
-
-    /// What the browser offers the page: WebGPU, or WebGL2 alone.
-    #[arg(long, value_enum, default_value = "webgpu")]
-    graphics: Graphics,
 
     /// What draws: SwiftShader on the CPU, here, or the GPU, which is
     /// only on the GPU worker. The build gives `--//gallery:renderer`.
@@ -59,10 +49,6 @@ struct Cli {
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    let graphics = match cli.graphics {
-        Graphics::Webgpu => browser::Graphics::WebGpu,
-        Graphics::Webgl2 => browser::Graphics::WebGl2,
-    };
     let renderer = match cli.renderer {
         Renderer::Software => browser::Renderer::Software,
         Renderer::Gpu => browser::Renderer::Gpu,
@@ -70,7 +56,7 @@ fn main() -> io::Result<()> {
     let start = Instant::now();
     let server = gallery::serve(&cli.server, &[])?;
     let served = start.elapsed().as_secs_f64();
-    let mut chrome = browser::Chrome::launch(cli.width, cli.height, graphics, renderer)?;
+    let mut chrome = browser::Chrome::launch(cli.width, cli.height, renderer)?;
     let launched = start.elapsed().as_secs_f64() - served;
     let gpu = chrome.gpu()?;
     // Chrome falls back to a software Vulkan, quietly, when the GPU's

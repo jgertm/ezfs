@@ -65,7 +65,7 @@
     timestamp queries: the median over the frames timed, then the 95th percentile and the longest. A frame
     at 60 a second has 16.7 ms for these, the page's own work and the browser's compositing together.
     Browsers round the timestamps, Chrome to 0.1 ms. Where the column is empty the browser has no
-    timestamp queries (WebGL2, or WebGPU without <code>timestamp-query</code>), and there is no real
+    timestamp queries (WebGPU without <code>timestamp-query</code>), and there is no real
     measure of this device.</p>
   <p><b>Frame ms says less than it seems to.</b> It is the time from one frame to the next, and a browser
     starts a frame at most once per refresh of the display: 16.7 on a 60 Hz display says only that the
@@ -99,7 +99,8 @@
       const { vendor = "", architecture = "", device = "", description = "" } = info;
       return { vendor, architecture, device, description };
     }
-    // Otherwise, what WebGL says of the GPU, where it says anything.
+    // Otherwise, what WebGL says of the GPU, where it says anything: it
+    // names the adapter only, nothing is drawn with it.
     const gl = document.createElement("canvas").getContext("webgl2");
     const names = gl?.getExtension("WEBGL_debug_renderer_info");
     if (!names) return null;

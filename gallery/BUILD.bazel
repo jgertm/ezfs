@@ -313,7 +313,4 @@ gallery(
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),
-    # Drawn in a browser with only WebGL2 as well, and compared with what
-    # WebGPU drew: the aircraft close up on the runway, with its shadow.
-    webgl2 = ["kpao-runway"],
 )

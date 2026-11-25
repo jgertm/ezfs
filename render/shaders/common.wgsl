@@ -294,62 +294,28 @@ fn compressed(luminance: vec3f) -> vec3f {
     return c / (1.0 + max(max(c.r, c.g), c.b));
 }
 
-// What a fragment of a surface writes: its colour, and on WebGL2 its
-// depth. `distance` is how far it is in front of the camera, m.
-//
-// On WebGPU depth comes from the projection: the near plane is 1, and
-// depth falls as near / distance towards 0 at infinity. In 32-bit floats,
-// which are finest near 0, that tells centimetres apart at the horizon.
-//
-// WebGL2 has no such projection: its clip space runs from -1 to 1, and
-// mapping onto that costs the precision near 0. There depth is written
-// by hand, as the logarithm of the distance, which also holds from under
-// a metre to the horizon but keeps the GPU from rejecting hidden
-// fragments before it has shaded them.
-#if LOG_DEPTH
-// The distance that has depth 1, m. Nothing is drawn further away.
-const FARTHEST = 2.0e6;
-
+// What a fragment of a surface writes: its colour. `distance` is how far
+// it is in front of the camera, m. Depth comes from the projection: the
+// near plane is 1, and depth falls as near / distance towards 0 at
+// infinity. In 32-bit floats, which are finest near 0, that tells
+// centimetres apart at the horizon.
 struct FsOut {
     @location(0) color: vec4f,
-    @builtin(frag_depth) depth: f32,
 }
 
 fn fs_out(luminance: vec3f, distance: f32) -> FsOut {
-    return FsOut(exposed(luminance), log2(max(distance, 0.0) + 1.0) / log2(FARTHEST + 1.0));
+    return FsOut(exposed(luminance));
 }
 
 // The depth of what is behind everything else.
-const BEHIND = 1.0;
+const BEHIND = 0.0;
 
 // What a fragment at infinity writes: the sky and the stars.
 fn fs_out_behind(luminance: vec3f) -> FsOut {
-    return FsOut(exposed(luminance), BEHIND);
+    return FsOut(exposed(luminance));
 }
 
 // The same for a colour already in the target's form, `compressed`.
-fn fs_out_behind_stored(stored: vec3f) -> FsOut {
-#if COUNT
-    return FsOut(vec4f(1.0), BEHIND);
-#else
-    return FsOut(vec4f(stored, 1.0), BEHIND);
-#endif
-}
-#else
-struct FsOut {
-    @location(0) color: vec4f,
-}
-
-fn fs_out(luminance: vec3f, distance: f32) -> FsOut {
-    return FsOut(exposed(luminance));
-}
-
-const BEHIND = 0.0;
-
-fn fs_out_behind(luminance: vec3f) -> FsOut {
-    return FsOut(exposed(luminance));
-}
-
 fn fs_out_behind_stored(stored: vec3f) -> FsOut {
 #if COUNT
     return FsOut(vec4f(1.0));
@@ -357,4 +323,3 @@ fn fs_out_behind_stored(stored: vec3f) -> FsOut {
     return FsOut(vec4f(stored, 1.0));
 #endif
 }
-#endif

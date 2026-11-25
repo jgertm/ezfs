@@ -188,7 +188,7 @@ pub struct Predicted {
 /// What drawing a scene takes. See the top of this file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Record {
-    /// The graphics API: "WebGPU" or "WebGL2".
+    /// The graphics API, as the page names it: "WebGPU".
     pub backend: String,
     /// The renderer, the GPU and the driver that drew the picture. The
     /// counts do not depend on them; the picture does. Absent from
@@ -206,8 +206,8 @@ pub struct Record {
     pub bytes_written: u64,
     /// How many times over the picture the scene's pass shades it, and
     /// the shader operations a frame runs: `perf::Counts::overdraw` and
-    /// `fragment_operations`. Absent where shading is not counted, which
-    /// is on WebGL2.
+    /// `fragment_operations`. Absent where shading was not counted: the
+    /// page counts it only when asked to, with `?overdraw`.
     pub overdraw: Option<f64>,
     pub fragment_operations: Option<u64>,
     /// The frame pass by pass and draw by draw: `perf::Pass`, `perf::Draw`.
@@ -288,7 +288,7 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
     let mut limit = |name: &str, value: Option<f64>, most: f64| match value {
         Some(value) if value > most => check.over.push(format!("{name}: {value} is over the budget of {most}")),
         Some(_) => {}
-        None => check.notes.push(format!("{name}: not counted on {}, so not checked", record.backend)),
+        None => check.notes.push(format!("{name}: not counted, so not checked")),
     };
     limit("triangles", Some(record.triangles as f64), budget.triangles as f64);
     limit("draw_calls", Some(record.draw_calls as f64), budget.draw_calls as f64);
@@ -323,7 +323,7 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
 
 /// The largest share of differing pixels that still counts as the same
 /// picture. Above zero because Chrome's software rasteriser is not
-/// bit-exact across machines, and WebGL2 differs from WebGPU at a few
+/// bit-exact across machines, and two GPUs or drivers differ at a few
 /// pixels on the edges of triangles.
 pub const SAME: f64 = 0.002;
 
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn what_is_not_counted_is_noted_not_failed() {
-        let record = record(&Counts { backend: "WebGL2".into(), ..counts(None) }, &DrawnOn::default(), &[]);
+        let record = record(&counts(None), &DrawnOn::default(), &[]);
         assert_eq!((record.overdraw, record.fragment_operations), (None, None));
         let check = check(&record, &BUDGET);
         assert_eq!(check.over, [] as [String; 0]);

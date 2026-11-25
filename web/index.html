@@ -98,6 +98,9 @@
   #status { bottom: 16px; left: 16px; margin: 0; max-width: 46vw; max-height: 40vh; overflow: auto;
             white-space: pre-wrap; font: inherit; color: #ffd28a; }
   #status:empty { display: none; }
+  /* Why the simulator could not start: the only thing on the page. */
+  #status.fatal { top: 50%; bottom: auto; left: 50%; transform: translate(-50%, -50%); max-width: 36em;
+                  padding: 14px 20px; white-space: pre-wrap; font-size: 15px; line-height: 1.4; }
   /* The gamepad setup's question, and with ?pad the gamepads as the
      browser reports them. */
   #setup { top: 42%; left: 50%; transform: translateX(-50%); margin: 0; padding: 14px 20px;
@@ -194,7 +197,9 @@
   // The app clears the body's loading class once it is ready to draw.
   init({ module_or_path: download("/app/app/app_bg.wasm") }).catch((error) => {
     document.body.classList.remove("loading");
-    document.getElementById("status").textContent = String(error);
+    const status = document.getElementById("status");
+    status.textContent = String(error);
+    status.classList.add("fatal");
   });
 </script>
 </body>

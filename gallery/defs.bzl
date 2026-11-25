@@ -104,7 +104,6 @@ def _picture_impl(ctx):
     args = ctx.actions.args()
     args.add("--server", server.executable)
     args.add("--query", ctx.attr.query)
-    args.add("--graphics", ctx.attr.graphics)
     args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
@@ -141,7 +140,6 @@ _picture = rule(
         "png": attr.output(mandatory = True),
         "counts": attr.output(mandatory = True),
         "query": attr.string(mandatory = True),
-        "graphics": attr.string(default = "webgpu", values = ["webgpu", "webgl2"]),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
@@ -247,16 +245,14 @@ _index = rule(
     },
 )
 
-def gallery(name, scenes, budget, webgl2 = []):
+def gallery(name, scenes, budget):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
     `--//gallery:renderer` and records what that took (`s.json`), and
     `:s_test` fails when the picture no longer matches that renderer's
     reference, `reference/<renderer>/s.png`, or the record is over
-    `budget`. For each scene named in `webgl2`, `:s_webgl2` draws it in a
-    browser with only WebGL2 and `:s_webgl2_test` fails when that differs
-    from what WebGPU drew. `:accept` copies what was drawn into the
+    `budget`. `:accept` copies what was drawn into the
     renderer's references, with a page to look at it all, and `:compare`
     puts what has changed beside its reference. `:<name>_scenes` lists
     the scenes for the benchmark page.
@@ -266,14 +262,12 @@ def gallery(name, scenes, budget, webgl2 = []):
         every record and the page.
       scenes: `scene(...)` values.
       budget: a `budget(...)` value, which every scene is held to.
-      webgl2: names of the scenes to draw on WebGL2 as well.
     """
 
-    def draw(picture, query, graphics):
+    def draw(picture, query):
         _picture(
             name = picture + "_drawn",
             query = query,
-            graphics = graphics,
             png = picture + ".png",
             counts = picture + ".counts.json",
         )
@@ -287,7 +281,7 @@ def gallery(name, scenes, budget, webgl2 = []):
             srcs = [picture + ".png", picture + ".json"],
         )
 
-    def check(picture, backend, reference):
+    def check(picture, reference):
         """`reference` is a function of the renderer: the reference
         picture and record, if there are any."""
         rust_test(
@@ -300,7 +294,6 @@ def gallery(name, scenes, budget, webgl2 = []):
             env = by_renderer(lambda renderer: {
                 "PICTURE": "$(rootpath %s.png)" % picture,
                 "RECORD": "$(rootpath %s.json)" % picture,
-                "BACKEND": backend,
                 "RENDERER": renderer,
                 "REFERENCE": "$(rootpath %s)" % reference(renderer)[0] if reference(renderer) else "",
                 "REFERENCE_RECORD": "$(rootpath %s)" % reference(renderer)[1] if len(reference(renderer)) > 1 else "",
@@ -322,11 +315,8 @@ def gallery(name, scenes, budget, webgl2 = []):
         return of
 
     for s in scenes:
-        draw(s.name, _query(s), "webgpu")
-        check(s.name, "WebGPU", references(s.name))
-        if s.name in webgl2:
-            draw(s.name + "_webgl2", _query(s), "webgl2")
-            check(s.name + "_webgl2", "WebGL2", lambda _renderer, name = s.name: [name + ".png"])
+        draw(s.name, _query(s))
+        check(s.name, references(s.name))
 
     _index(
         name = name + "_index",

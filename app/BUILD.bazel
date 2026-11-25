@@ -144,7 +144,8 @@ rust_binary(
 # renderer of --//gallery:renderer: `browser_test`, which under `gpu`
 # runs them on the GPU worker.
 
-# The menus, flown in the page in the pinned headless Chrome.
+# The menus, flown in the page in the pinned headless Chrome; the PC-21
+# flown; and the page in a browser without WebGPU.
 [
     browser_test(
         name = name + "_test",
@@ -167,6 +168,7 @@ rust_binary(
         ("weather", "//server:packed"),
         ("aircraft", ":test_server"),
         ("pc21", "//server"),
+        ("no_webgpu", "//server:packed"),
     ]
 ]
 

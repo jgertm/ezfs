@@ -113,11 +113,7 @@ fn decoded(stored: vec3f) -> vec3f {
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let display = tone_curve(night_vision(decoded(textureLoad(scene, vec2i(position.xy), 0).rgb)));
-#if ENCODE_SRGB
-    // The surface takes encoded values as they are.
+    // The canvas takes encoded values as they are: WebGPU offers no sRGB
+    // format for it (`Renderer::new`).
     return vec4f(srgb(display), 1.0);
-#else
-    // The surface's format encodes what is written to it.
-    return vec4f(display, 1.0);
-#endif
 }

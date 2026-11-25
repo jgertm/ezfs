@@ -46,57 +46,23 @@ const PATTERN_PERIOD: f64 = 65_536.0;
 /// limit.
 const NEAR: f32 = 0.2;
 
-/// How depth is kept. `fs_out` in common.wgsl says why there are two ways.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Depth {
-    /// From the projection: 1 at the near plane, falling to 0 at
-    /// infinity. WebGPU.
-    Reversed,
-    /// Written by the fragment shader as the logarithm of distance: 0 at
-    /// the camera, 1 at the farthest. WebGL2.
-    Logarithmic,
-}
-
-impl Depth {
-    /// What the depth target is cleared to: the farthest there is.
-    fn farthest(self) -> f32 {
-        match self {
-            Depth::Reversed => 0.0,
-            Depth::Logarithmic => 1.0,
-        }
-    }
-
-    /// The test that passes what is closer than what is there.
-    fn closer(self) -> wgpu::CompareFunction {
-        match self {
-            Depth::Reversed => wgpu::CompareFunction::Greater,
-            Depth::Logarithmic => wgpu::CompareFunction::Less,
-        }
-    }
-
-    /// The test that the farthest depth passes only where nothing has
-    /// been drawn.
-    fn untouched(self) -> wgpu::CompareFunction {
-        match self {
-            Depth::Reversed => wgpu::CompareFunction::GreaterEqual,
-            Depth::Logarithmic => wgpu::CompareFunction::LessEqual,
-        }
-    }
-}
+/// The scene's depth is reversed, from the projection (`perspective`): 1
+/// at the near plane, falling to 0 at infinity. What its target is
+/// cleared to, the farthest there is.
+const FARTHEST: f32 = 0.0;
+/// The test that passes what is closer than what is there.
+const CLOSER: wgpu::CompareFunction = wgpu::CompareFunction::Greater;
+/// The test that the farthest depth passes only where nothing has been
+/// drawn.
+const UNTOUCHED: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
 
 /// The names that are defined when the shaders are preprocessed
 /// (`shader::preprocess`):
 ///
-/// - `LOG_DEPTH`: fragments write their depth, for `Depth::Logarithmic`.
-/// - `ENCODE_SRGB`: the surface's format stores what it is given, so the
-///   last pass encodes colours for the display itself.
 /// - `COUNT`: every fragment of the scene writes 1 instead of its colour,
 ///   for counting how much is shaded (`Counting`).
-fn defines(depth: Depth, surface: wgpu::TextureFormat, counting: bool) -> Vec<&'static str> {
-    let log_depth = (depth == Depth::Logarithmic).then_some("LOG_DEPTH");
-    let encode_srgb = (!surface.is_srgb()).then_some("ENCODE_SRGB");
-    let count = counting.then_some("COUNT");
-    log_depth.into_iter().chain(encode_srgb).chain(count).collect()
+fn defines(counting: bool) -> Vec<&'static str> {
+    counting.then_some("COUNT").into_iter().collect()
 }
 
 /// Something a pass draws into.
@@ -219,7 +185,9 @@ const TARGETS: [TargetDesc; 13] = [
         size: None,
         read: true,
     },
-    // Bytes, so that WebGL2 can read it back too.
+    // Bytes. Chosen when WebGL2, since removed, had to read it back too;
+    // a float format would now do, and would change the exposure's last
+    // bits.
     TargetDesc {
         target: Target::Meter,
         label: "meter",
@@ -399,7 +367,7 @@ struct Pass {
     when: When,
 }
 
-/// Whether a pass's depth is the scene's, kept as `Depth` says, or a
+/// Whether a pass's depth is the scene's, reversed (`FARTHEST`), or a
 /// shadow map's: 0 nearest the sun to 1 farthest, kept for later passes
 /// to read.
 fn is_shadow_map(pass: &Pass) -> bool {
@@ -600,11 +568,8 @@ struct ModelVertex {
 /// Right-handed perspective projection looking down -z, with no far
 /// plane and depth reversed: `near` away it is 1, and it falls as
 /// near / distance towards 0 at infinity. w is the distance in front of
-/// the camera.
-///
-/// Both ways of keeping depth use it. With `Depth::Logarithmic` the
-/// fragment shader replaces the depth, and the projection only clips at
-/// the near plane.
+/// the camera. In 32-bit floats, which are finest near 0, that tells
+/// centimetres apart at the horizon.
 fn perspective(fov_y: f32, aspect: f32, near: f32) -> Mat4 {
     let f = 1.0 / (fov_y / 2.0).tan();
     Mat4::from_cols_array_2d(&[
@@ -829,12 +794,11 @@ fn pipelines(
     device: &wgpu::Device,
     layouts: &Layouts,
     surface: wgpu::TextureFormat,
-    depth: Depth,
     shaders: &Shaders,
     draws: &[Draw],
     counting: bool,
 ) -> Result<Pipelines, String> {
-    let defines = defines(depth, surface, counting);
+    let defines = defines(counting);
     let mut built = HashMap::new();
     for &draw in draws {
         let (source, cost) = source(shaders, draw, &defines)?;
@@ -851,8 +815,8 @@ fn pipelines(
         let depth_stencil = pass.depth.zip(depth_use).map(|(target, depth_use)| {
             let (write, compare) = match depth_use {
                 _ if is_shadow_map(pass) => (true, wgpu::CompareFunction::Less),
-                DepthUse::Surface => (true, depth.closer()),
-                DepthUse::Behind => (false, depth.untouched()),
+                DepthUse::Surface => (true, CLOSER),
+                DepthUse::Behind => (false, UNTOUCHED),
             };
             // A shadow map's surfaces are pushed back from the sun a
             // little, more where they slope away from it, so that a
@@ -1370,9 +1334,6 @@ fn frame_time(timestamps: &[u8], period: f32) -> Option<f64> {
 /// nothing, as on a GPU that tests depth before shading. It does not see
 /// that a GPU runs the shader once for every triangle that touches a
 /// pixel, which makes many small triangles cost more than this says.
-///
-/// WebGPU only: on WebGL2 the scene's format cannot be relied on to be
-/// read back.
 struct Counting {
     /// Built when shading is first counted, and again after the shaders
     /// change.
@@ -1604,7 +1565,6 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     backend: wgpu::Backend,
-    depth: Depth,
     config: wgpu::SurfaceConfiguration,
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
@@ -1656,6 +1616,19 @@ fn star_buffer(device: &wgpu::Device, stars: &[Star]) -> wgpu::Buffer {
     })
 }
 
+/// What the page says in a browser that has no WebGPU, the one graphics
+/// API the simulator draws with.
+pub const NO_WEBGPU: &str = "This browser does not offer WebGPU, which the simulator needs to draw. \
+     A current Chrome, Edge, Safari or Firefox has it; it may be turned off in the browser's \
+     settings, or for this graphics card.";
+
+/// Whether the browser offers WebGPU. Having `navigator.gpu` is not
+/// enough: a browser may have it and still have no adapter to give,
+/// which this asks for too.
+pub async fn webgpu() -> bool {
+    wgpu::util::is_browser_webgpu_supported().await
+}
+
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -1666,11 +1639,11 @@ impl Renderer {
         atmosphere: &Atmosphere,
         stars: &[Star],
     ) -> Result<Renderer, String> {
-        // WebGPU where the browser has it, WebGL2 otherwise.
-        let instance = wgpu::util::new_instance_with_webgpu_detection(
-            wgpu::InstanceDescriptor::new_without_display_handle(),
-        )
-        .await;
+        // WebGPU, and nothing else: a browser without it is told so.
+        if !webgpu().await {
+            return Err(NO_WEBGPU.into());
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -1680,34 +1653,11 @@ impl Renderer {
             })
             .await
             .map_err(|e| e.to_string())?;
-        // WebGPU is the path the renderer is made for; WebGL2 is kept
-        // going where that is cheap. They differ in how depth is kept and
-        // in what the device can be asked for: all that the adapter has
-        // on WebGPU, what WebGL2 guarantees otherwise.
         let backend = adapter.get_info().backend;
-        let (depth, required_limits) = match backend {
-            wgpu::Backend::Gl => (
-                Depth::Logarithmic,
-                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-            ),
-            _ => (Depth::Reversed, adapter.limits()),
-        };
-        // WebGPU guarantees the scene's format as a multisampled target.
-        // WebGL2 has it only with an extension, without which there is no
-        // drawing in linear light.
-        let hdr = adapter.get_texture_format_features(HDR_FORMAT);
-        if !hdr.allowed_usages.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-            || !hdr.flags.contains(
-                wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
-                    | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
-            )
-        {
-            return Err(
-                "This browser cannot draw to floating-point textures, which the simulator needs. \
-                 It has no WebGPU, and its WebGL2 lacks EXT_color_buffer_float."
-                    .into(),
-            );
-        }
+        // The device is given all the limits the adapter has. WebGPU
+        // guarantees the scene's format, HDR_FORMAT, as a multisampled
+        // target that resolves.
+        let required_limits = adapter.limits();
         // Pass times are measured where they can be, and done without
         // elsewhere: see `Timing`.
         let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
@@ -1723,6 +1673,11 @@ impl Renderer {
         let config = surface
             .get_default_config(&adapter, width.max(1), height.max(1))
             .ok_or("the surface is not supported by this adapter")?;
+        // The browser's preferred canvas format, which WebGPU allows only
+        // without sRGB encoding: the tone map encodes (tonemap.wgsl).
+        if config.format.is_srgb() {
+            return Err(format!("the canvas's format, {:?}, encodes sRGB, which the tone map does itself", config.format));
+        }
         surface.configure(&device, &config);
 
         // The frame's group: its uniform, the atmosphere's, and the
@@ -1877,7 +1832,7 @@ impl Renderer {
             })
             .collect();
 
-        let pipelines = pipelines(&device, &layouts, config.format, depth, shaders, &DRAWS, false)?;
+        let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false)?;
         let targets = targets(&device, &layouts, &config, &tone_buffer);
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
@@ -1888,7 +1843,6 @@ impl Renderer {
             device,
             queue,
             backend,
-            depth,
             config,
             layouts,
             tiles: HashMap::new(),
@@ -1934,7 +1888,6 @@ impl Renderer {
     pub fn backend(&self) -> &'static str {
         match self.backend {
             wgpu::Backend::BrowserWebGpu => "WebGPU",
-            wgpu::Backend::Gl => "WebGL2",
             other => other.to_str(),
         }
     }
@@ -1952,7 +1905,7 @@ impl Renderer {
 
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
-        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, self.depth, shaders, &DRAWS, false)?;
+        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false)?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.precompute();
@@ -2004,25 +1957,16 @@ impl Renderer {
         self.timing.is_some()
     }
 
-    /// Whether `count_fragments` can be asked for.
-    pub fn counts_fragments(&self) -> bool {
-        self.backend == wgpu::Backend::BrowserWebGpu
-    }
-
     /// Asks for a count of how much of the picture each draw shades. The
     /// next frame is counted as it is drawn, and the count is in the
     /// `Stats` of the frame it arrives in, a few frames on:
     /// `DrawStats::coverage`. Counting draws the world a second time, so
     /// it is for a scene that stands still, not for every frame.
     pub fn count_fragments(&mut self) -> Result<(), String> {
-        if !self.counts_fragments() {
-            return Err("shading is counted on WebGPU only".into());
-        }
         if self.counting.pipelines.is_none() {
-            let (format, depth) = (self.config.format, self.depth);
             let draws = counted_pass().draws;
             self.counting.pipelines =
-                Some(pipelines(&self.device, &self.layouts, format, depth, &self.shaders, draws, true)?);
+                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true)?);
         }
         self.counting.asked = true;
         Ok(())
@@ -2031,11 +1975,8 @@ impl Renderer {
     /// Asks for the luminance of some pixels of the scene, as drawn in
     /// the next frame, before the tone curve: `Stats::probed`, in the
     /// frame the reading arrives in. For tests that check what is drawn
-    /// against the real world. WebGPU only, as `count_fragments` is.
+    /// against the real world.
     pub fn probe(&mut self, pixels: &[(u32, u32)]) -> Result<(), String> {
-        if !self.counts_fragments() {
-            return Err("pixels are read on WebGPU only".into());
-        }
         self.probe_asked = Some(pixels.to_vec());
         Ok(())
     }
@@ -2353,7 +2294,7 @@ impl Renderer {
                     }
                 } else {
                     wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.depth.farthest()),
+                        load: wgpu::LoadOp::Clear(FARTHEST),
                         store: wgpu::StoreOp::Discard,
                     }
                 }),
@@ -2552,14 +2493,10 @@ mod tests {
     #[test]
     fn the_shaders_are_valid_in_every_variant() {
         let shaders = shaders();
-        for depth in [Depth::Reversed, Depth::Logarithmic] {
-            for surface in [wgpu::TextureFormat::Bgra8Unorm, wgpu::TextureFormat::Rgba8UnormSrgb] {
-                for counting in [false, true] {
-                    for draw in DRAWS {
-                        if let Err(e) = source(&shaders, draw, &defines(depth, surface, counting)) {
-                            panic!("{depth:?}, {surface:?}, counting {counting}: {e}");
-                        }
-                    }
+        for counting in [false, true] {
+            for draw in DRAWS {
+                if let Err(e) = source(&shaders, draw, &defines(counting)) {
+                    panic!("counting {counting}: {e}");
                 }
             }
         }
