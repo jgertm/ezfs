@@ -1,0 +1,129 @@
+"""What draws the pictures of the gallery and the browser tests.
+
+`--//gallery:renderer` is a build setting with one value for each
+renderer, today
+
+- `gpu`: Chrome on a real GPU, on the rented GPU worker, through Bazel's
+  remote execution (`tools/keeper/`). `.bazelrc` makes it the default.
+- `software`: Chrome on SwiftShader, its software Vulkan, on this
+  machine. Needs no GPU, no network and no keeper.
+
+A picture drawn by one renderer is compared only with the references of
+the same renderer, `gallery/reference/<renderer>/`, because renderers
+differ in their last bits of colour. To add a renderer: add its name to
+`RENDERERS`, a `config_setting` for it in `gallery/BUILD.bazel`, its
+Chrome flags to `browser/src/lib.rs`, an execution strategy for its
+mnemonic to `.bazelrc`, and a set of references.
+"""
+
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+RENDERERS = ["gpu", "software"]
+
+RendererInfo = provider(
+    doc = "The renderer chosen with --//gallery:renderer.",
+    fields = {
+        "name": "one of RENDERERS",
+        "mnemonic": "the mnemonic of the actions that draw with it: GalleryScene<Name>",
+    },
+)
+
+def _renderer_impl(ctx):
+    name = ctx.build_setting_value
+    if name not in RENDERERS:
+        fail("--//gallery:renderer=%s: the renderers are %s" % (name, ", ".join(RENDERERS)))
+    return RendererInfo(name = name, mnemonic = "GalleryScene" + name.capitalize())
+
+renderer_flag = rule(
+    implementation = _renderer_impl,
+    build_setting = config.string(flag = True),
+    doc = "The build setting --//gallery:renderer.",
+)
+
+def by_renderer(make):
+    """A select() of `make(renderer)` for each renderer.
+
+    Args:
+      make: a function of a renderer's name.
+
+    Returns:
+      A select() keyed by the renderer's config_setting.
+    """
+    return select({"//gallery:renderer_" + name: make(name) for name in RENDERERS})
+
+def renderer_env(env):
+    """A test's environment, `env`, with RENDERER set to the renderer.
+
+    A test that drives Chrome reads it with `browser::Renderer::of_test`;
+    `browser_test` sets it.
+
+    Args:
+      env: the rest of the test's environment.
+
+    Returns:
+      A select() of dicts.
+    """
+    return by_renderer(lambda renderer: dict(env, RENDERER = renderer))
+
+def _browser_test_impl(ctx):
+    test = ctx.attr.test
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(
+        output = executable,
+        target_file = test[DefaultInfo].files_to_run.executable,
+        is_executable = True,
+    )
+    runfiles = ctx.runfiles(files = [executable]).merge(test[DefaultInfo].default_runfiles)
+    # Chrome talks to the server over the loopback interface.
+    requirements = {"requires-network": ""}
+    if ctx.attr._renderer[RendererInfo].name == "gpu":
+        # The way to the GPU worker. Bazel chooses a test's strategy by
+        # its mnemonic, TestRunner for every test, and by its execution
+        # requirements. .bazelrc's gpu_worker config tries `sandboxed`
+        # first and `remote` second; `sandboxed` declines a test that
+        # may not be sandboxed, so this one goes to the worker and every
+        # other test stays here. Outside that config Bazel runs it here,
+        # where the gpu renderer refuses to start (browser/src/lib.rs).
+        requirements["no-sandbox"] = "1"
+    return [
+        DefaultInfo(executable = executable, runfiles = runfiles),
+        testing.ExecutionInfo(requirements),
+        test[RunEnvironmentInfo],
+    ]
+
+_browser_test = rule(
+    implementation = _browser_test_impl,
+    test = True,
+    attrs = {
+        "test": attr.label(mandatory = True, executable = True, cfg = "target"),
+        "_renderer": attr.label(default = "//gallery:renderer"),
+    },
+)
+
+def browser_test(name, env, size = "large", tags = [], **kwargs):
+    """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
+
+    Under `gpu` it runs on the GPU worker. `kwargs` are those of
+    `rust_test`; `env` gains RENDERER, which `browser::Renderer::of_test`
+    reads.
+
+    Args:
+      name: the test.
+      env: the test's environment.
+      size: the test's size.
+      tags: the test's tags.
+      **kwargs: passed to rust_test.
+    """
+    rust_test(
+        name = name + "_binary",
+        env = renderer_env(env),
+        # Run through :name, not by itself.
+        tags = ["manual"],
+        **kwargs
+    )
+    _browser_test(
+        name = name,
+        test = ":" + name + "_binary",
+        size = size,
+        tags = tags,
+    )

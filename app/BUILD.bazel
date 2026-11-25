@@ -1,6 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
+load("//gallery:renderer.bzl", "browser_test")
 
 config_setting(
     name = "opt",
@@ -113,7 +114,7 @@ genrule(
     tools = ["//tools/aircraft:manifest"],
 )
 
-# The dev server with the test aircraft beside the site.
+# The packed server (//server:packed) with the test aircraft beside the site.
 rust_binary(
     name = "test_server",
     srcs = ["//server:src/main.rs"],
@@ -121,9 +122,13 @@ rust_binary(
     data = [
         ":test_aircraft",
         ":test_aircraft_manifest",
-        "//web:site",
+        "//web:site_without_terrain",
+        "//web:terrain_pack",
     ],
     edition = "2024",
+    # The indexes' paths are compiled in: see PACKS in src/main.rs.
+    compile_data = ["//web:terrain_pack_indexes"],
+    rustc_env = {"SITE_PACKS": "$(rootpaths //web:terrain_pack_indexes)"},
     deps = [
         "//perf",
         "@crates//:axum",
@@ -135,11 +140,14 @@ rust_binary(
     ],
 )
 
+# The tests below drive the page in the pinned headless Chrome, with the
+# renderer of --//gallery:renderer: `browser_test`, which under `gpu`
+# runs them on the GPU worker.
+
 # The menus, flown in the page in the pinned headless Chrome.
 [
-    rust_test(
+    browser_test(
         name = name + "_test",
-        size = "large",
         srcs = [
             "tests/page.rs",
             "tests/{}.rs".format(name),
@@ -148,8 +156,6 @@ rust_binary(
         data = [server],
         edition = "2024",
         env = {"SERVER": "$(rootpath {})".format(server)},
-        # Chrome talks to the server over the loopback interface.
-        tags = ["requires-network"],
         deps = [
             "//browser",
             "//gallery",
@@ -157,23 +163,20 @@ rust_binary(
         ],
     )
     for name, server in [
-        ("weight_balance", "//server"),
-        ("weather", "//server"),
+        ("weight_balance", "//server:packed"),
+        ("weather", "//server:packed"),
         ("aircraft", ":test_server"),
         ("pc21", "//server"),
     ]
 ]
 
 # Flies the page in the pinned headless Chrome with a made-up gamepad.
-rust_test(
+browser_test(
     name = "gamepad_test",
-    size = "large",
     srcs = ["tests/gamepad.rs"],
-    data = ["//server"],
+    data = ["//server:packed"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    # Chrome talks to the server over the loopback interface.
-    tags = ["requires-network"],
+    env = {"SERVER": "$(rootpath //server:packed)"},
     deps = [
         "//browser",
         "//gallery",
@@ -182,15 +185,12 @@ rust_test(
 )
 
 # Takes off in the page in the pinned headless Chrome, from the keyboard.
-rust_test(
+browser_test(
     name = "keyboard_test",
-    size = "large",
     srcs = ["tests/keyboard.rs"],
-    data = ["//server"],
+    data = ["//server:packed"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    # Chrome talks to the server over the loopback interface.
-    tags = ["requires-network"],
+    env = {"SERVER": "$(rootpath //server:packed)"},
     deps = [
         "//browser",
         "//gallery",
@@ -200,21 +200,18 @@ rust_test(
 
 # Draws the sky by day and by night in the pinned headless Chrome and
 # holds its luminance to measurements of the real one.
-rust_test(
+browser_test(
     name = "sky_test",
-    size = "large",
     srcs = ["tests/sky.rs"],
     data = [
         "//assets/sky:atmosphere",
-        "//server",
+        "//server:packed",
     ],
     edition = "2024",
     env = {
         "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
-        "SERVER": "$(rootpath //server)",
+        "SERVER": "$(rootpath //server:packed)",
     },
-    # Chrome talks to the server over the loopback interface.
-    tags = ["requires-network"],
     deps = [
         "//browser",
         "//gallery",

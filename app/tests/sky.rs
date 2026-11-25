@@ -179,7 +179,7 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let small = (640, 360);
-    let chrome = &mut Chrome::launch(small.0, small.1, browser::Graphics::WebGpu)?;
+    let chrome = &mut Chrome::launch(small.0, small.1, browser::Graphics::WebGpu, browser::Renderer::of_test()?)?;
 
     // The clear day sky. 2026 April 20, 17:30 UTC: the sun about 46
     // degrees up in the south-east, over the Pacific west of San
@@ -202,7 +202,7 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     // The moonlit sky: the gallery's bay-moonlight, a day after the full
     // moon, which is low in the south-east.
     let size = (1280, 720);
-    let chrome = &mut Chrome::launch(size.0, size.1, browser::Graphics::WebGpu)?;
+    let chrome = &mut Chrome::launch(size.0, size.1, browser::Graphics::WebGpu, browser::Renderer::of_test()?)?;
     let moonlit = probe(
         chrome,
         server.port,

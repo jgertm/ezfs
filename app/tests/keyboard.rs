@@ -54,7 +54,7 @@ fn steer(chrome: &mut Chrome, heading: f64, before: f64) -> io::Result<f64> {
 fn the_keyboard_takes_off_from_the_default_start() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 180, browser::Graphics::WebGpu)?;
+    let chrome = &mut Chrome::launch(320, 180, browser::Graphics::WebGpu, browser::Renderer::of_test()?)?;
     chrome.open(&format!("http://localhost:{}/?still", server.port))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
     let limit = Instant::now() + Duration::from_secs(1500);

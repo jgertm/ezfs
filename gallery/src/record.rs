@@ -12,7 +12,8 @@ use clap::Parser;
 /// take on each benchmarked device.
 #[derive(Parser)]
 struct Cli {
-    /// What drawing the scene took, as `draw --counts` wrote it.
+    /// What drawing the scene took and what drew it, as `draw --counts`
+    /// wrote it.
     #[arg(long)]
     counts: PathBuf,
 
@@ -27,7 +28,7 @@ struct Cli {
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    let counts = serde_json::from_slice(&fs::read(&cli.counts)?).map_err(io::Error::other)?;
+    let drawn: gallery::Drawn = serde_json::from_slice(&fs::read(&cli.counts)?).map_err(io::Error::other)?;
     let mut benchmarks = Vec::new();
     for file in &cli.perf {
         let report = perf::parse(&fs::read(file)?)
@@ -40,6 +41,6 @@ fn main() -> io::Result<()> {
     }
     // In the order of their names, whatever order they were given in.
     benchmarks.sort_by(|a, b| a.0.cmp(&b.0));
-    let record = gallery::record(&counts, &benchmarks);
+    let record = gallery::record(&drawn.counts, &drawn.drawn_on, &benchmarks);
     fs::write(&cli.out, format!("{}\n", serde_json::to_string_pretty(&record)?))
 }

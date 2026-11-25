@@ -37,8 +37,9 @@ impl Drop for Server {
     }
 }
 
-/// Starts the dev server at `executable` on a free port, with `options`
-/// on its command line, and waits until it answers. The server serves
+/// Starts the dev server at `executable` on a free port of the loopback
+/// interface, with `options` on its command line, and waits until it
+/// answers. Nothing outside the machine can reach it. The server serves
 /// the directory it runs in, which is the root of its runfiles: the
 /// site, laid out as the page asks for it. A test that has the server
 /// as data already runs there, with the server's runfiles among its own.
@@ -49,7 +50,7 @@ pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
     let runfiles = Path::new(&runfiles);
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let mut command = Command::new(&executable);
-    command.arg(port.to_string()).args(options);
+    command.arg(port.to_string()).args(["--address", "127.0.0.1"]).args(options);
     if runfiles.is_dir() {
         command.current_dir(runfiles);
     }
@@ -74,6 +75,10 @@ pub struct Picture {
     pub counts: Counts,
     /// How long the scene took to load and draw here.
     pub seconds: f64,
+    /// Where those seconds went, in order: the page and its wasm loaded
+    /// until the first frame, the terrain loaded until the picture
+    /// settled, and the screenshot. Printed, never recorded.
+    pub phases: Vec<(&'static str, f64)>,
 }
 
 /// Loads the page with `query` and takes its picture once the terrain
@@ -81,18 +86,67 @@ pub struct Picture {
 /// (`app/src/measure.rs`).
 pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Picture> {
     let start = Instant::now();
+    let mut phases = Vec::new();
+    let mut lap = {
+        let mut last = Instant::now();
+        move |phases: &mut Vec<(&'static str, f64)>, name| {
+            phases.push((name, last.elapsed().as_secs_f64()));
+            last = Instant::now();
+        }
+    };
     chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
+    // The page writes the controls on its first frame (app/src/lib.rs).
+    chrome.wait_for("document.body?.dataset.controls", Duration::from_secs(900))?;
+    lap(&mut phases, "page and wasm to the first frame");
     let stats = chrome.wait_for("document.body?.dataset.stats", Duration::from_secs(900))?;
+    lap(&mut phases, "terrain until settled");
     let counts = serde_json::from_str(stats.as_str().unwrap_or("")).map_err(io::Error::other)?;
     // Two more frames: the one that reported is on screen.
     chrome.evaluate(
         "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))",
     )?;
+    let png = chrome.screenshot()?;
+    lap(&mut phases, "two frames and the screenshot");
     Ok(Picture {
-        png: chrome.screenshot()?,
+        png,
         counts,
         seconds: start.elapsed().as_secs_f64(),
+        phases,
     })
+}
+
+/// What a scene was drawn on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DrawnOn {
+    /// `--//gallery:renderer`: "gpu" or "software".
+    pub renderer: String,
+    /// The GPU as Chrome names it, and its driver: `browser::Gpu`.
+    /// Pictures differ between GPU models and between drivers.
+    pub device: String,
+    pub driver: String,
+}
+
+impl DrawnOn {
+    pub fn new(renderer: browser::Renderer, gpu: &browser::Gpu) -> DrawnOn {
+        DrawnOn {
+            renderer: renderer.name().into(),
+            device: gpu.device.clone(),
+            driver: gpu.driver.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for DrawnOn {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "the {} renderer, {}, driver {}", self.renderer, self.device, self.driver)
+    }
+}
+
+/// What `draw --counts` writes: the counts, and what drew them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Drawn {
+    pub counts: Counts,
+    pub drawn_on: DrawnOn,
 }
 
 /// What the page logged that should never be logged.
@@ -100,7 +154,15 @@ pub fn problems(chrome: &Chrome) -> Vec<&String> {
     chrome
         .console
         .iter()
-        .filter(|line| line.contains("panicked") || line.starts_with("uncaught"))
+        .filter(|line| {
+            line.contains("panicked")
+                || line.starts_with("uncaught")
+                // WebGPU's validation errors, as Chrome logs them: a shader
+                // that does not compile leaves its pipeline invalid, and
+                // the frame drawn without it.
+                || line.contains("is invalid due to a previous error")
+                || line.contains("Error while parsing WGSL")
+        })
         .collect()
 }
 
@@ -128,6 +190,11 @@ pub struct Predicted {
 pub struct Record {
     /// The graphics API: "WebGPU" or "WebGL2".
     pub backend: String,
+    /// The renderer, the GPU and the driver that drew the picture. The
+    /// counts do not depend on them; the picture does. Absent from
+    /// records older than the GPU renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_on: Option<DrawnOn>,
     /// The picture, pixels.
     pub width: u32,
     pub height: u32,
@@ -157,7 +224,7 @@ fn hundredths(value: f64) -> f64 {
 
 /// A scene's record from its counts and the benchmarks there are, each
 /// with the name of its file.
-pub fn record(counts: &Counts, benchmarks: &[(String, Report)]) -> Record {
+pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report)]) -> Record {
     let predicted = benchmarks.iter().filter_map(|(device, report)| {
         let gpu_ms = perf::model::fit(report)?.predict(counts)?;
         let factor = perf::model::screen_factor(report);
@@ -171,6 +238,7 @@ pub fn record(counts: &Counts, benchmarks: &[(String, Report)]) -> Record {
     });
     Record {
         backend: counts.backend.clone(),
+        drawn_on: Some(drawn_on.clone()),
         width: counts.width,
         height: counts.height,
         triangles: counts.triangles(),
@@ -404,7 +472,7 @@ mod tests {
 
     #[test]
     fn a_record_is_the_counts_and_what_they_come_to() {
-        let record = record(&counts(Some(1.2)), &[]);
+        let record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
         assert_eq!((record.triangles, record.draw_calls, record.bytes_written), (2_000_001, 201, 60_000));
         assert_eq!(record.overdraw, Some(1.7));
         // 1.2 times over 1000 pixels at 150 operations, half of them at
@@ -417,7 +485,7 @@ mod tests {
 
     #[test]
     fn each_limit_is_held() {
-        let record = record(&counts(Some(1.2)), &[]);
+        let record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
         let over = |budget: Budget| check(&record, &budget).over;
         let named = |budget: Budget, name: &str| {
             let over = over(budget);
@@ -436,7 +504,7 @@ mod tests {
 
     #[test]
     fn what_is_not_counted_is_noted_not_failed() {
-        let record = record(&Counts { backend: "WebGL2".into(), ..counts(None) }, &[]);
+        let record = record(&Counts { backend: "WebGL2".into(), ..counts(None) }, &DrawnOn::default(), &[]);
         assert_eq!((record.overdraw, record.fragment_operations), (None, None));
         let check = check(&record, &BUDGET);
         assert_eq!(check.over, [] as [String; 0]);
@@ -448,7 +516,7 @@ mod tests {
         // 2 ns a triangle: the scene's two million take 4 ms, and 12 ms
         // filling the device's window.
         let benchmarks = [("laptop".to_string(), benchmark(2e-6))];
-        let fast = record(&counts(Some(1.2)), &benchmarks);
+        let fast = record(&counts(Some(1.2)), &DrawnOn::default(), &benchmarks);
         let predicted = &fast.predicted[0];
         assert_eq!((predicted.device.as_str(), predicted.gpu_ms), ("laptop", 4.0));
         assert_eq!((predicted.screen_gpu_ms, predicted.screen), (Some(12.0), Some((40, 25))));
@@ -456,7 +524,7 @@ mod tests {
 
         // Three times slower: within a frame at the picture's size, but
         // not on the device's screen.
-        let slow = record(&counts(Some(1.2)), &[("laptop".to_string(), benchmark(6e-6))]);
+        let slow = record(&counts(Some(1.2)), &DrawnOn::default(), &[("laptop".to_string(), benchmark(6e-6))]);
         assert_eq!(slow.predicted[0].gpu_ms, 12.0);
         let over = check(&slow, &BUDGET).over;
         assert!(over.len() == 1 && over[0].starts_with("gpu_ms predicted for laptop at 40x25: 36"), "{over:?}");
@@ -464,7 +532,7 @@ mod tests {
         // A benchmark with no GPU times predicts nothing.
         let mut untimed = benchmark(2e-6);
         untimed.runs.iter_mut().for_each(|run| run.result.gpu_total_ms = None);
-        assert_eq!(record(&counts(Some(1.2)), &[("phone".to_string(), untimed)]).predicted, []);
+        assert_eq!(record(&counts(Some(1.2)), &DrawnOn::default(), &[("phone".to_string(), untimed)]).predicted, []);
     }
 
     #[test]

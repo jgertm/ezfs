@@ -1,5 +1,6 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load(":defs.bzl", "budget", "gallery", "scene")
+load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
 #
@@ -10,6 +11,24 @@ load(":defs.bzl", "budget", "gallery", "scene")
 #
 # Add scenes as the simulator learns to draw new things: one that shows
 # the new thing at its best, and one where it is most likely to go wrong.
+
+# What draws the gallery and the browser tests: `gpu`, Chrome on the
+# rented GPU worker, or `software`, SwiftShader on this machine. See
+# renderer.bzl. Software unless told otherwise; .bazelrc tells it gpu.
+renderer_flag(
+    name = "renderer",
+    build_setting_default = "software",
+    visibility = ["//visibility:public"],
+)
+
+[
+    config_setting(
+        name = "renderer_" + name,
+        flag_values = {":renderer": name},
+        visibility = ["//visibility:public"],
+    )
+    for name in RENDERERS
+]
 
 rust_library(
     name = "gallery",
@@ -50,17 +69,13 @@ rust_binary(
 # The benchmark page from end to end, in the pinned Chrome: one scene, a
 # few frames, and the report saved by the server into a temporary
 # directory. About two minutes.
-rust_test(
+browser_test(
     name = "bench_test",
-    size = "large",
     srcs = ["bench_test.rs"],
-    data = ["//server"],
+    data = ["//server:packed"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    tags = [
-        "cpu:4",
-        "requires-network",
-    ],
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["cpu:4"],
     deps = [
         ":gallery",
         "//browser",

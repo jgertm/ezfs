@@ -13,8 +13,11 @@ build --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=1
 
 test --test_output=errors
 
-# Bazel's test wrapper needs coreutils, which NixOS does not keep in /bin.
-test --test_env=PATH
+# Bazel's test wrapper needs coreutils, which NixOS keeps in
+# /run/current-system/sw/bin and everything else in /usr/bin or /bin.
+# Spelled out, not inherited: a test's PATH is part of its cache key, and
+# a test that runs on the GPU worker gets the same one.
+test --test_env=PATH=/run/current-system/sw/bin:/usr/bin:/bin
 
 # Share built outputs between checkouts of this repository. A new worktree
 # then reuses the terrain tiles, the aircraft models and compiled crates
@@ -27,3 +30,4 @@ build --experimental_disk_cache_gc_max_size=100G
 # script, not through a `python3` found on the PATH: build actions have
 # no PATH to speak of, and NixOS has no system Python.
 common --@rules_python//python/config_settings:bootstrap_impl=script
+

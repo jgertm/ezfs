@@ -47,7 +47,8 @@ fn main() -> io::Result<()> {
     } else {
         browser::Graphics::WebGpu
     };
-    let mut chrome = browser::Chrome::launch(cli.width, cli.height, graphics)?;
+    // By hand, on this machine: the GPU renderer is only for the GPU worker.
+    let mut chrome = browser::Chrome::launch(cli.width, cli.height, graphics, browser::Renderer::Software)?;
     chrome.open(&cli.url)?;
     let waited = chrome.wait_for(&cli.until, Duration::from_secs(cli.limit));
     for line in &chrome.console {

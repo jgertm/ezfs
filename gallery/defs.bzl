@@ -12,6 +12,7 @@ holds to the gallery's budget: see `gallery/src/lib.rs`.
 """
 
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load(":renderer.bzl", "RendererInfo", "by_renderer")
 
 # The size of the gallery's pictures, pixels.
 WIDTH = 1280
@@ -99,10 +100,12 @@ def _query(s):
 def _picture_impl(ctx):
     png, counts = ctx.outputs.png, ctx.outputs.counts
     server = ctx.attr._server[DefaultInfo].files_to_run
+    renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
     args.add("--query", ctx.attr.query)
     args.add("--graphics", ctx.attr.graphics)
+    args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
     args.add("--out", png)
@@ -113,12 +116,18 @@ def _picture_impl(ctx):
         # The server comes with the site it serves among its runfiles.
         tools = [server],
         outputs = [png, counts],
-        mnemonic = "GalleryScene",
-        progress_message = "Drawing %{label}",
+        # Each renderer has its own mnemonic, which .bazelrc gives its
+        # own strategy: GallerySceneSoftware runs here, sandboxed, and
+        # GallerySceneGpu only on the GPU worker. The renderer is on the
+        # command line, so the two are different actions and never
+        # stand in for each other in a cache.
+        mnemonic = renderer.mnemonic,
+        progress_message = "Drawing %{label} (" + renderer.name + ")",
         # Chrome talks to the server over the loopback interface.
         execution_requirements = {"requires-network": "1"},
-        # Chrome's software rasteriser uses several cores at once.
-        resource_set = _resources,
+        # Chrome's software rasteriser uses several cores at once. A
+        # remote action takes nothing here.
+        resource_set = _resources if renderer.name == "software" else None,
     )
     return [DefaultInfo(files = depset([png, counts]))]
 
@@ -134,8 +143,10 @@ _picture = rule(
         "query": attr.string(mandatory = True),
         "graphics": attr.string(default = "webgpu", values = ["webgpu", "webgl2"]),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
-        # The server and the site are the ones `bazel run //server` serves.
-        "_server": attr.label(default = "//server", executable = True, cfg = "target"),
+        "_renderer": attr.label(default = "//gallery:renderer"),
+        # The server and the site `bazel run //server` serves, with the
+        # terrain in packs: a hundred input files rather than 56,000.
+        "_server": attr.label(default = "//server:packed", executable = True, cfg = "target"),
     },
 )
 
@@ -239,14 +250,16 @@ _index = rule(
 def gallery(name, scenes, budget, webgl2 = []):
     """Declares the gallery.
 
-    For each scene `s`: `:s` draws it (`s.png`) and records what that
-    took (`s.json`), and `:s_test` fails when the picture no longer
-    matches `reference/s.png` or the record is over `budget`. For each
-    scene named in `webgl2`, `:s_webgl2` draws it in a browser with only
-    WebGL2 and `:s_webgl2_test` fails when that differs from what WebGPU
-    drew. `:accept` copies what was drawn into `reference/`, with a page
-    to look at it all, and `:compare` puts what has changed beside its
-    reference. `:<name>_scenes` lists the scenes for the benchmark page.
+    For each scene `s`: `:s` draws it (`s.png`) with the renderer of
+    `--//gallery:renderer` and records what that took (`s.json`), and
+    `:s_test` fails when the picture no longer matches that renderer's
+    reference, `reference/<renderer>/s.png`, or the record is over
+    `budget`. For each scene named in `webgl2`, `:s_webgl2` draws it in a
+    browser with only WebGL2 and `:s_webgl2_test` fails when that differs
+    from what WebGPU drew. `:accept` copies what was drawn into the
+    renderer's references, with a page to look at it all, and `:compare`
+    puts what has changed beside its reference. `:<name>_scenes` lists
+    the scenes for the benchmark page.
 
     Args:
       name: prefix of `<name>_pictures`, a filegroup of every picture,
@@ -275,32 +288,45 @@ def gallery(name, scenes, budget, webgl2 = []):
         )
 
     def check(picture, backend, reference):
+        """`reference` is a function of the renderer: the reference
+        picture and record, if there are any."""
         rust_test(
             name = picture + "_test",
             size = "small",
             srcs = ["compare_test.rs"],
             crate_name = "compare_test",
-            data = [picture + ".png", picture + ".json"] + reference,
+            data = [picture + ".png", picture + ".json"] + by_renderer(reference),
             edition = "2024",
-            env = {
+            env = by_renderer(lambda renderer: {
                 "PICTURE": "$(rootpath %s.png)" % picture,
                 "RECORD": "$(rootpath %s.json)" % picture,
                 "BACKEND": backend,
-                "REFERENCE": "$(rootpath %s)" % reference[0] if reference else "",
+                "RENDERER": renderer,
+                "REFERENCE": "$(rootpath %s)" % reference(renderer)[0] if reference(renderer) else "",
+                "REFERENCE_RECORD": "$(rootpath %s)" % reference(renderer)[1] if len(reference(renderer)) > 1 else "",
                 "BUDGET": json.encode(budget),
-            },
+            }),
             deps = [
                 ":gallery",
                 "@crates//:serde_json",
             ],
         )
 
+    def references(name):
+        def of(renderer):
+            png = "reference/%s/%s.png" % (renderer, name)
+            record = "reference/%s/%s.json" % (renderer, name)
+            found = native.glob([png, record], allow_empty = True)
+            return [png, record] if png in found and record in found else [png] if png in found else []
+
+        return of
+
     for s in scenes:
         draw(s.name, _query(s), "webgpu")
-        check(s.name, "WebGPU", native.glob(["reference/%s.png" % s.name], allow_empty = True))
+        check(s.name, "WebGPU", references(s.name))
         if s.name in webgl2:
             draw(s.name + "_webgl2", _query(s), "webgl2")
-            check(s.name + "_webgl2", "WebGL2", [s.name + ".png"])
+            check(s.name + "_webgl2", "WebGL2", lambda _renderer, name = s.name: [name + ".png"])
 
     _index(
         name = name + "_index",
@@ -322,7 +348,7 @@ def gallery(name, scenes, budget, webgl2 = []):
     rust_binary(
         name = "accept",
         srcs = ["src/accept.rs"],
-        args = ["$(rootpaths :%s_pictures)" % name],
+        args = by_renderer(lambda renderer: ["--renderer", renderer, "$(rootpaths :%s_pictures)" % name]),
         data = [":%s_pictures" % name],
         edition = "2024",
         deps = [
@@ -334,7 +360,7 @@ def gallery(name, scenes, budget, webgl2 = []):
     rust_binary(
         name = "compare",
         srcs = ["src/compare.rs"],
-        args = ["$(rootpaths :%s_pictures)" % name],
+        args = by_renderer(lambda renderer: ["--renderer", renderer, "$(rootpaths :%s_pictures)" % name]),
         data = [":%s_pictures" % name],
         edition = "2024",
         deps = [

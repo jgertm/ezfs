@@ -1,10 +1,13 @@
 //! Drives the pinned headless Chrome over the DevTools protocol.
 //!
 //! Chrome and every library it links against come from the `chrome`
-//! module, so this works on a machine with no browser, display or GPU.
-//! WebGPU runs on SwiftShader, a software Vulkan shipped inside Chrome:
-//! the real WebGPU implementation, drawn slowly on the CPU. Chrome can
-//! also be started without WebGPU, as a browser that has only WebGL2.
+//! module, so this works on a machine with no browser or display. It
+//! draws with one of two renderers (`Renderer`): SwiftShader, a
+//! software Vulkan shipped inside Chrome, on any machine, the real
+//! WebGPU implementation drawn slowly on the CPU; or the machine's GPU,
+//! on the GPU worker that the gallery rents (README, "Testing in a
+//! browser"). Chrome can also be started without WebGPU, as a browser
+//! that has only WebGL2.
 //!
 //! The protocol is JSON over a WebSocket:
 //! https://chromedevtools.github.io/devtools-protocol/
@@ -24,7 +27,7 @@ use tungstenite::{Message, WebSocket};
 /// stands in for the GPU three times: under ANGLE for drawing the page,
 /// as Chrome's own Vulkan for sharing the canvas with the page, and
 /// under Dawn for WebGPU itself.
-const WEBGPU: &[&str] = &[
+const SOFTWARE_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan",
     "--use-angle=swiftshader",
@@ -35,11 +38,76 @@ const WEBGPU: &[&str] = &[
 /// What leaves Chrome with WebGL2 and no WebGPU: SwiftShader under ANGLE
 /// alone. Chrome wants to be told that drawing a page's WebGL on the CPU
 /// is intended.
-const WEBGL2: &[&str] = &[
+const SOFTWARE_WEBGL2: &[&str] = &[
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
     "--disable-features=WebGPU",
 ];
+
+/// What makes headless Chrome draw on the machine's GPU through its
+/// Vulkan driver: ANGLE on Vulkan for the page, Chrome's own Vulkan on
+/// the driver rather than SwiftShader, and Dawn on whatever Vulkan
+/// adapter there is. Headless Chrome keeps GPUs off its list unless told
+/// to ignore it, and has no window surface to give Vulkan.
+const GPU_WEBGPU: &[&str] = &[
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
+    "--use-angle=vulkan",
+    "--use-vulkan=native",
+    "--ignore-gpu-blocklist",
+    "--disable-vulkan-surface",
+];
+
+/// The same with WebGPU left without an adapter, so that the page falls
+/// back to WebGL2, drawn by ANGLE on the GPU. Chrome keeps
+/// `navigator.gpu` whatever its WebGPU features are set to; what it can
+/// be made to do is offer WebGPU only SwiftShader, and refuse that
+/// without `--enable-unsafe-webgpu`.
+const GPU_WEBGL2: &[&str] = &[
+    "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
+    "--use-angle=vulkan",
+    "--use-vulkan=native",
+    "--ignore-gpu-blocklist",
+    "--disable-vulkan-surface",
+    "--use-webgpu-adapter=swiftshader",
+];
+
+/// Set in the environment of every action on the GPU worker by its
+/// configuration (`tools/keeper/src/worker.json5`), and nowhere else.
+pub const WORKER_MARK: &str = "FLIGHTSIM_GPU_WORKER";
+
+/// What draws the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Renderer {
+    /// SwiftShader, on the CPU, on any machine.
+    Software,
+    /// The machine's GPU. Only on the GPU worker: see `Chrome::launch`.
+    Gpu,
+}
+
+impl Renderer {
+    /// The renderer by its name in the build, `--//gallery:renderer`.
+    pub fn named(name: &str) -> io::Result<Renderer> {
+        match name {
+            "software" => Ok(Renderer::Software),
+            "gpu" => Ok(Renderer::Gpu),
+            _ => Err(other(format!("no renderer is called {name:?}: gpu or software"))),
+        }
+    }
+
+    /// The renderer a test is built for: `RENDERER` in its environment,
+    /// which the build sets from `--//gallery:renderer`.
+    pub fn of_test() -> io::Result<Renderer> {
+        Renderer::named(&env::var("RENDERER").map_err(|_| other("RENDERER is set by the build"))?)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Renderer::Software => "software",
+            Renderer::Gpu => "gpu",
+        }
+    }
+}
 
 /// The graphics APIs Chrome offers a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +122,14 @@ pub enum Graphics {
 /// frame drawn on the CPU takes seconds, and many times longer when the
 /// machine is busy with other builds.
 const PATIENCE: Duration = Duration::from_secs(900);
+
+/// A GPU as Chrome names it: see `Chrome::gpu`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gpu {
+    pub device: String,
+    pub vendor: String,
+    pub driver: String,
+}
 
 /// A running Chrome with one page open.
 pub struct Chrome {
@@ -117,8 +193,22 @@ fn console_line(method: &str, params: &Value) -> Option<String> {
 
 impl Chrome {
     /// Starts Chrome with a window of `width` by `height` pixels and a
-    /// blank page.
-    pub fn launch(width: u32, height: u32, graphics: Graphics) -> io::Result<Chrome> {
+    /// blank page, drawing with `renderer`.
+    ///
+    /// The GPU renderer runs only where `WORKER_MARK` is set, which is on
+    /// the rented GPU worker. Chrome's sandbox needs user namespaces,
+    /// which the worker's container does not have, so there and only
+    /// there Chrome runs without it. Anywhere else the GPU renderer is
+    /// refused rather than started unsandboxed.
+    pub fn launch(width: u32, height: u32, graphics: Graphics, renderer: Renderer) -> io::Result<Chrome> {
+        let on_worker = env::var_os(WORKER_MARK).is_some();
+        if renderer == Renderer::Gpu && !on_worker {
+            return Err(other(format!(
+                "the gpu renderer draws only on the GPU worker ({WORKER_MARK} is not set here). \
+                 Build through bazelisk, which starts the keeper (tools/bazel), or draw on this \
+                 machine with --//gallery:renderer=software"
+            )));
+        }
         let runfiles = runfiles::Runfiles::create().map_err(io::Error::other)?;
         let find = |path: &str| {
             runfiles::rlocation!(runfiles, path)
@@ -149,10 +239,13 @@ impl Chrome {
         .map_err(io::Error::other)?;
 
         let mut child = Command::new(chrome)
-            .args(match graphics {
-                Graphics::WebGpu => WEBGPU,
-                Graphics::WebGl2 => WEBGL2,
+            .args(match (renderer, graphics) {
+                (Renderer::Software, Graphics::WebGpu) => SOFTWARE_WEBGPU,
+                (Renderer::Software, Graphics::WebGl2) => SOFTWARE_WEBGL2,
+                (Renderer::Gpu, Graphics::WebGpu) => GPU_WEBGPU,
+                (Renderer::Gpu, Graphics::WebGl2) => GPU_WEBGL2,
             })
+            .args(if renderer == Renderer::Gpu { &["--no-sandbox"][..] } else { &[] })
             .arg("--remote-debugging-port=0")
             .arg(format!("--window-size={width},{height}"))
             .arg(format!(
@@ -349,6 +442,30 @@ impl Chrome {
             }
             thread::sleep(Duration::from_millis(250));
         }
+    }
+
+    /// The GPU that Chrome draws with, as Chrome reports it to its own
+    /// `chrome://gpu` page: the device's name and its driver's version.
+    /// SwiftShader reports itself as a device too.
+    pub fn gpu(&mut self) -> io::Result<Gpu> {
+        // A command to the browser, not to the page.
+        let session = std::mem::take(&mut self.session);
+        let info = self.call("SystemInfo.getInfo", json!({}));
+        self.session = session;
+        let info = info?;
+        let devices = info["gpu"]["devices"].as_array().cloned().unwrap_or_default();
+        // The device in use is the active one, or the only one.
+        let device = devices
+            .iter()
+            .find(|device| device["active"] == true)
+            .or(devices.first())
+            .ok_or_else(|| other(format!("Chrome reports no GPU: {info}")))?;
+        let text = |key: &str| device[key].as_str().unwrap_or("").to_string();
+        Ok(Gpu {
+            device: text("deviceString"),
+            vendor: text("vendorString"),
+            driver: format!("{} {}", text("driverVendor"), text("driverVersion")).trim().to_string(),
+        })
     }
 
     /// The page as it is drawn now, as a PNG file.

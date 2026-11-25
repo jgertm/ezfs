@@ -7,7 +7,8 @@
 //! intended change. For an intended change, look at the new picture
 //! (`bazel-bin/gallery/<scene>.png`, or beside the old one with
 //! `bazelisk run //gallery:compare -- --out <dir>`) and accept it with
-//! `bazelisk run //gallery:accept`.
+//! `bazelisk run //gallery:accept`. Each renderer has references of its
+//! own, `gallery/reference/<renderer>/`.
 
 use std::{env, fs};
 
@@ -15,8 +16,34 @@ fn input(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| panic!("{name} is set by the build"))
 }
 
+fn read_record(file: &str) -> gallery::Record {
+    serde_json::from_str(&fs::read_to_string(file).expect("the record")).expect("a record")
+}
+
 fn record() -> gallery::Record {
-    serde_json::from_str(&fs::read_to_string(input("RECORD")).expect("the record")).expect("a record")
+    read_record(&input("RECORD"))
+}
+
+/// What drew the reference and what drew this, if they differ: pictures
+/// differ between GPU models and between drivers, so that is the first
+/// thing to know about a picture that differs.
+fn drawn_elsewhere() -> String {
+    let reference = input("REFERENCE_RECORD");
+    if reference.is_empty() {
+        return String::new();
+    }
+    let said = |drawn_on: Option<gallery::DrawnOn>| {
+        drawn_on.map_or("something it does not record".to_string(), |drawn_on| drawn_on.to_string())
+    };
+    let (now, then) = (said(record().drawn_on), said(read_record(&reference).drawn_on));
+    if now == then {
+        format!("\nBoth were drawn on {now}.")
+    } else {
+        format!(
+            "\nThis was drawn on {now},\nthe reference on {then}: a different GPU or driver alone changes pictures. \
+             Accept the new ones only if they look right."
+        )
+    }
 }
 
 #[test]
@@ -29,7 +56,8 @@ fn matches_its_reference() {
     let reference = input("REFERENCE");
     assert!(
         !reference.is_empty(),
-        "no reference picture yet: look at {} and accept it with `bazelisk run //gallery:accept`",
+        "no reference picture of the {} renderer yet: look at {} and accept it with `bazelisk run //gallery:accept`",
+        input("RENDERER"),
         input("PICTURE")
     );
     let share = gallery::difference(
@@ -40,8 +68,9 @@ fn matches_its_reference() {
     println!("{:.3}% of pixels differ", share * 100.0);
     assert!(
         share <= gallery::SAME,
-        "{:.2}% of pixels differ from {reference}. If the change is intended: bazelisk run //gallery:accept",
-        share * 100.0
+        "{:.2}% of pixels differ from {reference}.{} If the change is intended: bazelisk run //gallery:accept",
+        share * 100.0,
+        drawn_elsewhere()
     );
 }
 
