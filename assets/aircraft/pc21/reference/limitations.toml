@@ -1,0 +1,205 @@
+# Pilatus PC-21: certified limitations, from the type certificate data
+# sheets. Acrobatic category, clean wing (no pylons or stores), the
+# configuration this aircraft is modelled in, unless a name says otherwise.
+#
+# See ../../README.md, "Reference data", for the format.
+
+[values.airspeed]
+citation = { document = "tcds", page = "2", pdf_page = 2 }
+note = "Equivalent airspeeds at maximum operating weights, acrobatic and utility categories."
+vmo_keas = 370
+mmo = 0.72
+vd_keas = 420
+md = 0.77
+vc_keas = 370
+vo_ailerons_keas = 370
+vo_rudder_elevator_keas = 220
+vfe_vle_keas = 180
+
+[values.load_factor]
+citation = { document = "tcds", page = "3", pdf_page = 3 }
+positive_g = 8.0
+negative_g = -4.0
+utility_positive_g = 5.0
+utility_negative_g = -2.5
+flaps_extended_positive_g = 4.0
+flaps_extended_negative_g = 0.0
+
+[values.weight]
+citation = { document = "tcds", page = "4", pdf_page = 4 }
+note = "The data sheet prints each weight in kilograms and pounds; the checks below hold the pairs to each other. In the utility category with underwing tanks (configuration 2) it gives the maximum ramp weight as 3620 kg (7964 lb), but 3620 kg is 7981 lb; the pair is transcribed as printed and not checked."
+max_ramp_kg = 3120
+max_ramp_lb = 6878
+max_takeoff_kg = 3100
+max_takeoff_lb = 6834
+max_landing_kg = 3100
+max_landing_lb = 6834
+max_zero_fuel_kg = 2750
+max_zero_fuel_lb = 6062
+min_flying_kg = 2330
+min_flying_lb = 5136
+utility_2_max_ramp_kg = 3620
+utility_2_max_ramp_lb = 7964
+utility_2_max_takeoff_kg = 3600
+utility_2_max_takeoff_lb = 7937
+utility_3_max_takeoff_kg = 3900
+utility_3_max_takeoff_lb = 8598
+
+[values.engine]
+citation = { document = "tcds", page = "1", pdf_page = 1 }
+note = "Pratt & Whitney Canada PT6A-68B. Power is limited automatically as a function of airspeed."
+takeoff_shp_high_airspeed = 1600
+takeoff_kw_high_airspeed = 1194
+takeoff_shp_low_airspeed = 1080
+takeoff_kw_low_airspeed = 805
+climb_shp_high_airspeed = 1425
+climb_kw_high_airspeed = 1063
+climb_shp_low_airspeed = 962
+climb_kw_low_airspeed = 717
+
+[values.propeller]
+citation = { document = "tcds", page = "2", pdf_page = 2 }
+note = "Hartzell HC-E5A-2 hub, five E9193B, E9193K or E9193K*2 blades; constant speed, feathering, not reversing. Pitch measured at the 30 in station."
+blades = 5
+diameter_cm = 238.8
+diameter_in = 94
+pitch_min_deg = 12
+pitch_feathered_deg = 86
+
+[values.capacities]
+citation = { document = "tcds", page = "5, 10", pdf_page = 5 }
+fuel_usable_l = 675
+fuel_density_kg_per_l = 0.806
+underwing_tank_usable_l = 250
+oil_l = 19.4
+oil_arm_mm = 1718
+baggage_kg = 25
+baggage_arm_mm = 7100
+max_operating_altitude_ft = 25000
+
+[values.mac]
+citation = { document = "tcds_uk", page = "4 | 5", pdf_page = 4 }
+note = "Per the flight manual. Its position is not given anywhere public."
+mac_m = 1.785
+datum_ahead_of_firewall_mm = 3000
+
+[values.conversion]
+citation = { document = "nist", page = "Appendix B.8, B.9" }
+kg_per_lb = 0.45359237
+m_per_ft = 0.3048
+km_per_nmi = 1.852
+kw_per_shp = 0.74569987
+
+[[product_check]]
+what = "maximum takeoff weight, kg and lb"
+product = ["weight.max_takeoff_lb", "conversion.kg_per_lb"]
+equals = "weight.max_takeoff_kg"
+tolerance = 1.0
+
+[[product_check]]
+what = "maximum ramp weight, kg and lb"
+product = ["weight.max_ramp_lb", "conversion.kg_per_lb"]
+equals = "weight.max_ramp_kg"
+tolerance = 1.0
+
+[[product_check]]
+what = "maximum zero fuel weight, kg and lb"
+product = ["weight.max_zero_fuel_lb", "conversion.kg_per_lb"]
+equals = "weight.max_zero_fuel_kg"
+tolerance = 1.0
+
+[[product_check]]
+what = "minimum flying weight, kg and lb"
+product = ["weight.min_flying_lb", "conversion.kg_per_lb"]
+equals = "weight.min_flying_kg"
+tolerance = 1.0
+
+[[product_check]]
+what = "utility maximum takeoff weight (configuration 3), kg and lb"
+product = ["weight.utility_3_max_takeoff_lb", "conversion.kg_per_lb"]
+equals = "weight.utility_3_max_takeoff_kg"
+tolerance = 1.0
+
+[[product_check]]
+what = "take-off power at high airspeed, SHP and kW"
+product = ["engine.takeoff_shp_high_airspeed", "conversion.kw_per_shp"]
+equals = "engine.takeoff_kw_high_airspeed"
+tolerance = 1.0
+
+[[product_check]]
+what = "take-off power at low airspeed, SHP and kW"
+product = ["engine.takeoff_shp_low_airspeed", "conversion.kw_per_shp"]
+equals = "engine.takeoff_kw_low_airspeed"
+tolerance = 1.0
+
+[[product_check]]
+what = "climb power at high airspeed, SHP and kW"
+product = ["engine.climb_shp_high_airspeed", "conversion.kw_per_shp"]
+equals = "engine.climb_kw_high_airspeed"
+tolerance = 1.0
+
+[[product_check]]
+what = "climb power at low airspeed, SHP and kW"
+product = ["engine.climb_shp_low_airspeed", "conversion.kw_per_shp"]
+equals = "engine.climb_kw_low_airspeed"
+tolerance = 1.0
+
+[[table]]
+id = "control_surface_travel"
+title = "Control surface deflections"
+citation = { document = "tcds", page = "6", pdf_page = 6 }
+notes = "Spoilers: the data sheet gives a band, 38.5 to 42 degrees up, transcribed as nominal 40.25 +-1.75. Aileron Flettner tabs are fixed at 0 after the mandatory Service Bulletin 27-015 (note 5); their pre-modification travel is transcribed. Whether rudder travel is measured square to the hinge is not stated."
+keys = ["surface", "direction"]
+columns = ["surface", "direction", "deflection_deg", "tolerance_deg"]
+rows = [
+  ["wing flap", "take-off", 20.0, 1.0],
+  ["wing flap", "landing", 34.0, 1.0],
+  ["aileron", "up", 17.5, 0.5],
+  ["aileron", "down", 14.0, 1.0],
+  ["aileron flettner tab", "up", 10.5, 1.0],
+  ["aileron flettner tab", "down", 13.1, 0.5],
+  ["spoiler", "up", 40.25, 1.75],
+  ["elevator", "up", 23.0, 1.0],
+  ["elevator", "down", 16.0, 1.0],
+  ["left elevator tab, flettner", "up", 12.6, 0.4],
+  ["left elevator tab, flettner", "down", 8.3, 0.4],
+  ["right elevator tab, flettner", "up", 14.4, 0.4],
+  ["right elevator tab, flettner", "down", 10.8, 0.4],
+  ["right elevator tab, trim", "up", 7.5, 0.5],
+  ["right elevator tab, trim", "down", 3.5, 1.0],
+  ["right elevator tab, airbrake compensation", "up", 1.75, 0.15],
+  ["rudder", "right", 28.0, 1.0],
+  ["rudder", "left", 28.0, 1.0],
+  ["rudder trim tab", "right", 4.5, 1.0],
+  ["rudder trim tab", "left", 19.0, 1.5],
+  ["airbrake", "down", 65.5, 2.0],
+]
+
+[[table]]
+id = "cg_forward_limit_acrobatic_clean"
+title = "Forward centre of gravity limit, acrobatic category, clean"
+citation = { document = "tcds", page = "3", pdf_page = 3 }
+notes = "Percent MAC, straight lines between the points. The limit steps at 3000 kg, so two points share that weight; `point` orders them. The limits with stores are on pages 3 and 4 and are not transcribed (this model carries none)."
+keys = ["point"]
+columns = ["point", "weight_kg", "gear_down_pct_mac", "gear_up_pct_mac"]
+rows = [
+  [1, 2330.0, 19.5, 20.0],
+  [2, 2750.0, 19.5, 20.0],
+  [3, 3000.0, 21.0, 21.5],
+  [4, 3000.0, 21.5, 21.5],
+  [5, 3100.0, 24.0, 24.0],
+]
+checks = [{ column = "gear_down_pct_mac", not_greater_than = "gear_up_pct_mac" }]
+
+[[table]]
+id = "cg_aft_limit_acrobatic_clean"
+title = "Aft centre of gravity limit, acrobatic category, clean"
+citation = { document = "tcds", page = "3", pdf_page = 3 }
+notes = "Percent MAC, gear up or down, straight lines between the points."
+keys = ["weight_kg"]
+columns = ["weight_kg", "aft_pct_mac"]
+rows = [
+  [2330.0, 24.0],
+  [2450.0, 28.0],
+  [3100.0, 28.0],
+]

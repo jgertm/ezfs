@@ -183,9 +183,10 @@ def hidden_problems(nodes, airframe):
         vertices = posed(nodes, pose)
         axis, toward = SIDES[check["side"]]
         u, v = [a for a in (X, Y, Z) if a != axis]
+        inner = set(selected(nodes, check["inner"]))
         triangles = [
             [vertices[name][i] for i in face]
-            for name in selected(nodes, check["outer"])
+            for name in selected(nodes, check["outer"]) if name not in inner
             for face in nodes[name]["faces"]
         ]
         # Bucket the triangles by where they fall across the view.

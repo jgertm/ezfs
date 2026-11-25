@@ -1,0 +1,70 @@
+# Pilatus PC-21: published dimensions. The model is held to these through
+# airframe.toml; this file records each document's figure as printed.
+
+[values.tcds_uk]
+citation = { document = "tcds_uk", page = "3 | 5", pdf_page = 3 }
+span_m = 9.108
+length_m = 11.233
+height_m = 3.749
+wing_area_m2 = 15.221
+wing_area_ft2 = 163.848
+exits = "single, right hand hinged, side opening canopy (page 4)"
+
+[values.plan]
+citation = { document = "plan", page = "sheet 1 title block", pdf_page = 5 }
+note = "Written on the 1:20 drawing."
+span_over_all_m = 9.108
+length_incl_tail_light_m = 11.232
+height_struts_extended_m = 3.763
+propeller_diameter_mm = 2388
+wing_dihedral_deg = 4.5
+thrust_line_down_deg = 4.0
+thrust_line_right_deg = 3.5
+horizontal_tail_half_span_mm = 2000
+
+[values.factsheet]
+citation = { document = "factsheet", page = "2", pdf_page = 2 }
+note = "From the dimensioned three-view; feet and inches as printed."
+span_m = 9.11
+length_m = 11.23
+height_typical_m = 3.75
+track_m = 2.74
+wheel_base_m = 2.41
+propeller_diameter_m = 2.39
+tail_span_m = 4.00
+fuselage_width_m = 1.00
+wing_area_m2 = 15.22
+wing_area_ft2 = 163.85
+
+[values.brochure]
+citation = { document = "brochure", page = "38 | 39", pdf_page = 38 }
+span_m = 9.11
+tail_span_m = 4.00
+fuselage_length_m = 11.22
+fuselage_width_m = 1.00
+propeller_diameter_m = 2.39
+wing_area_m2 = 15.22
+
+[values.website]
+citation = { document = "website", page = "Exterior Dimensions" }
+length_m = 11.22
+height_m = 3.75
+horizontal_tail_span_m = 4.00
+landing_gear_width_m = 2.73
+span_m = 9.11
+
+[values.conversion]
+citation = { document = "nist", page = "Appendix B.8" }
+m2_per_ft2 = 0.09290304
+
+[[product_check]]
+what = "UK data sheet wing area, ft2 and m2"
+product = ["tcds_uk.wing_area_ft2", "conversion.m2_per_ft2"]
+equals = "tcds_uk.wing_area_m2"
+tolerance = 0.001
+
+[[product_check]]
+what = "factsheet wing area, ft2 and m2"
+product = ["factsheet.wing_area_ft2", "conversion.m2_per_ft2"]
+equals = "factsheet.wing_area_m2"
+tolerance = 0.01

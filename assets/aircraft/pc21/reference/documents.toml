@@ -1,0 +1,71 @@
+# The documents the reference data in this directory was transcribed from.
+#
+# None of them is in the repository. `retrieved_from` and `sha256` identify
+# the copy the numbers were read from. `pdf_page` in a citation counts
+# pages of that file from 1; `page` is the page number printed in the
+# document, or the PDF page where nothing is printed.
+#
+# The PC-21's flight manual (Pilatus report 02255) is not public. What is
+# here is what Pilatus and the certifying authorities publish: limitations,
+# headline performance and dimensions. There are no performance charts.
+
+[tcds]
+title = "FOCA Type Certificate Data Sheet F 56-35, Pilatus PC-21"
+number = "F 56-35"
+revision = "Issue 9, 2 February 2026"
+publisher = "Swiss Federal Office of Civil Aviation (FOCA)"
+retrieved_from = "https://www.bazl.admin.ch/dam/de/sd-web/MhjFsi9OMf7P/PC_21_TCDS_F56-35_issue_9.pdf"
+retrieved_on = "2026-11-25"
+sha256 = "c6c1f7ea77bd994d0fe249e2d33b5bf3d0a0801c3d597b4d4244690eabd7bccc"
+
+[tcds_uk]
+title = "UK CAA Type Certificate Data Sheet FA 80, Pilatus PC-21"
+number = "FA 80"
+revision = "Issue 2, June 2020"
+publisher = "UK Civil Aviation Authority"
+note = "Validation of F 56-35 for MSN 310 and 311."
+retrieved_from = "https://caa.co.uk/Documents/Download/3927/8f4ee4d8-73e3-485c-8674-1b5f4c0017eb/939"
+retrieved_on = "2026-11-25"
+sha256 = "bf7a32ba89e86ab6b0d6b5839f6d298fe17b35139e4087a48d7a43d55f064274"
+
+[factsheet]
+title = "PC-21 Factsheet"
+number = "PIL1218E"
+revision = "PDF created 14 January 2019"
+publisher = "Pilatus Aircraft Ltd"
+retrieved_from = "https://www.pilatus-aircraft.com/assets/files/Brochures/PC-21/Pilatus-Aircraft-Ltd-PC-21-Factsheet.pdf?v=1744039267"
+retrieved_on = "2026-11-25"
+sha256 = "3a0bf3a492b6f2887d06bc85c0781d187b884f2b66867778185e36552d7e1336"
+
+[brochure]
+title = "PC-21 Brochure"
+revision = "PDF created 10 January 2017"
+publisher = "Pilatus Aircraft Ltd"
+retrieved_from = "https://www.pilatus-aircraft.com/assets/files/Brochures/PC-21/Pilatus-Aircraft-Ltd-PC-21-Brochure.pdf?v=1744039256"
+retrieved_on = "2026-11-25"
+sha256 = "38f58c56b89af5b2fbdff39e7d75fadc801164a7bf011f45fe0a47825027d9ab"
+
+[plan]
+title = "PC-21 Model Building Plan 1:25, with Pilatus tool drawing 5061021030 sheets 1 and 2 (1:20)"
+number = "5061021030"
+revision = "sheets dated 25.10.2005 and 07.11.2005; PDF created 1 July 2019"
+publisher = "Pilatus Aircraft Ltd"
+retrieved_from = "https://www.pilatus-aircraft.com/assets/files/Model-Building-Plans/PC-21-Model-Building-Plan.pdf?v=1744097777"
+retrieved_on = "2026-11-25"
+sha256 = "b6ab5df216b2781c235f737e806b4227f52735a7d5409963e275c7f300093bf6"
+
+[website]
+title = "Pilatus PC-21 Technical Data (web page)"
+revision = "as served on 2026-11-25"
+publisher = "Pilatus Aircraft Ltd"
+note = "A web page, so the hash identifies one retrieval only. The figures are in data-imperial and data-metric attributes of the HTML."
+retrieved_from = "https://www.pilatus-aircraft.com/en/pc-21/technical-data"
+retrieved_on = "2026-11-25"
+sha256 = "f9b6f77c578807dd65c69590b8acad9bff2322a7aec510f2250632a77682d634"
+
+[nist]
+title = "Guide for the Use of the International System of Units (SI), NIST Special Publication 811"
+number = "SP 811"
+revision = "2008 edition"
+publisher = "National Institute of Standards and Technology"
+note = "For the exact conversion factors (international foot and pound, nautical mile) the checks below use. Not retrieved for this work."

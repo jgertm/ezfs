@@ -1,0 +1,1032 @@
+# Pilatus PC-21: airframe geometry, moving parts and their limits.
+#
+# This file is the single source for the numbers the model is built from
+# (model.py reads it) and checked against (the model test reads it too).
+#
+# Frame: the manufacturer's, in millimetres as published.
+#   FS  fuselage station, positive aft, 0 at the datum, which the type
+#       certificate puts 3000 mm in front of the firewall
+#   BL  butt line, positive to the pilot's right, 0 on the centreline
+#   WL  waterline, positive up, 0 on the fuselage reference plane (FRP)
+#       of the Pilatus drawing
+# Angles are degrees, masses kilograms.
+#
+# Most geometry is scaled off Pilatus's own 1:20 drawing of the airframe
+# (`plan`, sheets 1 and 2). Its frame stations are dimensioned from frame
+# 10, the firewall, and its heights from the FRP, so a drawing position x
+# is FS = 3000 + x. The scan reproduces the printed 1:20 at 175 dpi
+# (0.3445 px/mm): fourteen dimensioned frame stations fall within 5 mm of
+# their printed values, and the dimensioned heights VF 1 (1130) and
+# VF 2 (2588) within 10 mm. Read-off positions are good to about 10 mm
+# unless a note says otherwise.
+#
+# Every table says where its numbers come from:
+#   source  document and page, keyed to [sources]
+#   basis   "published"  printed as a number in the source (on the drawing,
+#                        a dimension written on it)
+#           "derived"    computed from published numbers; the note says how
+#           "measured"   scaled off the manufacturer's drawing
+#           "estimated"  not in any source we hold
+
+name = "Pilatus PC-21"
+icao_type = "PC21"
+
+[units]
+length = "mm"
+length_m = 0.001
+weight = "kg"
+weight_kg = 1.0
+
+[sources.tcds]
+title = "FOCA Type Certificate Data Sheet F 56-35, Pilatus PC-21"
+number = "F 56-35"
+revision = "Issue 9, 2 February 2026"
+publisher = "Swiss Federal Office of Civil Aviation (FOCA)"
+
+[sources.tcds_uk]
+title = "UK CAA Type Certificate Data Sheet FA 80, Pilatus PC-21"
+number = "FA 80"
+revision = "Issue 2, June 2020"
+publisher = "UK Civil Aviation Authority"
+note = "A validation of F 56-35 for MSN 310 and 311. It alone gives the dimensions, the mean aerodynamic chord and the side of the canopy hinge."
+
+[sources.plan]
+title = "PC-21 Model Building Plan 1:25, with Pilatus tool drawing 5061021030, sheets 1 and 2 (scale 1:20)"
+number = "5061021030"
+revision = "sheet 1 dated 25.10.2005, sheet 2 dated 07.11.2005; PDF of 1 July 2019"
+publisher = "Pilatus Aircraft Ltd"
+note = "Pages 5 and 6 of the PDF are scans of the two A0 sheets. Pages are cited as sheet1 and sheet2; the 1:25 summary three-view on page 2 as p2."
+
+[sources.factsheet]
+title = "PC-21 Factsheet"
+number = "PIL1218E"
+revision = "PDF of 14 January 2019"
+publisher = "Pilatus Aircraft Ltd"
+
+[sources.brochure]
+title = "PC-21 Brochure"
+revision = "PDF of 10 January 2017"
+publisher = "Pilatus Aircraft Ltd"
+
+# ---------------------------------------------------------------------------
+# Reference frame
+
+[datum]
+source = "tcds:p6, tcds_uk:p4, plan:sheet1"
+basis = "published"
+description = "FS 0 is 3000 mm in front of the firewall. The firewall is frame 10 of the drawing, the origin of its station dimensions."
+firewall_fs = 3000.0
+levelling = "Marks (coloured rivet heads) on each side of the fuselage. The drawing's fuselage reference plane (FRP) is taken as WL 0."
+check = "The baggage arm the type certificate gives, 7100 mm, falls on the baggage door the drawing shows on the left side between frames 26 and 28 (FS 6850 to 7690)."
+
+[overall]
+source = "tcds_uk:p3, factsheet:p2, brochure:p38, plan:sheet1"
+basis = "published"
+span = 9108.0                 # over the navigation lights; drawing title block 9108
+length = 11233.0              # including the tail light; drawing title block 11232
+height_typical = 3749.0       # 12 ft 4 in "typical"; see [gear] for the attitude it applies to
+height_struts_extended = 3763.0   # drawing title block, "Hoehe ausgefedert"
+tail_span = 4000.0
+fuselage_width = 1000.0
+wheel_base = 2410.0           # factsheet three-view, 7 ft 11 in
+track = 2740.0                # factsheet three-view, 8 ft 11 in
+wing_area_m2 = 15.221
+contradictions = "Pilatus's web page gives the length as 11.22 m, the track as 2.73 m and the tail span as 4.00 m; the brochure calls 11.22 m the fuselage length. The type certificate's 11.233 m is used."
+
+[mac]
+source = "tcds_uk:p4"
+basis = "published"
+length = 1785.0
+
+[mac.position]
+source = "tcds_uk:p4, plan:sheet1"
+basis = "derived"
+note = "No source places the mean aerodynamic chord. This is the leading edge of the mean aerodynamic chord of the measured trapezoidal wing below (centreline to BL 4100, root chord 2295, chord at BL 4100 1228: MAC 1816 at BL 1843). Its own MAC is 1.7 percent longer than the published 1785, which is used for the length. Good to perhaps 30 mm."
+leading_edge_fs = 3921.0
+
+# ---------------------------------------------------------------------------
+# Mass properties
+
+[weights]
+source = "tcds:p4"
+basis = "published"
+max_ramp = 3120.0
+max_takeoff = 3100.0
+max_landing = 3100.0
+max_zero_fuel = 2750.0
+min_flying = 2330.0
+fuel_usable_l = 675.0
+fuel_density_kg_per_l = 0.806
+note = "Acrobatic category, clean wing. The utility category with underwing tanks goes to 3900 kg; this model has no stores."
+
+[cg]
+source = "tcds:p3"
+basis = "published"
+note = "Acrobatic category, clean. Percent of MAC; polylines of [weight, percent], straight lines between the points. At 3000 kg the forward limit steps."
+forward_gear_down = [[2330.0, 19.5], [2750.0, 19.5], [3000.0, 21.0], [3000.0, 21.5], [3100.0, 24.0]]
+forward_gear_up = [[2330.0, 20.0], [2750.0, 20.0], [3000.0, 21.5], [3100.0, 24.0]]
+aft = [[2330.0, 24.0], [2450.0, 28.0], [3100.0, 28.0]]
+
+[cg.reference]
+source = "tcds:p3, tcds_uk:p4"
+basis = "estimated"
+note = "Maximum takeoff weight at 26 percent MAC, the middle of the range at that weight (24 to 28): FS 3921 + 0.26 x 1785. The station inherits the uncertainty of [mac.position]. No source gives a vertical position; WL 200 is a guess good to perhaps 150 mm."
+weight = 3100.0
+fs = 4385.0
+wl = 200.0
+
+[cabin.pilot_eye]
+source = "plan:sheet1"
+basis = "estimated"
+note = "The front pilot's eyes: under the canopy's front frame CAN 3 (FS about 4300), on the centreline (a tandem cockpit), about 0.8 m above a seat pan that sits near the sill. No source gives the seat or the design eye point."
+fs = 4300.0
+bl = 0.0
+wl = 1250.0
+
+# ---------------------------------------------------------------------------
+# Fuselage
+
+[fuselage.profile]
+source = "plan:sheet1, plan:sheet2"
+basis = "measured"
+note = "Top and bottom from the side view, half widths from the plan view (the cabin is 1000 wide, as published), the height of greatest width and the squareness from the frame sections. The top is the canopy where there is one. Spinner and cowl are on the thrust line, which is tilted (see [propeller])."
+# [FS, WL of top, WL of bottom, half width, WL of greatest width, squareness]
+# Squareness is the superellipse exponent: 2 is an ellipse, larger is boxier.
+sections = [
+  [  890.0,  497.0,  -53.0, 276.0, 222.0, 2.0],
+  [ 1100.0,  535.0, -237.0, 300.0, 200.0, 2.3],
+  [ 1500.0,  598.0, -346.0, 347.0, 170.0, 2.5],
+  [ 2000.0,  671.0, -377.0, 431.0, 170.0, 2.7],
+  [ 2500.0,  739.0, -362.0, 478.0, 180.0, 2.9],
+  [ 3000.0,  848.0, -346.0, 495.0, 200.0, 3.0],
+  [ 3412.0, 1086.0, -346.0, 500.0, 250.0, 3.0],
+  [ 3800.0, 1276.0, -346.0, 500.0, 280.0, 3.0],
+  [ 4100.0, 1397.0, -346.0, 500.0, 300.0, 3.0],
+  [ 4400.0, 1501.0, -346.0, 500.0, 300.0, 3.0],
+  [ 4800.0, 1592.0, -340.0, 500.0, 300.0, 3.0],
+  [ 5200.0, 1623.0, -325.0, 500.0, 300.0, 3.0],
+  [ 5600.0, 1608.0, -275.0, 500.0, 300.0, 3.0],
+  [ 6000.0, 1548.0, -195.0, 498.0, 320.0, 3.0],
+  [ 6420.0, 1434.0, -155.0, 470.0, 350.0, 2.9],
+  [ 6800.0, 1349.0,  -92.0, 445.0, 400.0, 2.8],
+  [ 7400.0, 1282.0,    7.0, 390.0, 450.0, 2.7],
+  [ 8000.0, 1209.0,  105.0, 339.0, 500.0, 2.6],
+  [ 8500.0, 1140.0,  187.0, 300.0, 550.0, 2.5],
+  [ 9000.0, 1070.0,  300.0, 265.0, 600.0, 2.4],
+  [ 9500.0, 1040.0,  400.0, 230.0, 680.0, 2.4],
+  [10000.0, 1000.0,  490.0, 190.0, 730.0, 2.3],
+  [10500.0,  950.0,  560.0, 140.0, 760.0, 2.2],
+  [11000.0,  880.0,  680.0,  80.0, 780.0, 2.1],
+  [11220.0,  836.0,  780.0,  28.0, 808.0, 2.0],
+]
+tail_light_fs = 11278.0       # the aft end: spinner tip plus the published length, see [propeller]
+tail_light_wl = 808.0
+
+[fuselage.canopy]
+source = "plan:sheet1, tcds_uk:p4"
+basis = "measured"
+note = "The windscreen is fixed and ends at the arch CAN 2. The canopy is one piece from there to where its frame meets the spine, side opening and hinged on the right (published, UK data sheet). The sill is the lower edge of the transparency in the side view."
+windscreen = [3000.0, 3412.0]  # FS range
+canopy = [3412.0, 6420.0]      # FS range
+# [FS, WL] along the sill
+sill = [[3000.0, 848.0], [3412.0, 760.0], [4400.0, 805.0], [6000.0, 1054.0], [6100.0, 1160.0], [6420.0, 1420.0]]
+hinge_fs = [3500.0, 6000.0]    # the hinge runs along the right sill between these stations
+frame_fs = [5050.0, 5100.0]    # the arch between the two cockpits (CAN 4), painted
+
+[fuselage.dorsal]
+source = "plan:sheet1"
+basis = "measured"
+note = "The dorsal fin from the spine into the fin leading edge, [FS, WL] of its upper edge."
+outline = [[7400.0, 1282.0], [8200.0, 1360.0], [9000.0, 1538.0], [9328.0, 1766.0]]
+thickness = 60.0
+
+[fuselage.ventral]
+source = "plan:sheet1"
+basis = "measured"
+note = "A ventral strake under the tail cone: its lower edge is level at about WL 300 to FS 10500, where it ends in a vertical step. Its plan form is not drawn; the thickness is estimated."
+outline = [[8700.0, 220.0], [9100.0, 300.0], [10500.0, 300.0], [10500.0, 575.0]]
+thickness = 50.0
+
+[fuselage.exhaust]
+source = "plan:sheet1"
+basis = "measured"
+note = "One stub each side, curving aft and out from the cowl. Shape simplified to a bent tube; good to perhaps 40 mm."
+# [FS, BL, WL] along the right-hand stub, root to outlet
+path = [[1250.0, 300.0, 260.0], [1380.0, 420.0, 255.0], [1550.0, 540.0, 250.0], [1720.0, 600.0, 250.0]]
+radius = 105.0
+
+[fuselage.stripe]
+basis = "estimated"
+note = "Livery only: a plain generic scheme with a cheat line, no air force or operator."
+wl = [150.0, 230.0]
+fs = [900.0, 10900.0]
+
+# ---------------------------------------------------------------------------
+# Wing
+
+[wing.planform]
+source = "plan:sheet1"
+basis = "measured"
+note = "Leading and trailing edges are straight from the plan view, [BL, FS]. With the tip fairing the area is 15.18 m2 against the published 15.221. The 88 percent chord line, which the drawing dimensions at FS 5520 (2520 aft of the firewall) over the whole span, is the aileron hinge."
+leading_edge = [[580.0, 3631.0], [4100.0, 4440.0]]
+trailing_edge = [[1500.0, 5747.0], [4535.0, 5655.0]]
+root_bl = 0.0                 # the wing is built from the centreline; the cabin hides the inner part
+fuselage_bl = 500.0           # where it leaves the fuselage
+tip_bl = 4100.0               # the joint of the tip fairing
+tip_end_bl = 4530.0           # the end of the fairing
+tip_upturn = 90.0             # the fairing's end rises this far above the dihedral plane (front view)
+hinge_fraction = 0.88
+
+[wing.section]
+source = "plan:sheet1"
+basis = "measured"
+note = "Thickness from sections WR 1 (BL 700), WR 2 (BL 2656) and WR 4 (BL 4083). The aerofoil itself is not published; a NACA four-digit section of that thickness with 1.5 percent camber (estimated) stands in for it. Incidence from the chord line of WR 1 and WR 4 relative to the wing reference plane."
+thickness = [[700.0, 0.146], [2656.0, 0.124], [4083.0, 0.120]]
+camber = 0.015
+camber_position = 0.4
+incidence = [[700.0, 1.6], [4083.0, 0.0]]   # degrees, leading edge up
+
+[wing.dihedral]
+source = "plan:sheet1"
+basis = "published"
+note = "4.5 degrees is written on the front view. The leading edge at the root rib WR 1 (BL 700) lies on the wing reference plane at WL -170 (measured: the front view gives -184, section WR 1 against the FRP -159)."
+angle = 4.5
+root_bl = 700.0
+root_leading_edge_wl = -170.0
+
+[wing.nav_light]
+source = "tcds_uk:p3"
+basis = "derived"
+note = "The fairing ends at BL 4530; the light carries it to half the published span."
+protrusion = 24.0
+
+[flap]
+source = "plan:sheet1"
+basis = "measured"
+note = "Hinged flaps on external brackets. Span from the plan view. Sections FF 1 and FF 2 show the flap nose at 74 percent chord under the shroud and the pivot at 79 percent chord, 369 mm below the chord line."
+inboard_bl = 720.0
+outboard_bl = 2700.0
+nose_fraction = 0.74
+pivot_fraction = 0.79
+pivot_below = 369.0
+
+[flap.brackets]
+source = "plan:sheet1"
+basis = "derived"
+note = "Two hinge brackets per flap, under sections FF 1 and FF 2. The front view dimensions FF 1 128 outboard of the root rib WR 1 (BL 700) and FF 2 1538 beyond that, along the dihedral: BL 700 + 128 cos 4.5 and + 1666 cos 4.5. The fixed fairing runs from 55 percent chord on the lower surface to the pivot (measured off section FF 1); the arm on the flap from the pivot up to the flap."
+bl = [828.0, 2361.0]
+fairing_from = 0.55
+thickness = 40.0
+
+[spoiler]
+source = "plan:sheet1"
+basis = "measured"
+note = "On the upper surface ahead of the outboard flap, hinged at its front edge. [BL, FS]."
+inboard_bl = 1880.0
+outboard_bl = 2700.0
+front_fs = 5250.0
+rear_fs = 5455.0
+thickness = 12.0
+
+[aileron]
+source = "plan:sheet1"
+basis = "measured"
+note = "From the end of the flap to the tip fairing. The visible gap is ahead of the hinge: the aileron nose overhangs it. Front line [BL, FS]."
+inboard_bl = 2700.0
+outboard_bl = 4100.0
+front = [[2700.0, 5363.0], [4100.0, 5396.0]]
+
+[aileron_tab]
+source = "tcds:p6, tcds:p10, plan:sheet1"
+basis = "published"
+note = "A Flettner tab on each aileron (BL 2700 to 3270, FS 5616 aft, measured). Note 5 of the data sheet makes Service Bulletin 27-015 mandatory, after which the tab is fixed at 0 degrees, so it is modelled as part of the aileron and does not move."
+inboard_bl = 2700.0
+outboard_bl = 3270.0
+front_fs = 5616.0
+
+# ---------------------------------------------------------------------------
+# Tail
+
+[stabilizer]
+source = "plan:sheet1"
+basis = "measured"
+note = "Tail span is published (4000). The elevator hinge line is the dimensioned 5124 aft of the 88 percent wing line: FS 5520 + 5124 = 10644. Leading edge [BL, FS]. The tail's height is that of sections HF 1 to 4 in the side view; its incidence is not given and is taken as zero (estimated)."
+wl = 805.0
+hinge_fs = 10644.0
+leading_edge = [[517.0, 9837.0], [1867.0, 10208.0]]
+tip_bl = 2000.0
+tip_leading_edge_fs = 10596.0
+thickness_ratio = 0.10
+tip_thickness_ratio = 0.09
+
+[elevator]
+source = "plan:sheet1"
+basis = "measured"
+note = "Trailing edge [BL, FS]. A mass balance horn (data sheet CRI D-10) runs ahead of the hinge outboard of BL 1775."
+root_bl = 130.0
+trailing_edge = [[150.0, 10983.0], [2000.0, 10903.0]]
+horn_bl = 1775.0
+horn_front_fs = 10402.0
+
+[elevator_tab]
+source = "plan:sheet1"
+basis = "measured"
+note = "One tab on each elevator, the same size."
+inboard_bl = 150.0
+outboard_bl = 935.0
+front_fs = 10877.0
+
+[fin]
+source = "plan:sheet1"
+basis = "measured"
+note = "Leading edge [WL, FS]; the top is rounded at the front and rises to the rudder's top corner."
+leading_edge = [[1766.0, 9328.0], [2575.0, 9702.0]]
+root_wl = 900.0
+top_front = [9934.0, 2712.0]   # FS, WL
+top_rear = [10561.0, 2808.0]   # FS, WL: the highest point, on the rudder
+thickness_ratio = 0.10
+tip_thickness_ratio = 0.09
+
+[rudder]
+source = "plan:sheet1"
+basis = "measured"
+note = "Hinge line (dash-dotted on the drawing) [FS, WL] at two heights: it leans back 10 degrees. The part above WL 2600 ahead of the hinge, up to the fin's leading edge, is the mass balance horn (CRI D-10); where the fin ends and the horn begins there is estimated."
+hinge = [[9922.0, 616.0], [10300.0, 2748.0]]
+trailing_edge = [[10509.0, 940.0], [10561.0, 2808.0]]
+bottom_wl = 940.0
+horn_wl = 2600.0
+
+[rudder_tab]
+source = "plan:sheet1"
+basis = "measured"
+front_fs = 10420.0
+bottom_wl = 1080.0
+top_wl = 1785.0
+
+# ---------------------------------------------------------------------------
+# Propeller
+
+[propeller]
+source = "tcds:p2, tcds:p1, plan:sheet1"
+basis = "published"
+model = "Hartzell HC-E5A-2 hub, five E9193B, E9193K or E9193K*2 composite blades"
+blades = 5
+diameter = 2388.0             # 238.8 cm (94 in) in the data sheet, 2388 on the drawing
+pitch_min = 12.0              # at the 30 in station
+pitch_feathered = 86.0
+power_shp = 1600.0            # take-off and maximum continuous, at high airspeed
+power_shp_low_speed = 1080.0  # automatically limited at low airspeed
+climb_power_shp = 1425.0
+climb_power_shp_low_speed = 962.0
+engine = "Pratt & Whitney Canada PT6A-68B"
+
+[propeller.thrust_line]
+source = "plan:sheet1"
+basis = "published"
+note = "The drawing marks the engine centreline 4 degrees nose down in the side view and 3.5 degrees in the plan view, its forward end to the right (towards positive BL; the plan is seen from above). It crosses the centreline at the propeller plane; the hub's position there and the spinner are measured."
+down = 4.0
+right = 3.5
+hub_fs = 737.0
+hub_wl = 212.0
+spinner_tip_fs = 46.0
+spinner_base_fs = 890.0
+spinner_radius = 275.0
+
+[propeller.blade]
+source = "plan:sheet1"
+basis = "estimated"
+note = "Scimitar blades: chord and sweep read roughly off the drawing and the photographs; the twist follows the published 12 degree minimum pitch at the 30 in (762 mm) station."
+max_chord = 240.0
+tip_sweep = 160.0             # how far the tip trails the radial line, in the plane of rotation
+pitch_station = 762.0
+
+# ---------------------------------------------------------------------------
+# Landing gear
+
+[gear]
+source = "factsheet:p2, plan:sheet1"
+basis = "measured"
+note = "Wheel base and track are published, and the main wheels are placed by them around the measured main axle station (the drawing gives 2424 for the wheel base). The drawing shows the gear with its struts extended (wheels at WL -1191 nose and -1013 main) and dash-dots the ground line at empty weight. The wheels here are at that empty-weight stance: the struts are compressed until the tyres touch that line. Standing so, the airframe is 2.1 degrees nose up, and the fin top is 3749 above the ground, the published typical height; with the struts extended the drawing's 3763."
+nose_axle = [2349.0, 0.0, -1044.0]        # FS, BL, WL
+main_axle = [4759.0, 1370.0, -904.0]      # right-hand wheel
+nose_ground_wl = -1244.0
+main_ground_wl = -1155.0
+nose_extension = 147.0         # strut extended, the wheel this much lower
+main_extension = 109.0
+nose_trunnion = [2379.0, 0.0, -206.0]
+main_trunnion = [4759.0, 1250.0, -150.0]
+
+[gear.legs]
+basis = "estimated"
+note = "Leg and fairing sizes, read roughly off the drawing; the legs are simplified to plain struts."
+main_leg_radius = 42.0
+nose_leg_radius = 38.0
+main_fairing = [300.0, 12.0]   # fore-and-aft width, thickness
+
+[gear.attitude]
+source = "plan:sheet1"
+basis = "derived"
+note = "atan((main_ground_wl - nose_ground_wl) / wheel_base): the empty-weight ground line rises 89 mm from nose to main wheel."
+pitch = 2.115
+
+[gear.tires]
+source = "plan:sheet1"
+basis = "measured"
+note = "Diameters off the side view; widths are estimated. The tyre sizes are not published."
+nose_diameter = 400.0
+nose_width = 130.0
+main_diameter = 502.0
+main_width = 160.0
+
+[gear.retraction]
+source = "plan:sheet2"
+basis = "estimated"
+note = "The underside view (sheet 2) shows the main wheel wells in the wing root at BL +-500, beside the extended wheels' station, so the main legs fold inwards about a fore-and-aft axis. How far (95 degrees puts the wheel's centre at BL 489, inside the wing's depth there), and that the nose leg folds aft into the bay under the cockpit, are estimates."
+main_angle = 95.0
+nose_angle = 100.0
+
+[gear.doors]
+basis = "estimated"
+note = "Two nose wheel bay doors hinged along the bay's edges, open while the gear is down; a fairing on each main leg, which closes the leg's slot in the wing when it is up; and a door over each main wheel well, hinged at its inboard edge, closed with the gear down or up and open while it moves. The wells are where sheet 2 draws them (centres at BL +-500 and FS about 4770, 570 across); the doors' outline is the well's, square. The skin is not cut under the doors: they are drawn on it. None of the doors is drawn in a source we hold."
+nose_bay_fs = [2250.0, 3350.0]
+nose_bay_half_width = 140.0
+nose_door_open = 85.0
+main_well_fs = [4480.0, 5050.0]
+main_well_bl = [300.0, 790.0]
+main_door_open = 80.0
+
+[airbrake]
+source = "plan:sheet1, plan:sheet2"
+basis = "measured"
+note = "A belly panel between the main wheel wells, hinged at its front edge. The side view dash-dots it open, which puts the hinge at FS 5137 and gives its length; its width is from the underside view."
+hinge_fs = 5137.0
+hinge_wl = -320.0
+length = 640.0
+half_width = 310.0
+thickness = 20.0
+
+# ---------------------------------------------------------------------------
+# Moving parts. Each entry becomes a node of the same name in the model file.
+# See ../README.md. Pivots and axes are computed in model.py from the
+# geometry above; the limits and their sources live here.
+
+[controls.aileron]
+positive = "roll right: right aileron up, left aileron down, right spoiler up"
+range = [-1.0, 1.0]
+[controls.elevator]
+positive = "trailing edge down"
+range = [-1.0, 1.0]
+[controls.rudder]
+positive = "trailing edge left"
+range = [-1.0, 1.0]
+[controls.flap]
+positive = "extended; 0 is up, 1 is the landing setting, 34 degrees"
+range = [0.0, 1.0]
+[controls.elevator_trim]
+positive = "right elevator tab trailing edge down"
+range = [-1.0, 1.0]
+[controls.rudder_trim]
+positive = "rudder tab trailing edge left"
+range = [-1.0, 1.0]
+[controls.airbrake]
+positive = "extended; 0 is stowed, 1 fully out"
+range = [0.0, 1.0]
+[controls.gear]
+positive = "retracted; 0 is down and locked, 1 up and locked"
+range = [0.0, 1.0]
+[controls.gear_door]
+positive = "open; the main wheel well doors open while the gear moves and are shut down and up"
+range = [0.0, 1.0]
+[controls.canopy]
+positive = "open; 0 is closed"
+range = [0.0, 1.0]
+[controls.propeller]
+positive = "clockwise seen from the cockpit"
+unit = "rad"
+[controls.wheel]
+positive = "rolling forward"
+unit = "rad"
+[controls.nose_strut]
+positive = "compressed"
+range = [-1.0, 1.0]
+[controls.main_strut]
+positive = "compressed"
+range = [-1.0, 1.0]
+
+[parts.aileron_left]
+kind = "hinge"
+control = "aileron"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-17.5, 14.0]
+tolerance = "up 17.5 +-0.5, down 14 +-1.0"
+source = "tcds:p6"
+basis = "published"
+
+[parts.aileron_right]
+kind = "hinge"
+control = "aileron"
+sense = -1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-17.5, 14.0]
+tolerance = "up 17.5 +-0.5, down 14 +-1.0"
+source = "tcds:p6"
+basis = "published"
+
+[parts.spoiler_left]
+kind = "hinge"
+control = "aileron"
+sense = -1
+positive = "raised"
+moves = ["aft", "up"]
+travel = [0.0, 40.25]
+tolerance = "The data sheet gives the raised position as 38.5 to 42 degrees; this is the middle. That a spoiler rises with the up-going aileron (rolling left raises the left spoiler) and reaches it at full aileron is estimated."
+source = "tcds:p6"
+basis = "published"
+
+[parts.spoiler_right]
+kind = "hinge"
+control = "aileron"
+sense = 1
+positive = "raised"
+moves = ["aft", "up"]
+travel = [0.0, 40.25]
+tolerance = "See spoiler_left."
+source = "tcds:p6"
+basis = "published"
+
+[parts.flap_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [0.0, 34.0]
+detents = [0.0, 20.0, 34.0]
+tolerance = "take-off 20 +-1, landing 34 +-1"
+source = "tcds:p6"
+basis = "published"
+
+[parts.flap_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [0.0, 34.0]
+detents = [0.0, 20.0, 34.0]
+tolerance = "take-off 20 +-1, landing 34 +-1"
+source = "tcds:p6"
+basis = "published"
+
+[parts.elevator]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-23.0, 16.0]
+tolerance = "+-1 each way"
+source = "tcds:p6"
+basis = "published"
+
+# The tabs are Flettner tabs, geared to the elevator. The data sheet gives
+# their travels but not which way they move with it; taking the larger
+# travel with the larger elevator travel makes the gearing about 0.55 both
+# ways, which a tab moving the same way as the elevator (an anti-balance
+# tab) gives. That sense is estimated.
+[parts.elevator_tab_left]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-12.6, 8.3]
+tolerance = "+-0.4 each way; sense with the elevator estimated"
+source = "tcds:p6"
+basis = "published"
+
+# The right tab adds three motions: trim, an automatic deflection when the
+# airbrake is out, and the Flettner gearing. Each is a node of its own on
+# the same hinge line, nested, so they add.
+[parts.elevator_tab_right_trim]
+kind = "hinge"
+control = "elevator_trim"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-7.5, 3.5]
+tolerance = "up 7.5 +-0.5, down 3.5 +-1.0"
+source = "tcds:p6"
+basis = "published"
+
+[parts.elevator_tab_right_airbrake]
+kind = "hinge"
+control = "airbrake"
+sense = -1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-1.75, 0.0]
+tolerance = "up 1.75 +-0.15 with the airbrake out"
+source = "tcds:p6"
+basis = "published"
+
+[parts.elevator_tab_right]
+kind = "hinge"
+control = "elevator"
+sense = 1
+positive = "trailing edge down"
+moves = ["aft", "down"]
+travel = [-14.4, 10.8]
+tolerance = "+-0.4 each way; sense with the elevator estimated, as for the left tab"
+source = "tcds:p6"
+basis = "published"
+
+[parts.rudder]
+kind = "hinge"
+control = "rudder"
+sense = 1
+positive = "trailing edge left"
+moves = ["aft", "left"]
+travel = [-28.0, 28.0]
+tolerance = "+-1 each way. Whether measured square to the hinge or parallel to the waterline is not stated; taken as square to the hinge."
+source = "tcds:p6"
+basis = "published"
+
+[parts.rudder_tab]
+kind = "hinge"
+control = "rudder_trim"
+sense = 1
+positive = "trailing edge left"
+moves = ["aft", "left"]
+travel = [-4.5, 19.0]
+tolerance = "right 4.5 +-1.0, left 19 +-1.5. It also serves the automatic yaw compensation."
+source = "tcds:p6"
+basis = "published"
+
+[parts.airbrake]
+kind = "hinge"
+control = "airbrake"
+sense = 1
+positive = "extended, trailing edge down"
+moves = ["aft", "down"]
+travel = [0.0, 65.5]
+tolerance = "+-2"
+source = "tcds:p6"
+basis = "published"
+
+[parts.canopy]
+kind = "hinge"
+control = "canopy"
+sense = 1
+positive = "opening: the left edge rises, hinged on the right"
+moves = ["left", "up"]
+travel = [0.0, 70.0]
+tolerance = "The right-hand hinge is published; the opening angle is estimated."
+source = "tcds_uk:p4"
+basis = "estimated"
+
+[parts.propeller]
+kind = "spin"
+control = "propeller"
+sense = 1
+positive = "clockwise seen from the cockpit"
+moves = ["up", "right"]
+tolerance = "The direction of rotation is not in the sources. Clockwise from behind is that of PT6A propellers generally, and the thrust line's cant to the right is the usual answer to it; estimated."
+source = "tcds:p2"
+basis = "estimated"
+
+[parts.nose_gear]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "retracting: the wheel swings aft and up"
+moves = ["down", "aft"]
+travel = [0.0, 100.0]
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.nose_strut]
+kind = "slide"
+control = "nose_strut"
+sense = 1
+positive = "compressed"
+moves = ["down", "up"]
+travel = [-147.0, 50.0]
+tolerance = "The 147 mm of extension from the empty-weight stance is measured off the drawing; the further compression is estimated."
+source = "plan:sheet1"
+basis = "measured"
+
+[parts.nose_wheel]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "rolling forward"
+moves = ["up", "forward"]
+source = "plan:sheet1"
+basis = "measured"
+
+[parts.nose_door_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "closing"
+moves = ["down", "right"]
+travel = [0.0, 85.0]
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.nose_door_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "closing"
+moves = ["down", "left"]
+travel = [0.0, 85.0]
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.main_door_left]
+kind = "hinge"
+control = "gear_door"
+sense = 1
+positive = "opening: the outboard edge drops"
+moves = ["outboard", "down"]
+travel = [0.0, 80.0]
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.main_door_right]
+kind = "hinge"
+control = "gear_door"
+sense = 1
+positive = "opening: the outboard edge drops"
+moves = ["outboard", "down"]
+travel = [0.0, 80.0]
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.main_gear_left]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "retracting: the wheel swings inwards and up"
+moves = ["down", "right"]
+travel = [0.0, 95.0]
+tolerance = "Inward retraction from the wheel wells on sheet 2; the angle is estimated."
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.main_gear_right]
+kind = "hinge"
+control = "gear"
+sense = 1
+positive = "retracting: the wheel swings inwards and up"
+moves = ["down", "left"]
+travel = [0.0, 95.0]
+tolerance = "See main_gear_left."
+source = "plan:sheet2"
+basis = "estimated"
+
+[parts.main_strut_left]
+kind = "slide"
+control = "main_strut"
+sense = 1
+positive = "compressed"
+moves = ["down", "up"]
+travel = [-109.0, 40.0]
+tolerance = "The 109 mm of extension is measured off the drawing; the further compression is estimated."
+source = "plan:sheet1"
+basis = "measured"
+
+[parts.main_strut_right]
+kind = "slide"
+control = "main_strut"
+sense = 1
+positive = "compressed"
+moves = ["down", "up"]
+travel = [-109.0, 40.0]
+tolerance = "See main_strut_left."
+source = "plan:sheet1"
+basis = "measured"
+
+[parts.main_wheel_left]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "rolling forward"
+moves = ["up", "forward"]
+source = "plan:sheet1"
+basis = "measured"
+
+[parts.main_wheel_right]
+kind = "spin"
+control = "wheel"
+sense = 1
+positive = "rolling forward"
+moves = ["up", "forward"]
+source = "plan:sheet1"
+basis = "measured"
+
+# ---------------------------------------------------------------------------
+
+[livery]
+basis = "estimated"
+note = "Flat colours, linear RGB. A plain generic scheme, no air force or operator markings."
+[livery.materials]
+paint_base = { color = [0.62, 0.64, 0.66], metallic = 0.0, roughness = 0.5 }
+paint_accent = { color = [0.04, 0.06, 0.12], metallic = 0.0, roughness = 0.5 }
+paint_frame = { color = [0.05, 0.05, 0.06], metallic = 0.0, roughness = 0.6 }
+glass = { color = [0.02, 0.03, 0.04], metallic = 0.0, roughness = 0.06 }
+cockpit_dark = { color = [0.015, 0.015, 0.018], metallic = 0.0, roughness = 0.9 }
+spinner = { color = [0.04, 0.06, 0.12], metallic = 0.0, roughness = 0.4 }
+propeller_black = { color = [0.03, 0.03, 0.03], metallic = 0.0, roughness = 0.5 }
+gear_white = { color = [0.75, 0.76, 0.76], metallic = 0.2, roughness = 0.4 }
+rubber = { color = [0.02, 0.02, 0.02], metallic = 0.0, roughness = 0.9 }
+exhaust_metal = { color = [0.30, 0.22, 0.15], metallic = 1.0, roughness = 0.45 }
+nav_red = { color = [0.6, 0.02, 0.02], metallic = 0.0, roughness = 0.2 }
+nav_green = { color = [0.02, 0.5, 0.08], metallic = 0.0, roughness = 0.2 }
+light_clear = { color = [0.9, 0.9, 0.9], metallic = 0.0, roughness = 0.1 }
+
+# ---------------------------------------------------------------------------
+# What the built model is tested against. See ../README.md.
+
+[checks]
+tolerance = 10.0
+symmetric = true
+
+[checks.ground]
+wl = "gear.main_ground_wl"
+fs = "gear.main_axle.0"
+pitch = "gear.attitude.pitch"
+resting_on = ["nose_wheel", "main_wheel_left", "main_wheel_right"]
+
+[[checks.dimension]]
+what = "span"
+measure = "extent"
+nodes = "all"
+axis = "bl"
+equals = "overall.span"
+
+[[checks.dimension]]
+what = "length"
+measure = "extent"
+nodes = "all"
+axis = "fs"
+equals = "overall.length"
+
+[[checks.dimension]]
+what = "tail span"
+measure = "extent"
+nodes = ["stabilizer"]
+axis = "bl"
+equals = "overall.tail_span"
+
+[[checks.dimension]]
+what = "fuselage width"
+measure = "extent"
+nodes = ["fuselage"]
+axis = "bl"
+equals = "overall.fuselage_width"
+
+[[checks.dimension]]
+what = "propeller diameter"
+measure = "diameter"
+nodes = ["propeller"]
+equals = "propeller.diameter"
+
+[[checks.dimension]]
+what = "wheel base"
+measure = "separation"
+from = "nose_wheel"
+to = "main_wheel_right"
+axis = "fs"
+equals = "overall.wheel_base"
+
+[[checks.dimension]]
+what = "track"
+measure = "separation"
+from = "main_wheel_left"
+to = "main_wheel_right"
+axis = "bl"
+equals = "overall.track"
+
+[[checks.dimension]]
+what = "firewall station"
+measure = "origin"
+nodes = ["fuselage"]
+axis = "fs"
+equals = "datum.firewall_fs"
+
+[[checks.dimension]]
+what = "spinner tip station"
+measure = "min"
+nodes = ["propeller"]
+axis = "fs"
+equals = "propeller.thrust_line.spinner_tip_fs"
+
+[[checks.dimension]]
+what = "elevator hinge station"
+measure = "origin"
+nodes = ["elevator"]
+axis = "fs"
+equals = "stabilizer.hinge_fs"
+
+# Published as "typical"; the drawing's 3763 is with the struts extended.
+[[checks.dimension]]
+what = "height standing"
+measure = "height"
+nodes = "all"
+equals = "overall.height_typical"
+
+# Retracted, each wheel is inside the skin and behind its doors, seen from
+# below.
+[[checks.hidden]]
+what = "nose wheel retracted"
+pose = { gear = 1.0 }
+inner = ["nose_wheel"]
+outer = ["fuselage", "nose_door_left", "nose_door_right"]
+side = "below"
+
+[[checks.hidden]]
+what = "left main wheel retracted"
+pose = { gear = 1.0 }
+inner = ["main_wheel_left"]
+outer = ["fuselage", "wing_left", "main_door_left", "main_gear_left"]
+side = "below"
+
+[[checks.hidden]]
+what = "right main wheel retracted"
+pose = { gear = 1.0 }
+inner = ["main_wheel_right"]
+outer = ["fuselage", "wing_right", "main_door_right", "main_gear_right"]
+side = "below"
+
+# ---------------------------------------------------------------------------
+# What flight.toml must agree with. See ../README.md.
+
+[[flight_check]]
+field = "mass"
+equals = "cg.reference.weight"
+unit = "weight"
+tolerance = 0.01
+
+[[flight_check]]
+field = "wing_area"
+equals = "overall.wing_area_m2"
+scale = 1.0
+tolerance = 1e-3
+
+[[flight_check]]
+field = "wing_span"
+equals = "overall.span"
+unit = "length"
+tolerance = 1e-3
+
+[[flight_check]]
+field = "chord"
+equals = "mac.length"
+unit = "length"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "engine.power"
+equals = "propeller.power_shp"
+scale = 745.69987
+tolerance = 1.0
+
+[[flight_check]]
+field = "deflection.elevator"
+mean_abs = "parts.elevator.travel"
+unit = "angle"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "deflection.aileron"
+mean_abs = "parts.aileron_left.travel"
+unit = "angle"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "deflection.rudder"
+mean_abs = "parts.rudder.travel"
+unit = "angle"
+tolerance = 1e-4
+
+[[flight_check]]
+field = "contacts.nose.pos"
+station = ["gear.nose_axle.0", 0.0, "gear.nose_ground_wl"]
+tolerance = 1e-3
+
+[[flight_check]]
+field = "contacts.right main.pos"
+station = ["gear.main_axle.0", "gear.main_axle.1", "gear.main_ground_wl"]
+tolerance = 1e-3
+
+[[flight_check]]
+field = "contacts.left main.pos"
+station = ["gear.main_axle.0", "gear.main_axle.1", "gear.main_ground_wl"]
+mirror = true
+tolerance = 1e-3

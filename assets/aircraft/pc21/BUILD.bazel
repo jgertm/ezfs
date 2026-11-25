@@ -1,0 +1,52 @@
+load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+
+exports_files(["airframe.toml"])
+
+aircraft_model(
+    name = "pc21",
+    airframe = "airframe.toml",
+    deflected_pose = {
+        "aileron": "1",
+        "elevator": "-1",
+        "rudder": "1",
+        "flap": "1",
+        "elevator_trim": "1",
+        "rudder_trim": "1",
+        "airbrake": "1",
+        "canopy": "1",
+        "propeller": "0.6",
+    },
+    # Places where parts meet, which the whole-aircraft previews are too far away to show.
+    details = {
+        "main_gear": ["main_gear_left"],
+        "nose_gear": ["nose_gear", "nose_door_left"],
+        "tail": ["stabilizer", "rudder"],
+        "flap": ["flap_left", "spoiler_left"],
+        "canopy": ["canopy"],
+    },
+    extra_poses = {
+        "gear_up": ["gear=1"],
+        "extended": [
+            "nose_strut=-1",
+            "main_strut=-1",
+            "aileron=-1",
+            "elevator=1",
+            "rudder=-1",
+            "rudder_trim=-1",
+            "elevator_trim=-1",
+        ],
+    },
+    max_triangles = 90000,
+    model = "model.py",
+    visibility = ["//visibility:public"],
+)
+
+aircraft_reference(
+    name = "reference",
+    srcs = glob(
+        ["reference/*.toml"],
+        exclude = ["reference/documents.toml"],
+    ),
+    documents = "reference/documents.toml",
+    visibility = ["//visibility:public"],
+)

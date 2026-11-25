@@ -1,0 +1,209 @@
+# Pilatus PC-21: published performance. All ISA, acrobatic configuration.
+#
+# Pilatus publishes headline figures, not charts, and its three documents
+# disagree with each other (the brochure is the oldest, January 2017; the
+# factsheet January 2019; the web page as retrieved in November 2026):
+#
+#   take-off over 50 ft    brochure 725 m        factsheet 798 m     web 798 m
+#   landing over 50 ft     brochure 900 m        factsheet 1031 m    web 734 m
+#   climb, sea level       brochure 4250 ft/min  factsheet 4091      web 4010
+#   maximum level speed    brochure 321 KTAS SL  factsheet 323 SL    web "cruise" 335 KTAS
+#                          brochure 335 at 10000 ft, factsheet 337 at 10000 ft
+#   maximum speed          factsheet 370 KEAS (Vmo, as the data sheet); web "370 KTAS"
+#   stall, flaps and gear down  81 KCAS everywhere (web "81 KIAS")
+#
+# Nothing here says what weight the brochure's and web page's figures are
+# for; the factsheet says maximum take-off weight, 3100 kg. Each figure is
+# transcribed as printed, under its own document.
+
+[values.factsheet]
+citation = { document = "factsheet", page = "2", pdf_page = 2 }
+note = "At maximum take-off weight, 3100 kg (the model building plan, page 2, repeats these figures)."
+takeoff_over_50ft_ft = 2618
+takeoff_over_50ft_m = 798
+landing_over_50ft_ft = 3383
+landing_over_50ft_m = 1031
+rate_of_climb_sea_level_fpm = 4091
+rate_of_climb_sea_level_m_per_s = 20.78
+vmo_keas = 370
+max_level_speed_sea_level_ktas = 323
+max_level_speed_sea_level_km_per_h = 598
+max_level_speed_10000ft_ktas = 337
+max_level_speed_10000ft_km_per_h = 624
+stall_flaps_gear_up_kcas = 92
+stall_flaps_gear_up_km_per_h = 170
+stall_flaps_gear_down_kcas = 81
+stall_flaps_gear_down_km_per_h = 150
+max_range_nm = 720
+max_range_km = 1333
+basic_empty_weight_lb = 5026
+basic_empty_weight_kg = 2280
+max_takeoff_aerobatic_kg = 3100
+max_takeoff_utility_kg = 4250
+max_takeoff_utility_lb = 9370
+note_utility = "The data sheet's utility category goes to 3600 kg (underwing tanks) or 3900 kg (tanks and smoke generators); 4250 kg is a configuration with stores the data sheet does not cover."
+
+[values.brochure_field]
+citation = { document = "brochure", page = "36 | 37", pdf_page = 37 }
+takeoff_ground_roll_m = 490
+takeoff_ground_roll_ft = 1608
+takeoff_over_50ft_m = 725
+takeoff_over_50ft_ft = 2380
+landing_ground_roll_m = 600
+landing_ground_roll_ft = 1969
+landing_over_50ft_m = 900
+landing_over_50ft_ft = 2953
+roll_rate_deg_per_s = 200
+note = "Steady roll rate at 10,000 ft at all speeds above 250 KIAS."
+
+[values.brochure_limits]
+citation = { document = "brochure", page = "38 | 39", pdf_page = 39 }
+vmo_keas = 370
+mmo = 0.72
+vso_kcas = 81
+max_operating_altitude_ft = 25000
+min_temperature_c = -55
+max_temperature_c = 55
+with_stores_max_takeoff_kg = 4250
+with_stores_max_landing_kg = 4038
+
+[values.website]
+citation = { document = "website", page = "Performance; Exterior Dimensions" }
+note = "Labels as on the page: it calls the maximum speed 370 KTAS where the data sheet's Vmo is 370 KEAS, and gives the track as 2.73 m and '8 ft 95 in'."
+max_speed_kt = 370
+cruise_speed_ktas = 335
+stall_speed_kias = 81
+rate_of_climb_fpm = 4010
+rate_of_climb_m_per_s = 20.37
+roll_rate_deg_per_s = 200
+max_altitude_ft = 25000
+takeoff_distance_ft = 2618
+takeoff_distance_m = 798
+landing_distance_ft = 2408
+landing_distance_m = 734
+
+[values.conversion]
+citation = { document = "nist", page = "Appendix B.8, B.9" }
+m_per_ft = 0.3048
+km_per_nmi = 1.852
+kg_per_lb = 0.45359237
+m_per_s_per_fpm = 0.00508
+
+[[table]]
+id = "climb_rate"
+title = "Maximum rate of climb at maximum power available"
+citation = { document = "brochure", page = "36 | 37", pdf_page = 37 }
+keys = ["altitude_ft"]
+columns = ["altitude_ft", "rate_of_climb_fpm"]
+rows = [
+  [0, 4250],
+  [10000, 3325],
+  [20000, 2125],
+]
+checks = [{ column = "rate_of_climb_fpm", decreases_with = "altitude_ft" }]
+
+[[table]]
+id = "time_to_climb"
+title = "Time to climb from sea level"
+citation = { document = "brochure", page = "36 | 37", pdf_page = 37 }
+notes = "Printed as 2 min 35 s and 6 min 20 s."
+keys = ["altitude_ft"]
+columns = ["altitude_ft", "time_s"]
+rows = [
+  [10000, 155],
+  [20000, 380],
+]
+checks = [{ column = "time_s", increases_with = "altitude_ft" }]
+
+[[table]]
+id = "max_level_speed"
+title = "Maximum horizontal speed, based on maximum power available"
+citation = { document = "brochure", page = "36 | 37", pdf_page = 37 }
+keys = ["altitude_ft"]
+columns = ["altitude_ft", "speed_ktas"]
+rows = [
+  [0, 321],
+  [10000, 335],
+  [20000, 331],
+]
+
+[[table]]
+id = "sustained_load_factor"
+title = "Maximum sustained load factor"
+citation = { document = "brochure", page = "36 | 37", pdf_page = 37 }
+keys = ["altitude_ft"]
+columns = ["altitude_ft", "load_factor_g"]
+rows = [
+  [0, 3.4],
+  [10000, 2.7],
+  [20000, 1.9],
+]
+checks = [{ column = "load_factor_g", decreases_with = "altitude_ft" }]
+
+# The factsheet prints each figure in two units; they must agree.
+
+[[product_check]]
+what = "factsheet take-off distance, ft and m"
+product = ["factsheet.takeoff_over_50ft_ft", "conversion.m_per_ft"]
+equals = "factsheet.takeoff_over_50ft_m"
+tolerance = 1.0
+
+[[product_check]]
+what = "factsheet landing distance, ft and m"
+product = ["factsheet.landing_over_50ft_ft", "conversion.m_per_ft"]
+equals = "factsheet.landing_over_50ft_m"
+tolerance = 1.0
+
+[[product_check]]
+what = "factsheet climb rate, ft/min and m/s"
+product = ["factsheet.rate_of_climb_sea_level_fpm", "conversion.m_per_s_per_fpm"]
+equals = "factsheet.rate_of_climb_sea_level_m_per_s"
+tolerance = 0.01
+
+[[product_check]]
+what = "factsheet sea level speed, kt and km/h"
+product = ["factsheet.max_level_speed_sea_level_ktas", "conversion.km_per_nmi"]
+equals = "factsheet.max_level_speed_sea_level_km_per_h"
+tolerance = 1.0
+
+[[product_check]]
+what = "factsheet 10000 ft speed, kt and km/h"
+product = ["factsheet.max_level_speed_10000ft_ktas", "conversion.km_per_nmi"]
+equals = "factsheet.max_level_speed_10000ft_km_per_h"
+tolerance = 1.0
+
+[[product_check]]
+what = "factsheet clean stall, kt and km/h"
+product = ["factsheet.stall_flaps_gear_up_kcas", "conversion.km_per_nmi"]
+equals = "factsheet.stall_flaps_gear_up_km_per_h"
+tolerance = 1.0
+
+[[product_check]]
+what = "factsheet range, nm and km"
+product = ["factsheet.max_range_nm", "conversion.km_per_nmi"]
+equals = "factsheet.max_range_km"
+tolerance = 1.0
+
+[[product_check]]
+what = "factsheet basic empty weight, lb and kg"
+product = ["factsheet.basic_empty_weight_lb", "conversion.kg_per_lb"]
+equals = "factsheet.basic_empty_weight_kg"
+tolerance = 1.0
+
+[[product_check]]
+what = "brochure take-off ground roll, ft and m"
+product = ["brochure_field.takeoff_ground_roll_ft", "conversion.m_per_ft"]
+equals = "brochure_field.takeoff_ground_roll_m"
+tolerance = 1.0
+
+[[product_check]]
+what = "web page climb rate, ft/min and m/s"
+product = ["website.rate_of_climb_fpm", "conversion.m_per_s_per_fpm"]
+equals = "website.rate_of_climb_m_per_s"
+tolerance = 0.01
+
+[[product_check]]
+what = "web page landing distance, ft and m"
+product = ["website.landing_distance_ft", "conversion.m_per_ft"]
+equals = "website.landing_distance_m"
+tolerance = 1.0
