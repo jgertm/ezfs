@@ -299,6 +299,11 @@ def gallery(name, scenes, budget):
                 "REFERENCE_RECORD": "$(rootpath %s)" % reference(renderer)[1] if len(reference(renderer)) > 1 else "",
                 "BUDGET": json.encode(budget),
             }),
+            # Only the gpu renderer's references are kept up (CLAUDE.md),
+            # so under `software` the comparison is left out of `//...`,
+            # as a `manual` test would be. A tag cannot depend on a flag;
+            # an incompatible target is what Bazel has for that.
+            target_compatible_with = by_renderer(lambda renderer: [] if renderer == "gpu" else ["@platforms//:incompatible"]),
             deps = [
                 ":gallery",
                 "@crates//:serde_json",
