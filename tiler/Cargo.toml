@@ -7,6 +7,7 @@ edition = "2024"
 clap = { workspace = true }
 geodesy = { path = "../geodesy" }
 miniz_oxide = { workspace = true }
+osmpbf = { workspace = true }
 png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

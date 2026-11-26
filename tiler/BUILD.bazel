@@ -12,6 +12,7 @@ rust_binary(
         "//terrain",
         "@crates//:clap",
         "@crates//:miniz_oxide",
+        "@crates//:osmpbf",
         "@crates//:png",
         "@crates//:serde",
         "@crates//:serde_json",

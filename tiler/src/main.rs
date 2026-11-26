@@ -2,12 +2,14 @@
 
 mod elevation;
 mod geoid;
+mod hydro;
 mod index;
 mod lakes;
 mod ocean;
 mod pages;
 mod preview;
 mod raster;
+mod shore;
 mod source;
 mod water;
 
@@ -24,6 +26,7 @@ use elevation::{Elevation, Nad83Navd88, Wgs84Egm2008};
 use pages::Paging;
 use water::Water;
 use raster::Raster;
+use shore::Shore;
 use source::{Bounds, Source};
 
 #[derive(Parser)]
@@ -67,6 +70,10 @@ enum Command {
         /// Water file of the fallback relief model
         #[arg(long)]
         fallback_water: Option<PathBuf>,
+        /// Shore file, from `shore`: the map's coastline and waters, which with
+        /// the heights say what is water; needed for nad83-navd88 sources
+        #[arg(long)]
+        shore: Option<PathBuf>,
         /// Quadtree levels the set's index pages are rooted at, from its root level down
         #[arg(long, required = true, value_delimiter = ',')]
         page_levels: Vec<u8>,
@@ -74,6 +81,33 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
         /// GeoTIFF elevation models covering the block
+        sources: Vec<PathBuf>,
+    },
+    /// Cut the coastline and the waters out of an OpenStreetMap file, and find
+    /// the level of each still water in the elevation data
+    Shore {
+        /// South, west, north and east edges of the tiles to be built, degrees
+        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        bounds: Vec<f64>,
+        /// Finest quadtree level to be built: levels are taken on its grid
+        #[arg(long)]
+        leaf: u8,
+        /// The datums the source elevation data is in
+        #[arg(long, value_enum)]
+        datum: Datum,
+        /// GeoTIFF of the EGM2008 geoid model
+        #[arg(long)]
+        egm2008: PathBuf,
+        /// GeoTIFF of the GEOID18 geoid model; needed for nad83-navd88 sources
+        #[arg(long)]
+        geoid18: Option<PathBuf>,
+        /// An OpenStreetMap file, .osm.pbf
+        #[arg(long)]
+        osm: PathBuf,
+        /// File to write
+        #[arg(long)]
+        out: PathBuf,
+        /// GeoTIFF elevation models of the survey
         sources: Vec<PathBuf>,
     },
     /// Write the root of the terrain index: its sets, and the digest of each one's top pages
@@ -180,6 +214,28 @@ fn covering(path: &Path, bounds: Bounds) -> Result<Source, String> {
     source::load(path, bounds)?.ok_or(format!("{}: does not cover the block", path.display()))
 }
 
+/// A survey in the United States' datums, cut to `bounds`.
+fn survey(
+    sources: &[PathBuf],
+    geoid18: &Path,
+    egm2008: &Path,
+    fallback: Option<Box<dyn Elevation>>,
+    bounds: Bounds,
+) -> Result<Nad83Navd88, String> {
+    Ok(Nad83Navd88 {
+        heights: sources
+            .iter()
+            .map(|path| source::load(path, bounds))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect(),
+        geoid18: covering(geoid18, bounds)?,
+        sea_level: covering(egm2008, bounds)?,
+        fallback,
+    })
+}
+
 /// A global relief model with its water brought up to the surface.
 fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<Wgs84Egm2008, String> {
     let mut grid = source::open(path)?;
@@ -249,6 +305,7 @@ fn run(command: Command) -> Result<(), String> {
             water,
             fallback,
             fallback_water,
+            shore,
             page_levels,
             out,
             sources,
@@ -265,19 +322,14 @@ fn run(command: Command) -> Result<(), String> {
                 }
                 _ => None,
             };
+            let shore = shore.as_deref().map(Shore::read).transpose()?;
             let elevation: Box<dyn Elevation> = match datum {
-                Datum::Nad83Navd88 => Box::new(Nad83Navd88 {
-                    heights: sources
-                        .iter()
-                        .map(|path| source::load(path, bounds))
-                        .collect::<Result<Vec<_>, _>>()?
-                        .into_iter()
-                        .flatten()
-                        .collect(),
-                    geoid18: covering(required(&geoid18, "geoid18")?, bounds)?,
-                    sea_level: covering(&egm2008, bounds)?,
-                    fallback,
-                }),
+                Datum::Nad83Navd88 => {
+                    if shore.is_none() {
+                        return Err("nad83-navd88 sources do not say what is water: this datum needs --shore".into());
+                    }
+                    Box::new(survey(&sources, required(&geoid18, "geoid18")?, &egm2008, fallback, bounds)?)
+                }
                 Datum::Wgs84Egm2008 => {
                     let [path] = sources.as_slice() else {
                         return Err("a wgs84-egm2008 block takes exactly one source".into());
@@ -285,12 +337,43 @@ fn run(command: Command) -> Result<(), String> {
                     Box::new(relief(path, required(&water, "water")?, &egm2008, bounds)?)
                 }
             };
-            write_levels(raster::sample(block, leaf, elevation.as_ref())?, level, &out)?;
+            write_levels(raster::sample(block, leaf, elevation.as_ref(), shore.as_ref())?, level, &out)?;
             let paging = Paging {
                 page_levels: &page_levels,
                 leaf_level: leaf,
             };
             pages::write(&out, block, leaf, &paging, &HashMap::new())
+        }
+        Command::Shore {
+            bounds,
+            leaf,
+            datum,
+            egm2008,
+            geoid18,
+            osm,
+            out,
+            sources,
+        } => {
+            let &[south, west, north, east] = bounds.as_slice() else {
+                return Err("bounds are south, west, north, east".into());
+            };
+            let within = Bounds { south, west, north, east };
+            let bounds = within.grown(0.01);
+            let shore::Cut { mut shore, broken } = shore::from_osm(&osm, bounds)?;
+            let elevation: Box<dyn Elevation> = match datum {
+                Datum::Nad83Navd88 => Box::new(survey(&sources, required(&geoid18, "geoid18")?, &egm2008, None, bounds)?),
+                Datum::Wgs84Egm2008 => return Err("a relief model is too coarse to take the level of a pond from".into()),
+            };
+            let waters = shore.shapes.len();
+            let levels = hydro::levels(&mut shore, elevation.as_ref(), within, TileId::size_at(leaf) / (terrain::GRID - 1) as f64)?;
+            eprintln!(
+                "tiler: {} pieces of coastline; {waters} waters, {} still ones given a level, {} with no survey \
+                 inside left out, {broken} more with a broken outline left out",
+                shore.coast.len(),
+                levels.found,
+                levels.unsurveyed,
+            );
+            write(&out, &shore.encode())
         }
         Command::Top {
             level,

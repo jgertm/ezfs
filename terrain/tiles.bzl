@@ -54,6 +54,7 @@ def _block_impl(ctx):
         ("--water", ctx.file.water),
         ("--fallback", ctx.file.fallback),
         ("--fallback-water", ctx.file.fallback_water),
+        ("--shore", ctx.file.shore),
     ]:
         if file:
             args.add(flag, file)
@@ -86,6 +87,53 @@ _block = rule(
         "water": attr.label(allow_single_file = [".water"]),
         "fallback": attr.label(allow_single_file = [".tif"]),
         "fallback_water": attr.label(allow_single_file = [".water"]),
+        "shore": attr.label(allow_single_file = [".shore"]),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
+def _shore_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".shore")
+    args = ctx.actions.args()
+    args.add("shore")
+    args.add("--bounds=" + ",".join(ctx.attr.bounds))
+    args.add("--leaf", ctx.attr.leaf_level)
+    args.add("--datum", ctx.attr.datum)
+    args.add("--egm2008", ctx.file.egm2008)
+    inputs = ctx.files.srcs + [ctx.file.egm2008, ctx.file.osm]
+    if ctx.file.geoid18:
+        args.add("--geoid18", ctx.file.geoid18)
+        inputs.append(ctx.file.geoid18)
+    args.add("--osm", ctx.file.osm)
+    args.add("--out", out)
+    args.add_all(ctx.files.srcs)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = inputs,
+        outputs = [out],
+        mnemonic = "TerrainShore",
+        progress_message = "Finding the coastline and the waters of %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_shore = rule(
+    implementation = _shore_impl,
+    doc = """What OpenStreetMap says is water in a set of tiles: `<name>.shore`.
+
+The coastline of the whole OpenStreetMap file and the outlines of the
+waters that reach into `bounds`, each still water with its level, taken
+from the elevation data inside its outline. The action holds every
+source of the set in memory at once. The result is a database derived
+from OpenStreetMap, under its Open Database License.""",
+    attrs = {
+        "osm": attr.label(mandatory = True, allow_single_file = [".pbf"]),
+        "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
+        "leaf_level": attr.int(mandatory = True),
+        "srcs": attr.label_list(allow_files = [".tif"]),
+        "datum": attr.string(mandatory = True, values = ["nad83-navd88", "wgs84-egm2008"]),
+        "egm2008": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "geoid18": attr.label(allow_single_file = [".tif"]),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },
 )
@@ -352,6 +400,7 @@ def terrain_tiles(
         water = None,
         fallback = None,
         fallback_water = None,
+        osm = None,
         block_level = None,
         preview_level = None,
         **kwargs):
@@ -387,6 +436,9 @@ def terrain_tiles(
       fallback: a global relief model in "wgs84-egm2008" to take heights
         from where the sources have none.
       fallback_water: the water file of `fallback`.
+      osm: an OpenStreetMap file that covers the set. Its coastline and
+        its waters, with the heights, say what is water (tiler/src/hydro.rs).
+        Needed for "nad83-navd88" sources, which do not say it themselves.
       block_level: quadtree level to build in blocks at; the root level
         unless given. Lower it for a set whose roots are too large to hold
         in memory at the leaf level.
@@ -397,6 +449,26 @@ def terrain_tiles(
         block_level = root_level
     span = 1 << (block_level - root_level)
     page_levels = _page_levels(root_level, block_level, leaf_level)
+
+    shore = None
+    if osm:
+        shore = name + "_shore"
+        size = 180.0 / (1 << root_level)
+        _shore(
+            name = shore,
+            osm = osm,
+            bounds = [str(edge) for edge in [
+                min([y for _, y in roots]) * size - 90,
+                min([x for x, _ in roots]) * size - 180,
+                (max([y for _, y in roots]) + 1) * size - 90,
+                (max([x for x, _ in roots]) + 1) * size - 180,
+            ]],
+            leaf_level = leaf_level,
+            datum = source_datum,
+            egm2008 = egm2008,
+            geoid18 = geoid18,
+            srcs = sources if type(sources) == "list" else sources.values(),
+        )
 
     blocks = []
     for root_x, root_y in roots:
@@ -416,6 +488,7 @@ def terrain_tiles(
                     water = water,
                     fallback = fallback,
                     fallback_water = fallback_water,
+                    shore = shore,
                     srcs = sources if type(sources) == "list" else [
                         label
                         for tile, label in sources.items()

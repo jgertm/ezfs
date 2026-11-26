@@ -59,6 +59,8 @@ terrain_tiles(
     fallback = "@noaa_etopo//:surface_30s",
     fallback_water = ":etopo_water",
     geoid18 = "@geoids//:geoid18",
+    # 3DEP does not say what is water: the map's coastline and waters do.
+    osm = "@openstreetmap//:norcal",
     roots = [
         (x, y)
         for y in [180, 181, 182]

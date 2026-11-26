@@ -6,6 +6,8 @@ use std::rc::Rc;
 use terrain::{GRID, Tile, TileId};
 
 use crate::elevation::Elevation;
+use crate::hydro::{self, Lattice};
+use crate::shore::Shore;
 use crate::source::Bounds;
 
 const CELLS: usize = GRID - 1;
@@ -44,8 +46,9 @@ pub fn bounds(block: TileId, level: u8) -> Bounds {
 }
 
 /// Samples elevation data onto the grid of `level`. Every sample must
-/// get a height.
-pub fn sample(block: TileId, level: u8, elevation: &dyn Elevation) -> Result<Raster, String> {
+/// get a height. With a shore, what is water is worked out from it and
+/// the heights (`hydro`); without, it is what the elevation data says.
+pub fn sample(block: TileId, level: u8, elevation: &dyn Elevation, shore: Option<&Shore>) -> Result<Raster, String> {
     let (margin, side) = (margin(block, level), side(block, level));
     let step = TileId::size_at(level) / CELLS as f64;
     // Positions come from whole-world sample indices, so two blocks
@@ -60,6 +63,8 @@ pub fn sample(block: TileId, level: u8, elevation: &dyn Elevation) -> Result<Ras
 
     let mut data = Vec::with_capacity(side * side);
     let mut water = Vec::with_capacity(side * side);
+    let mut sea = Vec::with_capacity(side * side);
+    let mut surveyed = Vec::with_capacity(side * side);
     for row in 0..side {
         let lat = (position(block.y, row) - 90.0).clamp(-90.0, 90.0);
         let surface = elevation.row(lat, &lons)?;
@@ -68,6 +73,18 @@ pub fn sample(block: TileId, level: u8, elevation: &dyn Elevation) -> Result<Ras
         }
         data.extend(surface.heights);
         water.extend(surface.water);
+        sea.extend(surface.sea);
+        surveyed.extend(surface.surveyed);
+    }
+    if let Some(shore) = shore {
+        let lattice = Lattice {
+            step,
+            col: block.x as i64 * span - margin as i64,
+            row: block.y as i64 * span - margin as i64,
+            side,
+        };
+        let surface = hydro::surface(shore, &lattice, data, &water, &sea, &surveyed)?;
+        (data, water) = (surface.heights, surface.water);
     }
     Ok(Raster {
         block,
