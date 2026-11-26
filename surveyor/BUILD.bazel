@@ -14,19 +14,14 @@ rust_binary(
         "//landmark",
         "//tiler:source",
         "@crates//:clap",
-        "@survey_crates//:csv",
+        "@crates//:csv",
         "@crates//:glam",
-        "@survey_crates//:las",
-        "@survey_crates//:osmpbf",
+        "@crates//:las",
+        "@crates//:osmpbf",
         "@crates//:serde",
         "@crates//:serde_json",
     ],
 )
-
-exports_files([
-    "Cargo.lock",
-    "Cargo.toml",
-])
 
 rust_test(
     name = "surveyor_test",

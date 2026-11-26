@@ -41,6 +41,21 @@ pub fn wgs84_to_nad83(g: Geodetic) -> Geodetic {
     GRS80.from_ecef(itrf2014_to_nad83(WGS84.to_ecef(g)))
 }
 
+/// The WGS 84 coordinates of a NAD 83(2011) position: the inverse of
+/// `wgs84_to_nad83`, found by applying the shift that function
+/// gives at the answer. The shift changes by a tenth of a millimetre
+/// per kilometre, so three rounds are exact to the last bits.
+pub fn nad83_to_wgs84(nad: Geodetic) -> Geodetic {
+    (0..3).fold(nad, |wgs, _| {
+        let there = wgs84_to_nad83(wgs);
+        Geodetic {
+            lat: wgs.lat + nad.lat - there.lat,
+            lon: wgs.lon + nad.lon - there.lon,
+            height: wgs.height + nad.height - there.height,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +85,15 @@ mod tests {
             ..wgs84_to_nad83(wgs)
         }));
         assert!((1.0..2.0).contains(&shift), "{shift} m");
+    }
+
+    #[test]
+    fn the_way_back_from_nad83_undoes_the_way_there() {
+        for (lat, lon, height) in [(37.4611, -122.1150, -30.0), (38.6, -121.0, 1000.0), (64.0, -150.0, 6000.0)] {
+            let wgs = Geodetic::from_degrees(lat, lon, height);
+            let back = nad83_to_wgs84(wgs84_to_nad83(wgs));
+            assert!((back.lat - wgs.lat).abs() < 1e-14 && (back.lon - wgs.lon).abs() < 1e-14, "{lat} {lon}");
+            assert!((back.height - wgs.height).abs() < 1e-8, "{}", back.height);
+        }
     }
 }

@@ -15,6 +15,7 @@ console_error_panic_hook = { workspace = true }
 futures-util = { workspace = true }
 glam = { workspace = true }
 input = { path = "../input" }
+landmark = { path = "../landmark" }
 js-sys = { workspace = true }
 model = { path = "../model" }
 perf = { path = "../perf" }

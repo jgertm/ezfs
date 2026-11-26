@@ -121,7 +121,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, geoid18: &Source) -> Result<
             let geoid = geoid18
                 .at(lat.to_degrees(), lon.to_degrees())
                 .ok_or_else(|| describe(&format!("GEOID18 does not cover {}, {}", lat.to_degrees(), lon.to_degrees())))?;
-            let wgs = datum::nad83_to_wgs84(Geodetic { lat, lon, height: z + geoid });
+            let wgs = geodesy::nad83_to_wgs84(Geodetic { lat, lon, height: z + geoid });
             returns.push(Return {
                 lat: wgs.lat,
                 lon: wgs.lon,

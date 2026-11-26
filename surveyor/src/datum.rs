@@ -7,114 +7,16 @@
 //! skipped:
 //!
 //! 1. The projection, undone: latitude and longitude on NAD 83's
-//!    ellipsoid, GRS 80.
+//!    ellipsoid, GRS 80 (`geodesy::TransverseMercator`).
 //! 2. The geoid model the heights were made with, added back: the
 //!    height above that ellipsoid.
-//! 3. NAD 83 to WGS 84, the inverse of `geodesy::wgs84_to_nad83`: about
-//!    1.4 m in California.
+//! 3. NAD 83 to WGS 84, `geodesy::nad83_to_wgs84`: about 1.4 m in
+//!    California.
 //!
-//! This belongs in `geodesy`, beside the transformation it inverts. It
-//! is here for now because `geodesy` is compiled into the page and the
-//! tiler, and a change to it draws every picture and cuts every tile
-//! again.
+//! What is here is reading which of those a file's own description of
+//! its coordinate system asks for.
 
-use geodesy::{Ellipsoid, GRS80, Geodetic, wgs84_to_nad83};
-
-/// A Transverse Mercator projection of an ellipsoid.
-#[derive(Clone, Copy, Debug)]
-pub struct TransverseMercator {
-    pub ellipsoid: Ellipsoid,
-    /// Longitude of the central meridian, radians.
-    pub central_meridian: f64,
-    /// Scale on the central meridian.
-    pub scale: f64,
-    pub false_easting: f64,
-    pub false_northing: f64,
-}
-
-/// Krüger's series as the IOGP gives them ("Coordinate Conversions and
-/// Transformations including Formulas", Geomatics Guidance Note 7 part
-/// 2, section 3.5.3.1, the "JHS formulas"), to the fourth power of the
-/// third flattening: good to a fraction of a millimetre within 4000 km
-/// of the central meridian. The latitude of origin is the equator, as
-/// in every UTM zone.
-impl TransverseMercator {
-    fn n(&self) -> f64 {
-        self.ellipsoid.f / (2.0 - self.ellipsoid.f)
-    }
-
-    /// The radius of the sphere the meridian's length is that of, m.
-    fn b(&self) -> f64 {
-        let n = self.n();
-        self.ellipsoid.a / (1.0 + n) * (1.0 + n * n / 4.0 + n.powi(4) / 64.0)
-    }
-
-    /// Easting and northing of a latitude and longitude, radians, m.
-    pub fn forward(&self, lat: f64, lon: f64) -> (f64, f64) {
-        let n = self.n();
-        let h = [
-            n / 2.0 - 2.0 / 3.0 * n.powi(2) + 5.0 / 16.0 * n.powi(3) + 41.0 / 180.0 * n.powi(4),
-            13.0 / 48.0 * n.powi(2) - 3.0 / 5.0 * n.powi(3) + 557.0 / 1440.0 * n.powi(4),
-            61.0 / 240.0 * n.powi(3) - 103.0 / 140.0 * n.powi(4),
-            49561.0 / 161280.0 * n.powi(4),
-        ];
-        let e = self.ellipsoid.e2().sqrt();
-        let q = lat.tan().asinh() - e * (e * lat.sin()).atanh();
-        let beta = q.sinh().atan();
-        let eta0 = (beta.cos() * (lon - self.central_meridian).sin()).atanh();
-        let xi0 = (beta.sin() * eta0.cosh()).asin();
-        let (mut xi, mut eta) = (xi0, eta0);
-        for (i, h) in h.iter().enumerate() {
-            let k = 2.0 * (i + 1) as f64;
-            xi += h * (k * xi0).sin() * (k * eta0).cosh();
-            eta += h * (k * xi0).cos() * (k * eta0).sinh();
-        }
-        let scale = self.scale * self.b();
-        (self.false_easting + scale * eta, self.false_northing + scale * xi)
-    }
-
-    /// Latitude and longitude of an easting and northing, radians.
-    pub fn inverse(&self, easting: f64, northing: f64) -> (f64, f64) {
-        let n = self.n();
-        let h = [
-            n / 2.0 - 2.0 / 3.0 * n.powi(2) + 37.0 / 96.0 * n.powi(3) - 1.0 / 360.0 * n.powi(4),
-            1.0 / 48.0 * n.powi(2) + 1.0 / 15.0 * n.powi(3) - 437.0 / 1440.0 * n.powi(4),
-            17.0 / 480.0 * n.powi(3) - 37.0 / 840.0 * n.powi(4),
-            4397.0 / 161280.0 * n.powi(4),
-        ];
-        let scale = self.scale * self.b();
-        let eta1 = (easting - self.false_easting) / scale;
-        let xi1 = (northing - self.false_northing) / scale;
-        let (mut xi0, mut eta0) = (xi1, eta1);
-        for (i, h) in h.iter().enumerate() {
-            let k = 2.0 * (i + 1) as f64;
-            xi0 -= h * (k * xi1).sin() * (k * eta1).cosh();
-            eta0 -= h * (k * xi1).cos() * (k * eta1).sinh();
-        }
-        let beta = (xi0.sin() / eta0.cosh()).asin();
-        let q1 = beta.tan().asinh();
-        // The isometric latitude has no closed inverse; this converges
-        // by a factor of e squared a round.
-        let e = self.ellipsoid.e2().sqrt();
-        let q = (0..8).fold(q1, |q, _| q1 + e * (e * q.tanh()).atanh());
-        (q.sinh().atan(), self.central_meridian + (eta0.tanh() / beta.cos()).asin())
-    }
-}
-
-/// The WGS 84 coordinates of a NAD 83(2011) position: the inverse of
-/// `geodesy::wgs84_to_nad83`, found by applying the shift that function
-/// gives at the answer. The shift changes by a tenth of a millimetre
-/// per kilometre, so three rounds are exact to the last bits.
-pub fn nad83_to_wgs84(nad: Geodetic) -> Geodetic {
-    (0..3).fold(nad, |wgs, _| {
-        let there = wgs84_to_nad83(wgs);
-        Geodetic {
-            lat: wgs.lat + nad.lat - there.lat,
-            lon: wgs.lon + nad.lon - there.lon,
-            height: wgs.height + nad.height - there.height,
-        }
-    })
-}
+use geodesy::{GRS80, TransverseMercator};
 
 /// Which adjustment of NAD 83 a survey's coordinates are in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +102,7 @@ pub fn parse_wkt(wkt: &str) -> Result<(SurveyCrs, String), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geodesy::WGS84;
+    use geodesy::Ellipsoid;
 
     /// Zone `zone` of the Universal Transverse Mercator grid: six degrees
     /// wide, zone 1 from 180 to 174 west, scale 0.9996 on its central
@@ -213,44 +115,6 @@ mod tests {
             scale: 0.9996,
             false_easting: 500_000.0,
             false_northing: if south { 10_000_000.0 } else { 0.0 },
-        }
-    }
-
-    /// Reference values from PROJ 9.8.1: `cs2cs EPSG:6318 EPSG:6339`
-    /// (NAD 83(2011) to its UTM zone 10N) and `cs2cs EPSG:4326
-    /// EPSG:32756` (WGS 84 to UTM zone 56S).
-    #[test]
-    fn transverse_mercator_matches_proj() {
-        let zone10 = utm(GRS80, 10, false);
-        for ((lat, lon), (easting, northing)) in [
-            ((37.4979, -122.1300), (576_902.290_754, 4_150_463.789_881)),
-            ((37.514_071_6, -122.108_339_7), (578_799.957_686, 4_152_275.887_910)),
-            ((37.0, -126.0), (233_037.879_829, 4_099_080.693_338)),
-            ((64.5, -120.0), (644_067.374_741, 7_156_137.790_339)),
-        ] {
-            let (e, n) = zone10.forward(f64::to_radians(lat), f64::to_radians(lon));
-            assert!((e - easting).abs() < 2e-6 && (n - northing).abs() < 2e-6, "{lat} {lon}: {e} {n}");
-            // A nanodegree is a tenth of a millimetre on the ground.
-            let (back_lat, back_lon) = zone10.inverse(easting, northing);
-            assert!((back_lat.to_degrees() - lat).abs() < 1e-10, "{lat}: {}", back_lat.to_degrees());
-            assert!((back_lon.to_degrees() - lon).abs() < 1e-10, "{lon}: {}", back_lon.to_degrees());
-        }
-        let (e, n) = utm(WGS84, 56, true).forward(f64::to_radians(-33.9461), f64::to_radians(151.1772));
-        assert!((e - 331_551.344_786).abs() < 2e-6 && (n - 6_242_323.750_920).abs() < 2e-6, "{e} {n}");
-
-        // And the other way, `cs2cs EPSG:6339 EPSG:6318`.
-        let (lat, lon) = zone10.inverse(576_901.290, 4_150_467.808);
-        assert!((lat.to_degrees() - 37.497_936_297_19).abs() < 1e-10, "{}", lat.to_degrees());
-        assert!((lon.to_degrees() + 122.130_010_900_24).abs() < 1e-10, "{}", lon.to_degrees());
-    }
-
-    #[test]
-    fn the_way_back_from_nad83_undoes_the_way_there() {
-        for (lat, lon, height) in [(37.4611, -122.1150, -30.0), (38.6, -121.0, 1000.0), (64.0, -150.0, 6000.0)] {
-            let wgs = Geodetic::from_degrees(lat, lon, height);
-            let back = nad83_to_wgs84(wgs84_to_nad83(wgs));
-            assert!((back.lat - wgs.lat).abs() < 1e-14 && (back.lon - wgs.lon).abs() < 1e-14, "{lat} {lon}");
-            assert!((back.height - wgs.height).abs() < 1e-8, "{}", back.height);
         }
     }
 

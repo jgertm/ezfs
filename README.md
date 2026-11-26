@@ -830,7 +830,7 @@ Source data is in various datums, and the tile build converts it:
 | USGS 3DEP heights | NAVD 88 | plus GEOID18 gives the NAD 83 ellipsoid height; the same transformation then gives the WGS 84 one |
 | ETOPO 2022 positions | WGS 84 | none |
 | ETOPO 2022 heights | EGM2008 | plus the EGM2008 geoid height |
-| Lidar positions (NOAA Digital Coast) | a UTM zone of NAD 83(2011) | the Transverse Mercator projection undone (Krüger's series), then the same Helmert transformation, inverted |
+| Lidar positions (NOAA Digital Coast) | a UTM zone of NAD 83(2011) | the Transverse Mercator projection undone (Krüger's series, `geodesy::TransverseMercator`), then the same Helmert transformation, inverted (`geodesy::nad83_to_wgs84`) |
 | Lidar heights (NOAA Digital Coast) | NAVD 88 by GEOID18 | plus GEOID18, the model NOAA made them with, then the same transformation |
 | OpenStreetMap positions | "WGS 84", no epoch | none: good to a few metres at best |
 | National Bridge Inventory positions | not stated | none: used to find a bridge, never to place one |
@@ -1163,11 +1163,6 @@ hidden in the code: the module named says the same.
   - Mean sea level is taken as the EGM2008 geoid where a bridge's
     clearance above mean high water is checked: true to a decimetre or
     two on this coast.
-  - The Transverse Mercator projection and the way back from NAD 83
-    are in `surveyor/src/datum.rs` and belong in `geodesy`, which is
-    compiled into the page and the tiler: moving them there cuts every
-    tile and draws every picture again, so it waits for a change that
-    does that anyway.
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
   terrain more than 46 km away towards the sun; the moon casts none; only
   the aircraft and the terrain cast shadows on the aircraft.
@@ -1651,14 +1646,12 @@ pieces with their kinds and materials, is not in it.
   library: `clap` in Rust. No hand-written argument parsing.
 - **Builds.** Everything is a Bazel target, data included. Source data is
   downloaded by Bazel, pinned by checksum, and never committed.
-- **Crates.** Third-party crates are in the root `Cargo.toml`, with one
-  exception: the surveyor's readers of lidar, OpenStreetMap and
-  delimited files are in `surveyor/Cargo.toml`, a workspace and a
-  lockfile of its own (`@survey_crates`). A crate gets the features
-  anything in its workspace asks of it, and those readers ask
-  `num-traits` and `bitflags` for `std`: in the root workspace that
-  changes the page's wasm and the tiler, and with them every picture
-  and every tile.
+- **Crates.** Third-party crates are in the root `Cargo.toml`: one set
+  for everything, one lockfile. A crate gets the features anything in
+  the workspace asks of it, so a new dependency can change what the
+  page's wasm and the tiler are compiled from, and with them every
+  picture and every tile: that is a rebuild, not a reason for a second
+  set.
 
 ### Randomness
 
@@ -1788,5 +1781,3 @@ here needs, and take no seed.
 
 `Cargo.toml` files exist for dependency resolution and rust-analyzer. After
 changing dependencies, repin with `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
-The surveyor's is the exception above: it lists only the crates nothing
-else uses, and Bazel gives it the rest.

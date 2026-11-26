@@ -106,21 +106,6 @@ crate.from_cargo(
 )
 use_repo(crate, "crates")
 
-# The surveyor's crates, apart from everyone else's: surveyor/Cargo.toml
-# says why.
-crate.from_cargo(
-    name = "survey_crates",
-    cargo_lockfile = "//surveyor:Cargo.lock",
-    manifests = ["//surveyor:Cargo.toml"],
-    supported_platform_triples = [
-        "aarch64-apple-darwin",
-        "aarch64-unknown-linux-gnu",
-        "x86_64-apple-darwin",
-        "x86_64-unknown-linux-gnu",
-    ],
-)
-use_repo(crate, "survey_crates")
-
 # Aircraft models: Python and Blender (see tools/blender/README.md).
 bazel_dep(name = "rules_python", version = "2.5.1")
 

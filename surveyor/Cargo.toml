@@ -1,30 +1,16 @@
-# The surveyor is a workspace of its own, with its own lockfile and its
-# own set of crates in Bazel (`@survey_crates`, MODULE.bazel), unlike
-# every other crate here. Cargo and crate_universe give a crate the
-# features that anything in the workspace asks of it: with the readers
-# below in the root workspace, `num-traits` and `bitflags` gain `std`
-# for everyone, the page's wasm and the tiler are no longer the same
-# bytes, and every terrain tile and gallery picture is made again for a
-# change that has nothing to do with them. Repin with
-# `CARGO_BAZEL_REPIN=1 bazelisk build //surveyor`.
-#
-# Only the crates that nothing else uses are here. Those the surveyor
-# shares with the rest (`clap`, `glam`, `serde`, `serde_json`) and the
-# crates of this repository (`geodesy`, `landmark`, the tiler's GeoTIFF
-# reader) are Bazel deps in BUILD.bazel: their types cross between the
-# surveyor and those crates, so they must be the very same crates.
-
 [package]
 name = "surveyor"
 version = "0.1.0"
 edition = "2024"
 
-[workspace]
-
 [dependencies]
-# The National Bridge Inventory's delimited files.
-csv = "1"
-# Lidar point clouds, LAZ-compressed and as COPC.
-las = { version = "0.11", features = ["laz"] }
-# OpenStreetMap extracts.
-osmpbf = "0.3"
+clap = { workspace = true }
+csv = { workspace = true }
+geodesy = { path = "../geodesy" }
+glam = { workspace = true }
+landmark = { path = "../landmark" }
+las = { workspace = true }
+osmpbf = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tiff = { workspace = true }

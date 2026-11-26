@@ -13,11 +13,13 @@
 
 mod frames;
 pub mod gravity;
+mod projection;
 
 use glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 
-pub use frames::wgs84_to_nad83;
+pub use frames::{nad83_to_wgs84, wgs84_to_nad83};
+pub use projection::TransverseMercator;
 
 /// An ellipsoid of revolution approximating the earth.
 #[derive(Clone, Copy, Debug)]
