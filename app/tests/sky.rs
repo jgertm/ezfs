@@ -27,7 +27,7 @@
 //!   dark sky's own light. Their extinction coefficient is this
 //!   atmosphere's at 550 nm. Held within a factor of two: their model is
 //!   good to a quarter at their sites, and the air is not theirs.
-//! - **Sunset and twilight**, over the bay off Palo Alto with the sun 1.3
+//! - **Sunset and twilight**, over the bay north of Palo Alto with the sun 1.3
 //!   degrees up in clear air and in haze, and 3.8 down, against the same atmosphere integrated on
 //!   the CPU (`sky::scattering`) in finer steps and finer tables, at the
 //!   renderer's sixteen wavelengths: what the GPU's tables, their
@@ -250,7 +250,7 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     let day = low.points[0].exposed;
 
     // Sunset and twilight: the gallery's kpao-sunset and kpao-twilight,
-    // 900 m over the water off Palo Alto, looking west-north-west. The
+    // 900 m over the bay at the Dumbarton Bridge, looking north-west. The
     // points miss the propeller in the middle of the picture.
     let atmosphere: sky::atmosphere::Atmosphere =
         serde_json::from_str(&std::fs::read_to_string(env::var("ATMOSPHERE").unwrap()).expect("the atmosphere")).expect("JSON");
@@ -271,7 +271,7 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
         ("sunset in haze", "03:22", hazy, "&visibility=10&aerosol=continental-polluted&haze-height=1500"),
     ] {
         let cpu = sky::scattering::Sky::new(atmosphere.medium(&weather));
-        let place = format!("camera=cockpit&lat=37.48&lon=-122.08&agl=900&heading=300&date=2026-06-21&time={time}{query}");
+        let place = format!("camera=cockpit&lat=37.5&lon=-122.12&agl=900&heading=305&date=2026-06-21&time={time}{query}");
         let drawn = probe(chrome, server.port, small, &format!("{place}&{points}"))?;
         println!("  {what}: the sun {:.2} degrees up", elevation(drawn.sun));
         against_cpu(what, &drawn, &cpu, &atmosphere.weights, 900.0);

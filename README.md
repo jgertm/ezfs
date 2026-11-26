@@ -97,13 +97,16 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   dawn and dusk (sunrise and sunset), noon and night (the sun at its
   highest, and lowest in the night after) on the local day at the
   aircraft (`sky/src/day.rs`); the wind, from a direction (true) at a
-  speed; the temperature and pressure at sea level. The menu shows
-  where the sun is at the time in the fields. These are all the weather
-  the simulation has: there are no clouds, rain, turbulence or
-  visibility to set, because nothing draws or flies them yet. The
-  temperature and pressure change the air the aircraft flies in, and the
-  refraction of the sun and the moon; the time moves the sky; the wind
-  carries the aircraft. A new date also moves the stars by their proper
+  speed; the temperature and pressure at sea level; the haze: the
+  visibility at sea level, the kind of aerosol (one of OPAC's ten
+  types) and how quickly it thins with height. The menu shows where the
+  sun is at the time in the fields, and the haze's optical depth. There
+  are no clouds, rain or turbulence to set, because nothing draws or
+  flies them yet. The temperature and pressure change the air the
+  aircraft flies in, the air that scatters light, and the refraction of
+  the sun and the moon; the haze changes the sky, the sun's colour, the
+  light on the ground and how far one sees; the time moves the sky; the
+  wind carries the aircraft. A new date also moves the stars by their proper
   motions. The weather is kept when the flight starts again.
 - **Aircraft** (L). The aircraft the build provides, from the list it
   writes, `assets/aircraft.json` (`//assets:aircraft_manifest`), each
@@ -562,9 +565,9 @@ change; the rest every frame:
 
 | Pass | When | Draws | Into |
 |---|---|---|---|
-| transmittance | once | how much light gets through the air from each height at each angle | 256×64 |
-| multiple scattering | once | light scattered more than once, Hillaire's Ψms | 32×32 |
-| irradiance | once | the light the sky sheds on level ground, by height and sun angle | 64×16 |
+| transmittance | once | how much light gets through the air from each height at each angle: its colour, and the columns of air, aerosol and ozone it crosses | 2 × 256×64 |
+| multiple scattering | once | light scattered more than once, Hillaire's Ψms, at sixteen wavelengths | 4 × 64×32 |
+| irradiance | once | the light the sky sheds on level ground, by height and sun angle, at sixteen wavelengths and as colour | 5 × 64×16 |
 | water sky | once | the sky seen from water at each height, for a light at each angle, by direction | 1024×384 |
 | water reflectance | once | the share of an even sky a rough sea reflects, by view and slope | 64×32 |
 | sky view | every frame | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
@@ -596,10 +599,35 @@ they are free to change, and have not been yet.
   a sphere fitted to the WGS 84 ellipsoid at the camera (its Gaussian
   radius of curvature), with sea level as its ground and its top 100 km
   above; the tables are indexed by height above sea level. What it is
-  made of comes from the build (`sky/src/atmosphere.rs`, World below):
-  Rayleigh scattering over the 1976 standard atmosphere, ozone, and one
-  clear day's aerosol, evaluated at 680, 550 and 440 nm and converted to
-  sRGB as Bruneton does.
+  made of comes from the build (`sky/src/atmosphere.rs`, World below)
+  and the weather: Rayleigh scattering by air of the day's density,
+  ozone, and the haze's aerosol. The "once" tables are made again when
+  the weather changes. The multiple scattering and irradiance tables
+  are indexed by the square roots of height and of the sun's cosine
+  either side of the horizon, so that their texels gather where their
+  light changes fastest: near the ground, and as the sun goes down.
+  Marches take steps that grow as the square of their number, short
+  near the eye where the haze is.
+- **Sixteen wavelengths.** Light through the air is carried at sixteen
+  wavelengths, 400 to 700 nm every 20, and turned into the three
+  channels of linear sRGB only where it leaves the air: the sky's
+  light, the haze's, the sun's colour where it reaches a surface. At
+  sunset the light crosses forty times the air it crosses at noon;
+  three wavelengths, the method of Bruneton (2017), make the sun's
+  disc at the horizon four times too bright and the
+  twilight sky purple where it is blue, because the colour of light
+  that has crossed that much air is not the colour of its three
+  samples. Sixteen samples turned into colour by weights fitted to such
+  light come within 0.2% in luminance and 0.0008 in u'v' of the whole
+  spectrum from the sun 10 degrees up to 6 below, in clear air and
+  haze; Spectral accuracy, below, says how this was chosen and is
+  checked.
+- **Light the haze lets through** from a surface is in three channels
+  while the haze's transmittance is at sixteen wavelengths. Within each
+  channel the wavelengths are weighted as the light a grey level
+  surface at the far end sends back, lit by the sun and the sky there:
+  at sunset reddened sunlight, of which the haze takes out the shorter
+  wavelengths of each channel more.
 - **The sun and the moon** are where `sky` puts them at the flight's
   time, lifted by refraction in the air at the camera. Their light
   reaches a point through the air to it (`lighting` in common.wgsl), is
@@ -654,7 +682,8 @@ they are free to change, and have not been yet.
     integrated over the slopes by brute force, in a calm and in 20 kt.
 - **Haze.** Terrain and aircraft are seen through the aerial-perspective
   volume: what the air scatters into the line of sight is added and what
-  it scatters out taken away, per channel.
+  it scatters out taken away, per channel. The haze itself is weather
+  (World, below).
 - **Shadows.** The terrain's shadows come from a heightfield around the
   camera, two levels of 256×256 heights 60 m and 480 m apart (15 and
   123 km across), made from the loaded tiles (`app/src/heightfield.rs`)
@@ -814,13 +843,60 @@ altimeter reads about a metre less than the published figure there.
   with proper motions.
 - **The air** that scatters light: Rayleigh scattering by the formulas of
   Bodhaine et al. (1999), with today's 420 ppm of CO₂, over the density
-  of the 1976 standard atmosphere; ozone absorption from the
+  of the day's air (the 1976 standard atmosphere shifted by the
+  weather's temperature and pressure); ozone absorption from the
   cross-sections of Serdyuchenko et al. (2014) in a column of 300 Dobson
-  units; and aerosol for one clear day, optical depth 0.1 at 550 nm.
+  units.
+- **Haze** is weather (`sim::atmosphere::Aerosol`): one of the ten
+  tropospheric aerosol types of OPAC (Hess, Koepke and Schult, BAMS 79,
+  1998, Table 3, at 80% relative humidity), which gives its
+  single-scattering albedo, the asymmetry of its phase function
+  (Cornette-Shanks) and its Ångström exponents below and above 500 nm;
+  an amount, given as the visibility at sea level, the WMO's
+  meteorological optical range, -ln 0.05 over the extinction of air
+  and haze together at 550 nm, which is how OPAC's own visibilities
+  are reckoned; and a scale height. The default is a clear day over
+  land: OPAC's continental average at 32 km, 1.2 km deep, optical depth
+  0.1 at 550 nm. The page's `visibility`, `aerosol` and `haze-height`
+  set it (`app/src/start.rs`), as does the weather menu.
   Sunlight is the TSIS-1 solar spectrum, converted to colour with the CIE
   1931 colour-matching functions: 134.6 klx outside the atmosphere at
   one astronomical unit (`sky/src/atmosphere.rs`; `//sky:data_test`
   checks both files the build makes against the real sky).
+
+### Spectral accuracy
+
+Which sixteen wavelengths, and how they become colour, was chosen
+against a reference: `sky::scattering` integrates the same atmosphere
+on the CPU at any set of wavelengths, and `//sky:spectral_test` runs it
+at every nanometre the CIE colour-matching functions are given at (471,
+360 to 830 nm; Ψms, smooth in wavelength, every 5 nm between) and at
+the renderer's sixteen, from sea level and from 1 km, with the sun at
++10, +5, +2, +1, 0, -1, -2, -4 and -6 degrees, in clear air, in urban
+haze of 8 km and in sea haze of 15 km, for the sun's disc, the sky in
+eight directions and the light on level ground. Sixteen wavelengths
+come within 0.20% in luminance and 0.0008 in u'v' of the whole
+spectrum everywhere; the test holds them to 0.5% and 0.0015, about the
+smallest difference of colour seen side by side.
+
+- Three wavelengths with Bruneton's conversion, the method before,
+  are off by up to 3.9 times in luminance (the sun's disc at the
+  horizon) and 0.085 in u'v' (the twilight sky).
+- Sixteen with each wavelength standing for a straight line to its
+  neighbours were within about 1.4% and 0.004, too much in twilight: the
+  light sunlight keeps through the air falls off exponentially with
+  shorter wavelength, and a straight line lies above it.
+- Sixteen with weights fitted to that light are within the tolerance:
+  least squares over a family of transfers exp(-τ) for optical depths
+  of air, ozone and aerosol and with Rayleigh's λ^-4, each counted
+  relative to its own luminance, the sun's own colour exact
+  (`fitted_weights`). The weights are no larger than the straight
+  lines', so the tables' 16-bit floats are not magnified.
+
+`//app:sky_test` then holds the page's sunset, twilight and hazy sunset
+skies over the bay to the same CPU integration at the sixteen
+wavelengths, with finer steps and tables: what the GPU's tables cost.
+Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
@@ -914,16 +990,22 @@ hidden in the code: the module named says the same.
   converted with its calibration table before a test flies to it, as
   `handbook.rs` and `//session:takeoff_test` do.
 - **The sky** (`sky/`, `render/shaders/atmosphere.wgsl`):
-  - The weather is one clear day everywhere: no clouds, and the same
-    aerosol over sea and desert, at every height above sea level rather
-    than above the ground. Weather is milestone 4.
+  - No clouds. The haze is the same everywhere, falling off with height
+    above sea level rather than above the ground, one layer of one
+    OPAC type: no free-tropospheric or stratospheric background
+    aerosol (OPAC's 0.018 of optical depth), no humidity growth of
+    the particles, and its albedo and asymmetry are OPAC's at 550 nm
+    at every wavelength. Weather is milestone 4.
   - The atmosphere is a sphere fitted to the ellipsoid at the camera, not
     the ellipsoid. Along a line of sight to the horizon from anywhere up
     to 100 km the two part by under 0.03 degrees of dip, under a pixel.
-  - Light is carried in three channels at 680, 550 and 440 nm, not a
-    spectrum; Bruneton found that within a few percent. Light scattered
-    by air is converted as if its spectrum fell as λ^-3 across each
-    channel, light scattered by aerosol as if it were the sun's.
+  - Light through the air is carried at sixteen wavelengths, within
+    0.2% of the whole spectrum (Spectral accuracy, above), but surfaces
+    are in three channels: their reflectance is taken as even across
+    each channel, and the light a surface sends through the haze as a
+    grey surface's would be. Light that is not the sun's (the moon's,
+    the stars', the night sky's) is weighted across the wavelengths as
+    sunlight is.
   - Scattering is single, plus Hillaire's approximation of all higher
     orders as isotropic. The ozone layer has Bruneton's triangular
     profile, not a measured one; above 86 km the air's density is the

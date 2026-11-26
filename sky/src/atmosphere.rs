@@ -2,19 +2,18 @@
 //! atmosphere is drawn with, worked out from published spectra when the
 //! simulator is built (`sky/src/bin/atmosphere.rs`).
 //!
-//! The renderer carries light in three channels, the red, green and
-//! blue of linear sRGB scaled so that luminance is in cd/m² and
-//! illuminance in lux. Scattering and absorption are evaluated at one
-//! wavelength for each channel, 680, 550 and 440 nm, and the sun's light
-//! in each channel is the integral of its spectrum against that
-//! channel's colour-matching function, so that sunlight outside the
-//! atmosphere has exactly its true colour and brightness. Light the air
-//! scatters is corrected by Bruneton's factors for a spectrum that falls
-//! as λ^-3 across each channel. This is the method of Bruneton,
-//! "Precomputed Atmospheric Scattering: a New Implementation" (2017,
-//! https://ebruneton.github.io/precomputed_atmospheric_scattering/,
-//! `ComputeSpectralRadianceToLuminanceFactors`), whose evaluation found
-//! three wavelengths within a few percent of a full spectral rendering.
+//! The renderer carries light through the air at sixteen wavelengths,
+//! `SAMPLE_WAVELENGTHS`, and turns it into the three channels of linear
+//! sRGB, scaled so that luminance is in cd/m² and illuminance in lux,
+//! with `fitted_weights`: per channel, what light at each wavelength
+//! contributes, the sun's spectrum and the colour-matching functions
+//! folded in, so that sunlight outside the atmosphere has exactly its
+//! true colour and brightness. Three wavelengths and Bruneton's
+//! conversion factors (Bruneton, "Precomputed Atmospheric Scattering:
+//! a New Implementation", 2017), which this replaced, are good to a few
+//! percent by day and far off at sunset, when light crosses forty times
+//! as much air; `//sky:spectral_test` and the README, "Spectral
+//! accuracy", say how far, and how close sixteen come.
 //!
 //! Sources:
 //!
@@ -30,13 +29,14 @@
 //!   Rayleigh Optical Depth Calculations", J. Atmos. Oceanic Technol.
 //!   16, 1854 (1999): the refractive index of Peck and Reeder (1972) with
 //!   their correction for CO₂, and the King factors of Bates (1984). Its
-//!   density with height is the U.S. Standard Atmosphere 1976
-//!   (`sim::atmosphere`).
+//!   density with height is the day's: the U.S. Standard Atmosphere 1976
+//!   as the weather shifts it (`sim::atmosphere`).
 //! - **Ozone**: the absorption cross-sections of Serdyuchenko et al.,
 //!   Atmos. Meas. Tech. 7, 625 (2014), at 293 K. A column of 300 Dobson
 //!   units, the global mean, laid between 10 and 40 km in Bruneton's
 //!   (2017) triangular profile, peaking at 25 km.
-//! - **Aerosol** is weather, not a constant: `Aerosol` is one clear day.
+//! - **Aerosol** is weather, not a constant (`sim::atmosphere::Aerosol`):
+//!   OPAC's types, joined to the air and the ozone in `medium`.
 //!
 //! What this leaves out is listed in the README, under World.
 
