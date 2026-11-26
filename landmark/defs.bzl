@@ -184,3 +184,88 @@ bridge_profile = rule(
         "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
     },
 )
+
+LandmarkInfo = provider(
+    doc = "A landmark the page can draw.",
+    fields = {
+        "entry": "Its entry for the list of landmarks, a File.",
+        "meshes": "Its mesh at each level of detail, finest first: Files.",
+    },
+)
+
+def _girder_bridge_impl(ctx):
+    name = ctx.label.name
+    plan = ctx.actions.declare_file(name + ".plan.json")
+    entry = ctx.actions.declare_file(name + ".landmark.json")
+    meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+    args = ctx.actions.args()
+    args.add("girder-bridge")
+    args.add("--bridge", ctx.file.bridge)
+    args.add("--plan", plan)
+    args.add("--entry", entry)
+    args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+    args.add_joined("--out", meshes, join_with = ",")
+
+    # Where the site serves a file: its path from the workspace's root.
+    args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [ctx.file.bridge],
+        outputs = [plan, entry] + meshes,
+        mnemonic = "GirderBridge",
+        progress_message = "Making %{label}",
+    )
+    return [
+        DefaultInfo(files = depset(meshes)),
+        OutputGroupInfo(plan = depset([plan]), entry = depset([entry])),
+        LandmarkInfo(entry = entry, meshes = meshes),
+    ]
+
+girder_bridge = rule(
+    implementation = _girder_bridge_impl,
+    doc = """A girder bridge's shape, from its description: `<name>.<level>.lmk` for each tolerance.
+
+Beside the meshes, in output groups of their own: `plan`, `<name>.plan.json`,
+the description with what it leaves open filled by rules, each number
+with what it rests on; and `entry`, `<name>.landmark.json`, for
+`landmark_index`. `landmark/src/girder.rs` has the rules.""",
+    attrs = {
+        "bridge": attr.label(mandatory = True, allow_single_file = [".json"], doc = "A `bridge`."),
+        "tolerances": attr.string_list(
+            # Each four times the one before: a level serves from where
+            # its tolerance is a pixel to where the next one's is.
+            default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
+            doc = "How far each level of detail may be from the finest, m, finest first.",
+        ),
+        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+    },
+)
+
+def _landmark_index_impl(ctx):
+    out = ctx.actions.declare_file(ctx.attr.out)
+    landmarks = [target[LandmarkInfo] for target in ctx.attr.landmarks]
+    args = ctx.actions.args()
+    args.add("index")
+    args.add("--out", out)
+    args.add_all([landmark.entry for landmark in landmarks])
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [landmark.entry for landmark in landmarks],
+        outputs = [out],
+        mnemonic = "LandmarkIndex",
+        progress_message = "Listing the landmarks of %{label}",
+    )
+    meshes = [mesh for landmark in landmarks for mesh in landmark.meshes]
+    return [DefaultInfo(files = depset([out] + meshes))]
+
+landmark_index = rule(
+    implementation = _landmark_index_impl,
+    doc = """The list of landmarks the page reads, and with it every mesh it names: what the site serves.""",
+    attrs = {
+        "landmarks": attr.label_list(mandatory = True, providers = [LandmarkInfo]),
+        "out": attr.string(default = "landmarks.json"),
+        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+    },
+)

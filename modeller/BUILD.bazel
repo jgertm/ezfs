@@ -1,0 +1,18 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+# Makes landmarks' shapes from their descriptions: a girder bridge's
+# plan, its mesh at each level of detail and its entry in the list of
+# landmarks. Run by the rules in //landmark:defs.bzl, not by hand. The
+# generator itself is in //landmark, where the tests can call it.
+rust_binary(
+    name = "modeller",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)

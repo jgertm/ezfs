@@ -26,7 +26,7 @@ fn inventory() -> Record {
 }
 
 fn map() -> Extract {
-    Extract::from_json(&read("assets/landmarks/dumbarton.osm.json")).unwrap()
+    Extract::from_json(&read("assets/landmarks/dumbarton_map.osm.json")).unwrap()
 }
 
 /// The simulator's sea level, EGM2008.

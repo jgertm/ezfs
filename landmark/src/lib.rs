@@ -11,10 +11,23 @@
 //! - `bridge`: a girder bridge as measured from those and from lidar.
 //! - `profile`: the same deck in another survey, to check the first.
 //!
-//! The surveyor (`surveyor/`) writes them; the rules are in
-//! `landmark/defs.bzl`. Nothing here is drawn yet.
+//!
+//! and what is made of them:
+//!
+//! - `girder`: a girder bridge's plan, which fills what its description
+//!   leaves open by rules, and the generator, a pure function from the
+//!   description, the plan and a tolerance to a shape.
+//! - `mesh`: a landmark's shape at one level of detail, as the page
+//!   downloads it.
+//! - `index`: the list of landmarks the page reads.
+//!
+//! The surveyor (`surveyor/`) writes the first four and the modeller
+//! (`modeller/`) the rest; the rules are in `landmark/defs.bzl`.
 
 pub mod bridge;
+pub mod girder;
+pub mod index;
+pub mod mesh;
 pub mod nbi;
 pub mod osm;
 pub mod profile;

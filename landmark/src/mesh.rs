@@ -1,0 +1,591 @@
+//! A landmark's shape at one level of detail, as the page downloads it:
+//! `<name>.<level>.lmk`, written by `modeller` and read here, by the
+//! page and by the tests.
+//!
+//! # Sweeps
+//!
+//! A landmark made by a generator is made of prisms: a deck is its
+//! cross-section carried along the bridge, a column a circle carried
+//! up, a barrier a trapezium carried along the deck. The file keeps
+//! them as that, not as triangles:
+//!
+//! - A **template** is a cross-section: vertices in a plane, each with
+//!   a normal, a material, how much of the sky it sees and a texture
+//!   coordinate across, and the edges between them.
+//! - A **ring** is a place for a cross-section: a point (`anchor`), two
+//!   unit vectors across the plane (`right`, `up`) and how far the
+//!   cross-section reaches along each (`half`). A template's vertex at
+//!   `(u, v)`, each from -1 to 1, is at
+//!   `anchor + u half[0] right + v half[1] up`.
+//! - A **sweep** is a template and a list of rings. Each edge of the
+//!   template makes two triangles between each ring and the next. A
+//!   ring with `half` of zero is a point, and closes an end as a fan.
+//!   A sweep whose cross-section changes along it (a deck whose
+//!   crossfall does) carries each ring's own `(u, v)` for every vertex.
+//!
+//! This is a fraction of the size of the triangles, since a ring is 33
+//! bytes and stands for every vertex of the cross-section there. It
+//! also gives the page what it needs to draw thin things: see below.
+//!
+//! # Axes and units
+//!
+//! Positions are metres relative to `origin`, a point of the landmark
+//! in WGS 84's earth-centred axes (ECEF, as everywhere; `geodesy`),
+//! in 32-bit floats: good to a tenth of a millimetre a kilometre from
+//! the origin. A ring's third axis, the way its sweep goes, is
+//! `up × right`. A normal is given by its parts along `right`, `up`
+//! and that axis.
+//!
+//! # Texture coordinates
+//!
+//! Every vertex has two, in metres: `along`, the same for a whole ring
+//! (for a deck the station, `landmark::bridge`; for a column the height
+//! above its foot), and `across`, of the template's vertex (for a deck's
+//! surface the offset to the right of its axis). They are what the
+//! shared materials are laid out by (`render/shaders/materials.wgsl`):
+//! lane lines are drawn at their offsets and stations. `lines` lists
+//! the lines painted on the surfaces of material `ROAD`.
+//!
+//! # Drawing thin things
+//!
+//! A ring's `right`, `up`, `half` and its sweep's `reach` say how thick
+//! the part is there. When that comes to less than a pixel, the page
+//! draws the part a pixel thick and as much fainter (`landmark.wgsl`).
+//! `reach` is half the part's length along its axis, m.
+//!
+//! # The file
+//!
+//! Little-endian.
+//!
+//! | Bytes | What |
+//! |---|---|
+//! | 4 | `LMK1` |
+//! | 4 | the length of the rest once inflated, u32 |
+//! | rest | raw DEFLATE (RFC 1951) of the body |
+//!
+//! The body:
+//!
+//! | Bytes | What |
+//! |---|---|
+//! | 24 | `origin`, 3 × f64 |
+//! | 4 | `tolerance`, f32: how far the shape may be from the finest level's, m |
+//! | 2, 2, 4 | the numbers of lines, templates and sweeps: u16, u16, u32 |
+//! | 21 each | lines: `offset`, `half_width`, `cycle`, `stripe`, `phase` as f32, `color` u8 |
+//! | | templates: the numbers of vertices and edges, u16 each; then |
+//! | 13 each | vertices: `u`, `v` as i16 / 32767; the normal's three parts as i8 / 127; `material` u8; `light` u8 / 255; `across` f32 |
+//! | 4 each | edges: two vertices, u16 each |
+//! | | sweeps: `template` u16, `shaped` u8, `reach` f32, the number of rings u32; then |
+//! | 33 each | rings: `anchor` 3 × f32; `right` and `up`, each a unit vector as two i16 (`octahedral`); `half` 2 × f32; `along` f32; `light` u8 / 255 |
+//! | 4 a vertex | if `shaped`, after each ring: `u`, `v` as i16 / 32767 for each vertex of the template |
+//!
+//! A reader refuses a file that does not begin `LMK1`. What `Model`
+//! holds is what the file holds: `decode(encode(m))` is `m` as the
+//! file's numbers round it, and `Model::rounded` is that without the
+//! bytes.
+
+use glam::{DVec3, Vec3};
+
+pub const MAGIC: [u8; 4] = *b"LMK1";
+
+/// The materials of the shared library, `render/shaders/materials.wgsl`:
+/// a vertex's `material`.
+pub mod material {
+    /// A road's surface: asphalt, with the lines of `Model::lines`
+    /// painted where the texture coordinates put them.
+    pub const ROAD: u8 = 0;
+    pub const CONCRETE: u8 = 1;
+    /// Steel under paint, as girders are.
+    pub const PAINTED_STEEL: u8 = 2;
+    /// Galvanized steel: poles, railings.
+    pub const GALVANIZED_STEEL: u8 = 3;
+    /// How many there are.
+    pub const COUNT: u8 = 4;
+}
+
+/// The colours of a painted line.
+pub mod paint {
+    pub const WHITE: u8 = 0;
+    pub const YELLOW: u8 = 1;
+}
+
+/// A line painted along a road surface, in its texture coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    /// Where its middle is across the surface, m.
+    pub offset: f32,
+    pub half_width: f32,
+    /// For a broken line, the distance from one stripe's beginning to
+    /// the next's, m; 0 for a solid line.
+    pub cycle: f32,
+    /// The length of a stripe, m.
+    pub stripe: f32,
+    /// Where along the surface a stripe begins, m.
+    pub phase: f32,
+    /// One of `paint`.
+    pub color: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TemplateVertex {
+    pub u: f32,
+    pub v: f32,
+    /// Along the ring's `right`, `up` and `up × right`.
+    pub normal: [f32; 3],
+    /// One of `material`.
+    pub material: u8,
+    /// How much of the sky above it the vertex sees, 0 to 1: under a
+    /// deck, little. Worked out by the generator from the shape.
+    pub light: f32,
+    /// The texture coordinate across, m.
+    pub across: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Template {
+    pub vertices: Vec<TemplateVertex>,
+    /// Pairs of vertices, in the order that makes the triangles
+    /// `(a, b, b')` and `(a, b', a')` face outwards, `a'` and `b'` being
+    /// the same vertices in the next ring.
+    pub edges: Vec<[u16; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ring {
+    pub anchor: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub half: [f32; 2],
+    /// The texture coordinate along, m.
+    pub along: f32,
+    /// Multiplies the `light` of the template's vertices here.
+    pub light: f32,
+    /// For a shaped sweep, `(u, v)` of each of the template's vertices
+    /// in this ring; empty otherwise.
+    pub shape: Vec<[f32; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sweep {
+    pub template: u16,
+    /// Half the part's length along its axis, m.
+    pub reach: f32,
+    pub rings: Vec<Ring>,
+}
+
+impl Sweep {
+    pub fn shaped(&self) -> bool {
+        self.rings.first().is_some_and(|ring| !ring.shape.is_empty())
+    }
+}
+
+/// A landmark at one level of detail, as the file has it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub origin: DVec3,
+    pub tolerance: f32,
+    pub lines: Vec<Line>,
+    pub templates: Vec<Template>,
+    pub sweeps: Vec<Sweep>,
+}
+
+/// A corner of a triangle, as the renderer takes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vertex {
+    /// Relative to the mesh's origin, m.
+    pub position: Vec3,
+    /// Where it is in its ring's cross-section, each from -1 to 1, and
+    /// how far that reaches: `position` is the ring's anchor plus
+    /// `uv[0] * reach_right + uv[1] * reach_up`.
+    pub uv: [f32; 2],
+    pub reach_right: Vec3,
+    pub reach_up: Vec3,
+    /// Half the part's length along its axis, m.
+    pub reach: f32,
+    pub normal: Vec3,
+    pub light: f32,
+    pub material: u8,
+    /// Texture coordinates: along and across, m.
+    pub texture: [f32; 2],
+}
+
+/// A landmark at one level of detail as triangles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mesh {
+    pub origin: DVec3,
+    pub tolerance: f32,
+    pub lines: Vec<Line>,
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+}
+
+/// A unit vector as a point of the octahedron |x| + |y| + |z| = 1
+/// unfolded onto a square, each coordinate in 16 bits: Cigolle et al.,
+/// "A Survey of Efficient Representations for Independent Unit
+/// Vectors", JCGT 3(2), 2014, with 16 bits a coordinate: good to 0.002
+/// degrees.
+pub fn octahedral(v: Vec3) -> [i16; 2] {
+    let v = v / (v.x.abs() + v.y.abs() + v.z.abs()).max(1e-20);
+    let (x, y) = if v.z >= 0.0 {
+        (v.x, v.y)
+    } else {
+        ((1.0 - v.y.abs()) * v.x.signum(), (1.0 - v.x.abs()) * v.y.signum())
+    };
+    [(x * 32767.0).round() as i16, (y * 32767.0).round() as i16]
+}
+
+/// The inverse of `octahedral`.
+pub fn from_octahedral(o: [i16; 2]) -> Vec3 {
+    let (x, y) = (o[0] as f32 / 32767.0, o[1] as f32 / 32767.0);
+    let z = 1.0 - x.abs() - y.abs();
+    let t = (-z).max(0.0);
+    Vec3::new(x - t * x.signum(), y - t * y.signum(), z).normalize()
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        let bytes = self.bytes.get(self.at..self.at + N).ok_or("the file ends early")?;
+        self.at += N;
+        Ok(bytes.try_into().unwrap())
+    }
+
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take::<1>()?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, String> {
+        Ok(u16::from_le_bytes(self.take()?))
+    }
+
+    fn i16(&mut self) -> Result<i16, String> {
+        Ok(i16::from_le_bytes(self.take()?))
+    }
+
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.take()?))
+    }
+
+    fn f32(&mut self) -> Result<f32, String> {
+        Ok(f32::from_le_bytes(self.take()?))
+    }
+
+    fn f64(&mut self) -> Result<f64, String> {
+        Ok(f64::from_le_bytes(self.take()?))
+    }
+
+    fn vec3(&mut self) -> Result<Vec3, String> {
+        Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
+    }
+
+    fn uv(&mut self) -> Result<[f32; 2], String> {
+        Ok([self.i16()? as f32 / 32767.0, self.i16()? as f32 / 32767.0])
+    }
+}
+
+fn snorm16(value: f32) -> i16 {
+    (value.clamp(-1.0, 1.0) * 32767.0).round() as i16
+}
+
+fn unorm8(value: f32) -> u8 {
+    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+impl Model {
+    /// The file's body, before it is deflated.
+    fn body(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for c in self.origin.to_array() {
+            out.extend(c.to_le_bytes());
+        }
+        out.extend(self.tolerance.to_le_bytes());
+        out.extend((self.lines.len() as u16).to_le_bytes());
+        out.extend((self.templates.len() as u16).to_le_bytes());
+        out.extend((self.sweeps.len() as u32).to_le_bytes());
+        for line in &self.lines {
+            for value in [line.offset, line.half_width, line.cycle, line.stripe, line.phase] {
+                out.extend(value.to_le_bytes());
+            }
+            out.push(line.color);
+        }
+        for template in &self.templates {
+            out.extend((template.vertices.len() as u16).to_le_bytes());
+            out.extend((template.edges.len() as u16).to_le_bytes());
+            for vertex in &template.vertices {
+                out.extend(snorm16(vertex.u).to_le_bytes());
+                out.extend(snorm16(vertex.v).to_le_bytes());
+                out.extend(vertex.normal.map(|n| (n.clamp(-1.0, 1.0) * 127.0).round() as i8 as u8));
+                out.push(vertex.material);
+                out.push(unorm8(vertex.light));
+                out.extend(vertex.across.to_le_bytes());
+            }
+            for edge in &template.edges {
+                out.extend(edge[0].to_le_bytes());
+                out.extend(edge[1].to_le_bytes());
+            }
+        }
+        for sweep in &self.sweeps {
+            out.extend(sweep.template.to_le_bytes());
+            out.push(sweep.shaped() as u8);
+            out.extend(sweep.reach.to_le_bytes());
+            out.extend((sweep.rings.len() as u32).to_le_bytes());
+            for ring in &sweep.rings {
+                for c in ring.anchor.to_array() {
+                    out.extend(c.to_le_bytes());
+                }
+                for axis in [ring.right, ring.up] {
+                    for c in octahedral(axis) {
+                        out.extend(c.to_le_bytes());
+                    }
+                }
+                out.extend(ring.half[0].to_le_bytes());
+                out.extend(ring.half[1].to_le_bytes());
+                out.extend(ring.along.to_le_bytes());
+                out.push(unorm8(ring.light));
+                for uv in &ring.shape {
+                    out.extend(snorm16(uv[0]).to_le_bytes());
+                    out.extend(snorm16(uv[1]).to_le_bytes());
+                }
+            }
+        }
+        out
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let body = self.body();
+        let mut out = MAGIC.to_vec();
+        out.extend((body.len() as u32).to_le_bytes());
+        out.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
+        out
+    }
+
+    /// The size of the file before it is deflated, bytes.
+    pub fn inflated_size(&self) -> usize {
+        self.body().len() + 8
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Model, String> {
+        if bytes.len() < 8 || bytes[..4] != MAGIC {
+            return Err("not a landmark mesh: it does not begin LMK1".into());
+        }
+        let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
+        if body.len() != length {
+            return Err(format!("{} bytes inflated, {length} promised", body.len()));
+        }
+        let mut r = Reader { bytes: &body, at: 0 };
+        let origin = DVec3::new(r.f64()?, r.f64()?, r.f64()?);
+        let tolerance = r.f32()?;
+        let (lines, templates, sweeps) = (r.u16()?, r.u16()?, r.u32()?);
+        let lines = (0..lines)
+            .map(|_| {
+                Ok(Line {
+                    offset: r.f32()?,
+                    half_width: r.f32()?,
+                    cycle: r.f32()?,
+                    stripe: r.f32()?,
+                    phase: r.f32()?,
+                    color: r.u8()?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let templates = (0..templates)
+            .map(|_| {
+                let (vertices, edges) = (r.u16()?, r.u16()?);
+                let vertices = (0..vertices)
+                    .map(|_| {
+                        let [u, v] = r.uv()?;
+                        let normal = r.take::<3>()?.map(|n| n as i8 as f32 / 127.0);
+                        let material = r.u8()?;
+                        if material >= material::COUNT {
+                            return Err(format!("material {material}: there are {}", material::COUNT));
+                        }
+                        Ok(TemplateVertex { u, v, normal, material, light: r.u8()? as f32 / 255.0, across: r.f32()? })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                let count = vertices.len() as u16;
+                let edges = (0..edges)
+                    .map(|_| {
+                        let edge = [r.u16()?, r.u16()?];
+                        if edge[0] >= count || edge[1] >= count {
+                            return Err("an edge names a vertex its template does not have".to_string());
+                        }
+                        Ok(edge)
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Template { vertices, edges })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let sweeps = (0..sweeps)
+            .map(|_| {
+                let template = r.u16()?;
+                let vertices = templates.get(template as usize).ok_or(format!("a sweep names template {template} of {}", templates.len()))?.vertices.len();
+                let shaped = r.u8()? != 0;
+                let reach = r.f32()?;
+                let rings = (0..r.u32()?)
+                    .map(|_| {
+                        let anchor = r.vec3()?;
+                        let right = from_octahedral([r.i16()?, r.i16()?]);
+                        let up = from_octahedral([r.i16()?, r.i16()?]);
+                        let half = [r.f32()?, r.f32()?];
+                        let along = r.f32()?;
+                        let light = r.u8()? as f32 / 255.0;
+                        let shape = if shaped { (0..vertices).map(|_| r.uv()).collect::<Result<_, _>>()? } else { Vec::new() };
+                        Ok(Ring { anchor, right, up, half, along, light, shape })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Sweep { template, reach, rings })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if r.at != body.len() {
+            return Err("the file is longer than what it describes".into());
+        }
+        Ok(Model { origin, tolerance, lines, templates, sweeps })
+    }
+
+    /// The model as its file's numbers round it.
+    pub fn rounded(&self) -> Model {
+        Model::decode(&self.encode()).expect("what was written can be read")
+    }
+
+    /// The model's triangles.
+    pub fn mesh(&self) -> Mesh {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for sweep in &self.sweeps {
+            let template = &self.templates[sweep.template as usize];
+            let count = template.vertices.len() as u32;
+            let first = vertices.len() as u32;
+            for ring in &sweep.rings {
+                let axis = ring.up.cross(ring.right);
+                let (reach_right, reach_up) = (ring.right * ring.half[0], ring.up * ring.half[1]);
+                for (n, vertex) in template.vertices.iter().enumerate() {
+                    let uv = ring.shape.get(n).copied().unwrap_or([vertex.u, vertex.v]);
+                    let [nr, nu, na] = vertex.normal;
+                    vertices.push(Vertex {
+                        position: ring.anchor + reach_right * uv[0] + reach_up * uv[1],
+                        uv,
+                        reach_right,
+                        reach_up,
+                        reach: sweep.reach,
+                        normal: (ring.right * nr + ring.up * nu + axis * na).normalize_or_zero(),
+                        light: vertex.light * ring.light,
+                        material: vertex.material,
+                        texture: [ring.along, vertex.across],
+                    });
+                }
+            }
+            for (n, pair) in sweep.rings.windows(2).enumerate() {
+                let (here, next) = (first + n as u32 * count, first + (n as u32 + 1) * count);
+                let point = |ring: &Ring| ring.half == [0.0, 0.0];
+                for &[a, b] in &template.edges {
+                    let (a, b) = (a as u32, b as u32);
+                    if !point(&pair[0]) {
+                        indices.extend([here + a, here + b, next + b]);
+                    }
+                    if !point(&pair[1]) {
+                        indices.extend([here + a, next + b, next + a]);
+                    }
+                }
+            }
+        }
+        Mesh {
+            origin: self.origin,
+            tolerance: self.tolerance,
+            lines: self.lines.clone(),
+            vertices,
+            indices,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A square column 2 m across and 10 m tall with a lid.
+    fn column() -> Model {
+        let corner = |u: f32, v: f32, normal: [f32; 3]| TemplateVertex { u, v, normal, material: material::CONCRETE, light: 1.0, across: 0.0 };
+        let side = Template {
+            vertices: vec![
+                corner(1.0, -1.0, [1.0, 0.0, 0.0]),
+                corner(1.0, 1.0, [1.0, 0.0, 0.0]),
+                corner(1.0, 1.0, [0.0, 1.0, 0.0]),
+                corner(-1.0, 1.0, [0.0, 1.0, 0.0]),
+                corner(-1.0, 1.0, [-1.0, 0.0, 0.0]),
+                corner(-1.0, -1.0, [-1.0, 0.0, 0.0]),
+                corner(-1.0, -1.0, [0.0, -1.0, 0.0]),
+                corner(1.0, -1.0, [0.0, -1.0, 0.0]),
+            ],
+            edges: vec![[1, 0], [3, 2], [5, 4], [7, 6]],
+        };
+        let lid = Template {
+            vertices: [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(u, v)| corner(u, v, [0.0, 0.0, 1.0])).to_vec(),
+            edges: vec![[1, 0], [2, 1], [3, 2], [0, 3]],
+        };
+        // Right is y and up is x, so the sweep goes along x × y = z.
+        let ring = |z: f32, half: f32| Ring {
+            anchor: Vec3::new(0.0, 0.0, z),
+            right: Vec3::Y,
+            up: Vec3::X,
+            half: [half, half],
+            along: z,
+            light: 1.0,
+            shape: Vec::new(),
+        };
+        Model {
+            origin: DVec3::new(-2.7e6, -4.3e6, 3.9e6),
+            tolerance: 0.1,
+            lines: vec![Line { offset: 3.5, half_width: 0.075, cycle: 14.63, stripe: 3.66, phase: 1.0, color: paint::WHITE }],
+            templates: vec![side, lid],
+            sweeps: vec![
+                Sweep { template: 0, reach: 5.0, rings: vec![ring(0.0, 1.0), ring(10.0, 1.0)] },
+                Sweep { template: 1, reach: 5.0, rings: vec![ring(10.0, 1.0), ring(10.0, 0.0)] },
+            ],
+        }
+    }
+
+    #[test]
+    fn the_file_round_trips() {
+        let model = column();
+        let bytes = model.encode();
+        let back = Model::decode(&bytes).unwrap();
+        assert_eq!(back, model, "every number of this one is kept exactly");
+        assert_eq!(back.rounded(), back);
+        assert!(Model::decode(&bytes[..bytes.len() - 3]).is_err());
+        assert!(Model::decode(b"LMK2\0\0\0\0").is_err());
+    }
+
+    #[test]
+    fn a_sweep_is_closed_and_faces_outwards() {
+        let mesh = column().mesh();
+        // Four sides of two triangles, and a lid of four.
+        assert_eq!((mesh.vertices.len(), mesh.indices.len()), (16 + 8, 3 * (8 + 4)));
+        for triangle in mesh.indices.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|n| mesh.vertices[triangle[n] as usize]);
+            let facing = (b.position - a.position).cross(c.position - a.position).normalize();
+            assert!(facing.dot(a.normal) > 0.99, "{facing} {}", a.normal);
+            // Outwards: away from the column's axis, or up for the lid.
+            let centre = (a.position + b.position + c.position) / 3.0;
+            let outwards = if a.normal.z > 0.5 { Vec3::Z } else { Vec3::new(centre.x, centre.y, 0.0).normalize() };
+            assert!(facing.dot(outwards) > 0.7, "{facing} at {centre}");
+        }
+        let vertex = mesh.vertices[1];
+        assert_eq!(vertex.position, Vec3::new(1.0, 1.0, 0.0));
+        assert_eq!((vertex.reach_right, vertex.reach_up, vertex.reach), (Vec3::Y, Vec3::X, 5.0));
+    }
+
+    #[test]
+    fn unit_vectors_survive_the_octahedron() {
+        for n in 0..2000 {
+            let (a, b) = (n as f32 * 0.37, n as f32 * 0.011);
+            let v = Vec3::new(a.cos() * b.sin(), a.sin() * b.sin(), b.cos());
+            assert!(from_octahedral(octahedral(v)).dot(v) > 1.0 - 1e-6, "{v}");
+        }
+        for v in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z] {
+            assert_eq!(from_octahedral(octahedral(v)), v);
+        }
+    }
+}
