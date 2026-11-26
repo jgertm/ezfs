@@ -1,0 +1,13 @@
+exports_files(["credits.toml"])
+
+# The tables of the airport data, as one target: a facility, its
+# runways and their ends.
+filegroup(
+    name = "apt",
+    srcs = [
+        "@apt//:APT_BASE.csv",
+        "@apt//:APT_RWY.csv",
+        "@apt//:APT_RWY_END.csv",
+    ],
+    visibility = ["//visibility:public"],
+)

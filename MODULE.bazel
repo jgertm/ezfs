@@ -61,6 +61,13 @@ local_path_override(
     path = "third_party/fhwa_nbi",
 )
 
+# What airports are measured from besides: the FAA's airport data.
+bazel_dep(name = "faa_nasr")
+local_path_override(
+    module_name = "faa_nasr",
+    path = "third_party/faa_nasr",
+)
+
 # Headless Chrome with a software WebGPU, likewise. Tests drive the real
 # page with it; nothing has to be installed on the machine.
 bazel_dep(name = "chrome")

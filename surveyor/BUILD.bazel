@@ -18,6 +18,7 @@ rust_binary(
         "@crates//:glam",
         "@crates//:las",
         "@crates//:osmpbf",
+        "@crates//:png",
         "@crates//:serde",
         "@crates//:serde_json",
     ],

@@ -1,0 +1,137 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//landmark:defs.bzl", "aerodrome", "airport", "airport_heights", "faa_airport", "lidar_pictures", "osm_extract")
+
+# Palo Alto Airport (KPAO), where every flight starts: the second kind
+# of landmark, and the case the airport pipeline was made on.
+
+# Everything mapped on and around it.
+osm_extract(
+    name = "kpao_map",
+    src = "@openstreetmap//:norcal",
+    bounds = [
+        "37.452",
+        "-122.124",
+        "37.469",
+        "-122.105",
+    ],
+)
+
+# Its record in the FAA's airport data.
+faa_airport(
+    name = "kpao_record",
+    src = "@faa_nasr//:apt",
+    ident = "PAO",
+)
+
+# The airport as measured.
+airport(
+    name = "kpao_airport",
+    geoid18 = "@geoids//:geoid18",
+    lidar = ["@noaa_lidar//:sf_bay_2025_palo_alto"],
+    osm = ":kpao_map",
+    record = ":kpao_record",
+    survey = "sf_bay_2025",
+    visibility = ["//visibility:public"],
+)
+
+# What is drawn of it, and where flights start: landmark/src/aerodrome.rs.
+aerodrome(
+    name = "kpao",
+    airport = ":kpao_airport",
+    visibility = ["//visibility:public"],
+)
+
+# The description with what it leaves open filled by rules.
+filegroup(
+    name = "kpao_plan",
+    srcs = [":kpao"],
+    output_group = "plan",
+)
+
+filegroup(
+    name = "kpao_entry",
+    srcs = [":kpao"],
+    output_group = "entry",
+)
+
+# The runways flights start from, as the page fetches them.
+filegroup(
+    name = "kpao_runways",
+    srcs = [":kpao"],
+    output_group = "runways",
+    visibility = ["//visibility:public"],
+)
+
+# The 2025 survey's returns over the airport as pictures, to look at:
+# half a metre a pixel.
+lidar_pictures(
+    name = "kpao_lidar",
+    centre = [
+        "37.4595",
+        "-122.1150",
+    ],
+    geoid18 = "@geoids//:geoid18",
+    lidar = ["@noaa_lidar//:sf_bay_2025_palo_alto"],
+    reach = [
+        "600",
+        "760",
+    ],
+)
+
+# The same runway fifteen years earlier, in the USGS's survey of 2010.
+airport_heights(
+    name = "kpao_2010",
+    airport = ":kpao_airport",
+    geoid18 = "@geoids//:geoid18",
+    lidar = ["@noaa_lidar//:sf_bay_2010_palo_alto"],
+    survey = "sf_bay_2010",
+)
+
+# The airport as measured: the record, the lidar and the map against
+# each other, a second survey, and the terrain.
+rust_test(
+    name = "kpao_test",
+    size = "small",
+    srcs = ["kpao_test.rs"],
+    data = [
+        ":kpao_2010",
+        ":kpao_airport",
+        "//assets/terrain",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/terrain:built",
+        "//geodesy",
+        "//landmark",
+        "//terrain",
+        "@crates//:glam",
+    ],
+)
+
+# The plan, the sheet and what stands on the airport at every level of
+# detail against the description and the FAA's standard, and a 172
+# rolling the length of the runway on the terrain as built.
+rust_test(
+    name = "kpao_model_test",
+    size = "small",
+    srcs = ["kpao_model_test.rs"],
+    data = [
+        ":kpao_airport",
+        ":kpao_plan",
+        ":kpao_runways",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/geoid:egm2008",
+        "//assets/landmarks",
+        "//assets/terrain",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/terrain:built",
+        "//geodesy",
+        "//landmark",
+        "//session",
+        "//sim",
+        "//terrain",
+        "@crates//:glam",
+    ],
+)

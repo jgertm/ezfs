@@ -66,6 +66,13 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
 
+A flight that starts on the runway starts with its parking brake set,
+and the instruments show BRAKES: a runway is not level (the first 80 m
+of Palo Alto's 31 fall 0.7%), and an idling aircraft with its brakes off
+rolls down it. The parking brake comes off, for good, when the throttle
+is first opened or the brakes are first touched
+(`session::flight::Flight::parking_brake`).
+
 The gear and the airbrake keys do something only for an aircraft that
 has them; the instruments show GEAR and AIRBRAKE for one that does. The
 gear does not come up with weight on the wheels.
@@ -1499,9 +1506,70 @@ hidden in the code: the module named says the same.
     only as far as the ground is dry.
   - **Nothing at night**: no street lights, and paint has no
     retroreflection.
+  - **Airports** (Landmarks, "Airports"). One is drawn, by day.
+    - Nothing is lit: every light the sources name is in the
+      description and placed by rule in the plan, and none is drawn.
+      Nor are the fixtures' bodies: edge lights, the boxes of the
+      glide slope indicators.
+    - Not made, because no source has them: taxiway edge lines, the
+      marks of the tie-downs (the map has their places, not which way
+      they lie), signs, the segmented circle the record says the
+      airport has and nobody places, fences (mapped, and there is no
+      material that is neither a wall nor nothing), parked aircraft,
+      vehicles, trees. The touchdown zone markings of a precision
+      runway are not generated; Palo Alto's has none.
+    - The outlines of the runway's numerals are the generator's own,
+      to the proportions of the FAA's figure, which is a drawing and
+      not data. The lights' places are rules written from the FAA's
+      circular as remembered, not checked against it.
+    - All the pavement is taken to be of the runway's surface: lidar
+      does not tell asphalt from concrete. It is found by how little
+      of the lidar's pulse it sends back, so pavement much lighter
+      than the runway's is missed and dark bare soil joined to
+      pavement would be taken for it. Roads and car parks inside the
+      airport's mapped outline that join its pavement are drawn as
+      pavement; the public roads outside are not drawn.
+    - Rubber where aircraft touch down, oil under the tie-downs, cracks
+      and patches are not drawn: the pavement has the shared
+      materials' mottling and its paint is worn unevenly, both by
+      earth-fixed noise.
+    - A building whose outline is not nearly a rectangle gets a level
+      roof, whatever the lidar has. So does a roof that fits no simple
+      shape, at the height nine tenths of it are below: the control
+      tower is its mapped outline 12 m high, with no cab, gallery or
+      aerials. Walls have no doors
+      or windows. A wind cone hangs level to the east whatever the
+      wind. The beacon's mast is a pole, whatever it is.
+    - The pavement is on the terrain the simulator draws, which here is
+      3DEP's at 10 m and is within half a metre of the lidar's runway
+      (`//assets/airports:kpao_test`). It is not the lidar's surface:
+      a kerb, a crown or a drain 10 m samples do not hold is not there.
+    - At most four sheets of pavement are laid in one picture
+      (`render/src/paint.rs`): the nearest four airports in sight.
+    - A pixel that reaches further over the ground than a sheet's
+      coarsest cells serve, 128 m, looks through every shape of the
+      sheet's coarsest level, 161 at Palo Alto: right for the few
+      pixels an airport is from far away, and a cost that grows with
+      the sheet for a low, flat look across a very large one.
+    - The sheet doubles the GPU's time for the default view: 5 to 6 ms
+      a frame on an RTX 3060 at 640 by 480 against 2.8 without it, as
+      the page's own timer has it. The budget's count of operations
+      takes a loop once and does not see this; no device's benchmark
+      in `perf/` has the airport in it yet.
+    - Ragged edges of an apron more than about 100 m ahead of an eye
+      near the ground are drawn from outlines straightened by 1 m, and
+      by 4 m further off: they shift a little as one taxis towards
+      them. Straight edges and markings do not.
+    - A strip of pavement narrower than a pixel is drawn too bright:
+      each triangle of a paved area covers what its outer edges leave
+      of the pixel, which for a strip is counted from one edge only.
+      A painted stripe, one shape with both its edges, is right.
+    - FAA positions are read as NAD 83(2011): the record does not say
+      which adjustment of NAD 83 a survey used (`landmark/src/faa.rs`).
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
   terrain more than 46 km away towards the sun; the moon casts none; only
-  the aircraft and the terrain cast shadows on the aircraft.
+  the aircraft and the terrain cast shadows on the aircraft. Buildings
+  cast none: a hangar stands on sunlit pavement on every side.
 - **Exposure**: the eye's quick adaptation is modelled, its slow dark
   adaptation over tens of minutes is not. How much of Ferwerda's
   darkening of night is shown, three quarters, is a choice for a display
@@ -1657,9 +1725,11 @@ them as they are needed, starting from the two tiles that cover the world.
 - **Colour.** There is no imagery yet. Water is drawn as Rendering,
   above, says. Land is coloured by height and
   slope, which knows nothing of climate, and water is drawn where tiles
-  mark it. Roads and railways are drawn on the land (Roads, below). A
-  placeholder runway is painted on the ground where Palo Alto's (KPAO)
-  runway 31 is, and flights start there.
+  mark it. Roads and railways are drawn on the land (Roads, below).
+  An airport's pavement and the paint on it are laid over them by the
+  same shader, from a landmark's sheet (Landmarks, "Airports", below):
+  flights start on runway 31 of Palo Alto's airport (KPAO), which is
+  drawn that way.
 
 Known rough edges: lighting shows faint seams at tile edges, because a
 tile's edge normals are worked out without its neighbours; detail pops in
@@ -1891,8 +1961,9 @@ it has no lakes and stops at the border.
     bazelisk build //assets/landmarks:dumbarton_bridge   # the bridge as measured, JSON
     bazelisk test //assets/landmarks/...                 # each step held to the real world and to the one before
 
-A landmark is a structure that stands out of the terrain: a bridge, a
-tower, a hangar. Its model is a pure function, run in the build, of a
+A landmark is a structure that stands out of the terrain, a bridge, a
+tower, a hangar, or a place made of such things with what is laid on
+the ground between them: an airport (Airports, below). Its model is a pure function, run in the build, of a
 description of it: a girder bridge of this centreline, this deck, these
 piers. Levels of detail and texture coordinates come from the same
 function, and so will the collision shape. A model made by hand is the
@@ -2067,6 +2138,198 @@ abutments the bridge stands in water at sea level (Terrain tiles,
 imagery. The causeways at both ends are in the terrain, a few
 decimetres from the road the lidar has on them.
 
+### Airports
+
+    bazelisk build //assets/airports:kpao_airport    # Palo Alto's airport as measured, JSON
+    bazelisk build //assets/airports:kpao_plan       # the description with the rules' numbers, JSON
+    bazelisk build //assets/airports:kpao            # what the page loads of it
+    bazelisk build //assets/airports:kpao_lidar      # the survey's returns over it as pictures
+    bazelisk test //assets/airports/...
+
+An airport is the second kind of landmark, made by the same four steps
+from a description that fits any airport: runways with their ends,
+widths, thresholds, surfaces and kinds of marking; the paved area;
+taxiways with their lines, names and widths; aprons; buildings with
+outlines, heights and roofs; the fixed objects; every light a source
+names. Palo Alto's (KPAO), where flights start, is the first.
+
+**Four sources.** The three the bridge has, and one more:
+
+| Source | What it gives for an airport | What it does not |
+|---|---|---|
+| FAA NASR airport data (`faa_nasr`): cycle 2026-11-26, 8.5 MB, public domain | each runway's ends to a ten-thousandth of an arc-second and a tenth of a foot, length, width, surface, the kind of markings at each end, displaced thresholds, the kinds of lights, the glide slope indicators' angles and crossing heights, that there is a tower, a beacon and its colours, a wind cone, a segmented circle | any taxiway, apron or building; where any light, the beacon, the wind cone or the circle is |
+| Lidar (`noaa_lidar`): six tiles of the 2025 survey, 198 MB, and one of 2010, 21 MB | where the pavement is, to a quarter of a metre; the runway's heights; paint, as stronger returns; buildings as a class of their own, so their heights and roofs; anything standing, to centimetres | asphalt from concrete; white from yellow; what is under a parked aircraft; anything not there on the day |
+| OpenStreetMap (`openstreetmap`) | taxiway and taxilane centrelines with their names, the apron, holding positions, 58 tie-downs, building outlines and what they are, fences, the beacon, two wind cones | widths, heights (the hangars' are all tagged 2.9 m; they are 4 to 9), markings, lights |
+
+The FAA publishes a cycle every 28 days. A cycle's files do not change
+and stay at their addresses for years, not for good:
+`third_party/faa_nasr/MODULE.bazel` has what was checked and what to do
+when a pin's file is gone. Its positions are NAD 83 and its elevations
+NAVD 88; the surveyor takes them to WGS 84 with GEOID18, as it does the
+lidar.
+
+**The build** (`landmark/defs.bzl`):
+
+| Rule | From | Makes |
+|---|---|---|
+| `faa_airport` | a cycle's tables, an identifier | `<name>.faa.json`: the airport's record, decoded (`landmark/src/faa.rs`) |
+| `airport` | a record, an `osm_extract`, lidar, GEOID18 | `<name>.airport.json`: the airport as measured (`landmark/src/airport.rs`) |
+| `airport_heights` | an airport, another survey's lidar | `<name>.heights.json`: its runways' heights in that survey |
+| `lidar_pictures` | lidar, a place | three PNGs to look at: intensity, heights, classes |
+| `aerodrome` | an airport | `<name>.plan.json`; `<name>.pnt`, the pavement and its paint; `<name>.<level>.lmk`, what stands on it; `<name>.runways.json`, where flights start; `<name>.landmark.json` |
+
+**Measuring an airport** (`surveyor/src/airport.rs`). Everything is
+worked out in a *plan*: the airport's own flat coordinates, east and
+north of the point of the ellipsoid under its reference point. A plan is
+an exact rotation of the earth-centred axes (`landmark/src/plan.rs`),
+not a map projection, so nothing is lost going there and back. The
+lidar's returns, 23.7 million of them, are sorted into cells of half a
+metre.
+
+- *Pavement* sends back less of the near-infrared pulse than grass. The
+  runway says how much less here: the dividing intensity is set between
+  that of the runway beside its centreline and that of the ground 15 to
+  30 m outside its edges. Gaps under paint and parked aircraft are
+  closed, what hangs on by a neck under 3 m is cut off, and what is
+  joined to a runway is the airport's pavement: at Palo Alto one area
+  of 17 hectares with 54 holes in it, the grass between the taxiways
+  and the hangars. Its outline is traced to a quarter of a metre.
+- *The runway* is sectioned every 5 m along the line between the
+  published ends: the pavement's edges, the ground's height, paint on
+  the line, bars of paint across it, paint along the edges.
+- *Buildings* are the map's outlines; the lidar's returns classified as
+  building inside each give the eave, the top and the roof's shape, by
+  fitting a level roof, a sloping one, a gable and an arch and keeping
+  the one that fits, or none, in which case the heights themselves are
+  kept in 2 m squares, and the generator draws the outline up to their
+  ninth decile with a level roof.
+
+**What the sources pin down for Palo Alto, and how they agree**
+(`//assets/airports:kpao_test`):
+
+| | Sources | |
+|---|---|---|
+| Runway length | record: 2,441 ft, 744.02 m; its ends as converted: the same to 0.2 m | |
+| Runway width | record: 70 ft, 21.34 m; lidar: 21.25 m, its middle 0.25 m off the published line | a cell of the grid |
+| Runway ends | the lidar has a white bar across each threshold, 10 ft wide; their middles are 1.0 and 2.0 m inside the published ends, where the standard puts them at 1.5 | a metre |
+| Runway heights | published ends against the lidar's surface: 1 cm and 8 cm | the record is in tenths of a foot |
+| The same in the 2010 survey | 149 sections: 5 cm lower in 2025 on average, 11 cm at worst | two surveys, fifteen years |
+| The runway's shape | lidar: its middle is half a metre below its ends | fill on bay mud; nothing published says so |
+| Map against record | the mapped runway's ends are 5 and 3 m from the surveyed ones, its width 21 m | traced from imagery |
+| Markings | record: 13 is marked as a visual runway, 31 as a non-precision one. The lidar's picture has exactly that: four threshold stripes at 31 only, chevrons on both blast pads, no side stripes | |
+| Taxiways | map: 8 taxiways, 35 taxilanes; lidar: the parallel taxiway is 10 m wide; 93% of the mapped lines' points are on the lidar's pavement | the map is a metre or two off |
+| Buildings | 18 in the mapped outline of the airport, all found in the lidar within 2.5 m; nine hangars, seven with gabled roofs; the tower 13 m | |
+| Beacon, wind cones | map: where; lidar: 20 m, 9 m and 6 m tall; record: white and green, lighted cone | |
+| Segmented circle | record: there is one | nobody says where: not made |
+| Terrain | 3DEP's 10 m ground, which is what is drawn, is within 0.5 m of the lidar's runway all along it and has its sag | |
+
+**Pavement is not a mesh.** A bridge stands out of the terrain; a runway
+is what the terrain is made of there. The ground the page draws is a
+tile of whatever level the distance asks for, and the wheels roll on the
+finest tile loaded: a mesh of pavement laid over that would have to
+match every level's surface exactly or float, sink and flicker. So an
+airport's pavement is a *sheet* (`landmark/src/paint.rs`, which
+documents the file and the reasoning): flat shapes in the airport's
+plan, each a triangle or a convex quadrilateral of asphalt, concrete or
+a colour of paint. The terrain's own shader asks the sheet what covers
+each pixel of ground it draws (`render/shaders/paint.wgsl`). The
+pavement is then on the drawn ground at every level of detail, it is
+exactly the surface the flight model's wheels are on, and it costs no
+triangles and no draw calls.
+
+- A shape covers of a pixel what a box filter says it does, so a
+  stripe thinner than a pixel is fainter and neither aliases nor
+  vanishes: what the landmarks' thin parts get from their vertex
+  shader, here in the fragment's arithmetic. Seams between the
+  triangles of one area belong to exactly one of them.
+- The shapes are sorted into cells at four levels, for pixels that
+  reach up to 2, 8, 32 and 128 m over the ground, and a pixel reads
+  the list of the cell it is in at the level its own reach asks for.
+  A pixel that grazes the ground is long and thin; it takes up to four
+  samples along its long side, as anisotropic filtering does, where
+  that keeps it in the two finest levels, and is otherwise taken
+  whole: a shape's cover is exact for a pixel of any length.
+- Levels of detail come from the generator: the paved area is made
+  again for each size of cell with its outline straightened to that
+  cell's tolerance, and paint too small for a sample that large is left
+  out. Palo Alto's sheet has 4,037 triangles of pavement and 323 shapes
+  of paint at the finest level, 54 and 107 at the coarsest, 71 kB in
+  all.
+- The page fetches a landmark's sheet when anything of the landmark is
+  in sight and keeps it; the renderer holds the sheets in one buffer
+  and draws up to four at once.
+
+**Sheets and roads.** The roads (Roads, below) are drawn the same way
+and for the same reason, by the same shader, from data of their own: a
+road is a line with a width in a terrain tile's own lattice, a tile of
+roads for every terrain tile. The two were made at the same time and
+are still two. What an airport needs that a tile of roads does not
+have:
+
+- *Areas.* 4,037 triangles of apron and taxiway with 54 holes, and
+  shapes of paint that belong to no line: numerals, bars, chevrons.
+  A tile of roads holds lines, and leaves areas out.
+- *Sharpness at a grazing angle.* The default view is from 5 m up
+  along a runway. Past the distance where a pixel is longer on the
+  ground than 2.8 terrain samples, about 300 m from there, a tile of
+  roads gives the share of the ground that is road in cells of 40 m:
+  right for a city's streets, and it would turn the far 400 m of the
+  runway into an even grey without edges or a centreline. A sheet's
+  shapes cover a pixel of any length exactly, and keep both.
+- *Its own frame.* A sheet is in metres in the airport's plan, where
+  a marking's 5.75 ft is 5.75 ft; a tile's lattice is 0.15 m at the
+  finest level and twice that at each level above, and a tile is as
+  wide as its latitude makes it.
+
+What it would take to make them one: the sheet's shape as a second
+kind of entry in a tile's table, with the samples along a long pixel,
+and the paver cutting an airport's sheet into the tiles at every level
+as it does a road. Until then they meet in one place, and do not fight
+there: the terrain's shader lays the roads on the ground and an
+airport's pavement over the roads. A service road or a car park's aisle
+inside the airport is under the apron the lidar has there, with no
+lane lines showing through; where a mapped road leaves the pavement it
+goes on as a road; and nothing mapped as a road shows on a runway,
+which the roads' own test holds for their data and the order of drawing
+for whatever the map gets wrong.
+
+**The generators** (`landmark/src/aerodrome.rs`, which lists every rule
+and its source). Markings are by FAA Advisory Circular 150/5340-1M: for
+each runway end, by the record's code for it, the designator, the
+centreline (120 ft stripes and 80 ft gaps, the remainder taken out about
+the middle), threshold stripes by the runway's width, the threshold bar
+where pavement lies before the threshold, chevrons on a blast pad, an
+aiming point and side stripes where the category asks; a yellow line
+along every mapped taxiway and a pattern A holding line across the
+pavement at every mapped holding position, a foot wide because there is
+a tower. Where the lidar has the paint, it is used: the chevrons before
+runway 13 are where the lidar has them, 50 ft apart; those before 31
+are by the rule, which says the same. Buildings stand on the mapped
+outlines with the lidar's heights and roofs; hangars are taken to be
+painted metal. What stands on the airport, as a landmark's mesh:
+
+| Level | Tolerance | Triangles | File |
+|---|---|---|---|
+| 0 | 0.1 m | 7,164 | 36 kB |
+| 1 | 0.4 m | 7,148 | 36 kB |
+| 2 | 1.6 m | 3,872 | 20 kB |
+| 3 | 6.4 m | 434 | 4 kB |
+| 4 | 25.6 m | 347 | 3 kB |
+
+
+**Where flights start.** `kpao.runways.json` has the record's runway
+ends in WGS 84, and the page takes its start from it
+(`session/src/airport.rs`): 30 m down runway 31. It has no height: an
+aircraft stands on the terrain, and so does the pavement.
+`//assets/airports:kpao_model_test` rolls a 172 the length of the
+runway over the terrain as built, with the page's own frame step, and
+holds every wheel to the sheet's pavement all the way.
+
+**Lights** are not drawn. Every light the sources name is in the
+description with its source (`lights`), and the plan places them by
+rule for a later stage: 28 edge lights, threshold lights, two end
+identifier lights and a two-box PAPI at each end, the beacon.
+
 **OpenStreetMap's licence.** OpenStreetMap is © OpenStreetMap
 contributors and comes under the Open Database License 1.0. What that
 asks of this repository, as its authors read it (this is not legal
@@ -2114,11 +2377,33 @@ advice):
 - *Models are produced works.* A mesh or a picture made from a
   description is not a database, and may be under any licence, with
   the notice. But whoever receives it may ask for the derived database
+  and `*.bridge.json` and `*.airport.json` are derived from it: a
+  bridge's ways and lanes are OpenStreetMap's, and so is its axis
+  where the lidar has a hole; an airport's taxiway lines, building
+  outlines, holding positions, tie-downs, fences and the places of its
+  beacon and wind cones are. If any of them is published, on its own
+  or served to browsers, it is under the ODbL too, without technical
+  restrictions on copying it. None is committed or served today; nor
+  are the plans, which are derived from them. What is served is the
+  meshes, an airport's sheet of pavement and paint, the list, and
+  `<name>.runways.json`, which holds the FAA's runway ends and nothing
+  of OpenStreetMap's.
+- *Models are produced works.* A mesh, a sheet or a picture made from
+  a description is not a database, and may be under any licence, with
+  the notice. A sheet is the nearest of them to data: shapes in plan
+  coordinates, some of which are lines the map has. It is read here as
+  a drawing of the airport, made by rules from the map among other
+  things, and not as a copy of a substantial part of the database; if
+  that reading is wrong, the sheet is under the ODbL as well, which
+  costs nothing but saying so. But whoever receives it may ask for the derived database
   it was made from, or for the method that made it: here the method is
   this build, so the surveyor's source and these pins must be on offer.
-- The lidar and the inventory are in the public domain and ask for
-  nothing. A description that must be free of the ODbL has to be made
-  without the map: for a bridge, from the deck returns alone.
+- The lidar, the inventory and the FAA's airport data are in the
+  public domain and ask for nothing. A description that must be free
+  of the ODbL has to be made without the map: for a bridge, from the
+  deck returns alone; for an airport, the runways, the pavement and
+  the markings already are, and the buildings would have to be
+  outlined from the lidar's building class.
 
 **How far this goes.** In the box of the `bay_area` terrain,
 OpenStreetMap has (`//assets/landmarks:bay_area`): 18,947 bridge ways,
@@ -2337,6 +2622,9 @@ record says "None stated" rather than guess one.
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
 | `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
 | `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index |
+| `landmark/` | Landmarks as data: the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, the sheet of pavement and paint, and the list the page reads; Bazel rules for building them |
+| `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |
+| `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's sheet and the list of landmarks |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
@@ -2356,6 +2644,8 @@ record says "None stated" rather than guess one.
 | `assets/geoid/` | The sea-level model |
 | `assets/roads/` | The roads' tiles and their index, and the tests that hold them to the real world and to their budget |
 | `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge, measured, planned and made, and the tests that hold each step to the real world and to the one before |
+| `assets/landmarks/` | The landmarks: the Dumbarton Bridge, measured, planned and made, the tests that hold each step to the real world and to the one before, and the list of all landmarks |
+| `assets/airports/` | The airports: so far Palo Alto's, measured, planned and made, and its tests |
 | `assets/sky/` | The stars and the atmosphere the page loads |
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
@@ -2364,6 +2654,7 @@ record says "None stated" rather than guess one.
 | `third_party/openstreetmap/` | Bazel module declaring the OpenStreetMap snapshot: the landmarks' plans, and the terrain's coastline and waters |
 | `third_party/noaa_lidar/` | Bazel module declaring the lidar point clouds |
 | `third_party/fhwa_nbi/` | Bazel module declaring the National Bridge Inventory download |
+| `third_party/faa_nasr/` | Bazel module declaring the FAA's airport data of one 28-day cycle |
 | `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
 | `third_party/chrome/` | Bazel module declaring headless Chrome and the libraries it needs |
 

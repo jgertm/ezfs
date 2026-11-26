@@ -15,6 +15,7 @@
 mod gpu;
 pub mod landmark;
 pub mod metering;
+pub mod paint;
 pub mod shader;
 pub mod terrain;
 pub mod water;
@@ -31,7 +32,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 24] = [
+pub const SHADERS: [&str; 25] = [
     "common",
     "atmosphere",
     "lut",
@@ -52,6 +53,7 @@ pub const SHADERS: [&str; 24] = [
     "terrain",
     "aircraft",
     "materials",
+    "paint",
     "landmark",
     "stars",
     "meter",
@@ -259,6 +261,9 @@ pub struct View {
     pub terrain: Vec<TileDraw>,
     /// The landmarks to draw: the keys their meshes were uploaded under.
     pub landmarks: Vec<u64>,
+    /// The sheets of pavement and paint to lay on the ground, the
+    /// nearest first: the keys they were uploaded under.
+    pub paints: Vec<u64>,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the
@@ -278,16 +283,6 @@ pub struct Ground {
     pub east: Vec3,
     pub north: Vec3,
     pub camera: DVec2,
-    pub runway: Runway,
-}
-
-/// A runway centred on the pattern origin.
-#[derive(Clone, Copy, Debug)]
-pub struct Runway {
-    /// True heading, rad.
-    pub heading: f64,
-    pub length: f64,
-    pub width: f64,
 }
 
 /// What scene luminance, cd/m², is multiplied by to give the value the

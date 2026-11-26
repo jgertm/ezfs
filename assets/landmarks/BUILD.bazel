@@ -72,7 +72,11 @@ filegroup(
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [":dumbarton"],
+    landmarks = [
+        ":dumbarton",
+        # Palo Alto's airport: what stands on it, and its pavement.
+        "//assets/airports:kpao",
+    ],
     visibility = ["//visibility:public"],
 )
 

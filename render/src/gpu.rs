@@ -328,7 +328,7 @@ impl Draw {
             Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
-            Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "materials", "roads", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "materials", "roads", "paint", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
             Draw::Landmark => &["common", "atmosphere", "noise", "materials", "landmark"],
@@ -549,8 +549,6 @@ struct FrameUniform {
     ground_east: [f32; 4],
     ground_north: [f32; 4],
     ground_camera: [f32; 4],
-    runway_axes: [f32; 4],
-    runway_size: [f32; 4],
     exposure: [f32; 4],
     field_origin: [f32; 4],
     field_east: [f32; 4],
@@ -693,7 +691,6 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
     let reach = ground.radius + height;
     let horizon_squared = height * (2.0 * ground.radius + height);
     let wrapped = ground.camera.rem_euclid(DVec2::splat(PATTERN_PERIOD));
-    let (sin, cos) = ground.runway.heading.sin_cos();
 
     // Level axes for the sky-view table, the first towards the sun.
     let up = ground.up;
@@ -731,13 +728,6 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
             ground.camera.y as f32,
             wrapped.x as f32,
             wrapped.y as f32,
-        ],
-        runway_axes: [cos as f32, -sin as f32, sin as f32, cos as f32],
-        runway_size: [
-            (ground.runway.width / 2.0) as f32,
-            (ground.runway.length / 2.0) as f32,
-            0.0,
-            0.0,
         ],
         view_proj: (projection * Mat4::from_quat(view.camera_rot.conjugate())).to_cols_array_2d(),
         model: model.to_cols_array_2d(),
@@ -794,6 +784,8 @@ struct Layouts {
     frame: wgpu::PipelineLayout,
     tile: wgpu::PipelineLayout,
     tile_group: wgpu::BindGroupLayout,
+    /// What is laid on the ground, read where the terrain is shaded.
+    paint_group: wgpu::BindGroupLayout,
     aircraft: wgpu::PipelineLayout,
     aircraft_group: wgpu::BindGroupLayout,
     landmark: wgpu::PipelineLayout,
@@ -1686,6 +1678,46 @@ struct TileUniform {
 /// The table of a tile with no roads: `road::grid::empty`, a header
 /// that says there are no cells.
 const NO_ROADS: [u32; 8] = [0; 8];
+/// The sheets of pavement and paint on the GPU: `paint`.
+struct Paints {
+    sheets: HashMap<u64, crate::paint::Sheet>,
+    /// Where each sheet's words begin in `words`.
+    bases: HashMap<u64, u32>,
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+fn paints(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sheets: HashMap<u64, crate::paint::Sheet>) -> Paints {
+    let mut bases = HashMap::new();
+    // A buffer may not be empty.
+    let mut all = vec![0u32; 4];
+    let mut keys: Vec<u64> = sheets.keys().copied().collect();
+    keys.sort();
+    for key in keys {
+        bases.insert(key, all.len() as u32);
+        all.extend(&sheets[&key].words);
+    }
+    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("paint"),
+        size: size_of::<crate::paint::Uniform>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let words = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("paint words"),
+        contents: bytemuck::cast_slice(&all),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("paint"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: words.as_entire_binding() },
+        ],
+    });
+    Paints { sheets, bases, uniform, bind_group }
+}
 
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -1703,6 +1735,7 @@ pub struct Renderer {
     /// What each style of road is painted with: `RoadStyles` in
     /// roads.wgsl.
     road_styles: wgpu::Buffer,
+    paints: Paints,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -1974,6 +2007,33 @@ impl Renderer {
                 count: None,
             }],
         });
+        // The sheets of pavement and paint: which are in sight, and
+        // their words.
+        let paint_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("paint"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
         // The tonemap pass reads the scene texel for texel, unfiltered.
         // So does the meter, and both know the exposure it was stored with.
         let tonemap_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2016,13 +2076,14 @@ impl Renderer {
         };
         let layouts = Layouts {
             frame: layout("frame", &[Some(&frame_group)]),
-            tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
+            tile: layout("tile", &[Some(&frame_group), Some(&tile_group), Some(&paint_group)]),
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
             landmark: layout("landmark", &[Some(&frame_group), Some(&landmark_group)]),
             tonemap: layout("tonemap", &[Some(&tonemap_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&tonemap_group)]),
             frame_group,
             tile_group,
+            paint_group,
             aircraft_group,
             landmark_group,
             tonemap_group,
@@ -2061,8 +2122,10 @@ impl Renderer {
         });
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
+        let paints = paints(&device, &layouts.paint_group, HashMap::new());
         let renderer = Renderer {
             surface,
+            paints,
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,
             device,
@@ -2445,6 +2508,23 @@ impl Renderer {
         self.landmarks.insert(key, landmark);
     }
 
+    /// Puts a sheet of pavement and paint on the GPU under `key`.
+    pub fn upload_paint(&mut self, key: u64, sheet: crate::paint::Sheet) {
+        let mut sheets = std::mem::take(&mut self.paints.sheets);
+        sheets.insert(key, sheet);
+        self.paints = paints(&self.device, &self.layouts.paint_group, sheets);
+    }
+
+    pub fn drop_paint(&mut self, key: u64) {
+        let mut sheets = std::mem::take(&mut self.paints.sheets);
+        sheets.remove(&key);
+        self.paints = paints(&self.device, &self.layouts.paint_group, sheets);
+    }
+
+    pub fn has_paint(&self, key: u64) -> bool {
+        self.paints.sheets.contains_key(&key)
+    }
+
     pub fn drop_landmark(&mut self, key: u64) {
         self.landmarks.remove(&key);
     }
@@ -2808,6 +2888,21 @@ impl Renderer {
 
     fn draw_terrain(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
         let mut drawn = Drawn::default();
+        // The sheets in sight, each plan from where the camera is.
+        let mut uniform = crate::paint::Uniform::zeroed();
+        for (key, sheet) in view.paints.iter().filter_map(|key| Some((key, self.paints.sheets.get(key)?))).take(crate::paint::MAX_SHEETS) {
+            let n = uniform.count[0] as usize;
+            uniform.base[n] = self.paints.bases[key];
+            uniform.sheets[n] = crate::paint::SheetUniform {
+                origin: (sheet.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
+                east: sheet.east.as_vec3().extend(0.0).to_array(),
+                north: sheet.north.as_vec3().extend(0.0).to_array(),
+                bounds: sheet.bounds,
+            };
+            uniform.count[0] += 1;
+        }
+        self.queue.write_buffer(&self.paints.uniform, 0, bytemuck::bytes_of(&uniform));
+        pass.set_bind_group(2, &self.paints.bind_group, &[]);
         for draw in &view.terrain {
             let Some(tile) = self.tiles.get(&draw.key) else {
                 continue;
@@ -2893,7 +2988,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 24] = [
+        let files: [(&str, &str); 25] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -2914,6 +3009,7 @@ mod tests {
             ("terrain", include_str!("../shaders/terrain.wgsl")),
             ("aircraft", include_str!("../shaders/aircraft.wgsl")),
             ("materials", include_str!("../shaders/materials.wgsl")),
+            ("paint", include_str!("../shaders/paint.wgsl")),
             ("landmark", include_str!("../shaders/landmark.wgsl")),
             ("stars", include_str!("../shaders/stars.wgsl")),
             ("meter", include_str!("../shaders/meter.wgsl")),

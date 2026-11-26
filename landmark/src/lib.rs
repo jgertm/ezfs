@@ -24,10 +24,15 @@
 //! The surveyor (`surveyor/`) writes the first four and the modeller
 //! (`modeller/`) the rest; the rules are in `landmark/defs.bzl`.
 
+pub mod aerodrome;
+pub mod airport;
 pub mod bridge;
+pub mod faa;
 pub mod girder;
 pub mod index;
 pub mod mesh;
 pub mod nbi;
 pub mod osm;
+pub mod paint;
+pub mod plan;
 pub mod profile;

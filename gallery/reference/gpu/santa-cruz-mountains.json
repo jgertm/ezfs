@@ -9,7 +9,7 @@
   "height": 720,
   "triangles": 2264518,
   "draw_calls": 251,
-  "memory_mib": 369,
+  "memory_mib": 370,
   "bytes_written": 58083332,
   "overdraw": 1.638,
   "fragment_operations": null,
@@ -103,8 +103,8 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2698,
-      "texture_reads": 16,
+      "operations": 3692,
+      "texture_reads": 17,
       "coverage": 1.319
     },
     {
@@ -124,7 +124,7 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 806,
+      "operations": 932,
       "texture_reads": 4,
       "coverage": 0.0
     },

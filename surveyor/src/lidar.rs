@@ -13,6 +13,7 @@ use crate::datum::{self, Nad83, SurveyCrs};
 /// 2019, table 17. Classes from 64 up are each survey's own.
 pub mod class {
     pub const GROUND: u8 = 2;
+    pub const BUILDING: u8 = 6;
     pub const LOW_NOISE: u8 = 7;
     pub const WATER: u8 = 9;
     pub const BRIDGE_DECK: u8 = 17;
@@ -165,6 +166,32 @@ pub fn near(paths: &[PathBuf], line: &[Geodetic], reach: f64, geoid18: &Path) ->
         }
     }
     survey.ok_or("no lidar files".to_string())
+}
+
+/// The returns of a survey's files over a rectangle of a plan, from
+/// `(west, south)` to `(east, north)`, m.
+pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east, north]: [f64; 4], geoid18: &Path) -> Result<Survey, String> {
+    // Lines from west to east, close enough together that everything in
+    // the rectangle is within reach of one.
+    let spacing = 100.0;
+    let rows = ((north - south) / spacing).ceil().max(1.0) as usize;
+    let step = (north - south) / rows as f64;
+    let line: Vec<Geodetic> = (0..rows)
+        .flat_map(|row| {
+            let y = south + (row as f64 + 0.5) * step;
+            // Back and forth, so that the line has no long diagonals.
+            let ends = if row % 2 == 0 { [west, east] } else { [east, west] };
+            let columns = ((east - west) / 30.0).ceil() as usize;
+            (0..=columns).map(move |c| (ends[0] + (ends[1] - ends[0]) * c as f64 / columns as f64, y))
+        })
+        .map(|(x, y)| geodesy::from_ecef(plan.on_ellipsoid(glam::DVec2::new(x, y), 0.0)))
+        .collect();
+    let mut survey = near(paths, &line, step / 2.0 + 1.0, geoid18)?;
+    survey.returns.retain(|r| {
+        let p = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
+        (west..=east).contains(&p.x) && (south..=north).contains(&p.y)
+    });
+    Ok(survey)
 }
 
 #[cfg(test)]

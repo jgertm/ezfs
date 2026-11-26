@@ -109,12 +109,17 @@ fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
     assert!((after["mass"].as_f64().unwrap() - total).abs() < 0.01, "{after}");
     assert!((after["arm"].as_f64().unwrap() - arm).abs() < 1e-4, "{after}");
 
-    // 618 lb lighter, and the weight further forward: the springs let the
-    // airframe up, the nose most.
-    chrome.wait_for(
-        &format!("JSON.parse(document.body.dataset.flight).datum_height > {}", height + 0.002),
-        Duration::from_secs(600),
-    )?;
+    // 618 lb lighter, and the weight 5.4 in further forward. The main
+    // gear carries 640 lb less and lets the tail up; the nose gear
+    // carries 22 lb more, and the datum, at the firewall just behind
+    // it, comes down 3 mm and rests there: the aircraft stands, its
+    // parking brake set. (`//assets/airports:kpao_model_test` has the
+    // same without a browser. Before flights started with the brake
+    // set, this waited for the datum to be 2 mm higher, which it was
+    // only once the lighter aircraft had rolled off over the ground.)
+    let lighter = at_rest(chrome)?;
+    assert!((-0.0045..-0.0015).contains(&(lighter - height)), "the datum went from {height} m to {lighter} m");
+    assert!(flight(chrome)?["ground_speed"].as_f64().unwrap() < 0.05);
 
     // And it says so when the menu is opened again.
     press(chrome, "KeyB")?;

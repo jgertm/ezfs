@@ -1,6 +1,15 @@
 # One target per tile, named for its survey and the tile's own number,
-# and one per survey with all of its tiles.
+# and one per survey and place with all of its tiles there.
 SURVEYS = {
+    "sf_bay_2010_palo_alto": ["10seg7747"],
+    "sf_bay_2025_palo_alto": [
+        "09139908",
+        "09339908",
+        "09139928",
+        "09139948",
+        "09339928",
+        "09339948",
+    ],
     "sf_bay_2010": [
         "10seg7650",
         "10seg7652",
@@ -21,8 +30,8 @@ SURVEYS = {
 
 [
     alias(
-        name = "{}_{}".format(survey, tile),
-        actual = "@{}_{}//file".format(survey, tile),
+        name = "{}_{}".format(survey[:11], tile),
+        actual = "@{}_{}//file".format(survey[:11], tile),
         visibility = ["//visibility:public"],
     )
     for survey, tiles in SURVEYS.items()
@@ -32,7 +41,7 @@ SURVEYS = {
 [
     filegroup(
         name = survey,
-        srcs = [":{}_{}".format(survey, tile) for tile in tiles],
+        srcs = [":{}_{}".format(survey[:11], tile) for tile in tiles],
         visibility = ["//visibility:public"],
     )
     for survey, tiles in SURVEYS.items()

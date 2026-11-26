@@ -1,0 +1,48 @@
+"""The airport data of the US Federal Aviation Administration's National
+Airspace System Resources (NASR) subscription: every landing facility in
+the United States with its runways, their ends as surveyed, dimensions,
+surfaces, markings, lights and visual glide slope indicators. A work of
+the US Government, in the public domain.
+https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/
+
+The subscription comes out every 28 days, a cycle named for the day it
+takes effect. A cycle's files never change once it is out, and the FAA
+keeps them: its page lists two years of cycles, and the files of older
+ones still answer at the same addresses (checked 2026-11-26: the airport
+file of every cycle tried back to 2023-04-20, the whole subscription
+back to 2021-01-28; 2018's are gone). So a cycle is pinned by its date
+and checksum, and a pin lasts some years, not for good: when its file is
+gone, move to the current cycle. The server answers a HEAD request with
+503 and a GET with the file.
+
+`APT_CSV.zip`, 8.5 MB, is the airport data as comma-separated tables
+with a header line each; `APT_CSV_DATA_STRUCTURE.csv` and `APT DATA
+LAYOUT.pdf` in it say what every column is. surveyor/src/faa.rs reads
+`APT_BASE.csv` (a facility), `APT_RWY.csv` (a runway) and
+`APT_RWY_END.csv` (a runway end).
+
+Positions are latitude and longitude in NAD 83, heights feet above mean
+sea level in NAVD 88 (FAA Order 8260.19, and AC 150/5300-18B, which the
+surveys of airports are made to); the build converts both
+(surveyor/src/faa.rs).
+
+To move to another cycle, change `_CYCLE` and take the checksum Bazel
+reports on the first download.
+"""
+
+module(name = "faa_nasr")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# The day the cycle takes effect: year, month as the file is named, day.
+_CYCLE = ("2026", "Nov", "26")
+
+http_archive(
+    name = "apt",
+    build_file_content = """
+exports_files(["APT_BASE.csv", "APT_RWY.csv", "APT_RWY_END.csv"])
+""",
+    integrity = "sha256-7vmck+iWBz8vhjQjI0beRP+DPMClETyonK4V2qtahUs=",
+    type = "zip",
+    url = "https://nfdc.faa.gov/webContent/28DaySub/extra/{}_{}_{}_APT_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0]),
+)

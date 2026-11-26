@@ -185,11 +185,145 @@ bridge_profile = rule(
     },
 )
 
+def _faa_airport_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".faa.json")
+    tables = {f.basename: f for f in ctx.files.src}
+    args = ctx.actions.args()
+    args.add("faa-airport")
+    args.add("--ident", ctx.attr.ident)
+    args.add("--base", tables["APT_BASE.csv"])
+    args.add("--runways", tables["APT_RWY.csv"])
+    args.add("--ends", tables["APT_RWY_END.csv"])
+    args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = ctx.files.src,
+        outputs = [out],
+        mnemonic = "FaaAirport",
+        progress_message = "Finding %{label} in the FAA's airport data",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+faa_airport = rule(
+    implementation = _faa_airport_impl,
+    doc = """One airport's record in the FAA's airport data: `<name>.faa.json` (landmark/src/faa.rs).""",
+    attrs = {
+        "src": attr.label(mandatory = True, allow_files = [".csv"], doc = "The tables of one cycle: APT_BASE.csv, APT_RWY.csv and APT_RWY_END.csv."),
+        "ident": attr.string(mandatory = True, doc = "The FAA's identifier for the airport: PAO."),
+        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+    },
+)
+
+def _airport_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".airport.json")
+    args = ctx.actions.args()
+    args.add("airport")
+    args.add("--record", ctx.file.record)
+    args.add("--osm", ctx.file.osm)
+    args.add("--geoid18", ctx.file.geoid18)
+    args.add("--survey", ctx.attr.survey)
+    args.add("--out", out)
+    args.add_all(ctx.files.lidar)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar,
+        outputs = [out],
+        mnemonic = "MeasureAirport",
+        progress_message = "Measuring %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+airport = rule(
+    implementation = _airport_impl,
+    doc = """An airport as measured: `<name>.airport.json` (landmark/src/airport.rs).
+
+The record says where the runways are, the lidar where the pavement is
+and how tall the buildings are, the map where the taxiways, buildings
+and fixed objects are. The lidar must be in NAD 83(2011) with NAVD 88
+heights by GEOID18.""",
+    attrs = {
+        "record": attr.label(mandatory = True, allow_single_file = [".json"], doc = "The airport's `faa_airport`."),
+        "osm": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `osm_extract` with the airport in it."),
+        "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
+        "survey": attr.string(mandatory = True, doc = "The lidar survey's name."),
+        "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+    },
+)
+
+def _airport_heights_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".heights.json")
+    args = ctx.actions.args()
+    args.add("airport-heights")
+    args.add("--airport", ctx.file.airport)
+    args.add("--geoid18", ctx.file.geoid18)
+    args.add("--survey", ctx.attr.survey)
+    args.add("--out", out)
+    args.add_all(ctx.files.lidar)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.airport, ctx.file.geoid18] + ctx.files.lidar,
+        outputs = [out],
+        mnemonic = "AirportHeights",
+        progress_message = "Taking the runway heights of %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+airport_heights = rule(
+    implementation = _airport_heights_impl,
+    doc = """The heights of a measured airport's runways in another survey, to hold the first to: `<name>.heights.json`.""",
+    attrs = {
+        "airport": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `airport`."),
+        "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
+        "survey": attr.string(mandatory = True),
+        "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+    },
+)
+
+def _lidar_pictures_impl(ctx):
+    outs = {kind: ctx.actions.declare_file("{}.{}.png".format(ctx.label.name, kind)) for kind in ["intensity", "height", "classes"]}
+    args = ctx.actions.args()
+    args.add("lidar-pictures")
+    args.add("--centre=" + ",".join(ctx.attr.centre))
+    args.add("--reach=" + ",".join(ctx.attr.reach))
+    args.add("--cell", ctx.attr.cell)
+    args.add("--geoid18", ctx.file.geoid18)
+    for kind, out in outs.items():
+        args.add("--" + kind, out)
+    args.add_all(ctx.files.lidar)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.geoid18] + ctx.files.lidar,
+        outputs = outs.values(),
+        mnemonic = "LidarPictures",
+        progress_message = "Drawing the lidar of %{label}",
+    )
+    return [DefaultInfo(files = depset(outs.values()))]
+
+lidar_pictures = rule(
+    implementation = _lidar_pictures_impl,
+    doc = """Pictures of what a lidar survey has of a place, north up, for people to look at:
+`<name>.intensity.png`, `<name>.height.png` and `<name>.classes.png` (surveyor/src/pictures.rs).""",
+    attrs = {
+        "centre": attr.string_list(mandatory = True, doc = "Latitude and longitude of the middle, degrees."),
+        "reach": attr.string_list(mandatory = True, doc = "How far the pictures reach east and west, and north and south, of it, m."),
+        "cell": attr.string(default = "0.5", doc = "A pixel's side, m."),
+        "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
+        "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+    },
+)
+
 LandmarkInfo = provider(
     doc = "A landmark the page can draw.",
     fields = {
         "entry": "Its entry for the list of landmarks, a File.",
-        "meshes": "Its mesh at each level of detail, finest first: Files.",
+        "meshes": "The files its entry names: its mesh at each level of detail, and its sheet of paint if it has one.",
     },
 )
 
@@ -235,6 +369,58 @@ with what it rests on; and `entry`, `<name>.landmark.json`, for
         "tolerances": attr.string_list(
             # Each four times the one before: a level serves from where
             # its tolerance is a pixel to where the next one's is.
+            default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
+            doc = "How far each level of detail may be from the finest, m, finest first.",
+        ),
+        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+    },
+)
+
+def _aerodrome_impl(ctx):
+    name = ctx.label.name
+    plan = ctx.actions.declare_file(name + ".plan.json")
+    entry = ctx.actions.declare_file(name + ".landmark.json")
+    sheet = ctx.actions.declare_file(name + ".pnt")
+    runways = ctx.actions.declare_file(name + ".runways.json")
+    meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+    args = ctx.actions.args()
+    args.add("airport")
+    args.add("--airport", ctx.file.airport)
+    args.add("--plan", plan)
+    args.add("--entry", entry)
+    args.add("--sheet", sheet)
+    args.add("--sheet-path", sheet.short_path)
+    args.add("--runways", runways)
+    args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+    args.add_joined("--out", meshes, join_with = ",")
+    args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [ctx.file.airport],
+        outputs = [plan, entry, sheet, runways] + meshes,
+        mnemonic = "Aerodrome",
+        progress_message = "Making %{label}",
+    )
+    return [
+        DefaultInfo(files = depset(meshes + [sheet, runways])),
+        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), sheet = depset([sheet])),
+        LandmarkInfo(entry = entry, meshes = meshes + [sheet]),
+    ]
+
+aerodrome = rule(
+    implementation = _aerodrome_impl,
+    doc = """An airport as it is drawn, from its description: `<name>.pnt`, the pavement and
+the paint on it; `<name>.<level>.lmk`, what stands on it, for each tolerance; and
+`<name>.runways.json`, where flights start (session/src/airport.rs).
+
+Beside them, in output groups of their own: `plan`, `<name>.plan.json`, the
+description with what it leaves open filled by rules, each number with what it
+rests on; and `entry`, `<name>.landmark.json`, for `landmark_index`.
+`landmark/src/aerodrome.rs` has the rules.""",
+    attrs = {
+        "airport": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `airport`."),
+        "tolerances": attr.string_list(
             default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
             doc = "How far each level of detail may be from the finest, m, finest first.",
         ),

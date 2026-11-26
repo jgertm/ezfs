@@ -6,7 +6,7 @@
 
 use glam::{DMat3, DQuat, DVec2, DVec3, Mat4, Vec3};
 use model::{Articulation, Leg, Model};
-use render::{Ground, Light, Runway, View};
+use render::{Ground, Light, View};
 use sim::geodesy::{self, meridian_radius, normal_radius};
 use sim::{Aircraft, Earth};
 
@@ -260,14 +260,10 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
             east: pattern_east.as_vec3(),
             north: pattern_north.as_vec3(),
             camera: DVec2::new(from_site.dot(pattern_east), from_site.dot(pattern_north)),
-            runway: Runway {
-                heading: site.heading,
-                length: site.length,
-                width: site.width,
-            },
         },
         terrain: Vec::new(),
         // Chosen by the page: landmarks.rs.
         landmarks: Vec::new(),
+        paints: Vec::new(),
     }
 }

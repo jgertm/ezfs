@@ -18,6 +18,7 @@ credits(
     binary = "//app:app_wasm",
     sources = [
         "@chrome//:credits.toml",
+        "@faa_nasr//:credits.toml",
         "@fhwa_nbi//:credits.toml",
         "@geoids//:credits.toml",
         "@natural_earth//:credits.toml",

@@ -13,6 +13,8 @@ pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
+/// The runways of the airport flights start at: `session::airport`.
+pub const AIRPORT: &str = "assets/airports/kpao.runways.json";
 
 async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     use wasm_bindgen::JsCast;

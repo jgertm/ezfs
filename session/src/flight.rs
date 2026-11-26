@@ -45,6 +45,15 @@ pub struct Flight {
     /// Carried, not flown: see `carry`.
     #[serde(default)]
     pub carried: bool,
+    /// Whether the parking brake is set: the wheel brakes are held on
+    /// whatever the pilot's feet do. A flight that starts on a runway
+    /// starts with it set, as an aircraft lined up is held, because a
+    /// real runway is not level: the first 80 m of Palo Alto's 31 fall
+    /// 0.7%, and a 172 at idle with its brakes off rolls down that. It
+    /// comes off for good when the pilot first opens the throttle or
+    /// touches the brakes.
+    #[serde(default)]
+    pub parking_brake: bool,
 }
 
 impl Flight {
@@ -64,6 +73,7 @@ impl Flight {
             weather: Weather::STANDARD,
             loads: None,
             carried: false,
+            parking_brake: true,
         }
     }
 
@@ -81,6 +91,7 @@ impl Flight {
         Flight {
             state: State::at(start, site.heading, approach_speed(ac)).airborne(ac, &controls),
             controls,
+            parking_brake: false,
             ..Flight::on_runway(ac, earth, site)
         }
     }
@@ -170,6 +181,10 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
         return carry(ac, earth, flight, dt);
     }
     let controls = input::controls(&flight.controls, inputs, dt);
+    // The parking brake holds until the pilot opens the throttle or
+    // touches the brakes, and is then off.
+    let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;
+    let controls = Controls { brake: if parking_brake { 1.0 } else { controls.brake }, ..controls };
     let time = flight.leftover + dt;
     let steps = (time / DT).floor();
     let state = (0..steps as usize)
@@ -192,6 +207,7 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
             + follow * angle_between(flight.chase_heading, heading),
         leftover: time - steps * DT,
         utc: flight.utc + simulated,
+        parking_brake,
         ..*flight
     }
 }

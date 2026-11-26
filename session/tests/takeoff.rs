@@ -7,7 +7,7 @@
 //! That the page itself calls the same step with the keys a browser
 //! reports is `//app:keyboard_test`'s and `//app:pc21_test`'s to show.
 
-use session::airport::{self, KPAO, Site};
+use session::airport::{Airport, Site};
 use session::flight::Flight;
 use session::pilot::{World, accelerate, airborne, clear, climb, press, rotate, run_up, turned, wait};
 use sim::{Aircraft, Earth, Telemetry, telemetry};
@@ -20,6 +20,14 @@ fn aircraft(id: &str) -> Aircraft {
     let path = format!("assets/aircraft/{id}/flight.json");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// Palo Alto's runway 31, as the build has it from the FAA's record:
+/// what the page starts on.
+fn runway_31() -> Site {
+    let path = "assets/airports/kpao.runways.json";
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    Airport::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}")).site("31").expect("a runway")
 }
 
 fn seen(world: &World, flight: &Flight) -> Telemetry {
@@ -42,7 +50,7 @@ fn on_the_runway(world: &World, flight: &Flight) {
 
 #[test]
 fn the_172_takes_off_and_climbs_at_its_best_rate_speed() -> Result<(), String> {
-    let (ac, site) = (aircraft("c172sp"), airport::site(&KPAO));
+    let (ac, site) = (aircraft("c172sp"), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let runway = site.heading;
 
@@ -116,7 +124,7 @@ fn the_172_takes_off_and_climbs_at_its_best_rate_speed() -> Result<(), String> {
 
 #[test]
 fn the_pc21_takes_off_raises_its_gear_and_climbs() -> Result<(), String> {
-    let (ac, site) = (aircraft("pc21"), airport::site(&KPAO));
+    let (ac, site) = (aircraft("pc21"), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let runway = site.heading;
 

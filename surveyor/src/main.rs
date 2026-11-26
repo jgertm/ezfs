@@ -1,8 +1,12 @@
 //! Measures landmarks from source data. See `landmark/defs.bzl` for the
 //! rules that run it, and `landmark` for what it writes.
 
+mod airport;
 mod axis;
 mod datum;
+mod faa;
+mod grid;
+mod pictures;
 mod lidar;
 mod measure;
 mod nbi;
@@ -97,6 +101,80 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
         /// The survey's files, LAS or LAZ.
+        #[arg(required = true)]
+        lidar: Vec<PathBuf>,
+    },
+    /// Find an airport's record in the FAA's airport data.
+    FaaAirport {
+        /// The FAA's identifier for it: PAO.
+        #[arg(long)]
+        ident: String,
+        /// The tables of one cycle: APT_BASE.csv, APT_RWY.csv and APT_RWY_END.csv.
+        #[arg(long)]
+        base: PathBuf,
+        #[arg(long)]
+        runways: PathBuf,
+        #[arg(long)]
+        ends: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Measure an airport.
+    Airport {
+        /// The airport's record, from faa-airport.
+        #[arg(long)]
+        record: PathBuf,
+        /// A piece of OpenStreetMap with the airport in it, from osm-extract.
+        #[arg(long)]
+        osm: PathBuf,
+        /// GEOID18, the geoid model of the record's elevations and of the survey's heights.
+        #[arg(long)]
+        geoid18: PathBuf,
+        /// The survey's name.
+        #[arg(long)]
+        survey: String,
+        #[arg(long)]
+        out: PathBuf,
+        /// The survey's files, LAS or LAZ.
+        #[arg(required = true)]
+        lidar: Vec<PathBuf>,
+    },
+    /// The heights of a measured airport's runways in another survey.
+    AirportHeights {
+        /// The airport, from the airport command.
+        #[arg(long)]
+        airport: PathBuf,
+        #[arg(long)]
+        geoid18: PathBuf,
+        #[arg(long)]
+        survey: String,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(required = true)]
+        lidar: Vec<PathBuf>,
+    },
+    /// Pictures of what a lidar survey has of a place, to look at: how
+    /// strongly the ground sends the pulse back, what stands on it and
+    /// how each cell's returns are classified.
+    LidarPictures {
+        /// The middle of the pictures: latitude and longitude, degrees.
+        #[arg(long, value_delimiter = ',', allow_negative_numbers = true, required = true)]
+        centre: Vec<f64>,
+        /// How far the pictures reach east and west, and north and south, of it, m.
+        #[arg(long, value_delimiter = ',', required = true)]
+        reach: Vec<f64>,
+        /// A pixel's side, m.
+        #[arg(long, default_value_t = 0.5)]
+        cell: f64,
+        #[arg(long)]
+        geoid18: PathBuf,
+        /// Where to write the three pictures, PNG.
+        #[arg(long)]
+        intensity: PathBuf,
+        #[arg(long)]
+        height: PathBuf,
+        #[arg(long)]
+        classes: PathBuf,
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
     },
@@ -209,6 +287,60 @@ fn run(command: Command) -> Result<(), String> {
                 inventory,
             };
             write(&out, &bridge)
+        }
+        Command::FaaAirport { ident, base, runways, ends, out } => write(&out, &faa::facility(&base, &runways, &ends, &ident)?),
+        Command::Airport { record, osm, geoid18, survey, out, lidar } => {
+            let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
+            let extract = Extract::from_json(&read(&osm)?)?;
+            let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
+            let geoid = source::load(&geoid18, around)?.ok_or(format!("{}: does not reach the airport", geoid18.display()))?;
+            let (plan, bounds, reference) = airport::frame(&facility, &extract, &geoid)?;
+            let returns = lidar::within(&lidar, &plan, bounds, &geoid18)?;
+            if returns.adjustment != Nad83::Adjustment2011 {
+                return Err(format!("{}: an airport is placed only by a survey in NAD 83(2011)", returns.crs));
+            }
+            let grid = grid::Grid::new(plan, bounds, airport::CELL, &returns.returns);
+            let given = airport::Given { facility, extract: &extract, geoid18: &geoid, survey };
+            write(&out, &airport::measure(given, plan, reference, &grid, returns.crs, returns.returns.len() as u64)?)
+        }
+        Command::AirportHeights { airport, geoid18, survey, out, lidar } => {
+            use landmark::airport::{Airport, Heights, RunwayHeights};
+            let airport = Airport::from_json(&read(&airport)?)?;
+            let mut crs = String::new();
+            let runways = airport
+                .runways
+                .iter()
+                .map(|runway| {
+                    let line = runway.line();
+                    let stations: Vec<f64> = runway.surveyed.iter().flat_map(|s| &s.sections).map(|s| s.station).filter(|s| (0.0..=line.length).contains(s)).collect();
+                    let points: Vec<Geodetic> = stations.iter().map(|&s| geodesy::from_ecef(airport.plan.on_ellipsoid(line.at(s, 0.0), 0.0))).collect();
+                    let returns = lidar::near(&lidar, &points, 3.0, &geoid18)?;
+                    crs = returns.crs.clone();
+                    // Each ground return to the section it is nearest,
+                    // if within 2 m of the line and of the station.
+                    let mut heights: Vec<Vec<f64>> = vec![Vec::new(); stations.len()];
+                    for r in returns.returns.iter().filter(|r| r.class == lidar::class::GROUND) {
+                        let (station, offset) = line.of(airport.plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height })).truncate());
+                        let nearest = stations.iter().enumerate().min_by(|a, b| (a.1 - station).abs().total_cmp(&(b.1 - station).abs()));
+                        if let Some((n, at)) = nearest.filter(|(_, at)| (*at - station).abs() <= 2.0 && offset.abs() <= 2.0) {
+                            let _ = at;
+                            heights[n].push(r.height);
+                        }
+                    }
+                    let sections = stations.iter().zip(heights).map(|(&station, h)| (station, if h.len() >= 5 { measure::median(h.clone()) } else { None }, h.len() as u32)).collect();
+                    Ok(RunwayHeights { id: runway.id.clone(), sections })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            write(&out, &Heights { survey, crs, runways })
+        }
+        Command::LidarPictures { centre, reach, cell, geoid18, intensity, height, classes, lidar } => {
+            let (&[lat, lon], &[east, north]) = (&centre[..], &reach[..]) else {
+                return Err("--centre is a latitude and a longitude, --reach metres east and north".into());
+            };
+            let plan = landmark::plan::Plan::at(Geodetic::from_degrees(lat, lon, 0.0));
+            let survey = lidar::within(&lidar, &plan, [-east, -north, east, north], &geoid18)?;
+            let grid = grid::Grid::new(plan, [-east, -north, east, north], cell, &survey.returns);
+            pictures::write(&grid, &intensity, &height, &classes)
         }
         Command::Profile { bridge, geoid18, survey: survey_name, out, lidar } => {
             let bridge = Bridge::from_json(&read(&bridge)?)?;

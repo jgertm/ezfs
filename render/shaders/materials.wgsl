@@ -18,7 +18,8 @@
 //   colour boxes is 0.35 and 0.25; worn paint on a road is between
 //   that and the 0.8 of the fresh material.
 // - Paint on steel and galvanized steel are a mid grey and a dull zinc
-//   grey: chosen.
+//   grey, a hangar's painted sheet metal a pale warm grey, roofing a
+//   dark one and a wind cone orange: chosen.
 // - An unsealed road 0.26, a light dry soil: Oke, "Boundary Layer
 //   Climates", 2nd edition, 1987, table 1.1 has soils from 0.05, dark
 //   and wet, to 0.40, light and dry. Its colour, and a railway's
@@ -34,6 +35,9 @@ const MATERIAL_PAINTED_STEEL = 2u;
 const MATERIAL_GALVANIZED_STEEL = 3u;
 const MATERIAL_GRAVEL = 4u;
 const MATERIAL_BALLAST = 5u;
+const MATERIAL_PAINTED_METAL = 6u;
+const MATERIAL_ROOFING = 7u;
+const MATERIAL_WINDSOCK = 8u;
 
 // A line painted along a road surface: `landmark::mesh::Line`.
 struct PaintedLine {
@@ -139,6 +143,25 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
             // Crushed stone, stained along the rails.
             let ballast = vec3f(0.22, 0.20, 0.18) * (1.0 + 0.5 * mottle);
             return Surface(ballast, 0.0, 0.95, 0.04);
+        }
+        case MATERIAL_PAINTED_METAL: {
+            // A hangar's sheet metal under a pale paint, its ribs 0.3 m
+            // apart across the sheets, streaked a little where rain
+            // runs down a wall.
+            let rib = 0.06 * (step(0.85, fract(texture.y / 0.3)) - 0.15) * material_visible(0.3, footprint.y);
+            let streak = (material_noise(foot, 13u) - 0.5) * material_visible(0.5, grain) * steep;
+            let metal = vec3f(0.52, 0.51, 0.47) * (1.0 + 0.15 * mottle + 0.2 * streak - rib);
+            return Surface(metal, 0.0, 0.5, 0.04);
+        }
+        case MATERIAL_ROOFING: {
+            // A roof's membrane or felt, weathered and patchy.
+            let roofing = vec3f(0.20, 0.20, 0.19) * (1.0 + 0.5 * mottle);
+            return Surface(roofing, 0.0, 0.9, 0.04);
+        }
+        case MATERIAL_WINDSOCK: {
+            // The orange of a wind cone's fabric (FAA AC 150/5345-27
+            // allows orange, yellow or white).
+            return Surface(vec3f(0.75, 0.22, 0.03), 0.0, 0.9, 0.04);
         }
         default: {
             // Galvanized steel, weathered: zinc gone dull.

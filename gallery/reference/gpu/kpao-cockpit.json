@@ -7,11 +7,11 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1993790,
-  "draw_calls": 238,
-  "memory_mib": 300,
+  "triangles": 1989852,
+  "draw_calls": 234,
+  "memory_mib": 295,
   "bytes_written": 58083332,
-  "overdraw": 1.436,
+  "overdraw": 1.519,
   "fragment_operations": null,
   "passes": [
     {
@@ -48,8 +48,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 232,
-      "triangles": 1974849,
+      "draw_calls": 228,
+      "triangles": 1970911,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 51609600
@@ -103,9 +103,9 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2698,
-      "texture_reads": 16,
-      "coverage": 0.911
+      "operations": 3692,
+      "texture_reads": 17,
+      "coverage": 0.992
     },
     {
       "name": "aircraft",
@@ -119,14 +119,14 @@
       "pass": "scene",
       "operations": 181,
       "texture_reads": 2,
-      "coverage": 0.485
+      "coverage": 0.486
     },
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 806,
+      "operations": 932,
       "texture_reads": 4,
-      "coverage": 0.002
+      "coverage": 0.003
     },
     {
       "name": "stars",

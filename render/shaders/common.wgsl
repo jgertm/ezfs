@@ -68,11 +68,6 @@ struct Frame {
     // The camera's position along those axes, m. xy: from the pattern
     // origin, zw: the same wrapped to keep precision for fine detail.
     ground_camera: vec4f,
-    // The runway, in pattern coordinates. xy: unit vector across it,
-    // zw: along it.
-    runway_axes: vec4f,
-    // x: half width, y: half length, m.
-    runway_size: vec4f,
     // x: what luminance in cd/m² is multiplied by before it is stored:
     // the camera's exposure, `render::exposure`.
     exposure: vec4f,

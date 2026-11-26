@@ -398,6 +398,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     drop(cache);
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     roads::request(&app.roads, paved.fetch.iter().copied());
+    landmarks::request_paint(&app.landmarks, standing.fetch_paint.iter().copied());
     if !complete && !app.exposure_held {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
@@ -491,6 +492,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
+            paints: standing.paints.iter().map(|&n| n as u64).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
             ..view
@@ -1263,18 +1265,19 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, (landmarks, roads), credits)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, (landmarks, roads), credits, airport)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
             assets::load_bytes(assets::GEOID),
             tiles::open(),
         ),
-        futures_util::future::try_join4(
+        futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
             futures_util::future::try_join(landmarks::open(), roads::open()),
             assets::credits(),
+            assets::load_text(assets::AIRPORT),
         ),
     )
     .await?;
@@ -1309,7 +1312,8 @@ async fn run() -> Result<(), JsValue> {
 
     // The ground under the runway has to be there before an aircraft can
     // be stood on it.
-    let site = airport::site(&airport::KPAO);
+    let airport = airport::Airport::from_json(&airport).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
+    let site = airport.site(start::RUNWAY).ok_or_else(|| error(format!("{}: no runway", assets::AIRPORT)))?;
     let (lat, lon) = start::place(&start, &site);
     tiles::load_at(&terrain, lat, lon).await?;
     mark(&window, "ground");

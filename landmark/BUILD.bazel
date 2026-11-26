@@ -8,6 +8,7 @@ rust_library(
     deps = [
         "//geodesy",
         "//terrain",
+        "@crates//:earcutr",
         "@crates//:glam",
         "@crates//:miniz_oxide",
         "@crates//:serde",

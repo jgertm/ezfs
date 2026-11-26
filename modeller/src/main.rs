@@ -6,9 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
+use landmark::airport::Airport;
 use landmark::bridge::Bridge;
-use landmark::index::{Entry, Index, Level};
-use landmark::{girder, index};
+use landmark::index::{Entry, Index, Level, Paint};
+use landmark::{aerodrome, girder, index};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -40,6 +41,32 @@ enum Command {
         #[arg(long, value_delimiter = ',', required = true)]
         out: Vec<PathBuf>,
         /// Where each mesh will be served, from the site's root.
+        #[arg(long, value_delimiter = ',', required = true)]
+        path: Vec<String>,
+    },
+    /// An airport: its plan, its sheet of pavement and paint, the shape
+    /// of what stands on it at each tolerance, where flights start,
+    /// and its entry for the list of landmarks.
+    Airport {
+        /// The airport as measured, from `surveyor airport`.
+        #[arg(long)]
+        airport: PathBuf,
+        #[arg(long)]
+        plan: PathBuf,
+        #[arg(long)]
+        entry: PathBuf,
+        /// Where to write the sheet, and where it will be served.
+        #[arg(long)]
+        sheet: PathBuf,
+        #[arg(long)]
+        sheet_path: String,
+        /// Where to write the runways flights start from.
+        #[arg(long)]
+        runways: PathBuf,
+        #[arg(long, value_delimiter = ',', required = true)]
+        tolerances: Vec<f64>,
+        #[arg(long, value_delimiter = ',', required = true)]
+        out: Vec<PathBuf>,
         #[arg(long, value_delimiter = ',', required = true)]
         path: Vec<String>,
     },
@@ -108,6 +135,70 @@ fn run(command: Command) -> Result<(), String> {
                         [id.level as u32, id.x, id.y]
                     },
                     levels,
+                    paint: None,
+                },
+            )
+        }
+        Command::Airport { airport, plan, entry, sheet, sheet_path, runways, tolerances, out, path } => {
+            if tolerances.len() != out.len() || out.len() != path.len() {
+                return Err("as many --out and --path as --tolerances".into());
+            }
+            if tolerances.windows(2).any(|w| w[0] >= w[1]) || tolerances[0] <= 0.0 {
+                return Err("tolerances grow from the finest, and are more than nothing".into());
+            }
+            let airport = Airport::from_json(&read(&airport)?)?;
+            let made = aerodrome::plan(&airport)?;
+            write(&plan, &made)?;
+            let painted = aerodrome::sheet(&airport, &made)?;
+            let sheet_bytes = painted.encode();
+            fs::write(&sheet, &sheet_bytes).map_err(|e| format!("{}: {e}", sheet.display()))?;
+            // Where flights start: the record's runways, in WGS 84.
+            let end = |end: &landmark::airport::RunwayEnd| {
+                let at = geodesy::from_ecef(glam::DVec3::from_array(end.position));
+                session::airport::End { id: end.id.clone(), lat: at.lat.to_degrees(), lon: at.lon.to_degrees(), displaced: end.displaced }
+            };
+            write(
+                &runways,
+                &session::airport::Airport {
+                    name: airport.name.clone(),
+                    ident: airport.ident.clone(),
+                    runways: airport.runways.iter().map(|r| session::airport::Runway { width: r.width, ends: [end(&r.ends[0]), end(&r.ends[1])] }).collect(),
+                },
+            )?;
+            let mut levels = Vec::new();
+            let mut finest = None;
+            for ((&tolerance, out), path) in tolerances.iter().zip(&out).zip(path) {
+                let model = aerodrome::model(&airport, &made, tolerance)?;
+                let bytes = model.encode();
+                fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+                let mesh = model.mesh();
+                levels.push(Level {
+                    tolerance,
+                    path,
+                    bytes: bytes.len() as u64,
+                    inflated: model.inflated_size() as u64,
+                    digest: index::digest(&bytes),
+                    triangles: mesh.indices.len() as u64 / 3,
+                });
+                finest.get_or_insert(mesh);
+            }
+            let (centre, half) = aerodrome::bounds(&airport, &painted, &finest.expect("a level"));
+            let radius = half.iter().map(|axis| axis.length_squared()).sum::<f64>().sqrt();
+            let id = index::owner(centre, radius);
+            write(
+                &entry,
+                &Entry {
+                    name: format!("{} airport", airport.name),
+                    attribution: airport.attribution.clone(),
+                    centre: centre.to_array(),
+                    half: half.map(|axis| axis.to_array()),
+                    radius,
+                    // Its widest runway: when that is a sixteenth of a
+                    // pixel there is nothing left to see of an airport.
+                    thickness: airport.runways.iter().map(|r| r.width).fold(1.0, f64::max),
+                    tile: [id.level as u32, id.x, id.y],
+                    levels,
+                    paint: Some(Paint { path: sheet_path, bytes: sheet_bytes.len() as u64, digest: index::digest(&sheet_bytes), shapes: painted.shapes.len() as u64 }),
                 },
             )
         }

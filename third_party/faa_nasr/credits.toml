@@ -1,0 +1,7 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "NASR 28-day subscription, airport data"
+provider = "U.S. Federal Aviation Administration"
+licence = "Public domain"
+url = "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/"
+use = "Airports: where their runways' ends are, how long and wide they are, their surfaces, markings and lights."

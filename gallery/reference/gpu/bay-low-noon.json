@@ -7,9 +7,9 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1441854,
-  "draw_calls": 241,
-  "memory_mib": 314,
+  "triangles": 1442201,
+  "draw_calls": 242,
+  "memory_mib": 315,
   "bytes_written": 58083332,
   "overdraw": 1.754,
   "fragment_operations": null,
@@ -48,8 +48,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 235,
-      "triangles": 1422913,
+      "draw_calls": 236,
+      "triangles": 1423260,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 51609600
@@ -103,8 +103,8 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2698,
-      "texture_reads": 16,
+      "operations": 3692,
+      "texture_reads": 17,
       "coverage": 1.231
     },
     {
@@ -124,7 +124,7 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 806,
+      "operations": 932,
       "texture_reads": 4,
       "coverage": 0.001
     },

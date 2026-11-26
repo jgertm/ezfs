@@ -98,8 +98,18 @@ pub mod material {
     pub const PAINTED_STEEL: u8 = 2;
     /// Galvanized steel: poles, railings.
     pub const GALVANIZED_STEEL: u8 = 3;
+    /// Graded earth and gravel, and a railway's crushed stone: the
+    /// roads' (`road::class::Surface`), which no mesh is made of yet.
+    pub const GRAVEL: u8 = 4;
+    pub const BALLAST: u8 = 5;
+    /// Sheet metal under paint: a hangar's walls and roof.
+    pub const PAINTED_METAL: u8 = 6;
+    /// A roof's membrane or felt, weathered.
+    pub const ROOFING: u8 = 7;
+    /// The orange fabric of a wind cone.
+    pub const WINDSOCK: u8 = 8;
     /// How many there are.
-    pub const COUNT: u8 = 4;
+    pub const COUNT: u8 = 9;
 }
 
 /// The colours of a painted line.

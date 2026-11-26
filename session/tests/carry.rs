@@ -4,7 +4,7 @@
 //! every time.
 
 use input::{Inputs, Keys, Tracking};
-use session::airport::{self, KPAO};
+use session::airport::{Airport, Site};
 use session::flight::{Flight, tick};
 use sim::geodesy::{Geodetic, from_ecef};
 use sim::{Aircraft, Controls, Earth, State, telemetry};
@@ -15,6 +15,13 @@ fn aircraft() -> Aircraft {
     let path = "assets/aircraft/c172sp/flight.json";
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// Palo Alto's runway 31, as the build has it from the FAA's record.
+fn runway_31() -> Site {
+    let path = "assets/airports/kpao.runways.json";
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    Airport::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}")).site("31").expect("a runway")
 }
 
 /// A carried flight `steps` sixtieths of a second on, with nobody at
@@ -28,7 +35,7 @@ fn carried(ac: &Aircraft, flight: Flight, steps: usize) -> Flight {
 /// In the air over 37.5 N 122.1 W at 900 m, heading 320 at 60 m/s, the
 /// nose `pitch` degrees up.
 fn airborne(ac: &Aircraft, pitch: f64) -> Flight {
-    let site = airport::site(&KPAO);
+    let site = runway_31();
     let place = Geodetic::from_degrees(37.5, -122.1, 900.0);
     let level = State::at(place, 320f64.to_radians(), 60.0).airborne(ac, &Controls::default());
     // Nose up is a turn about the body's right, as the page's start has it.
@@ -77,7 +84,7 @@ fn frame_n_is_the_same_however_it_is_reached() {
 #[test]
 fn a_carried_flight_on_the_ground_rolls_on_its_wheels() {
     let ac = aircraft();
-    let site = airport::site(&KPAO);
+    let site = runway_31();
     let parked = Flight::on_runway(&ac, EARTH, &site);
     let rolling = State::at(from_ecef(parked.state.pos), site.heading, 20.0).vel;
     let start = Flight { state: State { vel: rolling, ..parked.state }, carried: true, ..parked };

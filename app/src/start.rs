@@ -127,6 +127,10 @@ impl Default for Start {
     }
 }
 
+/// The end of the runway that flights start from: Palo Alto's 31, the
+/// one in use in the prevailing wind.
+pub const RUNWAY: &str = "31";
+
 /// The wind the page's flights start in, unless the address says
 /// otherwise: where it blows from, degrees true, and its speed, kt. A
 /// placeholder until the weather comes from data or from a generated
@@ -319,6 +323,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
                 ..state
             },
             controls,
+            parking_brake: false,
             ..on_runway
         }
     } else {
