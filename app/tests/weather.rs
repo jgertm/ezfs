@@ -2,7 +2,7 @@
 //! Chrome: a wind on the nose of the aircraft standing on the runway
 //! shows on its airspeed indicator and not over the ground, and the
 //! night preset puts the sun below the horizon and the picture in the
-//! dark. Also the help panel: hidden behind a hint, shown by "?" as the
+//! dark, settled again at the exposure of a page opened at night. Also the help panel: hidden behind a hint, shown by "?" as the
 //! character (Shift and Slash here), listing the menus' keys from the
 //! binding table, and closed by Escape.
 
@@ -22,6 +22,18 @@ fn text(chrome: &mut browser::Chrome, id: &str) -> io::Result<String> {
 fn shown(chrome: &mut browser::Chrome, id: &str) -> io::Result<bool> {
     let value = chrome.evaluate(&format!("getComputedStyle(document.getElementById({id:?})).display !== 'none'"))?;
     Ok(value == serde_json::json!(true))
+}
+
+/// A pixel to read, for the exposure the picture settled at.
+const PROBE: &str = "320,240";
+
+/// The exposure the picture has settled at, EV100, once it has.
+fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
+    chrome.wait_for(
+        "document.body.dataset.settled === 'true' && document.body.dataset.probe !== undefined",
+        Duration::from_secs(900),
+    )?;
+    page::number(chrome, "JSON.parse(document.body.dataset.probe).ev100")
 }
 
 #[test]
@@ -46,7 +58,7 @@ fn the_help_shows_on_a_question_mark() -> io::Result<()> {
 #[test]
 fn wind_and_time_of_day() -> io::Result<()> {
     // Noon at Palo Alto on the June solstice is 20:10 UTC.
-    let (_server, chrome) = &mut open("still&date=2026-06-21&time=20:10")?;
+    let (_server, chrome) = &mut open(&format!("still&probe={PROBE}&date=2026-06-21&time=20:10"))?;
     let heading: f64 = text(chrome, "hdg")?.parse().unwrap();
     assert_eq!(text(chrome, "ias")?, "0");
     let day = brightness(chrome)?;
@@ -76,11 +88,20 @@ fn wind_and_time_of_day() -> io::Result<()> {
     assert_eq!(fields, serde_json::json!(["2026-06-22", "08:10"]), "{fields}");
     let night = page::number(chrome, "Number(document.getElementById('menu-sun').dataset.elevation)")?;
     assert!((night + (90.0 - 37.46 - 23.44)).abs() < 1.0, "the sun {night} degrees up at midnight");
+    let noon_ev = exposure(chrome)?;
     click(chrome, "#menu [data-action=apply]")?;
+    // A new time is a new picture: the page says at once that it is not
+    // settled, and settles again at the night's own exposure, the one a
+    // page opened at that time settles at, not the noon's it was at.
+    assert_eq!(chrome.evaluate("document.body.dataset.settled")?, serde_json::json!("false"));
     frames(chrome, 1)?;
     let utc = flight(chrome)?["utc"].as_f64().unwrap();
     assert!((utc - 1_782_115_800.0).abs() < 60.0, "the clock says {utc}");
-    frames(chrome, 10)?;
+    let night_ev = exposure(chrome)?;
+    let (_night_server, fresh) = &mut open(&format!("still&probe={PROBE}&date=2026-06-22&time=08:10"))?;
+    let fresh_ev = exposure(fresh)?;
+    assert!(night_ev < noon_ev - 5.0, "exposed at EV {night_ev} at night against {noon_ev} at noon");
+    assert!((night_ev - fresh_ev).abs() < 0.05, "exposed at EV {night_ev} after the change, {fresh_ev} when opened at night");
     let dark = brightness(chrome)?;
     // The exposure follows the light as an eye does, so night is not as
     // much darker on the screen as it is in lux; but it is darker.

@@ -59,11 +59,26 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     Ok(())
 }
 
+/// The exposure the picture has settled at, EV100, once it has.
+fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
+    chrome.wait_for(
+        "document.body.dataset.settled === 'true' && document.body.dataset.probe !== undefined",
+        Duration::from_secs(900),
+    )?;
+    Ok(chrome.evaluate("JSON.parse(document.body.dataset.probe).ev100")?.as_f64().unwrap_or(f64::NAN))
+}
+
 #[test]
 fn picking_another_aircraft_flies_its_files() -> io::Result<()> {
     const LIST: &str = "app/test_aircraft/aircraft.json";
-    let (_server, chrome) = &mut open(&format!("still&manifest={LIST}"))?;
+    let (_server, chrome) = &mut open(&format!("still&probe=320,240&manifest={LIST}"))?;
     assert_eq!(flight(chrome)?["aircraft"], "Cessna 172S Skyhawk SP");
+    let before = exposure(chrome)?;
+    // Whether the page has said that its picture is not settled since.
+    chrome.evaluate(
+        "window.unsettled = false; new MutationObserver(() => { if (document.body.dataset.settled === 'false') window.unsettled = true; })
+            .observe(document.body, { attributes: true, attributeFilter: ['data-settled'] }); true",
+    )?;
     // The page's record of what it fetched fills up with terrain; start
     // it afresh, and give it room.
     chrome.evaluate("performance.clearResourceTimings(); performance.setResourceTimingBufferSize(100000); true")?;
@@ -77,6 +92,11 @@ fn picking_another_aircraft_flies_its_files() -> io::Result<()> {
     assert_eq!(menu(chrome)?, "");
     assert!(fetched(chrome, "app/test_aircraft/test.glb")?, "the model was not fetched");
     assert!(fetched(chrome, "app/test_aircraft/flight.json")?, "the flight model was not fetched");
+    // A new aircraft is a new picture, settled again: here at the same
+    // exposure, the test aircraft being the 172S under another name.
+    let after = exposure(chrome)?;
+    assert_eq!(chrome.evaluate("window.unsettled")?, serde_json::json!(true), "the picture never stopped being settled");
+    assert!((after - before).abs() < 0.05, "exposed at EV {after} after the change, {before} before");
 
     // The weight and balance menu is the new aircraft's.
     press(chrome, "KeyB")?;

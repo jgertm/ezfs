@@ -343,21 +343,11 @@ fn frame(app: &mut App, now: f64) {
         app.picture_from = app.renderer.frame();
     }
     let settled = complete && app.exposure.settled;
-    if settled != app.settled {
-        app.settled = settled;
-        set_body(&app.window, "data-settled", Some(&settled.to_string()));
-        if !settled {
-            // What was measured was of a picture that is no longer the one.
-            let Measuring { overdraw, frames, .. } = app.measuring;
-            let probe = std::mem::take(&mut app.measuring.probe);
-            app.measuring = Measuring {
-                overdraw,
-                frames,
-                probe,
-                ..Measuring::default()
-            };
-            set_body(&app.window, "data-stats", None);
-        }
+    if settled && !app.settled {
+        app.settled = true;
+        set_body(&app.window, "data-settled", Some("true"));
+    } else if !settled && app.settled {
+        unsettle(app);
     }
 
     app.frame += 1;
@@ -444,6 +434,42 @@ fn frame(app: &mut App, now: f64) {
         }
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
+}
+
+/// Tells the page and its tools that the picture is no longer settled:
+/// what was measured was of a picture that is no longer the one.
+fn unsettle(app: &mut App) {
+    app.settled = false;
+    set_body(&app.window, "data-settled", Some("false"));
+    let Measuring { overdraw, frames, .. } = app.measuring;
+    let probe = std::mem::take(&mut app.measuring.probe);
+    app.measuring = Measuring {
+        overdraw,
+        frames,
+        probe,
+        ..Measuring::default()
+    };
+    set_body(&app.window, "data-stats", None);
+    set_body(&app.window, "data-probe", None);
+}
+
+/// Starts the picture afresh after a change that is a cut, not something
+/// the eye watches happen: another time of day, other weather, another
+/// aircraft, a new start. The meter's readings of frames drawn before it
+/// are of another picture and are not used; the first reading after it
+/// sets the exposure at once, as a page's first picture's does; and the
+/// page is told at once that the picture is not settled, so that nothing
+/// takes the frames in between, at the old exposure, for the new picture.
+fn repicture(app: &mut App) {
+    app.picture_from = app.renderer.frame();
+    app.exposure = render::metering::Exposure {
+        metered: false,
+        settled: false,
+        ..app.exposure
+    };
+    if app.settled {
+        unsettle(app);
+    }
 }
 
 /// Tells the tools that measure the page what a frame of the complete
@@ -675,6 +701,9 @@ fn obey(app: &mut App, command: Command) {
     });
     drop(cache);
     app.flight = flight;
+    if matches!(command, Command::StartOnRunway | Command::StartInAir) {
+        repicture(app);
+    }
 }
 
 fn toggle_help(window: &Window) {
@@ -773,6 +802,12 @@ fn apply_menu(app: &mut App) {
         }
         Some(Menu::Weather) => {
             let (utc, weather) = weather_in_fields(app);
+            // The wind changes nothing drawn; the time, the temperature
+            // and the pressure change the sky and the light.
+            let air = |w: &sim::atmosphere::Weather| (w.temperature_offset, w.sea_level_pressure);
+            if utc != app.flight.utc || air(&weather) != air(&app.flight.weather) {
+                repicture(app);
+            }
             app.flight.weather = weather;
             if utc != app.flight.utc {
                 app.flight.utc = utc;
@@ -864,6 +899,7 @@ async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
         ..flight
     };
     remember_aircraft(&app.window, id);
+    repicture(app);
     show_menu(app, None);
     Ok(())
 }

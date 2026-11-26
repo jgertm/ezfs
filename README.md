@@ -643,7 +643,13 @@ they are free to change, and have not been yet.
   has settled when a frame drawn at it reads as asking for it, and
   readings of frames from before the picture last changed are dropped.
   So where a still picture settles follows from the scene alone, not
-  from how many frames late the readings came back.
+  from how many frames late the readings came back. A change that is a
+  cut rather than something seen to happen (a new time of day,
+  temperature or pressure from the weather menu, another aircraft, a
+  new start with 1 or 2) starts the picture afresh, paused or not: the
+  page says at once that it is not settled, readings of the frames
+  before are dropped, and the first reading after sets the exposure at
+  once, as on a page just opened (`repicture` in `app/src/lib.rs`).
 - **Night vision.** In dim light colour fades and turns blue, as the rods
   take over from the cones (Krawczyk, Myszkowski and Seidel, 2005), in
   `render/shaders/tonemap.wgsl`. It changes colour, not brightness.
