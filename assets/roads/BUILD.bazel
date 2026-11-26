@@ -1,4 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//landmark:defs.bzl", "osm_extract")
 load("//road:defs.bzl", "road_tiles")
 
 # The roads and railways the page draws on the terrain: OpenStreetMap's,
@@ -33,6 +34,20 @@ filegroup(
     output_group = "report",
 )
 
+# The map around Palo Alto's airport with its names, which the tiles
+# do not carry: what the test looks roads up by.
+osm_extract(
+    name = "palo_alto_map",
+    testonly = True,
+    src = "@openstreetmap//:norcal",
+    bounds = [
+        "37.435",
+        "-122.135",
+        "37.470",
+        "-122.100",
+    ],
+)
+
 # The roads as built, read from the files the way a browser reads them.
 rust_library(
     name = "built",
@@ -52,6 +67,7 @@ rust_test(
     size = "medium",
     srcs = ["roads_test.rs"],
     data = [
+        ":palo_alto_map",
         ":report",
         ":roads",
         "//assets/landmarks:dumbarton_bridge",
