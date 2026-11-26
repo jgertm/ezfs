@@ -102,11 +102,6 @@ pub struct Shore {
     pub shapes: Vec<Shape>,
 }
 
-/// Latitude and longitude of a point, degrees.
-pub fn degrees(point: Point) -> (f64, f64) {
-    (point[0] as f64 * UNIT, point[1] as f64 * UNIT)
-}
-
 fn unit(degrees: f64) -> i32 {
     (degrees / UNIT).round() as i32
 }

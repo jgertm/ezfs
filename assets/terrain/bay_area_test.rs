@@ -104,9 +104,9 @@ fn water_is_at_sea_level() {
         ("Pacific off Half Moon Bay", 37.50, -122.90),
         ("Monterey Bay", 36.80, -121.95),
     ] {
-        // The source marks water with a height of exactly zero in the US
-        // height datum, which is a metre from sea level here; the tiles
-        // put it at sea level.
+        // The source has the sea at a height of exactly zero in the US
+        // height datum, a metre from sea level here, or flattened at
+        // the tide a survey met; the tiles put it at sea level.
         let found = height(LEAF_LEVEL, lat, lon);
         assert!(found.abs() < 0.3, "{name}: {found} m");
     }

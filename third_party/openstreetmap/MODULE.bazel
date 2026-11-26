@@ -14,7 +14,9 @@ has every one since 2019. So a snapshot is pinned by that file's date
 and checksum. The files of other days are deleted after a few weeks or
 months; do not pin one. Northern California is the smallest region with
 the bay in it, 630 MB, positions in WGS 84; the build cuts out what it
-wants (landmark/defs.bzl).
+wants: places for the landmarks (landmark/defs.bzl), and the coastline
+and the waters for the terrain (terrain/tiles.bzl), which needs the
+region to hold a coastline across every latitude of a tile set.
 
 To move to a later snapshot, take the next first of January from
 

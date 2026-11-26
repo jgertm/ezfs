@@ -865,6 +865,7 @@ Source data is in various datums, and the tile build converts it:
 | Lidar positions (NOAA Digital Coast) | a UTM zone of NAD 83(2011) | the Transverse Mercator projection undone (Krüger's series, `geodesy::TransverseMercator`), then the same Helmert transformation, inverted (`geodesy::nad83_to_wgs84`) |
 | Lidar heights (NOAA Digital Coast) | NAVD 88 by GEOID18 | plus GEOID18, the model NOAA made them with, then the same transformation |
 | OpenStreetMap positions | "WGS 84", no epoch | none: good to a few metres at best |
+| OpenStreetMap's coastline, as a height | mean high water springs, by convention | none: it bounds what is tidal; the water's edge is where the surveyed ground meets the EGM2008 geoid |
 | National Bridge Inventory positions | not stated | none: used to find a bridge, never to place one |
 
 One thing follows from this that is true of the real world too: published
@@ -1173,6 +1174,44 @@ hidden in the code: the module named says the same.
     camera, as everything else's is, with the water's height above sea
     level; the sun's and the moon's light on the water is worked out at
     the terrain's vertices, as the land's is.
+- **Shores** (`tiler/src/hydro.rs`; Terrain tiles, "Water"):
+  - There is no tide. The sea stands at mean sea level, taken as the
+    EGM2008 geoid, which on this coast is true to a decimetre or two.
+    What the tide covers and uncovers is drawn as it is at mean sea
+    level, always.
+  - A tile's sample is ground or water and nothing else. Tidal flats,
+    salt marsh and salt ponds are landmarks to a pilot, and are drawn
+    as grass, grass and blue water. OpenStreetMap has them
+    (`wetland=tidalflat`, `wetland=saltmarsh`, `landuse=salt_pond`; in
+    the bay only 112 flats are mapped, so mud would rather come from
+    "on the sea's side and above sea level"), and the shore file could
+    carry them. Drawing them needs a kind for every sample: a third
+    plane in the tile format (`terrain/src/codec.rs`), a rule for
+    halving a plane that cannot be averaged, four more bytes in the
+    terrain's vertex, and colours in `terrain.wgsl`, the ponds' from
+    their salinity, which nothing mapped gives.
+  - A still water's level is one survey's, on the day it flew: a
+    reservoir is drawn as full as it was then. A water whose outline
+    holds no surveyed sample, smaller than 10 m or outside the survey,
+    is left out (712 of 11,679 in the bay area), as are 8 whose
+    outlines do not close.
+  - A tidal slough or river mapped as an outline on the land's side of
+    the coastline, and not tagged tidal, keeps the level the survey
+    flattened it at, which at low tide is up to a metre below the sea
+    it opens into: a step in the water where they meet. Only 53 waters
+    in the bay area are tagged tidal. Raising such water to sea level
+    needs to know that it connects to the sea, which the outlines do
+    not say and a search over the grid would.
+  - A running water takes the survey's heights under the map's outline.
+    Where the outline is wider than the water was, it runs up the bank
+    or over the foot of a levee.
+  - The `world` set knows none of this: its water is ETOPO's ocean and
+    the lakes of a table, 600 m to a sample, and everywhere outside the
+    bay area a lake is land.
+  - Three islands of the Delta, 78 km², are dry ground metres below
+    sea level with nothing a sample wide between them and the river:
+    right as drawn, but the flight model's ground has no levee there
+    either.
 - **Landmarks** (`landmark/`, `surveyor/`, `modeller/`; Landmarks,
   below). One bridge is drawn; nothing is flown into yet: a landmark
   has no collision shape, and an aircraft flies through it.
@@ -1384,13 +1423,15 @@ them as they are needed, starting from the two tiles that cover the world.
 
 Known rough edges: lighting shows faint seams at tile edges, because a
 tile's edge normals are worked out without its neighbours; detail pops in
-as finer tiles arrive; lakes that the tiles do not mark as water are
-drawn as land; and so are tidal flats. 3DEP has the mud of the south bay
-as lidar found it at low tide, 0.2 to 0.85 m below sea level and not
-marked as water: under the Dumbarton Bridge only the 500 m of the channel
-are water, and the kilometre of flats either side is drawn as land below
-sea level (`//assets/landmarks:dumbarton_test` walks along it). Ground
-below sea level that connects to the sea should be water.
+as finer tiles arrive; and lakes that the tiles do not mark as water are
+drawn as land, which outside the regional sets is most of them (Terrain
+tiles, "Water").
+
+The water's edge is drawn where a sample's share of water passes a
+half, between samples: the tiles hold shares, not yes or no, so the
+edge follows the map's outline or the ground's contour to a fraction
+of the 10 m between samples. On mud that falls a metre in a kilometre
+the contour of sea level is as ragged as the survey's noise makes it.
 
 ## Terrain tiles
 
@@ -1472,9 +1513,10 @@ There are two sets:
   leaves, cut down to level 13 (about 10 m between samples): 12,285 files
   and 230 MB. From USGS 3DEP elevation data (2.3 GB, pinned in
   `third_party/usgs_3dep`), converted to WGS 84 as described above with
-  the geoid models pinned in `third_party/geoids`. 3DEP marks water with a
-  height of exactly zero; the tiles put it at sea level. Where 3DEP has no
-  data, east of 121 west and out to sea, heights come from ETOPO.
+  the geoid models pinned in `third_party/geoids`. 3DEP does not say
+  what is water; OpenStreetMap's coastline and waters do (Water, below).
+  Where 3DEP has no data, east of 121 west and out to sea, heights come
+  from ETOPO.
 
 A set is built in blocks, one action each, and the files of a block live
 in one directory under `bazel-bin/assets/terrain`:
@@ -1494,16 +1536,115 @@ basin is filled to that height; otherwise the build fails and names the
 lake. The table holds the Great Lakes, Lake Baikal, the Caspian Sea,
 Baker Lake and two sea-level lagoons.
 
-Water is marked where the sources say there is water: the open ocean and
-the lakes in that table for ETOPO, and everything 3DEP marks. A lake that
-ETOPO has at its surface is at the right height but not marked as water,
-because nothing in ETOPO says it is one.
+In the `world` set water is marked where ETOPO and that table say there
+is water: the open ocean and the table's lakes. A lake that ETOPO has
+at its surface is at the right height but not marked as water, because
+nothing in ETOPO says it is one.
 
 What the lake check cannot catch: a lake with no outline, which means small ones
 and, as it turned out, the Caspian, which is in the table by hand; and a
 lake whose bed is itself flat, which looks like a surface and is wrong by
 the lake's depth. Two valley reservoirs are listed as left alone without
 having been checked.
+
+### Water
+
+    bazelisk build //assets/terrain:bay_area_shore   # the coastline and the waters, with their levels
+    bazelisk test //assets/terrain:shore_test        # the tiles' water against the real world
+
+**Elevation data does not say what is water.** 3DEP is the bare earth,
+and over water it is whatever the survey behind each part left there.
+Its older parts have the sea missing, or at a height of exactly zero.
+Its newer parts, from lidar, have every water flattened at the level
+the survey met it, which for tidal water is the tide of that hour and
+steps between flight lines, and tidal mud as bare ground, because at
+low tide that is what a laser sees. The tiles once took the exact zero
+as the mark of water and nothing else. Around the Dumbarton Bridge that
+left 500 m of channel as water and the rest of the south bay as land a
+metre below sea level; over the whole set, 1,264 km² of water was land:
+every tidal flat of the bay, all of Suisun Bay, Tomales Bay, the
+sloughs, a fringe of sea bed along the whole Pacific coast, and every
+lake and reservoir. A height cannot settle it either: Alviso and the
+islands of the Delta are below sea level and dry, behind levees.
+
+**So a map says it.** `tiler shore` (`tiler/src/shore.rs`) cuts out of
+OpenStreetMap, the snapshot the landmarks use:
+
+- the **coastline**, `natural=coastline`, which by OpenStreetMap's
+  convention is the mean high water spring line, drawn with the sea on
+  its right. What is on the sea's side is the sea's: water, or ground
+  the tide covers;
+- the **waters inland**: closed ways and multipolygons tagged
+  `natural=water`, `landuse=reservoir`, `landuse=salt_pond`,
+  `waterway=riverbank` or `waterway=dock`, but not those tagged
+  intermittent, seasonal, covered, underground or in a tunnel. In the
+  `bay_area` set: 1,969 pieces of coastline and 11,679 waters.
+
+**And the heights say where it stands** (`tiler/src/hydro.rs`). The
+simulation has one sea level, the EGM2008 geoid, and no tide, so the
+sea is drawn as it would stand, still, at mean sea level:
+
+| | Water where | Its surface |
+|---|---|---|
+| The sea | on the sea's side of the coastline, and the surveyed ground not above sea level | sea level |
+| Flattened tidal water | on the sea's side, and exactly level with all its neighbours, at any height: a survey that met the tide high | sea level |
+| No survey, only the relief model | on the sea's side of the coastline | sea level |
+| A still water inland: lake, pond, reservoir, salt pond | inside its outline, and the ground no more than 0.2 m (the lidar's vertical accuracy) above its level | its level: the median surveyed height inside the outline, which for a flattened water is the flattened height exactly |
+| A water tagged `tidal=yes` | inside its outline, and the ground no more than 0.2 m above sea level | sea level |
+| A running water: river, stream, canal | inside its outline | the survey's heights, which fall along it |
+
+Ground on the sea's side that is above mean sea level, the upper part
+of a tidal flat or a marsh outside the levees, stays ground at its
+surveyed height. Ground below sea level on the land's side stays dry.
+Each sample gets the share of its cell that is water: outlines by the
+area they cover, the contour of sea level from the heights interpolated
+between samples.
+
+**Tests** (`assets/terrain/shore_test.rs`): fourteen places that are
+sea, from the flats under the Dumbarton Bridge to Elkhorn Slough;
+fourteen that are land, among them Alviso and a Delta island below sea
+level; reservoirs within metres of their published spillways; and the
+terrain as a whole: dry ground below sea level must not lie open to
+the sea on a front three samples wide. That was 577 km² and is 78, three
+islands of the Delta whose levees the map's river outlines lie over.
+The test writes a map of it beside its log. `dumbarton_test` holds the
+terrain to water at sea level under the whole bridge and to dry ground
+at both abutments.
+
+**Elsewhere in the world.** The method needs a coastline and outlines,
+which OpenStreetMap has everywhere, and a survey fine enough to place
+the waterline. What a new region has to bring:
+
+- An OpenStreetMap extract that holds a coastline across every latitude
+  of the set; the build fails, naming the latitude, where none crosses,
+  and where the coastline is not one line with the sea on one side. A
+  set with no coast at all needs an extract with no coastline in it,
+  and is all land. A region cut out of the middle of an ocean coast
+  is not handled by extracts: the processed coastline of the whole
+  planet (osmdata.openstreetmap.de, "water polygons", about a gigabyte,
+  ODbL)
+  would be.
+- Elsewhere the coastline's datum is the same in name only. Mappers
+  trace it from imagery at whatever tide the picture was taken; where
+  the tide's range is large and no lidar has the ground between, the
+  drawn edge is the mapped line and may be a tide's reach from mean
+  sea level.
+- Without a survey (ETOPO alone) only the sea is taken from the map:
+  inland outlines need heights to find a level in, and are left out.
+
+**The licence.** The shore file is a database derived from
+OpenStreetMap, under the ODbL, and is not served. Whether a tile's
+water shares are a derived database or a produced work is not settled
+by the licence's text; the OpenStreetMap Foundation's guidelines count
+a rendering as a produced work, and a raster of shares drawn from
+outlines and a third party's heights is closer to that than to a copy
+of the map. Either way what is asked is met today or cheap to meet: the
+credit stands on the page at all times (Landmarks, "OpenStreetMap's
+licence"), and the method that makes the tiles from the map is this
+build. Anyone who needs terrain free of the ODbL in the United States
+could take NOAA's Continually Updated Shoreline Product, which is the
+mean high water line in the public domain, in place of the coastline;
+it has no lakes and stops at the border.
 
 ## Landmarks
 
@@ -1677,10 +1818,9 @@ which is where a list that has become a tree will keep it.
 **On the ground.** Columns, footings and abutments go 4 m below the
 ground or water the survey saw beside the deck, more than the drawn
 ground differs between its levels of detail; `dumbarton_model_test`
-holds that against every level of the built terrain. The mud flats
-either side of the channel are drawn as land (Terrain in the simulator,
-above), so most of the bridge stands on green where it should stand in
-water.
+holds that against every level of the built terrain. Between its
+abutments the bridge stands in water at sea level (Terrain tiles,
+"Water").
 
 **The bridge is not in the terrain**, so it will not be drawn twice:
 3DEP is the bare earth, and under the deck it has the bay. There is no
@@ -1806,7 +1946,7 @@ record says "None stated" rather than guess one.
 | `noise/` | Everything random, as pure functions of place and time: the hash, the streams, the earth-fixed lattice, noise fields; no browser or GPU dependencies |
 | `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
-| `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
+| `tiler/` | Build tool that cuts elevation data into tiles, finds what is water from OpenStreetMap's coastline and outlines, and builds the geoid model |
 | `landmark/` | Landmarks as data: the formats of a measured bridge, a piece of OpenStreetMap and an inventory record; a girder bridge's plan and generator; the mesh format and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
@@ -1833,7 +1973,7 @@ record says "None stated" rather than guess one.
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
 | `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
 | `third_party/natural_earth/` | Bazel module declaring the lake outline download |
-| `third_party/openstreetmap/` | Bazel module declaring the OpenStreetMap snapshot |
+| `third_party/openstreetmap/` | Bazel module declaring the OpenStreetMap snapshot: the landmarks' plans, and the terrain's coastline and waters |
 | `third_party/noaa_lidar/` | Bazel module declaring the lidar point clouds |
 | `third_party/fhwa_nbi/` | Bazel module declaring the National Bridge Inventory download |
 | `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |

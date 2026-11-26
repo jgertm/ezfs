@@ -48,8 +48,8 @@ const SUB: usize = 4;
 /// How far above a still water's level a surveyed height may be and
 /// still be its surface, m: the vertical accuracy of the lidar 3DEP is
 /// made from, 19.6 cm at 95% confidence on open ground at quality
-/// level 2 (USGS Lidar Base Specification 2023 rev. A, table 2,
-/// "Absolute vertical accuracy").
+/// level 2 (USGS Lidar Base Specification 2023 rev. A,
+/// "Absolute vertical accuracy requirements").
 const LEVEL_TOLERANCE: f32 = 0.2;
 
 /// Heights within this of each other are the same height, m: a

@@ -349,10 +349,4 @@ impl Source {
     pub fn at(&self, lat: f64, lon: f64) -> Option<f64> {
         self.interpolate(lat, lon, f64::from).filter(|v| !v.is_nan())
     }
-
-    /// Like `at`, but each of the surrounding four values, missing ones
-    /// included, is passed through `value` first.
-    pub fn at_with(&self, lat: f64, lon: f64, value: impl Fn(f32) -> f64) -> Option<f64> {
-        self.interpolate(lat, lon, value)
-    }
 }
