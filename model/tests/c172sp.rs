@@ -189,3 +189,13 @@ fn a_few_boxes_cover_the_shape() {
     let size = around[0].max - around[0].min;
     assert!((size.x - 11.0).abs() < 0.1 && (size.z - 8.28).abs() < 0.1, "{size}");
 }
+
+#[test]
+fn reaches_from_its_centre_of_gravity_to_its_extremities() {
+    // Half the published span with strobes, 433 in, and the whole
+    // length, 326 in: the sphere about the centre of gravity holds the
+    // wing tips and is smaller than the aircraft is long.
+    let model = cessna();
+    let reach = model::reach(&model, model.aircraft.reference_cg);
+    assert!((0.5 * 433.0 * 0.0254..326.0 * 0.0254).contains(&reach), "reach {reach} m");
+}

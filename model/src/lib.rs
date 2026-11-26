@@ -311,6 +311,18 @@ pub fn rest(model: &Model) -> Vec<Mat4> {
     pose(model, |_, _| 0.0)
 }
 
+/// How far the model as it was drawn reaches from `point` (model frame):
+/// the radius of the smallest sphere about the point that holds every
+/// corner of every mesh, m. A measure of the aircraft's size that grows
+/// with it whatever its shape, from wing tip, nose or tail.
+pub fn reach(model: &Model, point: Vec3) -> f32 {
+    let placed = rest(model);
+    (0..model.nodes.len())
+        .flat_map(|node| triangles(model, node).flatten().map(move |p| (node, p)))
+        .map(|(node, p)| placed[node].transform_point3(p).distance(point))
+        .fold(0.0, f32::max)
+}
+
 /// The corners of every triangle of a node's own mesh, in the node's axes.
 pub fn triangles(model: &Model, node: usize) -> impl Iterator<Item = [Vec3; 3]> + '_ {
     model.nodes[node]

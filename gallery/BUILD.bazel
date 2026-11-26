@@ -116,6 +116,13 @@ gallery(
             camera = "chase",
         ),
         scene(
+            name = "pc21-runway",
+            title = "The PC-21 on runway 31",
+            about = "The default start in the Pilatus PC-21: a larger aircraft framed by the chase camera as the 172 is.",
+            camera = "chase",
+            aircraft = "pc21",
+        ),
+        scene(
             name = "kpao-cockpit",
             title = "Palo Alto, from the cockpit",
             about = "Eye height of a parked light single: the ground at its closest.",

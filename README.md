@@ -978,7 +978,13 @@ percent of real time, and allocates nothing.
 - **Placing.** The flight model's position is the centre of gravity and
   the model's origin is the manufacturer's datum, so the model is drawn
   with its `reference_cg` at the simulation's position. The cockpit
-  camera sits at the model's `pilot_eye`.
+  camera sits at the model's `pilot_eye`. The chase camera is placed in
+  units of the aircraft's reach, the radius of the sphere about its
+  reference centre of gravity that holds the whole model
+  (`model::reach`): 1.85 of them behind, 0.59 above, looking at a point
+  0.084 above the centre of gravity, which is where the 172S (5.96 m)
+  has always been seen from: 11 m behind and 3.5 m up. Every aircraft is
+  framed alike: the PC-21 (6.92 m) from 12.8 m behind and 4.1 m up.
 - **Moving parts.** Each frame the app poses the model's nodes from the
   flight: elevator, ailerons, spoilers, rudder and trim tab from the
   controls, the nose wheel from the pedals, the propeller from engine

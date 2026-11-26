@@ -60,7 +60,7 @@ def budget(
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, date = DATE, time = TIME):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, date = DATE, time = TIME, aircraft = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -74,6 +74,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       heading: true heading, degrees.
       date: the date, UTC, as 2026-06-21.
       time: the time of day, UTC, as 05:42.
+      aircraft: the aircraft's id in assets/aircraft.json. Without it,
+        the first there.
     """
     return struct(
         name = name,
@@ -86,12 +88,13 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         heading = heading,
         date = date,
         time = time,
+        aircraft = aircraft,
     )
 
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
     query = "?paused&bare&still&overdraw&camera=" + s.camera
-    for key in ["lat", "lon", "agl", "heading", "date", "time"]:
+    for key in ["lat", "lon", "agl", "heading", "date", "time", "aircraft"]:
         value = getattr(s, key)
         if value != None:
             query += "&%s=%s" % (key, value)

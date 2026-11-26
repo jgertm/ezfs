@@ -25,6 +25,9 @@ pub struct Visual {
     /// The aircraft's centre of gravity as loaded, in the model frame:
     /// the point the simulation's position is of.
     cg: Vec3,
+    /// How far the model reaches from its reference centre of gravity,
+    /// m (`model::reach`): the size the chase camera frames.
+    reach: f64,
 }
 
 /// A point in the body axes of an aircraft loaded with its centre of
@@ -51,6 +54,7 @@ impl Visual {
         Visual {
             legs: model::legs(&model, &Vec::from_iter(ac.contacts.iter().map(|k| body_to_model(&model, ac.cg, k.pos)))),
             cg: body_to_model(&model, ac.cg, DVec3::ZERO),
+            reach: model::reach(&model, model.aircraft.reference_cg) as f64,
             model,
             wheel_radius,
         }
@@ -114,6 +118,15 @@ fn look_at(eye: DVec3, target: DVec3, up: DVec3) -> DQuat {
     DQuat::from_mat3(&DMat3::from_cols(right, right.cross(forward), -forward))
 }
 
+/// The chase camera's place, in reaches of the aircraft (`Visual::reach`):
+/// how far behind the centre of gravity it is, how far above it, and how
+/// far above the centre of gravity the point it looks at is. The same
+/// for every aircraft: the framing the 172S has always had, 11 m behind,
+/// 3.5 m above and aiming 0.5 m up, with its reach of 5.957 m.
+const CHASE_BEHIND: f64 = 11.0 / 5.957;
+const CHASE_ABOVE: f64 = 3.5 / 5.957;
+const CHASE_AIM: f64 = 0.5 / 5.957;
+
 /// Where the camera is and which way it faces, in ECEF.
 fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32) {
     let state = &flight.state;
@@ -128,16 +141,19 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
         ),
         Camera::Chase => {
             // Behind and above, level with the horizon, never underground.
+            // Every distance is in the aircraft's reach, so that any
+            // aircraft fills the picture as any other does.
             let local = geodesy::local(state.pos);
             let (sin, cos) = flight.chase_heading.sin_cos();
-            let behind = local.offset(DVec3::new(-11.0 * cos, -11.0 * sin, -3.5));
+            let r = visual.reach;
+            let behind = local.offset(DVec3::new(-CHASE_BEHIND * r * cos, -CHASE_BEHIND * r * sin, -CHASE_ABOVE * r));
             let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
             let eye = geodesy::to_ecef(geodesy::Geodetic {
                 height: behind.height.max(floor),
                 ..behind
             });
             let up = local.frame * DVec3::NEG_Z;
-            (eye, look_at(eye, state.pos + up * 0.5, up), 55f32.to_radians())
+            (eye, look_at(eye, state.pos + up * (CHASE_AIM * r), up), 55f32.to_radians())
         }
     }
 }
