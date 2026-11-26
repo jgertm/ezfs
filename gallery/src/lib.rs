@@ -20,6 +20,7 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
+use base64::Engine;
 use browser::Chrome;
 use perf::{Counts, Report};
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,23 @@ pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
     Ok(server)
 }
 
+/// Starts Chrome drawing with `renderer`, and says what it draws on.
+/// Chrome falls back to a software Vulkan, quietly, when the GPU's
+/// driver does not load: a picture from that is not a GPU's, and asking
+/// for the GPU then fails here.
+pub fn launch(width: u32, height: u32, renderer: browser::Renderer) -> io::Result<(Chrome, browser::Gpu)> {
+    let mut chrome = Chrome::launch(width, height, renderer)?;
+    let gpu = chrome.gpu()?;
+    let software = ["SwiftShader", "llvmpipe", "lavapipe"];
+    if renderer == browser::Renderer::Gpu && software.iter().any(|name| gpu.device.contains(name)) {
+        return Err(io::Error::other(format!(
+            "asked for the GPU, Chrome drew on {} ({}): the worker's Vulkan driver did not load",
+            gpu.device, gpu.driver
+        )));
+    }
+    Ok((chrome, gpu))
+}
+
 /// A scene as the page drew it.
 pub struct Picture {
     pub png: Vec<u8>,
@@ -113,6 +131,237 @@ pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Pic
         seconds: start.elapsed().as_secs_f64(),
         phases,
     })
+}
+
+/// Run before the page's own scripts: a promise that the page keeps
+/// when it says its frames are there to be asked for (`driven`,
+/// app/src/start.rs).
+const DRIVEN: &str = "window.flightsimDriven = new Promise(done => \
+    document.addEventListener('flightsim-driven', () => done(true), { once: true }));";
+
+/// What films a clip in the page: see the file.
+const FILM: &str = include_str!("film.js");
+
+/// How a clip is encoded, by the browser's own encoder (WebCodecs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Encoding {
+    /// The codec as WebCodecs names it, with its profile: "vp09.00.40.08".
+    pub codec: String,
+    /// The same codec as Matroska names it: "V_VP9".
+    pub container: String,
+    /// The quantiser every frame is encoded at, in the codec's own
+    /// scale: 0 is its finest.
+    pub quantizer: u32,
+    /// WebCodecs' `latencyMode`: "quality" or "realtime".
+    pub latency: String,
+}
+
+/// A clip as the page filmed it.
+pub struct Clip {
+    /// The file: WebM.
+    pub video: Vec<u8>,
+    pub record: Temporal,
+    /// Where the seconds went, in order: see `film`.
+    pub phases: Vec<(String, f64)>,
+    /// How many of those phases are the loading, before the first frame
+    /// was drawn.
+    pub loading: usize,
+    /// The encoders the browser offered, for the log.
+    pub encoders: String,
+}
+
+/// How many bytes of the clip are taken from the page at once: the
+/// DevTools protocol carries them as text, in messages of limited size.
+const SLICE: usize = 6_000_000;
+
+/// Films a scene in motion: loads the page with `query`, which must
+/// have `driven` and `stepped` in it, and has it film `frames` frames,
+/// `rate` to a second when played: first the scene as it is loaded and
+/// settled, then after each step. A frame is taken only of a complete
+/// picture, so frame n is what the page draws n steps on and nothing
+/// else: not how fast the frames were drawn or the terrain came in. And
+/// nothing is paced by the clock. The page encodes the frames itself as
+/// it draws them and makes the file, which is then taken from it in one
+/// piece: `film.js`.
+pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate: u32, encoding: &Encoding) -> io::Result<Clip> {
+    let start = Instant::now();
+    chrome.before_every_page(DRIVEN)?;
+    chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
+    chrome.evaluate("window.flightsimDriven")?;
+    chrome.evaluate(FILM)?;
+    let opened = start.elapsed().as_secs_f64();
+    let options = serde_json::json!({
+        "frames": frames,
+        "rate": rate,
+        "codec": encoding.codec,
+        "container": encoding.container,
+        "quantizer": encoding.quantizer,
+        "latency": encoding.latency,
+    });
+    let said = chrome.evaluate(&format!("window.flightsimFilm({options})"))?;
+    let filmed = start.elapsed().as_secs_f64() - opened;
+    let said: serde_json::Value = serde_json::from_str(said.as_str().unwrap_or("")).map_err(io::Error::other)?;
+
+    let taking = Instant::now();
+    let bytes = said["bytes"].as_u64().ok_or_else(|| io::Error::other("the page made no clip"))? as usize;
+    let mut video = Vec::with_capacity(bytes);
+    while video.len() < bytes {
+        let slice = chrome.evaluate(&format!("window.flightsimClip.subarray({}, {}).toBase64()", video.len(), (video.len() + SLICE).min(bytes)))?;
+        let slice = base64::engine::general_purpose::STANDARD.decode(slice.as_str().unwrap_or("")).map_err(io::Error::other)?;
+        if slice.is_empty() {
+            return Err(io::Error::other("the page gave none of its clip"));
+        }
+        video.extend(slice);
+    }
+    let taken = taking.elapsed().as_secs_f64();
+    let encoders = chrome.evaluate(&format!("window.flightsimEncoders(1280, 720, {rate})"))?.as_str().unwrap_or("").to_string();
+    let encoders = format!("{encoders}; the clip's colours as its encoder has them: {}, {} key frames", said["colour"], said["key_frames"]);
+
+    let record = temporal(&serde_json::from_value(said["counts"].clone()).map_err(io::Error::other)?, rate);
+    let seconds = |value: &serde_json::Value| value.as_f64().unwrap_or(f64::NAN) / 1000.0;
+    let (marks, spent) = (&said["marks"], &said["spent"]);
+    let mut phases = vec![
+        ("the page, its wasm and what it starts with fetched".to_string(), seconds(&marks["assets"])),
+        ("the renderer made, its pipelines compiled".into(), seconds(&marks["renderer"]) - seconds(&marks["assets"])),
+        ("the ground under the aircraft fetched".into(), seconds(&marks["ground"]) - seconds(&marks["renderer"])),
+        ("until the page can be asked for a frame".into(), opened - seconds(&marks["ground"])),
+        (
+            format!(
+                "terrain streamed and meshed, the exposure settled: {:.2} s of it in {} frames of the page, the rest waiting for what it asked for ({} requests, {:.1} MB, the last answered {:.2} s in)",
+                seconds(&spent["settling_frames"]) - seconds(&spent["first_draw"]),
+                spent["settling_calls"],
+                said["requests"],
+                said["fetched"].as_f64().unwrap_or(f64::NAN) / 1e6,
+                seconds(&said["last_request"])
+            ),
+            seconds(&spent["settling"]) - seconds(&spent["first_draw"]),
+        ),
+    ];
+    let loading = phases.len();
+    let named = [
+        ("the first frame drawn", "first_draw"),
+        ("stepping and drawing the other frames", "drawing"),
+        ("waiting for terrain between them", "terrain"),
+        ("frames taken from the canvas and given to the encoder", "framing"),
+        ("waiting for the encoder to take frames", "queue"),
+        ("the encoder finishing after the last frame", "flushing"),
+        ("the last frames decoded again and measured", "decoding"),
+        ("the file put together", "muxing"),
+    ];
+    phases.extend(named.map(|(name, key)| (name.to_string(), seconds(&spent[key]))));
+    let accounted: f64 = seconds(&spent["settling"]) - seconds(&spent["first_draw"]) + named.iter().map(|(_, key)| seconds(&spent[key])).sum::<f64>();
+    phases.push(("the rest of filming".into(), filmed - accounted));
+    phases.push((format!("the file taken from the page ({:.1} MB)", bytes as f64 / 1e6), taken));
+    phases.push((
+        "(beside the drawing, in the page's own time: frames measured)".into(),
+        seconds(&spent["measuring"]),
+    ));
+    Ok(Clip { video, record, phases, loading, encoders })
+}
+
+/// How much a clip's picture changes from frame to frame: what
+/// `<scene>.clip.json`, beside the clip, holds. It is measured from the
+/// clip as encoded, decoded again, so it is of what is watched; and of
+/// its luma, in the levels of the file (8 bits: 219 from black to white
+/// where the range is limited, as the encoder says it is). Nothing is
+/// compensated for: a camera flying over a sharp picture changes every
+/// pixel honestly, so the numbers rank clips and show where to look
+/// first, and do not say that anything is wrong.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Temporal {
+    pub frames: usize,
+    /// Frames a second.
+    pub rate: u32,
+    pub width: usize,
+    pub height: usize,
+    /// |frame n+1 - frame n| over every pixel and every pair of frames:
+    /// what moves, flicker or not.
+    pub change: Spread,
+    /// |frame n+1 - 2 frame n + frame n-1| / 2 over every pixel and
+    /// every three frames: how far a pixel is from half-way between the
+    /// frames before and after. Steady change, a gradient gliding past,
+    /// comes to nothing here; a pixel that goes up and comes back, which
+    /// is what shimmer and crawling edges are made of, counts in full.
+    pub flicker: Spread,
+    /// The share of pixels whose flicker is more than `FLICKERING`
+    /// levels, over every three frames.
+    pub flickering: f64,
+    /// The largest mean flicker of any three frames, and the middle
+    /// one's number: where a pop would be.
+    pub worst: f64,
+    pub worst_frame: usize,
+    /// Pairs of frames that are the same picture exactly. In a clip of
+    /// a scene in motion these are frames that were not drawn anew.
+    pub identical: usize,
+}
+
+/// The mean, the 99th percentile and the largest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Spread {
+    pub mean: f64,
+    pub p99: f64,
+    pub max: f64,
+}
+
+/// A flicker of more than this, levels of 255, makes a pixel count as
+/// flickering: twice what a still picture may differ by from its
+/// reference in a channel (`CHANNEL_TOLERANCE`). `film.js` counts by it.
+pub const FLICKERING: f64 = 8.0;
+
+/// What the page counted of a clip's decoded frames (`meter` in
+/// `film.js`): how many pixels changed by each number of levels from
+/// one frame to the next (`change[d]`), how many were each number of
+/// half levels from half-way between the frames before and after
+/// (`flicker[d]`), the mean of that for each three frames, in levels,
+/// and how many pixels flickered and pairs were identical.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Counted {
+    pub frames: usize,
+    pub width: usize,
+    pub height: usize,
+    pub identical: usize,
+    pub flickering: u64,
+    pub change: Vec<u64>,
+    pub flicker: Vec<u64>,
+    pub means: Vec<f64>,
+}
+
+/// A spread from a histogram: `histogram[i]` values of `i * step`.
+fn spread(histogram: &[u64], step: f64) -> Spread {
+    let n: u64 = histogram.iter().sum();
+    if n == 0 {
+        return Spread::default();
+    }
+    let total: f64 = histogram.iter().enumerate().map(|(value, count)| value as f64 * step * *count as f64).sum();
+    let mut below = 0;
+    let p99 = histogram.iter().position(|count| {
+        below += count;
+        below as f64 >= 0.99 * n as f64
+    });
+    Spread {
+        mean: total / n as f64,
+        p99: p99.unwrap_or(0) as f64 * step,
+        max: histogram.iter().rposition(|count| *count > 0).unwrap_or(0) as f64 * step,
+    }
+}
+
+/// A clip's record from what the page counted.
+pub fn temporal(counted: &Counted, rate: u32) -> Temporal {
+    let triples: u64 = counted.flicker.iter().sum();
+    let worst = counted.means.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1));
+    Temporal {
+        frames: counted.frames,
+        rate,
+        width: counted.width,
+        height: counted.height,
+        change: spread(&counted.change, 1.0),
+        flicker: spread(&counted.flicker, 0.5),
+        flickering: counted.flickering as f64 / triples.max(1) as f64,
+        worst: worst.map_or(0.0, |(_, mean)| mean),
+        // The first mean is of frames 0 to 2, whose middle is frame 1.
+        worst_frame: worst.map_or(0, |(n, _)| n + 1),
+        identical: counted.identical,
+    }
 }
 
 /// What a scene was drawn on.
@@ -630,6 +879,40 @@ mod tests {
         // Something 20 pixels square gone: a wheel, a runway number.
         let gone = difference(&reference, &gradient(|x, y, c| if x < 20 && y < 20 { [0; 3] } else { c })).unwrap();
         assert!(!gone.same(), "{gone}");
+    }
+
+    #[test]
+    fn a_clip_is_measured() {
+        // Three frames of 1000 pixels, as the page counts them: a pixel
+        // in ten flashes 40 levels in the middle one and comes back;
+        // the rest brightens steadily, 2 a frame.
+        let mut change = vec![0; 256];
+        (change[2], change[42], change[38]) = (1800, 100, 100);
+        let mut flicker = vec![0; 511];
+        (flicker[0], flicker[80]) = (900, 100);
+        let counted = Counted {
+            frames: 3,
+            width: 100,
+            height: 10,
+            identical: 0,
+            flickering: 100,
+            change,
+            flicker,
+            means: vec![4.0],
+        };
+        let t = temporal(&counted, 60);
+        assert_eq!((t.frames, t.width, t.height, t.identical, t.rate), (3, 100, 10, 0, 60));
+        // Every pixel changes by 2, and a tenth by 40 more or less.
+        assert!((t.change.mean - (0.9 * 2.0 + 0.1 * 40.0)).abs() < 1e-9, "{:?}", t.change);
+        assert_eq!((t.change.p99, t.change.max), (42.0, 42.0));
+        // The steady brightening is no flicker; the flash is all of it.
+        assert!((t.flicker.mean - 4.0).abs() < 1e-9, "{:?}", t.flicker);
+        assert_eq!((t.flicker.p99, t.flicker.max), (40.0, 40.0));
+        assert!((t.flickering - 0.1).abs() < 1e-9);
+        assert_eq!((t.worst, t.worst_frame), (4.0, 1));
+        // A clip of one frame has nothing to compare.
+        let one = Counted { frames: 1, change: vec![0; 256], flicker: vec![0; 511], means: vec![], flickering: 0, ..counted };
+        assert_eq!((temporal(&one, 60).change, temporal(&one, 60).flickering, temporal(&one, 60).worst_frame), (Spread::default(), 0.0, 0));
     }
 
     #[test]

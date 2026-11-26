@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "gallery", "scene")
+load(":defs.bzl", "OWN_AIRCRAFT", "budget", "gallery", "own_aircraft_flag", "scene")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -8,6 +8,7 @@ load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 #   bazelisk test //gallery/...                 # compare with reference/
 #   bazelisk run //gallery:accept               # make reference/ what is drawn now
 #   bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
+#   bazelisk run //gallery:clips -- bay-low-noon           # that scene in motion, to look at
 #
 # Add scenes as the simulator learns to draw new things: one that shows
 # the new thing at its best, and one where it is most likely to go wrong.
@@ -30,9 +31,38 @@ renderer_flag(
     for name in RENDERERS
 ]
 
+# Whether the scenes seen from the cockpit are drawn with the aircraft
+# flown, `drawn`, or without it, `hidden`: its nose and propeller are
+# across the middle of most of them. See defs.bzl. The references and
+# the tests are for `drawn`.
+own_aircraft_flag(
+    name = "own_aircraft",
+    build_setting_default = "drawn",
+    visibility = ["//visibility:public"],
+)
+
+[
+    config_setting(
+        name = "own_aircraft_" + value,
+        flag_values = {":own_aircraft": value},
+    )
+    for value in OWN_AIRCRAFT
+]
+
+# What the references are of, and the tests compare with them.
+config_setting(
+    name = "references_kept",
+    flag_values = {
+        ":own_aircraft": "drawn",
+        ":renderer": "gpu",
+    },
+)
+
 rust_library(
     name = "gallery",
     srcs = ["src/lib.rs"],
+    # What films a clip, in the page.
+    compile_data = ["src/film.js"],
     edition = "2024",
     # The app's browser tests start the server and read the page the same way.
     visibility = [
@@ -44,6 +74,7 @@ rust_library(
     deps = [
         "//browser",
         "//perf",
+        "@crates//:base64",
         "@crates//:png",
         "@crates//:serde",
         "@crates//:serde_json",
@@ -102,6 +133,22 @@ rust_binary(
         ":gallery",
         "//browser",
         "//perf",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+# Films one scene in motion, a step of the flight to a frame: the page
+# encodes it and measures it. The rules in defs.bzl run it for a scene's
+# clip, `//gallery:<scene>.clip`.
+rust_binary(
+    name = "film",
+    srcs = ["src/film.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":gallery",
+        "//browser",
         "@crates//:clap",
         "@crates//:serde_json",
     ],

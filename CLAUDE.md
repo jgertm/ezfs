@@ -53,9 +53,10 @@ types, including supersonic ones. Design for that.
   is `~/.config/flightsim/vast_api_key`; the keeper's log, journal and
   state are in `~/.local/state/flightsim/keeper/`. Without a key, offline,
   or to draw here, add `--renderer=software`. README, "The GPU worker".
-- Only `GallerySceneGpu` actions and `browser_test`s go to the worker:
-  never send anything else there, it is a stranger's machine. A new test
-  that drives Chrome is a `browser_test` (`gallery/renderer.bzl`).
+- Only `GallerySceneGpu` actions (the stills, and the clips, which the
+  same Chrome films and encodes) and `browser_test`s go to the worker:
+  never send anything else there, it is a stranger's machine. A new test that drives Chrome is a
+  `browser_test` (`gallery/renderer.bzl`).
 - `tools/ibazel run //server` is the dev server with hot reload, on port
   8765. Under ibazel the server process survives rebuilds, so restart it
   by hand after changing the server itself.
@@ -78,6 +79,14 @@ types, including supersonic ones. Design for that.
   <dir>` writes a before-and-after PNG for each scene that changed and
   prints the paths; `--against software` puts each GPU picture beside
   SwiftShader's.
+- `bazelisk run //gallery:clips -- <scene>...` (all scenes if none is
+  named) films scenes in motion, three seconds each, and prints the
+  paths: for judging shimmer, crawling and popping by eye. Clips are
+  `manual`, in no test, and take about 15 s of the worker each, most
+  of it loading the scene; filming waits for no clock.
+  `--own_aircraft=hidden` draws stills and clips without the nose and
+  propeller in view; references, tests and `:accept` are for the
+  default only. README, "Clips" and "Without the aircraft".
 - Cost is budgeted here, not timed: each scene's record of counts
   (`gallery/reference/<scene>.json`) is held to the budget in
   `gallery/BUILD.bazel` by its test. Real timings come from a device

@@ -16,7 +16,7 @@ use wgpu::util::DeviceExt;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::shader::{FragmentCost, fragment_cost, preprocess};
 use crate::terrain::{self, STRIDES, TerrainVertex};
@@ -2284,6 +2284,21 @@ impl Renderer {
         buffer
     }
 
+    /// A flag that is set once the GPU has drawn everything asked of
+    /// it so far. A tool that draws frames faster than the display shows
+    /// them waits for this between frames it has to wait between
+    /// anyway: frames drawn in a loop meanwhile would queue up on the
+    /// GPU, and whatever is read back (the meter's reading) would come
+    /// only after all of them.
+    pub fn when_drawn(&self) -> Arc<AtomicBool> {
+        let drawn = Arc::new(AtomicBool::new(false));
+        self.queue.on_submitted_work_done({
+            let drawn = drawn.clone();
+            move || drawn.store(true, Ordering::Release)
+        });
+        drawn
+    }
+
     /// The probed pixels that have arrived since this was last called,
     /// if they did: luminance, cd/m², as linear sRGB.
     fn probed(&mut self) -> Option<Vec<Vec3>> {
@@ -2773,6 +2788,9 @@ impl Renderer {
         }
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
+            // An aircraft that is not drawn casts no shadow: its shadow
+            // map is cleared and left empty.
+            Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
             Draw::Stars => self.draw_stars(pass),

@@ -255,6 +255,170 @@ review; Performance, below, says what is in it.
 
 `//gallery:draw` draws any view by hand, on either renderer.
 
+### Clips
+
+A still cannot show what goes wrong in time: thin things that shimmer,
+edges that crawl, waves or ground detail that swim or pop, a level of
+detail changing. So every scene can also be filmed, to be judged by eye:
+
+    bazelisk run //gallery:clips -- bay-low-noon dumbarton-low   # those scenes; all of them if none is named
+    bazelisk run //gallery:clips -- --out /tmp/clips             # copies that stay when Bazel's are replaced
+    bazelisk build //gallery:bay-low-noon.clip                   # one, in bazel-bin/gallery/
+    bazelisk build //gallery:gallery_clips                       # all
+
+`//gallery:clips` builds the clips asked for and prints where they are,
+the one that flickers most first. Clips are for looking at: they are
+`manual`, so neither `bazelisk build //...` nor `bazelisk test //...`
+builds one, nothing compares them with anything, and they cost nothing
+until asked for. Every scene has one from its definition alone; there
+is nothing to add for a new scene.
+
+**What is filmed.** The scene as its still has it, in motion as it would
+be flown: three seconds at 60 frames a second (`CLIP_SECONDS`,
+`CLIP_RATE` in `gallery/defs.bzl`, which says why), the aircraft carried
+straight on from where the still stands, at 60 m/s, at the still's
+height and attitude, or rolling along the ground at 20 m/s if the scene
+stands on it; the time runs, so the waves move and the propeller turns.
+It is carried, not flown (`carried` in the page's address,
+`session::flight::carry`, `//session:carry_test`): no force acts on it,
+so a scene that looks straight down goes on looking straight down, and
+where it is in frame n follows from the scene and n. Each frame is one
+step of the page (`stepped=60`), and it is kept only once the terrain
+for it is complete, with the exposure the first frame settled at
+(`hold-exposure`), so frame n is the same picture whenever and however
+fast it is drawn, and it is stamped n/60 s in the file whatever time it
+was drawn at. (The page's exposure follows the picture over a tenth of
+a second or so; a clip does not show that.)
+
+**How, and how fast.** Nothing in filming waits for the clock. The page
+is opened `driven`: it draws no frame of its own accord, only when
+`window.flightsimFrame()` is called, so there is no
+`requestAnimationFrame`, no display's refresh and no timer between
+frames. `gallery/src/film.js`, which `gallery::film` runs in the page,
+calls it for each frame and gives the canvas, in the same task, to the
+browser's own video encoder (WebCodecs' `VideoEncoder`), which encodes
+on its own threads as fast as it is fed while later frames are drawn;
+the page waits only when the encoder has more than four frames in hand.
+The encoded chunks are put into a WebM file in the page (a small
+Matroska writer in `film.js`), and the finished file is taken out of
+the browser in one piece. No frame leaves the browser, there is no
+other encoder, and the action (`GallerySceneGpu` under `gpu`, as for a
+still, so on the GPU worker) gives back the clip and its record and
+nothing else.
+
+Where the time of one clip goes, measured on the worker (an RTX 3060;
+`dumbarton-low`, 180 frames of 1280 by 720; every clip's action prints
+this table in the build's output):
+
+| | as first built | now |
+|---|---|---|
+| the server and Chrome started | 1.1 s | 0.7 s |
+| the page, its wasm, the renderer and its pipelines, the ground under the aircraft | 12.4 s together with the next | 3.5 s |
+| terrain streamed and meshed, the exposure settled | | 3.7 s |
+| stepping and drawing 179 frames | 9.2 s, each waiting three frames of the display | 0.4 s |
+| frames out of the page | 58.9 s: a PNG screenshot each over DevTools, 0.33 s apiece | 0.02 s giving the canvas to the encoder |
+| encoding | 14 s afterwards, on the build machine, by FFmpeg | 4.5 s, while drawing: what the page waits for |
+| the file taken from the page | | 1.3 s (32 MB) |
+| in the action | 81.6 s | 14.5 s |
+| brought back from the worker | 75 MB of frames | the 32 MB clip |
+| frames a second while filming | 2.6 | 35 (played at 60) |
+
+Over the 42 scenes: 12 to 28 s in the action, 18 s the median, of which
+10 s is loading the page and the scene, as a still does, and 4 to 15 s
+the filming, at 12 to 48 frames a second with four filming at once (35
+for the scene above filmed alone). All 42 took 4 min 44 s by the clock
+in one mode and 8 min 13 s in the other, with other builds using the
+same worker both times; the actions themselves add up to 13 minutes,
+so a little over 3 minutes of a worker had to oneself, four at a time.
+
+What is left is not paced by time but by work. Drawing is 2 ms a frame.
+The encoder is the rest: it is software (Chrome offers no hardware
+encoder on headless Linux, whatever the GPU), it is lossless, and four
+Chromes share the worker's eight cores. A coarser quantiser would
+halve it and lose what the clips are for. Loading is the page's own:
+fetching and meshing the terrain of a scene takes as long for a clip
+as for a still. (Two things that were paced, and are not now: frames
+drawn in a loop while waiting for the meter's reading queued up on the
+GPU ahead of the reading itself, which made loading 13 s; the page now
+waits for the GPU to have drawn what it has, `flightsimBusy`. And
+reading frames back to the page and sending them out, over DevTools or
+a socket, took 50 to 240 ms a frame however it was done.)
+
+**The encoding** is VP9, profile 0, at quantiser 0 (`CLIP_CODEC`,
+`CLIP_QUANTIZER` in `gallery/defs.bzl`), which is lossless: checked in
+the pinned Chrome by encoding noise and decoding it again, every sample
+comes back exactly (at quantiser 1 samples are 2 levels off). So the
+clip holds, bit for bit, the Y'CbCr the encoder was given, and nothing
+is smoothed or invented. What is lost is in getting there from the
+canvas: the colour's resolution, halved each way (4:2:0), and the
+rounding of 8-bit RGB to 8-bit Y'CbCr. A single pixel that flickers in
+brightness is in the clip in full; one that flickers in colour alone at
+a quarter. What the pinned Chrome's `VideoEncoder` offers, all in
+software (each clip's action prints the list):
+
+| Codec | At a constant quantiser | Lossless at 0 | 4:4:4 | Plays in |
+|---|---|---|---|---|
+| VP9 profile 0 | yes | yes | no | Chromium; Safari on macOS 11.3 or later, in WebM |
+| VP9 profile 1 (4:4:4) | not offered | | | |
+| AV1 main | yes | no, 2 levels off | no | Chromium; not Safari on an M1, which has no AV1 decoder |
+| AV1 high | yes | no, 2 levels off | yes | Chromium; not Safari on an M1 |
+| H.264 high | no, a bitrate only | no | no | everywhere |
+
+No codec there is both 4:4:4 and playable in Safari on an M1, and the
+only one that is lossless is the one that plays in both, so there is
+one file and it is VP9. AV1 high at quantiser 0 would keep the colour's
+full resolution, within 2 levels, for Chromium alone: change
+`CLIP_CODEC` to `av01.1.08H.08` and `CLIP_CONTAINER` to `V_AV1` to
+have that instead. The clips play in the pinned Chrome (checked); that
+they play in Safari rests on Safari's documentation and has not been
+tried here. A clip is 0.2 to 58 MB, 15 MB the median: dark and calm
+scenes compress to little, low flight over waves does not.
+
+**The record**, `<scene>.clip.json` beside the clip (`gallery::Temporal`),
+is how much the picture changes from frame to frame. It is measured in
+the page from the clip itself, each chunk decoded again as it is
+encoded, so it is of what is watched, and it shows that the file
+decodes to as many frames as were drawn; it is of the luma, in the
+file's levels, with nothing compensated for: `change` is |frame n+1 -
+frame n| (mean, 99th percentile, largest), `flicker` is how far each
+pixel is from half-way between the frames before and after, which is
+nothing for a gradient gliding past and everything for a pixel that
+goes up and comes back, `flickering` the share of pixels whose flicker
+is over 8 levels, `worst_frame` where the picture as a whole jumped
+most, and `identical` counts frames not drawn anew, which there should
+be none of. It ranks clips and says where to look first. It is not a
+test: a camera flying low over sharp waves flickers honestly, and so
+does a propeller, which alone makes 4 % of a cockpit scene's pixels
+flicker.
+
+Under `--renderer=software` the same targets film with SwiftShader
+here, a frame in several seconds. It works and is not meant to be used.
+
+### Without the aircraft
+
+Most scenes are seen from the cockpit, with the nose and the propeller
+across the middle of the thing the scene is about.
+`--//gallery:own_aircraft=hidden` (`--own_aircraft=hidden` for short;
+the default is `drawn`) draws stills and clips without them:
+
+    bazelisk build //gallery:dumbarton-far --own_aircraft=hidden        # the still, bazel-bin/gallery/dumbarton-far.png
+    bazelisk run --own_aircraft=hidden //gallery:clips -- dumbarton-far # dumbarton-far.no-aircraft.clip.webm
+
+It adds `hide-aircraft` to the address of every scene seen from the
+cockpit: the aircraft flown is then not drawn, and casts no shadow,
+because the picture is of the world without it and a shadow with
+nothing to cast it would be a fault in that picture. A scene seen from
+the chase camera keeps its aircraft, which is its subject. The mode
+is a different action with its own cache entry. The references, the
+tests and `//gallery:accept` are for `drawn` only: under `hidden` the
+comparison tests and `:accept` are incompatible targets, as the
+comparison tests are under `software`, so `bazelisk test //...` skips
+them and neither a picture nor its counts (which are of a frame with one
+draw fewer) can be accepted from it. A clip's files carry the mode in
+their names, `<scene>.no-aircraft.clip.*`, so the clips of both stay
+side by side; a still does not, and replaces the other mode's in
+`bazel-bin` until it is built again.
+
 `//browser:capture` takes a picture of any page by hand:
 
     tools/ibazel run //server
@@ -355,7 +519,10 @@ about 13 ms otherwise.
 - Bazel asks the remote executor for its capabilities at the start of
   every build. The keeper answers that itself, so a build that draws
   nothing rents nothing and sends nothing anywhere.
-- `GallerySceneGpu` actions go to the worker by their mnemonic. Tests go
+- `GallerySceneGpu` actions go to the worker by their mnemonic: the
+  stills, and the clips (Clips, above), which the same page, server and
+  Chrome draw and that Chrome encodes: nothing else goes there for
+  them. Tests go
   by `TestRunner` strategy `sandboxed,remote`: `browser_test` marks the
   tests that drive Chrome as not to be sandboxed here, which `sandboxed`
   declines, and every other test runs in the sandbox here.

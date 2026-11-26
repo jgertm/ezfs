@@ -44,8 +44,14 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     let listed = manifest(chrome, "assets/aircraft.json")?;
     assert_eq!(listed, serde_json::json!([["c172sp", "Cessna 172S Skyhawk SP"], ["pc21", "Pilatus PC-21"]]));
     assert_eq!(offered(chrome)?, listed);
-    let picture = chrome.evaluate("document.querySelector('#menu button.aircraft img').complete && document.querySelector('#menu button.aircraft img').naturalWidth > 0")?;
-    assert_eq!(picture, serde_json::json!(true), "the preview picture did not load");
+    // The picture is fetched once the menu is open: wait for it, as
+    // someone looking at the menu would.
+    chrome
+        .wait_for(
+            "document.querySelector('#menu button.aircraft img').complete && document.querySelector('#menu button.aircraft img').naturalWidth > 0",
+            Duration::from_secs(60),
+        )
+        .map_err(|e| std::io::Error::other(format!("the preview picture did not load: {e}")))?;
 
     click(chrome, "#menu button[data-id=c172sp]")?;
     chrome.wait_for("document.body.dataset.menu === undefined", Duration::from_secs(300))?;

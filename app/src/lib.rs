@@ -39,7 +39,7 @@ use tiles::SharedTiles;
 
 /// Longest frame the simulation will try to catch up on, s. A tab that
 /// was in the background resumes instead of fast-forwarding.
-const MAX_FRAME: f64 = 0.1;
+pub(crate) const MAX_FRAME: f64 = 0.1;
 
 struct App {
     window: Window,
@@ -116,8 +116,16 @@ struct App {
     picture_from: u64,
     /// Draw nothing until the picture is complete.
     still: bool,
-    /// The flight moves only when asked: see `step`.
-    stepped: bool,
+    /// The flight moves only when asked, by this many seconds a step:
+    /// see `steps_left`.
+    stepped: Option<f64>,
+    /// The exposure stays where it first settles, and whether it has.
+    hold_exposure: bool,
+    exposure_held: bool,
+    /// The aircraft flown is not drawn.
+    hide_aircraft: bool,
+    /// Frames are drawn when asked for: see `animate`.
+    driven: bool,
     /// The canvas's size in device pixels, where the page's address
     /// fixes it. Otherwise it follows the window.
     pixels: Option<(u32, u32)>,
@@ -201,20 +209,29 @@ fn set_body(window: &Window, name: &str, value: Option<&str>) {
     }
 }
 
-/// How long the flight moves this frame, s, when it moves only on
-/// request: the longest frame, if the body's `data-steps` counts a step
-/// still to take, and that count is then one less; otherwise not at all.
-/// A test that flies the page asks for a step and waits for the count to
-/// reach 0, so that it sees every step, however fast frames are drawn
-/// and however slowly the test itself is running.
-fn step(window: &Window) -> f64 {
-    let Some(body) = window.document().and_then(|d| d.body()) else { return 0.0 };
-    let left: u32 = body.get_attribute("data-steps").and_then(|steps| steps.parse().ok()).unwrap_or(0);
-    if left == 0 {
-        return 0.0;
+/// How many steps a flight that moves only on request has still to
+/// take: the body's `data-steps`. A frame takes one of them, moving the
+/// flight by the step's length, and `took_step` then counts one less; a
+/// frame in which the flight waits for the ground under it takes none.
+/// A test that flies the page asks for a step and waits for the count
+/// to reach 0, so that it sees every step, however fast frames are
+/// drawn and however slowly the test itself is running.
+fn steps_left(window: &Window) -> u32 {
+    let body = window.document().and_then(|d| d.body());
+    body.and_then(|body| body.get_attribute("data-steps")).and_then(|steps| steps.parse().ok()).unwrap_or(0)
+}
+
+fn took_step(window: &Window, left: u32) {
+    set_body(window, "data-steps", Some(&left.saturating_sub(1).to_string()));
+}
+
+/// Notes a moment of the page's start on the browser's own timeline, as
+/// `flightsim:<name>`, where its tools and the tools that time the page
+/// read it (`performance.getEntriesByType('mark')`).
+fn mark(window: &Window, name: &str) {
+    if let Some(performance) = window.performance() {
+        let _ = performance.mark(&format!("flightsim:{name}"));
     }
-    let _ = body.set_attribute("data-steps", &(left - 1).to_string());
-    MAX_FRAME
 }
 
 /// The browser's clock, ms.
@@ -222,10 +239,18 @@ fn clock(window: &Window) -> f64 {
     window.performance().map_or(0.0, |performance| performance.now())
 }
 
-fn frame(app: &mut App, now: f64) {
+/// Draws a frame, and says whether its picture is one a film of the
+/// page would keep: complete and settled, with no step that was asked
+/// for still to take.
+fn frame(app: &mut App, now: f64) -> bool {
     let begun = clock(&app.window);
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
-    let dt = if app.stepped { step(&app.window) } else { elapsed.clamp(0.0, MAX_FRAME) };
+    let steps = app.stepped.map(|_| steps_left(&app.window));
+    let dt = match (app.stepped, steps) {
+        (Some(step), Some(1..)) => step,
+        (Some(_), _) => 0.0,
+        (None, _) => elapsed.clamp(0.0, MAX_FRAME),
+    };
     app.last_frame = Some(now);
 
     let (frames, rate) = hud::count_frame(app.frames, elapsed);
@@ -307,6 +332,17 @@ fn frame(app: &mut App, now: f64) {
         let datum_height = datum.height - (earth.ground)(datum.lat, datum.lon);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting, datum_height)
     });
+    // A step is taken, and counted, in a frame the flight could move
+    // in; while it waits for the ground under it the step waits too,
+    // so that none is lost. A step asked for behind an open menu is
+    // counted like any other: the menu holds the flight, and whoever
+    // asked sees the step done.
+    if let Some(left @ 1..) = steps.filter(|_| !waiting) {
+        took_step(&app.window, left);
+    }
+    // A step still to take: asked for, and not taken in this frame or
+    // not the last.
+    let stepping = steps.is_some_and(|left| left > if waiting { 0 } else { 1 });
     // Choose the terrain to draw, and note what would make it better.
     let (width, height) = app.renderer.size();
     let eye = terrain_view::Eye {
@@ -326,7 +362,8 @@ fn frame(app: &mut App, now: f64) {
 
     // Give one waiting tile its mesh; more would make the frame late.
     // While paused nothing moves, so a late frame costs nothing.
-    let meshes = if flight.paused { MESHES_WHILE_PAUSED } else { 1 };
+    // Nor does it when frames are drawn only as a tool asks for them.
+    let meshes = if flight.paused || app.driven { MESHES_WHILE_PAUSED } else { 1 };
     for tile in selection.mesh.iter().take(meshes).filter_map(|&id| cache.tiles.get(id)) {
         let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid);
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
@@ -361,7 +398,7 @@ fn frame(app: &mut App, now: f64) {
     drop(cache);
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     roads::request(&app.roads, paved.fetch.iter().copied());
-    if !complete {
+    if !complete && !app.exposure_held {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
     }
@@ -388,6 +425,7 @@ fn frame(app: &mut App, now: f64) {
         app.picture_from = app.renderer.frame();
     }
     let settled = complete && app.exposure.settled;
+    app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;
         set_body(&app.window, "data-settled", Some("true"));
@@ -432,6 +470,7 @@ fn frame(app: &mut App, now: f64) {
         app.flight_shown = shown;
     }
     app.hud.set("tiles", &selection.draws.len().to_string());
+    let keeps = settled && !stepping;
     if complete || !app.still {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
@@ -453,6 +492,7 @@ fn frame(app: &mut App, now: f64) {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             ev100: app.exposure.ev100,
+            aircraft_drawn: !app.hide_aircraft,
             ..view
         });
         if let Some(luminances) = &stats.probed {
@@ -460,7 +500,7 @@ fn frame(app: &mut App, now: f64) {
             let reading = measure::probe(&app.measuring.probe, luminances, probe_view, width, height);
             set_body(&app.window, "data-probe", serde_json::to_string(&reading).ok().as_deref());
         }
-        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from) {
+        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
         }
         // Nothing was drawn if the surface was not ready; keep the last counts.
@@ -480,6 +520,7 @@ fn frame(app: &mut App, now: f64) {
         }
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
+    keeps
 }
 
 /// Tells the page and its tools that the picture is no longer settled:
@@ -508,6 +549,7 @@ fn unsettle(app: &mut App) {
 /// takes the frames in between, at the old exposure, for the new picture.
 fn repicture(app: &mut App) {
     app.picture_from = app.renderer.frame();
+    app.exposure_held = false;
     app.exposure = render::metering::Exposure {
         metered: false,
         settled: false,
@@ -576,7 +618,49 @@ fn forget_unused(app: &mut App) {
     }
 }
 
+/// Draws frames from now on: one each time the browser is ready to show
+/// one, or, for a page that is `driven`, only when asked, by two
+/// functions of the window:
+///
+/// - `flightsimFrame()` draws one frame before it returns, and says
+///   whether its picture is one to keep: complete and settled, with no
+///   step still to take. The picture is on the canvas until the task
+///   that called ends, for the caller to take (`new VideoFrame(canvas)`).
+/// - `flightsimBusy()` says whether the GPU is still drawing what it
+///   had been asked for when this was first called, or first called
+///   after it last said no (`Renderer::when_drawn`). Calling it until
+///   it says no is what to wait for between frames, when there is
+///   something to wait for, in place of the display's next frame.
+///
+/// A driven page is paced by whoever calls, not by the display: a tool
+/// that films it takes frames as fast as they are drawn.
+/// `flightsim-driven` on the document says the functions are there.
 fn animate(app: Shared) {
+    if app.borrow().driven {
+        let window = app.borrow().window.clone();
+        let draw = Closure::<dyn FnMut() -> bool>::new({
+            let (app, window) = (app.clone(), window.clone());
+            move || frame(&mut app.borrow_mut(), clock(&window))
+        });
+        let busy = Closure::<dyn FnMut() -> bool>::new({
+            let mut watched: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
+            move || {
+                let drawn = watched.take().unwrap_or_else(|| app.borrow().renderer.when_drawn());
+                let busy = !drawn.load(std::sync::atomic::Ordering::Acquire);
+                watched = busy.then_some(drawn);
+                busy
+            }
+        });
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFrame"), draw.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimBusy"), busy.as_ref());
+        draw.forget();
+        busy.forget();
+        mark(&window, "driven");
+        if let (Some(document), Ok(event)) = (window.document(), web_sys::Event::new("flightsim-driven")) {
+            let _ = document.dispatch_event(&event);
+        }
+        return;
+    }
     let callback: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
     let next = callback.clone();
     let window = app.borrow().window.clone();
@@ -1194,6 +1278,7 @@ async fn run() -> Result<(), JsValue> {
         ),
     )
     .await?;
+    mark(&window, "assets");
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
     let geoid = Geoid::decode(&geoid).map_err(error)?;
     let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
@@ -1214,6 +1299,7 @@ async fn run() -> Result<(), JsValue> {
     let mut renderer = renderer;
     renderer.set_road_styles(&roads::styles());
 
+    mark(&window, "renderer");
     show_page(&document);
 
     #[cfg(feature = "hot_reload")]
@@ -1226,6 +1312,7 @@ async fn run() -> Result<(), JsValue> {
     let site = airport::site(&airport::KPAO);
     let (lat, lon) = start::place(&start, &site);
     tiles::load_at(&terrain, lat, lon).await?;
+    mark(&window, "ground");
     let flight = restored.unwrap_or_else(|| {
         with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
             start::flight(&start, &base, earth, &site, utc)
@@ -1281,6 +1368,10 @@ async fn run() -> Result<(), JsValue> {
         field: None,
         still: start.still,
         stepped: start.stepped,
+        hold_exposure: start.hold_exposure,
+        exposure_held: false,
+        hide_aircraft: start.hide_aircraft,
+        driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,
         measuring: Measuring {

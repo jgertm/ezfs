@@ -42,6 +42,9 @@ pub struct Flight {
     /// its reference loading, as its flight model file describes it.
     #[serde(default)]
     pub loads: Option<Loads>,
+    /// Carried, not flown: see `carry`.
+    #[serde(default)]
+    pub carried: bool,
 }
 
 impl Flight {
@@ -60,6 +63,7 @@ impl Flight {
             utc: 0.0,
             weather: Weather::STANDARD,
             loads: None,
+            carried: false,
         }
     }
 
@@ -162,6 +166,9 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     if flight.paused {
         return *flight;
     }
+    if flight.carried {
+        return carry(ac, earth, flight, dt);
+    }
     let controls = input::controls(&flight.controls, inputs, dt);
     let time = flight.leftover + dt;
     let steps = (time / DT).floor();
@@ -185,6 +192,52 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
             + follow * angle_between(flight.chase_heading, heading),
         leftover: time - steps * DT,
         utc: flight.utc + simulated,
+        ..*flight
+    }
+}
+
+/// Carries the aircraft `dt` seconds on, for a flight that is `carried`
+/// rather than flown: a camera on rails, for looking at how the picture
+/// holds up in motion (the gallery's clips).
+///
+/// It goes where the level part of its velocity points, at that speed,
+/// and nothing else about it changes: in the air it keeps its height
+/// above the ellipsoid and its attitude in the local axes, whatever
+/// that attitude is, so a scene that looks down goes on looking down; on
+/// the ground it stands on its wheels wherever it has got to
+/// (`State::parked`), its wheels turning. No force acts on it and the
+/// controls are not read, so where it is after n calls depends on the
+/// start, n and `dt` alone. The time runs and the propeller turns.
+pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
+    let state = &flight.state;
+    let here = sim::geodesy::local(state.pos);
+    let from_local = here.frame.conjugate();
+    let velocity = from_local * state.vel;
+    let level = glam::DVec3::new(velocity.x, velocity.y, 0.0);
+    let there = sim::geodesy::Geodetic {
+        height: here.geodetic.height,
+        ..here.offset(level * dt)
+    };
+    let frame = sim::geodesy::ned_frame(there.lat, there.lon);
+    let airborne = sim::State {
+        pos: sim::geodesy::to_ecef(there),
+        att: frame * (from_local * state.att),
+        vel: frame * level,
+        time: state.time + dt,
+        ..*state
+    };
+    let on_ground = sim::telemetry(ac, earth, state).on_ground;
+    let state = if on_ground && level.length() > 0.0 {
+        let standing = State::parked(ac, earth, there.lat, there.lon, level.y.atan2(level.x));
+        sim::State { pos: standing.pos, att: standing.att, ..airborne }
+    } else {
+        airborne
+    };
+    Flight {
+        state,
+        propeller: (flight.propeller + state.engine_speed * dt).rem_euclid(TAU),
+        rolled: flight.rolled + if on_ground { level.length() * dt } else { 0.0 },
+        utc: flight.utc + dt,
         ..*flight
     }
 }

@@ -19,7 +19,16 @@ path = "src/compare.rs"
 name = "accept"
 path = "src/accept.rs"
 
+[[bin]]
+name = "film"
+path = "src/film.rs"
+
+[[bin]]
+name = "clips"
+path = "src/clips.rs"
+
 [dependencies]
+base64 = { workspace = true }
 browser = { path = "../browser" }
 clap = { workspace = true }
 perf = { path = "../perf" }

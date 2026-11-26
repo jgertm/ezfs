@@ -39,3 +39,19 @@ rust_test(
         "//sim",
     ],
 )
+
+# A flight carried, not flown, as the gallery's clips are filmed: where
+# it is after n frames, in the air at any attitude and on the ground.
+rust_test(
+    name = "carry_test",
+    size = "small",
+    srcs = ["tests/carry.rs"],
+    data = ["//assets/aircraft/c172sp:flight"],
+    edition = "2024",
+    deps = [
+        ":session",
+        "//input",
+        "//sim",
+        "@crates//:glam",
+    ],
+)

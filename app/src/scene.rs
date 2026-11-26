@@ -240,6 +240,8 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         aircraft_pos: model_origin,
         aircraft_rot: model_axes.as_quat(),
         aircraft_nodes: pose(visual, ac, earth, flight),
+        // The page says otherwise when asked to: `hide-aircraft`.
+        aircraft_drawn: true,
         sun: heavens.sun,
         moon: heavens.moon,
         moon_disc: heavens.moon_disc,

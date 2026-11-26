@@ -56,18 +56,8 @@ fn main() -> io::Result<()> {
     let start = Instant::now();
     let server = gallery::serve(&cli.server, &[])?;
     let served = start.elapsed().as_secs_f64();
-    let mut chrome = browser::Chrome::launch(cli.width, cli.height, renderer)?;
+    let (mut chrome, gpu) = gallery::launch(cli.width, cli.height, renderer)?;
     let launched = start.elapsed().as_secs_f64() - served;
-    let gpu = chrome.gpu()?;
-    // Chrome falls back to a software Vulkan, quietly, when the GPU's
-    // driver does not load: a picture from that is not a GPU's.
-    let software = ["SwiftShader", "llvmpipe", "lavapipe"];
-    if renderer == browser::Renderer::Gpu && software.iter().any(|name| gpu.device.contains(name)) {
-        return Err(io::Error::other(format!(
-            "asked for the GPU, Chrome drew on {} ({}): the worker's Vulkan driver did not load",
-            gpu.device, gpu.driver
-        )));
-    }
     let picture = gallery::draw(&mut chrome, &server, &cli.query)?;
     let problems = gallery::problems(&chrome);
     if !problems.is_empty() {

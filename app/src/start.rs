@@ -14,7 +14,11 @@
 //! | `paused` | present: the flight starts paused | absent |
 //! | `bare` | present: no panels over the picture | absent |
 //! | `still` | present: nothing is drawn until the terrain is complete | absent |
-//! | `stepped` | present: the flight moves only when asked, a tenth of a second for each step counted in the body's `data-steps`: for tests that fly the page | absent |
+//! | `stepped` | present: the flight moves only when asked, a tenth of a second for each step counted in the body's `data-steps`: for tests that fly the page. As `stepped=60`, a step is that fraction of a second, a sixtieth | absent |
+//! | `carried` | present: the aircraft is not flown but carried straight on at `speed`, at its height and in its attitude (`session::flight::carry`); on the ground it rolls at `speed`. For the gallery's clips | absent |
+//! | `hold-exposure` | present: the exposure stays where it first settles, however the picture changes after: frames of a clip are then each a matter of where the aircraft is and nothing before | absent |
+//! | `driven` | present: the page draws no frame of its own accord. Each call of `window.flightsimFrame()` is one frame, drawn before the call returns and on the canvas for the caller to take (`animate` in lib.rs); the page fires `flightsim-driven` on the document once they are there. For tools that film the page as fast as it draws, at no pace of the browser's (the gallery's clips) | absent |
+//! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
@@ -55,8 +59,17 @@ pub struct Start {
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
     pub still: bool,
-    /// The flight moves only when the page is asked to step it.
-    pub stepped: bool,
+    /// The flight moves only when the page is asked to step it, by this
+    /// many seconds a step.
+    pub stepped: Option<f64>,
+    /// The aircraft is carried, not flown: `session::flight::carry`.
+    pub carried: bool,
+    /// The exposure stays where it first settles.
+    pub hold_exposure: bool,
+    /// Frames are drawn when asked for, and not otherwise.
+    pub driven: bool,
+    /// The aircraft flown is not drawn, nor its shadow.
+    pub hide_aircraft: bool,
     /// The size of the canvas in device pixels, where it is not to
     /// follow the window: a picture of the same size on every screen.
     pub pixels: Option<(u32, u32)>,
@@ -94,7 +107,11 @@ impl Default for Start {
             paused: false,
             bare: false,
             still: false,
-            stepped: false,
+            stepped: None,
+            carried: false,
+            hold_exposure: false,
+            driven: false,
+            hide_aircraft: false,
             pixels: None,
             overdraw: false,
             bench: None,
@@ -139,6 +156,11 @@ pub const MAX_VISIBILITY: f64 = 250.0;
 pub const MIN_HAZE_HEIGHT: f64 = 100.0;
 pub const MAX_HAZE_HEIGHT: f64 = 10_000.0;
 
+/// The fewest and the most steps a second `stepped` may ask for: a step
+/// is never longer than the longest frame the page flies, `MAX_FRAME`.
+const MIN_STEP_RATE: u32 = 10;
+const MAX_STEP_RATE: u32 = 1000;
+
 /// The most frames `bench` may ask for.
 const MAX_FRAMES: u32 = 100_000;
 
@@ -182,7 +204,15 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "paused" => start.paused = true,
             "bare" => start.bare = true,
             "still" => start.still = true,
-            "stepped" => start.stepped = true,
+            "stepped" if value.is_empty() => start.stepped = Some(crate::MAX_FRAME),
+            "stepped" => {
+                let rate = value.parse::<u32>().ok().filter(|rate| (MIN_STEP_RATE..=MAX_STEP_RATE).contains(rate));
+                start.stepped = Some(1.0 / rate.ok_or_else(|| format!("stepped={value}: steps a second, {MIN_STEP_RATE} to {MAX_STEP_RATE}"))? as f64);
+            }
+            "carried" => start.carried = true,
+            "hold-exposure" => start.hold_exposure = true,
+            "driven" => start.driven = true,
+            "hide-aircraft" => start.hide_aircraft = true,
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);
@@ -280,24 +310,30 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
         // Nose up is a turn about the body's right, its y axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians());
+        // Carried, it goes level whatever way it looks.
+        let along = if start.carried { state.att } else { att };
         Flight {
             state: State {
                 att,
-                vel: att * glam::DVec3::new(start.speed, 0.0, 0.0),
+                vel: along * glam::DVec3::new(start.speed, 0.0, 0.0),
                 ..state
             },
             controls,
             ..on_runway
         }
     } else {
+        let parked = State::parked(ac, earth, lat, lon, heading);
+        // Carried, it rolls the way it faces.
+        let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, start.speed).vel;
         Flight {
-            state: State::parked(ac, earth, lat, lon, heading),
+            state: State { vel: if start.carried { rolling } else { parked.vel }, ..parked },
             ..on_runway
         }
     };
     Flight {
         camera: start.camera,
         paused: start.paused,
+        carried: start.carried,
         weather: weather(start),
         utc,
         chase_heading: heading,

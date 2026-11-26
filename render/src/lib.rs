@@ -230,6 +230,9 @@ pub struct View {
     /// Where each node of the model is: its own axes to the model's, as
     /// `model::pose` gives them.
     pub aircraft_nodes: Vec<Mat4>,
+    /// Whether the aircraft is drawn at all. If not it casts no shadow
+    /// either: the picture is of the world without it.
+    pub aircraft_drawn: bool,
     pub sun: Light,
     pub moon: Light,
     /// The luminance of the moon's disc per unit of the Lommel-Seeliger
