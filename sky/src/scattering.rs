@@ -37,9 +37,12 @@ const COLUMN_R: usize = 256;
 const COLUMN_MU: usize = 1024;
 
 /// The Ψms table: heights, quadratically spaced from sea level to the
-/// top, by cosines of the sun from the zenith.
+/// top, by cosines of the sun from the zenith, quadratically spaced
+/// either side of the horizon, where Ψms changes fastest.
 const MS_HEIGHTS: usize = 32;
-const MS_MUS: usize = 64;
+const MS_MUS: usize = 129;
+const MS_EVERY_UP_TO: usize = 64;
+const MS_EVERY: usize = 5;
 
 pub fn rayleigh_phase(nu: f64) -> f64 {
     3.0 / (16.0 * PI) * (1.0 + nu * nu)
@@ -221,65 +224,99 @@ impl Sky {
         }
     }
 
+    /// The wavelengths, by index, Ψms is worked out at: all of them
+    /// up to `MS_EVERY_UP_TO`, and beyond that every `MS_EVERY`th and
+    /// the last, between which it is interpolated. Ψms is smooth in
+    /// wavelength, and is most of the cost of the whole spectrum.
+    fn ms_lambdas(&self) -> Vec<usize> {
+        let nl = self.lambdas();
+        if nl <= MS_EVERY_UP_TO {
+            return (0..nl).collect();
+        }
+        let mut ls: Vec<usize> = (0..nl).step_by(MS_EVERY).collect();
+        if *ls.last().unwrap() != nl - 1 {
+            ls.push(nl - 1);
+        }
+        ls
+    }
+
     fn ms_table(&self) -> Vec<Vec<f64>> {
         let m = &self.medium;
         let nl = self.lambdas();
-        let row = |row: usize| -> Vec<Vec<f64>> {
+        let ls = self.ms_lambdas();
+        let row = |row: usize| -> Vec<f64> {
             let height = self.ms_heights[row / MS_MUS];
             let i = row % MS_MUS;
             let r = RADIUS + height.max(1.0);
-            {
-                let mu_s = -1.0 + 2.0 * i as f64 / (MS_MUS - 1) as f64;
-                let sin_s = (1.0 - mu_s * mu_s).max(0.0).sqrt();
-                let mut light = vec![0.0; nl];
-                let mut fraction = vec![0.0; nl];
-                // As the renderer: 8 by 8 directions over the sphere,
-                // 20 steps along each.
-                let n = 8;
-                for a in 0..n {
-                    let mu = 1.0 - 2.0 * (a as f64 + 0.5) / n as f64;
-                    let sin_v = (1.0 - mu * mu).max(0.0).sqrt();
-                    for b in 0..n {
-                        let phi = 2.0 * PI * (b as f64 + 0.5) / n as f64;
-                        let nu = sin_v * phi.cos() * sin_s + mu * mu_s;
-                        let ground = to_ground(r, mu);
-                        let length = ground.or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
-                        let steps = 20;
-                        let dt = length / steps as f64;
-                        let mut transmittance = vec![1.0; nl];
-                        for s in 0..steps {
-                            let t = (s as f64 + 0.5) * dt;
-                            let r_t = (t * t + 2.0 * r * mu * t + r * r).sqrt();
-                            let d = self.density(r_t - RADIUS);
-                            let mu_t = (r * mu_s + t * nu) / r_t;
-                            let sun = self.columns_to_top(r_t - RADIUS, mu_t).map(|c| self.depth(c));
-                            for l in 0..nl {
-                                let scattering = m.rayleigh_scattering[l] * d[0] + m.mie_scattering[l] * d[1];
-                                let extinction = m.rayleigh_scattering[l] * d[0]
-                                    + m.mie_extinction[l] * d[1]
-                                    + m.ozone_absorption[l] * d[2];
-                                let step = (-extinction * dt).exp();
-                                let through = transmittance[l] * (1.0 - step) / extinction.max(1e-15);
-                                let ts = sun.as_ref().map_or(0.0, |depth| (-depth[l]).exp());
-                                light[l] += ts * scattering / (4.0 * PI) * through;
-                                fraction[l] += scattering * through;
-                                transmittance[l] *= step;
-                            }
+            let c = -1.0 + 2.0 * i as f64 / (MS_MUS - 1) as f64;
+            let mu_s = c * c.abs();
+            let sin_s = (1.0 - mu_s * mu_s).max(0.0).sqrt();
+            let nk = ls.len();
+            let mut light = vec![0.0; nk];
+            let mut fraction = vec![0.0; nk];
+            // As the renderer, 8 by 8 directions over the sphere; along
+            // each, finer steps than its, growing as the square of their
+            // number.
+            let n = 8;
+            for a in 0..n {
+                let mu = 1.0 - 2.0 * (a as f64 + 0.5) / n as f64;
+                let sin_v = (1.0 - mu * mu).max(0.0).sqrt();
+                for b in 0..n {
+                    let phi = 2.0 * PI * (b as f64 + 0.5) / n as f64;
+                    let nu = sin_v * phi.cos() * sin_s + mu * mu_s;
+                    let ground = to_ground(r, mu);
+                    let length = ground.or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
+                    let steps = 64;
+                    let mut transmittance = vec![1.0; nk];
+                    for s in 0..steps {
+                        let t0 = length * (s as f64 / steps as f64).powi(2);
+                        let t1 = length * ((s + 1) as f64 / steps as f64).powi(2);
+                        let (t, dt) = ((t0 + t1) / 2.0, t1 - t0);
+                        let r_t = (t * t + 2.0 * r * mu * t + r * r).sqrt();
+                        let d = self.density(r_t - RADIUS);
+                        let mu_t = (r * mu_s + t * nu) / r_t;
+                        let sun = self.columns_to_top(r_t - RADIUS, mu_t);
+                        for (k, &l) in ls.iter().enumerate() {
+                            let scattering = m.rayleigh_scattering[l] * d[0] + m.mie_scattering[l] * d[1];
+                            let extinction =
+                                m.rayleigh_scattering[l] * d[0] + m.mie_extinction[l] * d[1] + m.ozone_absorption[l] * d[2];
+                            let step = (-extinction * dt).exp();
+                            let through = transmittance[k] * (1.0 - step) / extinction.max(1e-15);
+                            let ts = sun.map_or(0.0, |c| {
+                                (-(m.rayleigh_scattering[l] * c[0] + m.mie_extinction[l] * c[1] + m.ozone_absorption[l] * c[2]))
+                                    .exp()
+                            });
+                            light[k] += ts * scattering / (4.0 * PI) * through;
+                            fraction[k] += scattering * through;
+                            transmittance[k] *= step;
                         }
-                        if ground.is_some() {
-                            let mu_g = (r * mu_s + length * nu) / RADIUS;
-                            let sun = self.sun_transmittance(0.0, mu_g);
-                            for l in 0..nl {
-                                light[l] += transmittance[l] * sun[l] * mu_g.max(0.0) * GROUND_ALBEDO / PI;
-                            }
+                    }
+                    if ground.is_some() {
+                        let mu_g = (r * mu_s + length * nu) / RADIUS;
+                        let sun = self.sun_transmittance(0.0, mu_g);
+                        for (k, &l) in ls.iter().enumerate() {
+                            light[k] += transmittance[k] * sun[l] * mu_g.max(0.0) * GROUND_ALBEDO / PI;
                         }
                     }
                 }
-                let count = (n * n) as f64;
-                vec![(0..nl).map(|l| light[l] / count / (1.0 - fraction[l] / count)).collect()]
             }
+            let count = (n * n) as f64;
+            let psi: Vec<f64> = (0..nk).map(|k| light[k] / count / (1.0 - fraction[k] / count)).collect();
+            // Between the wavelengths worked out, linearly.
+            let w = &m.wavelengths;
+            (0..nl)
+                .map(|l| {
+                    let k = ls.partition_point(|&x| x <= l).clamp(1, nk.max(2) - 1).min(nk - 1);
+                    if nk == 1 || ls[k - 1] == l {
+                        return psi[if nk == 1 { 0 } else { k - 1 }];
+                    }
+                    let (a, b) = (ls[k - 1], ls[k]);
+                    let f = (w[l] - w[a]) / (w[b] - w[a]);
+                    psi[k - 1] + f * (psi[k] - psi[k - 1])
+                })
+                .collect()
         };
-        parallel(MS_HEIGHTS * MS_MUS, row).into_iter().flatten().collect()
+        parallel(MS_HEIGHTS * MS_MUS, row)
     }
 
     /// Ψms at a height and sun cosine, interpolated.
@@ -287,7 +324,8 @@ impl Sky {
         let h = height.clamp(0.0, self.medium.top);
         let j = self.ms_heights.partition_point(|&x| x <= h).clamp(1, MS_HEIGHTS - 1) - 1;
         let fy = ((h - self.ms_heights[j]) / (self.ms_heights[j + 1] - self.ms_heights[j])).clamp(0.0, 1.0);
-        let x = (mu_s.clamp(-1.0, 1.0) + 1.0) / 2.0 * (MS_MUS - 1) as f64;
+        let m = mu_s.clamp(-1.0, 1.0);
+        let x = (m.signum() * m.abs().sqrt() + 1.0) / 2.0 * (MS_MUS - 1) as f64;
         let i = (x as usize).min(MS_MUS - 2);
         let fx = x - i as f64;
         let at = |i: usize, j: usize| &self.ms[j * MS_MUS + i];

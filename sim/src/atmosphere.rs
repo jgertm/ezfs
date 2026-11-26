@@ -152,12 +152,14 @@ pub struct Aerosol {
 }
 
 impl Aerosol {
-    /// A clear day over land: OPAC's continental average aerosol at
-    /// its own visibility of 35 km, in a layer 1.2 km deep. The
-    /// optical depth comes to 0.09 at 550 nm, near the global mean
-    /// over land.
+    /// A clear day over land: OPAC's continental average aerosol, in
+    /// a layer 1.2 km deep, at a visibility of 32 km, which puts its
+    /// optical depth at 550 nm at 0.1 (OPAC's own for the type is 35 km
+    /// and 0.15 in its deeper layers). The simulator's clear day was
+    /// that before the haze was weather: a choice, not a published
+    /// constant.
     pub const CLEAR: Aerosol = Aerosol {
-        visibility: 35_000.0,
+        visibility: 32_000.0,
         scale_height: 1200.0,
         kind: AerosolKind::ContinentalAverage,
     };

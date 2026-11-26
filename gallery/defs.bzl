@@ -60,7 +60,7 @@ def budget(
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, date = DATE, time = TIME, aircraft = None, wind = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -78,6 +78,10 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         the first there.
       wind: where the wind blows from, degrees true, and its speed, kt,
         as "270,15". Calm without it.
+      visibility: the visibility at sea level, km. 32 without it.
+      aerosol: what the haze is, an OPAC type as app/src/start.rs names
+        them. Continental average without it.
+      haze_height: the haze's scale height, m. 1200 without it.
     """
     return struct(
         name = name,
@@ -92,15 +96,18 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         time = time,
         aircraft = aircraft,
         wind = wind,
+        visibility = visibility,
+        aerosol = aerosol,
+        haze_height = haze_height,
     )
 
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
     query = "?paused&bare&still&overdraw&camera=" + s.camera
-    for key in ["lat", "lon", "agl", "heading", "date", "time", "aircraft", "wind"]:
+    for key in ["lat", "lon", "agl", "heading", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height"]:
         value = getattr(s, key)
         if value != None:
-            query += "&%s=%s" % (key, value)
+            query += "&%s=%s" % (key.replace("_", "-"), value)
     return query
 
 def _picture_impl(ctx):

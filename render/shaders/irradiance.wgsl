@@ -8,8 +8,8 @@
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let tile = u32(at.x / IRRADIANCE_SIZE.x);
     let uv = vec2f(at.x - f32(tile) * IRRADIANCE_SIZE.x, at.y) / IRRADIANCE_SIZE;
-    let mu_s = unit_from_texel(uv.x, IRRADIANCE_SIZE.x) * 2.0 - 1.0;
-    let height = unit_from_texel(uv.y, IRRADIANCE_SIZE.y) * top_height();
+    let mu_s = sun_from_coord(unit_from_texel(uv.x, IRRADIANCE_SIZE.x));
+    let height = height_from_coord(unit_from_texel(uv.y, IRRADIANCE_SIZE.y));
     let r = R_TABLES + max(height, 1.0);
     let sin_s = sqrt(max(1.0 - mu_s * mu_s, 0.0));
     let rings = 8u;

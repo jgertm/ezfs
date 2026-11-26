@@ -119,7 +119,7 @@ const TABLE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// four, of four wavelengths each; the irradiance five, four of them
 /// and its colour.
 const TRANSMITTANCE_SIZE: (u32, u32) = (2 * 256, 64);
-const MULTIPLE_SCATTERING_SIZE: (u32, u32) = (4 * 32, 32);
+const MULTIPLE_SCATTERING_SIZE: (u32, u32) = (4 * 64, 32);
 const IRRADIANCE_SIZE: (u32, u32) = (5 * 64, 16);
 const SKY_VIEW_SIZE: (u32, u32) = (192, 108);
 /// The water's tables. Mirrored in water.wgsl: the sky from the water

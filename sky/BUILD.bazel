@@ -78,7 +78,7 @@ rust_test(
 # integrates the sky at 471 wavelengths.
 rust_test(
     name = "spectral_test",
-    size = "medium",
+    size = "large",
     srcs = ["tests/spectral.rs"],
     data = [
         "@sky_data//:cie_1931",

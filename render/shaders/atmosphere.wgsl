@@ -109,7 +109,7 @@ const R_TABLES = 6371008.8;
 // of wavelengths, then the colour.
 const TRANSMITTANCE_SIZE = vec2f(256.0, 64.0);
 const TRANSMITTANCE_TILES = 2.0;
-const MULTIPLE_SCATTERING_SIZE = vec2f(32.0, 32.0);
+const MULTIPLE_SCATTERING_SIZE = vec2f(64.0, 32.0);
 const IRRADIANCE_SIZE = vec2f(64.0, 16.0);
 const IRRADIANCE_TILES = 5.0;
 const SKY_VIEW_SIZE = vec2f(192.0, 108.0);
@@ -127,6 +127,30 @@ fn densities(height: f32) -> vec3f {
     let f = x - f32(i);
     let d = mix(atmosphere.density[i], atmosphere.density[i + 1u], f);
     return vec3f(exp(d.x), exp(d.y), d.z);
+}
+
+// The light the multiple scattering and irradiance tables hold falls
+// by orders of magnitude as the sun goes below the horizon, and
+// changes fastest with height near the ground, where the haze is. Both
+// tables are indexed so that their texels gather there: by the square
+// root of the sun's cosine from the zenith, either side of the horizon,
+// and of the height. These are where in a table, from 0 to 1, a sun
+// cosine and a height are, and back.
+fn sun_coord(mu_s: f32) -> f32 {
+    return 0.5 + 0.5 * sign(mu_s) * sqrt(abs(mu_s));
+}
+
+fn sun_from_coord(x: f32) -> f32 {
+    let c = 2.0 * x - 1.0;
+    return sign(c) * c * c;
+}
+
+fn height_coord(height: f32) -> f32 {
+    return sqrt(clamp(height / top_height(), 0.0, 1.0));
+}
+
+fn height_from_coord(x: f32) -> f32 {
+    return x * x * top_height();
 }
 
 // Where in a table of `tiles` side by side the point `uv` of tile
@@ -263,8 +287,8 @@ fn light_through(height: f32, mu_s: f32, radius: f32) -> Spectrum {
 // wavelength: Hillaire's Ψms.
 fn multiple_scattering(height: f32, mu_s: f32) -> Spectrum {
     let uv = vec2f(
-        texel_coord(mu_s * 0.5 + 0.5, MULTIPLE_SCATTERING_SIZE.x),
-        texel_coord(clamp(height / top_height(), 0.0, 1.0), MULTIPLE_SCATTERING_SIZE.y),
+        texel_coord(sun_coord(mu_s), MULTIPLE_SCATTERING_SIZE.x),
+        texel_coord(height_coord(height), MULTIPLE_SCATTERING_SIZE.y),
     );
     var ms: Spectrum;
     for (var k = 0u; k < GROUPS; k++) {
@@ -275,8 +299,8 @@ fn multiple_scattering(height: f32, mu_s: f32) -> Spectrum {
 
 fn irradiance_uv(height: f32, mu_s: f32) -> vec2f {
     return vec2f(
-        texel_coord(mu_s * 0.5 + 0.5, IRRADIANCE_SIZE.x),
-        texel_coord(clamp(height / top_height(), 0.0, 1.0), IRRADIANCE_SIZE.y),
+        texel_coord(sun_coord(mu_s), IRRADIANCE_SIZE.x),
+        texel_coord(height_coord(height), IRRADIANCE_SIZE.y),
     );
 }
 
@@ -329,7 +353,9 @@ struct Gathered {
 // of multiple scattering is made.
 fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light, steps: u32, isotropic: bool) -> Gathered {
     var gathered = Gathered(spectrum(0.0), spectrum(0.0), spectrum(1.0), spectrum(0.0));
-    let dt = length / f32(steps);
+    // Steps growing as the square of their number: short near the
+    // start, where a ray from low down crosses the haze and the densest
+    // air, long where the air is thin.
     var phase_1 = vec2f(1.0 / (4.0 * PI));
     var phase_2 = vec2f(1.0 / (4.0 * PI));
     if !isotropic {
@@ -337,7 +363,10 @@ fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light,
         phase_2 = vec2f(rayleigh_phase(second.nu), mie_phase(second.nu));
     }
     for (var i = 0u; i < steps; i++) {
-        let t = (f32(i) + 0.5) * dt;
+        let t0 = length * pow(f32(i) / f32(steps), 2.0);
+        let t1 = length * pow(f32(i + 1u) / f32(steps), 2.0);
+        let t = 0.5 * (t0 + t1);
+        let dt = t1 - t0;
         let r_t = sqrt(max(t * t + 2.0 * r * mu * t + r * r, 0.0));
         let height = r_t - bottom;
         let d = densities(height);

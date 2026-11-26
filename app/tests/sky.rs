@@ -27,6 +27,15 @@
 //!   dark sky's own light. Their extinction coefficient is this
 //!   atmosphere's at 550 nm. Held within a factor of two: their model is
 //!   good to a quarter at their sites, and the air is not theirs.
+//! - **Sunset and twilight**, over the bay off Palo Alto with the sun 1.3
+//!   degrees up in clear air and in haze, and 3.8 down, against the same atmosphere integrated on
+//!   the CPU (`sky::scattering`) in finer steps and finer tables, at the
+//!   renderer's sixteen wavelengths: what the GPU's tables, their
+//!   16-bit floats and its coarser steps cost. The sixteen wavelengths
+//!   are held to the whole spectrum by `//sky:spectral_test`. Within
+//!   `SUNSET_LUMINANCE` and `SUNSET_CHROMATICITY` in u'v'. No published
+//!   measurement of the colour of the sunset sky under a known
+//!   atmosphere was found to hold it to instead.
 //! - **Night**: a moonless night, in the Sierra, has no black band at the
 //!   horizon, and is darker as shown than the moonlit one, which is
 //!   darker than day, with the sky of the moonless one still above the
@@ -120,6 +129,8 @@ fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// that luminance as exposed, before the tone curve.
 struct Point {
     direction: [f64; 3],
+    /// Linear sRGB, cd/m².
+    rgb: [f64; 3],
     luminance: f64,
     exposed: f64,
 }
@@ -150,6 +161,7 @@ fn probe(chrome: &mut Chrome, port: u16, size: (u32, u32), query: &str) -> io::R
                 let luminance = p["luminance"].as_f64().expect("a luminance");
                 Point {
                     direction: vector(&p["direction"]),
+                    rgb: vector(&p["rgb"]),
                     luminance,
                     exposed: luminance * exposure,
                 }
@@ -160,6 +172,46 @@ fn probe(chrome: &mut Chrome, port: u16, size: (u32, u32), query: &str) -> io::R
 
 fn elevation(direction: [f64; 3]) -> f64 {
     direction[2].clamp(-1.0, 1.0).asin().to_degrees()
+}
+
+/// How far the drawn sunset sky may be from the CPU's: its luminance,
+/// relative, and its chromaticity, in u'v'.
+const SUNSET_LUMINANCE: f64 = 0.05;
+const SUNSET_CHROMATICITY: f64 = 0.002;
+
+/// CIE 1976 u'v' of linear sRGB: IEC 61966-2-1:1999's matrix to XYZ.
+fn uv(rgb: [f64; 3]) -> (f64, f64) {
+    let m = [[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]];
+    let [x, y, z] = m.map(|row| row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
+    let d = x + 15.0 * y + 3.0 * z;
+    (4.0 * x / d, 9.0 * y / d)
+}
+
+/// The drawn sky at the probed points against the CPU's, from
+/// `height` m above sea level.
+fn against_cpu(what: &str, probe: &Probe, sky: &sky::scattering::Sky, weights: &[Vec<f64>; 3], height: f64) {
+    let sun = probe.sun;
+    for p in &probe.points {
+        let d = p.direction;
+        let (l, _) = sky.radiance(height, d[2], sun[2], d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2]);
+        let want: [f64; 3] = std::array::from_fn(|c| weights[c].iter().zip(&l).map(|(w, l)| w * l).sum());
+        let y = |rgb: [f64; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        let (a, b) = (uv(p.rgb), uv(want));
+        let duv = ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+        let dl = y(p.rgb) / y(want) - 1.0;
+        println!(
+            "  {what}, {:.1} degrees up, {:.0} from the sun: drawn {:.4e}, CPU {:.4e} cd/m², {dl:+.3}; u'v' {:.4} {:.4} against {:.4} {:.4}, {duv:.4} apart",
+            elevation(d),
+            angle(d, sun).to_degrees(),
+            y(p.rgb),
+            y(want),
+            a.0,
+            a.1,
+            b.0,
+            b.1,
+        );
+        assert!(dl.abs() < SUNSET_LUMINANCE && duv < SUNSET_CHROMATICITY, "{what}: {dl:+.3} in luminance, {duv:.4} in u'v'");
+    }
 }
 
 /// Holds a drawn luminance to an expected one within `factor` either
@@ -196,6 +248,34 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     let overhead = high.points.iter().map(|p| p.luminance).fold(f64::MAX, f64::min);
     assert!(horizon > 1.3 * overhead, "horizon {horizon:.0}, overhead {overhead:.0} cd/m²");
     let day = low.points[0].exposed;
+
+    // Sunset and twilight: the gallery's kpao-sunset and kpao-twilight,
+    // 900 m over the water off Palo Alto, looking west-north-west. The
+    // points miss the propeller in the middle of the picture.
+    let atmosphere: sky::atmosphere::Atmosphere =
+        serde_json::from_str(&std::fs::read_to_string(env::var("ATMOSPHERE").unwrap()).expect("the atmosphere")).expect("JSON");
+    let clear = sim::atmosphere::Weather::STANDARD;
+    // The gallery's kpao-sunset-haze.
+    let hazy = sim::atmosphere::Weather {
+        aerosol: sim::atmosphere::Aerosol {
+            visibility: 10_000.0,
+            scale_height: 1500.0,
+            kind: sim::atmosphere::AerosolKind::ContinentalPolluted,
+        },
+        ..clear
+    };
+    let points = "probe=40,150;200,150;440,150;600,150;40,110;600,110;200,60;440,60;40,10;600,10";
+    for (what, time, weather, query) in [
+        ("sunset", "03:22", clear, ""),
+        ("twilight", "03:54", clear, ""),
+        ("sunset in haze", "03:22", hazy, "&visibility=10&aerosol=continental-polluted&haze-height=1500"),
+    ] {
+        let cpu = sky::scattering::Sky::new(atmosphere.medium(&weather));
+        let place = format!("camera=cockpit&lat=37.48&lon=-122.08&agl=900&heading=300&date=2026-06-21&time={time}{query}");
+        let drawn = probe(chrome, server.port, small, &format!("{place}&{points}"))?;
+        println!("  {what}: the sun {:.2} degrees up", elevation(drawn.sun));
+        against_cpu(what, &drawn, &cpu, &atmosphere.weights, 900.0);
+    }
 
     // The moonlit sky: the gallery's bay-moonlight, a day after the full
     // moon, which is low in the south-east.
@@ -236,8 +316,14 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     )?;
     let column: Vec<(f64, f64)> = starlit.points[..4].iter().map(|p| (elevation(p.direction), p.luminance)).collect();
     println!("  starlit sky by elevation: {column:?}");
+    // No black band: within 0.4 of the sky 12 degrees up all the way
+    // down. The grazing line of sight crosses the ozone layer for
+    // hundreds of kilometres, whose absorption at its 600 nm peak the
+    // sixteen wavelengths see and three at 550 and 680 nm did not; the
+    // horizon came out 0.50 of 12 degrees up with three, 0.46 with
+    // sixteen.
     for &(e, l) in &column[1..] {
-        assert!(l > 0.5 * column[0].1, "{e:.1} degrees up the sky is {l:.2e}, at 12 degrees {:.2e}", column[0].1);
+        assert!(l > 0.4 * column[0].1, "{e:.1} degrees up the sky is {l:.2e}, at 12 degrees {:.2e}", column[0].1);
     }
     // As shown: day, then moonlight, then starlight, each darker; the
     // starlit sky still above the tone curve's black.
