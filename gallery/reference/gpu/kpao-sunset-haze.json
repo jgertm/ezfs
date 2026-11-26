@@ -2,16 +2,16 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.71.5.0)",
-    "driver": "NVIDIA 595.71.5.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-580.65.6.0)",
+    "driver": "NVIDIA 580.65.6.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1658303,
+  "triangles": 1764607,
   "draw_calls": 218,
   "memory_mib": 280,
   "bytes_written": 58083332,
-  "overdraw": 1.331,
+  "overdraw": 1.33,
   "fragment_operations": null,
   "passes": [
     {
@@ -49,7 +49,7 @@
     {
       "name": "scene",
       "draw_calls": 212,
-      "triangles": 1639362,
+      "triangles": 1745666,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 51609600
@@ -105,7 +105,7 @@
       "pass": "scene",
       "operations": 1629,
       "texture_reads": 15,
-      "coverage": 0.783
+      "coverage": 0.782
     },
     {
       "name": "aircraft",
