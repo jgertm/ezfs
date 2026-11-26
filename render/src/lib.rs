@@ -30,7 +30,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 20] = [
+pub const SHADERS: [&str; 21] = [
     "common",
     "atmosphere",
     "lut",
@@ -38,6 +38,7 @@ pub const SHADERS: [&str; 20] = [
     "transmittance",
     "multiple_scattering",
     "irradiance",
+    "waves",
     "water",
     "water_sky",
     "water_reflectance",

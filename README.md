@@ -107,7 +107,13 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   the sun and the moon; the haze changes the sky, the sun's colour, the
   light on the ground and how far one sees; the time moves the sky; the
   wind carries the aircraft. A new date also moves the stars by their proper
-  motions. The weather is kept when the flight starts again.
+  motions. The weather is kept when the flight starts again. A page
+  starts in a light breeze, 5 kt from 300 degrees true, the Bay Area's
+  prevailing sea breeze and nearly down Palo Alto's runway 31
+  (`DEFAULT_WIND` in `app/src/start.rs`): a placeholder until weather
+  comes from data or from a generated field. `wind=0,0` in the address,
+  or the menu, makes it calm. The standard atmosphere the flight model's
+  tests and the handbook checks fly in stays calm.
 - **Aircraft** (L). The aircraft the build provides, from the list it
   writes, `assets/aircraft.json` (`//assets:aircraft_manifest`), each
   with its name, ICAO type and the preview picture its model build
@@ -678,6 +684,34 @@ they are free to change, and have not been yet.
     of sea water (Pope and Fry 1997, Morel 1974) and of phytoplankton
     (Bricaud et al. 1995, Morel and Maritorena 2001) at the world ocean's
     median chlorophyll, 0.2 mg/m³: the deep blue of open ocean.
+  - *Waves* (`render/src/waves.rs`) are drawn where the picture can
+    show them, and the statistics carry what it cannot. Their spectrum
+    is Elfouhaily et al.'s (1997) for the weather's wind and the fetch,
+    the distance the wind has blown over water to each point: a map of
+    it is made with the heightfield, from the tiles' water, so the bay's
+    sea is short and young and the open Pacific's long. The spectrum's
+    shape is theirs; how much slope it holds is held to Bréon and
+    Henriot's measurement. Eleven octaves of wavelength, 512 m down to
+    25 cm, are each four plane waves at every corner of a cell of the
+    noise lattice four wavelengths across, their directions, wavenumbers
+    and phases from the corner's hash (stream `WAVE_PHASE`), mixed across
+    the cell so as to keep their variance; they move by the dispersion
+    relation at the time, so the same place at the same time has the
+    same waves from any camera (`waves::tests`). A band is drawn where a
+    pixel is under an eighth of its shortest waves and fades out by a
+    half, and what is drawn is taken out of the slope variance the
+    pixel is shaded with: where nothing is drawn the sea is exactly the
+    statistical one, and the mean light of a patch of drawn waves is
+    the statistics' within 8.5% for the sky and 4.5% for the sun at
+    every distance (`waves::tests`). The eye sees more of the faces of
+    waves turned to it and none of their backs: each point's slope along
+    the line of sight is moved to the slope that has the same share of
+    what is seen.
+  - *Whitecaps* cover the fraction of the sea Monahan and
+    O'Muircheartaigh (1980) measured for the wind, on the crests of the
+    drawn waves, where the sea, drawn and not, is highest; with Koepke's
+    (1984) effective reflectance, 22%, falling into the red as Frouin
+    et al. (2001) have it.
   - `//app:water_test` holds the drawn sea to the drawn sky it mirrors,
     integrated over the slopes by brute force, in a calm and in 20 kt.
 - **Haze.** Terrain and aircraft are seen through the aerial-perspective
@@ -1035,18 +1069,50 @@ hidden in the code: the module named says the same.
   - Time before 1972 takes TAI - UTC as 10 s, and UT1 as UTC: errors of
     seconds in time, a few arcseconds in the sky. Polar motion is left out.
 - **Water** (`render/src/water.rs`, `render/shaders/water.wgsl`):
-  - The sea is its slopes' statistics, right where a pixel spans many
-    waves: from the cockpit at a few metres no single wave is drawn, and
-    there is no sparkle of individual facets close by. Waves drawn as
-    geometry, or as normals from a wave spectrum, would need to be a
-    pure function of position and time so that every viewer sees the
-    same sea.
-  - The slopes are a Gaussian fit: Bréon and Henriot's skewness and
-    peakedness are left out (a few percent of the glitter). The wind over
-    water is the weather's one wind, its speed at 10 m; there is no fetch,
-    swell, wave age or slick. Above about 15 m/s the fits are carried
-    beyond the winds they were measured in, and there is no foam or
-    whitecaps, which whiten a stormy sea.
+  - Waves are normals on a flat surface, not displaced geometry: the
+    horizon is a straight line however high the sea, a crest does not
+    hide what is behind it except as the seen-slope remap stands for it
+    on average, and from a few metres the surface does not rise and
+    fall. Displacing it would take the terrain's water drawn as a mesh
+    of its own, fine near the camera and coarse away (a projected grid
+    or a quadtree of its own), evaluating the same bands in the vertex
+    shader, with the land's skirts and the aircraft's shadow made to
+    meet it; the shading would stay as it is.
+  - Waves shorter than 25 cm are never drawn, only shaded statistically:
+    no single capillary ripple or sparkle close by.
+  - No swell: waves from distant storms are not a function of the local
+    wind, and there is no data for them. With weather from data, swell
+    would come as a height, period and direction and be added as a
+    narrow spectrum of its own (Ochi and Hubble, 1976).
+  - The water is deep: waves do not feel the bottom, though the south
+    bay is a few metres deep, where they would be shorter and steeper
+    (TMA, Bouws et al., 1985); the tiles give no depth.
+  - The spectrum is Elfouhaily et al.'s, its short-wave part multiplied
+    by the Pierson-Moskowitz cut-off as published implementations do (as
+    printed it grows without bound towards long waves), and scaled to
+    Bréon and Henriot's slope variance: below 3 m/s the spectrum alone
+    would have up to twice as much. The waves' directions are folded to
+    travel downwind; the spectrum's spreading is the same both ways. They
+    move by the dispersion relation with standard gravity everywhere,
+    0.14% off the true speeds at the equator and poles, so that a
+    wave's phase is the same wherever it is worked out.
+  - The fetch is counted on the heightfield's coarse level, 480 m
+    apart, over the tiles' water, straight upwind, and out to 2,000 km;
+    beyond the level, 61 km from the camera, the sea is fully developed,
+    where nothing is drawn anyway. Waves are drawn for the wind at 10 m,
+    which is the weather's one wind down to the ground.
+  - The statistics' slopes are a Gaussian fit: Bréon and Henriot's
+    skewness and peakedness are left out (a few percent of the glitter).
+    The drawn waves' slopes are a sum of a few waves, near Gaussian, and
+    the mixing of a cell's corners leaves out the slope of the mixing
+    itself, small for cells four wavelengths across.
+  - Above about 15 m/s the slope and whitecap fits are carried beyond the
+    winds they were measured in. Whitecaps are where the sea is highest,
+    taken as Gaussian, not where waves break; they neither drift nor
+    fade behind a breaking crest, and foam is the same white at every
+    age, Koepke's average. A calm sea keeps Bréon and Henriot's
+    intercept, σ² = 0.004, the roughness their calmest seas had; no other
+    floor is added.
   - Every water is open ocean of 0.2 mg/m³ of chlorophyll, at 35 ‰ and
     15 °C: the tiles do not say which water is a turbid bay, a lake or
     the sea, so San Francisco Bay is drawn blue, not its real greenish
@@ -1495,7 +1561,11 @@ shifts of the first's. Time arrives the same way (`noise_at1`), or as
 the two epochs' keys, ages and weights worked out on the CPU. A draw
 that wants the functions lists `noise` among its sources
 (`Draw::sources`, `render/src/gpu.rs`); the streams' keys are constants
-there, `NOISE_<NAME>`.
+there, `NOISE_<NAME>`. The renderer sends the camera's place on the
+lattice in cells of 4096 m in every frame's uniform
+(`Frame::noise_cell` and `noise_frac` in `common.wgsl`); finer lattices
+are its octaves. The waves on water are the first user (stream
+`WAVE_PHASE`, `render/src/waves.rs`).
 
 **The same world means the same content, not the same pixels.** Lattice
 values are bit for bit the same everywhere. What is interpolated

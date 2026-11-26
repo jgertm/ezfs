@@ -46,6 +46,7 @@ rust_binary(
         "//app:__pkg__",
         "//gallery:__pkg__",
         "//noise:__pkg__",
+        "//render:__pkg__",
     ],
     deps = [
         "//perf",

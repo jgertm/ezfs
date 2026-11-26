@@ -340,7 +340,10 @@ fn frame(app: &mut App, now: f64) {
     let wind = app.flight.weather.wind;
     let turned = |was: glam::DVec3| {
         let (a, b) = (was.truncate(), wind.truncate());
-        (a.length() > 0.0) != (b.length() > 0.0) || a.normalize_or_zero().dot(b.normalize_or_zero()) < 0.999
+        match (a.length() > 0.0, b.length() > 0.0) {
+            (true, true) => a.normalize().dot(b.normalize()) < 0.999,
+            (calm, still) => calm != still,
+        }
     };
     let stale = app.field.is_none_or(|(origin, was_complete, was_wind)| {
         let moved = (view.camera_pos - origin).length() > heightfield::REACH;

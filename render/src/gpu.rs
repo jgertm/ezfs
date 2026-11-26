@@ -318,13 +318,13 @@ impl Draw {
             Draw::Transmittance => &["common", "atmosphere", "lut", "transmittance"],
             Draw::MultipleScattering => &["common", "atmosphere", "lut", "multiple_scattering"],
             Draw::Irradiance => &["common", "atmosphere", "lut", "irradiance"],
-            Draw::WaterSky => &["common", "atmosphere", "noise", "water", "lut", "water_sky"],
-            Draw::WaterReflectance => &["common", "atmosphere", "noise", "water", "lut", "water_reflectance"],
+            Draw::WaterSky => &["common", "atmosphere", "noise", "waves", "water", "lut", "water_sky"],
+            Draw::WaterReflectance => &["common", "atmosphere", "noise", "waves", "water", "lut", "water_reflectance"],
             Draw::SkyView => &["common", "atmosphere", "lut", "sky_view"],
             Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
-            Draw::Terrain => &["common", "atmosphere", "noise", "water", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
             Draw::Stars => &["common", "atmosphere", "stars"],
@@ -2623,7 +2623,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 20] = [
+        let files: [(&str, &str); 21] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -2631,6 +2631,7 @@ mod tests {
             ("transmittance", include_str!("../shaders/transmittance.wgsl")),
             ("multiple_scattering", include_str!("../shaders/multiple_scattering.wgsl")),
             ("irradiance", include_str!("../shaders/irradiance.wgsl")),
+            ("waves", include_str!("../shaders/waves.wgsl")),
             ("water", include_str!("../shaders/water.wgsl")),
             ("water_sky", include_str!("../shaders/water_sky.wgsl")),
             ("water_reflectance", include_str!("../shaders/water_reflectance.wgsl")),
