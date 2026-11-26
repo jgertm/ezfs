@@ -18,7 +18,7 @@ use sim::loading::{self, Balance, Loading, Loads};
 
 use crate::assets::Entry;
 
-const KNOT: f64 = 1852.0 / 3600.0;
+pub const KNOT: f64 = 1852.0 / 3600.0;
 const KELVIN: f64 = 273.15;
 
 fn escape(text: &str) -> String {

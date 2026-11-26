@@ -16,6 +16,7 @@ mod gpu;
 pub mod metering;
 pub mod shader;
 pub mod terrain;
+pub mod water;
 
 use std::collections::HashMap;
 
@@ -28,7 +29,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 17] = [
+pub const SHADERS: [&str; 20] = [
     "common",
     "atmosphere",
     "lut",
@@ -36,6 +37,9 @@ pub const SHADERS: [&str; 17] = [
     "transmittance",
     "multiple_scattering",
     "irradiance",
+    "water",
+    "water_sky",
+    "water_reflectance",
     "sky_view",
     "aerial_perspective",
     "sun_shadow",
@@ -186,6 +190,10 @@ pub struct View {
     pub moon_disc: f32,
     /// The night sky's own luminance from beyond the air, cd/m².
     pub night: Vec3,
+    /// The wind over the water, m/s, the way it blows: north and east
+    /// parts, the same everywhere in each place's own axes, as
+    /// `sim::atmosphere::Weather` has it.
+    pub wind: glam::DVec2,
     /// From the mean equator and equinox of J2000.0, which the stars are
     /// given in, to ECEF.
     pub celestial: Mat3,

@@ -72,6 +72,10 @@ enum Target {
     Transmittance,
     MultipleScattering,
     Irradiance,
+    /// The sky seen from the water, and the share of it the sea
+    /// reflects: see water.wgsl.
+    WaterSky,
+    WaterReflectance,
     SkyView,
     AerialScattering,
     AerialTransmittance,
@@ -113,6 +117,11 @@ const TRANSMITTANCE_SIZE: (u32, u32) = (256, 64);
 const MULTIPLE_SCATTERING_SIZE: (u32, u32) = (32, 32);
 const IRRADIANCE_SIZE: (u32, u32) = (64, 16);
 const SKY_VIEW_SIZE: (u32, u32) = (192, 108);
+/// The water's tables. Mirrored in water.wgsl: the sky from the water
+/// is 32 tiles of 32 azimuths by 64 zenith angles across, one for each
+/// angle of the light, in 6 rows, one for each height of the water.
+const WATER_SKY_SIZE: (u32, u32) = (32 * 32, 64 * 6);
+const WATER_REFLECTANCE_SIZE: (u32, u32) = (64, 32);
 /// The haze volume: this many slices of this many by this many rays,
 /// side by side in one row.
 const AERIAL_SIZE: u32 = 32;
@@ -135,10 +144,12 @@ const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
-const TARGETS: [TargetDesc; 13] = [
+const TARGETS: [TargetDesc; 15] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
+    table(Target::WaterSky, "water sky", WATER_SKY_SIZE),
+    table(Target::WaterReflectance, "water reflectance", WATER_REFLECTANCE_SIZE),
     table(Target::SkyView, "sky view", SKY_VIEW_SIZE),
     table(Target::AerialScattering, "aerial scattering", AERIAL_ATLAS),
     table(Target::AerialTransmittance, "aerial transmittance", AERIAL_ATLAS),
@@ -226,6 +237,8 @@ enum Draw {
     Transmittance,
     MultipleScattering,
     Irradiance,
+    WaterSky,
+    WaterReflectance,
     SkyView,
     Aerial,
     /// What the terrain hides of the sun, and the aircraft from the sun.
@@ -242,10 +255,12 @@ enum Draw {
     Tonemap,
 }
 
-const DRAWS: [Draw; 13] = [
+const DRAWS: [Draw; 15] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
+    Draw::WaterSky,
+    Draw::WaterReflectance,
     Draw::SkyView,
     Draw::Aerial,
     Draw::SunShadow,
@@ -264,6 +279,8 @@ impl Draw {
             Draw::Transmittance => "transmittance",
             Draw::MultipleScattering => "multiple scattering",
             Draw::Irradiance => "irradiance",
+            Draw::WaterSky => "water sky",
+            Draw::WaterReflectance => "water reflectance",
             Draw::SkyView => "sky view",
             Draw::Aerial => "aerial perspective",
             Draw::SunShadow => "sun shadow",
@@ -283,11 +300,13 @@ impl Draw {
             Draw::Transmittance => &["common", "atmosphere", "lut", "transmittance"],
             Draw::MultipleScattering => &["common", "atmosphere", "lut", "multiple_scattering"],
             Draw::Irradiance => &["common", "atmosphere", "lut", "irradiance"],
+            Draw::WaterSky => &["common", "atmosphere", "water", "lut", "water_sky"],
+            Draw::WaterReflectance => &["common", "atmosphere", "water", "lut", "water_reflectance"],
             Draw::SkyView => &["common", "atmosphere", "lut", "sky_view"],
             Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
-            Draw::Terrain => &["common", "atmosphere", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "water", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
             Draw::Stars => &["common", "atmosphere", "stars"],
@@ -311,6 +330,8 @@ impl Draw {
             Draw::Transmittance => Stage::Transmittance,
             Draw::MultipleScattering => Stage::MultipleScattering,
             Draw::Irradiance => Stage::Irradiance,
+            Draw::WaterSky => Stage::WaterSky,
+            Draw::WaterReflectance => Stage::WaterReflectance,
             Draw::SkyView => Stage::SkyView,
             Draw::Aerial => Stage::Aerial,
             Draw::SunShadow => Stage::SunShadow,
@@ -327,6 +348,8 @@ enum Stage {
     Transmittance,
     MultipleScattering,
     Irradiance,
+    WaterSky,
+    WaterReflectance,
     SkyView,
     Aerial,
     SunShadow,
@@ -334,10 +357,12 @@ enum Stage {
     Scene,
 }
 
-const STAGES: [Stage; 8] = [
+const STAGES: [Stage; 10] = [
     Stage::Transmittance,
     Stage::MultipleScattering,
     Stage::Irradiance,
+    Stage::WaterSky,
+    Stage::WaterReflectance,
     Stage::SkyView,
     Stage::Aerial,
     Stage::SunShadow,
@@ -386,12 +411,15 @@ const fn table_pass(name: &'static str, colors: &'static [Target], draws: &'stat
 }
 
 /// The frame. Shadow maps and post effects are passes to come.
-const PASSES: [Pass; 10] = [
+const PASSES: [Pass; 12] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
     table_pass("multiple scattering", &[Target::MultipleScattering], &[Draw::MultipleScattering], When::Once),
     table_pass("irradiance", &[Target::Irradiance], &[Draw::Irradiance], When::Once),
+    // The water's, which depend on that and on nothing else.
+    table_pass("water sky", &[Target::WaterSky], &[Draw::WaterSky], When::Once),
+    table_pass("water reflectance", &[Target::WaterReflectance], &[Draw::WaterReflectance], When::Once),
     // The sky and the haze, from where the camera is.
     table_pass("sky view", &[Target::SkyView], &[Draw::SkyView], When::Always),
     table_pass(
@@ -1030,7 +1058,7 @@ enum TableRead {
 /// how it is read. The bindings are those of atmosphere.wgsl and
 /// common.wgsl. The heightfield is uploaded, not made by a stage; it is
 /// there from the first.
-const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 9] = [
+const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 11] = [
     (3, Target::Transmittance, Stage::Transmittance, TableRead::Filtered),
     (4, Target::MultipleScattering, Stage::MultipleScattering, TableRead::Filtered),
     (5, Target::Irradiance, Stage::Irradiance, TableRead::Filtered),
@@ -1040,14 +1068,19 @@ const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 9] = [
     (9, Target::Heightfield, Stage::Transmittance, TableRead::Filtered),
     (10, Target::SunShadow, Stage::SunShadow, TableRead::Filtered),
     (12, Target::AircraftShadow, Stage::AircraftShadow, TableRead::Compared),
+    (14, Target::WaterSky, Stage::WaterSky, TableRead::Filtered),
+    (15, Target::WaterReflectance, Stage::WaterReflectance, TableRead::Filtered),
 ];
+
+/// The water's uniform: `water::Uniform`, water.wgsl's `Water`.
+const WATER_UNIFORM: u32 = 13;
 
 /// The samplers' bindings: filtering the tables, and comparing depth
 /// in the aircraft's shadow map.
 const TABLE_SAMPLER: u32 = 2;
 const SHADOW_SAMPLER: u32 = 11;
 
-fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosphere: &wgpu::Buffer) -> Tables {
+fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosphere: &wgpu::Buffer, water: &wgpu::Buffer) -> Tables {
     let held = create_targets(device, 1, 1, |desc| desc.size.is_some());
     let stand_in_of = |label, format, usage| {
         device.create_texture(&wgpu::TextureDescriptor {
@@ -1102,6 +1135,10 @@ fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosp
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: atmosphere.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: WATER_UNIFORM,
+                    resource: water.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: TABLE_SAMPLER,
@@ -1574,6 +1611,8 @@ pub struct Renderer {
     /// The size of those buffers together, bytes.
     tile_index_bytes: u64,
     frame_buffer: wgpu::Buffer,
+    /// The water's uniform: `water::Uniform`.
+    water_buffer: wgpu::Buffer,
     /// The exposure, for the meter and the tone curve.
     tone_buffer: wgpu::Buffer,
     pipelines: Pipelines,
@@ -1698,6 +1737,16 @@ impl Renderer {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: WATER_UNIFORM,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
@@ -1837,7 +1886,14 @@ impl Renderer {
 
         let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false)?;
         let targets = targets(&device, &layouts, &config, &tone_buffer);
-        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer);
+        // The water's constants, and the wind, which is written again
+        // every frame.
+        let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("water"),
+            contents: bytemuck::bytes_of(&crate::water::uniform()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let renderer = Renderer {
             surface,
@@ -1853,6 +1909,7 @@ impl Renderer {
             tile_index_bytes,
             frame_buffer,
             tone_buffer,
+            water_buffer,
             metering: None,
             frame: 0,
             probe_asked: None,
@@ -2132,6 +2189,8 @@ impl Renderer {
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&uniform.exposure));
+        let wind = crate::water::wind(view.wind.x, view.wind.y);
+        self.queue.write_buffer(&self.water_buffer, 0, bytemuck::bytes_of(&wind));
         stats.metered = self.metered();
         stats.probed = self.probed();
         // Where each part of the aircraft is. A view made for another model
@@ -2476,7 +2535,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 17] = [
+        let files: [(&str, &str); 20] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -2484,6 +2543,9 @@ mod tests {
             ("transmittance", include_str!("../shaders/transmittance.wgsl")),
             ("multiple_scattering", include_str!("../shaders/multiple_scattering.wgsl")),
             ("irradiance", include_str!("../shaders/irradiance.wgsl")),
+            ("water", include_str!("../shaders/water.wgsl")),
+            ("water_sky", include_str!("../shaders/water_sky.wgsl")),
+            ("water_reflectance", include_str!("../shaders/water_reflectance.wgsl")),
             ("sky_view", include_str!("../shaders/sky_view.wgsl")),
             ("aerial_perspective", include_str!("../shaders/aerial_perspective.wgsl")),
             ("sun_shadow", include_str!("../shaders/sun_shadow.wgsl")),
@@ -2533,7 +2595,7 @@ mod tests {
     /// The uniforms are laid out as WGSL lays them out.
     #[test]
     fn the_uniforms_are_the_size_wgsl_makes_them() {
-        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Sky, &[]).unwrap().0).unwrap();
+        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Terrain, &[]).unwrap().0).unwrap();
         let size = |name: &str| {
             let (_, ty) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some(name)).expect(name);
             match ty.inner {
@@ -2543,6 +2605,9 @@ mod tests {
         };
         assert_eq!(size("Frame"), size_of::<FrameUniform>());
         assert_eq!(size("Atmosphere"), size_of::<AtmosphereUniform>());
+        assert_eq!(size("Water"), size_of::<crate::water::Uniform>());
+        // The whole of it within what every WebGPU device binds.
+        assert!(size_of::<crate::water::Uniform>() <= 65536);
     }
 
     /// A pass is charged every sample of every target it writes.

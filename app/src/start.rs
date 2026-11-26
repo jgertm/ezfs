@@ -21,6 +21,7 @@
 //! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
+//! | `wind` | where the wind blows from, degrees true, and its speed, kt, as `270,15` | calm |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
@@ -65,6 +66,8 @@ pub struct Start {
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
     pub time: Option<f64>,
+    /// The wind: see `sim::atmosphere::Weather`.
+    pub wind: glam::DVec3,
     /// Pixels whose luminance to read.
     pub probe: Vec<(u32, u32)>,
     /// The aircraft's id in the list of aircraft.
@@ -92,6 +95,7 @@ impl Default for Start {
             pad: false,
             date: None,
             time: None,
+            wind: glam::DVec3::ZERO,
             probe: Vec::new(),
             aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
@@ -160,6 +164,13 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
+            "wind" => {
+                let parts = value.split_once(',').and_then(|(from, speed)| Some((from.parse::<f64>().ok()?, speed.parse::<f64>().ok()?)));
+                let (from, speed) = parts
+                    .filter(|(from, speed)| from.is_finite() && speed.is_finite() && *speed >= 0.0)
+                    .ok_or_else(|| format!("wind={value}: where from, degrees, and the speed, kt, as 270,15"))?;
+                start.wind = sim::atmosphere::Weather::wind_from(from.to_radians(), speed * crate::menus::KNOT);
+            }
             "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
             "aircraft" => start.aircraft = Some(value.into()),
             "manifest" => start.manifest = value.into(),
@@ -247,6 +258,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         paused: start.paused,
         utc,
         chase_heading: heading,
+        weather: sim::atmosphere::Weather { wind: start.wind, ..placed.weather },
         ..placed
     }
 }

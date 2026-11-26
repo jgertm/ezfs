@@ -1,16 +1,6 @@
 // The ground: terrain tiles as meshes, coloured by height and slope until
-// there is imagery, with water, shadows of the hills and of the
-// aircraft, and a runway painted where the airport is.
-
-// Open water. Its colour is what comes back out of the water itself, a
-// few percent and mostly blue-green. It reflects 2% head on, for an index
-// of refraction of 1.33. Its roughness stands for the waves: Cox and Munk,
-// "Measurement of the roughness of the sea surface from photographs of
-// the sun's glitter", J. Opt. Soc. Am. 44, 1954, give the mean square
-// slope of the sea as 0.003 + 0.00512 U for a wind of U m/s. For a light
-// breeze of 4 m/s that is 0.0235; the microfacet alpha is the square root
-// of twice that, 0.22, and roughness is the square root of alpha.
-const WATER = Surface(vec3f(0.015, 0.06, 0.10), 0.0, 0.47, 0.02);
+// there is imagery, with water (water.wgsl), shadows of the hills and of
+// the aircraft, and a runway painted where the airport is.
 
 struct Tile {
     // The tile's origin relative to the camera.
@@ -197,9 +187,13 @@ fn fs(in: VsOut) -> FsOut {
         + light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0) + ambient(light, normal, up);
     let ground = albedo / PI * illuminance;
 
-    // Water is level, and mirrors the sky, the sun and the moon.
-    let water = lit(WATER, light, up, to_eye, up, sunlit);
-    let surface = mix(ground, water, smoothstep(0.35, 0.65, in.water));
+    // Water is level on average, and its waves mirror the sky, the sun
+    // and the moon. Shaded only where there is some.
+    let wet = smoothstep(0.35, 0.65, in.water);
+    var surface = ground;
+    if wet > 0.0 {
+        surface = mix(ground, water_surface(light, in.position, to_eye, up, in.height, sunlit), wet);
+    }
 
     // Aerial perspective: the air between scatters light in and takes
     // some of the ground's out.
