@@ -41,6 +41,7 @@
 //! | An edge line the survey did not show | as far from its barrier as the roadway's other edge line is from its own | MUTCD 2009, section 3B.07: a freeway has edge lines; the placing is chosen |
 //! | Width of a line | 0.15 m | MUTCD 2009, section 3A.06: a normal line is 4 to 6 in wide |
 //! | Lines where none were measured | lanes 3.6 m wide or what the roadway has less 0.6 m each side, lane lines of 3.05 m every 12.19 m | AASHTO Green Book lane width; MUTCD 2009 section 3A.06, 10 ft segments and 30 ft gaps |
+//! | Poles where no survey looked, or it missed one | where two poles are more than one and a half times as far apart as usual, poles between them as far apart as usual, on alternate sides if the others alternate, each as the poles of its side | chosen |
 //! | Pole shafts, arms and lamps | a shaft tapering from 0.25 to 0.14 m, an arm of 0.1 m, a lamp of 0.7 by 0.3 by 0.12 m; an arm the survey did not show is as long as those it did on that side | chosen |
 //!
 //! Of AASHTO's table, the steel rows (0.040 and 0.032 of the span) were
@@ -799,7 +800,7 @@ fn poles(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Pole> {
         median(arms.collect()).unwrap_or(3.5)
     };
     let seen = |pole: &&crate::bridge::Pole| length(pole).is_some_and(|arm_seen| arm_seen >= 0.8 * arm(pole.foot.unwrap().signum()));
-    bridge
+    let mut poles: Vec<Pole> = bridge
         .poles
         .iter()
         .map(|pole| {
@@ -821,7 +822,35 @@ fn poles(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Pole> {
                 }
             }
         })
-        .collect()
+        .collect();
+    // Where no survey looked there are poles all the same, and the
+    // survey misses one here and there: where two are more than one and
+    // a half times as far apart as usual, poles go on between them as
+    // far apart as elsewhere, on alternate sides if they alternate,
+    // each as the poles of its side are.
+    let spacing = median(poles.windows(2).map(|w| w[1].station - w[0].station).collect());
+    let alternate = poles.windows(2).filter(|w| w[0].foot * w[1].foot < 0.0).count() * 2 > poles.len();
+    let usual = |side: f64, of: fn(&Pole) -> f64| median(poles.iter().filter(|p| p.foot * side > 0.0).map(of).collect());
+    let mut between = Vec::new();
+    for pair in poles.windows(2) {
+        let (before, after) = (&pair[0], &pair[1]);
+        let Some(spacing) = spacing.filter(|s| after.station - before.station > 1.5 * s) else { continue };
+        let count = ((after.station - before.station) / spacing).round() as usize;
+        for n in 1..count {
+            let side = if alternate && n % 2 == 1 { -before.foot.signum() } else { before.foot.signum() };
+            let (Some(foot), Some(top)) = (usual(side, |p| p.foot), usual(side, |p| p.top)) else { continue };
+            between.push(Pole {
+                station: before.station + (after.station - before.station) * n as f64 / count as f64,
+                foot,
+                tip: foot - side * arm(side),
+                top,
+                basis: Basis::Rule,
+            });
+        }
+    }
+    poles.extend(between);
+    poles.sort_by(|a, b| a.station.total_cmp(&b.station));
+    poles
 }
 
 /// The plan of a bridge: its description, with what that leaves open

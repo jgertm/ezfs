@@ -195,7 +195,12 @@ fn what_stands_on_the_deck_was_measured() {
     assert!((between(2, 3) - 0.6 - inventory.right_sidewalk).abs() < 0.5, "{:.2}", between(2, 3));
 
     // Poles on the outer barriers, their arms reaching over the road.
-    assert_eq!(plan.poles.len(), bridge.poles.len());
+    // The survey's 53, twelve across the 440 m it did not look at and
+    // the few it missed: one every 36 m or so all along, and nowhere a
+    // gap of two.
+    assert_eq!(bridge.poles.len(), 53);
+    assert!((68..=76).contains(&plan.poles.len()), "{} poles", plan.poles.len());
+    assert!(plan.poles.windows(2).all(|w| w[1].station - w[0].station < 55.0), "a pole missing");
     // The arms of some three in five were seen whole.
     assert!(plan.poles.iter().filter(|p| p.basis == Basis::Measured).count() >= 28);
     for pole in &plan.poles {
@@ -473,7 +478,7 @@ fn every_level_is_the_bridge_as_described() {
             assert_eq!(here.len(), pier.columns as usize, "{tolerance}: the pier at {:.1} m", pier.station);
             assert!(here.iter().all(|c| (0.74..=1.001).contains(&(c.2 / (pier.diameter / 2.0))) && c.1.abs() < 13.0));
         }
-        // Its poles: all 53 where the plan has them, on the levels fine
+        // Its poles: every one where the plan has it, on the levels fine
         // enough to have any.
         let poles: Vec<&(f64, f64, f64)> = round.iter().filter(|r| r.2 < 0.3).collect();
         if plan.pole_shape.value.foot > left_out(tolerance) {

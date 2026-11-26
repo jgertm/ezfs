@@ -473,11 +473,11 @@ gallery(
         scene(
             name = "dumbarton-departure",
             title = "The Dumbarton Bridge from the Palo Alto departure",
-            about = "650 ft, a kilometre past the end of runway 31, turned north: the bridge 4 km ahead across the mud flats, as a pilot leaving Palo Alto first sees it. A landmark at a middle level of detail, its barriers and poles thinner than a pixel.",
+            about = "1,000 ft, a kilometre past the end of runway 31, on the runway's heading: the bridge 4 km off to the right across the mud flats, as a pilot leaving Palo Alto first sees it. A landmark at a coarse level of detail, all of it about a pixel thick.",
             lat = 37.4705,
             lon = -122.1255,
-            agl = 200,
-            heading = 5,
+            agl = 300,
+            heading = 335,
             camera = "cockpit",
         ),
         scene(
@@ -516,11 +516,11 @@ gallery(
         scene(
             name = "dumbarton-far",
             title = "The Dumbarton Bridge from 20 km",
-            about = "2,000 ft over the bay off San Mateo, looking south-east down it: the bridge 20 km away, all of it thinner than a pixel, drawn as a faint line by how much of each pixel it covers.",
+            about = "2,000 ft over the bay off San Mateo, looking down it: the bridge 20 km away, left of the propeller and just under the far shore, all of it a tenth of a pixel thick and drawn as faint as that: a line one can only just find, as from a real aircraft in this haze.",
             lat = 37.633,
             lon = -122.279,
             agl = 600,
-            heading = 135,
+            heading = 150,
             camera = "cockpit",
         ),
     ],

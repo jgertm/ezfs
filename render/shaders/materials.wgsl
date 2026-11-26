@@ -117,7 +117,7 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
             // Streaks down upright faces, half a metre wide; none where
             // the face is level.
             let streak = (material_noise(foot, 13u) - 0.5) * material_visible(0.5, grain) * steep;
-            let concrete = vec3f(0.31, 0.30, 0.28) * (1.0 + 0.6 * mottle + 0.35 * streak);
+            let concrete = vec3f(0.31, 0.30, 0.28) * (1.0 + 0.3 * mottle + 0.3 * streak);
             return Surface(concrete, 0.0, 0.9, 0.04);
         }
         case MATERIAL_PAINTED_STEEL: {
