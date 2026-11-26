@@ -367,20 +367,18 @@ fn the_terrain_has_water_where_the_bridge_is() {
         let tile = terrain::decode(&fs::read(&path).unwrap()).unwrap();
         (tile.height(lat, lon), tile.water(lat, lon), g.height, sea.height(lat, lon))
     };
-    // The terrain is the bare earth: between the shores it is the bay
-    // and its mud flats, within a metre of sea level, with the deck well
-    // above it. The bridge is not in the terrain, and has to be drawn.
-    // (The flats, which the source has as it found them at low tide,
-    // are below sea level and not marked as water: README, "Terrain in
-    // the simulator".)
+    // The terrain is the bare earth: between the shores it is the bay,
+    // water at sea level from shore to shore, with the deck well above
+    // it. The bridge is not in the terrain, and has to be drawn. (The
+    // source has the flats either side of the channel as mud a metre
+    // below sea level, as lidar found them at low tide; the map's
+    // coastline says they are the sea's: README, "Terrain tiles".)
     let mut over_the_bay = 0;
     for section in bridge.deck().filter(|s| s.station > 300.0 && s.station < bridge.length - 350.0) {
         let (ground, water, deck, sea) = terrain(section);
-        assert!((ground - sea).abs() < 1.0, "station {}: the terrain is {:.2} m above sea level", section.station, ground - sea);
-        assert!(deck - ground > 5.0, "station {}: the deck is {:.1} m above the terrain", section.station, deck - ground);
-        if water > 0.99 {
-            assert!((ground - sea).abs() < 0.1, "station {}: water {:.2} m above sea level", section.station, ground - sea);
-        }
+        assert!(water > 0.99, "station {}: water {water:.2}", section.station);
+        assert!((ground - sea).abs() < 0.1, "station {}: water {:.2} m above sea level", section.station, ground - sea);
+        assert!(deck - ground > 5.0, "station {}: the deck is {:.1} m above the water", section.station, deck - ground);
         over_the_bay += 1;
     }
     assert!(over_the_bay > 350);
@@ -391,7 +389,8 @@ fn the_terrain_has_water_where_the_bridge_is() {
     // a bank 40 m wide, and its source is a model made from older
     // surveys: 1.5 m.
     for section in bridge.sections.iter().filter(|s| s.basis == Basis::Ground) {
-        let (ground, _, road, _) = terrain(section);
+        let (ground, water, road, _) = terrain(section);
+        assert!(water < 0.01, "station {}: water {water:.2} where the road is on the ground", section.station);
         assert!((road - ground).abs() < 1.5, "station {}: the road is {:.2} m above the terrain", section.station, road - ground);
     }
 }

@@ -123,6 +123,23 @@ rust_test(
     ],
 )
 
+# What is water, against the real world. Decodes every leaf tile of the
+# Bay Area.
+rust_test(
+    name = "shore_test",
+    size = "medium",
+    srcs = ["shore_test.rs"],
+    data = [
+        ":terrain",
+        "//assets/geoid:egm2008",
+    ],
+    edition = "2024",
+    deps = [
+        ":built",
+        "//terrain",
+    ],
+)
+
 rust_test(
     name = "world_test",
     size = "small",
