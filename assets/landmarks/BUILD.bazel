@@ -1,3 +1,4 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//landmark:defs.bzl", "bridge", "bridge_profile", "nbi_record", "osm_census", "osm_extract")
 
 # The Dumbarton Bridge: California 84 across the south of San Francisco
@@ -67,5 +68,28 @@ osm_census(
         "-123.046875",
         "38.671875",
         "-120.9375",
+    ],
+)
+
+# The bridge as measured against the inventory, the map, the second
+# survey and the terrain.
+rust_test(
+    name = "dumbarton_test",
+    size = "small",
+    srcs = ["dumbarton_test.rs"],
+    data = [
+        ":dumbarton",
+        ":dumbarton_2010",
+        ":dumbarton_bridge",
+        ":dumbarton_inventory",
+        "//assets/geoid:egm2008",
+        "//assets/terrain",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/terrain:built",
+        "//geodesy",
+        "//landmark",
+        "//terrain",
     ],
 )

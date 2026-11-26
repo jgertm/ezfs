@@ -830,6 +830,10 @@ Source data is in various datums, and the tile build converts it:
 | USGS 3DEP heights | NAVD 88 | plus GEOID18 gives the NAD 83 ellipsoid height; the same transformation then gives the WGS 84 one |
 | ETOPO 2022 positions | WGS 84 | none |
 | ETOPO 2022 heights | EGM2008 | plus the EGM2008 geoid height |
+| Lidar positions (NOAA Digital Coast) | a UTM zone of NAD 83(2011) | the Transverse Mercator projection undone (Krüger's series), then the same Helmert transformation, inverted |
+| Lidar heights (NOAA Digital Coast) | NAVD 88 by GEOID18 | plus GEOID18, the model NOAA made them with, then the same transformation |
+| OpenStreetMap positions | "WGS 84", no epoch | none: good to a few metres at best |
+| National Bridge Inventory positions | not stated | none: used to find a bridge, never to place one |
 
 One thing follows from this that is true of the real world too: published
 US airport elevations are NAVD 88 heights, and the zero of NAVD 88 is
@@ -1137,6 +1141,33 @@ hidden in the code: the module named says the same.
     camera, as everything else's is, with the water's height above sea
     level; the sun's and the moon's light on the water is worked out at
     the terrain's vertices, as the land's is.
+- **Landmarks** (`landmark/`, `surveyor/`; Landmarks, below). Nothing
+  is drawn or flown into yet: there is a measured description of one
+  bridge and no model of it.
+  - No lidar has the middle 440 m of the Dumbarton Bridge, the channel
+    span included: every survey of the bay stops about a kilometre
+    from each shore. The deck's height there is interpolated and may
+    be 1.75 m off; its piers there are not known at all.
+  - The lidar survey of 2010 is in NAD 83(NSRS2007) and is read as
+    NAD 83(2011) (`surveyor/src/datum.rs`): up to about a decimetre
+    along the ground and a couple of centimetres in height. The
+    National Geodetic Survey publishes the difference as grids
+    (NADCON 5), which are not in the build. That survey only checks
+    the heights of a near-level deck; the surveyor refuses to place
+    anything by it.
+  - OpenStreetMap's positions have no epoch and no stated accuracy.
+    They say where to look for a deck in the lidar and what runs over
+    it; where the lidar has a hole, the mapped line is all there is,
+    moved sideways by what the survey found at the hole's ends (1 m
+    here).
+  - Mean sea level is taken as the EGM2008 geoid where a bridge's
+    clearance above mean high water is checked: true to a decimetre or
+    two on this coast.
+  - The Transverse Mercator projection and the way back from NAD 83
+    are in `surveyor/src/datum.rs` and belong in `geodesy`, which is
+    compiled into the page and the tiler: moving them there cuts every
+    tile and draws every picture again, so it waits for a change that
+    does that anyway.
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
   terrain more than 46 km away towards the sun; the moon casts none; only
   the aircraft and the terrain cast shadows on the aircraft.
@@ -1300,8 +1331,13 @@ them as they are needed, starting from the two tiles that cover the world.
 
 Known rough edges: lighting shows faint seams at tile edges, because a
 tile's edge normals are worked out without its neighbours; detail pops in
-as finer tiles arrive; and lakes that the tiles do not mark as water are
-drawn as land.
+as finer tiles arrive; lakes that the tiles do not mark as water are
+drawn as land; and so are tidal flats. 3DEP has the mud of the south bay
+as lidar found it at low tide, 0.2 to 0.85 m below sea level and not
+marked as water: under the Dumbarton Bridge only the 500 m of the channel
+are water, and the kilometre of flats either side is drawn as land below
+sea level (`//assets/landmarks:dumbarton_test` walks along it). Ground
+below sea level that connects to the sea should be water.
 
 ## Terrain tiles
 
@@ -1416,6 +1452,153 @@ lake whose bed is itself flat, which looks like a surface and is wrong by
 the lake's depth. Two valley reservoirs are listed as left alone without
 having been checked.
 
+## Landmarks
+
+    bazelisk build //assets/landmarks:dumbarton_bridge   # the bridge as measured, JSON
+    bazelisk test //assets/landmarks/...                 # held to the inventory, the map, a second survey and the terrain
+
+A landmark is a structure that stands out of the terrain: a bridge, a
+tower, a hangar. Its model is to be a pure function, run in the build,
+of a description of it: a girder bridge of this centreline, this deck,
+these piers. Levels of detail, texture coordinates and the collision
+shape then come from the same function. A model made by hand is the
+exception. This section is about the step before that function, which
+does not exist yet: where the description comes from. The first
+landmark, and the case the pipeline was made on, is the Dumbarton
+Bridge, California 84 across the south of San Francisco Bay, 3 km north
+of Palo Alto's runway.
+
+**Three sources**, each a module under `third_party/` that pins its
+downloads by checksum and says how to update them:
+
+| Source | What it gives | Pinned as | Licence |
+|---|---|---|---|
+| OpenStreetMap (`openstreetmap`) | where things are in plan, what they are, what runs over them: ways, tags | Geofabrik's extract of Northern California of 2026-01-01, 630 MB; the yearly extracts are kept for good | ODbL 1.0 |
+| Lidar from NOAA's Digital Coast (`noaa_lidar`) | the shape: every surface an aircraft can see, to centimetres | twelve tiles of two surveys of the bay, 2025 and 2010, 243 MB | public domain |
+| National Bridge Inventory (`fhwa_nbi`) | what cannot be seen: span counts, the longest span, clearances, materials, lanes | California's file of 2025, 11 MB | public domain |
+
+The lidar the bridge is measured from is the survey of 2025 for the San
+Francisco Estuary Institute, flown to the USGS's specification: twelve
+returns per square metre, with bridge decks, wires, towers and poles
+classified. The USGS's own 3DEP survey of 2010 has two returns per
+square metre and three classes, and serves as the independent survey
+the first is held to. Both come from NOAA's public bucket, because the
+USGS's server for 3DEP point clouds turned most requests away when this
+was written; `third_party/noaa_lidar/MODULE.bazel` has the account.
+
+**The build** (`landmark/defs.bzl`; the surveyor, `surveyor/`, does the
+work, and `landmark/src/` documents each file):
+
+| Rule | From | Makes |
+|---|---|---|
+| `osm_extract` | the OpenStreetMap snapshot, a box | `<name>.osm.json`: everything mapped in the box, with all its tags |
+| `nbi_record` | a state's inventory, a structure number | `<name>.nbi.json`: the bridge's record, decoded, in metres |
+| `bridge` | an extract, the ways of the carriageways, lidar, GEOID18, a record | `<name>.bridge.json`: the bridge as measured |
+| `bridge_profile` | a bridge, another survey's lidar | `<name>.profile.json`: its deck's heights in that survey |
+| `osm_census` | the snapshot, a box | `<name>.census.json`: how much there is of each kind of landmark |
+
+**Measuring a bridge** (`surveyor/src/measure.rs`). The mapped
+carriageways say where to look, to a few metres. The lidar returns
+classified as bridge deck say where the deck is: the axis is moved onto
+the middle of them, and the deck begins and ends where they do. Every
+5 m along that axis the surveyor fits a plane to the roadway either
+side, which gives the height on the axis and the crossfall through
+whatever stands on the road, and finds the edges; then the ground or
+water beside, the pile caps under the deck, and the poles on it.
+Everything is worked out in WGS 84's earth-centred axes: a station is a
+distance along the axis on the ellipsoid, an offset a distance to the
+right of it, and nothing is flattened onto a plane. Over the bridge's
+2.6 km the earth rises 0.135 m above the chord between its ends, and
+the description has that (`dumbarton_test`).
+
+**The description** (`landmark/src/bridge.rs`) is plain data for any
+girder bridge anywhere: sections 5 m apart, each with the deck's
+surface on the axis in ECEF, its edges, its crossfalls and what is
+beside it; the piers and poles seen; the mapped ways over it with their
+lanes, direction and offset; the inventory's record. Each section says
+what it rests on: surveyed, interpolated across a hole in the survey
+with a bound on the error, or the road on the ground before and after.
+It holds no mesh and no guess at what no source shows.
+
+**What the sources pin down for the Dumbarton Bridge, and what they do
+not.** "Rule" means a model would have to assume it.
+
+| | From | How well |
+|---|---|---|
+| Axis in plan | lidar deck returns | 0.25 m; over the hole, the map's line, 1 m and worse |
+| Length | lidar: 2631.0 m; inventory: 2621.3 m; map: 2631 m | the lidar's deck class takes in the approach slabs: 10 m |
+| Deck width | lidar: 26.3 m; inventory: 25.9 m | 0.4 m |
+| Deck height, crossfall | lidar, 440 of 527 sections | centimetres; 1.6% to 1.9% either side |
+| Deck height over the middle 440 m | interpolated | up to 1.75 m; the crest is 31.3 m above sea level, the last surveyed point 30.95 m |
+| Piers | lidar sees 10 pile caps of the steel spans, 61.0 m apart | 0.5 m along; shape of the cap's top only |
+| Other 74 piers | inventory: 15 main spans, 70 approach spans, longest 103.6 m | count and one length; positions are a rule |
+| Channel clearance | inventory: 25.9 m above mean high water, 61 m wide | lidar has no return from under the deck: 4.4 m are left for the girder |
+| Girder depth, pier shape, bearings, expansion joints | nothing | rule, or the as-built drawings |
+| Lanes | map: 3 each way; inventory: 6 | positions across the deck are a rule |
+| Median and edge barriers | lidar: there, about 1 m high | not measured by the surveyor yet |
+| Light poles | lidar: 53, alternating sides every 36 m, 12.2 m high | 0.5 m |
+| Path on the south side | map and inventory | side and width (2.4 m) |
+| Lights, markings, signs, colours | nothing | rule, or photographs |
+| Causeways and abutments | terrain; lidar ground beside the deck | the causeways are in the terrain tiles |
+
+The three sources agree where they overlap, and the tests say how
+closely (`assets/landmarks/dumbarton_test.rs`). The most telling: the
+lidar sees pile caps 61.0 m apart either side of its hole and 487.6 m
+apart across it; the inventory counts 15 main spans, of which those
+caps bound eight, and gives the longest as 103.6 m; seven spans in the
+hole with one of 103.6 m leave six of 64.0 m. A count one off would
+leave 54.9 or 76.8 m.
+
+**The bridge is not in the terrain**, so it will not be drawn twice:
+3DEP is the bare earth, and under the deck it has the bay. There is no
+imagery. The causeways at both ends are in the terrain, within 0.3 m
+of the road the lidar has on them.
+
+**OpenStreetMap's licence.** OpenStreetMap is © OpenStreetMap
+contributors and comes under the Open Database License 1.0. What that
+asks of this repository, as its authors read it (this is not legal
+advice):
+
+- *Attribution.* Anything made from it and shown to anyone must say so,
+  in a way that whoever sees it will notice: "© OpenStreetMap
+  contributors", with a link to <https://www.openstreetmap.org/copyright>.
+  The files the build makes carry the notice in an `attribution` field.
+  The page shows nothing made from OpenStreetMap yet; on the day it
+  draws a landmark, it must show the notice, and the generator must
+  carry `attribution` through to the page.
+- *Share-alike for databases.* `*.osm.json` is a cut of the database,
+  and `*.bridge.json` is derived from it: its ways and lanes are
+  OpenStreetMap's, and so is its axis where the lidar has a hole. If
+  either is published, on its own or served to browsers, it is under
+  the ODbL too, without technical restrictions on copying it. Neither
+  is committed or served today.
+- *Models are produced works.* A mesh or a picture made from a
+  description is not a database, and may be under any licence, with
+  the notice. But whoever receives it may ask for the derived database
+  it was made from, or for the method that made it: here the method is
+  this build, so the surveyor's source and these pins must be on offer.
+- The lidar and the inventory are in the public domain and ask for
+  nothing. A description that must be free of the ODbL has to be made
+  without the map: for a bridge, from the deck returns alone.
+
+**How far this goes.** In the box of the `bay_area` terrain,
+OpenStreetMap has (`//assets/landmarks:bay_area`): 18,947 bridge ways,
+1,751 of them with an outline (`man_made=bridge`) and 405 with a
+structure type (12 suspension, 17 cable-stayed, 30 truss, 329 beam), 15
+with a height; 20,299 power line towers and 5,231 lines, none with a
+height; 2.8 million buildings, 18% with a height or a number of levels,
+and 6,773 building parts, 80% with one; 996 towers and 1,489 masts,
+a quarter and 4% with heights; 3,911 storage tanks; 160 runways and
+969 hangars; 17 lighthouses. So the map says where nearly everything
+is and what kind of thing it is, and almost never how tall: heights
+have to come from lidar, as the bridge's do. Lidar has the heights
+wherever a survey reaches (the towers and wires of the power lines
+beside the bridge are classes of their own in the 2025 survey), and
+stops at open water. The National Bridge Inventory covers every
+highway bridge in the United States and nothing else: the disused
+railway bridge a kilometre south of the Dumbarton, mapped in a dozen
+pieces with their kinds and materials, is not in it.
+
 ## Layout
 
 | Path | What |
@@ -1427,6 +1610,8 @@ having been checked.
 | `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
+| `landmark/` | What is known of a landmark before a model is made of it: the formats of a measured bridge, a piece of OpenStreetMap and an inventory record; Bazel rules for building them |
+| `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
@@ -1443,11 +1628,15 @@ having been checked.
 | `tools/bazel` | What bazelisk runs instead of Bazel: starts the keeper under the gpu renderer |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
+| `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge as measured, and the tests that hold it to the real world |
 | `assets/sky/` | The stars and the atmosphere the page loads |
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
 | `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
 | `third_party/natural_earth/` | Bazel module declaring the lake outline download |
+| `third_party/openstreetmap/` | Bazel module declaring the OpenStreetMap snapshot |
+| `third_party/noaa_lidar/` | Bazel module declaring the lidar point clouds |
+| `third_party/fhwa_nbi/` | Bazel module declaring the National Bridge Inventory download |
 | `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
 | `third_party/chrome/` | Bazel module declaring headless Chrome and the libraries it needs |
 
@@ -1462,6 +1651,14 @@ having been checked.
   library: `clap` in Rust. No hand-written argument parsing.
 - **Builds.** Everything is a Bazel target, data included. Source data is
   downloaded by Bazel, pinned by checksum, and never committed.
+- **Crates.** Third-party crates are in the root `Cargo.toml`, with one
+  exception: the surveyor's readers of lidar, OpenStreetMap and
+  delimited files are in `surveyor/Cargo.toml`, a workspace and a
+  lockfile of its own (`@survey_crates`). A crate gets the features
+  anything in its workspace asks of it, and those readers ask
+  `num-traits` and `bitflags` for `std`: in the root workspace that
+  changes the page's wasm and the tiler, and with them every picture
+  and every tile.
 
 ### Randomness
 
@@ -1591,3 +1788,5 @@ here needs, and take no seed.
 
 `Cargo.toml` files exist for dependency resolution and rust-analyzer. After
 changing dependencies, repin with `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
+The surveyor's is the exception above: it lists only the crates nothing
+else uses, and Bazel gives it the rest.

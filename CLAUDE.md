@@ -28,7 +28,9 @@ types, including supersonic ones. Design for that.
 - Everything builds through Bazel with bzlmod, data included. Downloads
   are pinned by checksum in a module under `third_party/`. Third-party
   crates go in the root `Cargo.toml`; repin with
-  `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
+  `CARGO_BAZEL_REPIN=1 bazelisk build //...`. The one exception is
+  `surveyor/Cargo.toml` (README, "Conventions": a crate there must not
+  change the features of the crates the page and the tiler use).
 - Pure functions over plain data. The simulation is `step(aircraft, earth,
   state, controls, dt) -> state`.
 - Randomness goes through `noise`: every random value is a pure function

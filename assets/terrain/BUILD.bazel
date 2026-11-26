@@ -88,6 +88,8 @@ rust_library(
     srcs = ["built.rs"],
     data = [":terrain"],
     edition = "2024",
+    # The landmarks are held to the terrain they stand in.
+    visibility = ["//assets/landmarks:__pkg__"],
     deps = ["//terrain"],
 )
 
