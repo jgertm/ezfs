@@ -606,7 +606,11 @@ gallery(
         # 2,787,332 bytes in all. It depends on no scene, so there is
         # nothing to spare: a new render target means a new number here.
         bytes_written = 60 * 1280 * 720 + 2787332,
-        overdraw = 1.8,
+        # 2.16 in the road scenes that look down at hills: the ground
+        # fills the picture and is shaded twice over where nearer tiles
+        # hide farther ones, as it always was; before those scenes the
+        # most was 1.64.
+        overdraw = 2.5,
         fragment_operations = 900 * 1000 * 1000,
         # The terrain's: 1,229 since water is drawn as a rough sea (the
         # sky from the water mirrored by eight facets of the waves for
@@ -615,8 +619,12 @@ gallery(
         # octaves of plane waves at the corners of noise-lattice cells,
         # the seen-slope remap and whitecaps (render/shaders/waves.wgsl,
         # water.wgsl). Shaded only where there is water, and a band only
-        # where a pixel is small enough to show it.
-        shader_operations = 1900,
+        # where a pixel is small enough to show it. 2,698 since the
+        # roads are drawn on the ground (render/shaders/roads.wgsl): the
+        # walk over a cell's segments, the paint and material of the one
+        # on top, the far field's two levels, and the road lit as
+        # landmarks are. A tile with no roads leaves after one read.
+        shader_operations = 3150,
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),

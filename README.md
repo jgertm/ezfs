@@ -757,6 +757,8 @@ they are free to change, and have not been yet.
     gives two texture coordinates in metres, along and across; painted
     lines are drawn from a table of offsets, stripes and colours by the
     share of each pixel they cover.
+  - *Roads* are not landmarks: they are drawn by the terrain's shader
+    (Roads, below).
   - *Light under a deck.* The generator gives each vertex the share of
     the sky it sees (under a deck, little), and the sky's light on it is
     that much less. This is worked out from the shape in the build, not
@@ -1233,8 +1235,10 @@ hidden in the code: the module named says the same.
     railings one can see through, and the main unit's steel boxes are
     one body. A line painted on the road that is not parallel to the
     axis is refused, not drawn bent.
-  - The road before and after a bridge is not drawn: the deck's asphalt
-    ends at the abutments, on terrain coloured by height.
+  - The road on the ground meets a bridge's deck where the survey
+    found the deck to end (Roads, below), in plan: the ground there is
+    a few decimetres from the deck, and the road's width and lanes
+    before the deck are the rule's for its class, not the deck's.
   - The list of landmarks is one file; it is laid out to become pages
     along the terrain index's tree (`landmark/src/index.rs`) and is not
     one yet.
@@ -1260,6 +1264,74 @@ hidden in the code: the module named says the same.
   - Mean sea level is taken as the EGM2008 geoid where a bridge's
     clearance above mean high water is checked: true to a decimetre or
     two on this coast.
+- **Roads** (`road/`, `paver/`, `render/shaders/roads.wgsl`; Roads,
+  below). Drawn, not driven on: no vehicles, and the flight model's
+  ground knows nothing of them.
+  - **Bridges are left out**, all 18,204 of them in the region but the
+    one that is a landmark: the map says a way is on a bridge and almost
+    never how high, and a deck painted on the water or the valley under
+    it would be wrong. A freeway therefore has a gap at every overpass,
+    and the San Mateo, Bay, Golden Gate and Richmond bridges are not
+    there. What it takes: each bridge as a landmark of its own, its
+    deck's heights from lidar where a survey has them (bridge decks are
+    a class of their own in the 2025 survey) and by rule elsewhere, a
+    straight grade between abutments with the clearance the standards
+    ask over what it crosses, and a generator for short spans that
+    needs no survey; then the pages of landmarks that the list is laid
+    out to become. Tunnels and covered ways are left out, rightly.
+  - **Widths are rules** for all but 0.5% of ways (the `width` tag);
+    lanes are tagged on nearly every motorway and on a tenth of
+    streets. A rule's width is a design standard's, and built roads
+    fall short of it: where a freeway's carriageways are mapped nearer
+    each other than the standard's shoulders allow (State Route 84 at
+    the Dumbarton Bridge, 12 m apart and 17 m wide by rule) they
+    overlap, and the one drawn on top hides the other's inner edge. The
+    parking lanes that make a street 34 ft wide are an assumption with
+    no source read (`road/src/rules.rs`).
+  - **Paint is by rule from the class and the number of lanes**: every
+    lane the same width, the centre in the middle, a double solid centre
+    line everywhere, lane lines of the fast pattern on motorways and
+    trunks and of the slow one elsewhere. No turn lanes, tapers, gores,
+    stop lines, crossings, arrows, words, raised markers or kerbs. Paint
+    stops for the width of any road that joins or crosses, which is
+    more than a real junction takes out of a through road's lines.
+  - **A road is a line with a width**: no squares, car parks or other
+    areas (`area=yes` and everything mapped as an outline are left
+    out), no widening at junctions, and a divided road is two lines
+    with whatever the terrain has between them, not a median. Raceways
+    are left out.
+  - **A road lies on the ground as drawn**, so across a slope it is
+    tilted as the hillside is, not cut level into it, and its length is
+    measured on the ellipsoid, not up and down the grades. A tile's
+    table has one length for a degree of latitude and a straight line
+    between its southern and northern lengths of a degree of longitude:
+    right to 0.01% in the finest tiles and 1% in the coarsest, where a
+    road is under a pixel wide.
+  - **Lesser roads go early.** A class is drawn to where a pixel is half
+    the sample spacing of the coarsest level that holds it: streets to
+    19 m, service roads and tracks to 9.5 m, paths to 4.8 m, a third to
+    a half of a pixel wide and not the sixteenth at which they would
+    vanish of themselves. Holding them further out would make the
+    coarse tiles megabytes. A city from 15 km and more lacks its grain.
+    And a class appears late where its tile does: detail pops in as
+    finer tiles arrive, the terrain's own rough edge.
+  - **Railways** are one track to a way, in ballast, with two rails:
+    no ties, no points, and light rail that runs in a street is drawn
+    in ballast all the same. Trams and cable cars are left out.
+  - **One jurisdiction to a build**: every way of the extract is taken
+    to be California's. An extract that crosses a border needs the
+    jurisdiction per way, from the boundaries the map has.
+  - **Towards the horizon**, where a pixel is longer on the ground than
+    2.8 terrain samples, a road is no longer a line but its share of
+    the ground, in cells of four samples and coarser: a grey tint that
+    is right on average and has no edge. At a tile's edge that share is
+    read from one tile only.
+  - **OpenStreetMap's positions** are good to a few metres, and nothing
+    moves a road onto the lidar's or the terrain's own idea of where it
+    is: a road beside water can lie partly in it, and is then drawn
+    only as far as the ground is dry.
+  - **Nothing at night**: no street lights, and paint has no
+    retroreflection.
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
   terrain more than 46 km away towards the sun; the moon casts none; only
   the aircraft and the terrain cast shadows on the aircraft.
@@ -1418,8 +1490,9 @@ them as they are needed, starting from the two tiles that cover the world.
 - **Colour.** There is no imagery yet. Water is drawn as Rendering,
   above, says. Land is coloured by height and
   slope, which knows nothing of climate, and water is drawn where tiles
-  mark it. A placeholder runway is painted on the ground where Palo
-  Alto's (KPAO) runway 31 is, and flights start there.
+  mark it. Roads and railways are drawn on the land (Roads, below). A
+  placeholder runway is painted on the ground where Palo Alto's (KPAO)
+  runway 31 is, and flights start there.
 
 Known rough edges: lighting shows faint seams at tile edges, because a
 tile's edge normals are worked out without its neighbours; detail pops in
@@ -1861,6 +1934,16 @@ advice):
   the ODbL too, without technical restrictions on copying it. Neither
   is committed or served today; nor is the plan, which is derived from
   them. What is served is the meshes and the list.
+- *The roads' tiles are a derived database, and are served.*
+  `assets/roads/**/*.road` is OpenStreetMap's ways, cut, simplified and
+  with rules' widths added: a database derived from it, which the page
+  fetches. It is therefore offered under the ODbL 1.0, to anyone the
+  site is served to, without technical restriction: the files are
+  plain, their format is documented (`road/src/tile.rs`), and the
+  method that makes them from the pinned extract is this build. Each
+  build's `roads.report.json` carries the notice and the snapshot's
+  time. Whoever serves the site publicly should say so beside the
+  credit; the Credits menu names the licence.
 - *Models are produced works.* A mesh or a picture made from a
   description is not a database, and may be under any licence, with
   the notice. But whoever receives it may ask for the derived database
@@ -1887,6 +1970,141 @@ stops at open water. The National Bridge Inventory covers every
 highway bridge in the United States and nothing else: the disused
 railway bridge a kilometre south of the Dumbarton, mapped in a dozen
 pieces with their kinds and materials, is not in it.
+
+## Roads
+
+    bazelisk build //assets/roads            # every tile of roads, and the index
+    bazelisk build //assets/roads:report     # what was made and how large, JSON
+    bazelisk test //assets/roads/...         # the tiles against the real world
+
+The roads and railways of OpenStreetMap, over the box of the `bay_area`
+terrain: 1.26 million ways once those that run on are joined, 300,000
+km. They are drawn on the terrain by
+the terrain's own shader, from vector data that is cut into tiles along
+the terrain's quadtree and fetched with it.
+
+**How a road is drawn, and why so.** A road is a line with a width. For
+every pixel of ground the terrain's fragment shader
+(`render/shaders/roads.wgsl`) finds the lines near it in a table and
+works out how much of the pixel they cover and what is there: the
+material, and the paint. The alternatives were weighed:
+
+- *Meshes laid on the terrain* (ribbons, as the bridge's deck is a
+  mesh) have to be given heights, and the terrain under them is drawn
+  from a different tile, at a different stride, in every quarter of
+  every tile as the camera moves: a ribbon fitted to one of those floats
+  over the others or sinks into them, and where it does neither it
+  fights the ground for depth. A road in the shader has no height: it
+  is on whatever ground is drawn, at every level of detail, by
+  construction.
+- *Pictures of roads* (a texture a tile) would need 0.15 m to a texel to
+  hold a lane line, a thousand times the tiles' 10 m, or would blur.
+  Lines stay sharp at any distance and are small.
+- *A mix by class and distance* is what the tiles' levels already are:
+  the coarse ones hold only what is seen from far.
+
+So nothing pops or shimmers: an edge is the share of the pixel the road
+covers (a box filter over the pixel's footprint across the road), a
+road narrower than a pixel is as much fainter, a class is faded out
+before the level of tile that first holds it gives way to the one above,
+and towards the horizon, where a pixel spans many roads, the shader
+reads how much of the ground is road instead of which roads
+(`road/src/grid.rs`, "The far field"). What it costs is in the terrain's
+fragment shader: 1,069 operations as the budget counts them, with a walk
+over the segments near the pixel that the count takes once and a GPU
+takes for each; a cell lists 24 at most before a finer grid is taken,
+and 255 at the very most. No device with a GPU has timed it yet
+(Performance, above).
+
+**Generation is in the build, but for one step.** The build
+(`paver`, one action, 36 s) reads the pinned extract, classes each way
+and fills what its tags leave open, joins ways that run on into each
+other, simplifies each level's lines and cuts them into tiles. The page
+does the last step, turning a tile's lines into the shader's table (a
+grid of cells listing the segments near each, and the far field): the
+table is several times the file, and nothing in it is a decision.
+
+**Tiles** (`road/src/tile.rs` has the file). A tile of roads has a
+terrain tile's address, and the set is indexed as terrain is, by a
+second `terrain::Index` whose files end in `.road`
+(`assets/roads/roads.json`): pages, digests, immutable addresses and all.
+A terrain tile is drawn with the tile of roads of its own address,
+fetched when it is first drawn; until that arrives, with the nearest
+above it that has. The set's roots are the four tiles of level 7 that
+hold the box, cut over their whole extent for the motorways seen from
+far off; from level 8 down it is cut under the `bay_area` terrain's nine
+roots.
+
+A tile holds the classes whose first level is its own or coarser
+(`road::rules::min_level`), each line simplified to a sixteenth of the
+level's sample spacing, a quarter of the smallest pixel the tile is
+drawn with (0.6 m at level 13), on a lattice all tiles of a level share
+(0.15 m at level 13), so that a road is the same line either side of an
+edge:
+
+| Level | Holds, besides the levels above | Gone where a pixel is | Tiles | Median | 95th | Largest | All |
+|---|---|---|---|---|---|---|---|
+| 7 | motorways, trunks | 305 m | 4 | 23 kB | 41 kB | 41 kB | 77 kB |
+| 8 | primary roads | 153 m | 9 | 18 kB | 103 kB | 103 kB | 225 kB |
+| 9 | secondary roads, ramps and links, railways | 76 m | 31 | 14 kB | 96 kB | 114 kB | 785 kB |
+| 10 | tertiary roads | 38 m | 117 | 4.7 kB | 43 kB | 116 kB | 1.4 MB |
+| 11 | streets, light rail | 19 m | 451 | 3.5 kB | 44 kB | 72 kB | 4.7 MB |
+| 12 | service roads, tracks, sidings | 9.5 m | 1,745 | 3.2 kB | 29 kB | 51 kB | 12.0 MB |
+| 13 | driveways, car parks' aisles, cycleways, pavements, paths | 4.8 m | 6,727 | 1.3 kB | 16 kB | 51 kB | 24.6 MB |
+
+9,084 files and 43.7 MB in all, beside the terrain's 230 MB; a terrain
+tile is 19 kB on average. `//assets/roads:roads_test` holds every tile
+to 128 kB and the set to 50 MB. Looking south-west from 800 ft over
+Palo Alto's airport the page fetches 56 files of roads, 1.2 MB, for a
+picture; on the GPU the tables of a scene come to about 20 MiB.
+
+**From the data, and from a rule** (`road/src/rules.rs`, which has
+every rule with its source). A line says which of its numbers its way's
+tags gave (`road::Basis`), and the build's report counts them:
+
+| | From the data | Otherwise, by rule |
+|---|---|---|
+| Where it runs, its class | always | |
+| Lanes | `lanes`: 99.8% of motorways, 89% of primary roads, 9% of streets | the class's usual number |
+| Width | `width`: 0.5% of ways | lanes times the class's lane width, plus its shoulders: the Interstate standards and the Green Book's ranges as the Federal Highway Administration gives them, the Caltrans Highway Design Manual for California's own numbers |
+| Surface | `surface`: 18% of ways | asphalt; tracks and trails unsealed; pavements concrete; railways ballast |
+| Paint | never | the federal MUTCD (11th edition) for colours, widths and which roads have which lines; the California MUTCD (2026) for California's stripes, 12 ft and 36 ft on fast roads, 7 ft and 17 ft on slow ones |
+
+Rules are keyed by jurisdiction (`road::Jurisdiction`: `US`, `US-CA`),
+which the build's target names for its extract; a name without rules is
+refused. Materials are the landmarks' (`materials.wgsl`), with gravel
+and ballast added; lane lines are drawn where a pixel can show them,
+by the share of it they cover, like everything else.
+
+**Bridges, tunnels and the Dumbarton.** A way tagged as a bridge is not
+drawn: 18,204 ways, 1,183 km, in the box. OpenStreetMap gives a height
+for 15 of them, and a road painted on the water under its bridge would
+be wrong in a way an aircraft sees at once. Tunnels and covered ways
+(7,086) are not drawn either, nor crossings and squares. The Dumbarton
+Bridge has its model; the build is given its description
+(`bridges` of `road_tiles`), takes every way off its deck, and draws the
+ways mapped as the bridge on the ground from where the survey found the
+deck to end, so that State Route 84 meets the deck at both abutments
+within a metre (`route_84_meets_the_dumbarton_bridge...`), although the
+map's bridge begins 3.5 m into the deck at one end and 4 m past it at
+the other. What is still simplified, above, says what a full answer to
+bridges takes.
+
+**Railways** came with the representation: a class, a surface and a
+style of "paint" that is two rails. 6,100 km of track.
+
+**Tests** (`assets/roads/roads_test.rs`), against the real world and
+the map's own names, which the tiles do not carry: US 101 beside Palo
+Alto's airport and Interstate 280 behind Stanford, each two one-way
+carriageways of the lanes the map counts and the width the rule makes
+of them; Embarcadero Road and US 101 at every node the map names them
+at; State Route 84 at both ends of the Dumbarton and nothing on its
+deck at any level; no road in the middle of the bay or on the runway;
+every road the same either side of every tile's edge, to 2 cm, and
+within the levels' tolerances from each level to the next; the sizes
+above; and every tile's table for the shader, which must leave no
+segment out. `road`'s own tests hold the table to the lines it was made
+from, point by point.
 
 ## Credits
 
@@ -1950,6 +2168,8 @@ record says "None stated" rather than guess one.
 | `landmark/` | Landmarks as data: the formats of a measured bridge, a piece of OpenStreetMap and an inventory record; a girder bridge's plan and generator; the mesh format and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
+| `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
+| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
@@ -1967,6 +2187,7 @@ record says "None stated" rather than guess one.
 | `tools/bazel` | What bazelisk runs instead of Bazel: starts the keeper under the gpu renderer |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
+| `assets/roads/` | The roads' tiles and their index, and the tests that hold them to the real world and to their budget |
 | `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge, measured, planned and made, and the tests that hold each step to the real world and to the one before |
 | `assets/sky/` | The stars and the atmosphere the page loads |
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
