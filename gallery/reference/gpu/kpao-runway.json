@@ -103,8 +103,8 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 1233,
-      "texture_reads": 14,
+      "operations": 1629,
+      "texture_reads": 15,
       "coverage": 1.235
     },
     {

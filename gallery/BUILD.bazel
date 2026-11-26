@@ -500,11 +500,15 @@ gallery(
         bytes_written = 60 * 1280 * 720 + 2787332,
         overdraw = 1.8,
         fragment_operations = 900 * 1000 * 1000,
-        # The terrain's, 1,229 since water is drawn as a rough sea: the
+        # The terrain's: 1,229 since water is drawn as a rough sea (the
         # sky from the water mirrored by eight facets of the waves for
-        # the sun and the moon, their glitter, and the light from below
-        # (render/shaders/water.wgsl). Shaded only where there is water.
-        shader_operations = 1450,
+        # the sun and the moon, their glitter, the light from below), and
+        # 1,629 since the waves the picture resolves are drawn: eleven
+        # octaves of plane waves at the corners of noise-lattice cells,
+        # the seen-slope remap and whitecaps (render/shaders/waves.wgsl,
+        # water.wgsl). Shaded only where there is water, and a band only
+        # where a pixel is small enough to show it.
+        shader_operations = 1900,
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),
