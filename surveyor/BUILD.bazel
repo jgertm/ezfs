@@ -1,0 +1,36 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+# Measures landmarks from source data: cuts OpenStreetMap down to a
+# place, finds a bridge in the National Bridge Inventory, and measures
+# its deck in lidar. Run by the rules in //landmark:defs.bzl, not by
+# hand.
+rust_binary(
+    name = "surveyor",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//landmark",
+        "//tiler:source",
+        "@crates//:clap",
+        "@survey_crates//:csv",
+        "@crates//:glam",
+        "@survey_crates//:las",
+        "@survey_crates//:osmpbf",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+exports_files([
+    "Cargo.lock",
+    "Cargo.toml",
+])
+
+rust_test(
+    name = "surveyor_test",
+    size = "small",
+    crate = ":surveyor",
+    edition = "2024",
+)

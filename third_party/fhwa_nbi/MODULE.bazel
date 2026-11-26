@@ -1,0 +1,34 @@
+"""The National Bridge Inventory of the US Federal Highway
+Administration: a record for every highway bridge in the United States
+over 20 feet long, as the states report them each year. Public domain.
+https://www.fhwa.dot.gov/bridge/nbi/ascii.cfm
+
+One comma-delimited file per state and year, with the items of the
+"Recording and Coding Guide for the Structure Inventory and Appraisal of
+the Nation's Bridges" (FHWA-PD-96-001, 1995) as columns, named for their
+item numbers. Lengths are in metres. The guide says how each item is
+coded; landmark/src/nbi.rs reads the ones used here. A state's file is
+the smallest there is: California's has 25,975 bridges in 11 MB.
+
+A year's file is published once, the June after. To move to a later
+year, change the year and take the checksum Bazel reports on the first
+download.
+"""
+
+module(name = "fhwa_nbi")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+_YEAR = 2025
+
+[
+    http_file(
+        name = state.lower(),
+        downloaded_file_path = "{}{}.txt".format(state, _YEAR % 100),
+        integrity = integrity,
+        url = "https://www.fhwa.dot.gov/bridge/nbi/{}/delimited/{}{}.txt".format(_YEAR, state, _YEAR % 100),
+    )
+    for state, integrity in [
+        ("CA", "sha256-b5z2ks2C/5rVdXnj90a9/FUSaIKTOz0OKBXavmy0ZfU="),
+    ]
+]

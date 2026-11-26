@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # Cuts source elevation data into terrain tiles. Run by the rules in
 # //terrain:tiles.bzl, not by hand.
@@ -20,6 +20,19 @@ rust_binary(
         "@crates//:tiff",
         "@crates//:toml",
     ],
+)
+
+# The tiler's GeoTIFF reader on its own, for other build tools that read
+# the same grids: the surveyor reads geoid models with it.
+rust_library(
+    name = "source",
+    srcs = ["src/source.rs"],
+    edition = "2024",
+    # The tiler does not use everything the reader offers, nor does
+    # anyone else.
+    rustc_flags = ["-Adead_code"],
+    visibility = ["//surveyor:__pkg__"],
+    deps = ["@crates//:tiff"],
 )
 
 rust_test(

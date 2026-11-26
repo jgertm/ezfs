@@ -1,0 +1,78 @@
+"""Lidar point clouds from the Digital Coast of the US National Oceanic
+and Atmospheric Administration's Office for Coastal Management: the
+surveys of the United States' coasts, its own and other agencies', in one
+public bucket. https://coast.noaa.gov/digitalcoast/data/coastallidar.html
+
+Each survey is a directory of tiles,
+
+    https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/<id>/
+
+as cloud-optimised point clouds: LAS 1.4, LAZ-compressed, a COPC octree
+inside. NOAA keeps every survey as heights above the ellipsoid and
+publishes it here as NAVD 88 heights by GEOID18, in metres, at UTM
+positions, whatever the survey was delivered in; so adding GEOID18 gives
+back the heights above the NAD 83 ellipsoid exactly. Each tile's header
+names its coordinate system; the build reads it there and refuses a file
+that is not what it expects (surveyor/src/lidar.rs).
+
+Tiles are pinned by name and checksum. `minmax_*.csv` in a survey's
+directory lists its tiles with their bounds, and `index.html` its
+reports. Two surveys:
+
+- sf_bay_2025, id 14673: "2025 Lidar: San Francisco Bay - Delta Estuary,
+  CA", flown August to October 2025 by NV5 Geospatial for the San
+  Francisco Estuary Institute to the USGS Lidar Base Specification 2024
+  rev. A: 12 points per square metre, classified, bridge decks, wires,
+  towers and poles among the classes. NAD 83(2011) / UTM zone 10N.
+  "To the extent possible under law, the U.S. Government has waived all
+  copyright and related or neighboring rights to this dataset." The
+  tiles along the Dumbarton Bridge, 257 MB.
+- sf_bay_2010, id 1406: "2010 USGS Lidar: San Francisco (CA)", the USGS
+  3DEP project ARRA_CA_SANFRANCOAST_2010, flown 2010 by Terrapoint:
+  about 2 points per square metre, ground, water and everything else.
+  NAD 83(NSRS2007) / UTM zone 10N. Public domain. The same bridge, as an
+  independent survey to hold the first to; 58 MB.
+
+USGS publishes its own copy of the second, and of every 3DEP survey, as
+LAZ files on rockyweb.usgs.gov, in the survey's own datums. That server
+answered most requests with "429 Too Many Requests" and the rest at
+about 20 kB/s when this was written (2026-11-26), which a build cannot
+depend on; its other copy, s3://usgs-lidar, charges the requester. So
+3DEP surveys come from here where NOAA carries them.
+
+The surveys stop about a kilometre from each shore: none has the middle
+of the bay. README, "Landmarks".
+"""
+
+module(name = "noaa_lidar")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+_BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
+
+[
+    http_file(
+        name = "{}_{}".format(survey, tile.rsplit("_", 1)[-1].lower()),
+        downloaded_file_path = "{}_{}.copc.laz".format(survey, tile.rsplit("_", 1)[-1].lower()),
+        integrity = integrity,
+        url = "{}/{}/{}.copc.laz".format(_BASE, path, tile),
+    )
+    for survey, path, tile, integrity in [
+        ("sf_bay_2010", "1406", "20110304_10SEG7650", "sha256-C8lJDhK4Z4Z5+IlnJaHtGNKeTXUEmRdknoAbWf2fjEg="),
+        ("sf_bay_2010", "1406", "20110304_10SEG7652", "sha256-upiBvYHJEJStXkU3P2TrV46bExbN0KVEtLPxytSS2Kc="),
+        ("sf_bay_2010", "1406", "20110304_10SEG7750", "sha256-ctlVyCWxETy436waI6nBuCY4tPf1WRC3GUhhtPKz/3k="),
+        ("sf_bay_2010", "1406", "20110304_10SEG7752", "sha256-HiTgKrRo9lQXDraLQn19rQu5SV4Db85mpksVgFn5IpQ="),
+        ("sf_bay_2010", "1406", "20110304_10SEG7753", "sha256-S7T0z/bPgHeYB/ibclZOMexzNakfh9X35vOnlc5Xgv0="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08730048", "sha256-IcUgMNvU9cvH03EB5H16o9I+IFjYr0ZTe/NRdJvdpx8="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08730068", "sha256-uMjbPHGQb9xY644sPHH1YVHd9dwB52SWrvo/mYym390="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08730088", "sha256-FoSV/8O0VgYLZ+dUPQiGcZjSYoFzZ2Ode/5UMDurLHE="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08930068", "sha256-0axtJ2VV79mPyphB+XfYFplHYLigVbQLNhMFtFd/SBs="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08930088", "sha256-QFCaigUTZR6cTePQPBgPNqRMM/sNs4rJkh1OuaJWSp8="),
+        ("sf_bay_2025", "14673/zone_3", "20250902_09130088", "sha256-VQiUdxmOGBGMg2ltIK/zju0fhomkivAZsuoHMpeJkt4="),
+        ("sf_bay_2025", "14673/zone_3", "20250902_09130108", "sha256-xEk34I7+v+6n6V6QQgocagPjlcWw+s/gfdEvsiHJUxc="),
+        ("sf_bay_2025", "14673/zone_3", "20250902_09530128", "sha256-b5fSixQC1AH31PsEljwohp2dIsJC5Qd+wKIer/xS8VY="),
+        ("sf_bay_2025", "14673/zone_3", "20250902_09530148", "sha256-wM5/ePs2K2S5v4h/9n52jBpwfXrLZ0ksDhKkqt2nLjI="),
+        ("sf_bay_2025", "14673/zone_3", "20251006_09330108", "sha256-eqKm6btXXPjIN6Mi8bgouoyxLpsuoGcvhYOKpfHxpTw="),
+        ("sf_bay_2025", "14673/zone_3", "20251006_09330128", "sha256-WMP+wyoaukPIyQzncuEdix893+UqVu15ifdTQ9L6V40="),
+    ]
+]

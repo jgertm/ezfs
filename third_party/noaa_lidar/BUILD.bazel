@@ -1,0 +1,43 @@
+# One target per tile, named for its survey and the tile's own number,
+# and one per survey with all of its tiles.
+SURVEYS = {
+    "sf_bay_2010": [
+        "10seg7650",
+        "10seg7652",
+        "10seg7750",
+        "10seg7752",
+        "10seg7753",
+    ],
+    "sf_bay_2025": [
+        "08730048",
+        "08730068",
+        "08730088",
+        "08930068",
+        "08930088",
+        "09130088",
+        "09130108",
+        "09330108",
+        "09330128",
+        "09530128",
+        "09530148",
+    ],
+}
+
+[
+    alias(
+        name = "{}_{}".format(survey, tile),
+        actual = "@{}_{}//file".format(survey, tile),
+        visibility = ["//visibility:public"],
+    )
+    for survey, tiles in SURVEYS.items()
+    for tile in tiles
+]
+
+[
+    filegroup(
+        name = survey,
+        srcs = [":{}_{}".format(survey, tile) for tile in tiles],
+        visibility = ["//visibility:public"],
+    )
+    for survey, tiles in SURVEYS.items()
+]

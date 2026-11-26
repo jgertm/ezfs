@@ -1,0 +1,43 @@
+"""OpenStreetMap: the map of the world its contributors make.
+https://www.openstreetmap.org
+
+© OpenStreetMap contributors, under the Open Database License 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/). Anything built from it
+and shown to anyone must say so, and a database derived from it is under
+the same licence: README, "Landmarks", says what that means for the
+files this build makes.
+
+OpenStreetMap changes every minute and has no versions to pin. Geofabrik
+(https://download.geofabrik.de) cuts it into regions every day and keeps
+each region's file of the first of January for good: Northern California
+has every one since 2019. So a snapshot is pinned by that file's date
+and checksum. The files of other days are deleted after a few weeks or
+months; do not pin one. Northern California is the smallest region with
+the bay in it, 630 MB, positions in WGS 84; the build cuts out what it
+wants (landmark/defs.bzl).
+
+To move to a later snapshot, take the next first of January from
+
+    https://download.geofabrik.de/north-america/us/california/norcal/
+
+and the checksum Bazel reports on the first download. Geofabrik publishes
+an MD5 beside each file while it is recent, to hold the download to.
+"""
+
+module(name = "openstreetmap")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+_BASE = "https://download.geofabrik.de"
+
+[
+    http_file(
+        name = region,
+        downloaded_file_path = region + ".osm.pbf",
+        integrity = integrity,
+        url = "{}/{}/{}-{}.osm.pbf".format(_BASE, path, region, date),
+    )
+    for region, path, date, integrity in [
+        ("norcal", "north-america/us/california/norcal", "260101", "sha256-KCPx9fP+aJaYBfaLAk+BJak88ig+5tEiyvn/dPBHNpM="),
+    ]
+]

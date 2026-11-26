@@ -4,7 +4,10 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "model", "noise", "perf", "render", "server", "session", "sim", "sky", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "landmark", "model", "noise", "perf", "render", "server", "session", "sim", "sky", "terrain", "tiler", "tools/keeper"]
+# The surveyor has a workspace and a lockfile of its own: see its
+# Cargo.toml for why.
+exclude = ["surveyor"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

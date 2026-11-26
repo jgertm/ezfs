@@ -1,0 +1,6 @@
+# One target per region, at the snapshot MODULE.bazel pins.
+alias(
+    name = "norcal",
+    actual = "@norcal//file",
+    visibility = ["//visibility:public"],
+)

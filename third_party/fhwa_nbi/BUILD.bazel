@@ -1,0 +1,6 @@
+# One target per state, named for its postal abbreviation.
+alias(
+    name = "ca",
+    actual = "@ca//file",
+    visibility = ["//visibility:public"],
+)
