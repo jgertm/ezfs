@@ -64,6 +64,9 @@ streams! {
     WAVE_PHASE = 4, version 1;
     /// The mottling of bare ground.
     GROUND_DETAIL = 5, version 1;
+    /// How built surfaces have weathered: the mottling of concrete and
+    /// asphalt, the streaks rain leaves down a wall.
+    WEATHERING = 6, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

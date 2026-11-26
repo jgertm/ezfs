@@ -171,7 +171,7 @@ impl Eye {
     /// Whether any of a sphere could be in the picture: in front of each
     /// side of the view's pyramid, and not hidden by the curve of the
     /// earth.
-    fn sees(&self, centre: DVec3, radius: f64) -> bool {
+    pub fn sees(&self, centre: DVec3, radius: f64) -> bool {
         let to_centre = self.rotation.conjugate() * (centre - self.position);
         let half_y = self.fov_y / 2.0;
         let half_x = (half_y.tan() * self.aspect).atan();

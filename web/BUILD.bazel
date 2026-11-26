@@ -67,6 +67,8 @@ filegroup(
         "//assets/aircraft/pc21:pc21_preview",
         "//assets/aircraft/pc21:flight",
         "//assets/geoid:egm2008",
+        # The landmarks: the list of them and their meshes.
+        "//assets/landmarks",
         "//assets/sky:atmosphere",
         "//assets/sky:stars",
         # The scenes the benchmark page goes through: gallery/scenes.json.

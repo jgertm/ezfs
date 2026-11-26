@@ -60,7 +60,7 @@ def budget(
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -72,6 +72,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       lon: longitude, degrees.
       agl: height above the ground, m.
       heading: true heading, degrees.
+      pitch: pitch, degrees up: from the cockpit, where the camera looks.
       date: the date, UTC, as 2026-06-21.
       time: the time of day, UTC, as 05:42.
       aircraft: the aircraft's id in assets/aircraft.json. Without it,
@@ -92,6 +93,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         lon = lon,
         agl = agl,
         heading = heading,
+        pitch = pitch,
         date = date,
         time = time,
         aircraft = aircraft,
@@ -104,7 +106,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
     query = "?paused&bare&still&overdraw&camera=" + s.camera
-    for key in ["lat", "lon", "agl", "heading", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height"]:
+    for key in ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height"]:
         value = getattr(s, key)
         if value != None:
             query += "&%s=%s" % (key.replace("_", "-"), value)

@@ -6,6 +6,7 @@ mod gamepad;
 mod fetch;
 mod heightfield;
 mod hud;
+mod landmarks;
 mod measure;
 mod menus;
 #[cfg(feature = "hot_reload")]
@@ -65,6 +66,8 @@ struct App {
     /// haze joins: `render_atmosphere`.
     atmosphere: sky::atmosphere::Atmosphere,
     terrain: SharedTiles,
+    /// The landmarks: the list, and the meshes in the renderer.
+    landmarks: landmarks::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
     meshes: HashMap<TileId, terrain_view::Bounds>,
     /// When each loaded tile was last of use, as a frame count.
@@ -323,13 +326,26 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
         app.meshes.insert(tile.id, bounds);
     }
+    // The landmarks in sight, each at the level its distance asks for.
+    let standing = {
+        let mut landmarks = app.landmarks.borrow_mut();
+        let standing = landmarks.select(&eye);
+        landmarks.settle(&mut app.renderer, &standing.draws, app.frame);
+        standing
+    };
     // The picture is complete once nothing would make it better, and
     // settled once the exposure has caught up with it too.
     let complete = selection.fetch.is_empty()
         && selection.mesh.is_empty()
         && !waiting
-        && cache.is_idle();
+        && cache.is_idle()
+        && standing.complete
+        && app.landmarks.borrow().is_idle();
     drop(cache);
+    landmarks::request(&app.landmarks, standing.fetch.iter().copied());
+    // What is drawn from someone's data says whose: the notices of the
+    // landmarks in the picture.
+    app.hud.set_html("attribution", &standing.attribution.iter().map(|notice| linked(notice)).collect::<Vec<_>>().join(" · "));
     if !complete {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
@@ -420,6 +436,7 @@ fn frame(app: &mut App, now: f64) {
         let probe_view = (view.camera_pos, view.camera_rot, view.fov_y, view.sun.direction, view.moon.direction, app.exposure.ev100);
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
+            landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             ev100: app.exposure.ev100,
             ..view
         });
@@ -448,6 +465,23 @@ fn frame(app: &mut App, now: f64) {
         }
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
+}
+
+/// A notice as HTML, the address in it a link.
+fn linked(notice: &str) -> String {
+    let escaped = notice.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    escaped
+        .split(' ')
+        .map(|word| {
+            let address = word.trim_end_matches([',', '.']);
+            if address.starts_with("https://") {
+                format!("<a href=\"{address}\" target=\"_blank\" rel=\"noopener\">{address}</a>{}", &word[address.len()..])
+            } else {
+                word.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Tells the page and its tools that the picture is no longer settled:
@@ -1123,14 +1157,14 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, landmarks)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
             assets::load_bytes(assets::GEOID),
             tiles::open(),
         ),
-        futures_util::future::try_join(assets::atmosphere(), assets::stars()),
+        futures_util::future::try_join3(assets::atmosphere(), assets::stars(), landmarks::open()),
     )
     .await?;
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
@@ -1182,6 +1216,7 @@ async fn run() -> Result<(), JsValue> {
         sun_illuminance: glam::DVec3::from_array(atmosphere.sun_illuminance).as_vec3(),
         atmosphere,
         terrain,
+        landmarks,
         meshes: HashMap::new(),
         last_used: HashMap::new(),
         frame: 0,

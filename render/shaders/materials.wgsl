@@ -1,0 +1,133 @@
+// The materials landmarks are made of: a small library that every
+// generated structure shares, so that a bridge in California and one in
+// Norway are the same concrete without either carrying a texture.
+//
+// A vertex names its material (`landmark::mesh::material`) and has two
+// texture coordinates in metres, along and across (for a deck, the
+// station and the offset from its axis). `material_surface` gives the
+// surface there, as common.wgsl's `lit` takes it.
+//
+// Reflectances are of weathered surfaces, as an aircraft sees them:
+//
+// - Asphalt 0.12 and concrete 0.30: Pomerantz, Pon, Akbari and Chang,
+//   "The Effect of Pavements' Temperatures on Air Temperatures in Large
+//   Cities", LBNL-43442, 2000, table 1 (asphalt concrete 0.05 new, 0.10
+//   to 0.15 aged; cement concrete 0.35 to 0.40 new, 0.25 to 0.30 aged).
+// - White traffic paint 0.6 and yellow 0.4 in luminance: the least a
+//   new white and yellow marking must have by ASTM D6628's daytime
+//   colour boxes is 0.35 and 0.25; worn paint on a road is between
+//   that and the 0.8 of the fresh material.
+// - Paint on steel and galvanized steel are a mid grey and a dull zinc
+//   grey: chosen.
+//
+// Weathering is the `noise` crate's lattice, fixed to the earth: the
+// same stain is on the same square metre from any camera (README,
+// "Randomness"; stream WEATHERING).
+
+const MATERIAL_ROAD = 0u;
+const MATERIAL_CONCRETE = 1u;
+const MATERIAL_PAINTED_STEEL = 2u;
+const MATERIAL_GALVANIZED_STEEL = 3u;
+
+// A line painted along a road surface: `landmark::mesh::Line`.
+struct PaintedLine {
+    // Its middle across the surface, half its width, and for a broken
+    // line the length of a cycle and of a stripe, m; a cycle of 0 for
+    // a solid one.
+    place: vec4f,
+    // Where along the surface a stripe begins, m; then the paint's
+    // reflectance.
+    paint: vec4f,
+}
+
+const MAX_LINES = 16u;
+
+// How much of a pattern with features of `feature` metres is left to
+// draw where a pixel is `footprint` metres: it fades out before it can
+// alias.
+fn material_visible(feature: f32, footprint: f32) -> f32 {
+    return 1.0 - smoothstep(0.3 * feature, 1.2 * feature, footprint);
+}
+
+// The share of a pixel `footprint` wide, centred on `x`, that lies
+// between `lo` and `hi`: a box filter, so that a line thinner than a
+// pixel is as much fainter, and neither thicker nor gone.
+fn material_cover(x: f32, lo: f32, hi: f32, footprint: f32) -> f32 {
+    let half = 0.5 * footprint + 1e-5;
+    return clamp((min(hi, x + half) - max(lo, x - half)) / (2.0 * half), 0.0, 1.0);
+}
+
+// The same for a pattern that repeats: `period` long, on from 0 to `on`.
+fn material_cover_repeating(x: f32, on: f32, period: f32, footprint: f32) -> f32 {
+    let half = 0.5 * footprint + 1e-5;
+    // The length that is on up to a point, counted from the beginning.
+    let a = x - half;
+    let b = x + half;
+    let upto_a = floor(a / period) * on + min(a - floor(a / period) * period, on);
+    let upto_b = floor(b / period) * on + min(b - floor(b / period) * period, on);
+    return clamp((upto_b - upto_a) / (2.0 * half), 0.0, 1.0);
+}
+
+// Value noise of the stream WEATHERING on the earth's lattice at one
+// octave: cells of 4096 m halved `octave` times. `at` is the fragment's
+// place on the lattice of 4096 m.
+fn material_noise(at: NoiseAt3, octave: u32) -> f32 {
+    let along = at.frac * f32(1u << octave);
+    let finer = bitcast<vec3i>((bitcast<vec3u>(at.cell) << vec3u(octave)) + bitcast<vec3u>(vec3i(floor(along))));
+    return noise_value3(noise_octave(NOISE_WEATHERING, octave), finer, fract(along));
+}
+
+// How the paint of `lines` covers a point of a road surface: its
+// reflectance in rgb, each line's weighted by its cover, and the cover
+// of them all in a.
+fn material_lines(lines: ptr<function, array<PaintedLine, MAX_LINES>>, count: u32, texture: vec2f, footprint: vec2f) -> vec4f {
+    var paint = vec4f(0.0);
+    for (var n = 0u; n < min(count, MAX_LINES); n++) {
+        let line = (*lines)[n];
+        var cover = material_cover(texture.y, line.place.x - line.place.y, line.place.x + line.place.y, footprint.y);
+        if line.place.z > 0.0 {
+            cover *= material_cover_repeating(texture.x - line.paint.x, line.place.w, line.place.z, footprint.x);
+        }
+        paint += vec4f(line.paint.yzw, 1.0) * cover;
+    }
+    return paint / max(paint.a, 1.0);
+}
+
+// The surface of material `id` at texture coordinates `texture`, a
+// pixel being `footprint` metres along and across there. `at` is where
+// the fragment is on the earth's lattice of 4096 m, `foot` where the
+// point of sea level under it is, and `steep` how far the surface is
+// from level, 0 to 1: rain streaks what is upright, and a streak is the
+// same all the way down, so it is read at the foot. `paint` is what
+// `material_lines` gave, for a road.
+fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foot: NoiseAt3, steep: f32, paint: vec4f) -> Surface {
+    let grain = sqrt(footprint.x * footprint.y);
+    // Mottling 2 m, 0.25 m and 3 cm across, each while a pixel can show it.
+    let mottle = 0.5 * (material_noise(at, 11u) - 0.5) * material_visible(2.0, grain)
+        + 0.3 * (material_noise(at, 14u) - 0.5) * material_visible(0.25, grain)
+        + 0.2 * (material_noise(at, 17u) - 0.5) * material_visible(0.03, grain);
+    switch id {
+        case MATERIAL_ROAD: {
+            // Tyres polish and darken the lanes; the mottling is finer
+            // than concrete's.
+            let asphalt = vec3f(0.12, 0.12, 0.125) * (1.0 + 0.5 * mottle);
+            return Surface(mix(asphalt, paint.rgb, paint.a), 0.0, 0.85, 0.04);
+        }
+        case MATERIAL_CONCRETE: {
+            // Streaks down upright faces, half a metre wide; none where
+            // the face is level.
+            let streak = (material_noise(foot, 13u) - 0.5) * material_visible(0.5, grain) * steep;
+            let concrete = vec3f(0.31, 0.30, 0.28) * (1.0 + 0.6 * mottle + 0.35 * streak);
+            return Surface(concrete, 0.0, 0.9, 0.04);
+        }
+        case MATERIAL_PAINTED_STEEL: {
+            let steel = vec3f(0.33, 0.34, 0.33) * (1.0 + 0.25 * mottle);
+            return Surface(steel, 0.0, 0.6, 0.04);
+        }
+        default: {
+            // Galvanized steel, weathered: zinc gone dull.
+            let zinc = vec3f(0.42, 0.43, 0.44) * (1.0 + 0.2 * mottle);
+            return Surface(zinc, 0.6, 0.6, 0.04);
+        }
+    }
+}

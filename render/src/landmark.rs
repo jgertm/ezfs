@@ -1,0 +1,118 @@
+//! Landmarks on the GPU: structures that stand out of the terrain, as
+//! meshes made by a generator (`landmark::mesh` has the file; the page
+//! turns it into this).
+//!
+//! # Thin things
+//!
+//! A light pole is 0.25 m thick and a barrier 0.8 m high: under a pixel
+//! from a few hundred metres, and from 20 km so is the whole bridge. A
+//! triangle thinner than a pixel is drawn where it happens to cover a
+//! sample and not where it does not, which shimmers as the camera
+//! moves. So every vertex carries the cross-section it is part of: where
+//! it is in it (`place`), how far the cross-section reaches either way
+//! (`reach_right`, `reach_up`) and half the length of the part along
+//! its axis. The vertex shader (`landmark.wgsl`) works out how many
+//! pixels thick the part is as seen; if that is less than one it widens
+//! the cross-section, across the line of sight only, to one pixel, and
+//! the fragment is drawn that much fainter: what a pixel gets is the
+//! share of it the part really covers. A part under a sixteenth of a
+//! pixel thick is faded out over the next halving, and gone
+//! (`landmark::index::GONE`): from there a level of detail may leave it
+//! out. Nothing pops and nothing aliases; a far bridge is a faint line.
+//!
+//! The draw blends, and comes after the sky so that there is something
+//! behind it to blend with. It still writes depth: one thin part behind
+//! another loses the far one where they cross, which is a part of a
+//! pixel of a part of a pixel.
+
+use bytemuck::{Pod, Zeroable};
+use glam::DVec3;
+
+/// The most lines a landmark's road surfaces may have painted on them.
+/// Mirrored in landmark.wgsl.
+pub const MAX_LINES: usize = 16;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct Vertex {
+    /// Relative to the mesh's origin, m.
+    pub position: [f32; 3],
+    /// How far its cross-section reaches from its middle either way, m.
+    pub reach_right: [f32; 3],
+    pub reach_up: [f32; 3],
+    /// Where the vertex is in the cross-section, each from -1 to 1 of
+    /// the two reaches; then half the part's length along its axis, m.
+    pub place: [f32; 3],
+    /// The surface normal, then how much of the sky the vertex sees,
+    /// each scaled to 127.
+    pub normal_light: [i8; 4],
+    /// Texture coordinates: along and across, m.
+    pub texture: [f32; 2],
+    /// One of the shared materials, materials.wgsl.
+    pub material: u32,
+}
+
+impl Vertex {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(position: [f32; 3], reach_right: [f32; 3], reach_up: [f32; 3], place: [f32; 3], normal: [f32; 3], light: f32, texture: [f32; 2], material: u32) -> Vertex {
+        let byte = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
+        Vertex {
+            position,
+            reach_right,
+            reach_up,
+            place,
+            normal_light: [byte(normal[0]), byte(normal[1]), byte(normal[2]), byte(light)],
+            texture,
+            material,
+        }
+    }
+}
+
+/// The reflectance of white and of yellow traffic paint as it is on a
+/// road, linear RGB: materials.wgsl says where the numbers are from.
+pub const WHITE_PAINT: [f32; 3] = [0.6, 0.6, 0.6];
+pub const YELLOW_PAINT: [f32; 3] = [0.55, 0.38, 0.03];
+
+/// A line painted along a road surface, in its texture coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    /// Its middle across the surface and half its width, m.
+    pub offset: f32,
+    pub half_width: f32,
+    /// For a broken line, the length of a cycle and of a stripe and
+    /// where along the surface a stripe begins, m; a cycle of 0 for a
+    /// solid one.
+    pub cycle: f32,
+    pub stripe: f32,
+    pub phase: f32,
+    /// Its paint's reflectance, linear RGB.
+    pub color: [f32; 3],
+}
+
+/// A landmark at one level of detail.
+pub struct Mesh {
+    pub origin: DVec3,
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    /// At most `MAX_LINES`.
+    pub lines: Vec<Line>,
+}
+
+/// Mirrors `Landmark` in landmark.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct Uniform {
+    /// The mesh's origin relative to the camera, then how many lines.
+    pub offset: [f32; 4],
+    /// Each line: offset, half width, cycle, stripe; then phase and colour.
+    pub lines: [[[f32; 4]; 2]; MAX_LINES],
+}
+
+pub(crate) fn uniform(lines: &[Line]) -> Uniform {
+    let mut uniform = Uniform::zeroed();
+    uniform.offset[3] = lines.len().min(MAX_LINES) as f32;
+    for (slot, line) in uniform.lines.iter_mut().zip(lines) {
+        *slot = [[line.offset, line.half_width, line.cycle, line.stripe], [line.phase, line.color[0], line.color[1], line.color[2]]];
+    }
+    uniform
+}

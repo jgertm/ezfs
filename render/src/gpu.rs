@@ -266,6 +266,8 @@ enum Draw {
     Aircraft,
     /// The sky, where nothing else was drawn.
     Sky,
+    /// Landmarks, blended over what is behind them: `landmark`.
+    Landmark,
     Stars,
     /// The scene's average luminance.
     Meter,
@@ -273,7 +275,7 @@ enum Draw {
     Tonemap,
 }
 
-const DRAWS: [Draw; 15] = [
+const DRAWS: [Draw; 16] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -286,6 +288,7 @@ const DRAWS: [Draw; 15] = [
     Draw::Terrain,
     Draw::Aircraft,
     Draw::Sky,
+    Draw::Landmark,
     Draw::Stars,
     Draw::Meter,
     Draw::Tonemap,
@@ -306,6 +309,7 @@ impl Draw {
             Draw::Terrain => "terrain",
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
+            Draw::Landmark => "landmark",
             Draw::Stars => "stars",
             Draw::Meter => "meter",
             Draw::Tonemap => "tonemap",
@@ -327,6 +331,7 @@ impl Draw {
             Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
+            Draw::Landmark => &["common", "atmosphere", "noise", "materials", "landmark"],
             Draw::Stars => &["common", "atmosphere", "stars"],
             Draw::Meter => &["common", "atmosphere", "lut", "meter"],
             Draw::Tonemap => &["tonemap"],
@@ -337,7 +342,7 @@ impl Draw {
     /// whatever the scene: a triangle over the whole of it that nothing
     /// can hide.
     fn fills_its_target(self) -> bool {
-        !matches!(self, Draw::Terrain | Draw::Aircraft | Draw::Sky | Draw::Stars | Draw::AircraftShadow)
+        !matches!(self, Draw::Terrain | Draw::Aircraft | Draw::Sky | Draw::Landmark | Draw::Stars | Draw::AircraftShadow)
     }
 
     /// The tables it may read. The frame's bind group has them all; a
@@ -456,14 +461,16 @@ const PASSES: [Pass; 12] = [
         draws: &[Draw::AircraftShadow],
         when: When::Always,
     },
-    // The world in linear light. Opaque surfaces first, the sky last, so
-    // that hidden fragments are rejected by depth before they are shaded.
+    // The world in linear light. Opaque surfaces first, then the sky, so
+    // that hidden fragments are rejected by depth before they are shaded;
+    // then the landmarks, whose thin parts are blended with whatever is
+    // behind them, the sky included; the stars last, where nothing is.
     Pass {
         name: "scene",
         colors: &[Target::SceneColor],
         resolve: Some(Target::Scene),
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Stars],
+        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Stars],
         when: When::Always,
     },
     // How much light falls where the camera is, for the exposure of the
@@ -789,6 +796,8 @@ struct Layouts {
     tile_group: wgpu::BindGroupLayout,
     aircraft: wgpu::PipelineLayout,
     aircraft_group: wgpu::BindGroupLayout,
+    landmark: wgpu::PipelineLayout,
+    landmark_group: wgpu::BindGroupLayout,
     tonemap: wgpu::PipelineLayout,
     tonemap_group: wgpu::BindGroupLayout,
     /// The frame's group and the scene as the tonemap pass reads it.
@@ -800,6 +809,7 @@ impl Layouts {
         match draw {
             Draw::Terrain => &self.tile,
             Draw::Aircraft | Draw::AircraftShadow => &self.aircraft,
+            Draw::Landmark => &self.landmark,
             Draw::Tonemap => &self.tonemap,
             Draw::Meter => &self.meter,
             _ => &self.frame,
@@ -831,6 +841,14 @@ enum DepthUse {
     Behind,
 }
 
+/// What is drawn laid over what is there by how much of the pixel it
+/// covers, the colour already multiplied by that: landmarks.
+const OVER: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::One,
+    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::Add,
+};
+
 /// Light added to what is there: the stars over the sky.
 const ADD: wgpu::BlendComponent = wgpu::BlendComponent {
     src_factor: wgpu::BlendFactor::One,
@@ -859,7 +877,7 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::Aircraft | Draw::AircraftShadow => Some(DepthUse::Surface),
+            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::AircraftShadow => Some(DepthUse::Surface),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             _ => None,
         };
@@ -898,6 +916,8 @@ fn pipelines(
             })
         } else if draw == Draw::Stars {
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
+        } else if draw == Draw::Landmark {
+            Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else {
             None
         };
@@ -922,6 +942,11 @@ fn pipelines(
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32],
         };
+        let landmark_layout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<crate::landmark::Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x3, 4 => Snorm8x4, 5 => Float32x2, 6 => Uint32],
+        };
         let star_layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<StarVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -930,12 +955,14 @@ fn pipelines(
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
+            Draw::Landmark => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             _ => vec![],
         };
-        // The model's surfaces are closed and seen from outside only. A
-        // terrain skirt faces whichever way its edge does.
-        let cull_mode = (draw == Draw::Aircraft).then_some(wgpu::Face::Back);
+        // The model's surfaces are closed and seen from outside only, and
+        // so are a landmark's. A terrain skirt faces whichever way its
+        // edge does.
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -1408,8 +1435,9 @@ struct Counting {
     pipelines: Option<Pipelines>,
     /// Whether the next frame is to be counted.
     asked: bool,
-    /// The counts on their way back, with the size of the picture.
-    reading: Option<(Readback, u32, u32)>,
+    /// The counts on their way back, a picture for every four draws of
+    /// the counted pass, with the size of the pictures.
+    reading: Option<(Vec<Readback>, u32, u32)>,
 }
 
 /// What a fragment writes when counting, 1, times the blend constant,
@@ -1430,8 +1458,10 @@ const COUNT_CHANNELS: [wgpu::Color; 4] = [
 ];
 
 /// The pass whose shading is counted: the one that draws the world. It
-/// has at most as many draws as there are channels, and resolves into a
-/// target of `HDR_FORMAT` that can be read.
+/// resolves into a target of `HDR_FORMAT` that can be read. It has more
+/// draws than there are channels, so it is counted in rounds, four draws
+/// to a round: each round draws the whole pass, for the depth to be
+/// what it is, with the draws of the other rounds adding nothing.
 fn counted_pass() -> &'static Pass {
     pass_of(Draw::Terrain)
 }
@@ -1618,6 +1648,19 @@ fn aircraft(
     })
 }
 
+/// A landmark's mesh on the GPU.
+struct Landmark {
+    origin: glam::DVec3,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    /// Where it is relative to the camera, rewritten every frame it is
+    /// drawn, and its lines: `landmark::Uniform`.
+    uniform: wgpu::Buffer,
+    lines: Vec<crate::landmark::Line>,
+    bind_group: wgpu::BindGroup,
+}
+
 /// A terrain tile on the GPU.
 struct Tile {
     origin: glam::DVec3,
@@ -1636,6 +1679,7 @@ pub struct Renderer {
     config: wgpu::SurfaceConfiguration,
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
+    landmarks: HashMap<u64, Landmark>,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -1864,6 +1908,20 @@ impl Renderer {
         };
         let tile_group = vertex_group("tile");
         let aircraft_group = vertex_group("aircraft");
+        // A landmark's lines are read where its surfaces are shaded.
+        let landmark_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("landmark"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
         // The tonemap pass reads the scene texel for texel, unfiltered.
         // So does the meter, and both know the exposure it was stored with.
         let tonemap_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1908,11 +1966,13 @@ impl Renderer {
             frame: layout("frame", &[Some(&frame_group)]),
             tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
+            landmark: layout("landmark", &[Some(&frame_group), Some(&landmark_group)]),
             tonemap: layout("tonemap", &[Some(&tonemap_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&tonemap_group)]),
             frame_group,
             tile_group,
             aircraft_group,
+            landmark_group,
             tonemap_group,
         };
         let mut tile_index_bytes = 0;
@@ -1959,6 +2019,7 @@ impl Renderer {
             config,
             layouts,
             tiles: HashMap::new(),
+            landmarks: HashMap::new(),
             tile_indices,
             tile_index_bytes,
             frame_buffer,
@@ -2229,6 +2290,47 @@ impl Renderer {
         );
     }
 
+    /// Puts a landmark's mesh on the GPU under `key`.
+    pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh) {
+        let buffer = |label, contents: &[u8], usage| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let uniform = buffer(
+            "landmark",
+            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines)),
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        let landmark = Landmark {
+            origin: mesh.origin,
+            vertices: buffer("landmark vertices", bytemuck::cast_slice(&mesh.vertices), wgpu::BufferUsages::VERTEX),
+            indices: buffer("landmark indices", bytemuck::cast_slice(&mesh.indices), wgpu::BufferUsages::INDEX),
+            index_count: mesh.indices.len() as u32,
+            bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("landmark"),
+                layout: &self.layouts.landmark_group,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                }],
+            }),
+            uniform,
+            lines: mesh.lines.clone(),
+        };
+        self.landmarks.insert(key, landmark);
+    }
+
+    pub fn drop_landmark(&mut self, key: u64) {
+        self.landmarks.remove(&key);
+    }
+
+    pub fn has_landmark(&self, key: u64) -> bool {
+        self.landmarks.contains_key(&key)
+    }
+
     pub fn drop_tile(&mut self, key: u64) {
         self.tiles.remove(&key);
     }
@@ -2252,8 +2354,9 @@ impl Renderer {
             target_bytes: held_bytes(&self.targets.held) + held_bytes(&self.tables.held),
             vertex_bytes: self.aircraft.vertex_bytes
                 + self.tiles.len() as u64 * tile_vertex_bytes
+                + self.landmarks.values().map(|l| l.vertices.size()).sum::<u64>()
                 + self.stars.size(),
-            index_bytes: self.aircraft.index_bytes + self.tile_index_bytes,
+            index_bytes: self.aircraft.index_bytes + self.tile_index_bytes + self.landmarks.values().map(|l| l.indices.size()).sum::<u64>(),
             gpu_frame_ms: None,
             metered: None,
             probed: None,
@@ -2299,12 +2402,12 @@ impl Renderer {
 
         let surface = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let mut count_buffer = None;
+        let mut count_buffers = None;
         for (i, desc) in frame_passes().enumerate() {
             // The count goes just before the pass it counts, after the
             // tables it reads are made; the pass then draws over it.
             if counted && desc.name == counted_pass().name {
-                count_buffer = Some(self.count(&mut encoder, &surface, view));
+                count_buffers = Some(self.count(&mut encoder, &surface, view));
             }
             let timestamps = self.timing.as_ref().filter(|_| timed.is_some()).map(|timing| {
                 wgpu::RenderPassTimestampWrites {
@@ -2331,7 +2434,7 @@ impl Renderer {
                     coverage: if draw.fills_its_target() {
                         Some(1.0)
                     } else {
-                        counts.zip(channel).map(|(counts, channel)| counts[channel])
+                        counts.as_ref().zip(channel).map(|(counts, channel)| counts[channel])
                     },
                 });
             }
@@ -2387,9 +2490,9 @@ impl Renderer {
         if let Some(buffer) = meter_buffer {
             self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
         }
-        if let Some(buffer) = count_buffer {
+        if let Some(buffers) = count_buffers {
             self.counting.asked = false;
-            self.counting.reading = Some((Readback::start(buffer), self.config.width, self.config.height));
+            self.counting.reading = Some((buffers.into_iter().map(Readback::start).collect(), self.config.width, self.config.height));
         }
         self.frame += 1;
         stats
@@ -2463,45 +2566,52 @@ impl Renderer {
         })
     }
 
-    /// Draws the counted pass so that its shading adds up, and copies
-    /// the result into a new buffer, which is returned to be read once
-    /// the commands are submitted. See `Counting`.
-    fn count(&self, encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, view: &View) -> wgpu::Buffer {
+    /// Draws the counted pass so that its shading adds up, once for
+    /// every four of its draws, and copies each result into a new
+    /// buffer; the buffers are returned to be read once the commands are
+    /// submitted. See `Counting`.
+    fn count(&self, encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, view: &View) -> Vec<wgpu::Buffer> {
         let desc = counted_pass();
         let pipelines = self.counting.pipelines.as_ref().expect("built when the count was asked for");
-        let mut pass = self.begin_pass(encoder, Some(surface), desc, wgpu::Color::TRANSPARENT, None);
-        for (&draw, channel) in desc.draws.iter().zip(COUNT_CHANNELS) {
-            pass.set_blend_constant(channel);
-            self.draw(&mut pass, pipelines, draw, Some(view));
-        }
-        drop(pass);
-
         let (width, height) = (self.config.width, self.config.height);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("counts"),
-            size: count_row_bytes(width) as u64 * height as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let resolved = desc.resolve.expect("the counted pass is resolved");
         let counts = &self.targets.held.iter().find(|h| h.target == resolved).expect("a target").texture;
-        encoder.copy_texture_to_buffer(
-            counts.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(count_row_bytes(width)),
-                    rows_per_image: None,
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        buffer
+        (0..desc.draws.len().div_ceil(COUNT_CHANNELS.len()))
+            .map(|round| {
+                let mut pass = self.begin_pass(encoder, Some(surface), desc, wgpu::Color::TRANSPARENT, None);
+                for (n, &draw) in desc.draws.iter().enumerate() {
+                    // A draw of another round is drawn for its depth, and
+                    // adds nothing.
+                    let channel = if n / COUNT_CHANNELS.len() == round { COUNT_CHANNELS[n % COUNT_CHANNELS.len()] } else { wgpu::Color::TRANSPARENT };
+                    pass.set_blend_constant(channel);
+                    self.draw(&mut pass, pipelines, draw, Some(view));
+                }
+                drop(pass);
+                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("counts"),
+                    size: count_row_bytes(width) as u64 * height as u64,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_texture_to_buffer(
+                    counts.as_image_copy(),
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buffer,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(count_row_bytes(width)),
+                            rows_per_image: None,
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                buffer
+            })
+            .collect()
     }
 
     /// The meter's reading that has arrived since this was last called,
@@ -2523,17 +2633,21 @@ impl Renderer {
     }
 
     /// The count that has arrived since this was last called, if one
-    /// did: for each channel of `COUNT_CHANNELS`, how many times over
-    /// the target its draw shaded.
-    fn counts_arrived(&mut self) -> Option<[f64; 4]> {
-        let (read, width, height) = self.counting.reading.as_ref()?;
-        let counts = match read.poll() {
-            Read::Waiting => return None,
-            Read::Done(picture) => Some(mean_counts(&picture, *width, *height)),
-            Read::Failed => None,
-        };
+    /// did: for each draw of the counted pass, in order, how many times
+    /// over the target it shaded. Nothing until every round is back.
+    fn counts_arrived(&mut self) -> Option<Vec<f64>> {
+        let (rounds, width, height) = self.counting.reading.as_ref()?;
+        let mut counts = Vec::new();
+        let mut failed = false;
+        for read in rounds {
+            match read.poll() {
+                Read::Waiting => return None,
+                Read::Done(picture) => counts.extend(mean_counts(&picture, *width, *height)),
+                Read::Failed => failed = true,
+            }
+        }
         self.counting.reading = None;
-        counts
+        (!failed).then_some(counts)
     }
 
     /// Issues one of a pass's draws with the pipeline `pipelines` has
@@ -2546,6 +2660,7 @@ impl Renderer {
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
+            Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
             Draw::Stars => self.draw_stars(pass),
             Draw::Tonemap => {
                 pass.set_bind_group(0, &self.targets.tonemap_group, &[]);
@@ -2581,6 +2696,23 @@ impl Renderer {
                 drawn.draw_calls += 1;
                 drawn.triangles += *per_quadrant as u64 / 3;
             }
+        }
+        drawn
+    }
+
+    fn draw_landmarks(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
+        let mut drawn = Drawn::default();
+        for landmark in view.landmarks.iter().filter_map(|key| self.landmarks.get(key)) {
+            let mut uniform = crate::landmark::uniform(&landmark.lines);
+            let offset = (landmark.origin - view.camera_pos).as_vec3();
+            uniform.offset[..3].copy_from_slice(&offset.to_array());
+            self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
+            pass.set_bind_group(1, &landmark.bind_group, &[]);
+            pass.set_vertex_buffer(0, landmark.vertices.slice(..));
+            pass.set_index_buffer(landmark.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..landmark.index_count, 0, 0..1);
+            drawn.draw_calls += 1;
+            drawn.triangles += landmark.index_count as u64 / 3;
         }
         drawn
     }
@@ -2623,7 +2755,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 21] = [
+        let files: [(&str, &str); 23] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -2642,6 +2774,8 @@ mod tests {
             ("world", include_str!("../shaders/world.wgsl")),
             ("terrain", include_str!("../shaders/terrain.wgsl")),
             ("aircraft", include_str!("../shaders/aircraft.wgsl")),
+            ("materials", include_str!("../shaders/materials.wgsl")),
+            ("landmark", include_str!("../shaders/landmark.wgsl")),
             ("stars", include_str!("../shaders/stars.wgsl")),
             ("meter", include_str!("../shaders/meter.wgsl")),
             ("tonemap", include_str!("../shaders/tonemap.wgsl")),
@@ -2696,6 +2830,15 @@ mod tests {
         assert_eq!(size("Frame"), size_of::<FrameUniform>());
         assert_eq!(size("Atmosphere"), size_of::<AtmosphereUniform>());
         assert_eq!(size("Water"), size_of::<crate::water::Uniform>());
+        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Landmark, &[]).unwrap().0).unwrap();
+        let size = |name: &str| {
+            let (_, ty) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some(name)).expect(name);
+            match ty.inner {
+                naga::TypeInner::Struct { span, .. } => span as usize,
+                _ => panic!("{name} is a struct"),
+            }
+        };
+        assert_eq!(size("Landmark"), size_of::<crate::landmark::Uniform>());
         // The whole of it within what every WebGPU device binds.
         assert!(size_of::<crate::water::Uniform>() <= 65536);
     }
@@ -2790,7 +2933,8 @@ mod tests {
     #[test]
     fn the_counted_pass_can_be_counted() {
         let pass = counted_pass();
-        assert!(pass.draws.len() <= COUNT_CHANNELS.len());
+        // Counted in rounds of four draws: `Renderer::count`.
+        assert!(!pass.draws.is_empty());
         let resolve = TARGETS.iter().find(|desc| Some(desc.target) == pass.resolve).expect("a resolve target");
         assert!(resolve.read);
         assert_eq!(resolve.format, HDR_FORMAT);

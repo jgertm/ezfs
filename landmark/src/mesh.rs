@@ -195,7 +195,9 @@ pub struct Vertex {
     pub position: Vec3,
     /// Where it is in its ring's cross-section, each from -1 to 1, and
     /// how far that reaches: `position` is the ring's anchor plus
-    /// `uv[0] * reach_right + uv[1] * reach_up`.
+    /// `uv[0] * reach_right + uv[1] * reach_up`. A vertex of a ring
+    /// that is a point is at the middle, (0, 0), of a cross-section
+    /// that reaches as far as the ring's beside it.
     pub uv: [f32; 2],
     pub reach_right: Vec3,
     pub reach_up: Vec3,
@@ -458,11 +460,16 @@ impl Model {
             let template = &self.templates[sweep.template as usize];
             let count = template.vertices.len() as u32;
             let first = vertices.len() as u32;
-            for ring in &sweep.rings {
+            for (r, ring) in sweep.rings.iter().enumerate() {
                 let axis = ring.up.cross(ring.right);
-                let (reach_right, reach_up) = (ring.right * ring.half[0], ring.up * ring.half[1]);
+                // A ring that is a point is part of the cross-section it
+                // closes: it is as thick as the ring beside it, and in
+                // the middle of it.
+                let point = ring.half == [0.0, 0.0];
+                let beside = if point { sweep.rings.get(r.wrapping_sub(1)).or(sweep.rings.get(r + 1)).unwrap_or(ring) } else { ring };
+                let (reach_right, reach_up) = (beside.right * beside.half[0], beside.up * beside.half[1]);
                 for (n, vertex) in template.vertices.iter().enumerate() {
-                    let uv = ring.shape.get(n).copied().unwrap_or([vertex.u, vertex.v]);
+                    let uv = if point { [0.0, 0.0] } else { ring.shape.get(n).copied().unwrap_or([vertex.u, vertex.v]) };
                     let [nr, nu, na] = vertex.normal;
                     vertices.push(Vertex {
                         position: ring.anchor + reach_right * uv[0] + reach_up * uv[1],

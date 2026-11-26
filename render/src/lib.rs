@@ -13,6 +13,7 @@
 //! up, z back, from an origin the model chooses.
 
 mod gpu;
+pub mod landmark;
 pub mod metering;
 pub mod shader;
 pub mod terrain;
@@ -30,7 +31,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 21] = [
+pub const SHADERS: [&str; 23] = [
     "common",
     "atmosphere",
     "lut",
@@ -49,6 +50,8 @@ pub const SHADERS: [&str; 21] = [
     "world",
     "terrain",
     "aircraft",
+    "materials",
+    "landmark",
     "stars",
     "meter",
     "tonemap",
@@ -218,6 +221,8 @@ pub struct View {
     pub ground: Ground,
     /// The terrain tiles to draw.
     pub terrain: Vec<TileDraw>,
+    /// The landmarks to draw: the keys their meshes were uploaded under.
+    pub landmarks: Vec<u64>,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the
@@ -339,8 +344,8 @@ pub struct Stats {
     /// Bytes of render targets: every sample of every target the passes
     /// draw into, except the surface, which the browser owns.
     pub target_bytes: u64,
-    /// Bytes of vertex and of index buffers: the terrain tiles held and
-    /// the aircraft.
+    /// Bytes of vertex and of index buffers: the terrain tiles held, the
+    /// landmarks held and the aircraft.
     pub vertex_bytes: u64,
     pub index_bytes: u64,
     /// GPU time from the start of the first pass to the end of the last,

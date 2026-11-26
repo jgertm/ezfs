@@ -134,9 +134,10 @@ fn content_type(path: &Path) -> &'static str {
         Some("json") => "application/json",
         Some("glb") => "model/gltf-binary",
         Some("png") => "image/png",
-        // Terrain data, already compressed, and pages of the terrain
-        // index, which are digests and do not compress.
-        Some("ter" | "geoid" | "page") => BINARY,
+        // Terrain data and landmarks' meshes, already compressed, and
+        // pages of the terrain index, which are digests and do not
+        // compress.
+        Some("ter" | "geoid" | "page" | "lmk") => BINARY,
         _ => "text/plain; charset=utf-8",
     }
 }
