@@ -2639,6 +2639,11 @@ impl Renderer {
         let (rounds, width, height) = self.counting.reading.as_ref()?;
         let mut counts = Vec::new();
         let mut failed = false;
+        // A readback gives its content once: none is asked until all
+        // have theirs.
+        if rounds.iter().any(|read| read.state.load(Ordering::Acquire) == WAITING) {
+            return None;
+        }
         for read in rounds {
             match read.poll() {
                 Read::Waiting => return None,

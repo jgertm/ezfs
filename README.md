@@ -476,9 +476,10 @@ holds what drawing it asks of the GPU:
 | `predicted` | GPU time on each benchmarked device; see below |
 
 Coverage is counted by the page itself, with `?overdraw` in its address:
-the scene's pass is drawn once more with every fragment adding 1 to a
-channel of its own, and the result is read back and averaged
-(`Counting` in `render/src/gpu.rs`).
+the scene's pass is drawn again with every fragment adding 1 to a
+channel of its own, four draws to a round since a target has four
+channels, and the results are read back and averaged (`Counting` in
+`render/src/gpu.rs`).
 
 The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A
@@ -580,7 +581,7 @@ change; the rest every frame:
 | aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and light let through | 2 × 1024×32 |
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera | 256×512 |
 | aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
-| scene | every frame | terrain, the aircraft, then the sky and the stars where nothing else is | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
+| scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, then the stars | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
 | meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
 | tonemap | every frame | the scene through night vision and the tone curve | the canvas |
 
@@ -731,6 +732,33 @@ they are free to change, and have not been yet.
   frame. What it misses: terrain finer than 60 m does not cast shadows,
   nor terrain more than 46 km towards the sun, and nothing but the
   aircraft casts a shadow on the aircraft but the terrain.
+- **Landmarks** (`render/src/landmark.rs`, `render/shaders/landmark.wgsl`,
+  `materials.wgsl`; Landmarks, below) are meshes a generator made, lit
+  by `lit` like everything else, with the sun's and the sky's light and
+  the haze worked out at their vertices as the terrain's are, in the
+  shadow of the hills and of the aircraft.
+  - *Thin parts fade by what they cover.* A pole is 0.25 m thick and
+    from 20 km the whole bridge is a tenth of a pixel. Every vertex
+    carries the cross-section it is part of; where that comes to less
+    than a pixel as seen, the vertex shader widens it to a pixel, across
+    the line of sight only, and the fragment is drawn as much fainter.
+    Under a sixteenth of a pixel a part fades out and is gone, and from
+    there a level of detail may leave it out. So nothing pops and
+    nothing shimmers; a far bridge is a faint line, as it is to an eye.
+    The draw blends, after the sky, and still writes depth. A widened
+    part is brought forward in depth by as far as its widening would
+    put it under level ground, or the ground would hide half of it.
+  - *Materials* are a small library shared by every landmark: asphalt
+    with painted lines, concrete, painted steel, galvanized steel, with
+    published reflectances and weathering from the `noise` lattice
+    (stream `WEATHERING`). A mesh names a material at each vertex and
+    gives two texture coordinates in metres, along and across; painted
+    lines are drawn from a table of offsets, stripes and colours by the
+    share of each pixel they cover.
+  - *Light under a deck.* The generator gives each vertex the share of
+    the sky it sees (under a deck, little), and the sky's light on it is
+    that much less. This is worked out from the shape in the build, not
+    by the renderer.
 - **Exposure** follows a light meter, as an eye adapts
   (`render/src/metering.rs`). The meter, read back a few frames late,
   gives the picture's log-average luminance and the illuminance where the
@@ -800,7 +828,9 @@ they are free to change, and have not been yet.
   the GPU a few frames late and are never waited for. The page shows the
   totals; Performance, above, says what is done with them.
 
-Not there yet: ambient occlusion; the samples of the scene are averaged
+Not there yet: ambient occlusion (but for what landmarks bring with
+them, above); shadows cast by landmarks, on the water, the ground or
+themselves; the samples of the scene are averaged
 before the tone curve, so an edge against something far brighter, such
 as the sun's disc, is not smoothed.
 
@@ -1141,9 +1171,35 @@ hidden in the code: the module named says the same.
     camera, as everything else's is, with the water's height above sea
     level; the sun's and the moon's light on the water is worked out at
     the terrain's vertices, as the land's is.
-- **Landmarks** (`landmark/`, `surveyor/`; Landmarks, below). Nothing
-  is drawn or flown into yet: there is a measured description of one
-  bridge and no model of it.
+- **Landmarks** (`landmark/`, `surveyor/`, `modeller/`; Landmarks,
+  below). One bridge is drawn; nothing is flown into yet: a landmark
+  has no collision shape, and an aircraft flies through it.
+  - A landmark casts no shadow, on the water, the ground or itself: the
+    renderer's shadows are the terrain's heightfield, 60 m to a sample,
+    and the aircraft's map. Piers under a deck are sunlit, and nothing
+    darkens the water under a bridge. Only the sky's light is less under
+    a deck, by a share worked out in the build for a deck endless along
+    and level.
+  - A bridge is drawn by day. It has no lights: street lights,
+    obstruction and navigation lights are not made, and nothing of a
+    landmark is mirrored in the water.
+  - What a bridge's description does not hold is filled by the rules of
+    `landmark/src/girder.rs`, each marked as a rule in the plan the
+    build writes: the piers no survey saw (74 of the Dumbarton's 84),
+    the depth and shape of the girders, the shape of the piers, which
+    are two round columns under a beam whatever the real ones are, and
+    of the poles. There are no bearings, joints, signs, fenders, or
+    railings one can see through, and the main unit's steel boxes are
+    one body. A line painted on the road that is not parallel to the
+    axis is refused, not drawn bent.
+  - The road before and after a bridge is not drawn: the deck's asphalt
+    ends at the abutments, on terrain coloured by height.
+  - The list of landmarks is one file; it is laid out to become pages
+    along the terrain index's tree (`landmark/src/index.rs`) and is not
+    one yet.
+  - A level of detail is chosen from the distance to a box about the
+    whole landmark, so a long bridge seen end on is drawn finer at its
+    far end than it need be.
   - No lidar has the middle 440 m of the Dumbarton Bridge, the channel
     span included: every survey of the bay stops about a kilometre
     from each shore. The deck's height there is interpolated and may
@@ -1450,18 +1506,32 @@ having been checked.
 ## Landmarks
 
     bazelisk build //assets/landmarks:dumbarton_bridge   # the bridge as measured, JSON
-    bazelisk test //assets/landmarks/...                 # held to the inventory, the map, a second survey and the terrain
+    bazelisk test //assets/landmarks/...                 # each step held to the real world and to the one before
 
 A landmark is a structure that stands out of the terrain: a bridge, a
-tower, a hangar. Its model is to be a pure function, run in the build,
-of a description of it: a girder bridge of this centreline, this deck,
-these piers. Levels of detail, texture coordinates and the collision
-shape then come from the same function. A model made by hand is the
-exception. This section is about the step before that function, which
-does not exist yet: where the description comes from. The first
-landmark, and the case the pipeline was made on, is the Dumbarton
-Bridge, California 84 across the south of San Francisco Bay, 3 km north
-of Palo Alto's runway.
+tower, a hangar. Its model is a pure function, run in the build, of a
+description of it: a girder bridge of this centreline, this deck, these
+piers. Levels of detail and texture coordinates come from the same
+function, and so will the collision shape. A model made by hand is the
+exception. The first landmark, and the case the pipeline was made on,
+is the Dumbarton Bridge, California 84 across the south of San
+Francisco Bay, 5 km north of Palo Alto's runway.
+
+    bazelisk build //assets/landmarks:dumbarton_plan     # the description with the rules' numbers, JSON
+    bazelisk build //assets/landmarks:landmarks          # what the page loads: the list and every mesh
+
+The steps, each a build action whose output the next reads:
+
+1. **Measure** (`surveyor`): the description, `<name>.bridge.json`.
+2. **Plan** (`modeller`, `landmark::girder::plan`): the description
+   with what it leaves open filled by rules, `<name>.plan.json`. Every
+   number says whether it is `measured`, from the `inventory` or a
+   `rule`, and where from.
+3. **Generate** (`landmark::girder::model`): the shape at each
+   tolerance, `<name>.<level>.lmk`, and its entry in the list of
+   landmarks, `landmarks.json`.
+4. **Draw**: the page reads the list, picks a level by distance and
+   fetches it (Rendering, above; `app/src/landmarks.rs`).
 
 **Three sources**, each a module under `third_party/` that pins its
 downloads by checksum and says how to update them:
@@ -1491,6 +1561,8 @@ work, and `landmark/src/` documents each file):
 | `bridge` | an extract, the ways of the carriageways, lidar, GEOID18, a record | `<name>.bridge.json`: the bridge as measured |
 | `bridge_profile` | a bridge, another survey's lidar | `<name>.profile.json`: its deck's heights in that survey |
 | `osm_census` | the snapshot, a box | `<name>.census.json`: how much there is of each kind of landmark |
+| `girder_bridge` | a bridge | `<name>.plan.json`, `<name>.<level>.lmk` for each tolerance, `<name>.landmark.json` |
+| `landmark_index` | `girder_bridge`s | `landmarks.json`, and with it every mesh it names |
 
 **Measuring a bridge** (`surveyor/src/measure.rs`). The mapped
 carriageways say where to look, to a few metres. The lidar returns
@@ -1499,7 +1571,13 @@ the middle of them, and the deck begins and ends where they do. Every
 5 m along that axis the surveyor fits a plane to the roadway either
 side, which gives the height on the axis and the crossfall through
 whatever stands on the road, and finds the edges; then the ground or
-water beside, the pile caps under the deck, and the poles on it.
+water beside, the pile caps under the deck, and the poles on it, each
+with its shaft and the end of its arm. Barriers are the narrow lines of
+returns 0.3 to 2 m above the roadway that run on from section to
+section. Painted lines are found in how strongly the roadway sends the
+pulse back: a line is a peak of intensity across the deck, and whether
+it is broken, and how, comes from folding the returns along it by
+every period from 3 to 40 m.
 Everything is worked out in WGS 84's earth-centred axes: a station is a
 distance along the axis on the ellipsoid, an offset a distance to the
 right of it, and nothing is flattened onto a plane. Over the bridge's
@@ -1529,9 +1607,11 @@ not.** "Rule" means a model would have to assume it.
 | Other 74 piers | inventory: 15 main spans, 70 approach spans, longest 103.6 m | count and one length; positions are a rule |
 | Channel clearance | inventory: 25.9 m above mean high water, 61 m wide | lidar has no return from under the deck: 4.4 m are left for the girder |
 | Girder depth, pier shape, bearings, expansion joints | nothing | rule, or the as-built drawings |
-| Lanes | map: 3 each way; inventory: 6 | positions across the deck are a rule |
-| Median and edge barriers | lidar: there, about 1 m high | not measured by the surveyor yet |
-| Light poles | lidar: 53, alternating sides every 36 m, 12.2 m high | 0.5 m |
+| Lanes | map: 3 each way; inventory: 6; lidar intensity: 7 of the 8 lines, 3.3 m apart | 5 cm; the eighth line, worn, is a rule |
+| Lane lines' stripes | lidar intensity: a cycle of 14.61 m, stripes of about 4 m | Caltrans paints 12 ft every 48 ft, 14.63 m; a pulse's width lengthens a stripe |
+| Colours of lines | nothing | rule: MUTCD |
+| Median and edge barriers | lidar: three of 0.8 m and a railing of 1.2 m outside the path | 5 cm in height, 0.25 m across |
+| Light poles | lidar: 53, alternating sides every 36 m, 12.2 m high, arms of 3.8 and 6 m | 0.5 m; none over the 440 m without survey, and some missed: rule |
 | Path on the south side | map and inventory | side and width (2.4 m) |
 | Lights, markings, signs, colours | nothing | rule, or photographs |
 | Causeways and abutments | terrain; lidar ground beside the deck | the causeways are in the terrain tiles |
@@ -1542,7 +1622,63 @@ lidar sees pile caps 61.0 m apart either side of its hole and 487.6 m
 apart across it; the inventory counts 15 main spans, of which those
 caps bound eight, and gives the longest as 103.6 m; seven spans in the
 hole with one of 103.6 m leave six of 64.0 m. A count one off would
-leave 54.9 or 76.8 m.
+leave 54.9 or 76.8 m. The plan goes one step on: with the spans in the
+hole as long as those seen, 60.9 m, and the two beside the longest
+sharing the rest, those two are 70.2 m, two thirds of the longest as a
+continuous girder's side spans are, and the fifteen spans then read the
+same from both ends to half a metre, which nothing told the rule
+(`dumbarton_model_test`).
+
+**The generator** (`landmark/src/girder.rs`, which lists every rule and
+its source). Everything is a cross-section carried along a line: the
+superstructure of each unit, each barrier, each column, each pole.
+Positions are worked out in earth-centred axes in f64 from the
+description's own frame at each station, so the deck follows the
+earth's curve. A level of detail is the same function at a coarser
+tolerance: stations are left out where the deck between their
+neighbours is straight to half the tolerance, the slab and its
+cantilevers become a trapezium, round things get fewer sides, and a
+part thinner than a sixteenth of the tolerance is left out, the page
+having faded it out by then. Nothing is made thinner: what a part
+covers of the picture from far away stays what it is.
+
+**The mesh** (`landmark/src/mesh.rs`, which documents the file) keeps
+the sweeps as sweeps: a template for each cross-section and a ring of
+33 bytes for each place it stands, deflated. The Dumbarton Bridge:
+
+| Level | Tolerance | Drawn from | Triangles | File |
+|---|---|---|---|---|
+| 0 | 0.1 m | nearer than 280 m | 41,000 | 75 kB |
+| 1 | 0.4 m | 280 m | 23,000 | 50 kB |
+| 2 | 1.6 m | 1.1 km | 6,500 | 25 kB |
+| 3 | 6.4 m | 4.4 km | 3,800 | 17 kB |
+| 4 | 25.6 m | 18 km, to 290 km | 1,000 | 6 kB |
+
+(Distances for a picture 720 pixels high and 55 degrees tall; the
+build's `<name>.landmark.json` has the exact sizes.) A flight past the
+bridge downloads 175 kB at most, less than nine terrain tiles.
+
+**Who owns a landmark, and which level is drawn**
+(`landmark/src/index.rs`). Not a terrain tile: the bridge lies across
+three tiles of the finest level, and tiles come and go with how sharp
+the ground must be. A landmark is a thing of its own with a box about
+it, chosen from the same eye by the same measure as the terrain: a
+level is good while its tolerance is no more than a pixel at the
+nearest point of the box (`FLAT_ENOUGH`, as for the terrain's
+triangles). Levels are fetched as tiles are, under a digest, the
+coarsest along with the one wanted when nothing is loaded, and the
+picture is not called complete until the level wanted is drawn. What a
+landmark shares with the tiles is an address: the list files it under
+the deepest tile that holds its centre and is twice its radius across,
+which is where a list that has become a tree will keep it.
+
+**On the ground.** Columns, footings and abutments go 4 m below the
+ground or water the survey saw beside the deck, more than the drawn
+ground differs between its levels of detail; `dumbarton_model_test`
+holds that against every level of the built terrain. The mud flats
+either side of the channel are drawn as land (Terrain in the simulator,
+above), so most of the bridge stands on green where it should stand in
+water.
 
 **The bridge is not in the terrain**, so it will not be drawn twice:
 3DEP is the bare earth, and under the deck it has the bay. There is no
@@ -1557,16 +1693,19 @@ advice):
 - *Attribution.* Anything made from it and shown to anyone must say so,
   in a way that whoever sees it will notice: "© OpenStreetMap
   contributors", with a link to <https://www.openstreetmap.org/copyright>.
-  The files the build makes carry the notice in an `attribution` field.
-  The page shows nothing made from OpenStreetMap yet; on the day it
-  draws a landmark, it must show the notice, and the generator must
-  carry `attribution` through to the page.
+  The files the build makes carry the notice in an `attribution` field,
+  through the plan to the list of landmarks, and the page shows the
+  notices of the landmarks it is drawing at the foot of the picture
+  (`#attribution`). The gallery's pictures are drawn without the page's
+  panels and carry no notice: one published elsewhere needs the credit
+  beside it.
 - *Share-alike for databases.* `*.osm.json` is a cut of the database,
   and `*.bridge.json` is derived from it: its ways and lanes are
   OpenStreetMap's, and so is its axis where the lidar has a hole. If
   either is published, on its own or served to browsers, it is under
   the ODbL too, without technical restrictions on copying it. Neither
-  is committed or served today.
+  is committed or served today; nor is the plan, which is derived from
+  them. What is served is the meshes and the list.
 - *Models are produced works.* A mesh or a picture made from a
   description is not a database, and may be under any licence, with
   the notice. But whoever receives it may ask for the derived database
@@ -1605,8 +1744,9 @@ pieces with their kinds and materials, is not in it.
 | `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
-| `landmark/` | What is known of a landmark before a model is made of it: the formats of a measured bridge, a piece of OpenStreetMap and an inventory record; Bazel rules for building them |
+| `landmark/` | Landmarks as data: the formats of a measured bridge, a piece of OpenStreetMap and an inventory record; a girder bridge's plan and generator; the mesh format and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
+| `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
@@ -1623,7 +1763,7 @@ pieces with their kinds and materials, is not in it.
 | `tools/bazel` | What bazelisk runs instead of Bazel: starts the keeper under the gpu renderer |
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
-| `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge as measured, and the tests that hold it to the real world |
+| `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge, measured, planned and made, and the tests that hold each step to the real world and to the one before |
 | `assets/sky/` | The stars and the atmosphere the page loads |
 | `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
 | `third_party/geoids/` | Bazel module declaring the geoid model downloads |
@@ -1755,7 +1895,8 @@ there, `NOISE_<NAME>`. The renderer sends the camera's place on the
 lattice in cells of 4096 m in every frame's uniform
 (`Frame::noise_cell` and `noise_frac` in `common.wgsl`); finer lattices
 are its octaves. The waves on water are the first user (stream
-`WAVE_PHASE`, `render/src/waves.rs`).
+`WAVE_PHASE`, `render/src/waves.rs`); the weathering of landmarks'
+materials the second (`WEATHERING`, `render/shaders/materials.wgsl`).
 
 **The same world means the same content, not the same pixels.** Lattice
 values are bit for bit the same everywhere. What is interpolated
