@@ -44,7 +44,8 @@ struct Frame {
     // z: squared sine of the horizon's dip below level.
     sphere: vec4f,
     // The atmosphere's sphere, fitted to the ellipsoid at the camera. x:
-    // the radius of sea level, z: the camera's distance from the centre.
+    // the radius of sea level, z: the camera's distance from the centre,
+    // w: the camera's height above sea level, z - x without the rounding.
     planet: vec4f,
     // Level axes at the camera for the sky-view table: x towards the
     // sun's azimuth, y a quarter turn anticlockwise from it seen from
@@ -82,6 +83,13 @@ struct Frame {
     field_east: vec4f,
     field_north: vec4f,
     field_up: vec4f,
+    // The camera's place on the noise lattice in cells of 4096 m
+    // (`noise::Point`, worked out in f64): the cell's whole numbers, and
+    // the fraction of the way through it. A fragment's place is
+    // `noise_at3(noise_cell.xyz, noise_frac.xyz, position / 4096)`, the
+    // same from any camera (README, "Randomness").
+    noise_cell: vec4i,
+    noise_frac: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

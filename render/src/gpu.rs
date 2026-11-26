@@ -75,6 +75,9 @@ enum Target {
     /// The sky seen from the water, and the share of it the sea
     /// reflects: see water.wgsl.
     WaterSky,
+    /// How far the wind has blown over water to each point around the
+    /// camera, km, uploaded with the heightfield.
+    Fetch,
     WaterReflectance,
     SkyView,
     AerialScattering,
@@ -149,7 +152,7 @@ const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
-const TARGETS: [TargetDesc; 15] = [
+const TARGETS: [TargetDesc; 16] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -169,6 +172,16 @@ const TARGETS: [TargetDesc; 15] = [
         read: true,
     },
     table(Target::SunShadow, "sun shadow", HEIGHTFIELD_TEXELS),
+    // Kilometres in 16-bit floats: to a metre at a kilometre, to 2 km at
+    // the 2,000 it is counted to.
+    TargetDesc {
+        target: Target::Fetch,
+        label: "fetch",
+        format: wgpu::TextureFormat::R16Float,
+        samples: 1,
+        size: Some((HEIGHTFIELD_SIZE as u32, HEIGHTFIELD_SIZE as u32)),
+        read: true,
+    },
     TargetDesc {
         target: Target::AircraftShadow,
         label: "aircraft shadow",
@@ -305,13 +318,13 @@ impl Draw {
             Draw::Transmittance => &["common", "atmosphere", "lut", "transmittance"],
             Draw::MultipleScattering => &["common", "atmosphere", "lut", "multiple_scattering"],
             Draw::Irradiance => &["common", "atmosphere", "lut", "irradiance"],
-            Draw::WaterSky => &["common", "atmosphere", "water", "lut", "water_sky"],
-            Draw::WaterReflectance => &["common", "atmosphere", "water", "lut", "water_reflectance"],
+            Draw::WaterSky => &["common", "atmosphere", "noise", "water", "lut", "water_sky"],
+            Draw::WaterReflectance => &["common", "atmosphere", "noise", "water", "lut", "water_reflectance"],
             Draw::SkyView => &["common", "atmosphere", "lut", "sky_view"],
             Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
-            Draw::Terrain => &["common", "atmosphere", "water", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "water", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
             Draw::Stars => &["common", "atmosphere", "stars"],
@@ -536,6 +549,8 @@ struct FrameUniform {
     field_east: [f32; 4],
     field_north: [f32; 4],
     field_up: [f32; 4],
+    noise_cell: [i32; 4],
+    noise_frac: [f32; 4],
 }
 
 /// Mirrors `Atmosphere` in atmosphere.wgsl.
@@ -682,12 +697,13 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
     let aerial = aerial_reach(ground.altitude, planet_radius);
     let pixel = 2.0 * tan / rows as f32;
     let celestial = view.celestial.to_cols_array_2d().map(|c| [c[0], c[1], c[2], 0.0]);
+    let noise_origin = noise::Point::new(noise::volume(view.camera_pos, crate::waves::ORIGIN_CELL));
 
     FrameUniform {
         moon_dir: view.moon.direction.normalize().extend(view.moon.radius).to_array(),
         sun_light: view.sun.illuminance.extend(0.0).to_array(),
         moon_light: view.moon.illuminance.extend(view.moon_disc).to_array(),
-        planet: [planet_radius as f32, 0.0, (planet_radius + ground.altitude) as f32, 0.0],
+        planet: [planet_radius as f32, 0.0, (planet_radius + ground.altitude) as f32, ground.altitude as f32],
         sky_x: sky_x.extend(0.0).to_array(),
         sky_y: sky_y.extend(0.0).to_array(),
         aerial: [aerial as f32, 1.0 / aerial as f32, 0.0, 0.0],
@@ -728,6 +744,8 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         field_east: field.east.extend(0.0).to_array(),
         field_north: field.north.extend(0.0).to_array(),
         field_up: field.up.extend(field.radius as f32).to_array(),
+        noise_cell: [noise_origin.cell[0], noise_origin.cell[1], noise_origin.cell[2], 0],
+        noise_frac: [noise_origin.frac[0] as f32, noise_origin.frac[1] as f32, noise_origin.frac[2] as f32, 0.0],
     }
 }
 
@@ -1063,7 +1081,7 @@ enum TableRead {
 /// how it is read. The bindings are those of atmosphere.wgsl and
 /// common.wgsl. The heightfield is uploaded, not made by a stage; it is
 /// there from the first.
-const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 11] = [
+const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 12] = [
     (3, Target::Transmittance, Stage::Transmittance, TableRead::Filtered),
     (4, Target::MultipleScattering, Stage::MultipleScattering, TableRead::Filtered),
     (5, Target::Irradiance, Stage::Irradiance, TableRead::Filtered),
@@ -1075,7 +1093,11 @@ const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 11] = [
     (12, Target::AircraftShadow, Stage::AircraftShadow, TableRead::Compared),
     (14, Target::WaterSky, Stage::WaterSky, TableRead::Filtered),
     (15, Target::WaterReflectance, Stage::WaterReflectance, TableRead::Filtered),
+    (16, Target::Fetch, Stage::Transmittance, TableRead::Filtered),
 ];
+
+/// The waves' uniform: `waves::Uniform`, water.wgsl's `Waves`.
+const WAVES_UNIFORM: u32 = 17;
 
 /// The water's uniform: `water::Uniform`, water.wgsl's `Water`.
 const WATER_UNIFORM: u32 = 13;
@@ -1085,7 +1107,7 @@ const WATER_UNIFORM: u32 = 13;
 const TABLE_SAMPLER: u32 = 2;
 const SHADOW_SAMPLER: u32 = 11;
 
-fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosphere: &wgpu::Buffer, water: &wgpu::Buffer) -> Tables {
+fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosphere: &wgpu::Buffer, water: &wgpu::Buffer, waves: &wgpu::Buffer) -> Tables {
     let held = create_targets(device, 1, 1, |desc| desc.size.is_some());
     let stand_in_of = |label, format, usage| {
         device.create_texture(&wgpu::TextureDescriptor {
@@ -1144,6 +1166,10 @@ fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosp
                 wgpu::BindGroupEntry {
                     binding: WATER_UNIFORM,
                     resource: water.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: WAVES_UNIFORM,
+                    resource: waves.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: TABLE_SAMPLER,
@@ -1620,6 +1646,9 @@ pub struct Renderer {
     water_buffer: wgpu::Buffer,
     /// What the atmosphere is made of: `set_atmosphere`.
     atmosphere_buffer: wgpu::Buffer,
+    /// The waves' uniform, and the wind it was worked out for, m/s.
+    waves_buffer: wgpu::Buffer,
+    waves: (f64, Box<crate::waves::Uniform>),
     /// The exposure, for the meter and the tone curve.
     tone_buffer: wgpu::Buffer,
     pipelines: Pipelines,
@@ -1744,6 +1773,16 @@ impl Renderer {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: WAVES_UNIFORM,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
@@ -1900,7 +1939,15 @@ impl Renderer {
             contents: bytemuck::bytes_of(&crate::water::uniform()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer);
+        // The waves: the wind's tables and the time's phases, written
+        // every frame.
+        let waves = crate::waves::uniform(0.0);
+        let waves_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("waves"),
+            contents: bytemuck::bytes_of(&waves),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let renderer = Renderer {
             surface,
@@ -1918,6 +1965,8 @@ impl Renderer {
             atmosphere_buffer,
             tone_buffer,
             water_buffer,
+            waves_buffer,
+            waves: (0.0, Box::new(waves)),
             metering: None,
             frame: 0,
             probe_asked: None,
@@ -1998,6 +2047,24 @@ impl Renderer {
         let half = HEIGHTFIELD_SIZE / 2;
         let reference = field.heights[half * HEIGHTFIELD_SIZE + half];
         let relative: Vec<u16> = field.heights.iter().map(|h| f32_to_half(h - reference)).collect();
+        // The fetch, km.
+        assert_eq!(field.fetch.len(), HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE, "a fetch for every height of the coarse level");
+        let fetch: Vec<u16> = field.fetch.iter().map(|f| f32_to_half(f / 1000.0)).collect();
+        let fetch_texture = &self.tables.held.iter().find(|h| h.target == Target::Fetch).expect("the fetch").texture;
+        self.queue.write_texture(
+            fetch_texture.as_image_copy(),
+            bytemuck::cast_slice(&fetch),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(2 * size),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+        );
         self.queue.write_texture(
             texture.as_image_copy(),
             bytemuck::cast_slice(&relative),
@@ -2206,6 +2273,12 @@ impl Renderer {
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&uniform.exposure));
         let wind = crate::water::wind(view.wind.x, view.wind.y);
         self.queue.write_buffer(&self.water_buffer, 0, bytemuck::bytes_of(&wind));
+        let speed = view.wind.length();
+        if speed != self.waves.0 {
+            self.waves = (speed, Box::new(crate::waves::uniform(speed)));
+        }
+        crate::waves::at_time(&mut self.waves.1, view.utc);
+        self.queue.write_buffer(&self.waves_buffer, 0, bytemuck::bytes_of(self.waves.1.as_ref()));
         stats.metered = self.metered();
         stats.probed = self.probed();
         // Where each part of the aircraft is. A view made for another model
@@ -2600,7 +2673,8 @@ mod tests {
         let shaders = shaders();
         let noise = shaders.get("noise").unwrap();
         validate("noise", noise).unwrap();
-        for draw in DRAWS {
+        // A draw that lists it already is checked with it as it is.
+        for draw in DRAWS.into_iter().filter(|draw| !draw.sources().contains(&"noise")) {
             let rest: Vec<&str> = draw.sources().iter().map(|name| shaders.get(name).unwrap()).collect();
             let with = preprocess(&format!("{noise}\n{}", rest.join("\n")), &defines(false)).unwrap();
             validate(draw.name(), &with).unwrap();

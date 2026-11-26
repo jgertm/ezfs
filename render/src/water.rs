@@ -474,6 +474,10 @@ pub struct Uniform {
     /// Along it: for each value of c and, within it, each value of a,
     /// the nodes; then, in the second half, their weights.
     pub along: [[f32; 4]; 2 * VISIBLE_SLOPES * CUTOFFS],
+    /// The drawn waves' slopes along the line of sight as the eye sees
+    /// them: `waves::seen`, for each of `VISIBLE_SLOPES` values of a and
+    /// `waves::REMAP` of the slope, four to a vector.
+    pub seen: [[f32; 4]; VISIBLE_SLOPES * crate::waves::REMAP / 4],
 }
 
 /// The nodes and weights along the line of sight for a and c, as the
@@ -526,6 +530,7 @@ pub fn uniform() -> Uniform {
         body: [body[0] as f32, body[1] as f32, body[2] as f32, n as f32],
         surface: [diffuse_reflectance(n) as f32, diffuse_reflectance(1.0 / n) as f32, ACROSS.0[0] as f32, ACROSS.0[1] as f32],
         along,
+        seen: crate::waves::seen_table(),
     }
 }
 

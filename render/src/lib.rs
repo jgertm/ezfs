@@ -133,6 +133,10 @@ pub struct Heightfield {
     pub up: DVec3,
     pub radius: f64,
     pub heights: Vec<f32>,
+    /// How far the wind has blown over water to reach each point of the
+    /// coarse level, m: `HEIGHTFIELD_SIZE` squared, in the same order.
+    /// What the waves' age is worked out from (render/src/waves.rs).
+    pub fetch: Vec<f32>,
 }
 
 impl Heightfield {
@@ -201,6 +205,9 @@ pub struct View {
     /// parts, the same everywhere in each place's own axes, as
     /// `sim::atmosphere::Weather` has it.
     pub wind: glam::DVec2,
+    /// The time, UTC, s since 1970 as POSIX counts them: what the waves
+    /// move by.
+    pub utc: f64,
     /// From the mean equator and equinox of J2000.0, which the stars are
     /// given in, to ECEF.
     pub celestial: Mat3,

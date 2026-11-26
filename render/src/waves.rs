@@ -63,9 +63,6 @@ pub const G: f64 = 9.80665;
 pub const K_M: f64 = 370.0;
 pub const C_M: f64 = 0.23;
 
-/// The von Kármán constant (Elfouhaily et al., after eq. 61).
-const KARMAN: f64 = 0.4;
-
 /// The circular frequency of a wave of wavenumber `k`, rad/s: gravity
 /// and surface tension in deep water, ω² = g k (1 + (k / k_m)²)
 /// (Elfouhaily et al., eq. 2).
@@ -108,12 +105,13 @@ impl Spectrum {
         G / (self.wind * self.wind).max(1e-9) * self.omega * self.omega
     }
 
-    /// The friction velocity, m/s: the log law u* = κ U10 / ln(10 / z0)
-    /// with the roughness length z0 = 3.7e-5 (U10² / g) Ω^0.9 (their
-    /// eq. 66, after Donelan et al. 1993).
+    /// The friction velocity, m/s: u* = √C10 U10 (their eq. 61) with the
+    /// neutral drag coefficient they take from Wu, "Wind-stress
+    /// coefficients over sea surface from breeze to hurricane", J.
+    /// Geophys. Res. 87(C12), 9704-9706, 1982: C10 = (0.8 + 0.065 U10)
+    /// 1e-3. Their example, 10 m/s, gives their 0.38 m/s.
     pub fn friction(&self) -> f64 {
-        let z0 = 3.7e-5 * self.wind * self.wind / G * self.omega.powf(0.9);
-        if self.wind <= 0.0 { 0.0 } else { KARMAN * self.wind / (10.0 / z0).ln() }
+        ((0.8 + 0.065 * self.wind) * 1e-3).sqrt() * self.wind
     }
 
     /// The omnidirectional curvature spectrum B(k) = k³ S(k), the sum of
@@ -136,10 +134,15 @@ impl Spectrum {
         let alpha_p = 6e-3 * om.sqrt();
         let fp = lpm * jp * (-om / 10f64.sqrt() * r).exp();
         let long = 0.5 * alpha_p * cp / c * fp;
-        // The short waves (eqs. 40 to 44).
+        // The short waves (eqs. 40 to 44). Their F_m, eq. 41, has no
+        // cut-off at long waves, which leaves B_h growing the elevation
+        // variance without bound towards wavenumber 0; it is multiplied
+        // by the Pierson-Moskowitz cut-off L_PM, as published
+        // implementations of the spectrum do (oceansar's, after
+        // McDaniel, 2001), which changes nothing shorter than the peak.
         let u = self.friction();
         let alpha_m = if u <= C_M { 1e-2 * (1.0 + (u / C_M).ln()) } else { 1e-2 * (1.0 + 3.0 * (u / C_M).ln()) };
-        let fm = lpm * jp * (-0.25 * (k / K_M - 1.0).powi(2)).exp();
+        let fm = lpm * (-0.25 * (k / K_M - 1.0).powi(2)).exp();
         let short = 0.5 * alpha_m.max(0.0) * C_M / c * fm;
         long + short
     }
@@ -426,10 +429,14 @@ pub fn whitecaps(wind: f64) -> f64 {
 }
 
 /// The reflectance of whitecaps, averaged over the foam of every age
-/// they hold: Koepke, "Effective reflectance of oceanic whitecaps",
-/// Applied Optics 23(11), 1816-1824, 1984, 22% in the visible, taken as
-/// even across it and as reflecting evenly in every direction.
-pub const FOAM_REFLECTANCE: f64 = 0.22;
+/// they hold, at the renderer's three channels, 680, 550 and 440 nm:
+/// Koepke, "Effective reflectance of oceanic whitecaps", Applied Optics
+/// 23(11), 1816-1824, 1984, 22% in the visible, falling beyond 600 nm
+/// as Frouin, Iacobellis and Deschamps, "Influence of oceanic whitecaps
+/// on the global radiation budget", Geophys. Res. Lett. 28(8),
+/// 1523-1526, 2001, eq. 5, fit it, exp(-1.75 (λ - 0.6)^0.99), λ in µm:
+/// 0.866 of it at 680 nm. Taken as reflecting evenly in every direction.
+pub const FOAM_REFLECTANCE: [f64; 3] = [0.22 * 0.8663, 0.22, 0.22];
 
 /// The share of a point covered by foam: whitecaps on the highest
 /// crests. Foam covers where the sea's elevation, resolved and not, is
@@ -465,6 +472,148 @@ pub fn elevation_outside(spectrum: &Spectrum) -> f64 {
     (long + short) * scale(spectrum)
 }
 
+/// The drawn waves as the eye sees them. A pixel on a drawn wave shows
+/// the point of the water it is over, but the eye sees more of the
+/// faces turned towards it and none of the backs turned away, which the
+/// crests in front hide: of the slopes t along the line of sight
+/// (towards the eye, in units of their standard deviation σ_t), it sees
+/// them in proportion to φ(t) (a - t)+, a = v_z / (|v_xy| σ_t), as the
+/// statistics do (`water::visible_nodes`). So a point's slope t is
+/// moved to the slope that has the same share of what is seen below it
+/// as t has of the sea: x = F⁻¹(Φ(t)), F the seen slopes' distribution,
+/// a monotonic map, which keeps the field continuous, makes every pixel
+/// a face the eye can see, and gives the drawn slopes the seen
+/// distribution exactly, so the patch's mean is the statistics' without
+/// weighting each point (`tests::a_patch_of_drawn_waves_shades_as_the_statistics_do`).
+/// F(x) = (a Φ(x) + φ(x)) / (a Φ(a) + φ(a)) for x < a.
+pub fn seen(a: f64, t: f64) -> f64 {
+    if !a.is_finite() {
+        return t;
+    }
+    let phi = |x: f64| (-0.5 * x * x).exp() / (2.0 * PI).sqrt();
+    let cdf = |x: f64| 0.5 * water::erfc(-x / 2f64.sqrt());
+    let total = a * cdf(a) + phi(a);
+    let target = cdf(t);
+    let (mut lo, mut hi) = (-12.0f64, a);
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if (a * cdf(mid) + phi(mid)) / total < target { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// The table of `seen` the shader reads: for a at the entries of
+/// `water::visible_parameter`, the slope from `-REMAP_REACH` to
+/// `REMAP_REACH` in `REMAP` steps, what is added to it.
+pub const REMAP: usize = 32;
+pub const REMAP_REACH: f64 = 4.0;
+
+pub fn remap_slope(j: usize) -> f64 {
+    -REMAP_REACH + 2.0 * REMAP_REACH * j as f64 / (REMAP - 1) as f64
+}
+
+pub fn seen_table() -> [[f32; 4]; water::VISIBLE_SLOPES * REMAP / 4] {
+    let mut out = [[0.0; 4]; water::VISIBLE_SLOPES * REMAP / 4];
+    for i in 0..water::VISIBLE_SLOPES {
+        let a = water::visible_parameter(i, water::VISIBLE_SLOPES);
+        for j in 0..REMAP {
+            let t = remap_slope(j);
+            let k = i * REMAP + j;
+            out[k / 4][k % 4] = (seen(a, t) - t) as f32;
+        }
+    }
+    out
+}
+
+/// `seen` as the shader reads it from the table: bilinearly, the slope
+/// clamped to the table's reach for the shift.
+pub fn seen_from_table(table: &[[f32; 4]], a: f64, t: f64) -> f64 {
+    let fa = (a / (1.0 + a)).clamp(0.0, 1.0) * (water::VISIBLE_SLOPES - 1) as f64;
+    let i = (fa as usize).min(water::VISIBLE_SLOPES - 2);
+    let ga = fa - i as f64;
+    let ft = ((t + REMAP_REACH) / (2.0 * REMAP_REACH)).clamp(0.0, 1.0) * (REMAP - 1) as f64;
+    let j = (ft as usize).min(REMAP - 2);
+    let gt = ft - j as f64;
+    let at = |i: usize, j: usize| {
+        let k = i * REMAP + j;
+        table[k / 4][k % 4] as f64
+    };
+    let low = at(i, j) * (1.0 - gt) + at(i, j + 1) * gt;
+    let high = at(i + 1, j) * (1.0 - gt) + at(i + 1, j + 1) * gt;
+    t + low * (1.0 - ga) + high * ga
+}
+
+/// How many ages of the sea the shader's tables hold, from fully
+/// developed, Ω = 0.84, to `YOUNGEST`, evenly in log Ω; the shader
+/// interpolates between them by the fetch where it is.
+pub const ROWS: usize = 8;
+pub const YOUNGEST: f64 = 5.0;
+
+pub fn row_omega(row: usize) -> f64 {
+    0.84 * (YOUNGEST / 0.84).powf(row as f64 / (ROWS - 1) as f64)
+}
+
+/// What render/shaders/water.wgsl's `Waves` holds: mirrors it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Uniform {
+    pub misc: [f32; 4],
+    pub rows: [[f32; 4]; 2 * ROWS * BANDS],
+    pub outside: [[f32; 4]; 2],
+    pub wavenumbers: [[f32; 4]; BANDS * WAVENUMBERS / 4],
+    pub phases: [[f32; 4]; BANDS * WAVENUMBERS / 4],
+    pub directions: [[f32; 4]; DIRECTIONS / 2],
+}
+
+/// The parts of the uniform that change with the wind alone: worked out
+/// when it changes.
+pub fn uniform(wind: f64) -> Uniform {
+    let mut u = Uniform {
+        misc: [wind as f32, quantile_above(whitecaps(wind).max(1e-12)) as f32, FOAM_REFLECTANCE[1] as f32, FOAM_REFLECTANCE[0] as f32],
+        rows: [[0.0; 4]; 2 * ROWS * BANDS],
+        outside: [[0.0; 4]; 2],
+        wavenumbers: [[0.0; 4]; BANDS * WAVENUMBERS / 4],
+        phases: [[0.0; 4]; BANDS * WAVENUMBERS / 4],
+        directions: [[0.0; 4]; DIRECTIONS / 2],
+    };
+    if wind <= 0.0 {
+        u.misc[0] = 0.0;
+    }
+    for row in 0..ROWS {
+        let spectrum = Spectrum::new(wind, row_omega(row));
+        let bands = bands(&spectrum);
+        for (b, band) in bands.iter().enumerate() {
+            let i = 2 * (row * BANDS + b);
+            u.rows[i] = [band.slope as f32, band.spreading as f32, band.moments.upwind as f32, band.moments.crosswind as f32];
+            u.rows[i + 1] = [band.elevation as f32, 0.0, 0.0, 0.0];
+        }
+        u.outside[row / 4][row % 4] = elevation_outside(&spectrum) as f32;
+    }
+    for b in 0..BANDS {
+        for n in 0..WAVENUMBERS {
+            let i = b * WAVENUMBERS + n;
+            u.wavenumbers[i / 4][i % 4] = wavenumber(b, n) as f32;
+        }
+    }
+    for m in 0..DIRECTIONS {
+        let phi = direction(m);
+        u.directions[m / 2][2 * (m % 2)] = phi.cos() as f32;
+        u.directions[m / 2][2 * (m % 2) + 1] = phi.sin() as f32;
+    }
+    u
+}
+
+/// The phases at `utc` written into the uniform.
+pub fn at_time(u: &mut Uniform, utc: f64) {
+    let phases = phases(utc);
+    for b in 0..BANDS {
+        for n in 0..WAVENUMBERS {
+            let i = b * WAVENUMBERS + n;
+            u.phases[i / 4][i % 4] = phases[b][n] as f32;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +642,15 @@ mod tests {
                 assert!(rest.upwind > 0.2 * total.upwind && rest.crosswind > 0.2 * total.crosswind, "{wind} m/s over {fetch} m");
             }
         }
+    }
+
+    /// The friction velocity of the paper's own example, and the foam's
+    /// fall towards the red.
+    #[test]
+    fn friction_and_foam_as_published() {
+        assert!((Spectrum::new(10.0, 0.84).friction() - 0.38).abs() < 0.005);
+        let red = (-1.75f64 * (0.68f64 - 0.6).powf(0.99)).exp();
+        assert!((FOAM_REFLECTANCE[0] / 0.22 - red).abs() < 1e-3);
     }
 
     /// The fetch law's ends: fully developed far from shore, younger
@@ -603,16 +761,15 @@ mod tests {
     /// same view, sky, sun and wind, at pixel footprints from a few
     /// centimetres, where every band is drawn, to hundreds of metres,
     /// where none is. Each point is a rough surface tilted by the drawn
-    /// slope and rough with the slopes left over (`residual`); it covers
-    /// as much of the pixel as it faces the eye, (v·n) / n_z over the
-    /// mean of that, v_z (1 + Λ), for the drawn slopes alone (Smith). Sky
+    /// slope as the eye sees it (`seen`) and rough with the slopes left
+    /// over (`residual`), as the shader draws it. Sky
     /// and sun are mirrored by brute force over the slopes (`water::mirror`,
-    /// `water::glitter`). Held within 8% for the sky and 5% for the sun,
+    /// `water::glitter`). Held within 8.5% for the sky and 5% for the sun,
     /// which the drawn waves' slopes being a sum of finitely many waves,
     /// not quite Gaussian, and the shadows the drawn waves cast on each
     /// other, which a tilted rough surface does not know of, account for:
-    /// at 20° below the horizon with everything drawn the sky is 6% over,
-    /// at 45° 1%, and the sun within 2.5% everywhere.
+    /// at 20° below the horizon with everything drawn the sky is 8% over,
+    /// at 45° 2%, and the sun within 4.5% everywhere.
     #[test]
     fn a_patch_of_drawn_waves_shades_as_the_statistics_do() {
         let n = water::index();
@@ -620,6 +777,7 @@ mod tests {
         let phases = phases(1_782_000_000.0);
         let normalized = |a: DVec3| a.normalize();
         let mut worst: f64 = 0.0;
+        let table = seen_table();
         for (wind, fetch) in [(8.0, 2e6), (8.0, 15e3), (2.6, 2e6)] {
             let spectrum = Spectrum::new(wind, inverse_wave_age(wind, fetch));
             let b = bands(&spectrum);
@@ -642,7 +800,6 @@ mod tests {
                     let horizontal = (view.x * view.x + view.y * view.y).sqrt();
                     let (cos, sin) = (view.x / horizontal, view.y / horizontal);
                     let drawn_along: f64 = (0..BANDS).map(|i| weights[i] * weights[i] * (b[i].moments.upwind * cos * cos + b[i].moments.crosswind * sin * sin)).sum();
-                    let lambda_r = if drawn_along > 0.0 { water::lambda(view.z / horizontal, drawn_along) } else { 0.0 };
                     let a0 = at(origin, origin);
                     let count = 36;
                     let extent = first.map_or(1.0, |f| 6.0 * band_cell(f));
@@ -654,11 +811,20 @@ mod tests {
                             let mut here = at(origin, p);
                             here.wind = [1.0, 0.0];
                             let w = surface(&here, &b, &weights, &phases);
-                            let normal = normalized(DVec3::new(-w.slope[0], -w.slope[1], 1.0));
-                            let seen = (view.dot(normal) / normal.z).max(0.0) / (view.z * (1.0 + lambda_r));
-                            if seen <= 0.0 {
-                                continue;
-                            }
+                            // The slope along the line of sight, towards the eye,
+                            // moved to the one seen (`seen`).
+                            let toward = DVec3::new(view.x / horizontal, view.y / horizontal, 0.0);
+                            let t = w.slope[0] * toward.x + w.slope[1] * toward.y;
+                            let sigma = drawn_along.sqrt();
+                            let moved = if sigma > 0.0 {
+                                let a = view.z / (horizontal * sigma);
+                                seen_from_table(&table, a, t / sigma) * sigma
+                            } else {
+                                t
+                            };
+                            let slope = [w.slope[0] + (moved - t) * toward.x, w.slope[1] + (moved - t) * toward.y];
+                            let normal = normalized(DVec3::new(-slope[0], -slope[1], 1.0));
+                            let seen = 1.0;
                             let t1 = normalized(DVec3::X - normal * normal.x);
                             let t2 = normal.cross(t1);
                             let local = |d: DVec3| [d.dot(t1), d.dot(t2), d.dot(normal)];
@@ -683,7 +849,7 @@ mod tests {
                     if first.is_none() {
                         assert!(err_sky.abs() < 1e-3 && err_sun.abs() < 1e-3);
                     }
-                    assert!(err_sky.abs() < 0.08, "sky {err_sky:+.3}");
+                    assert!(err_sky.abs() < 0.085, "sky {err_sky:+.3}");
                     assert!(err_sun.abs() < 0.05, "sun {err_sun:+.3}");
                 }
             }

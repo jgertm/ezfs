@@ -245,6 +245,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         moon_disc: heavens.moon_disc,
         night: heavens.night,
         wind: earth.weather.wind.truncate(),
+        utc: flight.utc,
         celestial: heavens.celestial,
         // Set by the page, from the light meter: exposure.rs.
         ev100: 0.0,

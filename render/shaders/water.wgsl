@@ -34,14 +34,56 @@ struct Water {
     // Along it, four nodes for each of CUTOFFS values of c and, within
     // each, VISIBLE_SLOPES of a; then their weights.
     along: array<vec4f, 1920>,
+    // The drawn waves' slopes along the line of sight as the eye sees
+    // them (`waves::seen`): what is added to a slope, for VISIBLE_SLOPES
+    // values of a and WAVE_REMAP of the slope from -4 to 4 standard
+    // deviations.
+    seen: array<vec4f, 384>,
 }
 
 const VISIBLE_SLOPES = 48;
+
+// Mirrors `waves::Uniform` in render/src/waves.rs: the waves drawn for
+// the weather's wind and the time.
+struct Waves {
+    // x: the wind, m/s, 0 for none drawn; y: the standard normal height
+    // above which whitecaps' share of a Gaussian lies; z: the foam's
+    // reflectance at 550 and 440 nm, w: at 680 nm.
+    misc: vec4f,
+    // For each of WAVE_ROWS ages of the sea and each band: its
+    // components' slope amplitude, Δ, and slope variances along and
+    // across the wind; then its elevation variance as drawn.
+    rows: array<vec4f, 176>,
+    // The elevation variance outside the bands, for each age.
+    outside: array<vec4f, 2>,
+    // Each band's wavenumbers, rad/m, and the phase each has reached at
+    // the time, turns.
+    wavenumbers: array<vec4f, 22>,
+    phases: array<vec4f, 22>,
+    // The directions a component may take, cosine and sine from the way
+    // the wind blows, two to a vector.
+    directions: array<vec4f, 8>,
+}
+
+const WAVE_REMAP = 32u;
+const WAVE_REMAP_REACH = 4.0;
+const WAVE_BANDS = 11u;
+const WAVE_ROWS = 8u;
+const WAVE_COMPONENTS = 4u;
+const WAVE_DIRECTIONS = 16u;
+const WAVE_WAVENUMBERS = 8u;
+const WAVE_LONGEST = 512.0;
+const WAVE_ORIGIN_CELL = 4096.0;
+const WAVE_YOUNGEST = 5.0;
+// The fetch beyond the map and the longest it counts, m.
+const WAVE_FETCH_LIMIT = 2.0e6;
 const CUTOFFS = 20;
 
 @group(0) @binding(13) var<uniform> water: Water;
 @group(0) @binding(14) var water_sky_lut: texture_2d<f32>;
 @group(0) @binding(15) var water_reflectance_lut: texture_2d<f32>;
+@group(0) @binding(16) var fetch_map: texture_2d<f32>;
+@group(0) @binding(17) var<uniform> waves: Waves;
 
 // The table of the sky seen from the water: for each height of the
 // water above sea level and each angle of a light from its zenith, a
@@ -73,6 +115,12 @@ const WATER_SKY_LIGHT_RADIUS = 0.0046524;
 // WATER_SLOPES_TOP (down).
 const WATER_REFLECTANCE_SIZE = vec2f(64.0, 32.0);
 const WATER_SLOPES_TOP = 0.5;
+
+// erf, Abramowitz and Stegun 7.1.26, for any x.
+fn erf_scaled(x: f32) -> f32 {
+    let e = 1.0 - erfc_scaled(abs(x)) * exp(-x * x);
+    return select(-e, e, x >= 0.0);
+}
 
 // erfc, Abramowitz and Stegun 7.1.26, for x >= 0, without its exp(-x²).
 fn erfc_scaled(x: f32) -> f32 {
@@ -198,23 +246,19 @@ fn water_reflectance(v_z: f32, variance: f32) -> f32 {
 // are unit vectors, `height` the water's above sea level, m, `light` the
 // light there, and `sunlit` how much of the sun the terrain and the
 // aircraft leave it.
-fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, height: f32, sunlit: f32) -> vec3f {
-    let v = to_eye;
-    // Seen from below, as from a camera that has gone under, the surface
-    // is taken as seen edge on.
-    let v_z = max(dot(v, up), 1e-4);
+// The light a rough surface of water sends towards the eye `v`: the
+// sky, the sun and the moon mirrored by its facets and the light from
+// below. Its mean normal is `nrm`, tilted by the drawn waves, and its
+// facets have the slope variances `slopes` along `wu` and `wc` about it;
+// `up` is the vertical, which the sky is seen by.
+fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: vec3f, slopes: vec2f, height: f32, sunlit: f32) -> vec3f {
+    // Seen from behind, as a wave's back is, the surface is taken as seen
+    // edge on.
+    let v_z = max(dot(v, nrm), 1e-4);
 
-    // The wind's axes here: it is the same everywhere, in each place's
-    // own north and east.
-    let north = level_of(vec3f(0.0, 0.0, 1.0), up);
-    let east = cross(north, up);
-    let wu = normalize(water.wind.z * north + water.wind.w * east + 1e-6 * north);
-    let wc = cross(up, wu);
-    let slopes = water.wind.xy;
-
-    // The line of sight's axes on the water: towards the eye, and across.
-    let d = level_of(v, up);
-    let q = cross(up, d);
+    // The line of sight's axes on the surface: towards the eye, and across.
+    let d = level_of(v, nrm);
+    let q = cross(nrm, d);
     let s = sqrt(max(1.0 - v_z * v_z, 0.0));
     let du = vec2f(dot(d, wu), dot(d, wc));
     let qu = vec2f(dot(q, wu), dot(q, wc));
@@ -223,7 +267,7 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
     let cov = slopes.x * du.x * qu.x + slopes.y * du.y * qu.y;
     let sigma_t = sqrt(var_t);
     let sigma_q = sqrt(max(var_q - cov * cov / var_t, 0.0));
-    let lambda_v = water_lambda(v, up, wu, wc, slopes);
+    let lambda_v = water_lambda(v, nrm, wu, wc, slopes);
 
     // The nodes along the line of sight, from the table by a / (1 + a)
     // and c / (1 + c), a = tan e / σ_t and c = tan(e / 2) / σ_t for the
@@ -264,12 +308,12 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
         let t = nodes[k / 2u] * sigma_t;
         let across = select(water.surface.z, water.surface.w, (k & 1u) == 1u);
         let p = cov / var_t * t + across * sigma_q;
-        let m = normalize(up - t * d - p * q);
+        let m = normalize(nrm - t * d - p * q);
         let v_m = dot(v, m);
         let r = 2.0 * v_m * m - v;
         let r_z = dot(r, up);
         if r_z > 0.0 {
-            let shadowed = (1.0 + lambda_v) / (1.0 + lambda_v + water_lambda(r, up, wu, wc, slopes));
+            let shadowed = (1.0 + lambda_v) / (1.0 + lambda_v + water_lambda(r, nrm, wu, wc, slopes));
             let weight = weights[k / 2u] * 0.5 * water_fresnel(v_m) * shadowed;
             let r_level = level_of(r, up);
             let through = transmittance_to_top(height, r_z);
@@ -284,8 +328,8 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
     let sky = mirrored / max(total, 1e-6) * water_reflectance(v_z, var_t);
 
     // The sun and the moon, mirrored by the waves.
-    let lights = glitter(v, sun, up, wu, wc, slopes, lambda_v) * light.sun * sunlit
-        + glitter(v, moon, up, wu, wc, slopes, lambda_v) * light.moon;
+    let lights = glitter(v, sun, nrm, wu, wc, slopes, lambda_v) * light.sun * sunlit
+        + glitter(v, moon, nrm, wu, wc, slopes, lambda_v) * light.moon;
 
     // Light that went in, was scattered back up by the water and got
     // out again towards the eye: L = r_rs E_d (1 - F) / n² / (1 - r π r_rs),
@@ -305,4 +349,189 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
     let body = r_rs * down / (1.0 - water.surface.y * PI * r_rs) * (1.0 - water_fresnel(v_z)) / (n * n);
 
     return sky + lights + body;
+}
+
+// The waves drawn at a point: the slope of the surface as a horizontal
+// vector, ∇η, and its elevation, m; and what of the sea they draw, the
+// slope variances along and across the wind and the elevation variance,
+// and the whole sea's elevation variance. waves::surface.
+struct Drawn {
+    slope: vec3f,
+    elevation: f32,
+    upwind: f32,
+    crosswind: f32,
+    drawn_elevation: f32,
+    elevation_variance: f32,
+}
+
+// A component of the waves' uniform tables, by its number.
+fn wave_scalar_k(i: u32) -> f32 {
+    return waves.wavenumbers[i / 4u][i % 4u];
+}
+
+fn wave_scalar_phase(i: u32) -> f32 {
+    return waves.phases[i / 4u][i % 4u];
+}
+
+// waves::mix: Wellons's lowbias32 of a corner's hash and a component.
+fn wave_mix(hash: u32, component: u32) -> u32 {
+    var x = hash + component * 0x9E3779B9u;
+    x = (x ^ (x >> 16u)) * 0x7feb352du;
+    x = (x ^ (x >> 15u)) * 0x846ca68bu;
+    return x ^ (x >> 16u);
+}
+
+// The fetch at a point, m: from the map made with the heightfield, and
+// beyond it as far as it is ever counted.
+fn fetch_at(p: vec3f) -> f32 {
+    let rel = p - frame.field_origin.xyz;
+    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let uv = plane / (HEIGHTFIELD_SPACING[1] * HEIGHTFIELD_SIZE) + 0.5;
+    let inside = all(uv > vec2f(0.0)) && all(uv < vec2f(1.0));
+    let km = textureSampleLevel(fetch_map, lut_sampler, uv, 0.0).r;
+    return select(WAVE_FETCH_LIMIT, km * 1000.0, inside);
+}
+
+fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn {
+    var out = Drawn(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
+    let wind = waves.misc.x;
+    if wind <= 0.0 {
+        return out;
+    }
+    // How young the sea is here: Ω from the fetch (waves::inverse_wave_age),
+    // as a row of the tables.
+    let x = 9.80665 * fetch_at(p) / (wind * wind);
+    let omega = clamp(0.84 * pow(max(tanh(pow(x / 2.2e4, 0.4)), 1e-9), -0.75), 0.84, WAVE_YOUNGEST);
+    let f = clamp(log(omega / 0.84) / log(WAVE_YOUNGEST / 0.84), 0.0, 1.0) * f32(WAVE_ROWS - 1u);
+    let row = min(u32(f), WAVE_ROWS - 2u);
+    let g = f - f32(row);
+    let outside = mix(waves.outside[row / 4u][row % 4u], waves.outside[(row + 1u) / 4u][(row + 1u) % 4u], g);
+    out.elevation_variance = outside;
+
+    let base = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, p / WAVE_ORIGIN_CELL);
+    for (var b = 0u; b < WAVE_BANDS; b++) {
+        let i0 = 2u * (row * WAVE_BANDS + b);
+        let i1 = i0 + 2u * WAVE_BANDS;
+        let band = mix(waves.rows[i0], waves.rows[i1], g);
+        let elevation = mix(waves.rows[i0 + 1u], waves.rows[i1 + 1u], g).x;
+        out.elevation_variance += elevation;
+        // waves::weight: all of a band where its shortest waves are eight
+        // footprints long, none where they are two.
+        let shortest = WAVE_LONGEST / f32(2u << b);
+        let t = clamp((log2(shortest / footprint) - 1.0) * 0.5, 0.0, 1.0);
+        let w = t * t * (3.0 - 2.0 * t);
+        if w <= 0.0 {
+            continue;
+        }
+        // The band's lattice, the octave b + 1 of the origin's.
+        let octave = b + 1u;
+        let along = base.frac * f32(1u << octave);
+        let whole = floor(along);
+        let cell = (bitcast<vec3u>(base.cell) << vec3u(octave)) + bitcast<vec3u>(vec3i(whole));
+        let frac = along - whole;
+        let size = WAVE_ORIGIN_CELL / f32(1u << octave);
+        let hashes = noise_corners3(noise_octave(NOISE_WAVE_PHASE, octave), cell);
+        let fade = noise_fade3(frac);
+        var slope = vec3f(0.0);
+        var height = 0.0;
+        var squares = 0.0;
+        for (var corner = 0u; corner < 8u; corner++) {
+            let bits = vec3f(vec3u(corner & 1u, (corner >> 1u) & 1u, corner >> 2u));
+            let weights = mix(1.0 - fade, fade, bits);
+            let weight = weights.x * weights.y * weights.z;
+            let hash = hashes[corner / 4u][corner % 4u];
+            let offset = (frac - bits) * size;
+            for (var j = 0u; j < WAVE_COMPONENTS; j++) {
+                let mixed = wave_mix(hash, j);
+                let m = j * (WAVE_DIRECTIONS / WAVE_COMPONENTS) + (mixed & 3u);
+                let n = b * WAVE_WAVENUMBERS + ((mixed >> 2u) & 7u);
+                let phase = f32(mixed >> 8u) / 16777216.0;
+                let cs = select(waves.directions[m / 2u].xy, waves.directions[m / 2u].zw, (m & 1u) == 1u);
+                let k = wave_scalar_k(n);
+                let dir = cs.x * wu + cs.y * wc;
+                let amplitude = band.x * sqrt(max(1.0 + band.y * (cs.x * cs.x - cs.y * cs.y), 0.0));
+                let theta = k * dot(offset, dir) + 2.0 * PI * (phase - wave_scalar_phase(n));
+                slope -= weight * amplitude * sin(theta) * dir;
+                height += weight * amplitude / k * cos(theta);
+            }
+            squares += weight * weight;
+        }
+        let norm = w * inverseSqrt(squares);
+        out.slope += slope * norm;
+        out.elevation += height * norm;
+        out.upwind += w * w * band.z;
+        out.crosswind += w * w * band.w;
+        out.drawn_elevation += w * w * elevation;
+    }
+    // Only the horizontal part of the slope: the band's lattice is in
+    // earth-centred axes, its waves on the water.
+    out.slope -= up * dot(out.slope, up);
+    return out;
+}
+
+// The light leaving open water towards the eye, cd/m²: the waves the
+// pixel resolves (`waves_at`), each point of them a rough surface of
+// what is left of the sea's slopes (`water_rough`), covering as much of
+// the pixel as it faces the eye; and whitecaps on their crests.
+// `footprint` is the pixel's size on the water, m.
+fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, height: f32, sunlit: f32, footprint: f32) -> vec3f {
+    let v = to_eye;
+    // The wind's axes here: it is the same everywhere, in each place's
+    // own north and east.
+    let north = level_of(vec3f(0.0, 0.0, 1.0), up);
+    let east = cross(north, up);
+    let wu = normalize(water.wind.z * north + water.wind.w * east + 1e-6 * north);
+    let wc = cross(up, wu);
+
+    // Where the point is on the water's surface, whatever triangle of
+    // whichever tile drew it: moved along the vertical onto the sphere
+    // of the water's height, which a flat triangle sags below.
+    let centre = -frame.up.xyz * frame.planet.z;
+    let radial = dot(position, frame.up.xyz);
+    // |p - c|² - (R + h)², from small numbers: (alt - h)(2R + alt + h)
+    // + 2 (R + alt) p·up + |p|².
+    let excess = (frame.planet.w - height) * (2.0 * frame.planet.x + frame.planet.w + height) + 2.0 * frame.planet.z * radial + dot(position, position);
+    let on = position - up * excess / (2.0 * (frame.planet.x + height));
+    let drawn = waves_at(on, up, wu, wc, footprint);
+
+    // The drawn slope along the line of sight moved to the one the eye
+    // sees there (waves::seen): the backs of waves are hidden by the
+    // crests in front, and the faces turned towards the eye fill more of
+    // the picture.
+    let v_up = max(dot(v, up), 1e-4);
+    let d = level_of(v, up);
+    let along = drawn.upwind * dot(d, wu) * dot(d, wu) + drawn.crosswind * dot(d, wc) * dot(d, wc);
+    var slope = drawn.slope;
+    if along > 0.0 {
+        let sigma = sqrt(along);
+        let t = dot(slope, d) / sigma;
+        let a = v_up / max(sqrt(max(1.0 - v_up * v_up, 0.0)) * sigma, 1e-6);
+        let fa = a / (1.0 + a) * f32(VISIBLE_SLOPES - 1);
+        let i = min(u32(fa), u32(VISIBLE_SLOPES - 2));
+        let ga = fa - f32(i);
+        let ft = clamp((t + WAVE_REMAP_REACH) / (2.0 * WAVE_REMAP_REACH), 0.0, 1.0) * f32(WAVE_REMAP - 1u);
+        let j = min(u32(ft), WAVE_REMAP - 2u);
+        let gt = ft - f32(j);
+        let k0 = i * WAVE_REMAP + j;
+        let k1 = k0 + WAVE_REMAP;
+        let low = mix(water.seen[k0 / 4u][k0 % 4u], water.seen[(k0 + 1u) / 4u][(k0 + 1u) % 4u], gt);
+        let high = mix(water.seen[k1 / 4u][k1 % 4u], water.seen[(k1 + 1u) / 4u][(k1 + 1u) % 4u], gt);
+        slope += d * mix(low, high, ga) * sigma;
+    }
+    // The mean normal, tilted by the drawn waves, and the slopes left.
+    let nrm = normalize(up - slope);
+    let slopes = max(water.wind.xy - vec2f(drawn.upwind, drawn.crosswind), vec2f(1e-5));
+    let water = water_rough(light, v, nrm, up, wu, wc, slopes, height, sunlit);
+
+    // Whitecaps: where the sea, drawn and not, is above the height that
+    // the fraction Monahan and O'Muircheartaigh measured is above
+    // (waves::foam).
+    let threshold = waves.misc.y * sqrt(drawn.elevation_variance);
+    let unresolved = max(drawn.elevation_variance - drawn.drawn_elevation, 1e-8);
+    let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
+    let mu_s = max(dot(frame.sun_dir.xyz, nrm), 0.0);
+    let mu_m = max(dot(frame.moon_dir.xyz, nrm), 0.0);
+    let lit = light.sun * sunlit * mu_s + light.moon * mu_m + ambient(light, nrm, up);
+    let white = vec3f(waves.misc.w, waves.misc.z, waves.misc.z) / PI * lit;
+    return mix(water, white, foam);
 }

@@ -169,6 +169,9 @@ fn fs(in: VsOut) -> FsOut {
     let from_runway = frame.ground_camera.xy + offset;
     let r = vec2f(dot(from_runway, frame.runway_axes.xy), dot(from_runway, frame.runway_axes.zw));
     let grain = sqrt(fwidth(g.x) * fwidth(g.y));
+    // The pixel's size on the ground, the mean of its two sides, which
+    // the waves are drawn as fine as.
+    let footprint = sqrt(length(dpdx(in.position)) * length(dpdy(in.position)));
     let runway_grain = fwidth(r);
 
     let up = up_at(in.position);
@@ -192,7 +195,7 @@ fn fs(in: VsOut) -> FsOut {
     let wet = smoothstep(0.35, 0.65, in.water);
     var surface = ground;
     if wet > 0.0 {
-        surface = mix(ground, water_surface(light, in.position, to_eye, up, in.height, sunlit), wet);
+        surface = mix(ground, water_surface(light, in.position, to_eye, up, in.height, sunlit, footprint), wet);
     }
 
     // Aerial perspective: the air between scatters light in and takes

@@ -1,8 +1,10 @@
 //! The heights the terrain's shadows are worked out from: the loaded
 //! terrain around the camera on the renderer's grid (`render::Heightfield`).
 //!
-//! Made again when the camera has gone a quarter of the way to the edge
-//! of the fine level, and when the terrain becomes complete. Making it
+//! With it, how far the wind has blown over water to each point of the
+//! coarse level (`fetch`). Made again when the camera has gone a quarter
+//! of the way to the edge of the fine level, when the terrain becomes
+//! complete and when the wind turns. Making it
 //! asks the tiles for 131,072 heights, which takes tens of milliseconds:
 //! a frame that does it is late.
 
@@ -17,7 +19,7 @@ pub const REACH: f64 = HEIGHTFIELD_SPACING[0] * HEIGHTFIELD_SIZE as f64 / 8.0;
 
 /// The heightfield around a point (ECEF), from what the tiles hold, and
 /// sea level where they hold nothing.
-pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid) -> Heightfield {
+pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Heightfield {
     let g = geodesy::from_ecef(around);
     let origin = geodesy::to_ecef(geodesy::Geodetic { height: 0.0, ..g });
     let frame = geodesy::ned_frame(g.lat, g.lon);
@@ -34,7 +36,9 @@ pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid) -> Heightfield {
             }
         }
     }
+    let fetch = crate::fetch::build(tiles, wind, |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j));
     Heightfield {
+        fetch,
         origin,
         east,
         north,

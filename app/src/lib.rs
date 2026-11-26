@@ -3,6 +3,7 @@
 
 mod assets;
 mod gamepad;
+mod fetch;
 mod heightfield;
 mod hud;
 mod measure;
@@ -95,8 +96,9 @@ struct App {
     /// Whether the page has been told that the picture is complete.
     settled: bool,
     /// Where the heightfield for the terrain's shadows was made around,
-    /// and whether the terrain was complete then.
-    field: Option<(glam::DVec3, bool)>,
+    /// whether the terrain was complete then, and the wind its fetch was
+    /// worked out for.
+    field: Option<(glam::DVec3, bool, glam::DVec3)>,
     /// The camera's exposure, which follows the scene's light.
     exposure: render::metering::Exposure,
     /// The renderer's number for the first frame of the picture as it
@@ -334,14 +336,20 @@ fn frame(app: &mut App, now: f64) {
     }
     // The heights for the terrain's shadows, around the camera, made
     // again once it has moved on or the terrain has come in.
-    let stale = app.field.is_none_or(|(origin, was_complete)| {
+    // The fetch follows the wind's direction, and whether there is any.
+    let wind = app.flight.weather.wind;
+    let turned = |was: glam::DVec3| {
+        let (a, b) = (was.truncate(), wind.truncate());
+        (a.length() > 0.0) != (b.length() > 0.0) || a.normalize_or_zero().dot(b.normalize_or_zero()) < 0.999
+    };
+    let stale = app.field.is_none_or(|(origin, was_complete, was_wind)| {
         let moved = (view.camera_pos - origin).length() > heightfield::REACH;
-        moved || (complete && !was_complete)
+        moved || (complete && !was_complete) || turned(was_wind)
     });
     if stale && (complete || !app.still) {
-        let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid);
+        let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid, wind);
         app.renderer.set_heightfield(&field);
-        app.field = Some((view.camera_pos, complete));
+        app.field = Some((view.camera_pos, complete, wind));
         // The shadows change with it.
         app.picture_from = app.renderer.frame();
     }
