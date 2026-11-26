@@ -823,6 +823,8 @@ dependencies = [
 name = "landmark"
 version = "0.1.0"
 dependencies = [
+ "geodesy",
+ "glam",
  "serde",
  "serde_json",
 ]

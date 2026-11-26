@@ -1,0 +1,71 @@
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "nbi_record", "osm_census", "osm_extract")
+
+# The Dumbarton Bridge: California 84 across the south of San Francisco
+# Bay, 3 km north of Palo Alto's airport. The first landmark, and the
+# case the pipeline was made on.
+
+# Everything mapped around it: the bridge, the disused railway bridge a
+# kilometre south, the power lines beside it, the approaches.
+osm_extract(
+    name = "dumbarton",
+    src = "@openstreetmap//:norcal",
+    bounds = [
+        "37.480",
+        "-122.160",
+        "37.530",
+        "-122.080",
+    ],
+)
+
+# Caltrans bridge 35 0038 in the inventory of 2025.
+nbi_record(
+    name = "dumbarton_inventory",
+    src = "@fhwa_nbi//:ca",
+    structure = "35 0038",
+    year = 2025,
+)
+
+bridge(
+    name = "dumbarton_bridge",
+    # Eastbound, west half first: stations grow from Menlo Park to
+    # Fremont. Then westbound.
+    carriageways = [
+        "42127704",
+        "184877571",
+        "26972072",
+        "184877572",
+    ],
+    geoid18 = "@geoids//:geoid18",
+    inventory = ":dumbarton_inventory",
+    lidar = ["@noaa_lidar//:sf_bay_2025"],
+    osm = ":dumbarton",
+    # The San Francisco Bay Trail, on the bridge's south side.
+    paths = ["75378569"],
+    # The 2025 survey's class for poles.
+    pole_class = 90,
+    survey = "sf_bay_2025",
+    title = "Dumbarton Bridge",
+    visibility = ["//visibility:public"],
+)
+
+# The same deck fifteen years earlier, in the USGS's survey of 2010.
+bridge_profile(
+    name = "dumbarton_2010",
+    bridge = ":dumbarton_bridge",
+    geoid18 = "@geoids//:geoid18",
+    lidar = ["@noaa_lidar//:sf_bay_2010"],
+    survey = "sf_bay_2010",
+)
+
+# What OpenStreetMap has around the bay that could be a landmark: the
+# box of the `bay_area` terrain.
+osm_census(
+    name = "bay_area",
+    src = "@openstreetmap//:norcal",
+    bounds = [
+        "36.5625",
+        "-123.046875",
+        "38.671875",
+        "-120.9375",
+    ],
+)
