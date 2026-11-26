@@ -60,6 +60,9 @@ struct App {
     /// The sun's illuminance at one astronomical unit outside the air,
     /// lx, as linear sRGB: from the atmosphere the build worked out.
     sun_illuminance: glam::Vec3,
+    /// The air and ozone the build worked out, which the weather's
+    /// haze joins: `render_atmosphere`.
+    atmosphere: sky::atmosphere::Atmosphere,
     terrain: SharedTiles,
     /// The bounds of every tile that has a mesh in the renderer.
     meshes: HashMap<TileId, terrain_view::Bounds>,
@@ -724,10 +727,11 @@ fn element(window: &Window, id: &str) -> Option<Element> {
 }
 
 /// What a field of the open menu says.
+/// What a field of a form says: an input's or a select's value.
 fn field(window: &Window, id: &str) -> String {
     element(window, id)
-        .and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
-        .map(|input| input.value())
+        .and_then(|e| js_sys::Reflect::get(&e, &JsValue::from_str("value")).ok())
+        .and_then(|v| v.as_string())
         .unwrap_or_default()
 }
 
@@ -773,7 +777,18 @@ fn loads_in_fields(app: &App) -> Option<sim::loading::Loads> {
 fn weather_in_fields(app: &App) -> (f64, sim::atmosphere::Weather) {
     let f = |id| field(&app.window, id);
     let utc = menus::read_time(&f("date"), &f("time")).unwrap_or(app.flight.utc);
-    let weather = menus::read_weather(&app.flight.weather, &f("wind-from"), &f("wind-speed"), &f("temperature"), &f("pressure"));
+    let weather = menus::read_weather(
+        &app.flight.weather,
+        &menus::WeatherFields {
+            wind_from: f("wind-from"),
+            wind_speed: f("wind-speed"),
+            temperature: f("temperature"),
+            pressure: f("pressure"),
+            visibility: f("visibility"),
+            aerosol: f("aerosol"),
+            haze_height: f("haze-height"),
+        },
+    );
     (utc, weather)
 }
 
@@ -802,9 +817,12 @@ fn apply_menu(app: &mut App) {
         }
         Some(Menu::Weather) => {
             let (utc, weather) = weather_in_fields(app);
-            // The wind changes nothing drawn; the time, the temperature
-            // and the pressure change the sky and the light.
-            let air = |w: &sim::atmosphere::Weather| (w.temperature_offset, w.sea_level_pressure);
+            // The wind changes nothing drawn; the time, the temperature,
+            // the pressure and the haze change the sky and the light.
+            let air = |w: &sim::atmosphere::Weather| (w.temperature_offset, w.sea_level_pressure, w.aerosol);
+            if air(&weather) != air(&app.flight.weather) {
+                app.renderer.set_atmosphere(&render_atmosphere(&app.atmosphere, &weather));
+            }
             if utc != app.flight.utc || air(&weather) != air(&app.flight.weather) {
                 repicture(app);
             }
@@ -1030,22 +1048,31 @@ async fn load_aircraft(start: &start::Start) -> Result<(Vec<assets::Entry>, usiz
     Ok((entries, entry, text, model))
 }
 
-/// The atmosphere as the renderer takes it.
-fn render_atmosphere(a: &sky::atmosphere::Atmosphere) -> render::Atmosphere {
-    let v = |x: [f64; 3]| glam::DVec3::from_array(x).as_vec3();
+/// The atmosphere as the renderer takes it, in `weather`: the air's
+/// density follows its temperature and pressure, and the haze is its
+/// aerosol.
+fn render_atmosphere(a: &sky::atmosphere::Atmosphere, weather: &sim::atmosphere::Weather) -> render::Atmosphere {
+    let m = a.medium(weather);
+    let spectrum = |x: &[f64]| -> [f32; render::SPECTRUM] { std::array::from_fn(|i| x[i] as f32) };
+    // Each channel's weights over the sun's illuminance in it.
+    let to_rgb = std::array::from_fn(|c| {
+        let w = &a.weights[c];
+        let sum: f64 = w.iter().sum();
+        std::array::from_fn(|i| (w[i] / sum) as f32)
+    });
     render::Atmosphere {
-        rayleigh_scattering: v(a.rayleigh_scattering),
-        mie_scattering: v(a.mie_scattering),
-        mie_extinction: v(a.mie_extinction),
-        mie_g: a.mie_g as f32,
-        ozone_absorption: v(a.ozone_absorption),
-        scattered: v(a.scattered),
-        top: a.top as f32,
+        rayleigh_scattering: spectrum(&m.rayleigh_scattering),
+        mie_scattering: spectrum(&m.mie_scattering),
+        mie_extinction: spectrum(&m.mie_extinction),
+        mie_g: m.mie_g as f32,
+        ozone_absorption: spectrum(&m.ozone_absorption),
+        to_rgb,
+        top: m.top as f32,
         // The mean reflectance of land, about 0.15 in the visible
         // (bright deserts and snow aside): until the ground's own colour
         // is known under every point, the light it sends back up.
-        ground_albedo: 0.15,
-        density: a.density.iter().map(|d| v(*d)).collect(),
+        ground_albedo: sky::scattering::GROUND_ALBEDO as f32,
+        density: m.density_samples().iter().map(|d| glam::DVec3::from_array(*d).as_vec3()).collect(),
     }
 }
 
@@ -1107,7 +1134,7 @@ async fn run() -> Result<(), JsValue> {
         height,
         &shaders,
         &model,
-        &render_atmosphere(&atmosphere),
+        &render_atmosphere(&atmosphere, &start::weather(&start)),
         &render_stars(&stars, utc),
     )
     .await
@@ -1142,6 +1169,7 @@ async fn run() -> Result<(), JsValue> {
         flight,
         geoid,
         sun_illuminance: glam::DVec3::from_array(atmosphere.sun_illuminance).as_vec3(),
+        atmosphere,
         terrain,
         meshes: HashMap::new(),
         last_used: HashMap::new(),
@@ -1186,6 +1214,15 @@ async fn run() -> Result<(), JsValue> {
         },
         start,
     }));
+    {
+        // A flight carried across a reload may be in other weather than
+        // the page's address says.
+        let mut a = app.borrow_mut();
+        if a.flight.weather != start::weather(&a.start) {
+            let atmosphere = render_atmosphere(&a.atmosphere, &a.flight.weather);
+            a.renderer.set_atmosphere(&atmosphere);
+        }
+    }
     {
         let app = &mut *app.borrow_mut();
         app.hud.set("backend", app.renderer.backend());

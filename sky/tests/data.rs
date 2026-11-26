@@ -21,10 +21,15 @@ fn sunlight_is_as_bright_as_published() {
     // The sun outside the air is white with a touch of warmth: red the
     // most, blue the least.
     assert!(r > g && g > b && b / r > 0.8, "{r} {g} {b}");
-    // The ozone's Chappuis band absorbs most at about 600 nm, so the
-    // green channel the most and blue the least.
-    let [o_r, o_g, o_b] = atmosphere.ozone_absorption;
-    assert!(o_g > o_r && o_r > o_b);
+    // The ozone's Chappuis band absorbs most at about 600 nm, and
+    // hardly at all at 400 nm.
+    let at = |w: f64| atmosphere.ozone_absorption[atmosphere.wavelengths.iter().position(|&x| x == w).expect("a sample")];
+    assert!(at(600.0) > at(500.0) && at(500.0) > at(400.0) && at(600.0) > 10.0 * at(400.0));
+    // Each channel's weights add up to the sun's light in it.
+    for c in 0..3 {
+        let sum: f64 = atmosphere.weights[c].iter().sum();
+        assert!((sum / atmosphere.sun_illuminance[c] - 1.0).abs() < 1e-9);
+    }
 }
 
 /// Sirius is the brightest star, Polaris where it should be.

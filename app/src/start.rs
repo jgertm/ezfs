@@ -23,12 +23,16 @@
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
 //! | `wind` | where the wind blows from, degrees true, and its speed, kt, as `270,15` | calm |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
+//! | `visibility` | the visibility at sea level, km: how much haze there is | 32 |
+//! | `aerosol` | what the haze is, an OPAC type: `continental-clean`, `continental-average`, `continental-polluted`, `urban`, `desert`, `maritime-clean`, `maritime-polluted`, `maritime-tropical`, `arctic`, `antarctic` | `continental-average` |
+//! | `haze-height` | the haze's scale height, m | 1200 |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
 
+use sim::atmosphere::{Aerosol, AerosolKind, Weather};
 use sim::{Aircraft, Controls, Earth, Geodetic, State};
 
 use crate::airport::Site;
@@ -70,6 +74,8 @@ pub struct Start {
     pub wind: glam::DVec3,
     /// Pixels whose luminance to read.
     pub probe: Vec<(u32, u32)>,
+    /// The haze.
+    pub aerosol: Aerosol,
     /// The aircraft's id in the list of aircraft.
     pub aircraft: Option<String>,
     /// Where the list of aircraft is.
@@ -97,6 +103,7 @@ impl Default for Start {
             time: None,
             wind: glam::DVec3::ZERO,
             probe: Vec::new(),
+            aerosol: Aerosol::CLEAR,
             aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
         }
@@ -106,6 +113,15 @@ impl Default for Start {
 /// The widest and the tallest canvas `pixels` may ask for: what WebGPU
 /// guarantees for a texture (`maxTextureDimension2D`).
 const MAX_PIXELS: u32 = 8192;
+
+/// The visibilities, km, and the haze's scale heights, m, that may be
+/// asked for: from a haze just short of mist (WMO: mist and haze below
+/// 1 km are fog) to air cleaner than any OPAC type, and from a layer
+/// lying on the sea to one through the troposphere.
+pub const MIN_VISIBILITY: f64 = 1.0;
+pub const MAX_VISIBILITY: f64 = 250.0;
+pub const MIN_HAZE_HEIGHT: f64 = 100.0;
+pub const MAX_HAZE_HEIGHT: f64 = 10_000.0;
 
 /// The most frames `bench` may ask for.
 const MAX_FRAMES: u32 = 100_000;
@@ -171,6 +187,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     .ok_or_else(|| format!("wind={value}: where from, degrees, and the speed, kt, as 270,15"))?;
                 start.wind = sim::atmosphere::Weather::wind_from(from.to_radians(), speed * crate::menus::KNOT);
             }
+            "visibility" => start.aerosol.visibility = number(key, value)?.clamp(MIN_VISIBILITY, MAX_VISIBILITY) * 1000.0,
+            "aerosol" => {
+                start.aerosol.kind = AerosolKind::from_id(value).ok_or_else(|| format!("aerosol={value}: an OPAC type, as continental-average"))?
+            }
+            "haze-height" => start.aerosol.scale_height = number(key, value)?.clamp(MIN_HAZE_HEIGHT, MAX_HAZE_HEIGHT),
             "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
             "aircraft" => start.aircraft = Some(value.into()),
             "manifest" => start.manifest = value.into(),
@@ -218,6 +239,11 @@ pub fn utc(start: &Start, now: f64) -> f64 {
     day * sky::time::DAY + time
 }
 
+/// The weather to start in.
+pub fn weather(start: &Start) -> Weather {
+    Weather { wind: start.wind, aerosol: start.aerosol, ..Weather::STANDARD }
+}
+
 /// The point whose terrain must be loaded before `flight` can be called.
 pub fn place(start: &Start, site: &Site) -> (f64, f64) {
     start.place.unwrap_or_else(|| {
@@ -256,9 +282,9 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     Flight {
         camera: start.camera,
         paused: start.paused,
+        weather: weather(start),
         utc,
         chase_heading: heading,
-        weather: sim::atmosphere::Weather { wind: start.wind, ..placed.weather },
         ..placed
     }
 }

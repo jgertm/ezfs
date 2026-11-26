@@ -207,6 +207,8 @@ browser_test(
     deps = [
         "//browser",
         "//gallery",
+        "//sim",
+        "//sky",
         "@crates//:serde_json",
     ],
 )

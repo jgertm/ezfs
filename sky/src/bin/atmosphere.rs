@@ -28,7 +28,7 @@ fn main() -> Result<(), String> {
     let sun = sky::atmosphere::read_tsis(&read(&args.sun)?)?;
     let cie = sky::atmosphere::read_cie(&read(&args.cie)?)?;
     let ozone = sky::atmosphere::read_ozone(&read(&args.ozone)?)?;
-    let atmosphere = sky::atmosphere::atmosphere(&sun, &cie, &ozone, sky::atmosphere::CLEAR_DAY);
+    let atmosphere = sky::atmosphere::atmosphere(&sun, &cie, &ozone);
     let json = serde_json::to_string_pretty(&atmosphere).map_err(|e| e.to_string())?;
     std::fs::write(&args.out, json + "\n").map_err(|e| format!("{}: {e}", args.out.display()))?;
     Ok(())

@@ -7,6 +7,9 @@ rust_library(
         exclude = ["src/bin/**"],
     ),
     edition = "2024",
+    # scattering.rs integrates the sky at hundreds of wavelengths for
+    # the tests; unoptimised it takes minutes.
+    rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
@@ -67,5 +70,31 @@ rust_test(
         ":sky",
         "@crates//:glam",
         "@crates//:serde_json",
+    ],
+)
+
+# The renderer's sixteen wavelengths against the whole spectrum, from
+# the sun 10 degrees up to 6 below: tests/spectral.rs. Optimised: it
+# integrates the sky at 471 wavelengths.
+rust_test(
+    name = "spectral_test",
+    size = "medium",
+    srcs = ["tests/spectral.rs"],
+    data = [
+        "@sky_data//:cie_1931",
+        "@sky_data//:ozone",
+        "@sky_data//:tsis1_hsrs",
+    ],
+    edition = "2024",
+    env = {
+        "CIE": "$(rootpath @sky_data//:cie_1931)",
+        "OZONE": "$(rootpath @sky_data//:ozone)",
+        "SUN": "$(rootpath @sky_data//:tsis1_hsrs)",
+    },
+    rustc_flags = ["-Copt-level=3"],
+    tags = ["cpu:8"],
+    deps = [
+        ":sky",
+        "//sim",
     ],
 )

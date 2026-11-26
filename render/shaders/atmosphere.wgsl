@@ -15,26 +15,35 @@
 // The atmosphere is spherically symmetric about the centre of a sphere
 // that fits the WGS 84 ellipsoid at the camera (`frame.planet`), with
 // sea level as its ground. Its tables are indexed by height above sea
-// level, not by radius, so they hold wherever the camera is. Light is
-// carried in three channels whose coefficients are those of the
-// wavelengths 680, 550 and 440 nm; render/src/lib.rs, `Atmosphere`,
-// says where each comes from.
+// level, not by radius, so they hold wherever the camera is.
+//
+// Light through the air is carried at sixteen wavelengths, 400 to
+// 700 nm, four to a vector (`Spectrum`), and turned into the three
+// channels of linear sRGB only where it leaves the air: `colour`, by
+// the weights sky/src/atmosphere.rs fits. At sunset the path through
+// the air is so long that three wavelengths cannot follow how its
+// light changes across the spectrum; sky/tests/spectral.rs says how
+// close sixteen come to all of it.
 //
 // Lengths are in metres. Lines starting with # choose between variants;
 // see render/src/shader.rs.
 
+// Sixteen wavelengths, four to a vector.
+const GROUPS = 4u;
+alias Spectrum = array<vec4f, 4>;
+
 // Mirrors `AtmosphereUniform` in render/src/gpu.rs.
 struct Atmosphere {
-    // Per metre, for the three channels, at a density of 1.
-    rayleigh_scattering: vec4f,
-    mie_scattering: vec4f,
-    mie_extinction: vec4f,
-    ozone_absorption: vec4f,
-    // What light scattered by molecules is multiplied by, for the
-    // spectrum within each channel: Bruneton's conversion factors for the
-    // sky over those for the sun. Light scattered by aerosol, whose
-    // spectrum is near the sun's, is not.
-    scattered: vec4f,
+    // Per metre, at each wavelength, at a density of 1.
+    rayleigh_scattering: Spectrum,
+    mie_scattering: Spectrum,
+    mie_extinction: Spectrum,
+    ozone_absorption: Spectrum,
+    // What light at each wavelength contributes to red, green and blue,
+    // per unit of the sun's light outside the atmosphere there, over
+    // the sun's own red, green and blue: red's four vectors, green's,
+    // blue's. A transfer of 1 everywhere comes to (1, 1, 1).
+    to_rgb: array<vec4f, 12>,
     // x: the Mie phase function's asymmetry g. y: the height of the top
     // of the atmosphere above sea level. z: the reflectance of the
     // ground, for light that comes back up from it.
@@ -57,6 +66,31 @@ const DENSITY_SAMPLES = 64;
 @group(0) @binding(7) var aerial_scattering_lut: texture_2d<f32>;
 @group(0) @binding(8) var aerial_transmittance_lut: texture_2d<f32>;
 
+fn spectrum(x: f32) -> Spectrum {
+    return Spectrum(vec4f(x), vec4f(x), vec4f(x), vec4f(x));
+}
+
+// The colour of light whose transfer at each wavelength is `s`, per
+// unit of the sun's colour outside the atmosphere: multiplied by the
+// sun's illuminance in each channel it is the light's.
+fn colour(s: Spectrum) -> vec3f {
+    var rgb = vec3f(0.0);
+    for (var k = 0u; k < GROUPS; k++) {
+        rgb += vec3f(dot(atmosphere.to_rgb[k], s[k]), dot(atmosphere.to_rgb[4u + k], s[k]), dot(atmosphere.to_rgb[8u + k], s[k]));
+    }
+    return rgb;
+}
+
+// The transmittance at each wavelength through columns of air, aerosol
+// and ozone, m at a density of 1.
+fn through_columns(c: vec3f) -> Spectrum {
+    var t: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        t[k] = exp(-(atmosphere.rayleigh_scattering[k] * c.x + atmosphere.mie_extinction[k] * c.y + atmosphere.ozone_absorption[k] * c.z));
+    }
+    return t;
+}
+
 // The radius of sea level that the precomputed tables are made with, m:
 // the earth's mean radius, R1 of the IUGG (Moritz, "Geodetic Reference
 // System 1980", Bulletin Géodésique 54, 1980). Only the geometry of the
@@ -64,10 +98,20 @@ const DENSITY_SAMPLES = 64;
 // 0.03 degrees of dip anywhere up to the top of the atmosphere.
 const R_TABLES = 6371008.8;
 
-// The sizes of the tables, texels. Mirrored in render/src/gpu.rs.
+// The sizes of the tables, texels: of each tile, for the tables that
+// are several side by side. Mirrored in render/src/gpu.rs.
+//
+// The transmittance table is two tiles: the colour of sunlight that
+// comes through, and the columns of air, aerosol and ozone it comes
+// through, in km at a density of 1, from which the transmittance at
+// any wavelength follows. The multiple scattering table is four, a
+// group of four wavelengths each. The irradiance table is five: four
+// of wavelengths, then the colour.
 const TRANSMITTANCE_SIZE = vec2f(256.0, 64.0);
+const TRANSMITTANCE_TILES = 2.0;
 const MULTIPLE_SCATTERING_SIZE = vec2f(32.0, 32.0);
 const IRRADIANCE_SIZE = vec2f(64.0, 16.0);
+const IRRADIANCE_TILES = 5.0;
 const SKY_VIEW_SIZE = vec2f(192.0, 108.0);
 const AERIAL_SIZE = 32.0;
 
@@ -85,19 +129,11 @@ fn densities(height: f32) -> vec3f {
     return vec3f(exp(d.x), exp(d.y), d.z);
 }
 
-struct Medium {
-    // Scattering by air and by aerosol, and extinction by everything.
-    rayleigh: vec3f,
-    mie: vec3f,
-    extinction: vec3f,
-}
-
-fn medium(height: f32) -> Medium {
-    let d = densities(height);
-    let rayleigh = atmosphere.rayleigh_scattering.xyz * d.x;
-    let mie = atmosphere.mie_scattering.xyz * d.y;
-    let extinction = rayleigh + atmosphere.mie_extinction.xyz * d.y + atmosphere.ozone_absorption.xyz * d.z;
-    return Medium(rayleigh, mie, extinction);
+// Where in a table of `tiles` side by side the point `uv` of tile
+// `tile` is. `uv` is at texel centres, so a filtered read stays within
+// the tile.
+fn tile_uv(uv: vec2f, tile: f32, tiles: f32) -> vec2f {
+    return vec2f((tile + uv.x) / tiles, uv.y);
 }
 
 // The Rayleigh phase function, per steradian.
@@ -159,7 +195,8 @@ fn transmittance_uv(height: f32, mu: f32) -> vec2f {
     return vec2f(texel_coord(clamp(x_mu, 0.0, 1.0), TRANSMITTANCE_SIZE.x), texel_coord(rho / h, TRANSMITTANCE_SIZE.y));
 }
 
-// The height and cosine that a texel of the transmittance table is for.
+// The height and cosine that a texel of a tile of the transmittance
+// table is for.
 fn transmittance_at(uv: vec2f) -> vec2f {
     let bottom = R_TABLES;
     let top = R_TABLES + top_height();
@@ -178,10 +215,19 @@ fn transmittance_at(uv: vec2f) -> vec2f {
     return vec2f(r - R_TABLES, mu);
 }
 
-// Transmittance from a height towards the top at cosine mu, for a ray
-// that does not meet the ground.
+// The colour of sunlight that comes through from a height towards the
+// top at cosine mu, for a ray that does not meet the ground, per unit
+// of the sun's colour outside the atmosphere.
 fn transmittance_to_top(height: f32, mu: f32) -> vec3f {
-    return textureSampleLevel(transmittance_lut, lut_sampler, transmittance_uv(height, mu), 0.0).rgb;
+    let uv = tile_uv(transmittance_uv(height, mu), 0.0, TRANSMITTANCE_TILES);
+    return textureSampleLevel(transmittance_lut, lut_sampler, uv, 0.0).rgb;
+}
+
+// The columns of air, aerosol and ozone along the same ray, m at a
+// density of 1.
+fn columns_to_top(height: f32, mu: f32) -> vec3f {
+    let uv = tile_uv(transmittance_uv(height, mu), 1.0, TRANSMITTANCE_TILES);
+    return textureSampleLevel(transmittance_lut, lut_sampler, uv, 0.0).rgb * 1000.0;
 }
 
 // The fraction of a light of angular radius `radius` (rad) at cosine
@@ -197,31 +243,60 @@ fn above_horizon(height: f32, mu_s: f32, radius: f32) -> f32 {
 
 // The light that reaches a point at a height from a light at cosine
 // mu_s from its zenith, per unit of the light's illuminance outside the
-// atmosphere.
+// atmosphere, as colour.
 fn transmittance_to_light(height: f32, mu_s: f32, radius: f32) -> vec3f {
     return transmittance_to_top(height, mu_s) * above_horizon(height, mu_s, radius);
 }
 
+// The same at each wavelength.
+fn light_through(height: f32, mu_s: f32, radius: f32) -> Spectrum {
+    let seen = above_horizon(height, mu_s, radius);
+    var t = through_columns(columns_to_top(height, mu_s));
+    for (var k = 0u; k < GROUPS; k++) {
+        t[k] *= seen;
+    }
+    return t;
+}
+
 // Light scattered more than once, per unit of illuminance outside the
-// atmosphere and per unit of scattering coefficient: Hillaire's Ψms.
-fn multiple_scattering(height: f32, mu_s: f32) -> vec3f {
+// atmosphere and per unit of scattering coefficient, at each
+// wavelength: Hillaire's Ψms.
+fn multiple_scattering(height: f32, mu_s: f32) -> Spectrum {
     let uv = vec2f(
         texel_coord(mu_s * 0.5 + 0.5, MULTIPLE_SCATTERING_SIZE.x),
         texel_coord(clamp(height / top_height(), 0.0, 1.0), MULTIPLE_SCATTERING_SIZE.y),
     );
-    return textureSampleLevel(multiple_scattering_lut, lut_sampler, uv, 0.0).rgb;
+    var ms: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        ms[k] = textureSampleLevel(multiple_scattering_lut, lut_sampler, tile_uv(uv, f32(k), f32(GROUPS)), 0.0);
+    }
+    return ms;
+}
+
+fn irradiance_uv(height: f32, mu_s: f32) -> vec2f {
+    return vec2f(
+        texel_coord(mu_s * 0.5 + 0.5, IRRADIANCE_SIZE.x),
+        texel_coord(clamp(height / top_height(), 0.0, 1.0), IRRADIANCE_SIZE.y),
+    );
 }
 
 // The illuminance the sky sheds on level ground at a height, per unit
 // of the illuminance of a light at cosine mu_s from the zenith outside
 // the atmosphere: everything the air scatters towards it, the light
-// itself not included.
+// itself not included. As colour.
 fn sky_irradiance(height: f32, mu_s: f32) -> vec3f {
-    let uv = vec2f(
-        texel_coord(mu_s * 0.5 + 0.5, IRRADIANCE_SIZE.x),
-        texel_coord(clamp(height / top_height(), 0.0, 1.0), IRRADIANCE_SIZE.y),
-    );
+    let uv = tile_uv(irradiance_uv(height, mu_s), 4.0, IRRADIANCE_TILES);
     return textureSampleLevel(irradiance_lut, lut_sampler, uv, 0.0).rgb;
+}
+
+// The same at each wavelength.
+fn sky_irradiance_spectrum(height: f32, mu_s: f32) -> Spectrum {
+    let uv = irradiance_uv(height, mu_s);
+    var e: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        e[k] = textureSampleLevel(irradiance_lut, lut_sampler, tile_uv(uv, f32(k), IRRADIANCE_TILES), 0.0);
+    }
+    return e;
 }
 
 // A light as the atmosphere sees it at the start of a ray: cosine from
@@ -232,17 +307,18 @@ struct Light {
     radius: f32,
 }
 
-// What a ray through the air gathers: light scattered towards its start
-// from each of two lights, per unit of each light's illuminance outside
-// the atmosphere, and the transmittance along it.
+// What a ray through the air gathers, at each wavelength: light
+// scattered towards its start from each of two lights, per unit of each
+// light's irradiance outside the atmosphere, and the transmittance
+// along it.
 struct Gathered {
-    first: vec3f,
-    second: vec3f,
-    transmittance: vec3f,
+    first: Spectrum,
+    second: Spectrum,
+    transmittance: Spectrum,
     // The fraction of light that the air along the ray would scatter
     // towards its start if it came evenly from everywhere: the f_ms of
     // Hillaire's multiple scattering, before the average over directions.
-    scattered: vec3f,
+    scattered: Spectrum,
 }
 
 // Marches a ray from radius r (from the planet's centre, ground at
@@ -252,43 +328,47 @@ struct Gathered {
 // every direction and not at all more than once, which is how the table
 // of multiple scattering is made.
 fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light, steps: u32, isotropic: bool) -> Gathered {
-    var gathered = Gathered(vec3f(0.0), vec3f(0.0), vec3f(1.0), vec3f(0.0));
+    var gathered = Gathered(spectrum(0.0), spectrum(0.0), spectrum(1.0), spectrum(0.0));
     let dt = length / f32(steps);
+    var phase_1 = vec2f(1.0 / (4.0 * PI));
+    var phase_2 = vec2f(1.0 / (4.0 * PI));
+    if !isotropic {
+        phase_1 = vec2f(rayleigh_phase(first.nu), mie_phase(first.nu));
+        phase_2 = vec2f(rayleigh_phase(second.nu), mie_phase(second.nu));
+    }
     for (var i = 0u; i < steps; i++) {
         let t = (f32(i) + 0.5) * dt;
         let r_t = sqrt(max(t * t + 2.0 * r * mu * t + r * r, 0.0));
         let height = r_t - bottom;
-        let m = medium(height);
-        let step = exp(-m.extinction * dt);
-        // The light scattered in the step reaches the start of the ray
-        // through what lies before the step, and through the step itself
-        // as far as it got: the integral of exp(-extinction s) over it.
-        let through = gathered.transmittance * (1.0 - step) / max(m.extinction, vec3f(1e-12));
-        let scattering = m.rayleigh + m.mie;
-        // What reaches the eye: molecular scattering as a band of the
-        // channel's width sees it, not as at its one wavelength.
-        var rayleigh = m.rayleigh;
-        if !isotropic {
-            rayleigh *= atmosphere.scattered.xyz;
-        }
-        var phase_1 = vec2f(1.0 / (4.0 * PI));
-        var phase_2 = vec2f(1.0 / (4.0 * PI));
-        if !isotropic {
-            phase_1 = vec2f(rayleigh_phase(first.nu), mie_phase(first.nu));
-            phase_2 = vec2f(rayleigh_phase(second.nu), mie_phase(second.nu));
-        }
+        let d = densities(height);
         let mu_1 = (r * first.mu_s + t * first.nu) / r_t;
         let mu_2 = (r * second.mu_s + t * second.nu) / r_t;
-        var once_1 = transmittance_to_light(height, mu_1, first.radius) * (rayleigh * phase_1.x + m.mie * phase_1.y);
-        var once_2 = transmittance_to_light(height, mu_2, second.radius) * (rayleigh * phase_2.x + m.mie * phase_2.y);
+        let sun_1 = light_through(height, mu_1, first.radius);
+        let sun_2 = light_through(height, mu_2, second.radius);
+        var ms_1 = spectrum(0.0);
+        var ms_2 = spectrum(0.0);
         if !isotropic {
-            once_1 += multiple_scattering(height, mu_1) * (rayleigh + m.mie);
-            once_2 += multiple_scattering(height, mu_2) * (rayleigh + m.mie);
+            ms_1 = multiple_scattering(height, mu_1);
+            ms_2 = multiple_scattering(height, mu_2);
         }
-        gathered.scattered += scattering * through;
-        gathered.first += once_1 * through;
-        gathered.second += once_2 * through;
-        gathered.transmittance *= step;
+        for (var k = 0u; k < GROUPS; k++) {
+            let rayleigh = atmosphere.rayleigh_scattering[k] * d.x;
+            let mie = atmosphere.mie_scattering[k] * d.y;
+            let scattering = rayleigh + mie;
+            let extinction = rayleigh + atmosphere.mie_extinction[k] * d.y + atmosphere.ozone_absorption[k] * d.z;
+            let step = exp(-extinction * dt);
+            // The light scattered in the step reaches the start of the
+            // ray through what lies before the step, and through the
+            // step itself as far as it got: the integral of
+            // exp(-extinction s) over it.
+            let through = gathered.transmittance[k] * (1.0 - step) / max(extinction, vec4f(1e-12));
+            let once_1 = sun_1[k] * (rayleigh * phase_1.x + mie * phase_1.y) + ms_1[k] * scattering;
+            let once_2 = sun_2[k] * (rayleigh * phase_2.x + mie * phase_2.y) + ms_2[k] * scattering;
+            gathered.scattered[k] += scattering * through;
+            gathered.first[k] += once_1 * through;
+            gathered.second[k] += once_2 * through;
+            gathered.transmittance[k] *= step;
+        }
     }
     return gathered;
 }
@@ -497,11 +577,31 @@ fn night_sky(mu: f32, transmittance: vec3f) -> vec3f {
     return frame.night.xyz * x * transmittance / max(zenith, vec3f(1e-6));
 }
 
+// The light that reaches level ground at a height from a light at
+// cosine mu_s from its zenith, directly and from the sky, per unit of
+// the light's irradiance outside the atmosphere, at each wavelength.
+fn ground_light(height: f32, mu_s: f32, radius: f32) -> Spectrum {
+    var e = sky_irradiance_spectrum(height, mu_s);
+    let direct = light_through(height, mu_s, radius);
+    for (var k = 0u; k < GROUPS; k++) {
+        e[k] += direct[k] * max(mu_s, 0.0);
+    }
+    return e;
+}
+
 // The light the air adds along a ray from the camera, up to `distance`
 // metres or the ground, cd/m², and its transmittance, marched in
 // `steps`. With `ground`, where the ray meets the ground the ground at
 // sea level is added, lit by the sun, the moon and the sky: what is seen
 // where no terrain is drawn.
+//
+// The transmittance is of light at sixteen wavelengths, and what it is
+// applied to, a surface's light, is in three channels. It is the
+// transmittance of the light a grey level surface at the end of the ray
+// sends back, lit by the sun and the sky there: within each channel the
+// wavelengths count as much as that light has of them. At sunset a
+// surface's light is as red within the red channel as the sunlight that
+// lights it, and the haze takes out its shorter wavelengths more.
 fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     let r = camera_radius();
     let bottom = ground_radius();
@@ -515,23 +615,43 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     let moon = camera_light(dir, frame.moon_dir.xyz, frame.moon_dir.w);
     let start = advance(r, mu, sun, moon, path.x);
     let g = march(start.r, start.mu, end - path.x, bottom, start.first, start.second, steps, false);
+    let transmittance = colour(g.transmittance);
     // The night sky's own light lights the air too, from every side: a
     // path lit evenly by a luminance B glows towards B as it grows thick,
     // as B (1 - T) for a transmittance T along it. Without it the
     // horizon of a moonless night, where a line of sight crosses the
     // most air, would be black.
-    var added = g.first * frame.sun_light.xyz + g.second * frame.moon_light.xyz
-        + frame.night.xyz * (1.0 - g.transmittance);
+    var added = colour(g.first) * frame.sun_light.xyz + colour(g.second) * frame.moon_light.xyz
+        + frame.night.xyz * (1.0 - transmittance);
     let ground = to_ground(r, mu, bottom);
     if ground >= 0.0 && ground <= distance && with_ground {
         let at = advance(r, mu, sun, moon, ground);
-        let e = frame.sun_light.xyz * (transmittance_to_light(0.0, at.first.mu_s, sun.radius) * max(at.first.mu_s, 0.0)
-                + sky_irradiance(0.0, at.first.mu_s))
-            + frame.moon_light.xyz * (transmittance_to_light(0.0, at.second.mu_s, moon.radius) * max(at.second.mu_s, 0.0)
-                + sky_irradiance(0.0, at.second.mu_s));
-        added += g.transmittance * atmosphere.misc.z / PI * e;
+        let e_sun = ground_light(0.0, at.first.mu_s, sun.radius);
+        let e_moon = ground_light(0.0, at.second.mu_s, moon.radius);
+        var seen_sun: Spectrum;
+        var seen_moon: Spectrum;
+        for (var k = 0u; k < GROUPS; k++) {
+            seen_sun[k] = e_sun[k] * g.transmittance[k];
+            seen_moon[k] = e_moon[k] * g.transmittance[k];
+        }
+        added += atmosphere.misc.z / PI * (colour(seen_sun) * frame.sun_light.xyz + colour(seen_moon) * frame.moon_light.xyz);
     } else if ground < 0.0 && distance > 1e11 {
-        added += night_sky(mu, g.transmittance);
+        added += night_sky(mu, transmittance);
     }
-    return Haze(added, g.transmittance);
+    if with_ground {
+        return Haze(added, transmittance);
+    }
+    // What a grey surface at the end sends back, lit by the sun and the
+    // sky, and a little of the sun's light as it is outside the air, so
+    // that at night, or where nothing lights it, the wavelengths count
+    // as the sun has them.
+    let at = advance(r, mu, sun, moon, end);
+    let lit = ground_light(max(at.r - bottom, 0.0), at.first.mu_s, sun.radius);
+    var surface: Spectrum;
+    var seen: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        surface[k] = lit[k] + vec4f(1e-6);
+        seen[k] = surface[k] * g.transmittance[k];
+    }
+    return Haze(added, colour(seen) / max(colour(surface), vec3f(1e-12)));
 }

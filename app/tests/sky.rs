@@ -90,20 +90,18 @@ fn moonlit_sky(z: f64, rho: f64, zm: f64, alpha: f64, k: f64, v_zen: f64) -> f64
 }
 
 /// The extinction of the drawn atmosphere straight up from sea level at
-/// 550 nm, magnitudes per air mass: from its coefficients and profiles.
+/// 550 nm, magnitudes per air mass, in the page's default weather.
 fn extinction() -> f64 {
     let path = env::var("ATMOSPHERE").expect("ATMOSPHERE is set by the build");
-    let a: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("the atmosphere")).expect("JSON");
-    let green = |key: &str| a[key][1].as_f64().expect("a coefficient");
-    let top = a["top"].as_f64().expect("a top");
-    let density = a["density"].as_array().expect("densities");
-    let step = top / (density.len() - 1) as f64;
-    let depth: f64 = density
-        .windows(2)
-        .map(|pair| {
-            let mean = |i: usize| (pair[0][i].as_f64().unwrap() + pair[1][i].as_f64().unwrap()) / 2.0;
-            (green("rayleigh_scattering") * mean(0) + green("mie_extinction") * mean(1) + green("ozone_absorption") * mean(2))
-                * step
+    let a: sky::atmosphere::Atmosphere = serde_json::from_str(&std::fs::read_to_string(path).expect("the atmosphere")).expect("JSON");
+    let weather = sim::atmosphere::Weather::STANDARD;
+    let m = sky::atmosphere::medium(&[550.0], &[sky::atmosphere::ozone_absorption_at(&a, 550.0)], &weather);
+    let n = 10_000;
+    let step = m.top / n as f64;
+    let depth: f64 = (0..n)
+        .map(|i| {
+            let d = m.density((i as f64 + 0.5) * step);
+            (m.rayleigh_scattering[0] * d[0] + m.mie_extinction[0] * d[1] + m.ozone_absorption[0] * d[2]) * step
         })
         .sum();
     2.5 * std::f64::consts::LOG10_E * depth

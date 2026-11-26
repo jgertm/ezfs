@@ -18,6 +18,7 @@ pub mod atmosphere;
 pub mod day;
 pub mod frames;
 pub mod moon;
+pub mod scattering;
 pub mod stars;
 pub mod sun;
 pub mod time;

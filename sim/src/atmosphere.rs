@@ -9,6 +9,9 @@
 //! Above 86 km the air is no longer mixed and the model changes form;
 //! here the top layer is simply carried on, which is wrong up there.
 //!
+//! The haze in the air is weather too (`Aerosol`): how far one can see,
+//! and what the particles are, by the aerosol types of OPAC.
+//!
 //! A day that is not standard (`Weather`) is described by one
 //! temperature offset, applied at every height, and the pressure at sea
 //! level. The pressure is the standard's, shifted in height so that sea
@@ -84,8 +87,8 @@ fn standard(h: f64) -> (f64, f64) {
     (t, p)
 }
 
-/// The weather: the air's departure from the standard atmosphere, and
-/// the wind. The same everywhere and at every height.
+/// The weather: the air's departure from the standard atmosphere, the
+/// wind and the haze. The same everywhere and at every height.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
     /// How much warmer than standard the air is at every pressure
@@ -97,6 +100,9 @@ pub struct Weather {
     /// down axes, m/s: a wind from the west blows east. Steady, and the
     /// same down to the ground: there is no boundary layer.
     pub wind: DVec3,
+    /// The particles in the air.
+    #[serde(default)]
+    pub aerosol: Aerosol,
 }
 
 impl Weather {
@@ -104,6 +110,7 @@ impl Weather {
         temperature_offset: 0.0,
         sea_level_pressure: SEA_LEVEL_PRESSURE,
         wind: DVec3::ZERO,
+        aerosol: Aerosol::CLEAR,
     };
 
     /// The air at a geometric height above sea level, m.
@@ -123,6 +130,151 @@ impl Weather {
 impl Default for Weather {
     fn default() -> Weather {
         Weather::STANDARD
+    }
+}
+
+/// The haze: aerosol, the particles in the air, as a type of OPAC's
+/// and an amount. Its extinction falls off with height above sea level
+/// as exp(-h / scale_height), and the amount is given as the
+/// visibility at sea level that it and the air together leave.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Aerosol {
+    /// The meteorological optical range at sea level, m: the distance
+    /// over which the air, molecules and particles together, takes out
+    /// 95% of a beam of light (WMO, "Guide to Instruments and Methods
+    /// of Observation", WMO-No. 8, 2018, volume I, chapter 9), so that
+    /// the extinction coefficient is -ln 0.05 / visibility. OPAC's own
+    /// visibilities (Table 3) are this, at 550 nm.
+    pub visibility: f64,
+    /// m.
+    pub scale_height: f64,
+    pub kind: AerosolKind,
+}
+
+impl Aerosol {
+    /// A clear day over land: OPAC's continental average aerosol at
+    /// its own visibility of 35 km, in a layer 1.2 km deep. The
+    /// optical depth comes to 0.09 at 550 nm, near the global mean
+    /// over land.
+    pub const CLEAR: Aerosol = Aerosol {
+        visibility: 35_000.0,
+        scale_height: 1200.0,
+        kind: AerosolKind::ContinentalAverage,
+    };
+}
+
+impl Default for Aerosol {
+    fn default() -> Aerosol {
+        Aerosol::CLEAR
+    }
+}
+
+/// The extinction of light the visibility is reckoned from: the
+/// fraction a beam keeps over the visibility, 5%, as -ln 0.05.
+pub const VISIBILITY_CONTRAST: f64 = 2.995_732_273_553_991;
+
+/// The tropospheric aerosol types of OPAC: Hess, Koepke and Schult,
+/// "Optical Properties of Aerosols and Clouds: The Software Package
+/// OPAC", Bulletin of the American Meteorological Society 79(5), 831
+/// (1998).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AerosolKind {
+    ContinentalClean,
+    ContinentalAverage,
+    ContinentalPolluted,
+    Urban,
+    Desert,
+    MaritimeClean,
+    MaritimePolluted,
+    MaritimeTropical,
+    Arctic,
+    Antarctic,
+}
+
+/// What an aerosol type does to light: OPAC's Table 3 (p. 839), at a
+/// relative humidity of 80%.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AerosolOptics {
+    /// The single-scattering albedo at 550 nm.
+    pub albedo: f64,
+    /// The asymmetry parameter of the phase function at 550 nm.
+    pub g: f64,
+    /// Ångström exponents, extinction going as λ^-α: from 350 to
+    /// 500 nm, and from 500 to 800 nm.
+    pub angstrom_short: f64,
+    pub angstrom_long: f64,
+    /// OPAC's own visibility for the type, m, which its typical amount
+    /// leaves.
+    pub visibility: f64,
+}
+
+impl AerosolKind {
+    pub const ALL: [AerosolKind; 10] = [
+        AerosolKind::ContinentalClean,
+        AerosolKind::ContinentalAverage,
+        AerosolKind::ContinentalPolluted,
+        AerosolKind::Urban,
+        AerosolKind::Desert,
+        AerosolKind::MaritimeClean,
+        AerosolKind::MaritimePolluted,
+        AerosolKind::MaritimeTropical,
+        AerosolKind::Arctic,
+        AerosolKind::Antarctic,
+    ];
+
+    /// OPAC's Table 3: ω0, g, α (0.35-0.5 µm), α (0.5-0.8 µm), and the
+    /// visibility, km.
+    pub fn optics(self) -> AerosolOptics {
+        let (albedo, g, angstrom_short, angstrom_long, visibility_km) = match self {
+            AerosolKind::ContinentalClean => (0.972, 0.709, 1.10, 1.42, 79.0),
+            AerosolKind::ContinentalAverage => (0.925, 0.703, 1.11, 1.42, 35.0),
+            AerosolKind::ContinentalPolluted => (0.892, 0.698, 1.13, 1.45, 16.0),
+            AerosolKind::Urban => (0.817, 0.689, 1.14, 1.43, 8.0),
+            AerosolKind::Desert => (0.888, 0.729, 0.20, 0.17, 19.0),
+            AerosolKind::MaritimeClean => (0.997, 0.772, 0.12, 0.08, 30.0),
+            AerosolKind::MaritimePolluted => (0.975, 0.756, 0.41, 0.35, 24.0),
+            AerosolKind::MaritimeTropical => (0.998, 0.774, 0.07, 0.04, 55.0),
+            AerosolKind::Arctic => (0.887, 0.721, 0.85, 0.89, 88.0),
+            AerosolKind::Antarctic => (1.000, 0.784, 0.34, 0.73, 130.0),
+        };
+        AerosolOptics { albedo, g, angstrom_short, angstrom_long, visibility: visibility_km * 1000.0 }
+    }
+
+    /// The name OPAC gives it.
+    pub fn name(self) -> &'static str {
+        match self {
+            AerosolKind::ContinentalClean => "Continental clean",
+            AerosolKind::ContinentalAverage => "Continental average",
+            AerosolKind::ContinentalPolluted => "Continental polluted",
+            AerosolKind::Urban => "Urban",
+            AerosolKind::Desert => "Desert",
+            AerosolKind::MaritimeClean => "Maritime clean",
+            AerosolKind::MaritimePolluted => "Maritime polluted",
+            AerosolKind::MaritimeTropical => "Maritime tropical",
+            AerosolKind::Arctic => "Arctic",
+            AerosolKind::Antarctic => "Antarctic",
+        }
+    }
+
+    /// A short name for page addresses: `continental-average`.
+    pub fn id(self) -> &'static str {
+        match self {
+            AerosolKind::ContinentalClean => "continental-clean",
+            AerosolKind::ContinentalAverage => "continental-average",
+            AerosolKind::ContinentalPolluted => "continental-polluted",
+            AerosolKind::Urban => "urban",
+            AerosolKind::Desert => "desert",
+            AerosolKind::MaritimeClean => "maritime-clean",
+            AerosolKind::MaritimePolluted => "maritime-polluted",
+            AerosolKind::MaritimeTropical => "maritime-tropical",
+            AerosolKind::Arctic => "arctic",
+            AerosolKind::Antarctic => "antarctic",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<AerosolKind> {
+        AerosolKind::ALL.into_iter().find(|k| k.id() == id)
     }
 }
 

@@ -68,18 +68,24 @@ impl Shaders {
     }
 }
 
-/// What the atmosphere is made of, as `sky::atmosphere::Atmosphere`
-/// works it out: coefficients per metre at a density of 1, for the
-/// renderer's three channels.
+/// How many wavelengths the atmosphere's light is carried at.
+pub const SPECTRUM: usize = 16;
+
+/// What the atmosphere is made of, as `sky::atmosphere::Medium` works
+/// it out for the weather: coefficients per metre at a density of 1, at
+/// each of `SPECTRUM` wavelengths.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atmosphere {
-    pub rayleigh_scattering: Vec3,
-    pub mie_scattering: Vec3,
-    pub mie_extinction: Vec3,
+    pub rayleigh_scattering: [f32; SPECTRUM],
+    pub mie_scattering: [f32; SPECTRUM],
+    pub mie_extinction: [f32; SPECTRUM],
     pub mie_g: f32,
-    pub ozone_absorption: Vec3,
-    /// What light the air scatters is multiplied by, per channel.
-    pub scattered: Vec3,
+    pub ozone_absorption: [f32; SPECTRUM],
+    /// What light at each wavelength contributes to each channel of
+    /// linear sRGB, per unit of the sun's light outside the atmosphere
+    /// there, over the sun's own illuminance in that channel: each row
+    /// adds up to 1.
+    pub to_rgb: [[f32; SPECTRUM]; 3],
     /// The top, m above sea level.
     pub top: f32,
     /// The reflectance of the ground, for light it sends back up into

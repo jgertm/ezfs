@@ -8,12 +8,13 @@
 //! Elements the page reacts to carry `data-action`: `apply`, `close`,
 //! `preset` (with `data-preset`), `aircraft` (with `data-id`). Fields
 //! are named by id: `load-<station>`, and `date`, `time`, `wind-from`,
-//! `wind-speed`, `temperature`, `pressure`.
+//! `wind-speed`, `temperature`, `pressure`, `visibility`, `aerosol` (a
+//! select), `haze-height`.
 
 use glam::DVec3;
 use input::Menu;
 use sim::Aircraft;
-use sim::atmosphere::{SEA_LEVEL_TEMPERATURE, Weather};
+use sim::atmosphere::{Aerosol, AerosolKind, SEA_LEVEL_TEMPERATURE, Weather};
 use sim::loading::{self, Balance, Loading, Loads};
 
 use crate::assets::Entry;
@@ -255,16 +256,41 @@ pub fn weather(w: &Weather, utc: f64, observer: DVec3) -> String {
         .map(|p| format!(r#"<button data-action="preset" data-preset="{p}">{}</button>"#, capital(p)))
         .collect::<String>();
     let body = format!(
-        r#"<table class="form">{}{}<tr><td>Preset</td><td colspan="2" class="presets">{presets}</td></tr>{}{}{}{}</table><div id="menu-summary">{}</div><p class="dim">Dawn and dusk are sunrise and sunset, noon and night the sun at its highest and lowest, on the local day at the aircraft. The wind is the same everywhere, down to the ground; the temperature is the standard's plus one offset at every height.</p>"#,
+        r#"<table class="form">{}{}<tr><td>Preset</td><td colspan="2" class="presets">{presets}</td></tr>{}{}{}{}</table><div id="menu-summary">{}</div><p class="dim">Dawn and dusk are sunrise and sunset, noon and night the sun at its highest and lowest, on the local day at the aircraft. The wind is the same everywhere, down to the ground; the temperature is the standard's plus one offset at every height. The haze is one of the aerosol types of OPAC, thinning with height above sea level; the visibility is how far the air and the haze together let one see at sea level.</p>"#,
         field("date", "Date", format!(r#"<input id="date" type="date" value="{date}">"#), "UTC"),
         field("time", "Time", format!(r#"<input id="time" type="time" value="{time}">"#), "UTC"),
         field("wind-from", "Wind from", number("wind-from", from.round(), 0.0, 360.0), "° true"),
         field("wind-speed", "Wind speed", number("wind-speed", speed, 0.0, 200.0), "kt"),
         field("temperature", "Temperature at sea level", number("temperature", sea, -80.0, 60.0), "°C"),
-        field("pressure", "Pressure at sea level", number("pressure", w.sea_level_pressure / 100.0, 900.0, 1100.0), "hPa"),
+        field("pressure", "Pressure at sea level", number("pressure", w.sea_level_pressure / 100.0, 900.0, 1100.0), "hPa")
+            + &field(
+                "visibility",
+                "Visibility at sea level",
+                number("visibility", w.aerosol.visibility / 1000.0, crate::start::MIN_VISIBILITY, crate::start::MAX_VISIBILITY),
+                "km",
+            )
+            + &field("aerosol", "Haze", aerosol_select(w.aerosol.kind), "")
+            + &field(
+                "haze-height",
+                "Haze scale height",
+                number("haze-height", w.aerosol.scale_height, crate::start::MIN_HAZE_HEIGHT, crate::start::MAX_HAZE_HEIGHT),
+                "m",
+            ),
         weather_summary(utc, observer, w),
     );
     frame(title(Menu::Weather), "", &body, true)
+}
+
+/// The choice of aerosol types, `kind` chosen.
+fn aerosol_select(kind: AerosolKind) -> String {
+    let options: String = AerosolKind::ALL
+        .iter()
+        .map(|k| {
+            let selected = if *k == kind { " selected" } else { "" };
+            format!(r#"<option value="{}"{selected}>{}</option>"#, k.id(), k.name())
+        })
+        .collect();
+    format!(r#"<select id="aerosol">{options}</select>"#)
 }
 
 /// The sun at the time in the fields, and the day's departure from the
@@ -277,25 +303,51 @@ pub fn weather_summary(utc: f64, observer: DVec3, w: &Weather) -> String {
         format!("Sun {:.0}° below the horizon at the aircraft", -elevation)
     };
     format!(
-        r#"<div class="total" id="menu-sun" data-elevation="{elevation:.3}">{sun}</div><div class="dim">ISA {:+.0} °C, QNH {:.0} hPa</div>"#,
+        r#"<div class="total" id="menu-sun" data-elevation="{elevation:.3}">{sun}</div><div class="dim">ISA {:+.0} °C, QNH {:.0} hPa, haze of optical depth <span id="menu-haze">{:.2}</span> at 550 nm</div>"#,
         w.temperature_offset,
-        w.sea_level_pressure / 100.0
+        w.sea_level_pressure / 100.0,
+        sky::atmosphere::aerosol_optical_depth(w),
     )
+}
+
+/// What the weather menu's fields say, as typed.
+pub struct WeatherFields {
+    pub wind_from: String,
+    pub wind_speed: String,
+    pub temperature: String,
+    pub pressure: String,
+    /// km.
+    pub visibility: String,
+    /// An `AerosolKind::id`.
+    pub aerosol: String,
+    /// m.
+    pub haze_height: String,
 }
 
 /// The weather the fields say. A field that does not read as a number
 /// keeps what `before` had.
-pub fn read_weather(before: &Weather, wind_from: &str, wind_speed: &str, temperature: &str, pressure: &str) -> Weather {
+pub fn read_weather(before: &Weather, f: &WeatherFields) -> Weather {
     let number = |text: &str| text.trim().parse::<f64>().ok().filter(|v| v.is_finite());
     let (from0, speed0) = self::wind_from(before);
-    let (from, speed) = (number(wind_from).unwrap_or(from0), number(wind_speed).unwrap_or(speed0).max(0.0));
-    let temperature_offset = number(temperature)
+    let (from, speed) = (number(&f.wind_from).unwrap_or(from0), number(&f.wind_speed).unwrap_or(speed0).max(0.0));
+    let temperature_offset = number(&f.temperature)
         .map_or(before.temperature_offset, |c| c.clamp(-90.0, 60.0) + KELVIN - SEA_LEVEL_TEMPERATURE);
-    let sea_level_pressure = number(pressure).map_or(before.sea_level_pressure, |hpa| (hpa * 100.0).clamp(85_000.0, 110_000.0));
+    let sea_level_pressure = number(&f.pressure).map_or(before.sea_level_pressure, |hpa| (hpa * 100.0).clamp(85_000.0, 110_000.0));
+    let visibility = number(&f.visibility).map_or(before.aerosol.visibility, |km| {
+        km.clamp(crate::start::MIN_VISIBILITY, crate::start::MAX_VISIBILITY) * 1000.0
+    });
+    let scale_height = number(&f.haze_height).map_or(before.aerosol.scale_height, |m| {
+        m.clamp(crate::start::MIN_HAZE_HEIGHT, crate::start::MAX_HAZE_HEIGHT)
+    });
     Weather {
         temperature_offset,
         sea_level_pressure,
         wind: Weather::wind_from(from.to_radians(), speed * KNOT),
+        aerosol: Aerosol {
+            visibility,
+            scale_height,
+            kind: AerosolKind::from_id(f.aerosol.trim()).unwrap_or(before.aerosol.kind),
+        },
     }
 }
 

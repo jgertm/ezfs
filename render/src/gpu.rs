@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use crate::shader::{FragmentCost, fragment_cost, preprocess};
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
-    Metered, ATMOSPHERE_SAMPLES, Atmosphere, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
+    Metered, ATMOSPHERE_SAMPLES, Atmosphere, SPECTRUM, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
     View,
 };
 
@@ -113,9 +113,14 @@ const TABLE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// The sizes of the atmosphere's tables, texels. Mirrored in
 /// atmosphere.wgsl.
-const TRANSMITTANCE_SIZE: (u32, u32) = (256, 64);
-const MULTIPLE_SCATTERING_SIZE: (u32, u32) = (32, 32);
-const IRRADIANCE_SIZE: (u32, u32) = (64, 16);
+/// The tables of the atmosphere's light at its sixteen wavelengths are
+/// several tiles side by side (atmosphere.wgsl): the transmittance two,
+/// its colour and the columns it is through; the multiple scattering
+/// four, of four wavelengths each; the irradiance five, four of them
+/// and its colour.
+const TRANSMITTANCE_SIZE: (u32, u32) = (2 * 256, 64);
+const MULTIPLE_SCATTERING_SIZE: (u32, u32) = (4 * 32, 32);
+const IRRADIANCE_SIZE: (u32, u32) = (5 * 64, 16);
 const SKY_VIEW_SIZE: (u32, u32) = (192, 108);
 /// The water's tables. Mirrored in water.wgsl: the sky from the water
 /// is 32 tiles of 32 azimuths by 64 zenith angles across, one for each
@@ -537,11 +542,11 @@ struct FrameUniform {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct AtmosphereUniform {
-    rayleigh_scattering: [f32; 4],
-    mie_scattering: [f32; 4],
-    mie_extinction: [f32; 4],
-    ozone_absorption: [f32; 4],
-    scattered: [f32; 4],
+    rayleigh_scattering: [f32; SPECTRUM],
+    mie_scattering: [f32; SPECTRUM],
+    mie_extinction: [f32; SPECTRUM],
+    ozone_absorption: [f32; SPECTRUM],
+    to_rgb: [[f32; SPECTRUM]; 3],
     misc: [f32; 4],
     density: [[f32; 4]; ATMOSPHERE_SAMPLES],
 }
@@ -554,11 +559,11 @@ fn atmosphere_uniform(atmosphere: &Atmosphere) -> AtmosphereUniform {
         *slot = [d.x.max(1e-30).ln(), d.y.max(1e-30).ln(), d.z, 0.0];
     }
     AtmosphereUniform {
-        rayleigh_scattering: atmosphere.rayleigh_scattering.extend(0.0).to_array(),
-        mie_scattering: atmosphere.mie_scattering.extend(0.0).to_array(),
-        mie_extinction: atmosphere.mie_extinction.extend(0.0).to_array(),
-        ozone_absorption: atmosphere.ozone_absorption.extend(0.0).to_array(),
-        scattered: atmosphere.scattered.extend(0.0).to_array(),
+        rayleigh_scattering: atmosphere.rayleigh_scattering,
+        mie_scattering: atmosphere.mie_scattering,
+        mie_extinction: atmosphere.mie_extinction,
+        ozone_absorption: atmosphere.ozone_absorption,
+        to_rgb: atmosphere.to_rgb,
         misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, 0.0],
         density,
     }
@@ -1613,6 +1618,8 @@ pub struct Renderer {
     frame_buffer: wgpu::Buffer,
     /// The water's uniform: `water::Uniform`.
     water_buffer: wgpu::Buffer,
+    /// What the atmosphere is made of: `set_atmosphere`.
+    atmosphere_buffer: wgpu::Buffer,
     /// The exposure, for the meter and the tone curve.
     tone_buffer: wgpu::Buffer,
     pipelines: Pipelines,
@@ -1797,7 +1804,7 @@ impl Renderer {
         let atmosphere_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("atmosphere"),
             contents: bytemuck::bytes_of(&atmosphere_uniform(atmosphere)),
-            usage: wgpu::BufferUsages::UNIFORM,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         // A terrain tile's uniform and the aircraft's are both read by the
         // vertex shader alone.
@@ -1908,6 +1915,7 @@ impl Renderer {
             tile_indices,
             tile_index_bytes,
             frame_buffer,
+            atmosphere_buffer,
             tone_buffer,
             water_buffer,
             metering: None,
@@ -1971,6 +1979,13 @@ impl Renderer {
         self.counting.pipelines = None;
         self.precompute();
         Ok(())
+    }
+
+    /// Replaces what the atmosphere is made of, as the weather changes,
+    /// and fills its tables again.
+    pub fn set_atmosphere(&mut self, atmosphere: &Atmosphere) {
+        self.queue.write_buffer(&self.atmosphere_buffer, 0, bytemuck::bytes_of(&atmosphere_uniform(atmosphere)));
+        self.precompute();
     }
 
     /// Replaces the heightfield the terrain's shadows are worked out

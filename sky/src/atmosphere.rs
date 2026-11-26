@@ -42,10 +42,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The wavelengths the three channels are evaluated at, nm: Bruneton's
-/// (2017) kLambdaR, kLambdaG and kLambdaB.
-pub const WAVELENGTHS: [f64; 3] = [680.0, 550.0, 440.0];
-
 /// The top of the atmosphere, m above sea level. Above 100 km the air is
 /// a millionth of its density at sea level, and scatters nothing that
 /// shows.
@@ -86,38 +82,6 @@ const XYZ_TO_SRGB: [[f64; 3]; 3] = [
 pub fn xyz_to_srgb(xyz: [f64; 3]) -> [f64; 3] {
     XYZ_TO_SRGB.map(|row| row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2])
 }
-
-/// Aerosol: the particles of a clear day. Weather will vary it; until
-/// there is weather it is this one day everywhere.
-#[derive(Clone, Copy, Debug)]
-pub struct Aerosol {
-    /// Optical depth of the whole column at 550 nm.
-    pub optical_depth: f64,
-    /// Ångström exponent: extinction goes as λ^-α.
-    pub angstrom: f64,
-    /// Scale height, m: density goes as exp(-h / H) above sea level.
-    pub scale_height: f64,
-    /// Single-scattering albedo: the fraction of extinction that is
-    /// scattering.
-    pub albedo: f64,
-    /// Asymmetry of the phase function.
-    pub g: f64,
-}
-
-/// A clear day. The optical depth of 0.1 at 550 nm is a choice, not a
-/// published constant: a clear day over land, where the mean is higher.
-/// The Ångström exponent of 1.3 is Ångström's own typical value
-/// (Geografiska Annaler 11, 1929).
-/// The scale height of 1.2 km, the single-scattering albedo of 0.9 and
-/// the asymmetry of 0.8 are Bruneton's (2017). Visibility comes to about
-/// 40 km.
-pub const CLEAR_DAY: Aerosol = Aerosol {
-    optical_depth: 0.1,
-    angstrom: 1.3,
-    scale_height: 1200.0,
-    albedo: 0.9,
-    g: 0.8,
-};
 
 /// A spectrum sampled at wavelengths in increasing order, nm.
 #[derive(Clone, Debug)]
@@ -235,91 +199,335 @@ pub fn in_air(vacuum: f64) -> f64 {
     vacuum / (1.0 + refractivity(vacuum, CO2))
 }
 
-/// The atmosphere as the renderer takes it. Coefficients are per metre
-/// at a density of 1, for the channels of `WAVELENGTHS`. The file the
-/// build writes, `assets/sky/atmosphere.json`, is this as JSON.
+/// The wavelengths the renderer carries light at, vacuum nm: sixteen,
+/// evenly 20 nm apart across the visible. See `weights` for how light
+/// at them is turned into colour, and `//sky:spectral_test` for how
+/// close that comes to the whole spectrum.
+pub const SAMPLES: usize = 16;
+pub const SAMPLE_WAVELENGTHS: [f64; SAMPLES] = {
+    let mut w = [0.0; SAMPLES];
+    let mut i = 0;
+    while i < SAMPLES {
+        w[i] = 400.0 + 20.0 * i as f64;
+        i += 1;
+    }
+    w
+};
+
+/// How much of the light at wavelength `lambda` (vacuum nm) is carried
+/// by each of `samples` (increasing): light is taken as varying
+/// linearly between neighbouring samples, and as constant beyond the
+/// first and the last. The fractions add up to 1.
+pub fn hat(samples: &[f64], lambda: f64) -> Vec<(usize, f64)> {
+    let n = samples.len();
+    if lambda <= samples[0] {
+        return vec![(0, 1.0)];
+    }
+    if lambda >= samples[n - 1] {
+        return vec![(n - 1, 1.0)];
+    }
+    let i = samples.partition_point(|&s| s <= lambda).clamp(1, n - 1);
+    let f = (lambda - samples[i - 1]) / (samples[i] - samples[i - 1]);
+    vec![(i - 1, 1.0 - f), (i, f)]
+}
+
+/// A vacuum wavelength for one in standard air, nm.
+pub fn in_vacuum(air: f64) -> f64 {
+    air * (1.0 + refractivity(air, CO2))
+}
+
+/// The colour of a spectrum of sunlight changed by `transfer`, a
+/// function of vacuum wavelength: what reaches the eye per unit of the
+/// sun's light outside the atmosphere, at each wavelength. Linear sRGB,
+/// lx (or cd/m² for a transfer per steradian), by the colour-matching
+/// functions at every nanometre they are given at.
+pub fn colour_of(sun: &Spectrum, cmf: &ColourMatching, transfer: impl Fn(f64) -> f64) -> [f64; 3] {
+    let mut rgb = [0.0; 3];
+    for (w, xyz) in cmf.wavelengths.iter().zip(&cmf.xyz) {
+        let bar = xyz_to_srgb(*xyz);
+        let v = in_vacuum(*w);
+        let e = sun.at(v) * transfer(v);
+        for c in 0..3 {
+            rgb[c] += LUMINOUS_EFFICACY * bar[c] * e;
+        }
+    }
+    rgb
+}
+
+/// The weights that turn light at `samples` into colour: for each
+/// channel of linear sRGB, what one unit of transfer at each sample
+/// contributes, lx. The transfer between samples is taken as `hat`
+/// does, so these are `colour_of` exactly for a transfer that is linear
+/// between the samples. Their sum for a channel is the sun's
+/// illuminance in that channel outside the atmosphere.
+pub fn weights(samples: &[f64], sun: &Spectrum, cmf: &ColourMatching) -> [Vec<f64>; 3] {
+    let mut w = [vec![0.0; samples.len()], vec![0.0; samples.len()], vec![0.0; samples.len()]];
+    for (air, xyz) in cmf.wavelengths.iter().zip(&cmf.xyz) {
+        let bar = xyz_to_srgb(*xyz);
+        let v = in_vacuum(*air);
+        let e = sun.at(v);
+        for (i, f) in hat(samples, v) {
+            for c in 0..3 {
+                w[c][i] += LUMINOUS_EFFICACY * bar[c] * e * f;
+            }
+        }
+    }
+    w
+}
+
+/// The weights, fitted: a quadrature for the spectra that sunlight
+/// through the air has, rather than for any spectrum.
+///
+/// Light the atmosphere passes on is sunlight times sums of
+/// exp(-τ(λ)), where the optical depth τ is the air's, the ozone's and
+/// the aerosol's columns times their spectra, and once scattered times
+/// the λ^-4 of Rayleigh scattering. Those transfers are convex in λ,
+/// and a straight line between samples, which `weights` takes, lies
+/// above them: by a percent of the light, in twilight. Here the weights
+/// are instead those that make the colour of each such transfer, from
+/// its values at the samples, come closest to its colour over the whole
+/// spectrum: least squares over a family of them, each counted relative
+/// to its own luminance, pulled gently towards `weights`, with the
+/// colour of the sun's light itself exact. `//sky:spectral_test` holds
+/// the result to the whole spectrum on skies that are not in the
+/// family.
+pub fn fitted_weights(samples: &[f64], sun: &Spectrum, cmf: &ColourMatching, ozone: &Spectrum) -> [Vec<f64>; 3] {
+    let n = samples.len();
+    let hats = weights(samples, sun, cmf);
+    let rayleigh = |w: f64| rayleigh_scattering(w) / rayleigh_scattering(550.0);
+    let o600 = ozone_absorption(ozone, 600.0);
+    let o3 = |w: f64| ozone_absorption(ozone, w) / o600;
+    // The family: Rayleigh optical depths at 550 nm up to 8 (the air
+    // straight up is 0.1, along the horizon 3.7), ozone at 600 nm up to
+    // 1.5 (straight up 0.04, through the layer edge on 40 times that),
+    // aerosol up to 5 with Ångström exponents of 0 and 1.4, each once
+    // as it comes and once scattered by air.
+    let mut family: Vec<Box<dyn Fn(f64) -> f64>> = Vec::new();
+    for &a in &[0.0, 0.05, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0] {
+        for &o in &[0.0, 0.03, 0.1, 0.3, 0.6, 1.0, 1.5] {
+            for &(m, alpha) in &[(0.0, 0.0), (0.5, 0.0), (2.0, 0.0), (5.0, 0.0), (0.5, 1.4), (2.0, 1.4), (5.0, 1.4)] {
+                for &p in &[0.0, 4.0] {
+                    family.push(Box::new(move |w: f64| {
+                        (-a * rayleigh(w) - o * o3(w) - m * (w / 550.0f64).powf(-alpha)).exp() * (w / 550.0f64).powf(-p)
+                    }));
+                }
+            }
+        }
+    }
+    let mut out = [vec![0.0; n], vec![0.0; n], vec![0.0; n]];
+    let luminance = |rgb: [f64; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    // Normal equations, (AᵀA + k I) w = Aᵀb + k w_hat, with the sun's own
+    // colour (a transfer of 1) a row weighted heavily.
+    let mut ata = vec![vec![0.0; n]; n];
+    let mut atb = [vec![0.0; n], vec![0.0; n], vec![0.0; n]];
+    let mut add = |row: &[f64], b: [f64; 3], weight: f64| {
+        for i in 0..n {
+            for j in 0..n {
+                ata[i][j] += weight * row[i] * row[j];
+            }
+            for c in 0..3 {
+                atb[c][i] += weight * row[i] * b[c];
+            }
+        }
+    };
+    for f in &family {
+        let b = colour_of(sun, cmf, f);
+        let y = luminance(b).max(1e-30);
+        let row: Vec<f64> = samples.iter().map(|&w| f(w)).collect();
+        add(&row, b, 1.0 / (y * y));
+    }
+    let sun_rgb = colour_of(sun, cmf, |_| 1.0);
+    add(&vec![1.0; n], sun_rgb, 1e6 / luminance(sun_rgb).powi(2));
+    // The pull towards the hats, small beside the family's rows.
+    let k = 1e-6 * (0..n).map(|i| ata[i][i]).sum::<f64>() / n as f64;
+    for c in 0..3 {
+        let mut m = ata.clone();
+        let mut b = atb[c].clone();
+        for i in 0..n {
+            m[i][i] += k;
+            b[i] += k * hats[c][i];
+        }
+        out[c] = solve(m, b);
+    }
+    out
+}
+
+/// Solves m x = b by Gaussian elimination with partial pivoting.
+fn solve(mut m: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for col in 0..n {
+        let pivot = (col..n).max_by(|&i, &j| m[i][col].abs().total_cmp(&m[j][col].abs())).unwrap();
+        m.swap(col, pivot);
+        b.swap(col, pivot);
+        for row in col + 1..n {
+            let f = m[row][col] / m[col][col];
+            for k in col..n {
+                m[row][k] -= f * m[col][k];
+            }
+            b[row] -= f * b[col];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for row in (0..n).rev() {
+        let s: f64 = (row + 1..n).map(|k| m[row][k] * x[k]).sum();
+        x[row] = (b[row] - s) / m[row][row];
+    }
+    x
+}
+
+/// The air and the ozone at the renderer's wavelengths, worked out from
+/// the published spectra by the build: `assets/sky/atmosphere.json` is
+/// this as JSON. The aerosol is weather, and joins them in `medium`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Atmosphere {
-    pub rayleigh_scattering: [f64; 3],
-    pub mie_scattering: [f64; 3],
-    pub mie_extinction: [f64; 3],
-    pub mie_g: f64,
-    pub ozone_absorption: [f64; 3],
-    /// Bruneton's factors for light the air scatters, over those for
-    /// sunlight.
-    pub scattered: [f64; 3],
+    /// `SAMPLE_WAVELENGTHS`, vacuum nm.
+    pub wavelengths: Vec<f64>,
+    /// The ozone's absorption at the peak of its layer, per metre.
+    pub ozone_absorption: Vec<f64>,
+    /// `weights`: per channel of linear sRGB, per wavelength.
+    pub weights: [Vec<f64>; 3],
     /// The sun's illuminance at one astronomical unit outside the
-    /// atmosphere, lx, as linear sRGB.
+    /// atmosphere, lx, as linear sRGB: the sums of the weights.
     pub sun_illuminance: [f64; 3],
     /// m above sea level.
     pub top: f64,
-    /// Density of air, aerosol and ozone relative to that the
-    /// coefficients are for, at `DENSITY_SAMPLES` heights evenly from 0
-    /// to `top`.
-    pub density: Vec<[f64; 3]>,
 }
 
 /// The density of the ozone layer relative to its peak: Bruneton's
 /// (2017) profile, rising from 10 km to a peak at 25 km and falling to
 /// nothing at 40 km.
-fn ozone_profile(height: f64) -> f64 {
+pub fn ozone_profile(height: f64) -> f64 {
     (1.0 - (height - 25_000.0).abs() / 15_000.0).max(0.0)
 }
 
-/// Works out the atmosphere from the spectra.
-pub fn atmosphere(sun: &Spectrum, cmf: &ColourMatching, ozone: &Spectrum, aerosol: Aerosol) -> Atmosphere {
-    // The colour-matching functions are tabulated in air, the spectra in
-    // vacuum: each is read at the vacuum wavelength of the CMF's.
-    let vacuum = |air: f64| air * (1.0 + refractivity(air, CO2));
-    // Bruneton's conversion factors, for a spectrum shaped like the sun's
-    // times (λ / λc)^power within each channel.
-    let factors = |power: f64| -> [f64; 3] {
-        let mut k = [0.0; 3];
-        for (w, xyz) in cmf.wavelengths.iter().zip(&cmf.xyz) {
-            let bar = xyz_to_srgb(*xyz);
-            let s = sun.at(vacuum(*w));
-            for c in 0..3 {
-                k[c] += bar[c] * s / sun.at(WAVELENGTHS[c]) * (w / WAVELENGTHS[c]).powf(power);
-            }
-        }
-        k.map(|k| k * LUMINOUS_EFFICACY)
-    };
-    let sunlight = factors(0.0);
-    let sky = factors(-3.0);
-    let sun_illuminance = std::array::from_fn(|c| sunlight[c] * sun.at(WAVELENGTHS[c]));
-    let scattered = std::array::from_fn(|c| sky[c] / sunlight[c]);
+/// The peak number density of ozone, per m³, that puts `OZONE_COLUMN`
+/// in the triangle of `ozone_profile`, 15 km to each side.
+pub const OZONE_PEAK: f64 = OZONE_COLUMN * DOBSON_UNIT / 15_000.0;
 
-    let rayleigh_scattering = WAVELENGTHS.map(|w| rayleigh_cross_section(w, CO2) * AIR_NUMBER_DENSITY);
-    let mie_extinction = WAVELENGTHS.map(|w| aerosol.optical_depth / aerosol.scale_height * (w / 550.0).powf(-aerosol.angstrom));
-    let mie_scattering = mie_extinction.map(|e| e * aerosol.albedo);
-    // Peak number density so that the triangle, 15 km to each side,
-    // holds the column. The cross-section is averaged over 1 nm, the
-    // spectrum's own resolution being finer.
-    let ozone_peak = OZONE_COLUMN * DOBSON_UNIT / 15_000.0;
-    let ozone_absorption = WAVELENGTHS.map(|w| ozone.mean(w, 1.0) * 1e-4 * ozone_peak);
+/// The ozone's absorption at its peak, per metre, at a vacuum
+/// wavelength. The cross-section is averaged over 1 nm, the spectrum's
+/// own resolution being finer.
+pub fn ozone_absorption(ozone: &Spectrum, wavelength: f64) -> f64 {
+    ozone.mean(wavelength, 1.0) * 1e-4 * OZONE_PEAK
+}
 
-    let sea_level = sim::atmosphere::density(0.0);
-    // Air relative to standard sea level, where the number density is
-    // AIR_NUMBER_DENSITY.
-    let air_at_standard = sim::atmosphere::SEA_LEVEL_PRESSURE / (sim::atmosphere::GAS_CONSTANT * 288.15);
-    debug_assert!((sea_level - air_at_standard).abs() < 1e-9);
-    let density = (0..DENSITY_SAMPLES)
-        .map(|i| {
-            let h = TOP * i as f64 / (DENSITY_SAMPLES - 1) as f64;
-            [sim::atmosphere::density(h) / sea_level, (-h / aerosol.scale_height).exp(), ozone_profile(h)]
-        })
-        .collect();
+/// The Rayleigh scattering of air at the standard sea-level density,
+/// per metre, at a vacuum wavelength.
+pub fn rayleigh_scattering(wavelength: f64) -> f64 {
+    rayleigh_cross_section(wavelength, CO2) * AIR_NUMBER_DENSITY
+}
+
+/// Works out the atmosphere at the renderer's wavelengths from the
+/// spectra.
+pub fn atmosphere(sun: &Spectrum, cmf: &ColourMatching, ozone: &Spectrum) -> Atmosphere {
+    let weights = fitted_weights(&SAMPLE_WAVELENGTHS, sun, cmf, ozone);
+    let sun_illuminance = std::array::from_fn(|c| weights[c].iter().sum());
     Atmosphere {
-        rayleigh_scattering,
-        mie_scattering,
-        mie_extinction,
-        mie_g: aerosol.g,
-        ozone_absorption,
-        scattered,
+        wavelengths: SAMPLE_WAVELENGTHS.to_vec(),
+        ozone_absorption: SAMPLE_WAVELENGTHS.iter().map(|&w| ozone_absorption(ozone, w)).collect(),
+        weights,
         sun_illuminance,
         top: TOP,
-        density,
+    }
+}
+
+/// The aerosol's extinction relative to that at 550 nm, at a vacuum
+/// wavelength: OPAC's two Ångström exponents, the short one below
+/// 500 nm and the long one above, carried on beyond their ranges.
+pub fn aerosol_spectrum(optics: &sim::atmosphere::AerosolOptics, wavelength: f64) -> f64 {
+    if wavelength >= 500.0 {
+        (wavelength / 550.0).powf(-optics.angstrom_long)
+    } else {
+        (500.0f64 / 550.0).powf(-optics.angstrom_long) * (wavelength / 500.0).powf(-optics.angstrom_short)
+    }
+}
+
+/// The air's density relative to the standard at sea level, which the
+/// Rayleigh coefficients are for, at a height above sea level in the
+/// weather: number density goes with mass density.
+pub fn air_density(weather: &Weather, height: f64) -> f64 {
+    weather.air(height).density / sim::atmosphere::SEA_LEVEL_DENSITY
+}
+
+/// The aerosol's extinction at sea level at 550 nm, per metre: what the
+/// visibility leaves once the air's own share, at 550 nm, is taken out.
+/// No less than nothing: a visibility longer than clean air allows
+/// (about 250 km) is clean air.
+pub fn aerosol_extinction(weather: &Weather) -> f64 {
+    let total = sim::atmosphere::VISIBILITY_CONTRAST / weather.aerosol.visibility.max(1.0);
+    (total - rayleigh_scattering(550.0) * air_density(weather, 0.0)).max(0.0)
+}
+
+/// The aerosol's optical depth at 550 nm straight up from sea level.
+pub fn aerosol_optical_depth(weather: &Weather) -> f64 {
+    aerosol_extinction(weather) * weather.aerosol.scale_height
+}
+
+use sim::atmosphere::Weather;
+
+/// Everything the air holds that light meets, at some wavelengths, in
+/// some weather: coefficients per metre at a density of 1, and the
+/// densities with height. What the renderer draws with, at
+/// `SAMPLE_WAVELENGTHS`, and what `crate::scattering` integrates at
+/// any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Medium {
+    pub wavelengths: Vec<f64>,
+    pub rayleigh_scattering: Vec<f64>,
+    pub mie_scattering: Vec<f64>,
+    pub mie_extinction: Vec<f64>,
+    pub ozone_absorption: Vec<f64>,
+    /// The asymmetry of the aerosol's phase function.
+    pub mie_g: f64,
+    /// m above sea level.
+    pub top: f64,
+    pub weather: Weather,
+}
+
+impl Medium {
+    /// The densities of air, aerosol and ozone at a height above sea
+    /// level, relative to those the coefficients are for.
+    pub fn density(&self, height: f64) -> [f64; 3] {
+        let h = height.max(0.0);
+        [air_density(&self.weather, h), (-h / self.weather.aerosol.scale_height).exp(), ozone_profile(h)]
+    }
+
+    /// The densities at `DENSITY_SAMPLES` heights evenly from sea level
+    /// to the top, as the renderer takes them.
+    pub fn density_samples(&self) -> Vec<[f64; 3]> {
+        (0..DENSITY_SAMPLES).map(|i| self.density(self.top * i as f64 / (DENSITY_SAMPLES - 1) as f64)).collect()
+    }
+}
+
+/// The medium at `wavelengths` (vacuum nm), with the ozone's absorption
+/// at its peak given at each, in `weather`.
+pub fn medium(wavelengths: &[f64], ozone_absorption: &[f64], weather: &Weather) -> Medium {
+    let optics = weather.aerosol.kind.optics();
+    let extinction = aerosol_extinction(weather);
+    let mie_extinction: Vec<f64> = wavelengths.iter().map(|&w| extinction * aerosol_spectrum(&optics, w)).collect();
+    Medium {
+        wavelengths: wavelengths.to_vec(),
+        rayleigh_scattering: wavelengths.iter().map(|&w| rayleigh_scattering(w)).collect(),
+        mie_scattering: mie_extinction.iter().map(|e| e * optics.albedo).collect(),
+        mie_extinction,
+        ozone_absorption: ozone_absorption.to_vec(),
+        mie_g: optics.g,
+        top: TOP,
+        weather: *weather,
+    }
+}
+
+/// The ozone's absorption at its peak at a wavelength between the
+/// renderer's samples, as they carry it: linearly between them.
+pub fn ozone_absorption_at(a: &Atmosphere, wavelength: f64) -> f64 {
+    hat(&a.wavelengths, wavelength).iter().map(|&(i, f)| a.ozone_absorption[i] * f).sum()
+}
+
+impl Atmosphere {
+    /// The medium at the renderer's wavelengths in `weather`.
+    pub fn medium(&self, weather: &Weather) -> Medium {
+        medium(&self.wavelengths, &self.ozone_absorption, weather)
     }
 }
 
