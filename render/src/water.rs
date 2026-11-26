@@ -167,7 +167,7 @@ pub fn lambda(cot: f64, variance: f64) -> f64 {
 }
 
 /// Λ for a direction `d` (unit, z up) over `slopes`.
-fn lambda_of(d: [f64; 3], slopes: &Slopes) -> f64 {
+pub fn lambda_of(d: [f64; 3], slopes: &Slopes) -> f64 {
     let horizontal = (d[0] * d[0] + d[1] * d[1]).sqrt();
     if horizontal < 1e-12 {
         return 0.0;
@@ -210,12 +210,16 @@ pub fn reflectance(view: [f64; 3], slopes: &Slopes, n: f64) -> f64 {
 /// integrated over the slopes by brute force. Directions are unit
 /// vectors in the slopes' frame (z up, x upwind).
 pub fn mirror(view: [f64; 3], slopes: &Slopes, n: f64, sky: impl Fn([f64; 3]) -> f64) -> f64 {
+    mirror_with(view, slopes, n, sky, 400)
+}
+
+/// `mirror` on a grid of `steps` by `steps` slopes.
+pub fn mirror_with(view: [f64; 3], slopes: &Slopes, n: f64, sky: impl Fn([f64; 3]) -> f64, steps: usize) -> f64 {
     if view[2] <= 0.0 {
         return 0.0;
     }
     let lambda_v = lambda_of(view, slopes);
     let (su, sc) = (slopes.upwind.sqrt(), slopes.crosswind.sqrt());
-    let steps = 400;
     let reach = 6.0;
     let dx = 2.0 * reach / steps as f64;
     let mut sum = 0.0;

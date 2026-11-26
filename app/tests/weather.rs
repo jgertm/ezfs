@@ -60,7 +60,11 @@ fn wind_and_time_of_day() -> io::Result<()> {
     // Noon at Palo Alto on the June solstice is 20:10 UTC.
     let (_server, chrome) = &mut open(&format!("still&probe={PROBE}&date=2026-06-21&time=20:10"))?;
     let heading: f64 = text(chrome, "hdg")?.parse().unwrap();
-    assert_eq!(text(chrome, "ias")?, "0");
+    // The page's default breeze, 5 kt from 300 (app/src/start.rs,
+    // DEFAULT_WIND), nearly on the nose of an aircraft lined up on runway
+    // 31: the airspeed indicator reads most of it standing still.
+    let ias: f64 = text(chrome, "ias")?.parse().unwrap();
+    assert!((3.0..=6.0).contains(&ias), "{ias} kt standing still in the default breeze");
     let day = brightness(chrome)?;
 
     // O opens it; 20 kt straight down the runway, on the nose.

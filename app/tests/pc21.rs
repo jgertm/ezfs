@@ -22,7 +22,8 @@ fn the_page_flies_the_pc21() -> io::Result<()> {
 
     // On its wheels, the gear down, the engine idling.
     until(chrome, "document.getElementById('rpm').textContent > 0", 100)?;
-    assert!(readout(chrome, "ias")? < 3.0, "moving before the throttle is touched");
+    // Over the ground: the airspeed reads the page's default breeze.
+    assert!(readout(chrome, "gs")? < 3.0, "moving before the throttle is touched");
     assert_eq!(text(chrome, "gear")?, "DOWN");
     assert_eq!(text(chrome, "warning")?, "");
 

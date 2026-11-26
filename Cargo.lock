@@ -1178,6 +1178,7 @@ dependencies = [
  "glam",
  "model",
  "naga",
+ "noise",
  "wgpu",
 ]
 

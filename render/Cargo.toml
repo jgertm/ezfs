@@ -7,5 +7,6 @@ edition = "2024"
 bytemuck = { workspace = true }
 glam = { workspace = true }
 model = { path = "../model" }
+noise = { path = "../noise" }
 naga = { workspace = true }
 wgpu = { workspace = true }

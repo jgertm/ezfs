@@ -17,6 +17,7 @@ pub mod metering;
 pub mod shader;
 pub mod terrain;
 pub mod water;
+pub mod waves;
 
 use std::collections::HashMap;
 

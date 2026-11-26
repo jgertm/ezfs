@@ -21,7 +21,7 @@
 //! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
-//! | `wind` | where the wind blows from, degrees true, and its speed, kt, as `270,15` | calm |
+//! | `wind` | where the wind blows from, degrees true, and its speed, kt, as `270,15`; `0,0` for a calm | `DEFAULT_WIND`: 5 kt from 300 |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //! | `visibility` | the visibility at sea level, km: how much haze there is | 32 |
 //! | `aerosol` | what the haze is, an OPAC type: `continental-clean`, `continental-average`, `continental-polluted`, `urban`, `desert`, `maritime-clean`, `maritime-polluted`, `maritime-tropical`, `arctic`, `antarctic` | `continental-average` |
@@ -101,13 +101,29 @@ impl Default for Start {
             pad: false,
             date: None,
             time: None,
-            wind: glam::DVec3::ZERO,
+            wind: default_wind(),
             probe: Vec::new(),
             aerosol: Aerosol::CLEAR,
             aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
         }
     }
+}
+
+/// The wind the page's flights start in, unless the address says
+/// otherwise: where it blows from, degrees true, and its speed, kt. A
+/// placeholder until the weather comes from data or from a generated
+/// field: a light breeze from the north-west, the Bay Area's prevailing
+/// sea breeze, nearly down Palo Alto's runway 31, so that the default
+/// take-off has a light headwind and almost no crosswind, and the water
+/// is not the mirror a dead calm makes it. `sim::atmosphere::Weather::STANDARD`
+/// stays calm: the flight model's tests and the handbook's figures are
+/// flown in still air.
+pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
+
+/// `DEFAULT_WIND` as the air's velocity, north, east and down, m/s.
+pub fn default_wind() -> glam::DVec3 {
+    sim::atmosphere::Weather::wind_from(DEFAULT_WIND.0.to_radians(), DEFAULT_WIND.1 * crate::menus::KNOT)
 }
 
 /// The widest and the tallest canvas `pixels` may ask for: what WebGPU
