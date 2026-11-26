@@ -2,14 +2,14 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-580.65.6.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-580.65.6.0)",
     "driver": "NVIDIA 580.65.6.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 1862150,
   "draw_calls": 260,
-  "memory_mib": 304,
+  "memory_mib": 305,
   "bytes_written": 58083332,
   "overdraw": 1.53,
   "fragment_operations": null,
@@ -75,15 +75,15 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 626,
-      "texture_reads": 9,
+      "operations": 922,
+      "texture_reads": 11,
       "coverage": 1.0
     },
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 622,
-      "texture_reads": 9,
+      "operations": 918,
+      "texture_reads": 11,
       "coverage": 1.0
     },
     {
@@ -103,21 +103,21 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 1229,
+      "operations": 1233,
       "texture_reads": 14,
       "coverage": 1.235
     },
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 476,
+      "operations": 494,
       "texture_reads": 12,
       "coverage": 0.059
     },
     {
       "name": "sky",
       "pass": "scene",
-      "operations": 179,
+      "operations": 181,
       "texture_reads": 2,
       "coverage": 0.231
     },
@@ -131,7 +131,7 @@
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 215,
+      "operations": 233,
       "texture_reads": 5,
       "coverage": 1.0
     },
