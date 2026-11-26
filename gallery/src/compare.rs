@@ -51,13 +51,14 @@ fn main() -> io::Result<()> {
             Ok(old) => {
                 // Pictures of different sizes cannot be compared, and
                 // are different.
-                let share = gallery::difference(&old, &new).unwrap_or(1.0);
-                if share <= gallery::SAME && cli.against.is_none() {
+                let difference = gallery::difference(&old, &new);
+                if difference.as_ref().is_ok_and(gallery::Difference::same) && cli.against.is_none() {
                     continue;
                 }
+                let what = difference.map_or_else(|e| e, |d| d.to_string());
                 let both = gallery::side_by_side(&old, &new).map_err(io::Error::other)?;
                 let left = cli.against.as_ref().map_or("reference".to_string(), |other| format!("{other} reference"));
-                (format!("{:.2}% of pixels differ; {left} left, new right", share * 100.0), both)
+                (format!("{what}; {left} left, new right"), both)
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => ("new, no reference".to_string(), new),
             Err(e) => return Err(e),

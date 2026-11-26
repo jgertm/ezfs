@@ -54,16 +54,15 @@ fn matches_its_reference() {
         input("RENDERER"),
         input("PICTURE")
     );
-    let share = gallery::difference(
+    let difference = gallery::difference(
         &fs::read(&reference).expect("the reference picture"),
         &fs::read(input("PICTURE")).expect("the picture"),
     )
     .expect("comparable pictures");
-    println!("{:.3}% of pixels differ", share * 100.0);
+    println!("{difference}");
     assert!(
-        share <= gallery::SAME,
-        "{:.2}% of pixels differ from {reference}.{} If the change is intended: bazelisk run //gallery:accept",
-        share * 100.0,
+        difference.same(),
+        "{difference}, against {reference}.{} If the change is intended: bazelisk run //gallery:accept",
         drawn_elsewhere()
     );
 }

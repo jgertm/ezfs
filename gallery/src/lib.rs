@@ -321,11 +321,21 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
     check
 }
 
-/// The largest share of differing pixels that still counts as the same
-/// picture. Above zero because Chrome's software rasteriser is not
-/// bit-exact across machines, and two GPUs or drivers differ at a few
-/// pixels on the edges of triangles.
-pub const SAME: f64 = 0.002;
+/// The largest share of differing pixels (`CHANNEL_TOLERANCE`) that
+/// still counts as the same picture: 184 pixels of the gallery's 1280 by
+/// 720, a patch 14 pixels square. Above zero because a picture is not
+/// quite bit-exact from one drawing to the next, nor between GPUs and
+/// drivers, on the edges of triangles: an RTX 3060 drawing the gallery
+/// again differs from its references in at most 0.005 % of pixels by
+/// more than 4 levels (kpao-cockpit), and in none at all in most scenes.
+pub const SAME: f64 = 0.0002;
+
+/// The most the mean of a channel may move, of 255, and still be the
+/// same picture. Differences of drawing are scattered and of either
+/// sign, and come to a thousandth of a level on average; a change of
+/// exposure, colour or haze moves the whole picture one way, and may be
+/// too small at each pixel to count.
+pub const SHIFT: f64 = 0.1;
 
 /// Decodes a PNG to its width and its pixels as RGB, row by row.
 pub fn pixels(file: &[u8]) -> Result<(usize, Vec<[u8; 3]>), String> {
@@ -346,11 +356,41 @@ pub fn pixels(file: &[u8]) -> Result<(usize, Vec<[u8; 3]>), String> {
 }
 
 /// A channel differing by more than this, of 255, makes a pixel different.
-pub const CHANNEL_TOLERANCE: u8 = 12;
+pub const CHANNEL_TOLERANCE: u8 = 4;
 
-/// The fraction of pixels that differ between two pictures, or an error
-/// if they cannot be compared.
-pub fn difference(a: &[u8], b: &[u8]) -> Result<f64, String> {
+/// How two pictures differ.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Difference {
+    /// The share of pixels with a channel more than `CHANNEL_TOLERANCE`
+    /// apart.
+    pub share: f64,
+    /// How far the mean of each channel moved, red, green and blue, of
+    /// 255: the second picture's less the first's.
+    pub shift: [f64; 3],
+}
+
+impl Difference {
+    /// Whether the two are the same picture: few pixels differ, and the
+    /// picture as a whole has not moved.
+    pub fn same(&self) -> bool {
+        self.share <= SAME && self.shift.iter().all(|s| s.abs() <= SHIFT)
+    }
+}
+
+impl std::fmt::Display for Difference {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let [r, g, b] = self.shift;
+        write!(
+            f,
+            "{:.3}% of pixels differ (the same picture allows {:.3}%), the mean moved by {r:+.3} {g:+.3} {b:+.3} levels (allows {SHIFT})",
+            self.share * 100.0,
+            SAME * 100.0
+        )
+    }
+}
+
+/// How two pictures differ, or an error if they cannot be compared.
+pub fn difference(a: &[u8], b: &[u8]) -> Result<Difference, String> {
     let (width_a, a) = pixels(a)?;
     let (width_b, b) = pixels(b)?;
     if width_a != width_b || a.len() != b.len() {
@@ -361,7 +401,9 @@ pub fn difference(a: &[u8], b: &[u8]) -> Result<f64, String> {
         .zip(&b)
         .filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > CHANNEL_TOLERANCE))
         .count();
-    Ok(differing as f64 / a.len() as f64)
+    let n = a.len().max(1) as f64;
+    let shift = [0, 1, 2].map(|c| a.iter().zip(&b).map(|(p, q)| q[c] as f64 - p[c] as f64).sum::<f64>() / n);
+    Ok(Difference { share: differing as f64 / n, shift })
 }
 
 /// The gap between the two pictures of `side_by_side`, pixels.
@@ -533,6 +575,61 @@ mod tests {
         let mut untimed = benchmark(2e-6);
         untimed.runs.iter_mut().for_each(|run| run.result.gpu_total_ms = None);
         assert_eq!(record(&counts(Some(1.2)), &DrawnOn::default(), &[("phone".to_string(), untimed)]).predicted, []);
+    }
+
+    /// A picture of the gallery's size, as a PNG file: a grey
+    /// gradient, with what `paint` does to each pixel (x, y, colour).
+    fn gradient(paint: impl Fn(usize, usize, [u8; 3]) -> [u8; 3]) -> Vec<u8> {
+        let (width, height) = (1280, 720);
+        let mut data = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let grey = (40 + (x + y) % 160) as u8;
+                data.extend(paint(x, y, [grey, grey, grey]));
+            }
+        }
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, width as u32, height as u32);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&data).unwrap();
+        writer.finish().unwrap();
+        file
+    }
+
+    #[test]
+    fn noise_of_drawing_is_the_same_picture() {
+        let reference = gradient(|_, _, c| c);
+        // A level up or down at one pixel in a hundred, and a few edge
+        // pixels far off: what drawing again does.
+        let noisy = gradient(|x, y, c| {
+            let n = x * 7 + y * 13;
+            if n % 100 == 0 {
+                c.map(|v| if n % 200 == 0 { v + 1 } else { v - 1 })
+            } else if x < 20 && y < 2 {
+                [255; 3]
+            } else {
+                c
+            }
+        });
+        let d = difference(&reference, &noisy).unwrap();
+        assert!(d.same(), "{d}");
+    }
+
+    #[test]
+    fn a_small_change_or_a_slight_shift_of_the_whole_is_not() {
+        let reference = gradient(|_, _, c| c);
+        // The picture a fraction of a stop brighter: 3 levels everywhere,
+        // under the tolerance at every pixel.
+        let brighter = difference(&reference, &gradient(|_, _, c| c.map(|v| v + 3))).unwrap();
+        assert!(!brighter.same() && brighter.share == 0.0, "{brighter}");
+        // A warmer cast.
+        let warmer = difference(&reference, &gradient(|_, _, [r, g, b]| [r + 1, g, b - 1])).unwrap();
+        assert!(!warmer.same(), "{warmer}");
+        // Something 20 pixels square gone: a wheel, a runway number.
+        let gone = difference(&reference, &gradient(|x, y, c| if x < 20 && y < 20 { [0; 3] } else { c })).unwrap();
+        assert!(!gone.same(), "{gone}");
     }
 
     #[test]

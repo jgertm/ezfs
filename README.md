@@ -194,7 +194,7 @@ under `--against`:
 
 The renderers differ in the last bits of colour: today in at most 0.11%
 of a picture's pixels, on the edges of the aircraft and of distant
-ridges, within the 0.2% the tests allow. They have two sets all the same:
+ridges. They have two sets all the same:
 a picture is held to what the same renderer drew, and a different GPU or
 driver could take them further apart. (They differed in up to 1% until
 the ground's noise was hashed in integers: in floating point, NVIDIA's
@@ -223,6 +223,18 @@ The tests that drive Chrome, `//app:*_test`, `//gallery:bench_test` and
 
 Each scene has a test, `//gallery:<scene>_test`, that fails when the
 picture no longer matches its reference or drawing it is over budget.
+A picture matches (`gallery::difference`) when at most 0.02% of its
+pixels (184, a patch 14 pixels square) have a channel more than 4 levels
+of 255 from the reference's, and the mean of no channel has moved by
+more than 0.1 of a level. The first allows for what drawing again
+changes on the edges of triangles: on the RTX 3060, at most 0.005% of
+pixels by more than 4 levels, and in most scenes not one pixel, though
+the references were drawn by driver 580.82 and the pictures by 580.65. The
+second catches what is too small at each pixel to count but moves the
+whole picture: a change of exposure, colour or haze. (Until 2026-11-26
+a pixel had to differ by more than 12 levels and 0.2% of them could:
+a quarter of a stop's change of exposure passed, as did anything 40
+pixels square.)
 When a picture changes on purpose, look at the new one and accept it.
 `//gallery:compare` writes, for every scene that no longer matches, one
 PNG with the reference on the left and the new picture on the right, and
