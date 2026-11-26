@@ -341,6 +341,7 @@ fn run(command: Command) -> Result<(), String> {
             let paging = Paging {
                 page_levels: &page_levels,
                 leaf_level: leaf,
+                extension: "ter",
             };
             pages::write(&out, block, leaf, &paging, &HashMap::new())
         }
@@ -395,6 +396,7 @@ fn run(command: Command) -> Result<(), String> {
             let paging = Paging {
                 page_levels: &page_levels,
                 leaf_level: leaf,
+                extension: "ter",
             };
             pages::write(&out, top, block_level - 1, &paging, &pages::blocks(&dirs)?)
         }

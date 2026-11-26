@@ -1,0 +1,29 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+# Cuts the roads and railways of an OpenStreetMap file into tiles
+# (//road). Run by the rule in //road:defs.bzl, not by hand.
+rust_binary(
+    name = "paver",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//landmark",
+        "//road",
+        "//terrain",
+        "//tiler:indexing",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:osmpbf",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "paver_test",
+    size = "small",
+    crate = ":paver",
+    edition = "2024",
+)

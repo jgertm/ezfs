@@ -81,7 +81,13 @@ impl TileId {
 
     /// File path of this tile, relative to the directory of its root.
     pub fn path(self) -> String {
-        format!("{}/{}/{}.ter", self.level, self.x, self.y)
+        self.file("ter")
+    }
+
+    /// File path of what a set with files of another kind holds for
+    /// this tile: `<level>/<x>/<y>.<extension>`.
+    pub fn file(self, extension: &str) -> String {
+        format!("{}/{}/{}.{extension}", self.level, self.x, self.y)
     }
 
     /// File path of the index page rooted at this tile, beside the

@@ -117,10 +117,24 @@ pub struct TileSet {
     /// The levels index pages are rooted at: the root level first, then
     /// downwards, the block level among them.
     pub page_levels: Vec<u8>,
+    /// The extension of the set's files: "ter" for terrain tiles, which
+    /// is what a set holds unless it says otherwise. The index is the
+    /// same for anything cut along the quadtree: the roads' tiles
+    /// (`road`) are a set with "road".
+    #[serde(default = "terrain_extension", skip_serializing_if = "is_terrain_extension")]
+    pub extension: String,
     /// (x, y) of each root tile, at `root_level`, and the digest of the
     /// page rooted there.
     #[serde(with = "roots")]
     pub roots: BTreeMap<(u32, u32), Digest>,
+}
+
+fn terrain_extension() -> String {
+    "ter".into()
+}
+
+fn is_terrain_extension(extension: &String) -> bool {
+    extension == "ter"
 }
 
 /// Root tiles as they are written: a list of `{"x", "y", "page"}`.
@@ -310,7 +324,7 @@ impl TileSet {
     }
 
     fn tile_path(&self, id: TileId) -> String {
-        format!("{}/{}/{}", self.dir, self.directory(id), id.path())
+        format!("{}/{}/{}", self.dir, self.directory(id), id.file(&self.extension))
     }
 
     fn page_path(&self, page: TileId) -> String {
@@ -562,6 +576,7 @@ pub(crate) mod testing {
             block_level,
             leaf_level,
             page_levels,
+            extension: "ter".into(),
             roots: roots.iter().map(|&root| (root, Digest([0; 8]))).collect(),
         }
     }

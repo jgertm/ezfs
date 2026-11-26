@@ -22,6 +22,15 @@ pub struct Paging<'a> {
     pub page_levels: &'a [u8],
     /// The finest level of the set.
     pub leaf_level: u8,
+    /// The extension of the set's files: "ter" for terrain tiles.
+    pub extension: &'a str,
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(path, bytes))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The digest of a file, or `None` if there is no such file.
@@ -77,11 +86,11 @@ pub fn write(
         for root in top.descendants(level) {
             // A page is there for its root tile; without one, nothing
             // is below.
-            if digest(&dir.join(root.path()))?.is_none() {
+            if digest(&dir.join(root.file(paging.extension)))?.is_none() {
                 continue;
             }
             let tiles = Page::tile_ids(root, levels)
-                .map(|id| digest(&dir.join(id.path())))
+                .map(|id| digest(&dir.join(id.file(paging.extension))))
                 .collect::<Result<Vec<_>, _>>()?;
             let pages = Page::child_ids(root, levels)
                 .filter(|_| children)
@@ -92,7 +101,7 @@ pub fn write(
                 .collect::<Result<Vec<_>, _>>()?;
             let page = Page::new(root, levels, tiles, pages)
                 .map_err(|e| format!("page {}/{}/{}: {e}", root.level, root.x, root.y))?;
-            crate::write(&dir.join(root.page_path()), &page.encode())?;
+            write_file(&dir.join(root.page_path()), &page.encode())?;
         }
     }
     Ok(())

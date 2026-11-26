@@ -1,0 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Roads and railways as data: what a way of OpenStreetMap is taken to
+# be, the rules that fill what its tags leave open, the tile the page
+# fetches and the table the terrain's shader reads. No browser, GPU or
+# file system dependencies: the build tool (//paver), the page and the
+# tests all use it.
+rust_library(
+    name = "road",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//terrain",
+        "@crates//:miniz_oxide",
+    ],
+)
+
+rust_test(
+    name = "road_test",
+    size = "small",
+    crate = ":road",
+    edition = "2024",
+)
+
+exports_files(["defs.bzl"])

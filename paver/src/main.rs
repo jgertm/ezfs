@@ -1,0 +1,175 @@
+//! Cuts the roads and railways of an OpenStreetMap file into tiles.
+//! `road` says what a tile is and what the rules are; `road/defs.bzl`
+//! runs this.
+
+mod network;
+mod osm;
+mod report;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Parser;
+use road::{Jurisdiction, RoadTile};
+use terrain::TileId;
+use indexing::pages::{self, Paging};
+
+#[derive(Parser)]
+#[command(about = "Cuts the roads and railways of an OpenStreetMap file into tiles")]
+struct Cli {
+    /// The set's name: its directories are `<name>_<block level>_<x>_<y>`
+    /// and `<name>_top_<root level>_<x>_<y>`.
+    #[arg(long)]
+    name: String,
+    /// Whose standards the roads of the file were built to: US, US-CA.
+    #[arg(long)]
+    jurisdiction: String,
+    /// The quadtree level of the set's root tiles.
+    #[arg(long)]
+    root_level: u8,
+    /// The root tiles: x,y of each, separated by semicolons.
+    #[arg(long, value_delimiter = ';', required = true)]
+    roots: Vec<String>,
+    /// The level below which tiles are cut only under `--blocks`.
+    #[arg(long)]
+    block_level: u8,
+    /// The tiles at the block level to cut down to the leaf level.
+    #[arg(long, value_delimiter = ';', required = true)]
+    blocks: Vec<String>,
+    /// The finest level.
+    #[arg(long)]
+    leaf: u8,
+    /// Quadtree levels the set's index pages are rooted at.
+    #[arg(long, required = true, value_delimiter = ',')]
+    page_levels: Vec<u8>,
+    /// Measured bridges that are landmarks of their own
+    /// (`<name>.bridge.json`): their roads are theirs.
+    #[arg(long)]
+    bridge: Vec<PathBuf>,
+    /// The directory the set's directories are written into.
+    #[arg(long)]
+    out: PathBuf,
+    /// What was made, JSON: `report`.
+    #[arg(long)]
+    report: PathBuf,
+    /// An OpenStreetMap file, .osm.pbf.
+    osm: PathBuf,
+}
+
+fn tiles(level: u8, list: &[String]) -> Result<BTreeSet<TileId>, String> {
+    list.iter()
+        .map(|text| {
+            let (x, y) = text.split_once(',').ok_or(format!("{text}: a tile is x,y"))?;
+            let number = |n: &str| n.trim().parse::<u32>().map_err(|e| format!("{text}: {e}"));
+            Ok(TileId { level, x: number(x)?, y: number(y)? })
+        })
+        .collect()
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(path, bytes))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    let jurisdiction = Jurisdiction::named(&cli.jurisdiction)?;
+    let roots = tiles(cli.root_level, &cli.roots)?;
+    let blocks = tiles(cli.block_level, &cli.blocks)?;
+    if cli.root_level >= cli.block_level || cli.block_level > cli.leaf {
+        return Err("levels go root, block, leaf, the root above the block".into());
+    }
+    if let Some(stray) = blocks.iter().find(|block| !roots.contains(&block.ancestor(cli.root_level))) {
+        return Err(format!("block {}/{}/{} is under no root", stray.level, stray.x, stray.y));
+    }
+    let bridges = cli
+        .bridge
+        .iter()
+        .map(|path| {
+            let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            landmark::bridge::Bridge::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let region = network::Region { root_level: cli.root_level, roots: &roots, block_level: cli.block_level, blocks: &blocks };
+    let (mut ways, spans, mut counts) = osm::ways(&cli.osm, jurisdiction, &region)?;
+    for bridge in &bridges {
+        counts.landmark_ways += network::join(&mut ways, bridge, &spans);
+    }
+    network::chain(&mut ways);
+
+    // Each level's tiles, then which exist: those with a line, and
+    // every tile above one, since a tile exists only if its parent
+    // does. The roots always do.
+    let mut made: BTreeMap<TileId, RoadTile> = BTreeMap::new();
+    for level in cli.root_level..=cli.leaf {
+        for (id, lines) in network::cut(&ways, level, &region) {
+            made.insert(id, RoadTile { id, lines });
+        }
+    }
+    for id in made.keys().copied().collect::<Vec<_>>() {
+        for level in cli.root_level..id.level {
+            made.entry(id.ancestor(level)).or_insert_with(|| RoadTile { id: id.ancestor(level), lines: Vec::new() });
+        }
+    }
+    for &root in &roots {
+        made.entry(root).or_insert_with(|| RoadTile { id: root, lines: Vec::new() });
+    }
+
+    let directory = |id: TileId| {
+        if id.level >= cli.block_level {
+            let block = id.ancestor(cli.block_level);
+            format!("{}_{}_{}_{}", cli.name, block.level, block.x, block.y)
+        } else {
+            let root = id.ancestor(cli.root_level);
+            format!("{}_top_{}_{}_{}", cli.name, root.level, root.x, root.y)
+        }
+    };
+    // Every directory the build expects is there, with or without roads.
+    for &id in roots.iter().chain(&blocks) {
+        let dir = cli.out.join(directory(id));
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+
+    // Deflating is most of the work: on every core.
+    let all: Vec<&RoadTile> = made.values().collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let files: Vec<Vec<u8>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = all
+            .chunks(all.len().div_ceil(threads).max(1))
+            .map(|chunk| scope.spawn(move || chunk.iter().map(|tile| tile.encode()).collect::<Vec<_>>()))
+            .collect();
+        handles.into_iter().flat_map(|handle| handle.join().expect("encoding does not panic")).collect()
+    });
+    for (tile, file) in all.iter().zip(&files) {
+        write(&cli.out.join(directory(tile.id)).join(tile.id.file(road::EXTENSION)), file)?;
+    }
+
+    let paging = Paging { page_levels: &cli.page_levels, leaf_level: cli.leaf, extension: road::EXTENSION };
+    let block_dirs: Vec<PathBuf> = blocks.iter().map(|&block| cli.out.join(directory(block))).collect();
+    for (&block, dir) in blocks.iter().zip(&block_dirs) {
+        pages::write(dir, block, cli.leaf, &paging, &HashMap::new())?;
+    }
+    let below = pages::blocks(&block_dirs)?;
+    for &root in &roots {
+        pages::write(&cli.out.join(directory(root)), root, cli.block_level - 1, &paging, &below)?;
+    }
+
+    let report = report::Report::new(jurisdiction, osm::snapshot(&cli.osm)?, counts, &ways, &all, &files);
+    let mut json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+    json.push('\n');
+    write(&cli.report, json.as_bytes())
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("paver: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}

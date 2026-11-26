@@ -36,6 +36,26 @@ rust_library(
     deps = ["@crates//:tiff"],
 )
 
+# How a directory of tiles gets its index pages, and how the root of an
+# index is made from the top pages, for other build tools that cut
+# something along the quadtree: the roads' tiles (//paver).
+rust_library(
+    name = "indexing",
+    srcs = [
+        "src/index.rs",
+        "src/indexing.rs",
+        "src/pages.rs",
+    ],
+    crate_root = "src/indexing.rs",
+    edition = "2024",
+    visibility = ["//paver:__pkg__"],
+    deps = [
+        "//terrain",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
 rust_test(
     name = "tiler_test",
     size = "small",

@@ -1,0 +1,15 @@
+[package]
+name = "paver"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clap = { workspace = true }
+geodesy = { path = "../geodesy" }
+glam = { workspace = true }
+landmark = { path = "../landmark" }
+osmpbf = { workspace = true }
+road = { path = "../road" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+terrain = { path = "../terrain" }

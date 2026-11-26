@@ -36,7 +36,14 @@ struct SetLayout {
     block_level: u8,
     leaf_level: u8,
     page_levels: Vec<u8>,
+    /// The extension of the set's files; "ter" unless given.
+    #[serde(default = "terrain_extension")]
+    extension: String,
     roots: Vec<(u32, u32)>,
+}
+
+fn terrain_extension() -> String {
+    "ter".into()
 }
 
 /// The root of the index for `layout`, with the top pages found in
@@ -56,6 +63,7 @@ pub fn build(layout: &str, dirs: &[PathBuf]) -> Result<String, String> {
             block_level: set.block_level,
             leaf_level: set.leaf_level,
             page_levels: set.page_levels,
+            extension: set.extension,
             roots: set.roots.into_iter().map(|root| (root, Digest([0; 8]))).collect(),
         };
         let pages: Vec<Digest> = set
@@ -107,6 +115,7 @@ mod tests {
         let paging = Paging {
             page_levels: &PAGE_LEVELS,
             leaf_level: LEAF_LEVEL,
+            extension: "ter",
         };
         let blocks: Vec<PathBuf> = roots()
             .flat_map(|root| root.descendants(BLOCK_LEVEL))

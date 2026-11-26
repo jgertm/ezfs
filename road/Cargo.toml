@@ -1,0 +1,9 @@
+[package]
+name = "road"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+geodesy = { path = "../geodesy" }
+miniz_oxide = { workspace = true }
+terrain = { path = "../terrain" }

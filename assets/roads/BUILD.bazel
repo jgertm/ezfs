@@ -1,0 +1,33 @@
+load("//road:defs.bzl", "road_tiles")
+
+# The roads and railways the page draws on the terrain: OpenStreetMap's,
+# over the box of the `bay_area` terrain down to its finest level, and
+# over the four tiles of the world's finest level that hold that box
+# for the motorways seen from far off. README, Roads.
+road_tiles(
+    name = "roads",
+    src = "@openstreetmap//:norcal",
+    block_level = 8,
+    blocks = [
+        "%d,%d" % (x, y)
+        for y in [180, 181, 182]
+        for x in [81, 82, 83]
+    ],
+    # The Dumbarton Bridge has a model of its own.
+    bridges = ["//assets/landmarks:dumbarton_bridge"],
+    jurisdiction = "US-CA",
+    leaf_level = 13,
+    root_level = 7,
+    roots = [
+        "%d,%d" % (x, y)
+        for y in [90, 91]
+        for x in [40, 41]
+    ],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "report",
+    srcs = [":roads"],
+    output_group = "report",
+)

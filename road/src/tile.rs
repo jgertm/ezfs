@@ -1,0 +1,387 @@
+//! A tile of roads: every line that comes within reach of one tile of
+//! the quadtree, at that tile's level of detail.
+//!
+//! # Coordinates
+//!
+//! A point is two whole numbers on a lattice of `UNITS` steps to the
+//! tile's side, counted east and north from the tile's south-west
+//! corner. The lattice of level `L + 1` is that of level `L` halved,
+//! and all tiles of a level share one lattice, so a point two tiles
+//! hold has the same place in both. At level 13 a step is 0.15 m.
+//! Lines run on past the tile's edges as far as they matter to it;
+//! such points lie below 0 or above `UNITS`.
+//!
+//! # The file
+//!
+//! | bytes | content                                  |
+//! |-------|------------------------------------------|
+//! | 4     | magic, "FSRD"                            |
+//! | 1     | format version                           |
+//! | 1     | level                                    |
+//! | 2     | zero                                     |
+//! | 4     | x, little endian                         |
+//! | 4     | y, little endian                         |
+//! | 4     | length of the body, inflated             |
+//! | rest  | the body, deflated                       |
+//!
+//! The body is the number of lines and then each line; whole numbers
+//! are LEB128 varints, signed ones zigzagged first:
+//!
+//! | size   | content                                                    |
+//! |--------|------------------------------------------------------------|
+//! | 1      | class (`Class`)                                            |
+//! | 1      | surface (`Surface`)                                        |
+//! | 1      | style of paint (`Style`)                                   |
+//! | 1      | lanes in all                                               |
+//! | 1      | flags: 1 one way; 2, 4, 8 the width, the lanes, the surface were tagged |
+//! | 1      | the coarsest level the line is in (`rules::min_level`)     |
+//! | 1, 1   | shoulders left and right, units of 0.05 m                  |
+//! | varint | width, shoulders included, units of 0.05 m                 |
+//! | 4      | chain, little endian                                       |
+//! | varint | distance along the way at the line's first point, 0.1 m    |
+//! | varint | number of points                                           |
+//! | varints| each point's east and north, as differences from the point before (the first from 0, 0) |
+//!
+//! `chain` is the same number for ways that run on into each other
+//! (`paver`): the shader lets a road's paint stop where another chain
+//! crosses it, and not where one way of a road ends and the next
+//! begins. The distance along the way is what keeps a broken line's
+//! stripes in step from tile to tile.
+//!
+//! A tile is a database derived from OpenStreetMap, under the Open
+//! Database License; `ATTRIBUTION` is its notice. README, Roads.
+
+use geodesy::WGS84;
+use terrain::TileId;
+
+use crate::class::{Class, Surface};
+use crate::rules::Style;
+
+const MAGIC: &[u8; 4] = b"FSRD";
+const VERSION: u8 = 1;
+const HEADER: usize = 20;
+
+/// Lattice steps along a tile's side.
+pub const UNITS: i32 = 16384;
+
+/// Which of a line's numbers its way's tags gave; the others are
+/// rules (`rules`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Basis {
+    pub width: bool,
+    pub lanes: bool,
+    pub surface: bool,
+}
+
+/// A piece of a way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub class: Class,
+    pub surface: Surface,
+    pub style: Style,
+    pub lanes: u8,
+    pub one_way: bool,
+    pub basis: Basis,
+    pub min_level: u8,
+    /// The paved width and, of it, the shoulders left and right, m.
+    pub width: f32,
+    pub shoulders: [f32; 2],
+    pub chain: u32,
+    /// Distance along the way at the first point, m.
+    pub start: f32,
+    /// East and north on the tile's lattice.
+    pub points: Vec<[i32; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoadTile {
+    pub id: TileId,
+    pub lines: Vec<Line>,
+}
+
+/// Degrees to a lattice step at a level.
+pub fn step(level: u8) -> f64 {
+    TileId::size_at(level) / UNITS as f64
+}
+
+/// A point's place on the lattice of a level, counted from the
+/// antimeridian and the south pole: east, north.
+pub fn lattice(level: u8, lat: f64, lon: f64) -> [i64; 2] {
+    let step = step(level);
+    [((lon + 180.0) / step).round() as i64, ((lat + 90.0) / step).round() as i64]
+}
+
+/// Metres to a degree of longitude and of latitude at a latitude given
+/// in degrees, on the ellipsoid.
+pub fn metres_per_degree(lat: f64) -> [f64; 2] {
+    let lat = lat.to_radians();
+    [
+        (WGS84.normal_radius(lat) * lat.cos()).to_radians(),
+        WGS84.meridian_radius(lat).to_radians(),
+    ]
+}
+
+impl RoadTile {
+    /// The lattice coordinates of the tile's south-west corner.
+    pub fn corner(id: TileId) -> [i64; 2] {
+        [id.x as i64 * UNITS as i64, id.y as i64 * UNITS as i64]
+    }
+
+    /// Latitude and longitude of a point of the tile's lattice, degrees.
+    pub fn position(&self, point: [i32; 2]) -> (f64, f64) {
+        let step = step(self.id.level);
+        (self.id.south() + point[1] as f64 * step, self.id.west() + point[0] as f64 * step)
+    }
+
+    /// A latitude and longitude on the tile's lattice, not rounded.
+    pub fn place(&self, lat: f64, lon: f64) -> [f64; 2] {
+        let step = step(self.id.level);
+        [(lon - self.id.west()) / step, (lat - self.id.south()) / step]
+    }
+
+    /// Metres to a lattice step, east and north, at a latitude.
+    pub fn metres(&self, lat: f64) -> [f64; 2] {
+        let step = step(self.id.level);
+        metres_per_degree(lat).map(|m| m * step)
+    }
+
+    /// The lines whose pavement a point is on, each with how far the
+    /// point is from its middle, m: to the right of it positive.
+    pub fn at(&self, lat: f64, lon: f64) -> Vec<(&Line, f64)> {
+        self.near(lat, lon, 0.0)
+    }
+
+    /// The lines whose pavement comes within `margin` metres of a point.
+    pub fn near(&self, lat: f64, lon: f64, margin: f64) -> Vec<(&Line, f64)> {
+        let metres = self.metres(lat);
+        let p = self.place(lat, lon);
+        let mut found = Vec::new();
+        for line in &self.lines {
+            let offset = line
+                .points
+                .windows(2)
+                .map(|pair| {
+                    let a = [(pair[0][0] as f64 - p[0]) * metres[0], (pair[0][1] as f64 - p[1]) * metres[1]];
+                    let b = [(pair[1][0] as f64 - p[0]) * metres[0], (pair[1][1] as f64 - p[1]) * metres[1]];
+                    let e = [b[0] - a[0], b[1] - a[1]];
+                    let along = (-(a[0] * e[0] + a[1] * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-12)).clamp(0.0, 1.0);
+                    let nearest = [a[0] + e[0] * along, a[1] + e[1] * along];
+                    // The point is at the origin: right of the line
+                    // where the line passes it anticlockwise.
+                    let side = if e[0] * nearest[1] - e[1] * nearest[0] >= 0.0 { 1.0 } else { -1.0 };
+                    side * nearest[0].hypot(nearest[1])
+                })
+                .min_by(|a: &f64, b: &f64| a.abs().total_cmp(&b.abs()));
+            if let Some(offset) = offset.filter(|o| o.abs() <= line.width as f64 / 2.0 + margin) {
+                found.push((line, offset));
+            }
+        }
+        found
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut body = Vec::new();
+        varint(&mut body, self.lines.len() as u64);
+        for line in &self.lines {
+            let flags = line.one_way as u8 | (line.basis.width as u8) << 1 | (line.basis.lanes as u8) << 2 | (line.basis.surface as u8) << 3;
+            let twentieth = |m: f32| (m * 20.0).round();
+            body.extend([line.class as u8, line.surface as u8, line.style as u8, line.lanes, flags, line.min_level]);
+            body.extend(line.shoulders.map(|s| twentieth(s).clamp(0.0, 255.0) as u8));
+            varint(&mut body, twentieth(line.width) as u64);
+            body.extend(line.chain.to_le_bytes());
+            varint(&mut body, (line.start * 10.0).round() as u64);
+            varint(&mut body, line.points.len() as u64);
+            let mut last = [0i32; 2];
+            for point in &line.points {
+                for axis in 0..2 {
+                    varint(&mut body, zigzag(point[axis] as i64 - last[axis] as i64));
+                }
+                last = *point;
+            }
+        }
+        let mut file = Vec::with_capacity(HEADER + body.len() / 2);
+        file.extend(MAGIC);
+        file.extend([VERSION, self.id.level, 0, 0]);
+        file.extend(self.id.x.to_le_bytes());
+        file.extend(self.id.y.to_le_bytes());
+        file.extend((body.len() as u32).to_le_bytes());
+        file.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
+        file
+    }
+
+    pub fn decode(file: &[u8]) -> Result<RoadTile, String> {
+        if file.len() < HEADER || &file[..4] != MAGIC {
+            return Err("not a tile of roads".into());
+        }
+        if file[4] != VERSION {
+            return Err(format!("unsupported format version {}", file[4]));
+        }
+        let word = |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
+        let id = TileId { level: file[5], x: word(8), y: word(12) };
+        let length = word(16) as usize;
+        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER..], length).map_err(|e| format!("inflating: {e}"))?;
+        if body.len() != length {
+            return Err("corrupt: the body is not as long as the header says".into());
+        }
+        let mut read = Reader { bytes: &body, at: 0 };
+        let count = read.varint()? as usize;
+        let mut lines = Vec::with_capacity(count.min(1 << 16));
+        for _ in 0..count {
+            let [class, surface, style, lanes, flags, min_level, left, right] = read.take::<8>()?;
+            let width = read.varint()? as f32 / 20.0;
+            let chain = u32::from_le_bytes(read.take::<4>()?);
+            let start = read.varint()? as f32 / 10.0;
+            let points_count = read.varint()? as usize;
+            let mut points = Vec::with_capacity(points_count.min(1 << 16));
+            let mut last = [0i64; 2];
+            for _ in 0..points_count {
+                for slot in &mut last {
+                    *slot += unzigzag(read.varint()?);
+                }
+                let point = [i32::try_from(last[0]), i32::try_from(last[1])];
+                match point {
+                    [Ok(east), Ok(north)] => points.push([east, north]),
+                    _ => return Err("corrupt: a point is off the lattice".into()),
+                }
+            }
+            lines.push(Line {
+                class: Class::from_u8(class).ok_or(format!("unknown class {class}"))?,
+                surface: Surface::from_u8(surface).ok_or(format!("unknown surface {surface}"))?,
+                style: Style::from_u8(style).ok_or(format!("unknown style {style}"))?,
+                lanes,
+                one_way: flags & 1 != 0,
+                basis: Basis { width: flags & 2 != 0, lanes: flags & 4 != 0, surface: flags & 8 != 0 },
+                min_level,
+                width,
+                shoulders: [left as f32 / 20.0, right as f32 / 20.0],
+                chain,
+                start,
+                points,
+            });
+        }
+        if read.at != body.len() {
+            return Err("corrupt: bytes after the last line".into());
+        }
+        Ok(RoadTile { id, lines })
+    }
+}
+
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)) as u64
+}
+
+fn unzigzag(v: u64) -> i64 {
+    (v >> 1) as i64 ^ -((v & 1) as i64)
+}
+
+fn varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        let slice = self.bytes.get(self.at..self.at + N).ok_or("corrupt: the body ends early")?;
+        self.at += N;
+        Ok(slice.try_into().expect("N bytes"))
+    }
+
+    fn varint(&mut self) -> Result<u64, String> {
+        let mut value = 0u64;
+        for shift in (0..64).step_by(7) {
+            let [byte] = self.take::<1>()?;
+            value |= ((byte & 0x7f) as u64) << shift;
+            if byte & 0x80 == 0 {
+                return Ok(value);
+            }
+        }
+        Err("corrupt: a number runs on".into())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn line(class: Class, width: f32, points: &[[i32; 2]]) -> Line {
+        Line {
+            class,
+            surface: Surface::usual(class),
+            style: Style::Plain,
+            lanes: 2,
+            one_way: false,
+            basis: Basis::default(),
+            min_level: 11,
+            width,
+            shoulders: [0.0; 2],
+            chain: 7,
+            start: 0.0,
+            points: points.to_vec(),
+        }
+    }
+
+    pub fn tile(lines: Vec<Line>) -> RoadTile {
+        RoadTile { id: TileId::containing(13, 37.4611, -122.115), lines }
+    }
+
+    #[test]
+    fn round_trips() {
+        let mut motorway = line(Class::Motorway, 24.4, &[[-300, 20], [8000, 9000], [20000, 16384]]);
+        motorway.style = Style::UsCaHighway;
+        motorway.lanes = 5;
+        motorway.one_way = true;
+        motorway.basis = Basis { width: false, lanes: true, surface: true };
+        motorway.shoulders = [3.05, 3.05];
+        motorway.chain = 0xdead_beef;
+        motorway.start = 1234.5;
+        let tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]])]);
+        assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
+        let empty = RoadTile { id: tile.id, lines: Vec::new() };
+        assert_eq!(RoadTile::decode(&empty.encode()), Ok(empty));
+    }
+
+    #[test]
+    fn rejects_other_files() {
+        assert!(RoadTile::decode(b"not a tile of roads at all").is_err());
+        let mut file = tile(vec![line(Class::Street, 10.0, &[[0, 0], [100, 100]])]).encode();
+        let whole = file.clone();
+        file[4] = 9;
+        assert!(RoadTile::decode(&file).is_err());
+        assert!(RoadTile::decode(&whole[..whole.len() - 3]).is_err());
+    }
+
+    #[test]
+    fn a_point_is_on_a_road_within_half_its_width() {
+        // A street 10 m wide running north through the middle.
+        let tile = tile(vec![line(Class::Street, 10.0, &[[8192, 0], [8192, 16384]])]);
+        let (lat, lon) = tile.position([8192, 8192]);
+        let east = |metres: f64| lon + metres / metres_per_degree(lat)[0];
+        assert_eq!(tile.at(lat, lon).len(), 1);
+        let right = tile.at(lat, east(4.0));
+        assert!((right[0].1 - 4.0).abs() < 0.01, "{}", right[0].1);
+        assert!((tile.at(lat, east(-4.0))[0].1 + 4.0).abs() < 0.01);
+        assert!(tile.at(lat, east(6.0)).is_empty());
+        assert_eq!(tile.near(lat, east(6.0), 2.0).len(), 1);
+    }
+
+    #[test]
+    fn lattices_nest_and_a_degree_is_as_long_as_it_is() {
+        let (lat, lon) = (37.4611, -122.115);
+        let fine = lattice(13, lat, lon);
+        let coarse = lattice(12, lat, lon);
+        assert!((fine[0] - 2 * coarse[0]).abs() <= 1 && (fine[1] - 2 * coarse[1]).abs() <= 1);
+        // A degree of latitude is 110,574 m at the equator and 111,694
+        // at the poles; of longitude 111,320 m at the equator.
+        assert!((metres_per_degree(0.0)[1] - 110_574.0).abs() < 1.0);
+        assert!((metres_per_degree(90.0)[1] - 111_694.0).abs() < 1.0);
+        assert!((metres_per_degree(0.0)[0] - 111_320.0).abs() < 1.0);
+    }
+}
