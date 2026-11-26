@@ -1648,15 +1648,15 @@ the sweeps as sweeps: a template for each cross-section and a ring of
 
 | Level | Tolerance | Drawn from | Triangles | File |
 |---|---|---|---|---|
-| 0 | 0.1 m | nearer than 280 m | 41,000 | 75 kB |
-| 1 | 0.4 m | 280 m | 23,000 | 50 kB |
-| 2 | 1.6 m | 1.1 km | 6,500 | 25 kB |
-| 3 | 6.4 m | 4.4 km | 3,800 | 17 kB |
-| 4 | 25.6 m | 18 km, to 290 km | 1,000 | 6 kB |
+| 0 | 0.1 m | nearer than 280 m | 33,146 | 74 kB |
+| 1 | 0.4 m | 280 m | 17,462 | 51 kB |
+| 2 | 1.6 m | 1.1 km | 4,601 | 24 kB |
+| 3 | 6.4 m | 4.4 km | 3,000 | 17 kB |
+| 4 | 25.6 m | 18 km, to 290 km | 784 | 6 kB |
 
 (Distances for a picture 720 pixels high and 55 degrees tall; the
 build's `<name>.landmark.json` has the exact sizes.) A flight past the
-bridge downloads 175 kB at most, less than nine terrain tiles.
+bridge downloads 172 kB at most, less than nine terrain tiles.
 
 **Who owns a landmark, and which level is drawn**
 (`landmark/src/index.rs`). Not a terrain tile: the bridge lies across
