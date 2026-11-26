@@ -47,21 +47,30 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/keeper
 state=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/keeper
 mkdir -p "$cache" "$state"
 
-# The keeper's version: a hash of everything it is built from.
+# Two hashes. The build's: everything the keeper is built from, which names
+# the binary in the cache. The keeper's own: its sources alone, which is its
+# version. Checkouts whose Cargo.lock or MODULE.bazel differ for other reasons
+# (worktrees adding a crate or a source) build their own binary but share one
+# running keeper and its rented worker; only a change to the keeper itself
+# replaces the one that is running.
 version=$(cd "$workspace" &&
+  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* |
+  sha256sum | cut -c1-16)
+build=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* Cargo.lock MODULE.bazel |
   sha256sum | cut -c1-16)
-keeper=$cache/keeper-$version
+keeper=$cache/keeper-$build
 
 if [[ ! -x $keeper ]]; then
-  echo "tools/bazel: building the keeper (once for each version of tools/keeper)" >&2
+  echo "tools/bazel: building the keeper (once for each version of what it is built from)" >&2
   # Without the remote executor, which is the keeper itself.
   "$real" "${startup[@]}" build //tools/keeper:keeper >&2
   install -m 755 "$workspace/bazel-bin/tools/keeper/keeper" "$keeper.tmp"
   mv "$keeper.tmp" "$keeper"
-  # Older versions go.
-  find "$cache" -name 'keeper-*' ! -name "keeper-$version" -delete
 fi
+# Binaries no checkout has used for a week go.
+touch "$keeper"
+find "$cache" -name 'keeper-*' -mtime +7 -delete
 
 answers() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
 
