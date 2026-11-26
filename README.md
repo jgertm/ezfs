@@ -1528,7 +1528,7 @@ not.** "Rule" means a model would have to assume it.
 | Axis in plan | lidar deck returns | 0.25 m; over the hole, the map's line, 1 m and worse |
 | Length | lidar: 2631.0 m; inventory: 2621.3 m; map: 2631 m | the lidar's deck class takes in the approach slabs: 10 m |
 | Deck width | lidar: 26.3 m; inventory: 25.9 m | 0.4 m |
-| Deck height, crossfall | lidar, 440 of 527 sections | centimetres; 1.6% to 1.9% either side |
+| Deck height, crossfall | lidar, 440 of 527 sections | centimetres; the roadway falls about 1.7% either side |
 | Deck height over the middle 440 m | interpolated | up to 1.75 m; the crest is 31.3 m above sea level, the last surveyed point 30.95 m |
 | Piers | lidar sees 10 pile caps of the steel spans, 61.0 m apart | 0.5 m along; shape of the cap's top only |
 | Other 74 piers | inventory: 15 main spans, 70 approach spans, longest 103.6 m | count and one length; positions are a rule |
@@ -1551,8 +1551,8 @@ leave 54.9 or 76.8 m.
 
 **The bridge is not in the terrain**, so it will not be drawn twice:
 3DEP is the bare earth, and under the deck it has the bay. There is no
-imagery. The causeways at both ends are in the terrain, within 0.3 m
-of the road the lidar has on them.
+imagery. The causeways at both ends are in the terrain, a few
+decimetres from the road the lidar has on them.
 
 **OpenStreetMap's licence.** OpenStreetMap is © OpenStreetMap
 contributors and comes under the Open Database License 1.0. What that
