@@ -1,3 +1,4 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//road:defs.bzl", "road_tiles")
 
 # The roads and railways the page draws on the terrain: OpenStreetMap's,
@@ -30,4 +31,38 @@ filegroup(
     name = "report",
     srcs = [":roads"],
     output_group = "report",
+)
+
+# The roads as built, read from the files the way a browser reads them.
+rust_library(
+    name = "built",
+    testonly = True,
+    srcs = ["built.rs"],
+    data = [":roads"],
+    edition = "2024",
+    deps = [
+        "//road",
+        "//terrain",
+    ],
+)
+
+# The built roads against the real world, each other and their budget.
+rust_test(
+    name = "roads_test",
+    size = "medium",
+    srcs = ["roads_test.rs"],
+    data = [
+        ":report",
+        ":roads",
+        "//assets/landmarks:dumbarton_bridge",
+    ],
+    edition = "2024",
+    deps = [
+        ":built",
+        "//geodesy",
+        "//landmark",
+        "//road",
+        "//terrain",
+        "@crates//:serde_json",
+    ],
 )

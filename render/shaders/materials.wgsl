@@ -19,6 +19,10 @@
 //   that and the 0.8 of the fresh material.
 // - Paint on steel and galvanized steel are a mid grey and a dull zinc
 //   grey: chosen.
+// - An unsealed road 0.26, a light dry soil: Oke, "Boundary Layer
+//   Climates", 2nd edition, 1987, table 1.1 has soils from 0.05, dark
+//   and wet, to 0.40, light and dry. Its colour, and a railway's
+//   ballast as a grey-brown crushed stone of 0.20, are chosen.
 //
 // Weathering is the `noise` crate's lattice, fixed to the earth: the
 // same stain is on the same square metre from any camera (README,
@@ -28,6 +32,8 @@ const MATERIAL_ROAD = 0u;
 const MATERIAL_CONCRETE = 1u;
 const MATERIAL_PAINTED_STEEL = 2u;
 const MATERIAL_GALVANIZED_STEEL = 3u;
+const MATERIAL_GRAVEL = 4u;
+const MATERIAL_BALLAST = 5u;
 
 // A line painted along a road surface: `landmark::mesh::Line`.
 struct PaintedLine {
@@ -123,6 +129,16 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case MATERIAL_PAINTED_STEEL: {
             let steel = vec3f(0.33, 0.34, 0.33) * (1.0 + 0.25 * mottle);
             return Surface(steel, 0.0, 0.6, 0.04);
+        }
+        case MATERIAL_GRAVEL: {
+            // Graded earth and gravel: patchier than anything sealed.
+            let gravel = vec3f(0.31, 0.26, 0.19) * (1.0 + 0.6 * mottle);
+            return Surface(gravel, 0.0, 0.95, 0.04);
+        }
+        case MATERIAL_BALLAST: {
+            // Crushed stone, stained along the rails.
+            let ballast = vec3f(0.22, 0.20, 0.18) * (1.0 + 0.5 * mottle);
+            return Surface(ballast, 0.0, 0.95, 0.04);
         }
         default: {
             // Galvanized steel, weathered: zinc gone dull.

@@ -7,6 +7,7 @@ mod fetch;
 mod heightfield;
 mod hud;
 mod landmarks;
+mod roads;
 mod measure;
 mod credits;
 mod menus;
@@ -71,6 +72,8 @@ struct App {
     terrain: SharedTiles,
     /// The landmarks: the list, and the meshes in the renderer.
     landmarks: landmarks::Shared,
+    /// The roads: their index, and the tables in the renderer.
+    roads: roads::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
     meshes: HashMap<TileId, terrain_view::Bounds>,
     /// When each loaded tile was last of use, as a frame count.
@@ -313,7 +316,7 @@ fn frame(app: &mut App, now: f64) {
         aspect: width as f64 / height as f64,
         pixels: height as f64,
     };
-    let selection = terrain_view::select(&cache.tiles, &app.meshes, &eye);
+    let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye);
     let needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
@@ -329,6 +332,15 @@ fn frame(app: &mut App, now: f64) {
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
         app.meshes.insert(tile.id, bounds);
     }
+    // The roads on the terrain drawn: each tile's own, or those of a
+    // tile above it until its own have arrived.
+    let paved = {
+        let mut roads = app.roads.borrow_mut();
+        roads.settle(&mut app.renderer, &[], app.frame);
+        let paved = roads.select(&mut selection.draws);
+        roads.settle(&mut app.renderer, &paved.drawn, app.frame);
+        paved
+    };
     // The landmarks in sight, each at the level its distance asks for.
     let standing = {
         let mut landmarks = app.landmarks.borrow_mut();
@@ -343,9 +355,12 @@ fn frame(app: &mut App, now: f64) {
         && !waiting
         && cache.is_idle()
         && standing.complete
-        && app.landmarks.borrow().is_idle();
+        && app.landmarks.borrow().is_idle()
+        && paved.complete
+        && app.roads.borrow().is_idle();
     drop(cache);
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
+    roads::request(&app.roads, paved.fetch.iter().copied());
     if !complete {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
@@ -1164,14 +1179,19 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, landmarks, credits)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, (landmarks, roads), credits)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
             assets::load_bytes(assets::GEOID),
             tiles::open(),
         ),
-        futures_util::future::try_join4(assets::atmosphere(), assets::stars(), landmarks::open(), assets::credits()),
+        futures_util::future::try_join4(
+            assets::atmosphere(),
+            assets::stars(),
+            futures_util::future::try_join(landmarks::open(), roads::open()),
+            assets::credits(),
+        ),
     )
     .await?;
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
@@ -1191,6 +1211,8 @@ async fn run() -> Result<(), JsValue> {
     )
     .await
     .map_err(error)?;
+    let mut renderer = renderer;
+    renderer.set_road_styles(&roads::styles());
 
     show_page(&document);
 
@@ -1224,6 +1246,7 @@ async fn run() -> Result<(), JsValue> {
         atmosphere,
         terrain,
         landmarks,
+        roads,
         meshes: HashMap::new(),
         last_used: HashMap::new(),
         frame: 0,

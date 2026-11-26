@@ -66,7 +66,7 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
     shaders!(
         "common", "atmosphere", "lut", "noise", "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky",
         "water_reflectance", "sky_view",
-        "aerial_perspective", "sun_shadow", "aircraft_shadow", "world", "terrain", "aircraft", "materials", "landmark", "stars", "meter", "tonemap"
+        "aerial_perspective", "sun_shadow", "aircraft_shadow", "world", "roads", "terrain", "aircraft", "materials", "landmark", "stars", "meter", "tonemap"
     )
     .map(String::from)
     .map_err(JsValue::from)

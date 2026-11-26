@@ -14,6 +14,15 @@ pub fn key(id: TileId) -> u64 {
     (id.level as u64) << 56 | (id.x as u64) << 28 | id.y as u64
 }
 
+/// The tile of a key.
+pub fn tile(key: u64) -> TileId {
+    TileId {
+        level: (key >> 56) as u8,
+        x: (key >> 28 & 0xfff_ffff) as u32,
+        y: (key & 0xfff_ffff) as u32,
+    }
+}
+
 /// A sphere that holds a tile's whole mesh.
 #[derive(Clone, Copy, Debug)]
 pub struct Bounds {
@@ -356,6 +365,8 @@ impl Selecting<'_> {
             self.out.draws.push(TileDraw {
                 key: key(id),
                 strides,
+                // Chosen by the page: roads.rs.
+                roads: None,
             });
         }
     }

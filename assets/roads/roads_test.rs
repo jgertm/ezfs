@@ -1,0 +1,340 @@
+//! Holds the built roads to the real world: roads that are there, at
+//! the class and about the width they have; places with no road; the
+//! same road either side of a tile's edge and at every level of detail;
+//! the Dumbarton Bridge's deck left to its model and met at both ends;
+//! and the size of what a browser downloads.
+
+use std::collections::BTreeMap;
+use std::fs;
+
+use built::{at, file, index, tile};
+use landmark::bridge::Bridge;
+use road::tile::{metres_per_degree, tolerance};
+use road::{Class, Line, RoadTile, Style, Surface};
+use terrain::TileId;
+
+/// Palo Alto's runway 13/31: its ends, as `session::airport::KPAO` has
+/// them from OurAirports.
+const RUNWAY: [(f64, f64); 2] = [(37.458_499_91, -122.111_999_5), (37.463_798_52, -122.117_996_2)];
+
+/// One foot, m.
+const FOOT: f64 = 0.3048;
+
+/// The point `metres` from `from` on a true bearing given in degrees.
+fn towards((lat, lon): (f64, f64), bearing: f64, metres: f64) -> (f64, f64) {
+    let per_degree = metres_per_degree(lat);
+    let (sin, cos) = bearing.to_radians().sin_cos();
+    (lat + metres * cos / per_degree[1], lon + metres * sin / per_degree[0])
+}
+
+/// What one walks over from `from` on a bearing for `metres`, at a
+/// level: each line whose pavement the walk crosses, with the distance
+/// at which its middle is nearest. A line is told from the next by its
+/// class, chain and width.
+fn walk(level: u8, from: (f64, f64), bearing: f64, metres: f64) -> Vec<(f64, Line)> {
+    let mut crossed: Vec<(f64, f64, Line)> = Vec::new();
+    for step in 0..=(metres / 0.5) as usize {
+        let distance = step as f64 * 0.5;
+        let (lat, lon) = towards(from, bearing, distance);
+        let Some(tile) = at(level, lat, lon) else { continue };
+        for (line, offset) in tile.at(lat, lon) {
+            let same = |known: &Line| (known.class, known.chain, known.width) == (line.class, line.chain, line.width);
+            match crossed.iter_mut().find(|(_, at, known)| same(known) && distance - *at < 60.0) {
+                Some(entry) => {
+                    if offset.abs() < entry.0 {
+                        (entry.0, entry.1) = (offset.abs(), distance);
+                    }
+                }
+                None => crossed.push((offset.abs(), distance, line.clone())),
+            }
+        }
+    }
+    crossed.into_iter().map(|(_, distance, line)| (distance, line)).collect()
+}
+
+fn of_class(crossed: &[(f64, Line)], class: Class) -> Vec<&(f64, Line)> {
+    crossed.iter().filter(|(_, line)| line.class == class).collect()
+}
+
+/// The two carriageways of a freeway among what a walk crossed, each
+/// with `lanes` lanes: held to being one-way asphalt with California's
+/// freeway paint and lanes of 12 ft between the Interstate standards'
+/// shoulders, and to lying side by side.
+fn freeway(crossed: &[(f64, Line)], lanes: std::ops::RangeInclusive<u8>, what: &str) {
+    let carriageways = of_class(crossed, Class::Motorway);
+    assert_eq!(carriageways.len(), 2, "{what}: {crossed:#?}");
+    for (_, line) in &carriageways {
+        assert!(line.one_way && lanes.contains(&line.lanes), "{what}: {line:?}");
+        assert!(line.basis.lanes && !line.basis.width, "{what}: lanes from the map, the width by rule: {line:?}");
+        assert_eq!((line.surface, line.style, line.min_level), (Surface::Asphalt, Style::UsCaHighway, 7), "{what}");
+        let rule = line.lanes as f64 * 12.0 * FOOT + line.shoulders[0] as f64 + line.shoulders[1] as f64;
+        assert!((line.width as f64 - rule).abs() < 0.06, "{what}: {line:?}");
+    }
+    let apart = (carriageways[1].0 - carriageways[0].0).abs();
+    let widths = (carriageways[0].1.width + carriageways[1].1.width) as f64 / 2.0;
+    assert!(apart >= widths && apart < widths + 40.0, "{what}: carriageways {apart} m apart, {widths} m wide");
+}
+
+/// US 101, the Bayshore Freeway, south-west of Palo Alto's airport:
+/// four lanes and a carpool lane each way, 24 m of pavement to a
+/// carriageway. And on the way to it from the runway, Embarcadero Road.
+#[test]
+fn us_101_and_embarcadero_road_are_beside_the_airport() {
+    let middle = ((RUNWAY[0].0 + RUNWAY[1].0) / 2.0, (RUNWAY[0].1 + RUNWAY[1].1) / 2.0);
+    let crossed = walk(13, middle, 221.0, 2200.0);
+    freeway(&crossed, 4..=6, "US 101");
+    for (_, line) in of_class(&crossed, Class::Motorway) {
+        assert!((20.0..28.0).contains(&line.width), "US 101 is about 24 m a carriageway: {line:?}");
+    }
+    let freeway_at = of_class(&crossed, Class::Motorway)[0].0;
+    assert!((900.0..1700.0).contains(&freeway_at), "US 101 is a kilometre and more from the runway: {freeway_at}");
+    // Embarcadero Road runs along the airport's landward side: a road
+    // of two to four lanes, 7 to 16 m wide, before the freeway.
+    let embarcadero = crossed.iter().find(|(distance, line)| {
+        *distance < freeway_at && matches!(line.class, Class::Secondary | Class::Tertiary | Class::Street) && !line.one_way
+    });
+    let (distance, road) = embarcadero.unwrap_or_else(|| panic!("no Embarcadero Road: {crossed:#?}"));
+    assert!((150.0..700.0).contains(distance), "{distance}");
+    assert!((2..=4).contains(&road.lanes) && (7.0..16.0).contains(&road.width), "{road:?}");
+    // The same freeway from the coarsest tiles.
+    freeway(&walk(7, middle, 221.0, 2200.0), 4..=6, "US 101 at level 7");
+}
+
+/// Interstate 280 in the hills behind Stanford: four lanes each way.
+#[test]
+fn interstate_280_is_behind_palo_alto() {
+    // From the Stanford hills south-west across the freeway.
+    let crossed = walk(13, (37.408, -122.165), 215.0, 5000.0);
+    freeway(&crossed, 3..=5, "I-280");
+}
+
+fn bridge() -> Bridge {
+    let path = "assets/landmarks/dumbarton_bridge.bridge.json";
+    Bridge::from_json(&fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()
+}
+
+/// Latitude and longitude of a point of the bridge's axes, degrees.
+fn on_bridge(bridge: &Bridge, station: f64, offset: f64) -> (f64, f64) {
+    let frame = bridge.frame(station);
+    let g = geodesy::from_ecef(frame.position + frame.right * offset);
+    (g.lat.to_degrees(), g.lon.to_degrees())
+}
+
+/// State Route 84 runs up to both ends of the Dumbarton Bridge's deck,
+/// three lanes each way, and stops there: on the deck there is no road
+/// of the network, at any level, because the bridge is a landmark with
+/// its own.
+#[test]
+fn route_84_meets_the_dumbarton_bridge_at_both_ends_and_leaves_its_deck_alone() {
+    let bridge = bridge();
+    for level in [13, 10, 7] {
+        for station in (20..bridge.length as i32 - 20).step_by(25) {
+            for offset in [-9.0, -4.0, 0.0, 4.0, 9.0] {
+                let (lat, lon) = on_bridge(&bridge, station as f64, offset);
+                let roads = at(level, lat, lon).map_or(Vec::new(), |tile| tile.at(lat, lon).into_iter().map(|(line, _)| line.clone()).collect());
+                assert!(roads.is_empty(), "level {level}, station {station}, offset {offset}: {roads:?}");
+            }
+        }
+    }
+    // 30 m before the deck and 30 m after it, across the road: both
+    // carriageways.
+    for (station, what) in [(-30.0, "SR 84 west of the bridge"), (bridge.length + 30.0, "SR 84 east of the bridge")] {
+        let from = on_bridge(&bridge, station, -40.0);
+        let to = on_bridge(&bridge, station, 40.0);
+        let per_degree = metres_per_degree(from.0);
+        let bearing = ((to.1 - from.1) * per_degree[0]).atan2((to.0 - from.0) * per_degree[1]).to_degrees();
+        let crossed = walk(13, from, bearing, 80.0);
+        freeway(&crossed, 3..=3, what);
+    }
+    // Each carriageway ends within a metre of where the deck does: the
+    // nearest any of its points comes to the deck's first and last
+    // stations.
+    for (end, inside) in [(0.0, 1.0), (bridge.length, -1.0)] {
+        let (lat, lon) = on_bridge(&bridge, end - inside * 5.0, 0.0);
+        let tile = at(13, lat, lon).unwrap();
+        let carriageways: Vec<&Line> = tile.near(lat, lon, 20.0).into_iter().map(|(line, _)| line).filter(|line| line.class == Class::Motorway).collect();
+        assert_eq!(carriageways.len(), 2, "station {end}");
+        for line in carriageways {
+            let nearest = line
+                .points
+                .iter()
+                .filter_map(|&point| {
+                    let (lat, lon) = tile.position(point);
+                    bridge.locate(geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, 0.0)), 60.0)
+                })
+                .map(|(station, ..)| (station - end).abs())
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest < 1.0, "a carriageway ends {nearest} m from the deck's end at station {end}");
+        }
+    }
+}
+
+/// No road in the middle of the bay, and none on Palo Alto's runway.
+#[test]
+fn open_water_and_the_runway_have_no_road() {
+    // Between the Dumbarton and San Mateo bridges, 3 km from either
+    // shore.
+    let (lat, lon) = (37.545, -122.165);
+    for level in 7..=13 {
+        let roads = at(level, lat, lon).map_or(0, |tile| tile.near(lat, lon, 500.0).len());
+        assert_eq!(roads, 0, "level {level}");
+    }
+    let per_degree = metres_per_degree(RUNWAY[0].0);
+    let length = ((RUNWAY[1].1 - RUNWAY[0].1) * per_degree[0]).hypot((RUNWAY[1].0 - RUNWAY[0].0) * per_degree[1]);
+    let bearing = ((RUNWAY[1].1 - RUNWAY[0].1) * per_degree[0]).atan2((RUNWAY[1].0 - RUNWAY[0].0) * per_degree[1]).to_degrees();
+    for along in (0..=length as usize).step_by(5) {
+        for across in [-9.0, 0.0, 9.0] {
+            let (lat, lon) = towards(towards(RUNWAY[0], bearing, along as f64), bearing + 90.0, across);
+            let roads: Vec<Line> = at(13, lat, lon).unwrap().at(lat, lon).into_iter().map(|(line, _)| line.clone()).collect();
+            assert!(roads.is_empty(), "{along} m along the runway, {across} m across: {roads:?}");
+        }
+    }
+}
+
+/// The tiles of a level over Palo Alto, the bay shore and the hills
+/// behind: a block of the level-10 tile there and its neighbours.
+fn around_palo_alto(level: u8) -> Vec<RoadTile> {
+    let middle = TileId::containing(10, 37.44, -122.14);
+    let mut tiles = Vec::new();
+    for dy in -1i32..=1 {
+        for dx in -1i32..=1 {
+            let block = TileId { level: 10, x: (middle.x as i32 + dx) as u32, y: (middle.y as i32 + dy) as u32 };
+            if level < 10 {
+                tiles.extend(tile(block.ancestor(level)));
+            } else {
+                tiles.extend(block.descendants(level).filter_map(tile));
+            }
+        }
+    }
+    tiles.sort_by_key(|tile| tile.id);
+    tiles.dedup_by_key(|tile| tile.id);
+    tiles
+}
+
+/// What is on the ground at a point according to a tile: each line's
+/// class, width and offset, in a fixed order.
+fn ground(tile: &RoadTile, lat: f64, lon: f64) -> Vec<(Class, i64, i64)> {
+    let mut found: Vec<(Class, i64, i64)> = tile
+        .near(lat, lon, 1.0)
+        .into_iter()
+        .map(|(line, offset)| (line.class, (line.width * 20.0) as i64, (offset.abs() * 50.0).round() as i64))
+        .collect();
+    found.sort();
+    found
+}
+
+/// A road that crosses from one tile into the next is the same road in
+/// both: along every edge two tiles share, both say the same of every
+/// point, to 2 cm.
+#[test]
+fn roads_run_on_across_the_edges_of_tiles() {
+    for level in [13, 11, 9] {
+        let tiles = around_palo_alto(level);
+        let by_id: BTreeMap<TileId, &RoadTile> = tiles.iter().map(|tile| (tile.id, tile)).collect();
+        let (mut edges, mut on_road) = (0, 0);
+        for west in &tiles {
+            for (dx, dy) in [(1, 0), (0, 1)] {
+                let Some(other) = by_id.get(&TileId { x: west.id.x + dx, y: west.id.y + dy, ..west.id }) else { continue };
+                edges += 1;
+                let size = west.id.size();
+                for n in 0..2000 {
+                    let along = (n as f64 + 0.5) / 2000.0 * size;
+                    // On the edge itself: the eastern, or the northern.
+                    let (lat, lon) = if dx == 1 { (west.id.south() + along, west.id.west() + size) } else { (west.id.south() + size, west.id.west() + along) };
+                    let (here, there) = (ground(west, lat, lon), ground(other, lat, lon));
+                    assert_eq!(here.len(), there.len(), "level {level}, {:?} and {:?} at {lat}, {lon}: {here:?} {there:?}", west.id, other.id);
+                    for (a, b) in here.iter().zip(&there) {
+                        assert!((a.0, a.1) == (b.0, b.1) && (a.2 - b.2).abs() <= 1, "level {level} at {lat}, {lon}: {here:?} {there:?}");
+                    }
+                    on_road += !here.is_empty() as usize;
+                }
+            }
+        }
+        assert!(edges >= 4 && on_road > 20, "level {level}: {edges} edges, {on_road} points on a road");
+    }
+}
+
+/// A road is where it is at every level of detail: each point of a
+/// line in a tile is, in the tile above, within the two levels'
+/// tolerances of a line of the same class and width, as long as the
+/// level above holds the class at all. And a class is in no tile above
+/// the level it is first held at.
+#[test]
+fn roads_stay_put_from_level_to_level() {
+    let mut checked = 0;
+    for level in (8..=13).rev() {
+        for tile in around_palo_alto(level) {
+            let above = built::tile(tile.id.ancestor(level - 1)).expect("a tile exists if a tile below it does");
+            for line in &tile.lines {
+                assert!(line.min_level <= level, "{:?} holds {line:?}", tile.id);
+                if line.min_level > level - 1 {
+                    continue;
+                }
+                // A lattice step of the level above, and both
+                // simplifications.
+                let slack = tolerance(level) + tolerance(level - 1) + road::tile::spacing(level - 1) / 64.0 + 0.05;
+                for &point in &line.points {
+                    // Points beyond the tile's edge are a neighbour's to answer for.
+                    if point.iter().any(|&c| !(0..=road::tile::UNITS).contains(&c)) {
+                        continue;
+                    }
+                    let (lat, lon) = tile.position(point);
+                    let near = above.near(lat, lon, slack);
+                    let same = near.iter().any(|(other, offset)| (other.class, other.width) == (line.class, line.width) && offset.abs() <= slack);
+                    assert!(same, "level {level} {:?}: {line:?} at {lat}, {lon} is not in the tile above within {slack} m: {near:?}", tile.id);
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked > 100_000, "{checked}");
+}
+
+/// What a browser downloads and what the GPU holds: no tile over 128
+/// kB, half of the finest under 2 kB, the whole set under 50 MB; and
+/// no tile's table for the shader leaves a segment out or is over
+/// 2 MiB.
+#[test]
+fn tiles_are_held_to_their_budget() {
+    let report: serde_json::Value = serde_json::from_str(&fs::read_to_string("assets/roads/roads.report.json").unwrap()).unwrap();
+    let mut total = 0;
+    for (level, count) in report["levels"].as_object().unwrap() {
+        let number = |key: &str| count[key].as_u64().unwrap();
+        assert!(number("largest") <= 128_000, "level {level}: a tile of {} bytes", number("largest"));
+        total += number("bytes");
+    }
+    assert!(report["levels"]["13"]["median"].as_u64().unwrap() <= 2_000);
+    assert!(total <= 50_000_000, "{total} bytes");
+    // The report is of the files: the index has as many tiles, and the
+    // largest is as large as it says.
+    let ids: Vec<TileId> = index().tiles().map(|(id, _)| id).collect();
+    let tiles: u64 = report["levels"].as_object().unwrap().values().map(|count| count["tiles"].as_u64().unwrap()).sum();
+    assert_eq!(ids.len() as u64, tiles);
+    // Every tile above level 11, where they are largest, and every
+    // sixteenth below.
+    let mut largest = (0, 0);
+    for (n, id) in ids.iter().enumerate() {
+        if id.level > 10 && n % 16 != 0 {
+            continue;
+        }
+        let bytes = file(*id).unwrap();
+        largest = largest.max((bytes.len(), 0));
+        let table = road::grid::build(&RoadTile::decode(&bytes).unwrap());
+        assert_eq!(table.dropped, 0, "{id:?}");
+        assert!(table.words.len() * 4 <= 2 << 20, "{id:?}: a table of {} bytes", table.words.len() * 4);
+        largest.1 = largest.1.max(table.words.len() * 4);
+    }
+    let reported = report["levels"].as_object().unwrap().values().map(|count| count["largest"].as_u64().unwrap()).max().unwrap();
+    assert_eq!(largest.0 as u64, reported);
+}
+
+/// What was left out, and why: the bridges and tunnels of the region,
+/// by the thousand.
+#[test]
+fn bridges_and_tunnels_are_left_out_and_counted() {
+    let report: serde_json::Value = serde_json::from_str(&fs::read_to_string("assets/roads/roads.report.json").unwrap()).unwrap();
+    let ways = |why: &str| report["omitted"][why]["ways"].as_u64().unwrap();
+    assert!(ways("bridge") > 15_000 && ways("tunnel") > 1_000, "{}", report["omitted"]);
+    assert_eq!(report["attribution"], road::ATTRIBUTION);
+    assert_eq!(report["jurisdiction"], "US-CA");
+}

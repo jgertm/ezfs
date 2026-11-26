@@ -328,7 +328,7 @@ impl Draw {
             Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
-            Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "materials", "roads", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
             Draw::Landmark => &["common", "atmosphere", "noise", "materials", "landmark"],
@@ -1669,7 +1669,23 @@ struct Tile {
     /// is drawn.
     offset: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    /// The table of roads the bind group has, by its key; `None` for
+    /// the table with no roads.
+    roads: Option<u64>,
 }
+
+/// Mirrors `Tile` in terrain.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct TileUniform {
+    offset: [f32; 4],
+    road_place: [f32; 4],
+    road_metres: [f32; 4],
+}
+
+/// The table of a tile with no roads: `road::grid::empty`, a header
+/// that says there are no cells.
+const NO_ROADS: [u32; 8] = [0; 8];
 
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -1680,6 +1696,13 @@ pub struct Renderer {
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
     landmarks: HashMap<u64, Landmark>,
+    /// The tables of roads, each as `road::grid` lays it out, and the
+    /// one for where there are none.
+    roads: HashMap<u64, wgpu::Buffer>,
+    no_roads: wgpu::Buffer,
+    /// What each style of road is painted with: `RoadStyles` in
+    /// roads.wgsl.
+    road_styles: wgpu::Buffer,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -1906,8 +1929,37 @@ impl Renderer {
                 }],
             })
         };
-        let tile_group = vertex_group("tile");
         let aircraft_group = vertex_group("aircraft");
+        // A terrain tile's uniform, the table of the roads on it and
+        // what the roads' styles paint: the last two read where the
+        // ground is shaded.
+        let tile_group = {
+            let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility,
+                ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            };
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("tile"),
+                entries: &[
+                    entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BufferBindingType::Uniform),
+                    entry(1, wgpu::ShaderStages::FRAGMENT, wgpu::BufferBindingType::Storage { read_only: true }),
+                    entry(2, wgpu::ShaderStages::FRAGMENT, wgpu::BufferBindingType::Uniform),
+                ],
+            })
+        };
+        let no_roads = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("no roads"),
+            contents: bytemuck::cast_slice(&NO_ROADS),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let road_styles = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("road styles"),
+            size: (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>()) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         // A landmark's lines are read where its surfaces are shaded.
         let landmark_group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("landmark"),
@@ -2020,6 +2072,9 @@ impl Renderer {
             layouts,
             tiles: HashMap::new(),
             landmarks: HashMap::new(),
+            roads: HashMap::new(),
+            no_roads,
+            road_styles,
             tile_indices,
             tile_index_bytes,
             frame_buffer,
@@ -2266,19 +2321,12 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let offset = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("tile offset"),
-            size: 16,
+            label: Some("tile"),
+            size: size_of::<TileUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("tile"),
-            layout: &self.layouts.tile_group,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: offset.as_entire_binding(),
-            }],
-        });
+        let bind_group = self.tile_group(&offset, &self.no_roads);
         self.tiles.insert(
             key,
             Tile {
@@ -2286,8 +2334,67 @@ impl Renderer {
                 vertices,
                 offset,
                 bind_group,
+                roads: None,
             },
         );
+    }
+
+    /// A terrain tile's bind group, with a table of roads.
+    fn tile_group(&self, uniform: &wgpu::Buffer, roads: &wgpu::Buffer) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tile"),
+            layout: &self.layouts.tile_group,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: roads.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: self.road_styles.as_entire_binding() },
+            ],
+        })
+    }
+
+    /// Puts a tile of roads on the GPU under `key`: its table, as
+    /// `road::grid` lays it out.
+    pub fn upload_roads(&mut self, key: u64, table: &[u32]) {
+        let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("roads"),
+            contents: bytemuck::cast_slice(table),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        self.roads.insert(key, buffer);
+    }
+
+    pub fn drop_roads(&mut self, key: u64) {
+        self.roads.remove(&key);
+    }
+
+    pub fn has_roads(&self, key: u64) -> bool {
+        self.roads.contains_key(&key)
+    }
+
+    /// What each style of road is painted with, by its number.
+    pub fn set_road_styles(&mut self, styles: &[crate::RoadStyle]) {
+        let mut uniform = [[[0f32; 4]; 2]; crate::ROAD_STYLES];
+        for (slot, style) in uniform.iter_mut().zip(styles) {
+            *slot = [style.line, style.kind];
+        }
+        self.queue.write_buffer(&self.road_styles, 0, bytemuck::cast_slice(&uniform));
+    }
+
+    /// Gives each terrain tile about to be drawn the table of roads its
+    /// draw names, where it has another.
+    fn bind_roads(&mut self, draws: &[crate::TileDraw]) {
+        for draw in draws {
+            let wanted = draw.roads.map(|roads| roads.key).filter(|key| self.roads.contains_key(key));
+            let Some(tile) = self.tiles.get(&draw.key) else { continue };
+            if tile.roads == wanted {
+                continue;
+            }
+            let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
+            let bind_group = self.tile_group(&tile.offset, table);
+            let tile = self.tiles.get_mut(&draw.key).expect("found above");
+            tile.bind_group = bind_group;
+            tile.roads = wanted;
+        }
     }
 
     /// Puts a landmark's mesh on the GPU under `key`.
@@ -2357,6 +2464,7 @@ impl Renderer {
                 + self.landmarks.values().map(|l| l.vertices.size()).sum::<u64>()
                 + self.stars.size(),
             index_bytes: self.aircraft.index_bytes + self.tile_index_bytes + self.landmarks.values().map(|l| l.indices.size()).sum::<u64>(),
+            table_bytes: self.roads.values().map(wgpu::Buffer::size).sum(),
             gpu_frame_ms: None,
             metered: None,
             probed: None,
@@ -2370,6 +2478,7 @@ impl Renderer {
             }
             _ => return stats,
         };
+        self.bind_roads(&view.terrain);
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -2685,9 +2794,15 @@ impl Renderer {
             let Some(tile) = self.tiles.get(&draw.key) else {
                 continue;
             };
-            let offset = (tile.origin - view.camera_pos).as_vec3().extend(0.0);
-            self.queue
-                .write_buffer(&tile.offset, 0, bytemuck::bytes_of(&offset.to_array()));
+            // The roads the bind group has, which are the draw's unless
+            // their table has gone since.
+            let roads = draw.roads.filter(|roads| tile.roads == Some(roads.key));
+            let uniform = TileUniform {
+                offset: (tile.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
+                road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
+                road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+            };
+            self.queue.write_buffer(&tile.offset, 0, bytemuck::bytes_of(&uniform));
             pass.set_bind_group(1, &tile.bind_group, &[]);
             pass.set_vertex_buffer(0, tile.vertices.slice(..));
             for (quadrant, stride) in draw.strides.iter().enumerate() {
@@ -2760,7 +2875,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 23] = [
+        let files: [(&str, &str); 24] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -2777,6 +2892,7 @@ mod tests {
             ("sun_shadow", include_str!("../shaders/sun_shadow.wgsl")),
             ("aircraft_shadow", include_str!("../shaders/aircraft_shadow.wgsl")),
             ("world", include_str!("../shaders/world.wgsl")),
+            ("roads", include_str!("../shaders/roads.wgsl")),
             ("terrain", include_str!("../shaders/terrain.wgsl")),
             ("aircraft", include_str!("../shaders/aircraft.wgsl")),
             ("materials", include_str!("../shaders/materials.wgsl")),
@@ -2844,6 +2960,13 @@ mod tests {
             }
         };
         assert_eq!(size("Landmark"), size_of::<crate::landmark::Uniform>());
+        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Terrain, &[]).unwrap().0).unwrap();
+        let size = |name: &str| {
+            let (_, ty) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some(name)).unwrap();
+            ty.inner.size(module.to_ctx()) as usize
+        };
+        assert_eq!(size("Tile"), size_of::<TileUniform>());
+        assert_eq!(size("RoadStyles"), crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>());
         // The whole of it within what every WebGPU device binds.
         assert!(size_of::<crate::water::Uniform>() <= 65536);
     }

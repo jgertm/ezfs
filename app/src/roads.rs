@@ -1,0 +1,226 @@
+//! Roads in the browser: which tiles of them are loaded, which each
+//! terrain tile is drawn with, and fetching more. `road` says what a
+//! tile of roads is; `render/shaders/roads.wgsl` draws it.
+//!
+//! Roads are cut along the terrain's quadtree and indexed as terrain
+//! is (`terrain::Index`, with a root of its own), so a terrain tile's
+//! roads are the tile of roads with its address: fetched under a digest
+//! when the terrain tile is first drawn, and until it has arrived the
+//! nearest tile of roads above it that has, which holds the same roads
+//! less the classes too small to see from where that tile serves. The
+//! shader fades a class out before the level that first holds it gives
+//! way to the one above (`road::rules`), so nothing appears when the
+//! finer tile takes over, except where it arrives late.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use render::{RoadStyle, RoadsDraw, TileDraw};
+use road::RoadTile;
+use terrain::{Fetch, Index, Item, Page, Presence, TileId};
+use wasm_bindgen::JsValue;
+
+use crate::assets;
+use crate::terrain_view;
+
+/// The root of the roads' index.
+pub const INDEX: &str = "assets/roads/roads.json";
+
+/// How many files may be on their way at once, tiles and pages of the
+/// index together: the terrain has twice as many.
+const MAX_IN_FLIGHT: usize = 12;
+
+/// How many frames a tile may go undrawn before its table is dropped.
+const KEEP_FRAMES: u64 = 600;
+
+pub struct Roads {
+    index: Index,
+    /// Tables that have arrived and are not yet in the renderer.
+    arrived: Vec<(TileId, Vec<u32>)>,
+    /// Tiles in the renderer, and the frame each was last drawn in.
+    held: HashMap<TileId, u64>,
+    in_flight: HashSet<Item>,
+    /// Addresses that could not be fetched or read; not asked for again.
+    failed: HashSet<String>,
+}
+
+pub type Shared = Rc<RefCell<Roads>>;
+
+pub async fn open() -> Result<Shared, JsValue> {
+    let json = assets::load_text(INDEX).await?;
+    let index = Index::from_json(&json).map_err(|e| JsValue::from_str(&format!("{INDEX}: {e}")))?;
+    Ok(Rc::new(RefCell::new(Roads {
+        index,
+        arrived: Vec::new(),
+        held: HashMap::new(),
+        in_flight: HashSet::new(),
+        failed: HashSet::new(),
+    })))
+}
+
+/// What each style of road is painted with, for the renderer.
+pub fn styles() -> Vec<RoadStyle> {
+    let flag = |on: bool| if on { 1.0 } else { 0.0 };
+    road::rules::STYLES
+        .iter()
+        .map(|paint| RoadStyle {
+            line: [paint.half_width, paint.stripe, paint.cycle, paint.double],
+            kind: [flag(paint.centre), flag(paint.edges), flag(paint.lanes), flag(paint.rails)],
+        })
+        .collect()
+}
+
+/// The length of a unit of a tile of roads, m: east at its southern
+/// edge, east at its northern edge, and north.
+fn metres(id: TileId) -> [f32; 3] {
+    let unit = id.size() / road::grid::SIDE as f64;
+    let east = |lat: f64| (road::tile::metres_per_degree(lat)[0] * unit) as f32;
+    let middle = id.south() + id.size() / 2.0;
+    [east(id.south()), east(id.south() + id.size()), (road::tile::metres_per_degree(middle)[1] * unit) as f32]
+}
+
+/// How to draw terrain tile `on` with the roads of `roads`, a tile at
+/// its level or above.
+fn draw(on: TileId, roads: TileId) -> RoadsDraw {
+    let down = on.level - roads.level;
+    let scale = 1.0 / (1u32 << down) as f32;
+    let side = road::grid::SIDE;
+    RoadsDraw {
+        key: terrain_view::key(roads),
+        place: [
+            scale,
+            scale,
+            (on.x - (roads.x << down)) as f32 * side * scale,
+            (on.y - (roads.y << down)) as f32 * side * scale,
+        ],
+        metres: metres(roads),
+    }
+}
+
+/// What a frame's terrain needs of the roads.
+#[derive(Default)]
+pub struct Selection {
+    /// Tiles of roads to fetch, most wanted first.
+    pub fetch: Vec<TileId>,
+    /// The tiles of roads drawn.
+    pub drawn: Vec<TileId>,
+    /// Whether every terrain tile is drawn with its own roads.
+    pub complete: bool,
+}
+
+impl Roads {
+    /// Whether nothing is on its way.
+    pub fn is_idle(&self) -> bool {
+        self.in_flight.is_empty() && self.arrived.is_empty()
+    }
+
+    /// Gives each terrain tile to draw its roads.
+    pub fn select(&self, draws: &mut [TileDraw]) -> Selection {
+        let mut out = Selection { complete: true, ..Selection::default() };
+        let deepest = self.index.deepest();
+        for draw in draws {
+            let on = terrain_view::tile(draw.key);
+            // The tile of roads with the terrain tile's address, or the
+            // finest there is above it.
+            let own = if on.level > deepest { on.ancestor(deepest) } else { on };
+            match self.index.presence(own) {
+                // No roads here at any level: a tile exists if a tile
+                // below it does.
+                Presence::Absent => continue,
+                Presence::Present(_) | Presence::Unknown => {
+                    if !self.held.contains_key(&own) {
+                        let gone = self.index.towards(own).iter().all(|fetch| self.failed.contains(&fetch.address()));
+                        if !gone {
+                            out.complete = false;
+                            out.fetch.push(own);
+                        }
+                    }
+                }
+            }
+            let held = (0..=own.level).rev().map(|level| own.ancestor(level)).find(|id| self.held.contains_key(id));
+            if let Some(roads) = held {
+                draw.roads = Some(self::draw(on, roads));
+                out.drawn.push(roads);
+            }
+        }
+        // Coarse tiles first: they serve the most ground.
+        out.fetch.sort_by_key(|id| id.level);
+        out.fetch.dedup();
+        out
+    }
+
+    /// Hands the renderer the tables that have arrived, notes what was
+    /// drawn in `frame`, and drops what has not been drawn for a while.
+    pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[TileId], frame: u64) {
+        for (id, table) in self.arrived.drain(..) {
+            renderer.upload_roads(terrain_view::key(id), &table);
+            self.held.insert(id, frame);
+        }
+        for id in drawn {
+            self.held.insert(*id, frame);
+        }
+        self.held.retain(|&id, last| {
+            let keep = frame - *last <= KEEP_FRAMES;
+            if !keep {
+                renderer.drop_roads(terrain_view::key(id));
+            }
+            keep
+        });
+    }
+}
+
+async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), JsValue> {
+    let address = fetch.address();
+    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let bytes = assets::load_bytes(&address).await?;
+    match fetch.item {
+        Item::Tile(id) => {
+            let tile = RoadTile::decode(&bytes).map_err(|e| error(&e))?;
+            if tile.id != id {
+                return Err(error(&"holds another tile"));
+            }
+            let table = road::grid::build(&tile);
+            roads.borrow_mut().arrived.push((id, table.words));
+        }
+        Item::Page(root) => {
+            let page = Page::decode(&bytes).map_err(|e| error(&e))?;
+            if page.root != root {
+                return Err(error(&"holds another page"));
+            }
+            roads.borrow_mut().index.insert_page(page).map_err(|e| error(&e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Starts fetching what it takes to come by the `wanted` tiles of
+/// roads, as far as the limit on concurrent fetches allows.
+pub fn request(roads: &Shared, wanted: impl IntoIterator<Item = TileId>) {
+    let start: Vec<Fetch> = {
+        let r = roads.borrow();
+        let free = MAX_IN_FLIGHT.saturating_sub(r.in_flight.len());
+        let mut seen = HashSet::new();
+        wanted
+            .into_iter()
+            .flat_map(|id| r.index.towards(id))
+            .filter(|fetch| seen.insert(fetch.item))
+            .filter(|fetch| !r.in_flight.contains(&fetch.item) && !r.failed.contains(&fetch.address()))
+            .take(free)
+            .collect()
+    };
+    for wanted in start {
+        roads.borrow_mut().in_flight.insert(wanted.item);
+        let roads = roads.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = fetch(&roads, &wanted).await;
+            let mut r = roads.borrow_mut();
+            r.in_flight.remove(&wanted.item);
+            // A page asked for ahead of the one above it may not exist,
+            // and what could not be fetched is not asked for again.
+            if result.is_err() {
+                r.failed.insert(wanted.address());
+            }
+        });
+    }
+}

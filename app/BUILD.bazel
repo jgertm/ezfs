@@ -34,6 +34,7 @@ rust_shared_library(
         "//model",
         "//perf",
         "//render",
+        "//road",
         "//session",
         "//sim",
         "//sky",

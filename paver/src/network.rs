@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use landmark::bridge::Bridge;
 use road::grid::REACH;
-use road::tile::{Line, UNITS, lattice, metres_per_degree, step};
+use road::tile::{Line, UNITS, lattice, metres_per_degree, spacing, step, tolerance};
 use road::simplify;
 use terrain::TileId;
 
@@ -265,18 +265,6 @@ pub fn join(ways: &mut Vec<Way>, bridge: &Bridge, spans: &[Way]) -> usize {
     kept.sort_by_key(|way| way.id);
     *ways = kept;
     taken
-}
-
-/// How far a line may stray from its way at a level, m: a sixteenth of
-/// the level's sample spacing, a quarter of the smallest pixel its
-/// tiles are drawn with, and never under a decimetre.
-pub fn tolerance(level: u8) -> f64 {
-    (spacing(level) / 16.0).max(0.1)
-}
-
-/// Metres between a level's terrain samples, north to south.
-pub fn spacing(level: u8) -> f64 {
-    TileId::size_at(level) / 256.0 * metres_per_degree(0.0)[1]
 }
 
 /// Whether a segment comes within a box grown by a margin: the box

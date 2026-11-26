@@ -128,6 +128,21 @@ pub fn metres_per_degree(lat: f64) -> [f64; 2] {
     ]
 }
 
+/// Metres between a level's terrain samples, north to south: a 256th
+/// of a tile's side, at the equator's length of a degree of latitude,
+/// from which no latitude's differs by more than 1%.
+pub fn spacing(level: u8) -> f64 {
+    TileId::size_at(level) / 256.0 * metres_per_degree(0.0)[1]
+}
+
+/// How far a line of a level's tiles may stray from its way, m: a
+/// sixteenth of the level's sample spacing, which is a quarter of the
+/// smallest pixel its tiles are drawn with, and never under a
+/// decimetre.
+pub fn tolerance(level: u8) -> f64 {
+    (spacing(level) / 16.0).max(0.1)
+}
+
 impl RoadTile {
     /// The lattice coordinates of the tile's south-west corner.
     pub fn corner(id: TileId) -> [i64; 2] {

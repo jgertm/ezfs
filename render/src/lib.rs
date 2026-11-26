@@ -31,7 +31,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 23] = [
+pub const SHADERS: [&str; 24] = [
     "common",
     "atmosphere",
     "lut",
@@ -48,6 +48,7 @@ pub const SHADERS: [&str; 23] = [
     "sun_shadow",
     "aircraft_shadow",
     "world",
+    "roads",
     "terrain",
     "aircraft",
     "materials",
@@ -182,7 +183,39 @@ pub struct TileDraw {
     /// How to draw each quadrant: south-west, south-east, north-west,
     /// north-east. One of `terrain::STRIDES`, or 0 to leave it out.
     pub strides: [usize; 4],
+    /// The roads drawn on it; none where there are none.
+    pub roads: Option<RoadsDraw>,
 }
+
+/// A tile of roads to draw on a terrain tile: its own, or one of a
+/// tile above it while its own is on its way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadsDraw {
+    /// The key the table was uploaded under: `Renderer::upload_roads`.
+    pub key: u64,
+    /// Where a point of the terrain tile is in the roads' tile, both
+    /// counted 0 to 256 east and north: scale east and north, then
+    /// offset east and north.
+    pub place: [f32; 4],
+    /// The length of a unit of the roads' tile, m: east at its
+    /// southern edge, east at its northern edge, and north.
+    pub metres: [f32; 3],
+}
+
+/// What a style of road is painted with, as roads.wgsl reads it:
+/// `road::rules::Paint`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RoadStyle {
+    /// Half a line's width, a broken line's stripe and cycle, and from
+    /// the middle of a double line to the middle of each of its two, m.
+    pub line: [f32; 4],
+    /// Whether there is a centre line, edge lines, lane lines, and
+    /// whether the lines are rails: 0 or 1 each.
+    pub kind: [f32; 4],
+}
+
+/// The most styles of road: `RoadStyles` in roads.wgsl.
+pub const ROAD_STYLES: usize = 8;
 
 /// Everything that changes from frame to frame.
 #[derive(Clone, Debug)]
@@ -348,6 +381,8 @@ pub struct Stats {
     /// landmarks held and the aircraft.
     pub vertex_bytes: u64,
     pub index_bytes: u64,
+    /// Bytes of the tables of roads held.
+    pub table_bytes: u64,
     /// GPU time from the start of the first pass to the end of the last,
     /// ms, in a frame that reports pass times. Not their sum: on a GPU
     /// that defers a pass's work the passes' times overlap.
@@ -371,7 +406,7 @@ impl Stats {
 
     /// Everything the renderer holds on the GPU that is counted, bytes.
     pub fn memory_bytes(&self) -> u64 {
-        self.target_bytes + self.vertex_bytes + self.index_bytes
+        self.target_bytes + self.vertex_bytes + self.index_bytes + self.table_bytes
     }
 
     /// The GPU time of the frame, ms, in a frame that reports it: see

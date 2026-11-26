@@ -1,15 +1,28 @@
 // The ground: terrain tiles as meshes, coloured by height and slope until
-// there is imagery, with water (water.wgsl), shadows of the hills and of
-// the aircraft, and a runway painted where the airport is.
+// there is imagery, with the roads on it (roads.wgsl), water (water.wgsl),
+// shadows of the hills and of the aircraft, and a runway painted where
+// the airport is.
 
 struct Tile {
     // The tile's origin relative to the camera.
     offset: vec4f,
+    // Where a point of this tile is in the tile of roads bound with it,
+    // which may be a tile above this one: both count 0 to 256 east and
+    // north, and the roads' place is this one's times xy plus zw.
+    road_place: vec4f,
+    // The length of a unit of the roads' tile, m: east at its southern
+    // edge, east at its northern edge, and north.
+    road_metres: vec4f,
 }
 
 @group(1) @binding(0) var<uniform> tile: Tile;
 
+// Samples along a tile's side: `render::terrain::GRID`.
+const TILE_GRID = 257u;
+
 struct VsIn {
+    // Which vertex of the tile: `render::terrain` has the order.
+    @builtin(vertex_index) index: u32,
     // Relative to the tile's origin.
     @location(0) position: vec3f,
     // xyz: the surface normal. w: the fraction of water, 0 to 1.
@@ -34,6 +47,29 @@ struct VsOut {
     @location(7) sky: vec3f,
     @location(8) added: vec3f,
     @location(9) through: vec3f,
+    // Where this is in the tile: east and north, 0 to 256.
+    @location(10) grid: vec2f,
+}
+
+// Where a vertex is in its tile, from its number: the grid in rows from
+// the south, then the skirts, which hang under the southern, northern,
+// western and eastern edges and under the middle row and column
+// (`render::terrain::skirt_vertex`).
+fn grid_of(index: u32) -> vec2f {
+    let cells = TILE_GRID * TILE_GRID;
+    if index < cells {
+        return vec2f(f32(index % TILE_GRID), f32(index / TILE_GRID));
+    }
+    let n = f32((index - cells) % TILE_GRID);
+    let last = f32(TILE_GRID - 1u);
+    switch (index - cells) / TILE_GRID {
+        case 0u: { return vec2f(n, 0.0); }
+        case 1u: { return vec2f(n, last); }
+        case 2u: { return vec2f(0.0, n); }
+        case 3u: { return vec2f(last, n); }
+        case 4u: { return vec2f(n, 0.5 * last); }
+        default: { return vec2f(0.5 * last, n); }
+    }
 }
 
 // Up, at a point relative to the camera: away from the centre of the
@@ -62,6 +98,7 @@ fn vs(in: VsIn) -> VsOut {
         light.sky,
         haze.added,
         haze.transmittance,
+        grid_of(in.index),
     );
 }
 
@@ -173,6 +210,11 @@ fn fs(in: VsOut) -> FsOut {
     // the waves are drawn as fine as.
     let footprint = sqrt(length(dpdx(in.position)) * length(dpdy(in.position)));
     let runway_grain = fwidth(r);
+    // Where this is in the tile of roads, and how that changes across
+    // the pixel.
+    let road_at = in.grid * tile.road_place.xy + tile.road_place.zw;
+    let road_dx = dpdx(road_at);
+    let road_dy = dpdy(road_at);
 
     let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
@@ -188,7 +230,14 @@ fn fs(in: VsOut) -> FsOut {
     let albedo = runway(r, runway_grain, g, land(in.height, steepness, g, grain));
     let illuminance = light.sun * max(dot(normal, sun), 0.0) * sunlit
         + light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0) + ambient(light, normal, up);
-    let ground = albedo / PI * illuminance;
+    var ground = albedo / PI * illuminance;
+
+    // The roads on it, by how much of the pixel they cover.
+    let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
+    let road = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0));
+    if road.cover > 0.0 {
+        ground = mix(ground, lit(road.surface, light, normal, to_eye, up, sunlit), road.cover);
+    }
 
     // Water is level on average, and its waves mirror the sky, the sun
     // and the moon. Shaded only where there is some.
