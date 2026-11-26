@@ -16,7 +16,7 @@
 //! 5. Stretches the survey does not have are filled from both sides,
 //!    and marked.
 
-use landmark::bridge::{Basis, Beside, Pier, Pole, Section, Way};
+use landmark::bridge::{Barrier, BarrierPoint, Basis, Beside, Dashes, Marking, Pier, Pole, Section, Way};
 use landmark::osm::Extract;
 
 use crate::axis::{Axis, midway};
@@ -30,6 +30,7 @@ pub struct Local {
     /// Above the ellipsoid, m.
     pub height: f64,
     pub class: u8,
+    pub intensity: u16,
 }
 
 /// How far from the axis anything is looked at, m.
@@ -58,7 +59,7 @@ pub fn locals(axis: &Axis, returns: &[Return]) -> Vec<Local> {
                         .iter()
                         .map(|r| {
                             let (station, offset) = axis.locate(r.lat, r.lon);
-                            Local { station, offset, height: r.height, class: r.class }
+                            Local { station, offset, height: r.height, class: r.class, intensity: r.intensity }
                         })
                         .filter(|l| l.offset.abs() <= REACH)
                         .collect::<Vec<Local>>()
@@ -550,14 +551,315 @@ pub fn poles(locals: &[Local], sections: &[Section], pole_class: u8) -> Vec<Pole
         .filter_map(|c| {
             let station = median(c.iter().map(|l| l.station).collect())?;
             let top = c.iter().map(|l| l.height).fold(f64::NEG_INFINITY, f64::max);
+            // The shaft is what is well below the top; the arm's end is
+            // the return near the top furthest from it.
+            let foot = median(c.iter().filter(|l| l.height < top - 1.5).map(|l| l.offset).collect());
+            let tip = foot.and_then(|foot| {
+                c.iter()
+                    .filter(|l| l.height >= top - 1.0)
+                    .map(|l| l.offset)
+                    .max_by(|a, b| (a - foot).abs().total_cmp(&(b - foot).abs()))
+            });
             Some(Pole {
                 station,
                 offset: median(c.iter().map(|l| l.offset).collect())?,
                 top,
                 above_deck: top - deck_at(sections, station)?.0,
+                foot,
+                tip,
             })
         })
         .collect()
+}
+
+/// How high a return is above the roadway of a surveyed section, the
+/// roadway carried under whatever stands on it. `None` off the deck.
+fn above_roadway(section: &Section, local: &Local) -> Option<f64> {
+    let ([left, right], [fall_left, fall_right]) = (section.edges?, section.crossfall?);
+    (local.offset >= left - 0.5 && local.offset <= right + 0.5).then(|| {
+        let rise = if local.offset < 0.0 { -fall_left * local.offset } else { fall_right * local.offset };
+        local.height - section.height() - rise
+    })
+}
+
+/// The surveyed sections, each with the returns of its stretch.
+fn surveyed<'a>(locals: &[Local], sections: &'a [Section], step: f64) -> Vec<(&'a Section, Vec<Local>)> {
+    let bins = binned(locals, sections[0].station, step, sections.len());
+    sections
+        .iter()
+        .zip(bins)
+        .filter(|(section, _)| section.basis == Basis::Surveyed)
+        .collect()
+}
+
+/// The barriers and railings on the deck. In each surveyed section the
+/// returns from 0.3 to 2 m above the roadway are sorted across the
+/// deck into cells a quarter of a metre wide; a run of cells with
+/// three or more, no wider than 1.25 m, may be a barrier (a car is
+/// wider). Such runs are joined along the bridge where they are within
+/// 0.6 m of each other across it, and a line of them is a barrier if
+/// it is at least 30 m long and there in at least half of the sections
+/// it passes: a lane of traffic is not.
+pub fn barriers(locals: &[Local], sections: &[Section], step: f64) -> Vec<Barrier> {
+    const CELL: f64 = 0.25;
+    const WIDEST_BARRIER: f64 = 1.25;
+    const JOIN: f64 = 0.6;
+    let noise = |class: u8| class == class::LOW_NOISE || class == class::HIGH_NOISE;
+    let mut tracks: Vec<Vec<BarrierPoint>> = Vec::new();
+    for (section, bin) in surveyed(locals, sections, step) {
+        let mut standing: Vec<(f64, f64)> = bin
+            .iter()
+            .filter(|l| !noise(l.class))
+            .filter_map(|l| above_roadway(section, l).map(|h| (l.offset, h)))
+            .filter(|&(_, h)| (0.3..=2.0).contains(&h))
+            .collect();
+        standing.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Runs of occupied cells.
+        let cell = |offset: f64| (offset / CELL).floor() as i64;
+        let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
+        let mut at = 0;
+        while at < standing.len() {
+            let c = cell(standing[at].0);
+            let end = at + standing[at..].iter().take_while(|r| cell(r.0) == c).count();
+            if end - at >= 3 {
+                match runs.last_mut() {
+                    Some(run) if cell(run[run.len() - 1].0) + 1 >= c => run.extend_from_slice(&standing[at..end]),
+                    _ => runs.push(standing[at..end].to_vec()),
+                }
+            }
+            at = end;
+        }
+        for run in runs {
+            let width = run[run.len() - 1].0 - run[0].0;
+            if width > WIDEST_BARRIER {
+                continue;
+            }
+            let mut heights: Vec<f64> = run.iter().map(|r| r.1).collect();
+            heights.sort_by(f64::total_cmp);
+            let point = BarrierPoint {
+                station: section.station,
+                offset: run.iter().map(|r| r.0).sum::<f64>() / run.len() as f64,
+                width,
+                height: heights[(heights.len() - 1) * 95 / 100],
+            };
+            let nearest = tracks
+                .iter_mut()
+                .filter(|track| track[track.len() - 1].station < point.station)
+                .map(|track| ((track[track.len() - 1].offset - point.offset).abs(), track))
+                .filter(|(distance, _)| *distance <= JOIN)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            match nearest {
+                Some((_, track)) => track.push(point),
+                None => tracks.push(vec![point]),
+            }
+        }
+    }
+    let seen = |from: f64, to: f64| {
+        sections
+            .iter()
+            .filter(|s| s.basis == Basis::Surveyed && s.station >= from && s.station <= to)
+            .count()
+    };
+    let mut barriers: Vec<Barrier> = tracks
+        .into_iter()
+        .filter(|track| {
+            let (from, to) = (track[0].station, track[track.len() - 1].station);
+            to - from >= 30.0 && 2 * track.len() >= seen(from, to)
+        })
+        .map(|track| {
+            // Each number the median of its five neighbours': what a
+            // vehicle beside the barrier added to one section goes.
+            let smooth = |n: usize, of: fn(&BarrierPoint) -> f64| {
+                median(track[n.saturating_sub(2)..(n + 3).min(track.len())].iter().map(of).collect()).unwrap()
+            };
+            let points = (0..track.len())
+                .map(|n| BarrierPoint {
+                    station: track[n].station,
+                    offset: smooth(n, |p| p.offset),
+                    width: smooth(n, |p| p.width),
+                    height: smooth(n, |p| p.height),
+                })
+                .collect();
+            Barrier { points }
+        })
+        .collect();
+    barriers.sort_by(|a, b| a.points[0].offset.total_cmp(&b.points[0].offset));
+    barriers
+}
+
+/// The lines painted along the roadway, from how strongly the roadway
+/// sends the pulse back.
+///
+/// The returns within 8 cm of the roadway's surface are sorted by
+/// offset into cells 5 cm wide, over the whole surveyed deck, and the
+/// mean intensity of each cell smoothed over three. A line is a peak
+/// that stands at least 2% of the roadway's intensity above the lowest
+/// cell within 0.6 m on each side of it: the middle of a lane, where
+/// engines drip, stands out by up to 1.4% on the Dumbarton Bridge, and
+/// a worn yellow line by as little, so a faint line is not told from a
+/// stain and is left out. Its offset is the centre of
+/// what stands above that. A line is taken to run parallel to the axis;
+/// `spread` says how far it strays from that in each 500 m.
+///
+/// Whether a line is broken is told by folding: the returns on the
+/// line are sorted by their station modulo a period, for every period
+/// from 3 to 40 m, and a broken line has a period at which the folded
+/// intensities differ far more than at most others.
+pub fn markings(locals: &[Local], sections: &[Section], step: f64) -> Vec<Marking> {
+    const CELL: f64 = 0.05;
+    const REACH: f64 = 0.6;
+    let on: Vec<(f64, f64, f64)> = surveyed(locals, sections, step)
+        .into_iter()
+        .flat_map(|(section, bin)| {
+            bin.into_iter()
+                .filter(|l| l.class != class::LOW_NOISE && l.class != class::HIGH_NOISE)
+                .filter(move |l| above_roadway(section, l).is_some_and(|h| h.abs() < 0.08))
+                .map(|l| (l.station, l.offset, l.intensity as f64))
+        })
+        .collect();
+    if on.is_empty() {
+        return Vec::new();
+    }
+    let (low, high) = on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), r| (lo.min(r.1), hi.max(r.1)));
+    let cells = ((high - low) / CELL) as usize + 1;
+    // The smoothed profile of a set of returns; a cell needs 20.
+    let profile = |returns: &mut dyn Iterator<Item = &(f64, f64, f64)>| -> Vec<Option<f64>> {
+        let mut sums = vec![(0.0, 0u32); cells];
+        for r in returns {
+            let c = &mut sums[(((r.1 - low) / CELL) as usize).min(cells - 1)];
+            *c = (c.0 + r.2, c.1 + 1);
+        }
+        let mean: Vec<Option<f64>> = sums.iter().map(|&(sum, n)| (n >= 20).then(|| sum / n as f64)).collect();
+        (0..cells)
+            .map(|n| {
+                let around: Vec<f64> = mean[n.saturating_sub(1)..(n + 2).min(cells)].iter().flatten().copied().collect();
+                (around.len() == 3 || (around.len() == 2 && (n == 0 || n + 1 == cells))).then(|| around.iter().sum::<f64>() / around.len() as f64)
+            })
+            .collect()
+    };
+    let whole = profile(&mut on.iter());
+    let usual = median(whole.iter().flatten().copied().collect()).unwrap_or(1.0);
+    let reach = (REACH / CELL) as usize;
+    // The lowest cell within reach on one side, if every cell there has a value.
+    let floor = |p: &[Option<f64>], from: usize, to: usize| -> Option<f64> {
+        p[from..=to].iter().try_fold(f64::INFINITY, |low, v| v.map(|v| low.min(v)))
+    };
+    // The centre of what stands above the floor around a peak.
+    let centre = |p: &[Option<f64>], n: usize, floor: f64| -> f64 {
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for m in n.saturating_sub(reach / 2)..=(n + reach / 2).min(cells - 1) {
+            let above = (p[m].unwrap_or(floor) - floor).max(0.0);
+            sum += above * (low + (m as f64 + 0.5) * CELL);
+            weight += above;
+        }
+        sum / weight
+    };
+    let mut peaks: Vec<(f64, f64)> = Vec::new();
+    for n in reach..cells.saturating_sub(reach) {
+        let Some(value) = whole[n] else { continue };
+        let (Some(left), Some(right)) = (floor(&whole, n - reach, n - 1), floor(&whole, n + 1, n + reach)) else { continue };
+        let highest = whole[n - reach / 2..=n + reach / 2].iter().flatten().all(|&v| v <= value);
+        let base = left.max(right);
+        if highest && value - base >= 0.02 * usual {
+            let offset = centre(&whole, n, base);
+            if peaks.last().is_none_or(|&(last, _)| offset - last > REACH / 2.0) {
+                peaks.push((offset, (value - base) / base));
+            }
+        }
+    }
+    let (first, last) = on.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), r| (lo.min(r.0), hi.max(r.0)));
+    peaks
+        .into_iter()
+        .map(|(offset, contrast)| {
+            // Where the peak is in each 500 m of deck.
+            let windows = ((last - first) / 500.0).ceil().max(1.0) as usize;
+            let strays: Vec<f64> = (0..windows)
+                .filter_map(|w| {
+                    let (from, to) = (first + w as f64 * 500.0, first + (w + 1) as f64 * 500.0);
+                    let p = profile(&mut on.iter().filter(|r| r.0 >= from && r.0 < to));
+                    let n = (((offset - low) / CELL) as usize).clamp(reach, cells - 1 - reach);
+                    let peak = (n - reach / 2..=n + reach / 2).filter(|&m| p[m].is_some()).max_by(|&a, &b| p[a].unwrap().total_cmp(&p[b].unwrap()))?;
+                    let base = floor(&p, peak.saturating_sub(reach), peak)?.max(floor(&p, peak, (peak + reach).min(cells - 1))?);
+                    (p[peak]? - base >= 0.005 * usual).then(|| centre(&p, peak, base) - offset)
+                })
+                .collect();
+            let spread = (strays.iter().map(|s| s * s).sum::<f64>() / strays.len().max(1) as f64).sqrt();
+            let line: Vec<(f64, f64)> = on.iter().filter(|r| (r.1 - offset).abs() < 0.15).map(|r| (r.0, r.2)).collect();
+            Marking { offset, spread, contrast, dashes: dashes(&line) }
+        })
+        .collect()
+}
+
+/// The stripes of a line of returns `(station, intensity)`, if it is
+/// broken. For each period the returns are folded into bins half a
+/// metre of phase wide; the variance between the bins' means, over
+/// what the scatter of single returns would give them, is near 1 for a
+/// solid line at any period and for a broken one at the wrong period.
+/// A line is broken if that reaches 8 times its median over all periods;
+/// the period is the shortest that comes within a tenth of the highest
+/// (twice and three times the cycle fold as well). A stripe is where the
+/// folded intensity is above half way between its lowest and highest.
+/// Stripes shorter than 15% of the cycle or longer than 60% are not a
+/// broken line: reflectors set every few metres along a solid line fold
+/// as well as stripes do.
+fn dashes(line: &[(f64, f64)]) -> Option<Dashes> {
+    if line.len() < 500 {
+        return None;
+    }
+    let mean = line.iter().map(|r| r.1).sum::<f64>() / line.len() as f64;
+    let scatter = line.iter().map(|r| (r.1 - mean).powi(2)).sum::<f64>() / line.len() as f64;
+    let folded = |period: f64, bins: usize| -> Vec<(f64, u32)> {
+        let mut sums = vec![(0.0, 0u32); bins];
+        for &(station, intensity) in line {
+            let c = &mut sums[((station.rem_euclid(period) / period * bins as f64) as usize).min(bins - 1)];
+            *c = (c.0 + intensity, c.1 + 1);
+        }
+        sums
+    };
+    let statistic = |period: f64| -> f64 {
+        let bins = (period / 0.5).round().max(4.0) as usize;
+        let chi: f64 = folded(period, bins)
+            .iter()
+            .filter(|c| c.1 > 0)
+            .map(|&(sum, n)| (sum / n as f64 - mean).powi(2) * n as f64 / scatter)
+            .sum();
+        chi / (bins - 1) as f64
+    };
+    // Fine enough that a stripe does not slip half a metre over the
+    // surveyed length.
+    let length = line.iter().map(|r| r.0).fold(f64::NEG_INFINITY, f64::max) - line.iter().map(|r| r.0).fold(f64::INFINITY, f64::min);
+    let mut periods = Vec::new();
+    let mut period = 3.0;
+    while period <= 40.0 {
+        periods.push((period, statistic(period)));
+        period += (0.25 * period / length.max(1.0)).max(0.001);
+    }
+    let usual = median(periods.iter().map(|p| p.1).collect())?;
+    let highest = periods.iter().map(|p| p.1).fold(0.0, f64::max);
+    if highest < 8.0 * usual.max(1.0) {
+        return None;
+    }
+    // The shortest period that folds as well, at its own best.
+    let first = periods.iter().position(|p| p.1 >= 0.9 * highest)?;
+    let (cycle, _) = periods[first..]
+        .iter()
+        .take_while(|p| p.0 <= periods[first].0 * 1.05)
+        .copied()
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let bins = (cycle / 0.1).round() as usize;
+    let means: Vec<f64> = folded(cycle, bins).iter().map(|&(sum, n)| if n > 0 { sum / n as f64 } else { mean }).collect();
+    // Smoothed over half a metre, around the cycle.
+    let smooth: Vec<f64> = (0..bins).map(|n| (0..5).map(|k| means[(n + bins + k - 2) % bins]).sum::<f64>() / 5.0).collect();
+    let (low, high) = smooth.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let half = (low + high) / 2.0;
+    let bright = smooth.iter().filter(|&&v| v > half).count();
+    let begins = (0..bins).find(|&n| smooth[n] > half && smooth[(n + bins - 1) % bins] <= half)?;
+    let share = bright as f64 / bins as f64;
+    (0.15..=0.6).contains(&share).then_some(Dashes {
+        cycle,
+        stripe: share * cycle,
+        phase: begins as f64 / bins as f64 * cycle,
+    })
 }
 
 /// A mapped way's line as an axis of its own.
@@ -677,7 +979,7 @@ fn deck_returns(from: f64, to: f64, left: f64, right: f64, height: impl Fn(f64, 
     while station < to {
         let mut offset = left;
         while offset <= right {
-            returns.push(Local { station, offset, height: height(station, offset), class: class::BRIDGE_DECK });
+            returns.push(Local { station, offset, height: height(station, offset), class: class::BRIDGE_DECK, intensity: 0 });
             offset += 1.0 / 3.0;
         }
         station += 1.0 / 3.0;
@@ -720,7 +1022,7 @@ mod tests {
         }
         // A footing under the deck at 150 m, and a lamp post at 400 m.
         returns.extend(deck_returns(147.0, 153.0, -11.0, 11.0, |_, _| 3.0).into_iter().map(|l| Local { class: 1, ..l }));
-        returns.extend((0..20).map(|n| Local { station: 400.0, offset: 9.0, height: crest(400.0) + 3.5 + n as f64 * 0.4, class: 90 }));
+        returns.extend((0..20).map(|n| Local { station: 400.0, offset: 9.0, height: crest(400.0) + 3.5 + n as f64 * 0.4, class: 90, intensity: 0 }));
         returns
     }
 
@@ -774,6 +1076,55 @@ mod tests {
         let poles = poles(&returns, &sections, 90);
         assert_eq!(poles.len(), 1, "{poles:?}");
         assert!((poles[0].station - 400.0).abs() < 1e-6 && (poles[0].above_deck - 11.1).abs() < 0.05, "{:?}", poles[0]);
+        assert_eq!((poles[0].foot, poles[0].tip), (Some(9.0), Some(9.0)));
+
+        // The barrier down the middle, and not the lorry.
+        let barriers = barriers(&returns, &sections, 5.0);
+        assert_eq!(barriers.len(), 1, "{barriers:?}");
+        let points = &barriers[0].points;
+        assert_eq!(points.len(), 82, "one for each surveyed section");
+        for p in points {
+            assert!(p.offset.abs() < 0.1 && (p.height - 0.9).abs() < 0.05 && p.width < 0.7, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn painted_lines_are_found_and_their_stripes_measured() {
+        // A level deck 400 m long: a solid line at -4 m, a line of 3 m
+        // stripes every 12 m at +3.5 m, returns 5 cm apart across and
+        // a quarter of a metre along, asphalt at 1000 and paint at 1500
+        // with a scatter worked out from where the return is.
+        let scatter = |s: f64, o: f64| ((s * 12.9898 + o * 78.233).sin() * 43758.5453).fract() * 100.0;
+        let mut returns = Vec::new();
+        for i in 0..1600 {
+            for j in 0..321 {
+                // Nowhere on the edge of a cell.
+                let within = 0.3 + 0.4 * ((i as f64 * 7.1 + j as f64 * 3.3).sin() * 1e4).fract().abs();
+                let (station, offset) = (i as f64 * 0.25, -8.0 + (j as f64 + within) * 0.05);
+                let solid = (offset + 4.0).abs() < 0.08;
+                let broken = (offset - 3.5).abs() < 0.08 && (station - 2.0).rem_euclid(12.0) < 3.0;
+                let intensity = (if solid || broken { 1500.0 } else { 1000.0 } + scatter(station, offset)) as u16;
+                returns.push(Local { station, offset, height: 20.0, class: class::BRIDGE_DECK, intensity });
+            }
+        }
+        let sections: Vec<Section> = (0..=80)
+            .map(|n| Section {
+                station: n as f64 * 5.0,
+                position: geodesy::to_ecef(Geodetic::from_degrees(37.5, -122.0, 20.0)).to_array(),
+                edges: Some([-8.0, 8.0]),
+                crossfall: Some([0.0, 0.0]),
+                beside: None,
+                basis: Basis::Surveyed,
+                uncertainty: 0.0,
+            })
+            .collect();
+        let lines = markings(&returns, &sections, 5.0);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!((lines[0].offset + 4.0).abs() < 0.03 && lines[0].dashes.is_none() && lines[0].spread < 0.03, "{:?}", lines[0]);
+        let dashes = lines[1].dashes.expect("a broken line");
+        assert!((lines[1].offset - 3.5).abs() < 0.03, "{:?}", lines[1]);
+        assert!((dashes.cycle - 12.0).abs() < 0.03 && (dashes.stripe - 3.0).abs() < 0.4, "{dashes:?}");
+        assert!((dashes.phase - 2.0).rem_euclid(12.0).min((2.0 - dashes.phase).rem_euclid(12.0)) < 0.4, "{dashes:?}");
     }
 
     #[test]

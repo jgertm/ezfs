@@ -47,13 +47,22 @@
 //! - `ground`: before and after the deck, the road on the ground. Only
 //!   the height on the axis is given.
 //!
+//! `barriers` and `markings` are what stands on the deck and what is
+//! painted on it, where the lidar shows them: a barrier as returns a
+//! few decimetres to two metres above the roadway in a narrow line
+//! that runs on from section to section, a painted line as a line of
+//! stronger returns from the roadway (paint with glass beads sends back
+//! more of the pulse than asphalt). Lidar does not tell white from
+//! yellow, nor concrete from steel.
+//!
 //! `piers` and `poles` are only those the lidar saw. A pier under the
 //! middle of a wide, low deck is hidden from an aircraft, so a missing
 //! pier means nothing: `inventory` says how many spans there are.
 //!
 //! # The file
 //!
-//! JSON, a `Bridge`, format 1. Fields are documented on the types
+//! JSON, a `Bridge`, format 2 (format 1 had no `barriers`, no
+//! `markings` and no `foot` or `tip` of a pole). Fields are documented on the types
 //! below. A reader should refuse a `format` it does not know.
 
 use geodesy::Geodetic;
@@ -62,7 +71,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::nbi;
 
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// What a section's numbers rest on. See the module's notes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +148,67 @@ pub struct Pole {
     pub top: f64,
     /// Its highest return above the deck's surface on the axis, m.
     pub above_deck: f64,
+    /// The offset of its shaft, m: the middle of the returns more than
+    /// 1.5 m below its top. `None` where the shaft was not seen.
+    pub foot: Option<f64>,
+    /// The offset of the end of its arm, m: the return near its top
+    /// that is furthest from the shaft. `None` without a `foot`.
+    pub tip: Option<f64>,
+}
+
+/// A barrier or railing as one section of the survey saw it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BarrierPoint {
+    pub station: f64,
+    /// The middle of its returns, an offset, m.
+    pub offset: f64,
+    /// How far across the deck its returns reach, m. A lidar pulse is a
+    /// few decimetres across where it lands, so this is the barrier's
+    /// width at its foot and some of that besides.
+    pub width: f64,
+    /// Its top above the roadway under it, m: the height that 95 in a
+    /// hundred of its returns are below.
+    pub height: f64,
+}
+
+/// A barrier or a railing standing on the deck: a line of returns
+/// above the roadway that runs on along the bridge. Vehicles are left
+/// out, being wider and not in every section.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Barrier {
+    /// By station, one for each section it was seen in: none where the
+    /// survey has none, or a vehicle hid it.
+    pub points: Vec<BarrierPoint>,
+}
+
+/// The stripes of a broken line.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dashes {
+    /// From the beginning of one stripe to the beginning of the next, m.
+    pub cycle: f64,
+    /// The length of a stripe, m. A pulse's footprint lengthens it by
+    /// a few decimetres.
+    pub stripe: f64,
+    /// The station at which a stripe begins, m; the others are whole
+    /// cycles from it.
+    pub phase: f64,
+}
+
+/// A line painted along the roadway.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Marking {
+    /// Its offset, m: the same all along the surveyed deck.
+    pub offset: f64,
+    /// How far its offset in each 500 m of deck strays from that, m,
+    /// root mean square: a line that is not parallel to the axis shows
+    /// here.
+    pub spread: f64,
+    /// How much stronger the returns from it are than from the roadway
+    /// beside it: 0.05 is 5% stronger. A pulse is wider than a line, so
+    /// this is a fraction of the paint's own.
+    pub contrast: f64,
+    /// For a broken line, its stripes. `None` for a solid one.
+    pub dashes: Option<Dashes>,
 }
 
 /// A mapped way that runs over the bridge: a carriageway or a path.
@@ -206,6 +276,10 @@ pub struct Bridge {
     pub piers: Vec<Pier>,
     /// By station.
     pub poles: Vec<Pole>,
+    /// By the offset of each one's first point.
+    pub barriers: Vec<Barrier>,
+    /// By offset.
+    pub markings: Vec<Marking>,
     pub ways: Vec<Way>,
     /// The bridge's record in the National Bridge Inventory, for a
     /// bridge in the United States.
@@ -368,6 +442,8 @@ mod tests {
             unsurveyed: Vec::new(),
             piers: Vec::new(),
             poles: Vec::new(),
+            barriers: Vec::new(),
+            markings: Vec::new(),
             ways: Vec::new(),
             inventory: None,
         }
@@ -378,7 +454,7 @@ mod tests {
         let bridge = level();
         let back = Bridge::from_json(&serde_json::to_string(&bridge).unwrap()).unwrap();
         assert_eq!(back, bridge);
-        let other = serde_json::to_string(&Bridge { format: 2, ..bridge }).unwrap();
+        let other = serde_json::to_string(&Bridge { format: FORMAT + 1, ..bridge }).unwrap();
         assert!(Bridge::from_json(&other).is_err());
     }
 

@@ -201,6 +201,8 @@ fn run(command: Command) -> Result<(), String> {
                 step,
                 piers: measure::piers(&locals, &sections),
                 poles: pole_class.map(|class| measure::poles(&locals, &sections, class)).unwrap_or_default(),
+                barriers: measure::barriers(&locals, &sections, step),
+                markings: measure::markings(&locals, &sections, step),
                 sections,
                 unsurveyed,
                 ways,

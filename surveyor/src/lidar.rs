@@ -28,6 +28,9 @@ pub struct Return {
     /// Above the WGS 84 ellipsoid, m.
     pub height: f64,
     pub class: u8,
+    /// How strongly the pulse came back, as the file has it: a number
+    /// with no unit, comparable within one survey only.
+    pub intensity: u16,
 }
 
 pub struct Survey {
@@ -108,7 +111,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, geoid18: &Source) -> Result<
         if points.is_empty() {
             break;
         }
-        for (((x, y), z), class) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()) {
+        for ((((x, y), z), class), intensity) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()) {
             if x < west || x > east || y < south || y > north || distance_squared(&grid, x, y) > reach * reach {
                 continue;
             }
@@ -124,6 +127,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, geoid18: &Source) -> Result<
                 lon: wgs.lon,
                 height: wgs.height,
                 class,
+                intensity,
             });
         }
     }
