@@ -61,9 +61,14 @@ types, including supersonic ones. Design for that.
   `bazelisk test //gallery/...` compares them with the renderer's
   references; `bazelisk build //gallery:<scene>` draws one to look at
   (`bazel-bin/gallery/<scene>.png`); `bazelisk run //gallery:accept`
-  accepts new references for the renderer of the flag. A rendering
-  change needs both sets accepted: once with each renderer. Look at the
-  pictures after any rendering change. `bazelisk run //browser:capture
+  accepts new references for the renderer of the flag. Look at the
+  pictures after any rendering change.
+- Work with the `gpu` renderer only: test with it and accept only its
+  references. Do not run the gallery or the browser tests with
+  `--renderer=software` as part of normal work, and do not accept
+  software references: it is slow and loads the machine. `software` is
+  a fallback for when the worker cannot be had, and its references are
+  not kept up. `bazelisk run //browser:capture
   -- <url> <out.png>` takes a screenshot of any page with SwiftShader.
   None of this is for timing.
 - After a rendering change, `bazelisk run //gallery:compare -- --out
