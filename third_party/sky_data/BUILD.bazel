@@ -8,3 +8,5 @@
     "tsis1_hsrs",
     "ozone",
 ]]
+
+exports_files(["credits.toml"])

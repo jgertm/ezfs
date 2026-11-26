@@ -23,6 +23,8 @@ rust_shared_library(
         "//conditions:default": ["hot_reload"],
     }),
     crate_name = "app",
+    # The credits list the crates this links: //credits:credits.
+    visibility = ["//credits:__pkg__"],
     edition = "2024",
     target_compatible_with = ["@platforms//cpu:wasm32"],
     deps = [
@@ -149,7 +151,7 @@ rust_binary(
 # In the page in the pinned headless Chrome: the menus worked, the
 # keyboard reaching the flight in the 172 and in the PC-21 (whole flights
 # from the keyboard are //session:takeoff_test, with no browser), and the
-# page in a browser without WebGPU.
+# credits, and the page in a browser without WebGPU.
 [
     browser_test(
         name = name + "_test",
@@ -173,6 +175,7 @@ rust_binary(
         ("aircraft", ":test_server"),
         ("pc21", "//server"),
         ("keyboard", "//server:packed"),
+        ("credits", "//server:packed"),
         ("no_webgpu", "//server:packed"),
     ]
 ]

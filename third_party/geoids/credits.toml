@@ -1,0 +1,14 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "EGM2008"
+provider = "U.S. National Geospatial-Intelligence Agency, as packaged by the PROJ project"
+licence = "Public domain"
+url = "https://earth-info.nga.mil/"
+use = "Sea level: the geoid's height above the WGS 84 ellipsoid, world-wide."
+
+[[source]]
+name = "GEOID18"
+provider = "U.S. National Geodetic Survey (NOAA), as packaged by the PROJ project"
+licence = "Public domain"
+url = "https://geodesy.noaa.gov/GEOID/GEOID18/"
+use = "Takes US elevation data from NAVD 88 heights to heights above the ellipsoid, during the build."

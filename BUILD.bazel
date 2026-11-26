@@ -1,0 +1,2 @@
+# //credits:credits_test reads which modules come from third_party/.
+exports_files(["MODULE.bazel"])

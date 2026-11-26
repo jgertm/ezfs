@@ -1,0 +1,7 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "Natural Earth, 1:10 million lakes"
+provider = "Natural Earth"
+licence = "Public domain"
+url = "https://www.naturalearthdata.com"
+use = "Which of the world's water is lake and inland sea."

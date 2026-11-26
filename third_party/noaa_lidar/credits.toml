@@ -1,0 +1,14 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "2025 Lidar: San Francisco Bay - Delta Estuary, CA"
+provider = "San Francisco Estuary Institute, flown by NV5 Geospatial; from NOAA's Digital Coast"
+licence = "Public domain (copyright waived by the U.S. Government)"
+url = "https://coast.noaa.gov/digitalcoast/data/coastallidar.html"
+use = "The shape of landmarks: the Dumbarton Bridge is measured in it."
+
+[[source]]
+name = "2010 USGS Lidar: San Francisco (CA)"
+provider = "U.S. Geological Survey 3D Elevation Program; from NOAA's Digital Coast"
+licence = "Public domain"
+url = "https://coast.noaa.gov/digitalcoast/data/coastallidar.html"
+use = "An independent survey the build's tests hold the first to."

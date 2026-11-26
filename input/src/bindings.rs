@@ -53,6 +53,9 @@ pub enum Menu {
     Weather,
     /// Which aircraft to fly.
     Aircraft,
+    /// Whose data and code the simulator is made from. It has no key:
+    /// the page's Credits control opens it.
+    Credits,
 }
 
 /// What a binding moves.

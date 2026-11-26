@@ -91,6 +91,12 @@ pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, JsValue> {
     serde_json::from_str(&text).map_err(|e| JsValue::from(format!("{ATMOSPHERE}: {e}")))
 }
 
+/// Whose work the simulator is made from: `crate::credits`.
+pub async fn credits() -> Result<crate::credits::Credits, JsValue> {
+    let path = crate::credits::PATH;
+    serde_json::from_str(&load_text(path).await?).map_err(|e| JsValue::from(format!("{path}: {e}")))
+}
+
 /// The stars: `sky::stars`.
 pub async fn stars() -> Result<Vec<sky::stars::Star>, JsValue> {
     sky::stars::decode(&load_bytes(STARS).await?).map_err(|e| JsValue::from(format!("{STARS}: {e}")))

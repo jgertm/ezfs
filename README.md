@@ -73,7 +73,9 @@ gear does not come up with weight on the wheels.
 ### Menus
 
 B, O and L open a menu over the picture (`app/src/menus.rs`); the same
-key or Escape closes it, and the mouse works it. While a menu is open
+key or Escape closes it, and the mouse works it. A fourth, the credits,
+opens from the Credits control at the foot of the picture (Credits,
+below). While a menu is open
 the flight is held, as a pause holds it, and the keys go to the menu's
 fields. Weight and balance and the weather take effect on Apply (or
 Enter); Close or Escape leaves everything as it was. They have no
@@ -275,8 +277,8 @@ serving the terrain's tiles from a tar for each tile set (`pkg_tar`, in
 action that runs on the worker uploads what it has as input, and each
 file is a call.
 
-`//app:weight_balance_test`, `//app:weather_test` and
-`//app:aircraft_test` work the menus with the keyboard and the mouse and
+`//app:weight_balance_test`, `//app:weather_test`,
+`//app:aircraft_test` and `//app:credits_test` work the menus with the keyboard and the mouse and
 read what came of it from the page: the instruments, and the body's
 `data-flight` (the aircraft's name, mass, centre of gravity as an arm,
 the height of its datum above the ground, its ground speed and the
@@ -1693,12 +1695,25 @@ advice):
 - *Attribution.* Anything made from it and shown to anyone must say so,
   in a way that whoever sees it will notice: "© OpenStreetMap
   contributors", with a link to <https://www.openstreetmap.org/copyright>.
-  The files the build makes carry the notice in an `attribution` field,
-  through the plan to the list of landmarks, and the page shows the
-  notices of the landmarks it is drawing at the foot of the picture
-  (`#attribution`). The gallery's pictures are drawn without the page's
-  panels and carry no notice: one published elsewhere needs the credit
-  beside it.
+  OpenStreetMap's attribution guidelines (osmfoundation.org,
+  Licence/Attribution Guidelines, adopted 2021-06-25, read 2026-11-26)
+  allow a game or simulation to give the credit "on the credits page, in
+  the menu", but also say that the attribution "should not require
+  individuals to interact with the map or produced work" to be seen, and
+  that the licence information must be there for whoever looks for it.
+  So the page does both: the words "© OpenStreetMap contributors",
+  linked to that address, stand at the foot of the picture at all times,
+  beside the Credits control, and the Credits menu has the source, its
+  licence and the link (Credits, below). The words come from the
+  source's credit record (`attribution`,
+  `third_party/openstreetmap/credits.toml`), not from the page. They
+  are there whether or not anything made from OpenStreetMap is in sight:
+  the guidelines prefer credit only where the data is used, but do not
+  require that, and a notice that comes and goes is easier to miss. The
+  files the build makes carry a notice too, in an `attribution` field,
+  through the plan to the list of landmarks. The gallery's pictures are
+  drawn without the page's panels and carry no notice: one published
+  elsewhere needs the credit beside it.
 - *Share-alike for databases.* `*.osm.json` is a cut of the database,
   and `*.bridge.json` is derived from it: its ways and lanes are
   OpenStreetMap's, and so is its axis where the lidar has a hole. If
@@ -1733,6 +1748,54 @@ highway bridge in the United States and nothing else: the disused
 railway bridge a kilometre south of the Dumbarton, mapped in a dozen
 pieces with their kinds and materials, is not in it.
 
+## Credits
+
+The page says whose work it is made from. A small "Credits" control at
+the foot of the picture opens the Credits menu: every source the build
+downloads, with who provides it, its licence, where it comes from and
+what the simulator uses it for, and under them the third-party Rust
+crates linked into the page with their licences. Its Close button and
+Escape close it; like the other menus it holds the flight while open,
+and it has no key. Beside the control, at all times, stand the credits
+whose licence prescribes their words and wants them seen without anyone
+looking for them: today OpenStreetMap's (Landmarks, "OpenStreetMap's
+licence").
+
+None of it is a list kept by hand in the page. The build gathers it,
+`//credits:credits` (`credits/defs.bzl`), into `credits/credits.json`,
+which the page fetches as it starts (`app/src/credits.rs`):
+
+- **Sources.** Each module under `third_party/` has a credit record,
+  `credits.toml`, beside its pins: a `[[source]]` for each thing it
+  downloads, with `name`, `provider`, `licence`, `url` and `use`, and
+  optionally `licence_url`, and `attribution` with `attribution_url`
+  where the licence prescribes the credit's words: those are what the
+  page keeps on screen. A module nothing of which reaches the page
+  (Chrome, which draws the tests) says so instead, `not_in_page =
+  "why"`. `credits/gather.py` documents the format and refuses a record
+  with a field missing or unknown.
+- **Crates.** An aspect walks what the page's wasm links, as it is
+  built for wasm32, and reads each crate's name, version and licence
+  from its own `Cargo.toml`. Procedural macros and build scripts are not
+  linked and not listed; nor is Rust's standard library (MIT or Apache
+  2.0), which is not a crate of the lockfile. The licences are named,
+  their texts are not reproduced.
+
+**To add a source:** write `third_party/<module>/credits.toml`, export
+it from the module's `BUILD.bazel` (`exports_files(["credits.toml"])`),
+and list `@<module>//:credits.toml` in `//credits:credits`.
+`//credits:credits_test` fails for any module the root `MODULE.bazel`
+takes from `third_party/` whose record is not gathered, and says this;
+`//app:credits_test` opens the menu in the page and finds OpenStreetMap
+and the elevation data in it.
+
+Not in the credits: published work the code cites (papers, standards,
+handbooks), which is cited where it is used; the aircraft's figures,
+which are entered from their handbooks and downloaded from nowhere
+(`assets/aircraft/README.md`); and tools that only run during the build
+(Blender, Chrome, the toolchains). Where a source states no licence, the
+record says "None stated" rather than guess one.
+
 ## Layout
 
 | Path | What |
@@ -1751,7 +1814,8 @@ pieces with their kinds and materials, is not in it.
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
 | `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
-| `app/` | Browser entry point: reads keys and gamepads, HUD, hot reload |
+| `app/` | Browser entry point: reads keys and gamepads, HUD, menus, hot reload |
+| `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
 | `server/` | Dev server: the site, hot reload, and the benchmarks posted to it; for the tests, the terrain from tars |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |

@@ -1,0 +1,28 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "Bright Star Catalogue, 5th revised edition"
+provider = "D. Hoffleit and W. H. Warren Jr., Yale University Observatory (1991); from the Centre de Données astronomiques de Strasbourg, catalogue V/50"
+licence = "None stated"
+url = "https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50"
+use = "The stars: their places, motions, brightness and colours."
+
+[[source]]
+name = "CIE 1931 colour-matching functions, 2 degree observer"
+provider = "International Commission on Illumination (CIE)"
+licence = "None stated"
+url = "https://doi.org/10.25039/CIE.DS.xvudnb9b"
+use = "Turns spectra into the colours of the sky, the sun and the stars, during the build."
+
+[[source]]
+name = "TSIS-1 Hybrid Solar Reference Spectrum, version 2"
+provider = "O. Coddington et al., Laboratory for Atmospheric and Space Physics, University of Colorado"
+licence = "None stated"
+url = "https://lasp.colorado.edu/lisird/data/tsis1_hsrs"
+use = "The sun's light, by wavelength, before the atmosphere."
+
+[[source]]
+name = "Ozone absorption cross-sections"
+provider = "A. Serdyuchenko, V. Gorshelev et al., Institute of Environmental Physics, University of Bremen (2014)"
+licence = "None stated"
+url = "https://www.iup.uni-bremen.de/gruppen/molspec/databases/referencespectra/o3spectra2011/"
+use = "What the ozone layer takes out of sunlight: the blue of twilight."

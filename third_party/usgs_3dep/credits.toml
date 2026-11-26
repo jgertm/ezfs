@@ -1,0 +1,7 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "3D Elevation Program, 1/3 arc-second DEM"
+provider = "U.S. Geological Survey"
+licence = "Public domain"
+url = "https://www.usgs.gov/3d-elevation-program"
+use = "The height of the ground in the Bay Area."

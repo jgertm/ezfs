@@ -65,8 +65,6 @@ pub struct Selection {
     pub fetch: Vec<Level>,
     /// Whether every landmark in sight is drawn at the level it should be.
     pub complete: bool,
-    /// The notices of what is drawn.
-    pub attribution: Vec<String>,
 }
 
 /// The level of an entry to draw from `eye`, if any of it can be seen.
@@ -98,11 +96,6 @@ impl Landmarks {
             let nearest = (level..entry.levels.len()).find(held).or_else(|| (0..level).rev().find(held));
             if let Some(drawn) = nearest {
                 out.draws.push((n, drawn));
-                for notice in &entry.attribution {
-                    if !out.attribution.contains(notice) {
-                        out.attribution.push(notice.clone());
-                    }
-                }
             }
             if nearest != Some(level) {
                 let missing = !self.failed.contains(&(n, level));

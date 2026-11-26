@@ -1,5 +1,5 @@
-//! The pop-up menus: weight and balance, weather and time of day, and the
-//! aircraft. Each is HTML written into the page's `#menu` panel when it
+//! The pop-up menus: weight and balance, weather and time of day, the
+//! aircraft, and the credits (`credits.rs`). Each is HTML written into the page's `#menu` panel when it
 //! opens. The form's fields hold what the pilot is changing; nothing
 //! takes effect until Apply (an aircraft takes effect when it is
 //! picked), and the summary under the fields is written again as they
@@ -22,12 +22,12 @@ use crate::assets::Entry;
 pub const KNOT: f64 = 1852.0 / 3600.0;
 const KELVIN: f64 = 273.15;
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
 }
 
 /// The title row of every menu, and the line of buttons under it.
-fn frame(title: &str, subtitle: &str, body: &str, apply: bool) -> String {
+pub(crate) fn frame(title: &str, subtitle: &str, body: &str, apply: bool) -> String {
     let apply = if apply { r#"<button data-action="apply" class="primary">Apply</button>"# } else { "" };
     format!(
         r#"<h2>{title}<span>{}</span></h2>{body}<div class="buttons">{apply}<button data-action="close">Close</button><span class="hint">Esc closes{}</span></div>"#,
@@ -41,6 +41,7 @@ pub fn title(menu: Menu) -> &'static str {
         Menu::Loading => "Weight and balance",
         Menu::Weather => "Weather and time",
         Menu::Aircraft => "Aircraft",
+        Menu::Credits => "Credits",
     }
 }
 

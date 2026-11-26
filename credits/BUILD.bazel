@@ -1,0 +1,47 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load(":defs.bzl", "credits")
+
+py_binary(
+    name = "gather",
+    srcs = ["gather.py"],
+    legacy_create_init = 0,
+    visibility = ["//visibility:public"],
+)
+
+# What the page's Credits show, `credits.json`: the credit record of
+# every source module under third_party/, and the crates linked into the
+# page with their licences. A new module is listed here; :credits_test
+# fails until it is. README, "Credits".
+credits(
+    name = "credits",
+    out = "credits.json",
+    binary = "//app:app_wasm",
+    sources = [
+        "@chrome//:credits.toml",
+        "@fhwa_nbi//:credits.toml",
+        "@geoids//:credits.toml",
+        "@natural_earth//:credits.toml",
+        "@noaa_etopo//:credits.toml",
+        "@noaa_lidar//:credits.toml",
+        "@openstreetmap//:credits.toml",
+        "@sky_data//:credits.toml",
+        "@usgs_3dep//:credits.toml",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Every module MODULE.bazel takes from third_party/ is credited.
+py_test(
+    name = "credits_test",
+    srcs = ["check.py"],
+    args = [
+        "--module-file $(rootpath //:MODULE.bazel)",
+        "--credits $(rootpath :credits)",
+    ],
+    data = [
+        ":credits",
+        "//:MODULE.bazel",
+    ],
+    legacy_create_init = 0,
+    main = "check.py",
+)

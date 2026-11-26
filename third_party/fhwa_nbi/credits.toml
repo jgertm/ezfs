@@ -1,0 +1,7 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "National Bridge Inventory"
+provider = "U.S. Federal Highway Administration"
+licence = "Public domain"
+url = "https://www.fhwa.dot.gov/bridge/nbi/ascii.cfm"
+use = "What cannot be seen of a bridge: its spans, clearances, materials and lanes."

@@ -1,0 +1,3 @@
+# A module with nothing in the page says why instead of naming sources:
+# README, "Credits".
+not_in_page = "Headless Chrome and its libraries draw the gallery and run the browser tests. Nothing of them is in the page."

@@ -98,9 +98,19 @@
   #status { bottom: 16px; left: 16px; margin: 0; max-width: 46vw; max-height: 40vh; overflow: auto;
             white-space: pre-wrap; font: inherit; color: #ffd28a; }
   #status:empty { display: none; }
-  /* Whose data what is drawn was made from: OpenStreetMap asks for it. */
-  #attribution { bottom: 4px; left: 50%; transform: translateX(-50%); padding: 2px 8px; font-size: 11px; color: #c8d2dc; }
-  #attribution:empty { display: none; }
+  /* Whose work this is made from: the control that opens the Credits
+     menu and, beside it at all times, the credits a licence wants seen
+     without anyone looking for them: OpenStreetMap's (app/src/credits.rs). */
+  #credits { bottom: 4px; right: 8px; padding: 2px 8px; font-size: 11px; color: #c8d2dc; display: flex; gap: 8px; align-items: baseline; }
+  #credits a, #menu a { color: inherit; }
+  #credits button { font: inherit; color: #e8eef4; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+  #menu ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  #menu ul.credits li { margin-top: 10px; }
+  #menu ul.credits .dim { overflow-wrap: anywhere; }
+  #menu .credit { color: #e8eef4; }
+  #menu details { margin-top: 12px; }
+  #menu summary { cursor: pointer; }
+  #menu ul.crates li { display: flex; justify-content: space-between; gap: 12px; }
   /* Why the simulator could not start: the only thing on the page. */
   #status.fatal { top: 50%; bottom: auto; left: 50%; transform: translate(-50%, -50%); max-width: 36em;
                   padding: 14px 20px; white-space: pre-wrap; font-size: 15px; line-height: 1.4; }
@@ -160,7 +170,8 @@
 <div id="menu" class="panel hidden" role="dialog" aria-modal="true"></div>
 
 <pre id="status" class="panel"></pre>
-<div id="attribution" class="panel"></div>
+<!-- The notices are written by the app from the build's credits. -->
+<div id="credits" class="panel"><span id="credits-notices"></span><button id="credits-open" type="button">Credits</button></div>
 <pre id="setup" class="panel"></pre>
 <pre id="pad-raw" class="panel"></pre>
 

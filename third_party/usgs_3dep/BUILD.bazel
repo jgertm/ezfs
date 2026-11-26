@@ -16,3 +16,5 @@
         "n39w124",
     ]
 ]
+
+exports_files(["credits.toml"])

@@ -1,0 +1,7 @@
+# Who is credited for this module's downloads: README, "Credits".
+[[source]]
+name = "ETOPO 2022, 30 arc-second ice-surface grid"
+provider = "NOAA National Centers for Environmental Information"
+licence = "Public domain"
+url = "https://doi.org/10.25921/fd45-gt74"
+use = "The height of the ground and the depth of the sea, world-wide."

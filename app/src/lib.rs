@@ -8,6 +8,7 @@ mod heightfield;
 mod hud;
 mod landmarks;
 mod measure;
+mod credits;
 mod menus;
 #[cfg(feature = "hot_reload")]
 mod reload;
@@ -53,6 +54,8 @@ struct App {
     start: start::Start,
     /// The star catalogue, for placing the stars again at a new date.
     stars: Vec<sky::stars::Star>,
+    /// Whose work this is made from: what the Credits menu shows.
+    credits: credits::Credits,
     /// The menu that is open, if one is: the flight is held meanwhile.
     menu: Option<Menu>,
     /// What `data-flight` last said: see `frame`.
@@ -343,9 +346,6 @@ fn frame(app: &mut App, now: f64) {
         && app.landmarks.borrow().is_idle();
     drop(cache);
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
-    // What is drawn from someone's data says whose: the notices of the
-    // landmarks in the picture.
-    app.hud.set_html("attribution", &standing.attribution.iter().map(|notice| linked(notice)).collect::<Vec<_>>().join(" · "));
     if !complete {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
@@ -465,23 +465,6 @@ fn frame(app: &mut App, now: f64) {
         }
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
-}
-
-/// A notice as HTML, the address in it a link.
-fn linked(notice: &str) -> String {
-    let escaped = notice.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    escaped
-        .split(' ')
-        .map(|word| {
-            let address = word.trim_end_matches([',', '.']);
-            if address.starts_with("https://") {
-                format!("<a href=\"{address}\" target=\"_blank\" rel=\"noopener\">{address}</a>{}", &word[address.len()..])
-            } else {
-                word.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Tells the page and its tools that the picture is no longer settled:
@@ -802,6 +785,7 @@ fn show_menu(app: &mut App, menu: Option<Menu>) {
         Some(Menu::Loading) => menus::loading(&app.base, &current_loads(app), &app.aircraft),
         Some(Menu::Weather) => menus::weather(&app.flight.weather, app.flight.utc, app.flight.state.pos),
         Some(Menu::Aircraft) => menus::aircraft(&app.entries, app.entry),
+        Some(Menu::Credits) => credits::menu(&app.credits),
         None => String::new(),
     };
     if let Some(panel) = element(&app.window, "menu") {
@@ -984,6 +968,29 @@ fn remember_aircraft(window: &Window, id: &str) {
     }
 }
 
+/// Writes the credits that are always on the page beside the Credits
+/// control, and has the control open the menu, or close it.
+fn watch_credits(app: &Shared) {
+    let Some(control) = element(&app.borrow().window, "credits-open") else { return };
+    if let Some(notices) = element(&app.borrow().window, "credits-notices") {
+        notices.set_inner_html(&credits::notices(&app.borrow().credits));
+    }
+    let click = Closure::<dyn Fn(web_sys::Event)>::new({
+        let app = app.clone();
+        move |event: web_sys::Event| {
+            // The control does not keep the keyboard: Space is the
+            // brakes, not a second click.
+            if let Some(control) = event.current_target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let _ = control.blur();
+            }
+            let app = &mut *app.borrow_mut();
+            show_menu(app, (app.menu != Some(Menu::Credits)).then_some(Menu::Credits));
+        }
+    });
+    let _ = control.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+    click.forget();
+}
+
 /// Listens to the menu panel's buttons and fields.
 fn watch_menu(app: &Shared) {
     let Some(panel) = element(&app.borrow().window, "menu") else { return };
@@ -1157,14 +1164,14 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, landmarks)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, landmarks, credits)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
             assets::load_bytes(assets::GEOID),
             tiles::open(),
         ),
-        futures_util::future::try_join3(assets::atmosphere(), assets::stars(), landmarks::open()),
+        futures_util::future::try_join4(assets::atmosphere(), assets::stars(), landmarks::open(), assets::credits()),
     )
     .await?;
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
@@ -1228,6 +1235,7 @@ async fn run() -> Result<(), JsValue> {
         entries,
         entry,
         stars,
+        credits,
         menu: None,
         flight_shown: String::new(),
         visual,
@@ -1275,6 +1283,7 @@ async fn run() -> Result<(), JsValue> {
     }
     watch_keyboard(&app);
     watch_menu(&app);
+    watch_credits(&app);
     #[cfg(feature = "hot_reload")]
     reload::listen({
         let app = app.clone();
