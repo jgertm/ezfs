@@ -557,7 +557,7 @@ Builds with `-c opt` embed the assets and leave hot reload out.
 
 `render/` draws a frame as a list of passes, `PASSES` in
 `render/src/gpu.rs`, each into render targets declared beside it
-(`TARGETS`). Three run once, when the renderer starts or its shaders
+(`TARGETS`). Five run once, when the renderer starts or its shaders
 change; the rest every frame:
 
 | Pass | When | Draws | Into |
@@ -565,6 +565,8 @@ change; the rest every frame:
 | transmittance | once | how much light gets through the air from each height at each angle | 256×64 |
 | multiple scattering | once | light scattered more than once, Hillaire's Ψms | 32×32 |
 | irradiance | once | the light the sky sheds on level ground, by height and sun angle | 64×16 |
+| water sky | once | the sky seen from water at each height, for a light at each angle, by direction | 1024×384 |
+| water reflectance | once | the share of an even sky a rough sea reflects, by view and slope | 64×32 |
 | sky view | every frame | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
 | aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and light let through | 2 × 1024×32 |
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera | 256×512 |
@@ -618,6 +620,38 @@ they are free to change, and have not been yet.
   from its B-V index, dimmed by the air and outshone by the sky by day.
   They are placed by precession, nutation and the earth's rotation, and
   moved by their proper motions to the flight's date.
+- **Water** (`render/src/water.rs`, `render/shaders/water.wgsl`) is a
+  rough sea seen from far enough that a pixel spans many waves, as
+  Bruneton, Neyret and Holzschuch (2010) draw it: a microfacet surface
+  whose facets are the slopes of the waves. The slopes are Gaussian,
+  wider upwind than across, with the mean squares Bréon and Henriot
+  (2006) fitted to the sun's glitter over the world's oceans, which
+  agree with Cox and Munk's (1954) within their errors; the wind is the
+  weather's (`wind=` in the page's address, the weather menu). Each
+  facet reflects by the Fresnel equations, with the index of sea water
+  from Quan and Fry (1995), and hides others by Smith's masking.
+  - *The sun and the moon* are mirrored by the facets that send them to
+    the eye, the same function for each: their glitter, which spreads
+    with the wind and stretches towards the eye as the light gets low.
+    Its energy is held to the analytic integral in a test.
+  - *The sky* is mirrored by eight facets, the nodes of a Gaussian
+    quadrature over the facets seen that send the eye's ray into the sky
+    (four along the line of sight, from a table made in `water.rs`, two
+    across). Each reads the sky from the water: a table made once with
+    the atmosphere's own scattering, for water at any height from sea
+    level to 10 km and either light at any angle, so that it is the sky
+    a camera on the water would see, horizon and sunset colours
+    included, wherever on earth the water is. The sum is scaled to the
+    exact share of an even sky that the sea reflects, from a second
+    table. The night sky's own light is added along each facet's ray as
+    `along` adds it to the sky.
+  - *Light from below*: what goes into the water and is scattered back
+    out, by Gordon et al. (1988) from the absorption and backscattering
+    of sea water (Pope and Fry 1997, Morel 1974) and of phytoplankton
+    (Bricaud et al. 1995, Morel and Maritorena 2001) at the world ocean's
+    median chlorophyll, 0.2 mg/m³: the deep blue of open ocean.
+  - `//app:water_test` holds the drawn sea to the drawn sky it mirrors,
+    integrated over the slopes by brute force, in a calm and in 20 kt.
 - **Haze.** Terrain and aircraft are seen through the aerial-perspective
   volume: what the air scatters into the line of sight is added and what
   it scatters out taken away, per channel.
@@ -918,6 +952,43 @@ hidden in the code: the module named says the same.
     refraction, and their colours are black bodies.
   - Time before 1972 takes TAI - UTC as 10 s, and UT1 as UTC: errors of
     seconds in time, a few arcseconds in the sky. Polar motion is left out.
+- **Water** (`render/src/water.rs`, `render/shaders/water.wgsl`):
+  - The sea is its slopes' statistics, right where a pixel spans many
+    waves: from the cockpit at a few metres no single wave is drawn, and
+    there is no sparkle of individual facets close by. Waves drawn as
+    geometry, or as normals from a wave spectrum, would need to be a
+    pure function of position and time so that every viewer sees the
+    same sea.
+  - The slopes are a Gaussian fit: Bréon and Henriot's skewness and
+    peakedness are left out (a few percent of the glitter). The wind over
+    water is the weather's one wind, its speed at 10 m; there is no fetch,
+    swell, wave age or slick. Above about 15 m/s the fits are carried
+    beyond the winds they were measured in, and there is no foam or
+    whitecaps, which whiten a stormy sea.
+  - Every water is open ocean of 0.2 mg/m³ of chlorophyll, at 35 ‰ and
+    15 °C: the tiles do not say which water is a turbid bay, a lake or
+    the sea, so San Francisco Bay is drawn blue, not its real greenish
+    brown, and lakes salt. The water is deep: no bottom shows through.
+    The light from below is taken as even in direction under the surface.
+  - Nothing but the sky is mirrored: no terrain, no aircraft, and no
+    stars as points. Near a shore or under hills the water mirrors sky
+    where it would mirror land. To have the terrain, the scene would
+    need its water drawn in a pass after the rest, reading the resolved
+    scene and its depth (screen-space reflection, which misses what is
+    off the picture), or a second drawing of the terrain mirrored in the
+    sea's plane, which doubles the triangles, a budget of about 1.4
+    million more; both blurred by the slopes as the sky is.
+  - The quadrature mirrors a sky that varies with direction to within
+    about 10% of the integral over the slopes (2% for the glow about the
+    sun); the total share of the sky is exact but for taking the slopes
+    as even with their spread along the line of sight (under 1%).
+  - Facets that would mirror the water itself are counted as hidden, as
+    single-scattering microfacet theory has it: light bounced from wave
+    to wave is lost, a few percent of the reflection in strong wind.
+  - The sky the water mirrors is that of the atmosphere's sphere at the
+    camera, as everything else's is, with the water's height above sea
+    level; the sun's and the moon's light on the water is worked out at
+    the terrain's vertices, as the land's is.
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
   terrain more than 46 km away towards the sun; the moon casts none; only
   the aircraft and the terrain cast shadows on the aircraft.
@@ -1073,7 +1144,8 @@ them as they are needed, starting from the two tiles that cover the world.
   such answers immutable. So after the first visit a reload asks for the
   root of the index and nothing else, and after a rebuild for the root
   and what changed below it.
-- **Colour.** There is no imagery yet. Land is coloured by height and
+- **Colour.** There is no imagery yet. Water is drawn as Rendering,
+  above, says. Land is coloured by height and
   slope, which knows nothing of climate, and water is drawn where tiles
   mark it. A placeholder runway is painted on the ground where Palo
   Alto's (KPAO) runway 31 is, and flights start there.
