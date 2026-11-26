@@ -26,7 +26,8 @@ fn the_keyboard_flies_the_page() -> io::Result<()> {
 
     // Standing on the runway with the engine idling.
     until(chrome, "document.getElementById('rpm').textContent > 0", 100)?;
-    assert!(readout(chrome, "ias")? < 3.0, "moving before the throttle is touched");
+    // Over the ground: the airspeed reads the page's default breeze.
+    assert!(readout(chrome, "gs")? < 3.0, "moving before the throttle is touched");
     assert!((400.0..1000.0).contains(&readout(chrome, "rpm")?), "idling at {} RPM", readout(chrome, "rpm")?);
     assert_eq!(control(chrome, "flaps")?, 0.0);
 
