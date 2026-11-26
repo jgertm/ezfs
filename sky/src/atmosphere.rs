@@ -562,6 +562,26 @@ mod tests {
         assert!((depth / 0.09707 - 1.0).abs() < 0.005, "{depth}");
     }
 
+    /// The visibility is reckoned as OPAC reckons its own: at each
+    /// type's visibility, the haze's extinction at 550 nm comes to
+    /// OPAC's σe for it (Hess, Koepke and Schult 1998, Table 3, km^-1),
+    /// to within the rounding of the visibilities to whole kilometres.
+    #[test]
+    fn visibility_is_opac_s() {
+        use sim::atmosphere::{Aerosol, AerosolKind, Weather};
+        let sigma = [0.026, 0.075, 0.175, 0.353, 0.145, 0.090, 0.115, 0.043, 0.023, 0.011];
+        for (kind, sigma) in AerosolKind::ALL.into_iter().zip(sigma) {
+            let visibility = kind.optics().visibility;
+            let weather = Weather { aerosol: Aerosol { visibility, scale_height: 1000.0, kind }, ..Weather::STANDARD };
+            let got = aerosol_extinction(&weather) * 1000.0;
+            // A whole kilometre of rounding, in extinction.
+            let rounding = 3.0 / (visibility / 1000.0 - 0.5) - 3.0 / (visibility / 1000.0 + 0.5);
+            assert!((got - sigma).abs() < rounding.max(0.002), "{kind:?}: {got:.4} against {sigma}");
+        }
+        // The clear day: 0.1 at 550 nm.
+        assert!((aerosol_optical_depth(&Weather::STANDARD) - 0.1).abs() < 0.003);
+    }
+
     #[test]
     fn spectra_are_interpolated() {
         let s = Spectrum { wavelengths: vec![500.0, 510.0], values: vec![1.0, 3.0] };
