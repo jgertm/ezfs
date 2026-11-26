@@ -1,0 +1,62 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//gallery:renderer.bzl", "browser_test")
+
+# Everything random, as pure functions of place and time: no browser, no
+# GPU, so the flight model uses it as the renderer does.
+rust_library(
+    name = "noise",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:glam",
+    ],
+)
+
+# The hash against a reference XXH32, the lattice, time, and the stream
+# table against the constants in the shader.
+rust_test(
+    name = "noise_test",
+    size = "small",
+    compile_data = ["//render:shaders"],
+    crate = ":noise",
+    edition = "2024",
+    deps = ["@crates//:xxhash-rust"],
+)
+
+# How random the hash is on a lattice, and the lattice on the earth.
+[
+    rust_test(
+        name = name + "_test",
+        size = "small",
+        srcs = ["tests/{}.rs".format(name)],
+        edition = "2024",
+        deps = [
+            ":noise",
+            "//geodesy",
+            "@crates//:glam",
+        ],
+    )
+    for name in [
+        "quality",
+        "world",
+    ]
+]
+
+# render/shaders/noise.wgsl against the crate: a compute pass in the
+# pinned headless Chrome, on the renderer of --//gallery:renderer.
+browser_test(
+    name = "wgsl_test",
+    srcs = ["tests/wgsl.rs"],
+    compile_data = ["//render:shaders"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        ":noise",
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)

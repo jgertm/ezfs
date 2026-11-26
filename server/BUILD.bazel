@@ -45,6 +45,7 @@ rust_binary(
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
+        "//noise:__pkg__",
     ],
     deps = [
         "//perf",

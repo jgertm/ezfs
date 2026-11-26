@@ -2476,10 +2476,11 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 16] = [
+        let files: [(&str, &str); 17] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
+            ("noise", include_str!("../shaders/noise.wgsl")),
             ("transmittance", include_str!("../shaders/transmittance.wgsl")),
             ("multiple_scattering", include_str!("../shaders/multiple_scattering.wgsl")),
             ("irradiance", include_str!("../shaders/irradiance.wgsl")),
@@ -2512,6 +2513,20 @@ mod tests {
                     panic!("counting {counting}: {e}");
                 }
             }
+        }
+    }
+
+    /// No draw uses the noise yet, so it is checked by itself: it stands
+    /// alone, and in front of any draw's shader it names nothing they do.
+    #[test]
+    fn the_noise_is_valid_alone_and_with_every_draw() {
+        let shaders = shaders();
+        let noise = shaders.get("noise").unwrap();
+        validate("noise", noise).unwrap();
+        for draw in DRAWS {
+            let rest: Vec<&str> = draw.sources().iter().map(|name| shaders.get(name).unwrap()).collect();
+            let with = preprocess(&format!("{noise}\n{}", rest.join("\n")), &defines(false)).unwrap();
+            validate(draw.name(), &with).unwrap();
         }
     }
 

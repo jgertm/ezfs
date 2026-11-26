@@ -212,9 +212,9 @@ Nothing falls back from one renderer to the other. Under `gpu`, if no
 worker can be had, the build fails and says how to draw with `software`
 instead.
 
-The tests that drive Chrome, `//app:*_test` and `//gallery:bench_test`,
-are `browser_test`s and use the same renderer: under `gpu` they run on
-the worker too.
+The tests that drive Chrome, `//app:*_test`, `//gallery:bench_test` and
+`//noise:wgsl_test`, are `browser_test`s and use the same renderer: under
+`gpu` they run on the worker too.
 
     bazelisk test //gallery/...                # draw, and compare with gallery/reference/<renderer>/
     bazelisk build //gallery:kpao-runway       # one scene: bazel-bin/gallery/kpao-runway.png
@@ -782,6 +782,14 @@ hidden in the code: the module named says the same.
   profile in height, as an altimeter set to QNH reckons; it is not
   hydrostatically consistent. Above 86 km the top layer is carried on,
   which is wrong there.
+- **The ground's mottling** (`noise` in `render/shaders/terrain.wgsl`)
+  is older than the rules for randomness (Conventions, below) and does
+  not keep them: its lattice lies in the plane tangent to the earth at
+  the airport, not on the earth, it jumps when the camera crosses a
+  multiple of 65.536 km from there, and its hash is not the `noise`
+  crate's. It is right around one airport. Moving it to the crate
+  changes every picture of the ground, so it waits for the ground's
+  next change of look.
 - **Aerodynamics** (`sim/src/aero.rs`, `section.rs`, `vortex.rs`):
   - Sections are subsonic: lift and moment get the Prandtl-Glauert
     factor up to a critical Mach number and no more beyond. Sound to
@@ -1161,6 +1169,7 @@ having been checked.
 | `sim/` | Flight model: pure functions over plain data, no browser dependencies |
 | `flightlab/` | Scripted flights, trim, measurements, the fit of a flight model to published figures, and the step benchmark |
 | `geodesy/` | The ellipsoid, coordinate conversions and reference frame transformations |
+| `noise/` | Everything random, as pure functions of place and time: the hash, the streams, the earth-fixed lattice, noise fields; no browser or GPU dependencies |
 | `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles and builds the geoid model |
@@ -1199,6 +1208,128 @@ having been checked.
   library: `clap` in Rust. No hand-written argument parsing.
 - **Builds.** Everything is a Bazel target, data included. Source data is
   downloaded by Bazel, pinned by checksum, and never committed.
+
+### Randomness
+
+Two players at the same place at the same time see the same world: the
+same clouds, the same gusts, the same waves. None of it is stored. It is
+worked out, where and when it is wanted, by the `noise` crate and its
+twin for shaders, `render/shaders/noise.wgsl`. The rules:
+
+1. **No random number generators.** Nothing keeps a seed that advances,
+   in the renderer, the flight model or anywhere else. A random value
+   is `hash(world seed, stream, place, time)`, a pure function.
+2. **One world.** The seed is a constant, `noise::WORLD_SEED`.
+3. **Place is a lattice fixed to the earth**: cubic cells in WGS 84's
+   earth-centred axes. A position's lattice coordinates are its ECEF
+   coordinates divided by the cell's size, its cell their whole parts.
+   A value belongs to a cell's corner; smooth fields interpolate between
+   corners. Nothing about a value depends on the terrain tile, level of
+   detail, camera or floating origin it is seen through.
+4. **Time is UTC**, the simulation's clock (`Flight::utc`), **in
+   whole-numbered epochs**. Nothing is carried from frame to frame, so
+   a pause, a late arrival or a slow frame changes nothing.
+5. **The hash is whole-number arithmetic**, the same bits in Rust and
+   in WGSL on any GPU: XXH32 of the cell's coordinates. Only the
+   interpolation between lattice points is floating point.
+6. **Named streams.** Each use of randomness has a stream with a number
+   and a version, in one table, `noise/src/stream.rs`. A new use takes
+   the next number and disturbs no other; changing what a stream means
+   is a new version, written down.
+7. **Stored data comes first.** Where there is real data, a weather
+   report for one, it replaces the generated field, and generation
+   fills what the data leaves open. (Nothing is stored yet.)
+8. **The flight model keeps the same rules.** Turbulence will be a
+   function of position and time, not a draw per step, so `noise` has
+   no browser or GPU dependency and `sim` can use it.
+
+**Why cubes in ECEF.** A grid of latitude and longitude has cells that
+shrink to nothing at the poles and a seam at the antimeridian. A cube
+projected onto the sphere has six faces to join, corners where three
+cells meet instead of four, and cells that differ in size by a third or
+more; every shader using it would carry the joins. Cubes in ECEF have
+none of that: no pole, no antimeridian, no faces, every cell the same
+cube, and a position's cell is three divisions. What it costs is a
+third axis where a map would have two: eight corners to a cell, not
+four. A field that is a map takes the lattice coordinates of the point
+of the ellipsoid below (`noise::surface`), which is still on three
+axes; one that varies differently with height takes those and the
+height as a fourth axis (`noise::layered`). The only planes where
+anything changes are the three through the earth's centre, where
+coordinates change sign, and the tests walk fields across them, the
+antimeridian and both poles (`//noise:world_test`).
+
+Cell numbers are 32 bits and wrap, so a field repeats every 2^32 cells:
+never on the earth with cells of 4 mm or more.
+
+**Using it.** Declare a stream in the table, then:
+
+    use noise::{Point, CLOUD_SHAPE, fractal, gradient, value, volume, surface, layered, timed};
+
+    let key = CLOUD_SHAPE.key();
+    // Filling space, in cells of 300 m: 4 octaves of gradient noise.
+    let a = fractal(gradient, key, Point::new(volume(ecef, 300.0)), 4, 0.5);
+    // A map on the earth, the same at every height, in cells of 20 km.
+    let b = value(key, Point::new(surface(ecef, 20_000.0)));
+    // Layers 200 m thick; or changing smoothly, an hour to a cell of time.
+    let c = value(key, Point::new(layered(ecef, 5_000.0, 200.0)));
+    let d = value(key, Point::new(timed(volume(ecef, 300.0), utc, 3600.0)));
+
+`ecef` is a position in metres (`geodesy::to_ecef` from latitude,
+longitude and height above the ellipsoid). `value` is from 0 to 1,
+`gradient` about -1 to 1 with zero mean; both are on two, three or four
+axes, and `fractal` sums octaves of either, each on a lattice exactly
+twice as fine.
+
+Time has two patterns, both from `noise::epochs(utc, period)`, which
+gives the last epoch and the next with how long since each and a weight
+for each (`noise::blended` does the mixing):
+
+- A field that **changes slowly** is another field at every epoch
+  (`Key::epoch`), fading from the last into the next. For lattice noise,
+  time as a fourth axis (`timed`) does the same and is smoother.
+- A field that **moves with the wind** is, for each epoch, the field of
+  that epoch carried by the wind for the time since:
+  `blended(key, utc, period, |key, elapsed| field(key, advected(ecef, wind, elapsed)))`.
+  It is not carried from the beginning of time, because the wind is not
+  one wind everywhere and for ever.
+
+**In a shader**, positions are f32 and relative to a floating origin,
+which an f32 cannot place on the earth to better than half a metre. So
+the renderer works out the origin's own place on the lattice in f64,
+`Point::new(volume(origin, cell))`, and sends it as a uniform: the
+cell's three whole numbers, and the fraction of the way through it. The
+shader adds a fragment's offset from the origin, divided by the cell's
+size, with `noise_at3`, and has the fragment's cell in whole-number
+arithmetic, the same from any origin (`//noise:world_test` reaches one
+place from two). Octaves need nothing more: a finer lattice's cells are
+shifts of the first's. Time arrives the same way (`noise_at1`), or as
+the two epochs' keys, ages and weights worked out on the CPU. A draw
+that wants the functions lists `noise` among its sources
+(`Draw::sources`, `render/src/gpu.rs`); the streams' keys are constants
+there, `NOISE_<NAME>`.
+
+**The same world means the same content, not the same pixels.** Lattice
+values are bit for bit the same everywhere. What is interpolated
+between them is rounded as each GPU rounds, and differs in the last
+bits. `//noise:wgsl_test` runs every function of the shader in a
+compute pass in Chrome, on the renderer of the flag, over four thousand
+places, and holds the hashes and cells to the crate exactly and the
+fields to 1e-5; the RTX 3060 and SwiftShader are both within 3e-6. The
+hash is held to an independent XXH32 (`xxhash-rust`), and
+`//noise:quality_test` to being random on a lattice: uniform by
+chi-square, uncorrelated between neighbouring cells along every axis
+and diagonal, and between streams, versions, epochs and octaves.
+
+**The hash** is Yann Collet's XXH32 as its specification gives it, over
+the cell's coordinates as 32-bit words, seeded with the stream's key.
+Jarzynski and Olano ("Hash Functions for GPU Rendering", JCGT 9(3),
+2020) tested hashes for exactly this, neighbouring lattice coordinates
+on a GPU, with TestU01's BigCrush and for speed: xxhash32 is on their
+frontier of quality against speed for any number of coordinates to one
+value, and their default for three. Their
+pcg3d and pcg4d do as well with three or four values out, which nothing
+here needs, and take no seed.
 
 `Cargo.toml` files exist for dependency resolution and rust-analyzer. After
 changing dependencies, repin with `CARGO_BAZEL_REPIN=1 bazelisk build //...`.

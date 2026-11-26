@@ -35,7 +35,11 @@ rust_library(
     srcs = ["src/lib.rs"],
     edition = "2024",
     # The app's browser tests start the server and read the page the same way.
-    visibility = ["//app:__pkg__"],
+    visibility = [
+        "//app:__pkg__",
+        # Its test starts the server for a page to run a shader in.
+        "//noise:__pkg__",
+    ],
     deps = [
         "//browser",
         "//perf",

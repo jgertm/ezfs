@@ -25,12 +25,14 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 
 /// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
 /// prepended to every shader but `tonemap`, which stands alone, and
-/// `lut` to those that fill a table. All of them go through
+/// `lut` to those that fill a table. `noise` is the `noise` crate in
+/// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 16] = [
+pub const SHADERS: [&str; 17] = [
     "common",
     "atmosphere",
     "lut",
+    "noise",
     "transmittance",
     "multiple_scattering",
     "irradiance",

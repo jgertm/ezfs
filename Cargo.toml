@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "model", "perf", "render", "server", "session", "sim", "sky", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "model", "noise", "perf", "render", "server", "session", "sim", "sky", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -44,4 +44,6 @@ tungstenite = { version = "0.28", default-features = false, features = ["handsha
 wasm-bindgen = "=0.2.121"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
+# The reference XXH32 that `noise` is tested against.
+xxhash-rust = { version = "0.8", features = ["xxh32"] }
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }

@@ -1,0 +1,110 @@
+//! The world's seed, and the streams drawn from it.
+
+use crate::hash::xxh32;
+
+/// The seed of the one world everybody flies in. Changing it changes
+/// every generated thing everywhere, so it does not change.
+pub const WORLD_SEED: u32 = 0x2026_1126;
+
+/// One use of randomness: a number of its own that is never given to
+/// another use, and a version.
+///
+/// A new use takes the next free number, which leaves every other
+/// stream as it was. Changing what a stream's values are used for, in a
+/// way that should not look like the old world, is a new version: an
+/// explicit edit of the table below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stream {
+    pub name: &'static str,
+    pub id: u32,
+    pub version: u32,
+}
+
+/// What a hash is keyed with: a stream of the world, or a part of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Key(pub u32);
+
+impl Stream {
+    /// The stream's key in this world.
+    pub const fn key(self) -> Key {
+        Key(xxh32(WORLD_SEED, &[self.id, self.version]))
+    }
+}
+
+impl Key {
+    /// The key of the stream's `index`th epoch: see `time::epochs`.
+    pub const fn epoch(self, index: i64) -> Key {
+        Key(xxh32(self.0, &[index as u32, (index >> 32) as u32]))
+    }
+
+    /// The key of the `octave`th term of a fractal sum.
+    pub const fn octave(self, octave: u32) -> Key {
+        Key(xxh32(self.0, &[octave]))
+    }
+}
+
+macro_rules! streams {
+    ($($(#[$doc:meta])* $name:ident = $id:literal, version $version:literal;)*) => {
+        $($(#[$doc])* pub const $name: Stream = Stream { name: stringify!($name), id: $id, version: $version };)*
+
+        /// Every stream there is.
+        pub const STREAMS: &[Stream] = &[$($name),*];
+    };
+}
+
+// The table. Numbers are never reused, not even a retired stream's.
+streams! {
+    /// How much of the sky clouds cover.
+    CLOUD_COVER = 1, version 1;
+    /// The shapes of clouds.
+    CLOUD_SHAPE = 2, version 1;
+    /// Gusts: the air's velocity about the mean wind.
+    TURBULENCE = 3, version 1;
+    /// The phases of the waves on water.
+    WAVE_PHASE = 4, version 1;
+    /// The mottling of bare ground.
+    GROUND_DETAIL = 5, version 1;
+}
+
+/// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text
+/// `render/shaders/noise.wgsl` must contain, which a test holds it to.
+pub fn wgsl() -> String {
+    STREAMS
+        .iter()
+        .map(|stream| {
+            format!(
+                "const NOISE_{}: u32 = {:#010x}u; // stream {}, version {}\n",
+                stream.name,
+                stream.key().0,
+                stream.id,
+                stream.version
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{STREAMS, wgsl};
+    use std::collections::HashSet;
+
+    #[test]
+    fn no_two_streams_share_a_number_a_name_or_a_key() {
+        for unique in [
+            STREAMS.iter().map(|s| s.id.to_string()).collect::<HashSet<_>>(),
+            STREAMS.iter().map(|s| s.name.to_string()).collect(),
+            STREAMS.iter().map(|s| s.key().0.to_string()).collect(),
+        ] {
+            assert_eq!(unique.len(), STREAMS.len());
+        }
+    }
+
+    /// The shader's constants are the table's. When this fails, paste
+    /// what it prints over the constants in noise.wgsl.
+    #[test]
+    fn the_shader_has_the_streams_keys() {
+        let shader = include_str!("../../render/shaders/noise.wgsl");
+        assert!(shader.contains(&wgsl()), "render/shaders/noise.wgsl should contain:\n{}", wgsl());
+        assert_eq!(shader.matches("const NOISE_").count() - shader.matches("const NOISE_PRIME_").count(), STREAMS.len());
+    }
+}

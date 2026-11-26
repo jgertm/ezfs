@@ -31,6 +31,9 @@ types, including supersonic ones. Design for that.
   `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
 - Pure functions over plain data. The simulation is `step(aircraft, earth,
   state, controls, dt) -> state`.
+- Randomness goes through `noise`: every random value is a pure function
+  of the world seed, a stream, place and time. Nothing may use a stateful
+  random number generator. README, "Randomness".
 - Prefer end-to-end tests: scripted flights for the flight model, checks of
   built data against the real world for assets.
 - Document as you go: conventions and the world model in `README.md`, file
