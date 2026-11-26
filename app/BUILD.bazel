@@ -31,6 +31,7 @@ rust_shared_library(
         "//model",
         "//perf",
         "//render",
+        "//session",
         "//sim",
         "//sky",
         "//terrain",
@@ -144,8 +145,10 @@ rust_binary(
 # renderer of --//gallery:renderer: `browser_test`, which under `gpu`
 # runs them on the GPU worker.
 
-# The menus, flown in the page in the pinned headless Chrome; the PC-21
-# flown; and the page in a browser without WebGPU.
+# In the page in the pinned headless Chrome: the menus worked, the
+# keyboard reaching the flight in the 172 and in the PC-21 (whole flights
+# from the keyboard are //session:takeoff_test, with no browser), and the
+# page in a browser without WebGPU.
 [
     browser_test(
         name = name + "_test",
@@ -168,6 +171,7 @@ rust_binary(
         ("weather", "//server:packed"),
         ("aircraft", ":test_server"),
         ("pc21", "//server"),
+        ("keyboard", "//server:packed"),
         ("no_webgpu", "//server:packed"),
     ]
 ]
@@ -176,20 +180,6 @@ rust_binary(
 browser_test(
     name = "gamepad_test",
     srcs = ["tests/gamepad.rs"],
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
-# Takes off in the page in the pinned headless Chrome, from the keyboard.
-browser_test(
-    name = "keyboard_test",
-    srcs = ["tests/keyboard.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},

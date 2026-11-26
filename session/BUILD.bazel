@@ -1,0 +1,41 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# The state of a flight and how a frame advances it, as the page runs it,
+# and a pilot at the keyboard: no browser in any of it.
+rust_library(
+    name = "session",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//input",
+        "//sim",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "session_test",
+    size = "small",
+    crate = ":session",
+    edition = "2024",
+)
+
+# Take-offs from the keyboard, through the page's own bindings and frame
+# step, in each aircraft.
+rust_test(
+    name = "takeoff_test",
+    size = "small",
+    srcs = ["tests/takeoff.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    deps = [
+        ":session",
+        "//input",
+        "//sim",
+    ],
+)

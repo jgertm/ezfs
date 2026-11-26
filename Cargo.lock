@@ -74,6 +74,7 @@ dependencies = [
  "render",
  "serde",
  "serde_json",
+ "session",
  "sim",
  "sky",
  "terrain",
@@ -1256,6 +1257,16 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tower-http",
+]
+
+[[package]]
+name = "session"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "input",
+ "serde",
+ "sim",
 ]
 
 [[package]]

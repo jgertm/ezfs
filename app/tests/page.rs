@@ -1,5 +1,6 @@
-//! What the browser tests of the menus share: the page opened in the
-//! pinned headless Chrome, and a pilot's hands on its keys and mouse.
+//! What the browser tests share: the page opened in the pinned headless
+//! Chrome, a pilot's hands on its keys and mouse, and what the page
+//! shows of the flight.
 
 // Each test uses some of these.
 #![allow(dead_code)]
@@ -74,4 +75,56 @@ pub fn frames(chrome: &mut Chrome, n: usize) -> io::Result<()> {
 pub fn brightness(chrome: &mut Chrome) -> io::Result<f64> {
     let (_, pixels) = gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?;
     Ok(pixels.iter().flat_map(|p| p.iter().map(|&c| c as f64)).sum::<f64>() / (3 * pixels.len()) as f64)
+}
+
+/// An instrument's readout, as a number.
+pub fn readout(chrome: &mut Chrome, id: &str) -> io::Result<f64> {
+    Ok(text(chrome, id)?.replace('+', "").parse().unwrap_or(f64::NAN))
+}
+
+/// An instrument's readout, as it is written.
+pub fn text(chrome: &mut Chrome, id: &str) -> io::Result<String> {
+    let value = chrome.evaluate(&format!("document.getElementById('{id}').textContent"))?;
+    Ok(value.as_str().unwrap_or("").to_string())
+}
+
+/// Where a control is: the body's `data-controls`.
+pub fn control(chrome: &mut Chrome, name: &str) -> io::Result<f64> {
+    let value = chrome.evaluate("JSON.parse(document.body.dataset.controls ?? '{}')")?;
+    Ok(value[name].as_f64().unwrap_or(f64::NAN))
+}
+
+/// Has a page opened with `stepped` fly one more step, a tenth of a
+/// second, and waits for it to have drawn it.
+pub fn step(chrome: &mut Chrome) -> io::Result<()> {
+    chrome
+        .evaluate(
+            "new Promise(done => { document.body.dataset.steps = '1'; \
+             const wait = () => document.body.dataset.steps === '0' ? done(true) : requestAnimationFrame(wait); \
+             requestAnimationFrame(wait); })",
+        )
+        .map(|_| ())
+}
+
+/// Steps the flight until `expression` holds, for at most `steps`.
+pub fn until(chrome: &mut Chrome, expression: &str, steps: usize) -> io::Result<()> {
+    for _ in 0..steps {
+        if chrome.evaluate(expression)?.as_bool() == Some(true) {
+            return Ok(());
+        }
+        step(chrome)?;
+    }
+    Err(io::Error::other(format!("{expression} still not true after {steps} steps")))
+}
+
+/// Holds a key for `steps` of the flight and lets it go; where the
+/// control `name` was with the key still down.
+pub fn held(chrome: &mut Chrome, code: &str, steps: usize, name: &str) -> io::Result<f64> {
+    chrome.key(code, true)?;
+    for _ in 0..steps {
+        step(chrome)?;
+    }
+    let moved = control(chrome, name)?;
+    chrome.key(code, false)?;
+    Ok(moved)
 }

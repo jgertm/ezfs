@@ -21,6 +21,7 @@ perf = { path = "../perf" }
 render = { path = "../render" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+session = { path = "../session" }
 sim = { path = "../sim" }
 sky = { path = "../sky" }
 terrain = { path = "../terrain" }

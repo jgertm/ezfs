@@ -1,9 +1,7 @@
 //! Browser entry point: wires input, the simulation, the renderer and the
 //! HUD together around one piece of state.
 
-mod airport;
 mod assets;
-mod flight;
 mod gamepad;
 mod heightfield;
 mod hud;
@@ -24,8 +22,9 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{Element, HtmlCanvasElement, HtmlInputElement, KeyboardEvent, Window};
 
-use airport::Site;
-use flight::Flight;
+use session::airport::Site;
+use session::flight::Flight;
+use session::{airport, flight};
 use hud::Hud;
 use input::{Command, Inputs, Keys, Menu};
 use render::{DrawStats, Renderer, View};
@@ -388,11 +387,8 @@ fn frame(app: &mut App, now: f64) {
         "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
         "datum_height": (datum_height * 1e4).round() / 1e4,
         "ground_speed": (telemetry.ground_speed * 100.0).round() / 100.0,
-        // To a hundredth of a degree, true: the instrument shows whole
-        // degrees, too coarse to tell how fast the nose is turning.
-        "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         // To the millisecond: the simulation's clock, by which a test
-        // that steers the page reckons, whatever the frame rate.
+        // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
     })
     .to_string();

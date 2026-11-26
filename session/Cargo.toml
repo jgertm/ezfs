@@ -1,0 +1,10 @@
+[package]
+name = "session"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+glam = { workspace = true }
+input = { path = "../input" }
+serde = { workspace = true }
+sim = { path = "../sim" }

@@ -1,0 +1,141 @@
+//! Take-offs from the keyboard, with no browser: the pilot of
+//! `session::pilot` holds keys, the page's bindings turn them into
+//! controls, and the page's frame step flies the aircraft, a sixtieth of
+//! a second at a time. From the default start on Palo Alto's runway, over
+//! an earth with no terrain.
+//!
+//! That the page itself calls the same step with the keys a browser
+//! reports is `//app:keyboard_test`'s and `//app:pc21_test`'s to show.
+
+use session::airport::{self, KPAO, Site};
+use session::flight::Flight;
+use session::pilot::{World, accelerate, climb, press, rotate, turned, wait};
+use sim::{Aircraft, Earth, Telemetry, telemetry};
+
+const EARTH: &Earth = &Earth::SMOOTH;
+const KNOT: f64 = 1852.0 / 3600.0;
+const FOOT: f64 = 0.3048;
+
+fn aircraft(id: &str) -> Aircraft {
+    let path = format!("assets/aircraft/{id}/flight.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn seen(world: &World, flight: &Flight) -> Telemetry {
+    telemetry(world.aircraft, world.earth, &flight.state)
+}
+
+/// How far to the right of the runway's centreline the aircraft is, m.
+fn off_centreline(site: &Site, flight: &Flight) -> f64 {
+    let from_centre = site.frame.conjugate() * (flight.state.pos - site.centre);
+    let (sin, cos) = site.heading.sin_cos();
+    from_centre.y * cos - from_centre.x * sin
+}
+
+fn on_the_runway(world: &World, flight: &Flight) {
+    let (site, t) = (world.site, seen(world, flight));
+    let (across, off) = (off_centreline(site, flight), turned(site.heading, t.heading).to_degrees());
+    assert!(across.abs() < site.width / 2.0, "{across} m off the centreline of a runway {} m wide", site.width);
+    assert!(off.abs() < 5.0, "pointing {off} degrees off the runway");
+}
+
+#[test]
+fn the_172_takes_off_and_climbs_at_its_best_rate_speed() -> Result<(), String> {
+    let (ac, site) = (aircraft("c172sp"), airport::site(&KPAO));
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let runway = site.heading;
+
+    // Standing on the runway with the engine idling.
+    let flight = wait(world, Flight::on_runway(&ac, EARTH, &site), 5.0);
+    let t = seen(world, &flight);
+    assert!(t.on_ground && t.ias < 3.0 * KNOT, "moving at {} m/s before the throttle is touched", t.ias);
+    assert!((400.0..1000.0).contains(&t.rpm), "idling at {} RPM", t.rpm);
+    let field = t.altitude;
+
+    // A notch of flap, as for a short field: the lever moves at once and
+    // the flaps follow.
+    let flight = press(world, &flight, "KeyX");
+    assert!((flight.controls.flaps - 1.0 / 3.0).abs() < 1e-9, "the flap lever at {}", flight.controls.flaps);
+
+    // Full throttle, down the runway to 55 knots.
+    let flight = accelerate(world, flight, runway, 1.0, 55.0 * KNOT, 40.0)?;
+    let t = seen(world, &flight);
+    on_the_runway(world, &flight);
+    assert_eq!(flight.controls.throttle, 1.0);
+    assert!(t.rpm > 2000.0, "the engine at {} RPM", t.rpm);
+    assert!(t.on_ground, "left the ground without the stick");
+    assert!(t.flap > 0.3, "the flaps at {}", t.flap);
+
+    // Rotate, and off the ground.
+    let flight = rotate(world, flight, runway, 8f64.to_radians(), 15.0, 30.0)?;
+    let t = seen(world, &flight);
+    assert!(!t.on_ground && t.vertical_speed > 0.0, "not climbing");
+    assert!(off_centreline(&site, &flight).abs() < site.width, "drifted off the runway in the rotation");
+
+    // Flaps up and a climb at 74 knots, the handbook's best rate of
+    // climb speed at sea level, to 1000 ft above the field.
+    let flight = press(world, &flight, "KeyZ");
+    let speed = |flight: &Flight| seen(world, flight).ias / KNOT;
+    let low = climb(world, flight, runway, 74.0 * KNOT, field + 700.0 * FOOT, 120.0)?;
+    let flight = climb(world, low, runway, 74.0 * KNOT, field + 1000.0 * FOOT, 60.0)?;
+    let t = seen(world, &flight);
+    // The last 300 ft, with the speed settled. The handbook's rate of
+    // climb at sea level is 730 ft/min, at its heaviest.
+    let rate = 300.0 / (flight.state.time - low.state.time) * 60.0;
+    assert!((speed(&low) - 74.0).abs() < 3.0 && (speed(&flight) - 74.0).abs() < 3.0, "climbed at {} then {} kt", speed(&low), speed(&flight));
+    assert!((600.0..900.0).contains(&rate), "climbing at {rate} ft/min");
+    assert!(off_centreline(&site, &flight).abs() < site.width, "{} m off the runway's line", off_centreline(&site, &flight));
+    assert!(turned(runway, t.heading).to_degrees().abs() < 3.0, "heading {} degrees", t.heading.to_degrees());
+    assert!(t.roll.to_degrees().abs() < 5.0, "banked {} degrees", t.roll.to_degrees());
+    assert!(t.flap < 0.01, "the flaps at {}", t.flap);
+    assert!(!t.stalled && !flight.state.crashed);
+    Ok(())
+}
+
+#[test]
+fn the_pc21_takes_off_raises_its_gear_and_climbs() -> Result<(), String> {
+    let (ac, site) = (aircraft("pc21"), airport::site(&KPAO));
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let runway = site.heading;
+
+    // On its wheels, the gear down, the engine idling.
+    let flight = wait(world, Flight::on_runway(&ac, EARTH, &site), 5.0);
+    let t = seen(world, &flight);
+    assert!(t.on_ground && t.ias < 3.0 * KNOT, "moving at {} m/s before the throttle is touched", t.ias);
+    assert_eq!(t.gear, Some(0.0));
+    let field = t.altitude;
+
+    // The gear lever up on the ground does nothing: weight on the wheels.
+    let flight = wait(world, press(world, &flight, "KeyU"), 2.0);
+    assert_eq!(flight.controls.gear, 1.0, "the lever did not move");
+    assert_eq!(seen(world, &flight).gear, Some(0.0), "the gear came up on the ground");
+    let flight = press(world, &flight, "KeyU");
+
+    // Power set in two stages, as on a turboprop: half to 40 knots, where
+    // the rudder starts to bite, then full; down the runway to 100 knots.
+    let flight = accelerate(world, flight, runway, 0.5, 40.0 * KNOT, 40.0)?;
+    on_the_runway(world, &flight);
+    let flight = accelerate(world, flight, runway, 1.0, 100.0 * KNOT, 40.0)?;
+    on_the_runway(world, &flight);
+    let t = seen(world, &flight);
+    assert_eq!(flight.controls.throttle, 1.0);
+    assert!(t.rpm > 1900.0, "the propeller at {} RPM", t.rpm);
+    assert!(t.on_ground, "left the ground without the stick");
+
+    // Rotate; the gear up once 100 ft up and climbing.
+    let flight = rotate(world, flight, runway, 10f64.to_radians(), 100.0 * FOOT, 30.0)?;
+    assert!(seen(world, &flight).vertical_speed > 500.0 * FOOT / 60.0, "not climbing away");
+    let flight = press(world, &flight, "KeyU");
+
+    // A climb at 140 knots to 2000 ft above the field.
+    let flight = climb(world, flight, runway, 140.0 * KNOT, field + 2000.0 * FOOT, 120.0)?;
+    let t = seen(world, &flight);
+    assert_eq!(t.gear, Some(1.0), "the gear is not up");
+    assert!((t.ias / KNOT - 140.0).abs() < 5.0, "climbing at {} kt", t.ias / KNOT);
+    assert!(t.vertical_speed > 2000.0 * FOOT / 60.0, "climbing at {} ft/min", t.vertical_speed / FOOT * 60.0);
+    assert!(turned(runway, t.heading).to_degrees().abs() < 3.0, "heading {} degrees", t.heading.to_degrees());
+    assert!(t.roll.to_degrees().abs() < 5.0, "banked {} degrees", t.roll.to_degrees());
+    assert!(!t.stalled && !flight.state.crashed);
+    Ok(())
+}

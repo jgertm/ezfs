@@ -264,6 +264,39 @@ test's second aircraft is the 172S's files under another name and at
 other paths (`:test_aircraft` in `app/BUILD.bazel`), served by
 `//app:test_server` and offered by a list of its own, `manifest=`.
 
+Flights from the keyboard are flown without a browser, in
+`//session:takeoff_test`. What the page does with a frame is two pure
+functions, `input::controls` (held keys to control positions) and
+`session::flight::tick` (the session one frame on), so a test that
+holds keys and calls them, a sixtieth of a second at a time, flies what
+the page would fly, in under a second and the same every time. Its pilot
+is `session/src/pilot.rs`, in three layers:
+
+- `hands` turns where the pilot wants the controls into the keys held
+  this frame: a key is down while its control is short of where it is
+  wanted, since a key is all or nothing and the stick follows it at a
+  limited rate.
+- `fly` runs a flight a frame at a time: look at the instruments, ask
+  the manoeuvre where the controls should be, hold the keys, step.
+- The manoeuvres a flight is written in: `accelerate` (along the ground
+  at a power setting to an airspeed, steering with the pedals),
+  `rotate` (the nose up to an attitude at three degrees a second, until
+  clear of the ground by a height) and `climb` (at an airspeed to an
+  altitude, the attitude set by the speed). `press` gives a command key
+  (flaps, gear) and `wait` lets time pass. All keep the aircraft on the
+  line over the ground it started the manoeuvre on.
+
+The test takes off in the 172S (a notch of flap, 55 knots, rotate, 74
+knots to 1000 ft) and in the PC-21 (power in two stages, 100 knots,
+rotate, gear up, 140 knots to 2000 ft), over an earth with no terrain.
+
+`//app:keyboard_test` and `//app:pc21_test` then only show that the page
+is wired to the same functions: in a few seconds of flight, opened with
+`stepped` so that each look at the page is one tenth-of-a-second step
+on, a key the browser reports moves its control and springs back, a
+command key does what it says, the PC-21's gear stays down on the
+ground, and the throttle key sets the aircraft rolling.
+
 `//app:gamepad_test` flies the page with a gamepad: it replaces the
 page's `navigator.getGamepads` with one reporting a made-up pad, moves
 its sticks and buttons, and reads what the simulator made of them from
@@ -1134,6 +1167,7 @@ having been checked.
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
+| `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
 | `app/` | Browser entry point: reads keys and gamepads, HUD, hot reload |
 | `server/` | Dev server: the site, hot reload, and the benchmarks posted to it; for the tests, the terrain from tars |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
