@@ -210,3 +210,20 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# Draws the open sea in a calm and in wind in the pinned headless Chrome
+# and holds the water to the sky it mirrors, by the optics of
+# render/src/water.rs.
+browser_test(
+    name = "water_test",
+    srcs = ["tests/water.rs"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//render",
+        "@crates//:serde_json",
+    ],
+)

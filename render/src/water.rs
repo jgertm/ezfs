@@ -201,6 +201,15 @@ pub fn glitter(view: [f64; 3], light: [f64; 3], slopes: &Slopes, n: f64) -> f64 
 /// what other waves hide, integrated over the slopes by brute force.
 /// The shader's quadrature is held to this.
 pub fn reflectance(view: [f64; 3], slopes: &Slopes, n: f64) -> f64 {
+    mirror(view, slopes, n, |_| 1.0)
+}
+
+/// The luminance a rough sea sends towards `view` of a sky whose
+/// luminance in each direction is `sky`: every facet seen mirroring
+/// the sky with its own Fresnel reflectance, less what other waves hide,
+/// integrated over the slopes by brute force. Directions are unit
+/// vectors in the slopes' frame (z up, x upwind).
+pub fn mirror(view: [f64; 3], slopes: &Slopes, n: f64, sky: impl Fn([f64; 3]) -> f64) -> f64 {
     if view[2] <= 0.0 {
         return 0.0;
     }
@@ -218,7 +227,6 @@ pub fn reflectance(view: [f64; 3], slopes: &Slopes, n: f64) -> f64 {
             if seen <= 0.0 {
                 continue;
             }
-            let p = slopes.density(x, y) * su * sc * dx * dx;
             let m = normalized([-x, -y, 1.0]);
             let v_m = dot(view, m);
             let r = [2.0 * v_m * m[0] - view[0], 2.0 * v_m * m[1] - view[1], 2.0 * v_m * m[2] - view[2]];
@@ -226,7 +234,7 @@ pub fn reflectance(view: [f64; 3], slopes: &Slopes, n: f64) -> f64 {
                 continue;
             }
             let g2 = 1.0 / (1.0 + lambda_v + lambda_of(r, slopes));
-            sum += p * seen * fresnel(v_m, n) * g2;
+            sum += slopes.density(x, y) * su * sc * dx * dx * seen * fresnel(v_m, n) * g2 * sky(r);
         }
     }
     sum / view[2]
@@ -895,31 +903,7 @@ mod tests {
 
     /// The same by brute force over the slopes.
     fn mirrored_exactly(v: [f64; 3], s: &Slopes, n: f64, sky: impl Fn([f64; 3]) -> f64) -> f64 {
-        let lambda_v = lambda_of(v, s);
-        let (su, sc) = (s.upwind.sqrt(), s.crosswind.sqrt());
-        let steps = 400;
-        let reach = 6.0;
-        let dx = 2.0 * reach / steps as f64;
-        let mut sum = 0.0;
-        for i in 0..steps {
-            let x = (-reach + (i as f64 + 0.5) * dx) * su;
-            for j in 0..steps {
-                let y = (-reach + (j as f64 + 0.5) * dx) * sc;
-                let seen = v[2] - x * v[0] - y * v[1];
-                if seen <= 0.0 {
-                    continue;
-                }
-                let m = normalized([-x, -y, 1.0]);
-                let v_m = dot(v, m);
-                let r = [2.0 * v_m * m[0] - v[0], 2.0 * v_m * m[1] - v[1], 2.0 * v_m * m[2] - v[2]];
-                if r[2] <= 0.0 {
-                    continue;
-                }
-                let g2 = 1.0 / (1.0 + lambda_v + lambda_of(r, s));
-                sum += s.density(x, y) * su * sc * dx * dx * seen * fresnel(v_m, n) * g2 * sky(r);
-            }
-        }
-        sum / v[2]
+        mirror(v, s, n, sky)
     }
 
     /// What the shader mirrors of three skies against the brute-force

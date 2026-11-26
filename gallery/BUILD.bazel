@@ -384,7 +384,11 @@ gallery(
         bytes_written = 60 * 1280 * 720 + 2787332,
         overdraw = 1.8,
         fragment_operations = 900 * 1000 * 1000,
-        shader_operations = 750,
+        # The terrain's, 1,229 since water is drawn as a rough sea: the
+        # sky from the water mirrored by eight facets of the waves for
+        # the sun and the moon, their glitter, and the light from below
+        # (render/shaders/water.wgsl). Shaded only where there is water.
+        shader_operations = 1450,
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),

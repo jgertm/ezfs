@@ -148,23 +148,29 @@ fn sky_rows(height: f32) -> SkyTiles {
     return SkyTiles(first, first + 1.0, clamp(x - first, 0.0, 1.0));
 }
 
-// The texture coordinate of a direction in a tile.
-fn sky_texel(tile: f32, row: f32, mu: f32, cos_phi: f32) -> vec2f {
+// Where a direction at cosine `mu` from the zenith and `cos_phi` in
+// azimuth from a light is within a tile, texels.
+fn sky_within(mu: f32, cos_phi: f32) -> vec2f {
     let phi = acos(clamp(cos_phi, -1.0, 1.0));
-    let x = sqrt(phi / PI) * (WATER_SKY_AZIMUTHS - 1.0) + 0.5;
-    let y = sqrt(clamp(mu, 0.0, 1.0)) * (WATER_SKY_ZENITHS - 1.0) + 0.5;
-    return vec2f(tile * WATER_SKY_AZIMUTHS + x, row * WATER_SKY_ZENITHS + y) / WATER_SKY_SIZE;
+    return vec2f(
+        sqrt(phi / PI) * (WATER_SKY_AZIMUTHS - 1.0) + 0.5,
+        sqrt(clamp(mu, 0.0, 1.0)) * (WATER_SKY_ZENITHS - 1.0) + 0.5,
+    );
 }
 
-// The sky seen from the water in a direction at cosine `mu` from its
-// zenith and `cos_phi` in azimuth from a light, per lx of the light's
-// illuminance outside the atmosphere, cd/m², the light's disc not
-// included.
-fn water_sky(light: SkyTiles, rows: SkyTiles, mu: f32, cos_phi: f32) -> vec3f {
-    let a = textureSampleLevel(water_sky_lut, lut_sampler, sky_texel(light.first, rows.first, mu, cos_phi), 0.0).rgb;
-    let b = textureSampleLevel(water_sky_lut, lut_sampler, sky_texel(light.second, rows.first, mu, cos_phi), 0.0).rgb;
-    let c = textureSampleLevel(water_sky_lut, lut_sampler, sky_texel(light.first, rows.second, mu, cos_phi), 0.0).rgb;
-    let d = textureSampleLevel(water_sky_lut, lut_sampler, sky_texel(light.second, rows.second, mu, cos_phi), 0.0).rgb;
+// The sky seen from the water in a direction `within` a tile
+// (`sky_within`), per lx of the light's illuminance outside the
+// atmosphere, cd/m², the light's disc not included: the four tiles
+// about the light's angle and the water's height, mixed.
+fn water_sky(light: SkyTiles, rows: SkyTiles, within: vec2f) -> vec3f {
+    let size = vec2f(WATER_SKY_AZIMUTHS, WATER_SKY_ZENITHS);
+    let first = (vec2f(light.first, rows.first) * size + within) / WATER_SKY_SIZE;
+    let across = vec2f(WATER_SKY_AZIMUTHS, 0.0) / WATER_SKY_SIZE;
+    let down = vec2f(0.0, WATER_SKY_ZENITHS) / WATER_SKY_SIZE;
+    let a = textureSampleLevel(water_sky_lut, lut_sampler, first, 0.0).rgb;
+    let b = textureSampleLevel(water_sky_lut, lut_sampler, first + across, 0.0).rgb;
+    let c = textureSampleLevel(water_sky_lut, lut_sampler, first + down, 0.0).rgb;
+    let d = textureSampleLevel(water_sky_lut, lut_sampler, first + across + down, 0.0).rgb;
     return mix(mix(a, b, light.between), mix(c, d, light.between), rows.between) / WATER_SKY_SCALE;
 }
 
@@ -268,8 +274,8 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
             let r_level = level_of(r, up);
             let through = transmittance_to_top(height, r_z);
             let x = 1.0 / sqrt(max(1.0 - 0.96 * (1.0 - r_z * r_z), 0.04));
-            let sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, r_z, dot(r_level, sun_level))
-                + frame.moon_light.xyz * water_sky(moon_tiles, rows, r_z, dot(r_level, moon_level))
+            let sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, sky_within(r_z, dot(r_level, sun_level)))
+                + frame.moon_light.xyz * water_sky(moon_tiles, rows, sky_within(r_z, dot(r_level, moon_level)))
                 + frame.night.xyz * (x * through / max(zenith, vec3f(1e-6)) + 1.0 - through);
             mirrored += weight * sky;
             total += weight;
