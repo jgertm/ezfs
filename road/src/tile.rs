@@ -24,8 +24,9 @@
 //! | 4     | length of the body, inflated             |
 //! | rest  | the body, deflated                       |
 //!
-//! The body is the number of lines and then each line; whole numbers
-//! are LEB128 varints, signed ones zigzagged first:
+//! The body is two lists; whole numbers are LEB128 varints, signed
+//! ones zigzagged first. First the number of descriptions and each
+//! description, which many lines share:
 //!
 //! | size   | content                                                    |
 //! |--------|------------------------------------------------------------|
@@ -37,16 +38,22 @@
 //! | 1      | the coarsest level the line is in (`rules::min_level`)     |
 //! | 1, 1   | shoulders left and right, units of 0.05 m                  |
 //! | varint | width, shoulders included, units of 0.05 m                 |
-//! | 4      | chain, little endian                                       |
+//!
+//! Then the number of lines and each line:
+//!
+//! | size   | content                                                    |
+//! |--------|------------------------------------------------------------|
+//! | varint | which description                                          |
+//! | varint | chain                                                      |
 //! | varint | distance along the way at the line's first point, 0.1 m    |
 //! | varint | number of points                                           |
-//! | varints| each point's east and north, as differences from the point before (the first from 0, 0) |
+//! | varints| each point's east and north, as differences from the point before; the first from the last point of the line before, or from 0, 0 |
 //!
 //! `chain` is the same number for ways that run on into each other
-//! (`paver`): the shader lets a road's paint stop where another chain
-//! crosses it, and not where one way of a road ends and the next
-//! begins. The distance along the way is what keeps a broken line's
-//! stripes in step from tile to tile.
+//! (`paver`), numbered within the tile: the shader lets a road's paint
+//! stop where another chain crosses it, and not where one way of a
+//! road ends and the next begins. The distance along the way is what
+//! keeps a broken line's stripes in step from tile to tile.
 //!
 //! A tile is a database derived from OpenStreetMap, under the Open
 //! Database License; `ATTRIBUTION` is its notice. README, Roads.
@@ -180,18 +187,37 @@ impl RoadTile {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut body = Vec::new();
-        varint(&mut body, self.lines.len() as u64);
-        for line in &self.lines {
+        let twentieth = |m: f32| (m * 20.0).round();
+        let description = |line: &Line| {
             let flags = line.one_way as u8 | (line.basis.width as u8) << 1 | (line.basis.lanes as u8) << 2 | (line.basis.surface as u8) << 3;
-            let twentieth = |m: f32| (m * 20.0).round();
-            body.extend([line.class as u8, line.surface as u8, line.style as u8, line.lanes, flags, line.min_level]);
-            body.extend(line.shoulders.map(|s| twentieth(s).clamp(0.0, 255.0) as u8));
-            varint(&mut body, twentieth(line.width) as u64);
-            body.extend(line.chain.to_le_bytes());
+            let mut bytes = vec![line.class as u8, line.surface as u8, line.style as u8, line.lanes, flags, line.min_level];
+            bytes.extend(line.shoulders.map(|s| twentieth(s).clamp(0.0, 255.0) as u8));
+            varint(&mut bytes, twentieth(line.width) as u64);
+            bytes
+        };
+        // In the order they first appear.
+        let mut descriptions: Vec<Vec<u8>> = Vec::new();
+        let which: Vec<usize> = self
+            .lines
+            .iter()
+            .map(|line| {
+                let bytes = description(line);
+                descriptions.iter().position(|known| *known == bytes).unwrap_or_else(|| {
+                    descriptions.push(bytes);
+                    descriptions.len() - 1
+                })
+            })
+            .collect();
+        let mut body = Vec::new();
+        varint(&mut body, descriptions.len() as u64);
+        body.extend(descriptions.iter().flatten());
+        varint(&mut body, self.lines.len() as u64);
+        let mut last = [0i32; 2];
+        for (line, which) in self.lines.iter().zip(which) {
+            varint(&mut body, which as u64);
+            varint(&mut body, line.chain as u64);
             varint(&mut body, (line.start * 10.0).round() as u64);
             varint(&mut body, line.points.len() as u64);
-            let mut last = [0i32; 2];
             for point in &line.points {
                 for axis in 0..2 {
                     varint(&mut body, zigzag(point[axis] as i64 - last[axis] as i64));
@@ -224,16 +250,36 @@ impl RoadTile {
             return Err("corrupt: the body is not as long as the header says".into());
         }
         let mut read = Reader { bytes: &body, at: 0 };
+        // A description as a line without a place.
         let count = read.varint()? as usize;
-        let mut lines = Vec::with_capacity(count.min(1 << 16));
+        let mut descriptions = Vec::with_capacity(count.min(1 << 16));
         for _ in 0..count {
             let [class, surface, style, lanes, flags, min_level, left, right] = read.take::<8>()?;
-            let width = read.varint()? as f32 / 20.0;
-            let chain = u32::from_le_bytes(read.take::<4>()?);
+            descriptions.push(Line {
+                class: Class::from_u8(class).ok_or(format!("unknown class {class}"))?,
+                surface: Surface::from_u8(surface).ok_or(format!("unknown surface {surface}"))?,
+                style: Style::from_u8(style).ok_or(format!("unknown style {style}"))?,
+                lanes,
+                one_way: flags & 1 != 0,
+                basis: Basis { width: flags & 2 != 0, lanes: flags & 4 != 0, surface: flags & 8 != 0 },
+                min_level,
+                width: read.varint()? as f32 / 20.0,
+                shoulders: [left as f32 / 20.0, right as f32 / 20.0],
+                chain: 0,
+                start: 0.0,
+                points: Vec::new(),
+            });
+        }
+        let count = read.varint()? as usize;
+        let mut lines = Vec::with_capacity(count.min(1 << 16));
+        let mut last = [0i64; 2];
+        for _ in 0..count {
+            let which = read.varint()? as usize;
+            let description = descriptions.get(which).ok_or("corrupt: a line of no description")?;
+            let chain = u32::try_from(read.varint()?).map_err(|_| "corrupt: a chain out of range")?;
             let start = read.varint()? as f32 / 10.0;
             let points_count = read.varint()? as usize;
             let mut points = Vec::with_capacity(points_count.min(1 << 16));
-            let mut last = [0i64; 2];
             for _ in 0..points_count {
                 for slot in &mut last {
                     *slot += unzigzag(read.varint()?);
@@ -244,20 +290,7 @@ impl RoadTile {
                     _ => return Err("corrupt: a point is off the lattice".into()),
                 }
             }
-            lines.push(Line {
-                class: Class::from_u8(class).ok_or(format!("unknown class {class}"))?,
-                surface: Surface::from_u8(surface).ok_or(format!("unknown surface {surface}"))?,
-                style: Style::from_u8(style).ok_or(format!("unknown style {style}"))?,
-                lanes,
-                one_way: flags & 1 != 0,
-                basis: Basis { width: flags & 2 != 0, lanes: flags & 4 != 0, surface: flags & 8 != 0 },
-                min_level,
-                width,
-                shoulders: [left as f32 / 20.0, right as f32 / 20.0],
-                chain,
-                start,
-                points,
-            });
+            lines.push(Line { chain, start, points, ..description.clone() });
         }
         if read.at != body.len() {
             return Err("corrupt: bytes after the last line".into());

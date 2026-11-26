@@ -14,7 +14,7 @@ fn describe(path: &Path, e: impl std::fmt::Display) -> String {
 }
 
 /// A way that is drawn.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Way {
     pub id: i64,
     pub described: Described,

@@ -50,13 +50,22 @@ impl Region<'_> {
     }
 }
 
-/// Gives ways that run on into each other one chain number: two ways
-/// that end on the same node, of the same class, where no third way
-/// touches that node. A road mapped in pieces (at every change of
-/// lanes, name or speed limit) is then one road to the shader, whose
-/// paint runs through; where another road joins or crosses, the chains
-/// differ and the paint stops.
-pub fn chain(ways: &mut [Way]) {
+/// Joins ways that run on into each other, and gives those that do
+/// one chain number.
+///
+/// Two ways run on into each other where both end on a node that no
+/// third way touches, and they are of the same class. A road mapped in
+/// pieces (at every change of lanes, name or speed limit) is then one
+/// road to the shader, whose paint runs through; where another road
+/// joins or crosses, the chains differ and the paint stops.
+///
+/// Of a chain's ways, those that are drawn alike (the same width,
+/// lanes, surface and paint) and follow one another become one way: a
+/// way's description is then stored once, a level of detail can leave
+/// out the node between them, and a broken line's stripes run through.
+/// A way that runs both ways is turned round where that makes it
+/// follow; a one-way is not.
+pub fn chain(ways: &mut Vec<Way>) {
     // How many ways touch each node, and which ways end there.
     let mut touching: HashMap<i64, (u32, Vec<usize>)> = HashMap::new();
     for (index, way) in ways.iter().enumerate() {
@@ -77,15 +86,44 @@ pub fn chain(ways: &mut [Way]) {
         }
         n
     }
-    for (count, ends) in touching.values() {
-        if let (2, &[a, b]) = (*count, ends.as_slice())
-            && ways[a].described.class == ways[b].described.class
-        {
-            let (a, b) = (find(&mut parent, a), find(&mut parent, b));
-            // The lower index is the root, so the result does not
-            // depend on the order the nodes were visited in.
-            parent[a.max(b)] = a.min(b);
+    // The way that follows each way at its end, and the one before it
+    // at its beginning, where they can become one.
+    let mut after: Vec<Option<usize>> = vec![None; ways.len()];
+    let mut before: Vec<Option<usize>> = vec![None; ways.len()];
+    let mut joints: Vec<(i64, usize, usize)> = touching
+        .iter()
+        .filter_map(|(&node, (count, ends))| match (*count, ends.as_slice()) {
+            (2, &[a, b]) if a != b && ways[a].described.class == ways[b].described.class => Some((node, a.min(b), a.max(b))),
+            _ => None,
+        })
+        .collect();
+    // In the order of the nodes' ids, so that the result does not
+    // depend on the order a hash map gave them in.
+    joints.sort_unstable();
+    for &(node, a, b) in &joints {
+        let (root_a, root_b) = (find(&mut parent, a), find(&mut parent, b));
+        parent[root_a.max(root_b)] = root_a.min(root_b);
+        if ways[a].described != ways[b].described {
+            continue;
         }
+        let ends_on = |way: &Way| *way.nodes.last().expect("a way has nodes") == node;
+        let begins_on = |way: &Way| way.nodes[0] == node;
+        // Head to head or tail to tail: one that is joined to nothing
+        // yet is turned round, if its traffic runs both ways.
+        if !ways[a].described.one_way && ends_on(&ways[a]) == ends_on(&ways[b]) && begins_on(&ways[a]) == begins_on(&ways[b]) {
+            let free = [b, a].into_iter().find(|&n| after[n].is_none() && before[n].is_none());
+            if let Some(n) = free {
+                ways[n].nodes.reverse();
+                ways[n].points.reverse();
+            }
+        }
+        let (first, second) = match (ends_on(&ways[a]) && after[a].is_none(), begins_on(&ways[b]) && before[b].is_none()) {
+            (true, true) => (a, b),
+            _ if ends_on(&ways[b]) && after[b].is_none() && begins_on(&ways[a]) && before[a].is_none() => (b, a),
+            _ => continue,
+        };
+        after[first] = Some(second);
+        before[second] = Some(first);
     }
     for index in 0..ways.len() {
         let id = ways[find(&mut parent, index)].id as u64;
@@ -93,6 +131,28 @@ pub fn chain(ways: &mut [Way]) {
         // that ids 2^32 apart differ.
         ways[index].chain = (id ^ id >> 32) as u32;
     }
+    // Each run of ways from the one nothing precedes; a ring of ways
+    // has no such way and is begun at its lowest.
+    let mut taken = vec![false; ways.len()];
+    let mut joined = Vec::with_capacity(ways.len());
+    let starts = (0..ways.len()).filter(|&n| before[n].is_none()).chain(0..ways.len()).collect::<Vec<_>>();
+    for start in starts {
+        if taken[start] {
+            continue;
+        }
+        let mut way = ways[start].clone();
+        taken[start] = true;
+        let mut next = after[start];
+        while let Some(n) = next.filter(|&n| !taken[n]) {
+            taken[n] = true;
+            way.nodes.extend(&ways[n].nodes[1..]);
+            way.points.extend(&ways[n].points[1..]);
+            next = after[n];
+        }
+        joined.push(way);
+    }
+    joined.sort_by_key(|way| way.id);
+    *ways = joined;
 }
 
 /// Takes a landmark bridge's roads over from the network: no way is
@@ -323,6 +383,24 @@ pub fn cut(ways: &[Way], level: u8, region: &Region) -> HashMap<TileId, Vec<Line
             }
         }
     }
+    // Chains are told apart within a tile only: numbered there from 0
+    // in the order they appear, which is a byte where an id is four.
+    // And lines in an order that keeps each near the one before it,
+    // which is what their first points are stored against: by the cell
+    // of a coarse grid they begin in, the cells in rows.
+    for lines in tiles.values_mut() {
+        let cell = |line: &Line| (line.points[0][1].div_euclid(UNITS / 16), line.points[0][0].div_euclid(UNITS / 16));
+        lines.sort_by_key(|line| (cell(line), line.points[0]));
+        let mut local: HashMap<u32, u32> = HashMap::new();
+        for line in lines.iter_mut() {
+            let next = local.len() as u32;
+            line.chain = *local.entry(line.chain).or_insert(next);
+            // Only a broken line shows where along its way it is.
+            if !line.style.paint().lanes {
+                line.start = 0.0;
+            }
+        }
+    }
     tiles
 }
 
@@ -352,12 +430,13 @@ mod tests {
             way(15, "primary", &[30, 6, 31], &p),
         ];
         chain(&mut ways);
-        let chains: Vec<u32> = ways.iter().map(|way| way.chain).collect();
-        assert_eq!(chains[0], chains[1]);
-        let mut distinct = chains[1..].to_vec();
+        // 10 and 11 are one way now, with every node once.
+        assert_eq!(ways.len(), 5);
+        assert_eq!((ways[0].id, ways[0].nodes.as_slice(), ways[0].points.len()), (10, &[1, 2, 3, 4, 5][..], 5));
+        let mut distinct: Vec<u32> = ways.iter().map(|way| way.chain).collect();
         distinct.sort_unstable();
         distinct.dedup();
-        assert_eq!(distinct.len(), 5, "{chains:?}");
+        assert_eq!(distinct.len(), 5);
     }
 
     #[test]
