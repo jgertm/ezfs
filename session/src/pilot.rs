@@ -297,10 +297,17 @@ pub fn accelerate(world: &World, flight: Flight, heading: f64, power: f64, to: f
 const ROTATION_RATE: f64 = 0.052;
 
 /// Raises the nose to `pitch` at `ROTATION_RATE` and holds it there,
-/// going along `heading`,
-/// until the aircraft is `clear` metres above the ground. The throttle
-/// stays where it is.
-pub fn rotate(world: &World, flight: Flight, heading: f64, pitch: f64, clear: f64, within: f64) -> Result<Flight, String> {
+/// going along `heading`, until `done`: `airborne`, or `clear` of the
+/// ground by a height. The throttle stays where it is. A rotation that
+/// carries on from another goes on from the attitude it reached.
+pub fn rotate(
+    world: &World,
+    flight: Flight,
+    heading: f64,
+    pitch: f64,
+    done: impl Fn(&Seen) -> bool,
+    within: f64,
+) -> Result<Flight, String> {
     let start = see(world, &flight);
     fly(
         world,
@@ -314,8 +321,32 @@ pub fn rotate(world: &World, flight: Flight, heading: f64, pitch: f64, clear: f6
             let (straight, roll, yaw) = straight.hold(seen);
             ((hand, aim, straight), Wanted { pitch: stick, roll, yaw, throttle: seen.controls.throttle, brake: false })
         },
-        |seen| seen.telemetry.height >= start.telemetry.height + clear,
+        done,
     )
+}
+
+/// Whether the wheels have left the ground.
+pub fn airborne(seen: &Seen) -> bool {
+    !seen.telemetry.on_ground
+}
+
+/// Whether the aircraft is `height` metres higher above the ground than
+/// it was at `from`.
+pub fn clear(world: &World, from: &Flight, height: f64) -> impl Fn(&Seen) -> bool {
+    let start = see(world, from).telemetry.height;
+    move |seen: &Seen| seen.telemetry.height >= start + height
+}
+
+/// Holds the brakes and brings the throttle to `power`, then holds it
+/// there for `settle` seconds more, the stick and the pedals left alone:
+/// the run-up before a short-field take-off, "full throttle prior to
+/// brake release".
+pub fn run_up(world: &World, flight: Flight, power: f64, settle: f64) -> Result<Flight, String> {
+    let held = |_: (), _: &Seen| ((), Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: power, brake: true });
+    let set = |seen: &Seen| (seen.controls.throttle - power).abs() < 1e-9;
+    let flight = fly(world, flight, (), 10.0, "running up", held, set)?;
+    let until = flight.state.time + settle;
+    fly(world, flight, (), settle + 1.0, "running up", held, |seen| seen.state.time >= until)
 }
 
 /// What a climb's pilot remembers: the hand on the stick, the feet, the attitude

@@ -175,7 +175,11 @@ FINDING in `handbook.rs` with the tolerance it is held to instead.
   2550 lb. The model's tail skid touches at 8.2 degrees of pitch, where
   it flies off at about 60 KCAS. Either the real aircraft has more tail
   clearance than `airframe.toml`'s three-view measurements give, or
-  more lift at that attitude.
+  more lift at that attitude. The ground roll comes out right all the
+  same: flown from the keyboard with the handbook's technique
+  (`//session:takeoff_test`, rotating at 53.6 KCAS to 8 degrees), the
+  model rolls 943 ft against the handbook's 960 and lifts off at 61.9
+  KCAS (about 57 KIAS), 7.6 degrees nose up.
 - **The elevator is half again as powerful as the published
   derivatives** (`handling_test.rs`). It has to be to stall the aircraft
   with full flap at the forward limit, as the real one can. A tailplane

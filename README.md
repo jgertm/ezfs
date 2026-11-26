@@ -280,14 +280,17 @@ is `session/src/pilot.rs`, in three layers:
   the manoeuvre where the controls should be, hold the keys, step.
 - The manoeuvres a flight is written in: `accelerate` (along the ground
   at a power setting to an airspeed, steering with the pedals),
-  `rotate` (the nose up to an attitude at three degrees a second, until
-  clear of the ground by a height) and `climb` (at an airspeed to an
-  altitude, the attitude set by the speed). `press` gives a command key
-  (flaps, gear) and `wait` lets time pass. All keep the aircraft on the
+  `run_up` (full power against the brakes), `rotate` (the nose up to an
+  attitude at three degrees a second, until `airborne` or `clear` of the
+  ground by a height) and `climb` (at an airspeed to an altitude, the
+  attitude set by the speed). `press` gives a command key (flaps, gear)
+  and `wait` lets time pass. All keep the aircraft on the
   line over the ground it started the manoeuvre on.
 
-The test takes off in the 172S (a notch of flap, 55 knots, rotate, 74
-knots to 1000 ft) and in the PC-21 (power in two stages, 100 knots,
+The test takes off in the 172S as its handbook's short-field take-off is
+flown (a notch of flap, full power against the brakes, rotate at 53.6
+KCAS, lift off, 74 knots to 1000 ft), and holds the ground roll to the
+handbook's 960 ft within 15 %, and in the PC-21 (power in two stages, 100 knots,
 rotate, gear up, 140 knots to 2000 ft), over an earth with no terrain.
 
 `//app:keyboard_test` and `//app:pc21_test` then only show that the page
@@ -851,6 +854,13 @@ hidden in the code: the module named says the same.
   `Aircraft::loaded`, which the handbook tests use, scales the inertia
   with the mass instead.
 - **Integration** is semi-implicit Euler at 250 steps a second.
+- **Instruments.** The airspeed shown (`ias`, and the HUD's) is
+  calibrated airspeed, what an instrument without errors would show: the
+  pitot-static system has no position error. A real one does, and it is
+  largest slow and with flap: the 172S's indicator reads 51 knots at 57.6
+  KCAS with 10 degrees of flap (POH figure 5-1). A handbook's KIAS must be
+  converted with its calibration table before a test flies to it, as
+  `handbook.rs` and `//session:takeoff_test` do.
 - **The sky** (`sky/`, `render/shaders/atmosphere.wgsl`):
   - The weather is one clear day everywhere: no clouds, and the same
     aerosol over sea and desert, at every height above sea level rather

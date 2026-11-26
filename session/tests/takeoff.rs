@@ -9,7 +9,7 @@
 
 use session::airport::{self, KPAO, Site};
 use session::flight::Flight;
-use session::pilot::{World, accelerate, climb, press, rotate, turned, wait};
+use session::pilot::{World, accelerate, airborne, clear, climb, press, rotate, run_up, turned, wait};
 use sim::{Aircraft, Earth, Telemetry, telemetry};
 
 const EARTH: &Earth = &Earth::SMOOTH;
@@ -53,22 +53,43 @@ fn the_172_takes_off_and_climbs_at_its_best_rate_speed() -> Result<(), String> {
     assert!((400.0..1000.0).contains(&t.rpm), "idling at {} RPM", t.rpm);
     let field = t.altitude;
 
-    // A notch of flap, as for a short field: the lever moves at once and
-    // the flaps follow.
+    // The handbook's short-field take-off (POH section 4, figure 5-5): a
+    // notch of flap, full throttle against the brakes, brakes off, the
+    // nose raised to lift off at 51 KIAS. Airspeeds here are calibrated,
+    // as the simulation's are: the handbook's airspeed calibration with
+    // 10 degrees of flap (figure 5-1) makes 51 KIAS 57.6 KCAS.
     let flight = press(world, &flight, "KeyX");
     assert!((flight.controls.flaps - 1.0 / 3.0).abs() < 1e-9, "the flap lever at {}", flight.controls.flaps);
+    let flight = wait(world, flight, 4.0);
+    let flight = run_up(world, flight, 1.0, 2.0)?;
+    let t = seen(world, &flight);
+    assert!(t.ias < 1.0 && t.rpm > 2000.0, "running up at {} RPM and {} m/s", t.rpm, t.ias);
+    assert!(t.flap > 0.3, "the flaps at {}", t.flap);
+    let released = flight.state.pos;
 
-    // Full throttle, down the runway to 55 knots.
-    let flight = accelerate(world, flight, runway, 1.0, 55.0 * KNOT, 40.0)?;
+    // Down the runway, and the nose up 4 knots short of the lift-off
+    // speed, as flightlab's `measure::takeoff` flies it.
+    let lift_off = 57.6 * KNOT;
+    let flight = accelerate(world, flight, runway, 1.0, lift_off - 4.0 * KNOT, 40.0)?;
     let t = seen(world, &flight);
     on_the_runway(world, &flight);
     assert_eq!(flight.controls.throttle, 1.0);
-    assert!(t.rpm > 2000.0, "the engine at {} RPM", t.rpm);
     assert!(t.on_ground, "left the ground without the stick");
-    assert!(t.flap > 0.3, "the flaps at {}", t.flap);
+    let flight = rotate(world, flight, runway, 8f64.to_radians(), airborne, 30.0)?;
+    let t = seen(world, &flight);
+    on_the_runway(world, &flight);
+    // The handbook's ground roll at 2550 lb at sea level is 925 ft at 10 C
+    // and 995 ft at 20 C: 960 ft on the standard day flown here. Held to
+    // the 15 % `handbook.rs` holds flightlab's take-off to.
+    let roll = (flight.state.pos - released).length() / FOOT;
+    assert!((roll - 960.0).abs() < 0.15 * 960.0, "a ground roll of {roll} ft");
+    // FINDING (the 172S's README): the tail skid touches at 8.2 degrees
+    // of pitch, where the model flies off about 3 knots faster than the
+    // handbook says.
+    assert!((lift_off..lift_off + 5.0 * KNOT).contains(&t.ias), "lifted off at {} KCAS", t.ias / KNOT);
 
-    // Rotate, and off the ground.
-    let flight = rotate(world, flight, runway, 8f64.to_radians(), 15.0, 30.0)?;
+    // Clear of the ground at the same attitude.
+    let flight = rotate(world, flight.clone(), runway, 8f64.to_radians(), clear(world, &flight, 15.0), 30.0)?;
     let t = seen(world, &flight);
     assert!(!t.on_ground && t.vertical_speed > 0.0, "not climbing");
     assert!(off_centreline(&site, &flight).abs() < site.width, "drifted off the runway in the rotation");
@@ -124,7 +145,7 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> Result<(), String> {
     assert!(t.on_ground, "left the ground without the stick");
 
     // Rotate; the gear up once 100 ft up and climbing.
-    let flight = rotate(world, flight, runway, 10f64.to_radians(), 100.0 * FOOT, 30.0)?;
+    let flight = rotate(world, flight.clone(), runway, 10f64.to_radians(), clear(world, &flight, 100.0 * FOOT), 30.0)?;
     assert!(seen(world, &flight).vertical_speed > 500.0 * FOOT / 60.0, "not climbing away");
     let flight = press(world, &flight, "KeyU");
 
@@ -139,3 +160,4 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> Result<(), String> {
     assert!(!t.stalled && !flight.state.crashed);
     Ok(())
 }
+
