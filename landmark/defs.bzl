@@ -319,6 +319,97 @@ lidar_pictures = rule(
     },
 )
 
+def _spans_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".spans.json")
+    args = ctx.actions.args()
+    args.add("spans")
+    args.add(_bounds(ctx))
+    args.add("--jurisdiction", ctx.attr.jurisdiction)
+    args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+    args.add("--leaf-level", ctx.attr.leaf_level)
+    args.add("--inventory", ctx.file.inventory)
+    args.add("--year", ctx.attr.year)
+    args.add("--geoid18", ctx.file.geoid18)
+    if ctx.files.lidar:
+        args.add("--survey", ctx.attr.survey)
+    for landmark in ctx.files.landmarks:
+        args.add("--landmark", landmark)
+    args.add("--out", out)
+    args.add("--osm", ctx.file.src)
+    args.add_all(ctx.files.lidar)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.src, ctx.file.inventory, ctx.file.geoid18] + ctx.files.terrain + ctx.files.lidar + ctx.files.landmarks,
+        outputs = [out],
+        mnemonic = "MeasureSpans",
+        progress_message = "Finding and measuring the bridges of %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+spans = rule(
+    implementation = _spans_impl,
+    doc = """Every bridge deck the map has in a box, as the map, the terrain, the inventory
+and lidar measure it: `<name>.spans.json` (landmark/src/span.rs).""",
+    attrs = {
+        "src": attr.label(mandatory = True, allow_single_file = [".pbf"]),
+        "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
+        "jurisdiction": attr.string(mandatory = True, doc = "Whose standards the roads were built to: road/src/rules.rs."),
+        "terrain": attr.label(mandatory = True, doc = "A terrain set (`terrain_tiles`): its block directories."),
+        "leaf_level": attr.int(mandatory = True, doc = "The terrain set's finest level."),
+        "inventory": attr.label(mandatory = True, allow_single_file = [".txt"], doc = "A state's delimited file of the National Bridge Inventory."),
+        "year": attr.int(mandatory = True),
+        "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "lidar": attr.label_list(allow_files = [".laz", ".las"], doc = "Lidar that classifies bridge decks, in NAD 83(2011) with NAVD 88 heights by GEOID18."),
+        "survey": attr.string(doc = "The lidar survey's name."),
+        "landmarks": attr.label_list(allow_files = [".json"], doc = "Measured bridges (`bridge`) that are landmarks of their own: every deck that carries one of their ways is left to them."),
+        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+    },
+)
+
+def _bridge_tiles_impl(ctx):
+    name = ctx.label.name
+    out = ctx.actions.declare_directory(name)
+    root = ctx.actions.declare_file(ctx.attr.root)
+    summaries = ctx.actions.declare_file(name + ".summaries.json")
+    report = ctx.actions.declare_file(name + ".report.json")
+    args = ctx.actions.args()
+    args.add("spans")
+    args.add("--spans", ctx.file.spans)
+    args.add("--out", out.path)
+    args.add("--dir", out.short_path)
+    args.add("--root", root)
+    args.add("--summaries", summaries)
+    args.add("--report", report)
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [ctx.file.spans],
+        outputs = [out, root, summaries, report],
+        mnemonic = "BridgeTiles",
+        progress_message = "Making the bridges of %{label}",
+    )
+    return [
+        DefaultInfo(files = depset([root, out])),
+        OutputGroupInfo(root = depset([root]), tiles = depset([out]), summaries = depset([summaries]), report = depset([report])),
+    ]
+
+bridge_tiles = rule(
+    implementation = _bridge_tiles_impl,
+    doc = """Every deck of a `spans`, planned, made and filed into the tree the page draws
+them from: `<name>/<level>/<x>/<y>.brg` and its root (landmark/src/bridges.rs).
+
+Output groups: `root`, the root alone; `tiles`, the directory; `summaries`,
+`<name>.summaries.json`, what each deck's plan comes to; `report`,
+`<name>.report.json`, what was made and how large. landmark/src/viaduct.rs
+has the rules.""",
+    attrs = {
+        "spans": attr.label(mandatory = True, allow_single_file = [".json"], doc = "A `spans`."),
+        "root": attr.string(default = "bridges.json"),
+        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+    },
+)
+
 LandmarkInfo = provider(
     doc = "A landmark the page can draw.",
     fields = {
@@ -342,10 +433,13 @@ def _girder_bridge_impl(ctx):
 
     # Where the site serves a file: its path from the workspace's root.
     args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    if ctx.attr.terrain:
+        args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+        args.add("--leaf-level", ctx.attr.leaf_level)
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [ctx.file.bridge],
+        inputs = [ctx.file.bridge] + ctx.files.terrain,
         outputs = [plan, entry] + meshes,
         mnemonic = "GirderBridge",
         progress_message = "Making %{label}",
@@ -372,6 +466,8 @@ with what it rests on; and `entry`, `<name>.landmark.json`, for
             default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
             doc = "How far each level of detail may be from the finest, m, finest first.",
         ),
+        "terrain": attr.label(doc = "The terrain set (`terrain_tiles`) the page draws around it: the deck's ends are eased to the road on its ground."),
+        "leaf_level": attr.int(doc = "The terrain set's finest level."),
         "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
     },
 )

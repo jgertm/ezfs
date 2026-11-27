@@ -39,6 +39,43 @@ pub fn record(path: &Path, year: u32, structure: &str) -> Result<Record, String>
     decode(year, items).map_err(|e| describe(&format!("structure {structure}: {e}")))
 }
 
+/// Every record of a route on a structure (item 5A coded 1) in a
+/// state's file of `year` that decodes, with what item 54 says of what
+/// passes under it: the least clearance, m, and the reference feature,
+/// H a road, R a railway, N neither. Records that do not decode, a few
+/// with items missing, are left out and counted.
+pub fn records(path: &Path, year: u32) -> Result<(Vec<(Record, Option<f64>, String)>, usize), String> {
+    let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let mut reader = csv::ReaderBuilder::new()
+        .quote(b'\'')
+        .flexible(true)
+        .from_path(path)
+        .map_err(|e| describe(&e))?;
+    let headers = reader.headers().map_err(|e| describe(&e))?.clone();
+    let (mut out, mut refused) = (Vec::new(), 0);
+    for row in reader.records() {
+        let row = row.map_err(|e| describe(&e))?;
+        let items: BTreeMap<String, String> = headers
+            .iter()
+            .zip(row.iter())
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        if !items.get("RECORD_TYPE_005A").is_some_and(|v| v.trim() == "1") {
+            continue;
+        }
+        let reference = items.get("VERT_CLR_UND_REF_054A").map(|v| v.trim().to_string()).unwrap_or_default();
+        let clearance = items.get("VERT_CLR_UND_054B").and_then(|v| v.trim().parse::<f64>().ok()).filter(|&c| c > 0.0 && reference != "N");
+        match decode(year, items) {
+            Ok(mut record) => {
+                record.items.clear();
+                out.push((record, clearance, reference));
+            }
+            Err(_) => refused += 1,
+        }
+    }
+    Ok((out, refused))
+}
+
 fn decode(year: u32, items: BTreeMap<String, String>) -> Result<Record, String> {
     let text = |name: &str| -> Result<String, String> {
         items.get(name).map(|v| v.trim().to_string()).ok_or(format!("no column {name}"))

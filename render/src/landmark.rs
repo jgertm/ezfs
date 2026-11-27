@@ -72,6 +72,8 @@ impl Vertex {
 /// road, linear RGB: materials.wgsl says where the numbers are from.
 pub const WHITE_PAINT: [f32; 3] = [0.6, 0.6, 0.6];
 pub const YELLOW_PAINT: [f32; 3] = [0.55, 0.38, 0.03];
+/// A rail's worn head, as the roads have it (`ROAD_RAIL`, roads.wgsl).
+pub const RAIL_PAINT: [f32; 3] = [0.5, 0.48, 0.45];
 
 /// A line painted along a road surface, in its texture coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]

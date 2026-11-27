@@ -142,7 +142,8 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case MATERIAL_BALLAST: {
             // Crushed stone, stained along the rails.
             let ballast = vec3f(0.22, 0.20, 0.18) * (1.0 + 0.5 * mottle);
-            return Surface(ballast, 0.0, 0.95, 0.04);
+            // A deck's rails are lines (`material_lines`).
+            return Surface(mix(ballast, paint.rgb, paint.a), 0.0, 0.95, 0.04);
         }
         case MATERIAL_PAINTED_METAL: {
             // A hangar's sheet metal under a pale paint, its ribs 0.3 m

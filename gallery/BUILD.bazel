@@ -644,7 +644,7 @@ gallery(
         scene(
             name = "roads-interchange",
             title = "A freeway interchange from 3,000 ft",
-            about = "US 101 and State Route 85 in Mountain View, from 3,000 ft, looking down and north: carriageways and ramps as the map has them, each bridge left out, lane lines where a pixel can show them and a grey band where it cannot.",
+            about = "US 101 and State Route 85 in Mountain View, from 3,000 ft, looking down and north: carriageways and ramps as the map has them, the bridges of the interchange as decks the build makes of the map, lane lines where a pixel can show them and a grey band where it cannot.",
             lat = 37.4010,
             lon = -122.0700,
             agl = 914,
@@ -672,6 +672,28 @@ gallery(
             agl = 457,
             heading = 205,
             pitch = -24,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "bridges-101-embarcadero",
+            title = "US 101 at Embarcadero Road and Oregon Expressway",
+            about = "200 ft over Palo Alto beside US 101, south-east of the interchanges, looking up the freeway: Oregon Expressway's ramps and Embarcadero Road crossing over the freeway on decks made from the map, the inventory and the terrain, each clearing the carriageways under it by the inventory's clearance and coming down to the road on the ground at its ends; the freeway running on underneath.",
+            lat = 37.4450,
+            lon = -122.1182,
+            agl = 60,
+            heading = 306,
+            pitch = -7,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "bridges-creek",
+            title = "San Francisquito Creek at El Camino Real",
+            about = "50 ft over San Francisquito Creek, 80 m downstream of the Caltrain line, looking up the creek's valley: the two tracks, a path and El Camino Real's carriageways cross it on short spans, each a deck of its own from the map and the inventory, standing on the valley's sides, the roads on the ground meeting their ends.",
+            lat = 37.44751,
+            lon = -122.16976,
+            agl = 15,
+            heading = 243,
+            pitch = -6,
             camera = "cockpit",
         ),
         scene(
@@ -753,7 +775,11 @@ name = "golden-gate-marine",
     # device benchmarked in perf/: make it cheaper, or decide that the
     # device is no longer one to fly on and remove its file.
     budget = budget(
-        triangles = 2600000,
+        # 3.3 million since the map's bridges are drawn (README,
+        # "Bridges"): up to a third of a million triangles where a view
+        # takes in a city's decks, golden-gate's San Francisco the most,
+        # 2.85 million in all.
+        triangles = 3300000,
         # 296 in the runway scenes, which draw the airport's landmark into
         # all five cascades of its shadow maps, 13 draws in all: 283
         # before them.

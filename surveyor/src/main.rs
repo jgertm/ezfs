@@ -11,6 +11,7 @@ mod lidar;
 mod measure;
 mod nbi;
 mod osm;
+mod spans;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -178,6 +179,46 @@ enum Command {
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
     },
+    /// Every bridge deck of a region, as the map has it and as the
+    /// terrain, the inventory and lidar measure it.
+    Spans {
+        /// South, west, north and east edges, degrees.
+        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        bounds: Vec<f64>,
+        /// Whose standards the roads were built to: US, US-CA.
+        #[arg(long)]
+        jurisdiction: String,
+        /// The block directories of the terrain set the page draws there.
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        /// The set's finest level.
+        #[arg(long)]
+        leaf_level: u8,
+        /// A state's delimited file of the National Bridge Inventory, and its year.
+        #[arg(long)]
+        inventory: PathBuf,
+        #[arg(long)]
+        year: u32,
+        #[arg(long)]
+        geoid18: PathBuf,
+        /// The lidar survey's name, if any files are given.
+        #[arg(long)]
+        survey: Option<String>,
+        /// Metres between the samples along each deck.
+        #[arg(long, default_value_t = 5.0)]
+        step: f64,
+        /// Measured bridges that are landmarks of their own: a deck that
+        /// carries any of their ways is theirs.
+        #[arg(long)]
+        landmark: Vec<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+        /// An OpenStreetMap file, .osm.pbf.
+        #[arg(long)]
+        osm: PathBuf,
+        /// The survey's files, LAS or LAZ: they must classify bridge decks.
+        lidar: Vec<PathBuf>,
+    },
     /// The height of a measured bridge's deck in another survey.
     Profile {
         /// The bridge, from the bridge command.
@@ -341,6 +382,31 @@ fn run(command: Command) -> Result<(), String> {
             let survey = lidar::within(&lidar, &plan, [-east, -north, east, north], &geoid18)?;
             let grid = grid::Grid::new(plan, [-east, -north, east, north], cell, &survey.returns);
             pictures::write(&grid, &intensity, &height, &classes)
+        }
+        Command::Spans { bounds: edges, jurisdiction, terrain, leaf_level, inventory, year, geoid18, survey, step, landmark, out, osm: map, lidar } => {
+            let taken: Vec<i64> = landmark.iter().map(|path| Ok(Bridge::from_json(&read(path)?)?.sources.osm.ways)).collect::<Result<Vec<_>, String>>()?.concat();
+            let region = bounds(&edges)?;
+            let ground = landmark::ground::Ground::new(&terrain, leaf_level)?;
+            let given = spans::Given {
+                osm: &map,
+                snapshot: osm::snapshot(&map)?,
+                attribution: landmark::osm::ATTRIBUTION.to_string(),
+                jurisdiction: road::Jurisdiction::named(&jurisdiction)?,
+                region: source::Bounds { south: region.south, west: region.west, north: region.north, east: region.east },
+                ground: &ground,
+                inventory: &inventory,
+                year,
+                lidar: &lidar,
+                survey,
+                geoid18: &geoid18,
+                step,
+                taken: &taken,
+            };
+            let (spans, notes) = spans::measure(given)?;
+            for note in notes {
+                eprintln!("surveyor spans: {note}");
+            }
+            write(&out, &spans)
         }
         Command::Profile { bridge, geoid18, survey: survey_name, out, lidar } => {
             let bridge = Bridge::from_json(&read(&bridge)?)?;

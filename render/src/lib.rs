@@ -13,6 +13,7 @@
 //! up, z back, from an origin the model chooses.
 
 pub mod clouds;
+pub mod bridges;
 mod gpu;
 pub mod landmark;
 pub mod metering;
@@ -275,6 +276,9 @@ pub struct View {
     /// The landmarks whose shadows are cast, in sight or not: those near
     /// enough for their shadows to be in the picture (`shadow`).
     pub casters: Vec<u64>,
+    /// The tiles of bridges to draw: the keys they were uploaded under
+    /// (`bridges`).
+    pub bridges: Vec<u64>,
     /// The sheets of pavement and paint to lay on the ground, the
     /// nearest first: the keys they were uploaded under.
     pub paints: Vec<u64>,

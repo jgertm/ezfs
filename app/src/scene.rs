@@ -269,5 +269,6 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         // Set by the page, from the weather: lib.rs.
         clouds: None,
         aircraft_cloud_light: 1.0,
+        bridges: Vec::new(),
     }
 }

@@ -34,13 +34,16 @@ def _road_tiles_impl(ctx):
     args.add_joined("--page-levels", page_levels, join_with = ",")
     for bridge in ctx.files.bridges:
         args.add("--bridge", bridge)
+    if ctx.file.spans:
+        args.add("--spans", ctx.file.spans)
+        args.add("--summaries", ctx.file.summaries)
     args.add("--out", dirs[0].dirname)
     args.add("--report", report)
     args.add(ctx.file.src)
     ctx.actions.run(
         executable = ctx.executable._paver,
         arguments = [args],
-        inputs = [ctx.file.src] + ctx.files.bridges,
+        inputs = [ctx.file.src] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries,
         outputs = dirs + [report],
         mnemonic = "RoadTiles",
         progress_message = "Cutting the roads of %{label}",
@@ -108,6 +111,8 @@ fine ones.""",
         "blocks": attr.string_list(mandatory = True, doc = "The tiles at the block level that are cut down to the leaf level, each \"x,y\"."),
         "leaf_level": attr.int(mandatory = True),
         "bridges": attr.label_list(allow_files = [".json"], doc = "Measured bridges (`bridge`, //landmark:defs.bzl) that are landmarks: the network leaves their decks to them and meets them at their ends."),
+        "spans": attr.label(allow_single_file = [".json"], doc = "Every bridge of the map (`spans`, //landmark:defs.bzl)."),
+        "summaries": attr.label(allow_single_file = [".json"], doc = "What was made of them: a `bridge_tiles`'s `summaries`. The roads stop where each deck begins, and run on where it ends."),
         "_paver": attr.label(default = "//paver", executable = True, cfg = "exec"),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },

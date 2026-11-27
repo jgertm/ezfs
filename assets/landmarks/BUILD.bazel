@@ -54,6 +54,9 @@ bridge(
 girder_bridge(
     name = "dumbarton",
     bridge = ":dumbarton_bridge",
+    # Its ends meet the road drawn on the causeways.
+    leaf_level = 13,
+    terrain = "//assets/terrain:bay_area",
 )
 
 # The description with what it leaves open filled by rules.

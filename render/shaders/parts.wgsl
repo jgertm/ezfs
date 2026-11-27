@@ -4,6 +4,45 @@
 // a pixel; landmark_shadow.wgsl as the sun does, into the cascades of
 // its shadow maps, where it is a texel (render/src/shadow.rs).
 
+// Two kinds of draw use these: one landmark at a time, its origin and
+// lines in a uniform; and, with BATCH, every tile of the map's bridges
+// at once (render/src/bridges.rs), where each vertex's `material`
+// carries its deck's slot above the eighth bit, and the deck's tile
+// origin, lines and fading are looked up in tables by it.
+
+#if BATCH
+// A deck: its first line and how many, its tile's slot; the pixel
+// sizes, m, where it begins to fade with its road and is gone.
+struct BridgePart {
+    lines: vec4u,
+    fade: vec4f,
+}
+
+@group(1) @binding(0) var<storage, read> bridge_parts: array<BridgePart>;
+@group(1) @binding(1) var<storage, read> bridge_lines: array<PaintedLine>;
+// Each tile's origin relative to the camera.
+@group(1) @binding(2) var<storage, read> bridge_tiles: array<vec4f>;
+
+fn landmark_offset(tag: u32) -> vec3f {
+    return bridge_tiles[bridge_parts[tag].lines.z].xyz;
+}
+
+// How much is left of a deck where a pixel on the ground is `pixel`
+// metres: it goes with the road it carries (`road::rules::fade`).
+fn landmark_fade(tag: u32, pixel: f32) -> f32 {
+    let fade = bridge_parts[tag].fade;
+    return 1.0 - smoothstep(fade.x, fade.y, pixel);
+}
+
+fn landmark_lines(tag: u32, lines: ptr<function, array<PaintedLine, MAX_LINES>>) -> u32 {
+    let part = bridge_parts[tag];
+    let count = min(part.lines.y, MAX_LINES);
+    for (var n = 0u; n < count; n++) {
+        (*lines)[n] = bridge_lines[part.lines.x + n];
+    }
+    return count;
+}
+#else
 struct Landmark {
     // The mesh's origin relative to the camera; w: how many lines.
     offset: vec4f,
@@ -11,6 +50,20 @@ struct Landmark {
 }
 
 @group(1) @binding(0) var<uniform> landmark: Landmark;
+
+fn landmark_offset(tag: u32) -> vec3f {
+    return landmark.offset.xyz;
+}
+
+fn landmark_fade(tag: u32, pixel: f32) -> f32 {
+    return 1.0;
+}
+
+fn landmark_lines(tag: u32, lines: ptr<function, array<PaintedLine, MAX_LINES>>) -> u32 {
+    *lines = landmark.lines;
+    return u32(landmark.offset.w);
+}
+#endif
 
 struct VsIn {
     // Relative to the mesh's origin.
@@ -26,6 +79,8 @@ struct VsIn {
     @location(4) normal_light: vec4f,
     // Along and across, m.
     @location(5) texture: vec2f,
+    // The material in the low eight bits; above, the deck's slot for
+    // BATCH.
     @location(6) material: u32,
 }
 

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1615195,
-  "draw_calls": 234,
-  "memory_mib": 385,
+  "triangles": 1654689,
+  "draw_calls": 235,
+  "memory_mib": 398,
   "bytes_written": 133900292,
   "overdraw": 2.142,
-  "fragment_operations": 9090597143,
-  "shadow_triangles": 2436,
+  "fragment_operations": 9094228247,
+  "shadow_triangles": 2276,
   "shadow_draw_calls": 4,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 2436,
+      "triangles": 2276,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 224,
-      "triangles": 1612753,
+      "draw_calls": 225,
+      "triangles": 1652407,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -223,7 +223,7 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4275,
+      "operations": 4277,
       "texture_reads": 27,
       "coverage": 1.97
     },
@@ -244,7 +244,14 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1306,
+      "operations": 1311,
+      "texture_reads": 12,
+      "coverage": 0.0
+    },
+    {
+      "name": "bridges",
+      "pass": "scene",
+      "operations": 1314,
       "texture_reads": 12,
       "coverage": 0.0
     },

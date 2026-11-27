@@ -6,6 +6,7 @@ mod gamepad;
 mod fetch;
 mod heightfield;
 mod hud;
+mod bridges;
 mod landmarks;
 mod roads;
 mod measure;
@@ -72,6 +73,8 @@ struct App {
     terrain: SharedTiles,
     /// The landmarks: the list, and the meshes in the renderer.
     landmarks: landmarks::Shared,
+    /// The map's bridges: the tree of tiles, and those in the renderer.
+    bridges: bridges::Shared,
     /// The roads: their index, and the tables in the renderer.
     roads: roads::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
@@ -393,6 +396,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
         standing
     };
+    // The bridges in sight, each tile as fine as its distance asks.
+    let spanning = {
+        let mut bridges = app.bridges.borrow_mut();
+        let spanning = bridges.select(&eye);
+        bridges.settle(&mut app.renderer, &spanning, app.frame);
+        spanning
+    };
     // The picture is complete once nothing would make it better, and
     // settled once the exposure has caught up with it too.
     let complete = selection.fetch.is_empty()
@@ -401,10 +411,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         && cache.is_idle()
         && standing.complete
         && app.landmarks.borrow().is_idle()
+        && spanning.complete
+        && app.bridges.borrow().is_idle()
         && paved.complete
         && app.roads.borrow().is_idle();
     drop(cache);
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
+    bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
     landmarks::request_paint(&app.landmarks, standing.fetch_paint.iter().copied());
     if !complete && !app.exposure_held {
@@ -507,6 +520,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
+            bridges: spanning.draws.iter().map(|&id| bridges::key(id)).collect(),
             paints: standing.paints.iter().map(|&n| n as u64).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
@@ -1389,7 +1403,7 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, (landmarks, roads), credits, airport)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, (landmarks, roads, bridges), credits, airport)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
@@ -1399,7 +1413,7 @@ async fn run() -> Result<(), JsValue> {
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join(landmarks::open(), roads::open()),
+            futures_util::future::try_join3(landmarks::open(), roads::open(), bridges::open()),
             assets::credits(),
             assets::load_text(assets::AIRPORT),
         ),
@@ -1461,6 +1475,7 @@ async fn run() -> Result<(), JsValue> {
         atmosphere,
         terrain,
         landmarks,
+        bridges,
         roads,
         meshes: HashMap::new(),
         last_used: HashMap::new(),

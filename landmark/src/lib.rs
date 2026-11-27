@@ -29,8 +29,10 @@
 pub mod aerodrome;
 pub mod airport;
 pub mod bridge;
+pub mod bridges;
 pub mod faa;
 pub mod girder;
+pub mod ground;
 pub mod index;
 pub mod mesh;
 pub mod nbi;
@@ -39,3 +41,5 @@ pub mod osm;
 pub mod paint;
 pub mod plan;
 pub mod profile;
+pub mod span;
+pub mod viaduct;

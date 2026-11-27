@@ -27,7 +27,7 @@ fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
     let sight = -frame.sun_dir.xyz;
     let aside = normalize(cross(sight, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)));
     let w = widened(in, sight, cascades.cascades[cascade].texel.x, aside);
-    var clip = cascades.cascades[cascade].light * vec4f(in.position + landmark.offset.xyz + w.moved, 1.0);
+    var clip = cascades.cascades[cascade].light * vec4f(in.position + landmark_offset(in.material >> 8u) + w.moved, 1.0);
     // Whatever is in front of the map's cube, towards the sun, is drawn
     // on its face: it is in front of everything the map shades.
     clip.z = max(clip.z, 0.0);

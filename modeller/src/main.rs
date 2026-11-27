@@ -2,6 +2,8 @@
 //! `landmark/defs.bzl` for the rules that run it, and `landmark::girder`,
 //! `landmark::mesh` and `landmark::index` for what it writes.
 
+mod spans;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -43,6 +45,13 @@ enum Command {
         /// Where each mesh will be served, from the site's root.
         #[arg(long, value_delimiter = ',', required = true)]
         path: Vec<String>,
+        /// The block directories of the terrain set the page draws
+        /// around the bridge, and its finest level: the deck's ends are
+        /// eased to the road drawn on it.
+        #[arg(long, value_delimiter = ',')]
+        terrain: Vec<PathBuf>,
+        #[arg(long, requires = "terrain")]
+        leaf_level: Option<u8>,
     },
     /// An airport: its plan, its sheet of pavement and paint, the shape
     /// of what stands on it at each tolerance, where flights start,
@@ -70,6 +79,28 @@ enum Command {
         #[arg(long, value_delimiter = ',', required = true)]
         path: Vec<String>,
     },
+    /// Every deck of the map: planned, made at each level of the tree
+    /// the page draws them from, and filed into it.
+    Spans {
+        /// The decks, from `surveyor spans`.
+        #[arg(long)]
+        spans: PathBuf,
+        /// The directory to write the tiles into, as `<level>/<x>/<y>.brg`.
+        #[arg(long)]
+        out: PathBuf,
+        /// Where the tiles will be served, from the site's root.
+        #[arg(long)]
+        dir: String,
+        /// Where to write the root of the tree, `bridges.json`.
+        #[arg(long)]
+        root: PathBuf,
+        /// Where to write what each deck's plan comes to, JSON.
+        #[arg(long)]
+        summaries: PathBuf,
+        /// Where to write what was made, JSON.
+        #[arg(long)]
+        report: PathBuf,
+    },
     /// The list of landmarks, from their entries.
     Index {
         #[arg(long)]
@@ -91,7 +122,7 @@ fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        Command::GirderBridge { bridge, plan, entry, tolerances, out, path } => {
+        Command::GirderBridge { bridge, plan, entry, tolerances, out, path, terrain, leaf_level } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
             }
@@ -99,7 +130,22 @@ fn run(command: Command) -> Result<(), String> {
                 return Err("tolerances grow from the finest, and are more than nothing".into());
             }
             let bridge = Bridge::from_json(&read(&bridge)?)?;
-            let made = girder::plan(&bridge)?;
+            // What the deck's ends meet: the road on the ground the page
+            // draws, at the finest level of the terrain there.
+            let ends = match leaf_level {
+                Some(leaf) => {
+                    let ground = landmark::ground::Ground::new(&terrain, leaf)?;
+                    let at = |station: f64| -> Result<girder::Sourced<f64>, String> {
+                        let g = geodesy::from_ecef(bridge.frame(station).position);
+                        let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+                        let height = ground.height(lat, lon).ok_or(format!("no terrain at the deck's end, {lat}, {lon}"))?;
+                        Ok(girder::sourced(height, girder::Basis::Measured, "the terrain the road is drawn on, at the deck's end"))
+                    };
+                    Some([at(0.0)?, at(bridge.length)?])
+                }
+                None => None,
+            };
+            let made = girder::plan(&bridge, ends)?;
             write(&plan, &made)?;
             let mut levels = Vec::new();
             let mut finest = None;
@@ -201,6 +247,11 @@ fn run(command: Command) -> Result<(), String> {
                     paint: Some(Paint { path: sheet_path, bytes: sheet_bytes.len() as u64, digest: index::digest(&sheet_bytes), shapes: painted.shapes.len() as u64 }),
                 },
             )
+        }
+        Command::Spans { spans: path, out, dir, root, summaries, report } => {
+            let made = spans::run(&path, &out, &root, &summaries, &dir)?;
+            eprintln!("modeller spans: {} decks, {} planned, {} refused, {} pieces", made.decks, made.planned, made.refused.len(), made.pieces);
+            write(&report, &made)
         }
         Command::Index { out, entries } => {
             let landmarks = entries

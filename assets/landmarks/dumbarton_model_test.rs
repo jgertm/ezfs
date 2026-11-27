@@ -395,7 +395,10 @@ fn every_level_is_sound() {
 
 #[test]
 fn every_level_is_the_bridge_as_described() {
-    let (bridge, plan) = (bridge(), plan());
+    // As described, with its ends eased to the road on the ground
+    // (`girder::eased`).
+    let plan = plan();
+    let bridge = girder::eased(&bridge(), &plan);
     for (tolerance, model, mesh) in levels() {
         let origin = mesh.origin;
         // Its length: the deck's rings run from station 0 to the deck's end.
@@ -594,5 +597,15 @@ fn the_bridge_stands_in_the_terrain_at_every_level_of_its_detail() {
                 assert!(drawn < deck + 1.5, "level {level}: the ground drawn is {:.2} m above the deck's end at {station:.0} m", drawn - deck);
             }
         }
+    }
+    // The roadway as made meets the road drawn on the finest level at
+    // both ends, on the axis: the deck is eased to it.
+    let eased = girder::eased(&bridge, &plan);
+    for station in [0.0, bridge.length] {
+        let position = eased.frame(station).position;
+        let (deck, drawn) = (geodesy::from_ecef(position).height, ground(13, position));
+        assert!((deck - drawn).abs() < 0.02, "the deck's end at {station:.0} m is {:.3} m off the road on the ground", deck - drawn);
+        let moved = deck - bridge.height(station);
+        assert!(moved.abs() < 1.0, "eased by {moved:.2} m");
     }
 }

@@ -93,6 +93,7 @@ rust_library(
     # The landmarks are held to the terrain they stand in.
     visibility = [
         "//assets/airports:__pkg__",
+        "//assets/bridges:__pkg__",
         "//assets/landmarks:__pkg__",
     ],
     deps = ["//terrain"],

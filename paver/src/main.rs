@@ -48,6 +48,12 @@ struct Cli {
     /// (`<name>.bridge.json`): their roads are theirs.
     #[arg(long)]
     bridge: Vec<PathBuf>,
+    /// Every bridge of the map, as `surveyor spans` found them, and what
+    /// `modeller spans` made of them: the decks the roads stop at.
+    #[arg(long)]
+    spans: Option<PathBuf>,
+    #[arg(long, requires = "spans")]
+    summaries: Option<PathBuf>,
     /// The directory the set's directories are written into.
     #[arg(long)]
     out: PathBuf,
@@ -98,6 +104,14 @@ fn run(cli: Cli) -> Result<(), String> {
     let (mut ways, spans, mut counts) = osm::ways(&cli.osm, jurisdiction, &region)?;
     for bridge in &bridges {
         counts.landmark_ways += network::join(&mut ways, bridge, &spans);
+    }
+    if let (Some(decks), Some(made)) = (&cli.spans, &cli.summaries) {
+        let read = |path: &PathBuf| fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+        let decks = landmark::span::Spans::from_json(&read(decks)?)?;
+        let made: Vec<landmark::viaduct::Summary> = serde_json::from_str(&read(made)?).map_err(|e| e.to_string())?;
+        let landmarks: Vec<i64> = bridges.iter().flat_map(|b| b.sources.osm.ways.iter().copied()).collect();
+        counts.bridge_ways = network::carry(&mut ways, &spans, &decks, &made, &landmarks);
+        counts.decks = made.len();
     }
     network::chain(&mut ways);
 

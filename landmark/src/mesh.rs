@@ -125,6 +125,8 @@ pub mod material {
 pub mod paint {
     pub const WHITE: u8 = 0;
     pub const YELLOW: u8 = 1;
+    /// The worn head of a rail, on a railway's deck.
+    pub const RAIL: u8 = 2;
 }
 
 /// A line painted along a road surface, in its texture coordinates.
@@ -326,7 +328,7 @@ fn unorm8(value: f32) -> u8 {
 
 impl Model {
     /// The file's body, before it is deflated.
-    fn body(&self) -> Vec<u8> {
+    pub(crate) fn body(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for c in self.origin.to_array() {
             out.extend(c.to_le_bytes());
@@ -407,7 +409,12 @@ impl Model {
         if body.len() != length {
             return Err(format!("{} bytes inflated, {length} promised", body.len()));
         }
-        let mut r = Reader { bytes: &body, at: 0 };
+        Model::from_body(&body)
+    }
+
+    /// A model from its file's body, inflated: the whole of `body`.
+    pub(crate) fn from_body(body: &[u8]) -> Result<Model, String> {
+        let mut r = Reader { bytes: body, at: 0 };
         let origin = DVec3::new(r.f64()?, r.f64()?, r.f64()?);
         let tolerance = r.f32()?;
         let (lines, templates, sweeps) = (r.u16()?, r.u16()?, r.u32()?);

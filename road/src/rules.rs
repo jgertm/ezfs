@@ -428,6 +428,95 @@ pub fn describe<'t>(tag: &dyn Fn(&str) -> Option<&'t str>, jurisdiction: Jurisdi
     }))
 }
 
+/// The colour of a painted line, or a rail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Colour {
+    White,
+    Yellow,
+    /// The head of a rail: steel, not paint.
+    Rail,
+}
+
+/// A line painted along a way, as the terrain's shader paints it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaintedLine {
+    /// Its middle, m to the right of the way's middle looking along its
+    /// traffic (along its nodes for one that runs both ways).
+    pub offset: f64,
+    pub half_width: f64,
+    /// For a broken line, its stripe and the length of stripe and gap
+    /// together, m, the first stripe beginning where the way does.
+    pub dashes: Option<(f64, f64)>,
+    pub colour: Colour,
+}
+
+/// The lines a way is painted with: the same lines, in the same places,
+/// as `road_paint` in `render/shaders/roads.wgsl` paints on the ground,
+/// for a deck that carries the way to paint as the road runs on to it.
+/// The shoulders are taken in the table's units of 0.2 m, as the shader
+/// has them (`grid`).
+pub fn lines(d: &Described) -> Vec<PaintedLine> {
+    let paint = d.style.paint();
+    if d.lanes < 1 || paint.half_width <= 0.0 {
+        return Vec::new();
+    }
+    let lanes = d.lanes as f64;
+    let quantum = |m: f64| ((m * 5.0).round().min(63.0)) / 5.0;
+    let (left, right) = (quantum(d.shoulders[0]), quantum(d.shoulders[1]));
+    let half = d.width / 2.0;
+    let lane = (d.width - left - right) / lanes;
+    let half_width = paint.half_width as f64;
+    let double = paint.double as f64;
+    let dashes = Some((paint.stripe as f64, paint.cycle as f64));
+    let line = |offset: f64, dashes: Option<(f64, f64)>, colour: Colour| PaintedLine { offset, half_width, dashes, colour };
+    let mut out = Vec::new();
+    for k in 0..=d.lanes {
+        let at = -half + left + k as f64 * lane;
+        let kf = k as f64;
+        if k == 0 || k == d.lanes {
+            if paint.rails {
+                out.push(line(at, None, Colour::Rail));
+            } else if paint.edges {
+                out.push(line(at, None, if k == 0 && d.one_way { Colour::Yellow } else { Colour::White }));
+            }
+            continue;
+        }
+        if !d.one_way {
+            let middle = lanes / 2.0;
+            if kf == middle {
+                if paint.centre {
+                    out.push(line(at - double, None, Colour::Yellow));
+                    out.push(line(at + double, None, Colour::Yellow));
+                }
+                continue;
+            }
+            if lanes >= 3.0 && (kf - middle).abs() == 0.5 {
+                // Either side of a two-way left-turn lane: solid outside,
+                // broken towards the lane.
+                if paint.centre {
+                    let towards = if kf < middle { 1.0 } else { -1.0 };
+                    out.push(line(at - towards * double, None, Colour::Yellow));
+                    out.push(line(at + towards * double, dashes, Colour::Yellow));
+                }
+                continue;
+            }
+        }
+        if paint.lanes {
+            out.push(line(at, dashes, Colour::White));
+        }
+    }
+    out
+}
+
+/// Where a class first held at `min_level` is drawn no more: it begins
+/// to fade where a pixel is the first of these, m, and is gone at the
+/// second (`road_fade` in roads.wgsl; "How far a road is seen"). What
+/// carries the way, a bridge, is faded out with it.
+pub fn fade(min_level: u8) -> [f64; 2] {
+    let spacing = crate::tile::spacing(min_level);
+    [0.25 * spacing, 0.5 * spacing]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,5 +602,42 @@ mod tests {
         // California's fast lane line is the one the lidar found on
         // the Dumbarton Bridge: a cycle of 48 ft.
         assert!((Style::UsCaHighway.paint().cycle - 14.63).abs() < 0.005);
+    }
+    #[test]
+    fn a_road_s_lines_are_where_the_shader_paints_them() {
+        // A freeway carriageway of three lanes: edges, yellow on the
+        // left, and two broken lane lines, 12 ft lanes from 10 ft
+        // shoulders.
+        let freeway = road(&[("highway", "motorway"), ("lanes", "3")]);
+        let lines = lines(&freeway);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0].colour, Colour::Yellow);
+        assert!((lines[0].offset - (-freeway.width / 2.0 + 3.0)).abs() < 0.01, "{:?}", lines[0]);
+        // The shoulders in units of 0.2 m, as the table has them: a few
+        // centimetres on a lane.
+        assert!((lines[1].offset - lines[0].offset - 12.0 * FOOT).abs() < 0.05);
+        assert!(lines[1].dashes.is_some() && lines[3].dashes.is_none());
+        assert_eq!(lines[3].colour, Colour::White);
+        // A two-way primary road of four lanes: a double yellow in the
+        // middle, a broken white line either side, no edges.
+        let primary = road(&[("highway", "primary"), ("lanes", "4")]);
+        let lines = super::lines(&primary);
+        let yellow: Vec<f64> = lines.iter().filter(|l| l.colour == Colour::Yellow).map(|l| l.offset).collect();
+        assert_eq!(yellow.len(), 2);
+        assert!((yellow[0] + yellow[1]).abs() < 1e-9 && yellow[1] > 0.0);
+        assert_eq!(lines.iter().filter(|l| l.colour == Colour::White).count(), 2);
+        // Five lanes both ways: a turn lane in the middle.
+        let turning = super::lines(&road(&[("highway", "primary"), ("lanes", "5")]));
+        assert_eq!(turning.iter().filter(|l| l.colour == Colour::Yellow && l.dashes.is_some()).count(), 2);
+        // A street has no paint; a railway its rails.
+        assert!(super::lines(&road(&[("highway", "residential")])).is_empty());
+        let rails = super::lines(&road(&[("railway", "rail")]));
+        assert_eq!(rails.len(), 2);
+        // The table keeps shoulders to 0.2 m, which puts the rails
+        // 0.17 m further apart than standard gauge on the ground: the
+        // deck paints them where the ground does.
+        assert!((rails[1].offset - rails[0].offset - GAUGE).abs() < 0.2);
+        // A street is gone where a pixel is 19 m.
+        assert!((fade(11)[1] - 19.1).abs() < 0.2, "{:?}", fade(11));
     }
 }

@@ -137,7 +137,7 @@ fn content_type(path: &Path) -> &'static str {
         // Terrain data and landmarks' meshes, already compressed, and
         // pages of the terrain index, which are digests and do not
         // compress.
-        Some("ter" | "geoid" | "page" | "lmk" | "road") => BINARY,
+        Some("ter" | "geoid" | "page" | "lmk" | "road" | "brg") => BINARY,
         _ => "text/plain; charset=utf-8",
     }
 }
@@ -176,7 +176,7 @@ fn files(root: &Path, dir: &Path) -> Vec<String> {
 fn hashes(root: &Path) -> Hashes {
     files(root, root)
         .into_iter()
-        .filter(|name| !name.ends_with(".ter") && !name.ends_with(".page") && !name.ends_with(".road"))
+        .filter(|name| !name.ends_with(".ter") && !name.ends_with(".page") && !name.ends_with(".road") && !name.ends_with(".brg"))
         .filter_map(|name| Some((name.clone(), hash(&fs::read(root.join(name)).ok()?))))
         .collect()
 }

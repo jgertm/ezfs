@@ -42,7 +42,8 @@ fn landmark_up(position: vec3f) -> vec3f {
 
 @vertex
 fn vs(in: VsIn) -> VsOut {
-    var position = in.position + landmark.offset.xyz;
+    let tag = in.material >> 8u;
+    var position = in.position + landmark_offset(tag);
     let middle = position - from_middle(in);
     let distance = max(length(middle), 1e-3);
     let sight = middle / distance;
@@ -51,7 +52,10 @@ fn vs(in: VsIn) -> VsOut {
     let pixel = distance * sqrt(frame.viewport.z);
     let w = widened(in, sight, pixel, normalize(cross(sight, frame.cam_up.xyz)));
     let moved = w.moved;
-    let cover = w.cover;
+    // Gone with its road, by the size of a pixel on the ground as the
+    // roads measure it: the square root of its footprint's area.
+    let level = abs(dot(sight, landmark_up(middle)));
+    let cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
     position += moved;
 
     var clip = frame.view_proj * vec4f(position, 1.0);
@@ -96,12 +100,14 @@ fn fs(in: VsOut) -> FsOut {
     // The point of sea level under the fragment, for what runs down.
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
     let foot = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, (in.position - up * height) / 4096.0);
-    var lines = landmark.lines;
+    let material = in.material & 255u;
     var paint = vec4f(0.0);
-    if in.material == MATERIAL_ROAD {
-        paint = material_lines(&lines, u32(landmark.offset.w), in.texture, footprint);
+    if material == MATERIAL_ROAD || material == MATERIAL_BALLAST {
+        var lines: array<PaintedLine, MAX_LINES>;
+        let count = landmark_lines(in.material >> 8u, &lines);
+        paint = material_lines(&lines, count, in.texture, footprint);
     }
-    let surface = material_surface(in.material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+    let surface = material_surface(material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
 
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.

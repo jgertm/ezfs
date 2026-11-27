@@ -34,6 +34,10 @@ pub struct Counts {
     pub omitted: BTreeMap<Omitted, (u64, f64)>,
     /// Ways taken up again where a landmark's deck ends: `network::join`.
     pub landmark_ways: usize,
+    /// Pieces of bridge ways drawn on the ground off the decks made of
+    /// the map's bridges, and how many decks there are: `network::carry`.
+    pub bridge_ways: usize,
+    pub decks: usize,
 }
 
 /// A way as the first pass keeps it.

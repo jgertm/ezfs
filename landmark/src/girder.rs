@@ -34,6 +34,7 @@
 //! | Footings of unseen piers of the main unit | the median of the footings seen | chosen |
 //! | Columns | two under a soffit of 8 m or more, as thick as an eighteenth of the longer span beside, from 0.9 to 3.5 m | chosen |
 //! | How far anything goes into the ground or water | 4 m below the ground or water surveyed beside the deck | chosen: more than the drawn ground differs between its levels of detail |
+//! | The roadway at each end | eased over the last 10 m, or a third of the deck, to the height it meets: the road drawn on the ground, or another deck (`eased`) | chosen: about an approach slab's length, Caltrans's being 30 ft |
 //! | Barrier faces | 9.1 degrees from upright, the top no narrower than 0.15 m | Caltrans Type 60 single-slope barrier (Standard Plan A76A); the top is chosen |
 //! | Barriers where none were measured | at both edges, 0.81 m high and 0.45 m wide at the foot | the 32 in safety-shape barrier, AASHTO Roadside Design Guide |
 //! | What a strip of deck is | road where a mapped carriageway runs, path where a mapped path is nearest, otherwise bare deck | chosen |
@@ -80,7 +81,7 @@ use crate::bridge::{Bridge, Section};
 use crate::index;
 use crate::mesh::{self, Line, Model, Ring, Sweep, Template, TemplateVertex, material, paint};
 
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// How far below the ground or water beside the deck every column,
 /// footing and abutment goes, m. The ground the page draws under a
@@ -108,7 +109,7 @@ pub struct Sourced<T> {
     pub source: String,
 }
 
-fn sourced<T>(value: T, basis: Basis, source: impl Into<String>) -> Sourced<T> {
+pub fn sourced<T>(value: T, basis: Basis, source: impl Into<String>) -> Sourced<T> {
     Sourced { value, basis, source: source.into() }
 }
 
@@ -202,6 +203,8 @@ pub enum Use {
     Path,
     /// Bare deck: under and behind barriers.
     Verge,
+    /// A railway's track, on ballast.
+    Track,
 }
 
 /// A strip of the deck's surface between two barriers, or a barrier
@@ -224,6 +227,8 @@ pub struct Strip {
 pub enum Paint {
     White,
     Yellow,
+    /// Not paint: the head of a rail, on a railway's deck.
+    Rail,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -281,6 +286,43 @@ pub struct Plan {
     /// The heights the abutments at station 0 and at the deck's length
     /// go down to, above the ellipsoid, m.
     pub abutments: [f64; 2],
+    /// The height the roadway on the axis meets at each end of the deck,
+    /// above the ellipsoid, m: the road drawn on the ground, or another
+    /// deck. The deck is eased to it over `EASE` metres (`eased`).
+    pub ends: [Sourced<f64>; 2],
+}
+
+/// How far from each end of a deck its height is eased to what it
+/// meets there, m, or a third of the deck where that is less: chosen,
+/// about an approach slab's length (Caltrans's are 30 ft).
+pub const EASE: f64 = 10.0;
+
+/// The description with the deck's heights eased, at each end, to the
+/// height it meets there (`Plan::ends`): by the whole difference at the
+/// end, and none `EASE` metres in, straight between. The road before
+/// and after is moved by the whole difference, so that the deck's grade
+/// at its ends is the grade it has inside them.
+pub fn eased(bridge: &Bridge, plan: &Plan) -> Bridge {
+    let ease = EASE.min(bridge.length / 3.0).max(1e-3);
+    let offsets = [plan.ends[0].value - bridge.height(0.0), plan.ends[1].value - bridge.height(bridge.length)];
+    // The whole difference from the first section on the deck back, and
+    // from the last on it on: the deck is straight between sections, so
+    // its ends, which need not be sections, are then exactly moved.
+    let first = bridge.sections.iter().map(|s| s.station).find(|&s| s >= -1e-9).unwrap_or(0.0);
+    let last = bridge.sections.iter().map(|s| s.station).filter(|&s| s <= bridge.length + 1e-9).last().unwrap_or(bridge.length);
+    let mut out = bridge.clone();
+    for section in &mut out.sections {
+        let s = section.station;
+        let from_start = (1.0 - (s - first) / ease).clamp(0.0, 1.0);
+        let from_end = (1.0 - (last - s) / ease).clamp(0.0, 1.0);
+        let shift = offsets[0] * from_start + offsets[1] * from_end;
+        if shift != 0.0 {
+            let mut g = geodesy::from_ecef(section.position());
+            g.height += shift;
+            section.position = geodesy::to_ecef(g).to_array();
+        }
+    }
+    out
 }
 
 impl Plan {
@@ -591,7 +633,7 @@ fn piers_and_units(bridge: &Bridge) -> (Vec<Placed>, Vec<Unit>) {
 /// single-slope concrete barrier, 9.1 degrees (Standard Plan A76A).
 const BARRIER_SLOPE: f64 = 9.1;
 
-fn barriers(bridge: &Bridge) -> Vec<Barrier> {
+pub(crate) fn barriers(bridge: &Bridge) -> Vec<Barrier> {
     let narrowed = |foot: f64, height: f64| (foot - 2.0 * height * BARRIER_SLOPE.to_radians().tan()).max(0.15f64.min(foot));
     if bridge.barriers.is_empty() {
         // The 32 in safety-shape barrier at both edges.
@@ -659,7 +701,11 @@ fn is_path(highway: &str) -> bool {
     matches!(highway, "cycleway" | "footway" | "path" | "pedestrian" | "steps" | "bridleway")
 }
 
-fn strips(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Strip> {
+fn is_track(highway: &str) -> bool {
+    matches!(highway, "rail" | "light_rail" | "subway" | "narrow_gauge")
+}
+
+pub(crate) fn strips(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Strip> {
     let (edges, _) = across(bridge, bridge.length / 2.0);
     let bounds: Vec<(Option<usize>, f64)> = std::iter::once((None, edges[0]))
         .chain(barriers.iter().enumerate().map(|(n, b)| (Some(n), mean_offset(b))))
@@ -675,13 +721,14 @@ fn strips(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Strip> {
     let off = |range: [f64; 2], offset: f64| (range[0] - offset).max(offset - range[1]).max(0.0);
     for way in bridge.ways.iter().filter(|w| !is_path(&w.highway)) {
         if let Some((strip, _)) = strips.iter_mut().min_by(|a, b| off(a.1, way.offset).total_cmp(&off(b.1, way.offset))) {
-            *strip = Strip { what: Use::Road, direction: way.direction, source: format!("OpenStreetMap way {}, {}", way.id, way.highway), ..strip.clone() };
+            let what = if is_track(&way.highway) { Use::Track } else { Use::Road };
+            *strip = Strip { what, direction: way.direction, source: format!("OpenStreetMap way {}, {}", way.id, way.highway), ..strip.clone() };
         }
     }
     // A mapped path belongs to the nearest strip wide enough to walk on
     // that is not a road: the map is some metres off.
     for way in bridge.ways.iter().filter(|w| is_path(&w.highway)) {
-        let free = strips.iter_mut().filter(|(strip, range)| strip.what != Use::Road && range[1] - range[0] >= 1.2);
+        let free = strips.iter_mut().filter(|(strip, range)| !matches!(strip.what, Use::Road | Use::Track) && range[1] - range[0] >= 1.2);
         if let Some((strip, _)) = free.min_by(|a, b| off(a.1, way.offset).total_cmp(&off(b.1, way.offset))) {
             *strip = Strip { what: Use::Path, source: format!("OpenStreetMap way {}, {}: the nearest strip that is not a road", way.id, way.highway), ..strip.clone() };
         }
@@ -854,8 +901,9 @@ fn poles(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Pole> {
 }
 
 /// The plan of a bridge: its description, with what that leaves open
-/// filled by the rules of the module's notes.
-pub fn plan(bridge: &Bridge) -> Result<Plan, String> {
+/// filled by the rules of the module's notes. `ends` are the heights
+/// the deck meets at its ends (`Plan::ends`); without, its own.
+pub fn plan(bridge: &Bridge, ends: Option<[Sourced<f64>; 2]>) -> Result<Plan, String> {
     let (placed, units) = piers_and_units(bridge);
     let (edges, _) = across(bridge, bridge.length / 2.0);
     let width = edges[1] - edges[0];
@@ -898,6 +946,10 @@ pub fn plan(bridge: &Bridge) -> Result<Plan, String> {
             "chosen: a tapered steel lighting standard with a tubular arm and a flat lamp",
         ),
         abutments: [beside(bridge, 0.0) - EMBED, beside(bridge, bridge.length) - EMBED],
+        ends: ends.unwrap_or_else(|| {
+            let own = |station: f64| sourced(bridge.height(station), Basis::Measured, "the deck's own height at its end: nothing given to meet");
+            [own(0.0), own(bridge.length)]
+        }),
     })
 }
 
@@ -1156,6 +1208,8 @@ struct Maker<'a> {
     bridge: &'a Bridge,
     plan: &'a Plan,
     tolerance: f64,
+    /// The stations made, from and to: the whole deck, or a piece of it.
+    window: [f64; 2],
     builder: Builder,
 }
 
@@ -1217,7 +1271,10 @@ impl Maker<'_> {
             .enumerate()
             .map(|(n, &o)| o.clamp(left + 0.05 * (n + 1) as f64, right - 0.05 * (count - n) as f64))
             .collect();
-        let mut breaks = barriers.clone();
+        // Where the barriers are left out of the level, the roadway is
+        // not broken where they stand: one face across.
+        let standing = self.plan.barriers.iter().any(|b| !self.left_out(b.height.max(b.foot)));
+        let mut breaks = if standing { barriers.clone() } else { Vec::new() };
         if crown && self.plan.barriers.iter().all(|b| mean_offset(b).abs() > 0.3) {
             breaks.push(0.0);
         }
@@ -1228,6 +1285,7 @@ impl Maker<'_> {
             let strip = barriers.iter().filter(|&&o| o < middle).count();
             let surface = match self.plan.strips.get(strip).map(|s| s.what) {
                 Some(Use::Road) => material::ROAD,
+                Some(Use::Track) => material::BALLAST,
                 _ => material::CONCRETE,
             };
             faces.push(flat(top(pair[0]), top(pair[1]), surface));
@@ -1259,10 +1317,12 @@ impl Maker<'_> {
     /// neighbours, the deck's axis and both its edges alike.
     fn stations(&self) -> Vec<f64> {
         let bridge = self.bridge;
+        let [from, to] = self.window;
         let mut fixed: Vec<f64> = self.plan.units.iter().flat_map(|u| u.stations).collect();
         fixed.extend(self.plan.barriers.iter().flat_map(|b| [b.line[0][0], b.line[b.line.len() - 1][0]]));
-        fixed.extend([0.0, bridge.length]);
-        let mut all: Vec<f64> = bridge.deck().map(|s| s.station).filter(|&s| s > 0.0 && s < bridge.length).chain(fixed.iter().copied()).collect();
+        fixed.extend([0.0, bridge.length, from, to]);
+        fixed.retain(|&s| s >= from - 1e-6 && s <= to + 1e-6);
+        let mut all: Vec<f64> = bridge.deck().map(|s| s.station).filter(|&s| s > from && s < to).chain(fixed.iter().copied()).collect();
         all.sort_by(f64::total_cmp);
         all.dedup_by(|b, a| *b - *a < 0.01);
         let points: Vec<[DVec3; 3]> = all
@@ -1298,20 +1358,32 @@ impl Maker<'_> {
         let (edges, _) = across(bridge, bridge.length / 2.0);
         // The crown is the roadway's rise from its edges to the axis.
         let crown = rise(crossfall, edges[0]).abs().max(rise(crossfall, edges[1]).abs()) > self.tolerance / 2.0;
+        let [from, to] = self.window;
         for unit in &plan.units {
             let plain = self.plain_error(unit) <= self.tolerance / 2.0;
+            let (low, high) = (unit.stations[0].max(from), unit.stations[1].min(to));
+            if high - low < 0.01 {
+                continue;
+            }
             let places: Vec<Place> = stations
                 .iter()
-                .filter(|&&s| s >= unit.stations[0] - 0.005 && s <= unit.stations[1] + 0.005)
+                .filter(|&&s| s >= low - 0.005 && s <= high + 0.005)
                 .map(|&station| {
                     let (centre, _, right, up) = self.deck(station);
                     Place { centre, right, up, along: station, light: 1.0, faces: self.outline(station, unit, plain, crown) }
                 })
                 .collect();
-            let reach = (unit.stations[1] - unit.stations[0]) / 2.0;
+            if places.len() < 2 {
+                continue;
+            }
+            let reach = (high - low) / 2.0;
             // From just under the roadway on the axis every corner of
             // the slab and of the body is in sight.
-            let hub = Some(DVec2::new(0.0, -plan.shape.value.edge / 2.0));
+            // Under the lowest corner of the roadway, which without the
+            // crown's break is its chord.
+            let ([left, right], crossfall) = across(bridge, (low + high) / 2.0);
+            let lowest = rise(crossfall, left).min(rise(crossfall, right)).min(0.0);
+            let hub = Some(DVec2::new(0.0, lowest - plan.shape.value.edge / 2.0));
             self.builder.end(&places[0], -1.0, reach, hub);
             self.builder.end(&places[places.len() - 1], 1.0, reach, hub);
             self.builder.sweep(&places, reach);
@@ -1324,7 +1396,10 @@ impl Maker<'_> {
             if self.left_out(barrier.height.max(barrier.foot)) {
                 continue;
             }
-            let (from, to) = (barrier.line[0][0], barrier.line[barrier.line.len() - 1][0]);
+            let (from, to) = (barrier.line[0][0].max(self.window[0]), barrier.line[barrier.line.len() - 1][0].min(self.window[1]));
+            if to - from < 0.01 {
+                continue;
+            }
             // A box as wide as the barrier is half way up where the
             // slope of its faces is within the tolerance.
             let plain = (barrier.foot - barrier.top) / 4.0 <= self.tolerance / 2.0;
@@ -1363,7 +1438,8 @@ impl Maker<'_> {
         }
         let steel = material::GALVANIZED_STEEL;
         let plan = self.plan;
-        for pole in &plan.poles {
+        let (window, length) = (self.window, self.bridge.length);
+        for pole in plan.poles.iter().filter(|p| holds(window, length, p.station)) {
             let frame = self.bridge.frame(pole.station);
             let (_, crossfall) = across(self.bridge, pole.station);
             let foot = frame.position + frame.right * pole.foot + frame.up * rise(crossfall, pole.foot);
@@ -1426,9 +1502,13 @@ impl Maker<'_> {
         let ([left, right], _) = across(self.bridge, station);
         let (right_axis, up_axis) = axes(frame.up, frame.right);
         let half = (right - left) / 2.0;
-        // Rings where the shade changes fastest, on a fine level only.
+        // Rings where the shade changes fastest, on the finest level
+        // only, and only on an upright taller than the deck is wide:
+        // under a lower deck the sky it sees changes little along it,
+        // and what the deck hides of it is baked into its vertices
+        // (`occlusion`).
         let mut heights = vec![bottom, top];
-        if self.tolerance < 1.0 {
+        if self.tolerance < 0.2 && top - bottom > right - left {
             heights.extend([2.0, 1.0, 0.5, 0.25].iter().map(|k| deck - k * half).filter(|&h| h > bottom + 0.5 && h < top - 0.1));
         }
         heights.sort_by(f64::total_cmp);
@@ -1453,7 +1533,8 @@ impl Maker<'_> {
     fn piers(&mut self) {
         let shape = self.plan.shape.value;
         let plan = self.plan;
-        for pier in &plan.piers {
+        let (window, length) = (self.window, self.bridge.length);
+        for pier in plan.piers.iter().filter(|p| holds(window, length, p.station)) {
             let station = pier.station;
             let deck = geodesy_height(self.bridge.frame(station).position);
             let ([left, right], _) = across(self.bridge, station);
@@ -1512,15 +1593,32 @@ impl Maker<'_> {
     fn abutments(&mut self) {
         const LENGTH: f64 = 3.0;
         for (station, bottom, sign) in [(0.0, self.plan.abutments[0], -1.0), (self.bridge.length, self.plan.abutments[1], 1.0)] {
+            if !(self.window[0] - 1e-6..=self.window[1] + 1e-6).contains(&station) {
+                continue;
+            }
             let ([left, right], crossfall) = across(self.bridge, station);
             let deck = geodesy_height(self.bridge.frame(station).position);
             let top = deck + rise(crossfall, left).min(rise(crossfall, right)) - 0.1;
+            // An abutment shows only between the deck and the ground in
+            // front of it, `EMBED` above its bottom: left out where that
+            // is thinner than the level leaves out. A deck that comes
+            // down to the road at its end has its abutment in the
+            // embankment.
+            if self.left_out(top - (bottom + EMBED)) {
+                continue;
+            }
             // From just inside the deck's end to beyond it.
             let (from, to) = if sign < 0.0 { (-LENGTH, 0.5) } else { (-0.5, LENGTH) };
             let faces = rectangle(DVec2::new(from, left), DVec2::new(to, right), material::CONCRETE);
             self.upright(station, 0.0, &faces, bottom, top, false);
         }
     }
+}
+
+/// Whether a thing at a station is in the piece made of `window`: a
+/// piece holds its first station and not its last, but for the deck's.
+fn holds([from, to]: [f64; 2], length: f64, station: f64) -> bool {
+    station >= from && (station < to || (to >= length && station <= to))
 }
 
 fn geodesy_height(position: DVec3) -> f64 {
@@ -1531,11 +1629,21 @@ fn geodesy_height(position: DVec3) -> f64 {
 /// finest tolerance, parts thinner than `index::left_out(tolerance)`
 /// left out.
 pub fn model(bridge: &Bridge, plan: &Plan, tolerance: f64) -> Model {
-    let origin = bridge.frame(bridge.length / 2.0).position;
+    model_part(bridge, plan, tolerance, [0.0, bridge.length])
+}
+
+/// As `model`, of the stations from `window[0]` to `window[1]` only: a
+/// piece of a long deck, which is filed and drawn as a landmark of its
+/// own. A piece holds the piers from its first station to just before
+/// its last; its deck and barriers are closed where it is cut.
+pub fn model_part(bridge: &Bridge, plan: &Plan, tolerance: f64, window: [f64; 2]) -> Model {
+    let bridge = &eased(bridge, plan);
+    let origin = bridge.frame((window[0] + window[1]) / 2.0).position;
     let mut maker = Maker {
         bridge,
         plan,
         tolerance,
+        window,
         builder: Builder { origin, templates: Vec::new(), known: HashMap::new(), sweeps: Vec::new() },
     };
     let stations = maker.stations();
@@ -1558,6 +1666,7 @@ pub fn model(bridge: &Bridge, plan: &Plan, tolerance: f64) -> Model {
                 color: match m.paint {
                     Paint::White => paint::WHITE,
                     Paint::Yellow => paint::YELLOW,
+                    Paint::Rail => paint::RAIL,
                 },
             }
         })

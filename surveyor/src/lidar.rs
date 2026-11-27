@@ -194,6 +194,67 @@ pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east
     Ok(survey)
 }
 
+/// The returns of one class in a survey's files, every one of them in
+/// `region`, and the part of the earth each file covers: south, west,
+/// north and east, degrees. Every file must be in the same coordinate
+/// system.
+pub fn of_class(paths: &[PathBuf], class: u8, geoid18: &Path, region: Bounds) -> Result<(Survey, Vec<Bounds>), String> {
+    let geoid18 = &source::load(geoid18, region.grown(0.1))?.ok_or(format!("{}: does not reach the region", geoid18.display()))?;
+    let read = |path: &Path| -> Result<(String, Nad83, Vec<Return>, Bounds), String> {
+        let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let mut reader = las::Reader::from_path(path).map_err(|e| describe(&e))?;
+        let (crs, name) = crs(path, reader.header())?;
+        let b = reader.header().bounds();
+        let corners = [(b.min.x, b.min.y), (b.max.x, b.min.y), (b.min.x, b.max.y), (b.max.x, b.max.y)].map(|(x, y)| {
+            let (lat, lon) = crs.projection.inverse(x, y);
+            (lat.to_degrees(), lon.to_degrees())
+        });
+        let covers = Bounds {
+            south: corners.iter().map(|c| c.0).fold(f64::INFINITY, f64::min),
+            west: corners.iter().map(|c| c.1).fold(f64::INFINITY, f64::min),
+            north: corners.iter().map(|c| c.0).fold(f64::NEG_INFINITY, f64::max),
+            east: corners.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max),
+        };
+        let mut returns = Vec::new();
+        loop {
+            let points = reader.read_points(1 << 20).map_err(|e| describe(&e))?;
+            if points.is_empty() {
+                break;
+            }
+            for ((((x, y), z), c), intensity) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()) {
+                if c != class {
+                    continue;
+                }
+                let (lat, lon) = crs.projection.inverse(x, y);
+                let (lat_d, lon_d) = (lat.to_degrees(), lon.to_degrees());
+                if lat_d < region.south || lat_d > region.north || lon_d < region.west || lon_d > region.east {
+                    continue;
+                }
+                let geoid = geoid18.at(lat_d, lon_d).ok_or_else(|| describe(&format!("GEOID18 does not cover {lat_d}, {lon_d}")))?;
+                let wgs = geodesy::nad83_to_wgs84(Geodetic { lat, lon, height: z + geoid });
+                returns.push(Return { lat: wgs.lat, lon: wgs.lon, height: wgs.height, class: c, intensity });
+            }
+        }
+        Ok((name, crs.adjustment, returns, covers))
+    };
+    let files: Vec<Result<_, String>> = std::thread::scope(|scope| {
+        let threads: Vec<_> = paths.iter().map(|path| scope.spawn(move || read(path))).collect();
+        threads.into_iter().map(|t| t.join().expect("a reader panicked")).collect()
+    });
+    let mut survey: Option<Survey> = None;
+    let mut covered = Vec::new();
+    for (file, path) in files.into_iter().zip(paths) {
+        let (crs, adjustment, mut returns, covers) = file?;
+        covered.push(covers);
+        match &mut survey {
+            None => survey = Some(Survey { crs, adjustment, returns }),
+            Some(survey) if survey.crs == crs => survey.returns.append(&mut returns),
+            Some(survey) => return Err(format!("{}: in {crs}, the others in {}", path.display(), survey.crs)),
+        }
+    }
+    Ok((survey.ok_or("no lidar files".to_string())?, covered))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

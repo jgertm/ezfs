@@ -1772,9 +1772,11 @@ hidden in the code: the module named says the same.
     one body. A line painted on the road that is not parallel to the
     axis is refused, not drawn bent.
   - The road on the ground meets a bridge's deck where the survey
-    found the deck to end (Roads, below), in plan: the ground there is
-    a few decimetres from the deck, and the road's width and lanes
-    before the deck are the rule's for its class, not the deck's.
+    found the deck to end (Roads, below), and the deck is eased to the
+    ground there over its last 10 m: the lidar's deck is moved by a
+    few decimetres where the terrain, smoothed over 10 m samples, is
+    off the real causeway. The road's width and lanes before the deck
+    are the rule's for its class, not the deck's.
   - The list of landmarks is one file; it is laid out to become pages
     along the terrain index's tree (`landmark/src/index.rs`) and is not
     one yet.
@@ -1803,18 +1805,28 @@ hidden in the code: the module named says the same.
 - **Roads** (`road/`, `paver/`, `render/shaders/roads.wgsl`; Roads,
   below). Drawn, not driven on: no vehicles, and the flight model's
   ground knows nothing of them.
-  - **Bridges are left out**, all 18,204 of them in the region but the
-    one that is a landmark: the map says a way is on a bridge and almost
-    never how high, and a deck painted on the water or the valley under
-    it would be wrong. A freeway therefore has a gap at every overpass,
-    and the San Mateo, Bay, Golden Gate and Richmond bridges are not
-    there. What it takes: each bridge as a landmark of its own, its
-    deck's heights from lidar where a survey has them (bridge decks are
-    a class of their own in the 2025 survey) and by rule elsewhere, a
-    straight grade between abutments with the clearance the standards
-    ask over what it crosses, and a generator for short spans that
-    needs no survey; then the pages of landmarks that the list is laid
-    out to become. Tunnels and covered ways are left out, rightly.
+  - **Bridges are the map's and the rules'** (Bridges, below): every
+    deck is a girder or slab deck, whatever it is; towers, cables,
+    trusses, arches and movable spans are not made, and 193 decks are
+    named so in their summaries (the Golden Gate, Richmond-San Rafael
+    and Carquinez bridges among them). Their heights are rules, not
+    measurements, for all of them: the pinned lidar has only the
+    Dumbarton's causeways and the airport, and the lidar step, which
+    runs over it, finds no other deck there. The terrain is 3DEP's bare
+    earth at 10 m, which smooths an embankment's crest by a metre or
+    more, so a deck that must clear a freeway is carried on over its
+    approach until a 6 % grade comes down to the drawn ground; 9,968
+    decks are, by 356 km in all, with piers under them where the real
+    road runs on fill. Where the road on the ground ends at a junction
+    first, the deck comes down steeper at its end: 500 decks have
+    grades over the rule's 6 %. Decks of the map cast no shadows, on
+    the ground or on each other (the landmarks do); a deck under
+    another is not darkened by it. Two decks side by side whose widths
+    overlap are one deck with a barrier between; ramps leaving a
+    viaduct in the air overlap it near the gore, and their roadways may
+    fight for depth there. The road on the ground under a deck is lit
+    as if the deck were not there. Bridges are made for the box of the
+    `bay_area` terrain only.
   - **Widths are rules** for all but 0.5% of ways (the `width` tag);
     lanes are tagged on nearly every motorway and on a tenth of
     streets. A rule's width is a design standard's, and built roads
@@ -2456,7 +2468,12 @@ neighbours is straight to half the tolerance, the slab and its
 cantilevers become a trapezium, round things get fewer sides, and a
 part thinner than a sixteenth of the tolerance is left out, the page
 having faded it out by then. Nothing is made thinner: what a part
-covers of the picture from far away stays what it is.
+covers of the picture from far away stays what it is. The roadway is
+not broken where barriers stand at a level that leaves them out, an
+abutment is left out where what shows of it above the ground is, and a
+column is cut into rings where the shade changes only on the finest
+level and only where it is taller than the deck is wide; under a lower
+deck the baked occlusion carries it.
 
 **The mesh** (`landmark/src/mesh.rs`, which documents the file) keeps
 the sweeps as sweeps: a template for each cross-section and a ring of
@@ -2464,11 +2481,11 @@ the sweeps as sweeps: a template for each cross-section and a ring of
 
 | Level | Tolerance | Drawn from | Triangles | File |
 |---|---|---|---|---|
-| 0 | 0.1 m | nearer than 280 m | 33,146 | 74 kB |
-| 1 | 0.4 m | 280 m | 17,462 | 51 kB |
-| 2 | 1.6 m | 1.1 km | 4,601 | 24 kB |
-| 3 | 6.4 m | 4.4 km | 3,000 | 17 kB |
-| 4 | 25.6 m | 18 km, to 290 km | 784 | 6 kB |
+| 0 | 0.1 m | nearer than 280 m | 21,768 | 75 kB |
+| 1 | 0.4 m | 280 m | 11,208 | 49 kB |
+| 2 | 1.6 m | 1.1 km | 4,601 | 27 kB |
+| 3 | 6.4 m | 4.4 km | 3,000 | 20 kB |
+| 4 | 25.6 m | 18 km, to 290 km | 704 | 6 kB |
 
 (Distances for a picture 720 pixels high and 55 degrees tall; the
 build's `<name>.landmark.json` has the exact sizes.) A flight past the
@@ -2498,7 +2515,13 @@ abutments the bridge stands in water at sea level (Terrain tiles,
 **The bridge is not in the terrain**, so it will not be drawn twice:
 3DEP is the bare earth, and under the deck it has the bay. There is no
 imagery. The causeways at both ends are in the terrain, a few
-decimetres from the road the lidar has on them.
+decimetres from the road the lidar has on them, and the road is drawn
+on the terrain up to the deck. So the deck is eased, over its last
+10 m at each end (`girder::EASE`, about an approach slab's length), to
+the height of the terrain the page draws there at its finest
+(`Plan::ends`, read from the built tiles by `girder_bridge`'s
+`terrain`): the roadway meets the road on the causeway in height as
+well as in plan, where it stood 0.2 to 0.4 m off before.
 
 ### Airports
 
@@ -2891,18 +2914,24 @@ and ballast added; lane lines are drawn where a pixel can show them,
 by the share of it they cover, like everything else.
 
 **Bridges, tunnels and the Dumbarton.** A way tagged as a bridge is not
-drawn: 18,204 ways, 1,183 km, in the box. OpenStreetMap gives a height
-for 15 of them, and a road painted on the water under its bridge would
-be wrong in a way an aircraft sees at once. Tunnels and covered ways
-(7,086) are not drawn either, nor crossings and squares. The Dumbarton
-Bridge has its model; the build is given its description
-(`bridges` of `road_tiles`), takes every way off its deck, and draws the
-ways mapped as the bridge on the ground from where the survey found the
-deck to end, so that State Route 84 meets the deck at both abutments
-within a metre (`route_84_meets_the_dumbarton_bridge...`), although the
-map's bridge begins 3.5 m into the deck at one end and 4 m past it at
-the other. What is still simplified, above, says what a full answer to
-bridges takes.
+drawn on the ground: 18,204 ways, 1,183 km, in the box. OpenStreetMap
+gives a height for 15 of them, and a road painted on the water under its
+bridge would be wrong in a way an aircraft sees at once. Each is a deck
+of its own instead (Bridges, below): the build is given every deck made
+(`spans` and `summaries` of `road_tiles`), and draws the ways a deck
+carries on the ground only off it, where it begins and where it ends,
+whether that is the end of the map's bridge or further on, where the
+deck is carried on over the road to come down to it; a bridge way too
+short to be a deck is drawn on the ground whole. A road that passes
+under a deck is not the deck's, and is drawn as it is, under it.
+Tunnels and covered ways (7,086) are not drawn, nor crossings and
+squares. The Dumbarton Bridge has its model; the build is given its
+description (`bridges` of `road_tiles`), takes every way off its deck,
+and draws the ways mapped as the bridge on the ground from where the
+survey found the deck to end, so that State Route 84 meets the deck at
+both abutments within a metre (`route_84_meets_the_dumbarton_bridge...`),
+although the map's bridge begins 3.5 m into the deck at one end and
+4 m past it at the other.
 
 **Railways** came with the representation: a class, a surface and a
 style of "paint" that is two rails. 6,100 km of track.
@@ -2919,6 +2948,117 @@ within the levels' tolerances from each level to the next; the sizes
 above; and every tile's table for the shader, which must leave no
 segment out. `road`'s own tests hold the table to the lines it was made
 from, point by point.
+
+## Bridges
+
+    bazelisk build //assets/bridges:bay_area     # every bridge of the map, as measured, JSON
+    bazelisk build //assets/bridges              # the decks the page draws, and their root
+    bazelisk build //assets/bridges:summaries    # what each deck's plan comes to, JSON
+    bazelisk test //assets/bridges/...           # the decks against the real world
+
+Every bridge OpenStreetMap has over the box of the `bay_area` terrain,
+the Dumbarton (a landmark of its own) aside, is a deck the build makes:
+18,098 bridge ways, joined and paired into 15,796 decks, of which 15,627
+are made, 1,434 km of them (169 are under 3 m long, marks on the map
+rather than decks, and their ways are drawn on the ground). Each is a
+girder bridge of the landmarks' generator (`landmark/src/girder.rs`),
+from a description put together for it; the page draws them all in one
+draw.
+
+**The steps**, each a build action:
+
+1. **Measure** (`surveyor spans`, `landmark/src/span.rs`): the map's
+   bridge ways joined where they run on into each other, and where
+   several meet in the air the straightest pair; footways beside a road
+   on the same bridge, and carriageways mapped so close that their
+   widths overlap, taken into one deck (2,293 ways). For each deck: the
+   road on the ground its ends run on into, followed 120 m or to the
+   first junction; the terrain under its axis every 5 m, from the built
+   tiles; what passes under it, roads, railways, waterways and lower
+   decks; its record in the National Bridge Inventory, matched by place,
+   length and route (6,197 decks); and its heights from returns
+   classified as bridge deck, where a survey has it.
+2. **Plan** (`landmark/src/viaduct.rs`, which has every rule and its
+   source): the width from the roads' rules or the inventory; the spans
+   from the inventory or one for each 30 m, their piers moved out of
+   what passes under; the girders' depth from AASHTO's table; the
+   clearance over each crossing from Caltrans's manual, AASHTO, the
+   PUC's order for railways, or the inventory's item 54B (8,830 of
+   25,489 crossings); the heights: the straight line between the ends,
+   raised over each crossing to its clearance and falling away at 6 %
+   (2 % on a railway); the paint, the very lines the ground has
+   (`road::rules::lines`). Decks are planned in an order that has those
+   they meet in the air or pass over first.
+3. **Make and file** (`modeller spans`, `landmark/src/bridges.rs`):
+   each deck, cut into pieces of 600 m at most, made at five tolerances,
+   0.1 to 25.6 m, with ambient occlusion baked as the landmarks' is, and
+   filed by its middle into a quadtree of tiles of the terrain's
+   addresses, level 10 (20 km) to 14 (1.2 km).
+4. **Pave** (`paver`, Roads): the roads a deck carries stop where it
+   begins and run on where it ends; what passes under is drawn on.
+5. **Draw** (`app/src/bridges.rs`, `render/src/bridges.rs`).
+
+**Where a deck ends, and how high.** The road it carries is drawn on
+the terrain up to it, so a deck meets the terrain the page draws, at its
+finest, at both ends, to the centimetre (`every_deck_meets_the_ground_at_its_ends`).
+The terrain is bare earth at 10 m: under an overpass it has the freeway,
+and at the map's bridge ends an embankment whose crest it has smoothed
+away. Embarcadero Road over US 101 in Palo Alto must clear the freeway
+by the inventory's 4.62 m and its girders: 5.6 m over the carriageways,
+1 to 2 m above the drawn ground where the map's bridge ends. Meeting the
+ground there would take grades of 30 to 60 %. So where the clearance and
+a grade of 6 % put the roadway above the ground at the map's end, the
+deck is carried on over the road beyond until they come down to it, and
+ends there, on a sample of the terrain; the road on the ground is cut to
+the new end. A deck that ends on another in the air meets that one's
+roadway instead. The Dumbarton's ends are eased to the terrain the same
+way (Landmarks, "The bridge is not in the terrain").
+
+**What a deck rests on**, as every plan's summary records it:
+
+| | From the data | Otherwise, by rule |
+|---|---|---|
+| Where it runs, what it carries | the map | |
+| Width | the inventory's deck width, where one record is this deck's alone and agrees (2,331 decks) | the roads' widths and a barrier each side |
+| Spans | the inventory's main and approach spans (6,197) | one for each 30 m, 12 m of slab, 25 m of railway |
+| Clearance | the inventory's least under-clearance over the road or railway it names (8,830 crossings) | the standards, by what is crossed |
+| Heights | lidar's bridge-deck returns, where a survey has them (none today) | as above |
+| Depth, piers, barriers, paint | the inventory's material and design for the depth | AASHTO, Caltrans, the roads' paint |
+
+**Who draws which.** A tile is drawn where its tolerance is no more than
+a pixel at the nearest point of its box, and where it is not, its
+children, once every child in sight has arrived; a tile is looked into
+only if it is in sight and something under it is still drawn there. A
+deck fades out with the road it carries (`road::rules::fade`): a
+street's bridge is gone where the street is. Tiles are fetched under
+their digests, and the GPU holds those drawn and little more: every
+tile's vertices go into one arena, its indices, counted from its place
+there, into a second, and the indices of the tiles drawn are copied
+together on the GPU into a third when that set changes. Each vertex
+finds its deck's tile origin, lines and fading through its slot
+(`landmark.wgsl` with `BATCH`).
+
+| Level | Tolerance | Tiles | Decks and pieces | Triangles | Bytes |
+|---|---|---|---|---|---|
+| 10 | 25.6 m | 112 | 7,015 | 284 k | 2.5 MB |
+| 11 | 6.4 m | 400 | 10,674 | 1.34 M | 8.5 MB |
+| 12 | 1.6 m | 1,225 | 16,052 | 2.27 M | 12.6 MB |
+| 13 | 0.4 m | 2,918 | 16,052 | 3.83 M | 16.9 MB |
+| 14 | 0.1 m | 5,409 | 16,052 | 7.40 M | 23.1 MB |
+
+10,064 files and 63.6 MB in all. A view takes 50 to 330 thousand
+triangles of them, golden-gate the most, and one draw; the gallery's
+triangle budget is 3.3 million since (gallery/BUILD.bazel).
+
+**Tests** (`assets/bridges/bridges_test.rs`): the inventory's records
+lie on the decks they are matched to and are as long, Embarcadero Road
+over US 101 its record 37 0150 for both its decks; every crossing
+cleared, and the deck as built, cast through from above over US 101,
+has its soffit 4.62 m over the freeway; every deck's ends on the
+terrain of the built tiles; Embarcadero Road not drawn on the ground
+under its deck, drawn past its ends, and US 101 whole under it; grades;
+the tree's digests and budget; the structures not made, named. Two
+gallery scenes: `bridges-101-embarcadero` and `bridges-creek`.
 
 ## Credits
 
@@ -2984,7 +3124,7 @@ record says "None stated" rather than guess one.
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
 | `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
-| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index |
+| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index; the roads a deck carries stop at it |
 | `landmark/` | Landmarks as data: the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, the sheet of pavement and paint, and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's sheet and the list of landmarks |
@@ -3006,6 +3146,7 @@ record says "None stated" rather than guess one.
 | `assets/terrain/` | The tile sets and their index |
 | `assets/geoid/` | The sea-level model |
 | `assets/roads/` | The roads' tiles and their index, and the tests that hold them to the real world and to their budget |
+| `assets/bridges/` | Every bridge of the map: measured, planned, made and filed into the tree the page draws them from, and the tests that hold them to the real world |
 | `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge, measured, planned and made, and the tests that hold each step to the real world and to the one before |
 | `assets/landmarks/` | The landmarks: the Dumbarton Bridge, measured, planned and made, the tests that hold each step to the real world and to the one before, and the list of all landmarks |
 | `assets/airports/` | The airports: so far Palo Alto's, measured, planned and made, and its tests |

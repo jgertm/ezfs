@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1182901,
-  "draw_calls": 251,
-  "memory_mib": 392,
+  "triangles": 1236493,
+  "draw_calls": 252,
+  "memory_mib": 404,
   "bytes_written": 133900292,
-  "overdraw": 1.813,
-  "fragment_operations": 7581087306,
+  "overdraw": 1.816,
+  "fragment_operations": 7587649098,
   "shadow_triangles": 16208,
   "shadow_draw_calls": 12,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 233,
-      "triangles": 1166687,
+      "draw_calls": 234,
+      "triangles": 1220279,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -223,7 +223,7 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4275,
+      "operations": 4277,
       "texture_reads": 27,
       "coverage": 1.584
     },
@@ -244,9 +244,16 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1306,
+      "operations": 1311,
       "texture_reads": 12,
       "coverage": 0.002
+    },
+    {
+      "name": "bridges",
+      "pass": "scene",
+      "operations": 1314,
+      "texture_reads": 12,
+      "coverage": 0.003
     },
     {
       "name": "stars",

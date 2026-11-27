@@ -391,6 +391,8 @@ enum Draw {
     Sky,
     /// Landmarks, blended over what is behind them: `landmark`.
     Landmark,
+    /// The map's bridges, all in one draw: `bridges`.
+    Bridges,
     Stars,
     /// The scene's average luminance.
     Meter,
@@ -402,7 +404,7 @@ enum Draw {
     Clouds,
 }
 
-const DRAWS: [Draw; 20] = [
+const DRAWS: [Draw; 21] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -418,6 +420,7 @@ const DRAWS: [Draw; 20] = [
     Draw::Aircraft,
     Draw::Sky,
     Draw::Landmark,
+    Draw::Bridges,
     Draw::Stars,
     Draw::Meter,
     Draw::Tonemap,
@@ -443,6 +446,7 @@ impl Draw {
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
+            Draw::Bridges => "bridges",
             Draw::Stars => "stars",
             Draw::Meter => "meter",
             Draw::Tonemap => "tonemap",
@@ -468,7 +472,7 @@ impl Draw {
             Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "paint", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
             Draw::Tonemap => &["composite", "tonemap"],
@@ -483,7 +487,15 @@ impl Draw {
     fn fills_its_target(self) -> bool {
         !matches!(
             self,
-            Draw::Terrain | Draw::Aircraft | Draw::Sky | Draw::Landmark | Draw::Stars | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::LandmarkFaint
+            Draw::Terrain
+                | Draw::Aircraft
+                | Draw::Sky
+                | Draw::Landmark
+                | Draw::Bridges
+                | Draw::Stars
+                | Draw::AircraftShadow
+                | Draw::LandmarkShadow
+                | Draw::LandmarkFaint
         )
     }
 
@@ -492,6 +504,8 @@ impl Draw {
     fn own_defines(self) -> &'static [&'static str] {
         match self {
             Draw::LandmarkFaint => &["FADED"],
+            // The bridges are landmarks drawn many at once.
+            Draw::Bridges => &["BATCH"],
             _ => &[],
         }
     }
@@ -654,7 +668,7 @@ const PASSES: [Pass; 19] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Stars],
+        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -980,6 +994,8 @@ struct Layouts {
     aircraft_group: wgpu::BindGroupLayout,
     landmark: wgpu::PipelineLayout,
     landmark_group: wgpu::BindGroupLayout,
+    bridges: wgpu::PipelineLayout,
+    bridges_group: wgpu::BindGroupLayout,
     tonemap: wgpu::PipelineLayout,
     tonemap_group: wgpu::BindGroupLayout,
     /// The frame's group and the scene as the tonemap pass reads it.
@@ -1000,6 +1016,7 @@ impl Layouts {
             [Group::Frame, Group::Tile, Group::Paint] => &self.tile,
             [Group::Frame, Group::Aircraft] => &self.aircraft,
             [Group::Frame, Group::Landmark] => &self.landmark,
+            [Group::Frame, Group::Bridges] => &self.bridges,
             [Group::Empty, Group::Tonemap] => &self.tonemap,
             [Group::Frame, Group::Meter] => &self.meter,
             [Group::Frame, Group::Clouds] => &self.clouds,
@@ -1020,6 +1037,9 @@ enum Group {
     Paint,
     Aircraft,
     Landmark,
+    /// The bridges' tables: each deck, the lines on them, each tile's
+    /// origin (`bridges`).
+    Bridges,
     /// The scene, the clouds and the scene's distance for the tone
     /// curve; the scene and the clouds for the meter; the scene's
     /// distance for the clouds' march.
@@ -1038,6 +1058,7 @@ impl Group {
             Group::Paint => "paint",
             Group::Aircraft => "aircraft",
             Group::Landmark => "landmark",
+            Group::Bridges => "bridges",
             Group::Tonemap => "tonemap",
             Group::Meter => "meter",
             Group::Clouds => "clouds",
@@ -1052,6 +1073,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Terrain => &[Group::Frame, Group::Tile, Group::Paint],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => &[Group::Frame, Group::Landmark],
+        Draw::Bridges => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::Meter => &[Group::Frame, Group::Meter],
         Draw::Clouds => &[Group::Frame, Group::Clouds],
@@ -1147,6 +1169,10 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX)],
         // A landmark's lines, read where its surfaces are shaded.
         Group::Landmark => vec![uniform_entry(0, both)],
+        Group::Bridges => {
+            let storage = wgpu::BufferBindingType::Storage { read_only: true };
+            vec![buffer_entry(0, both, storage), buffer_entry(1, fragment, storage), buffer_entry(2, wgpu::ShaderStages::VERTEX, storage)]
+        }
         // The scene and the clouds, read texel for texel, and the
         // exposure the scene was stored with; the clouds packed in whole
         // numbers (cloud_march.wgsl).
@@ -1234,7 +1260,7 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::AircraftShadow | Draw::LandmarkShadow => Some(DepthUse::Surface),
+            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             _ => None,
@@ -1277,7 +1303,7 @@ fn pipelines(
             })
         } else if draw == Draw::Stars {
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
-        } else if draw == Draw::Landmark {
+        } else if matches!(draw, Draw::Landmark | Draw::Bridges) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if draw == Draw::LandmarkFaint {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -1324,7 +1350,7 @@ fn pipelines(
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout)],
+            Draw::Landmark | Draw::Bridges | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             _ => vec![],
         };
@@ -1332,7 +1358,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Bridges).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -2364,6 +2390,60 @@ fn paints(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sheets: HashMap
     Paints { sheets, bases, uniform, bind_group }
 }
 
+/// An arena of the bridges (`bridges::VERTICES` and the rest) of
+/// `capacity` slots.
+fn bridge_buffer(device: &wgpu::Device, which: usize, capacity: u32) -> wgpu::Buffer {
+    use crate::bridges::{INDICES, SLOT_BYTES, VERTICES};
+    let usage = match which {
+        VERTICES => wgpu::BufferUsages::VERTEX,
+        INDICES => wgpu::BufferUsages::empty(),
+        _ => wgpu::BufferUsages::STORAGE,
+    };
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("bridges"),
+        size: (capacity.max(1) as u64 * SLOT_BYTES[which]).next_multiple_of(16),
+        usage: usage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, parts: &wgpu::Buffer, lines: &wgpu::Buffer, tiles: &wgpu::Buffer) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("bridges"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: parts.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: lines.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: tiles.as_entire_binding() },
+        ],
+    })
+}
+
+/// The bridges' arenas, empty.
+fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::bridges::Bridges {
+    let buffers: Vec<wgpu::Buffer> = (0..5).map(|n| bridge_buffer(device, n, 0)).collect();
+    let [vertices, indices, parts, lines, tiles]: [wgpu::Buffer; 5] = buffers.try_into().ok().expect("five arenas");
+    let bind_group = bridges_bind_group(device, layout, &parts, &lines, &tiles);
+    crate::bridges::Bridges {
+        drawn: device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bridges drawn"),
+            size: 4096,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }),
+        vertices,
+        indices,
+        parts,
+        lines,
+        tiles,
+        drawn_count: 0,
+        drawn_keys: Vec::new(),
+        bind_group,
+        ranges: Default::default(),
+        held: HashMap::new(),
+    }
+}
+
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -2373,6 +2453,8 @@ pub struct Renderer {
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
     landmarks: HashMap<u64, Landmark>,
+    /// The map's bridges: `bridges`.
+    bridges: crate::bridges::Bridges,
     /// The tables of roads, each as `road::grid` lays it out, and the
     /// one for where there are none.
     roads: HashMap<u64, wgpu::Buffer>,
@@ -2550,6 +2632,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let landmark_group = group(Group::Landmark);
+        let bridges_group = group(Group::Bridges);
         let paint_group = group(Group::Paint);
         let tonemap_group = group(Group::Tonemap);
         let meter_group = group(Group::Meter);
@@ -2574,6 +2657,7 @@ impl Renderer {
             tile: layout("tile", &[Some(&frame_group), Some(&tile_group), Some(&paint_group)]),
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
             landmark: layout("landmark", &[Some(&frame_group), Some(&landmark_group)]),
+            bridges: layout("bridges", &[Some(&frame_group), Some(&bridges_group)]),
             // The tone curve has no use for the frame's group: the scene's
             // is the second, as the meter's is, after an empty one.
             tonemap: layout("tonemap", &[Some(&empty_group), Some(&tonemap_group)]),
@@ -2587,6 +2671,7 @@ impl Renderer {
             paint_group,
             aircraft_group,
             landmark_group,
+            bridges_group,
             tonemap_group,
         };
         let mut tile_index_bytes = 0;
@@ -2636,7 +2721,9 @@ impl Renderer {
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let paints = paints(&device, &layouts.paint_group, HashMap::new());
+        let bridges = bridges(&device, &layouts.bridges_group);
         let renderer = Renderer {
+            bridges,
             surface,
             paints,
             stars: star_buffer(&device, stars),
@@ -3121,6 +3208,140 @@ impl Renderer {
         self.landmarks.insert(key, landmark);
     }
 
+    /// Puts a tile of bridges on the GPU under `key`: into the arenas,
+    /// each deck given a slot (`bridges`).
+    pub fn upload_bridges(&mut self, key: u64, mesh: &crate::bridges::Mesh) {
+        use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
+        self.drop_bridges(key);
+        let line_count: u32 = mesh.parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
+        let counts = [mesh.vertices.len() as u32, mesh.indices.len() as u32, mesh.parts.len() as u32, line_count, 1];
+        let b = &mut self.bridges;
+        let before: Vec<u32> = b.ranges.iter().map(|r| r.capacity).collect();
+        let starts: Vec<u32> = (0..5).map(|n| b.ranges[n].take(counts[n])).collect();
+        if (0..5).any(|n| b.ranges[n].capacity != before[n]) {
+            self.grow_bridges(&before);
+        }
+        let b = &mut self.bridges;
+        let vertices: Vec<crate::landmark::Vertex> = mesh
+            .vertices
+            .iter()
+            .map(|v| crate::landmark::Vertex { material: (v.material & 255) | ((v.material >> 8) + starts[PARTS]) << 8, ..*v })
+            .collect();
+        let indices: Vec<u32> = mesh.indices.iter().map(|i| i + starts[VERTICES]).collect();
+        let mut lines = Vec::new();
+        let parts: Vec<crate::bridges::PartUniform> = mesh
+            .parts
+            .iter()
+            .map(|part| {
+                let first = starts[LINES] + lines.len() as u32;
+                lines.extend(part.lines.iter().take(crate::landmark::MAX_LINES).map(crate::bridges::line_uniform));
+                crate::bridges::PartUniform { lines: [first, part.lines.len().min(crate::landmark::MAX_LINES) as u32, starts[TILES], 0], fade: [part.fade[0], part.fade[1], 0.0, 0.0] }
+            })
+            .collect();
+        let write = |buffer: &wgpu::Buffer, which: usize, bytes: &[u8]| {
+            if !bytes.is_empty() {
+                self.queue.write_buffer(buffer, starts[which] as u64 * SLOT_BYTES[which], bytes);
+            }
+        };
+        write(&b.vertices, VERTICES, bytemuck::cast_slice(&vertices));
+        write(&b.indices, INDICES, bytemuck::cast_slice(&indices));
+        write(&b.parts, PARTS, bytemuck::cast_slice(&parts));
+        write(&b.lines, LINES, bytemuck::cast_slice(&lines));
+        b.held.insert(
+            key,
+            crate::bridges::Held {
+                origin: mesh.origin,
+                vertices: (starts[VERTICES], counts[VERTICES]),
+                indices: (starts[INDICES], counts[INDICES]),
+                parts: (starts[PARTS], counts[PARTS]),
+                lines: (starts[LINES], counts[LINES]),
+                tile: starts[TILES],
+            },
+        );
+    }
+
+    pub fn drop_bridges(&mut self, key: u64) {
+        use crate::bridges::{INDICES, LINES, PARTS, TILES, VERTICES};
+        let b = &mut self.bridges;
+        if let Some(held) = b.held.remove(&key) {
+            b.ranges[VERTICES].give(held.vertices.0, held.vertices.1);
+            b.ranges[INDICES].give(held.indices.0, held.indices.1);
+            b.ranges[PARTS].give(held.parts.0, held.parts.1);
+            b.ranges[LINES].give(held.lines.0, held.lines.1);
+            b.ranges[TILES].give(held.tile, 1);
+            if b.drawn_keys.contains(&key) {
+                // What is drawn names what has gone: made again.
+                b.drawn_keys.clear();
+                b.drawn_count = 0;
+            }
+        }
+    }
+
+    pub fn has_bridges(&self, key: u64) -> bool {
+        self.bridges.held.contains_key(&key)
+    }
+
+    /// The arenas made as large as their ranges now are, what they held
+    /// copied into the new ones.
+    fn grow_bridges(&mut self, before: &[u32]) {
+        use crate::bridges::SLOT_BYTES;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let b = &mut self.bridges;
+        let buffers = [&mut b.vertices, &mut b.indices, &mut b.parts, &mut b.lines, &mut b.tiles];
+        for (n, buffer) in buffers.into_iter().enumerate() {
+            let capacity = b.ranges[n].capacity;
+            if capacity == before[n] {
+                continue;
+            }
+            let grown = bridge_buffer(&self.device, n, capacity);
+            encoder.copy_buffer_to_buffer(buffer, 0, &grown, 0, before[n] as u64 * SLOT_BYTES[n]);
+            *buffer = grown;
+        }
+        self.queue.submit([encoder.finish()]);
+        b.bind_group = bridges_bind_group(&self.device, &self.layouts.bridges_group, &b.parts, &b.lines, &b.tiles);
+        b.drawn_keys.clear();
+        b.drawn_count = 0;
+    }
+
+    /// Where the tiles drawn are from the camera, and, if that set has
+    /// changed, their indices copied together.
+    fn prepare_bridges(&mut self, keys: &[u64], camera: glam::DVec3) {
+        use crate::bridges::{INDICES, SLOT_BYTES};
+        let b = &mut self.bridges;
+        let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
+        for key in &keys {
+            let held = &b.held[key];
+            let offset = (held.origin - camera).as_vec3().extend(0.0).to_array();
+            self.queue.write_buffer(&b.tiles, held.tile as u64 * 16, bytemuck::bytes_of(&offset));
+        }
+        if keys == b.drawn_keys {
+            return;
+        }
+        let total: u32 = keys.iter().map(|k| b.held[k].indices.1).sum();
+        if (total as u64 * 4) > b.drawn.size() {
+            b.drawn = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("bridges drawn"),
+                size: (total as u64 * 4).next_power_of_two().max(4096),
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut at = 0u64;
+        for key in &keys {
+            let (start, count) = b.held[key].indices;
+            if count == 0 {
+                continue;
+            }
+            let bytes = count as u64 * SLOT_BYTES[INDICES];
+            encoder.copy_buffer_to_buffer(&b.indices, start as u64 * SLOT_BYTES[INDICES], &b.drawn, at, bytes);
+            at += bytes;
+        }
+        self.queue.submit([encoder.finish()]);
+        b.drawn_count = total;
+        b.drawn_keys = keys;
+    }
+
     /// Puts a sheet of pavement and paint on the GPU under `key`.
     pub fn upload_paint(&mut self, key: u64, sheet: crate::paint::Sheet) {
         let mut sheets = std::mem::take(&mut self.paints.sheets);
@@ -3170,8 +3391,13 @@ impl Renderer {
             vertex_bytes: self.aircraft.vertex_bytes
                 + self.tiles.len() as u64 * tile_vertex_bytes
                 + self.landmarks.values().map(|l| l.vertices.size()).sum::<u64>()
+                + self.bridges.vertices.size()
                 + self.stars.size(),
-            index_bytes: self.aircraft.index_bytes + self.tile_index_bytes + self.landmarks.values().map(|l| l.indices.size()).sum::<u64>(),
+            index_bytes: self.aircraft.index_bytes
+                + self.tile_index_bytes
+                + self.landmarks.values().map(|l| l.indices.size()).sum::<u64>()
+                + self.bridges.indices.size()
+                + self.bridges.drawn.size(),
             table_bytes: self.roads.values().map(wgpu::Buffer::size).sum(),
             gpu_frame_ms: None,
             metered: None,
@@ -3187,6 +3413,7 @@ impl Renderer {
             _ => return stats,
         };
         self.bind_roads(&view.terrain);
+        self.prepare_bridges(&view.bridges, view.camera_pos);
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -3556,6 +3783,7 @@ impl Renderer {
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
+            Draw::Bridges => self.draw_bridges(pass),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, view.expect("a view"), layer.expect("a cascade"), draw == Draw::LandmarkFaint)
             }
@@ -3659,6 +3887,18 @@ impl Renderer {
             drawn.triangles += landmark.index_count as u64 / 3;
         }
         drawn
+    }
+
+    fn draw_bridges(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        let b = &self.bridges;
+        if b.drawn_count == 0 {
+            return Drawn::default();
+        }
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        pass.set_index_buffer(b.drawn.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..b.drawn_count, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: b.drawn_count as u64 / 3 }
     }
 
     fn draw_aircraft(&self, pass: &mut wgpu::RenderPass) -> Drawn {

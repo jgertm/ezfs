@@ -21,6 +21,11 @@ pub struct Report {
     /// Pieces of ways mapped as a landmark bridge that are drawn on
     /// the ground beyond its deck.
     pub landmark_ways: usize,
+    /// Pieces of the map's other bridge ways drawn on the ground: off
+    /// the decks made of them, or whole where no deck was; and how many
+    /// decks were made.
+    pub bridge_ways: usize,
+    pub decks: usize,
     /// Tiles, by level.
     pub levels: BTreeMap<u8, LevelCount>,
 }
@@ -96,6 +101,8 @@ impl Report {
                 .map(|(why, (ways, metres))| (format!("{why:?}").to_lowercase(), Omission { ways, km: metres / 1000.0 }))
                 .collect(),
             landmark_ways: counts.landmark_ways,
+            bridge_ways: counts.bridge_ways,
+            decks: counts.decks,
             levels,
         }
     }

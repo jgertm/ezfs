@@ -46,6 +46,9 @@
 //!   Over a hole of some hundred metres that is a metre or more.
 //! - `ground`: before and after the deck, the road on the ground. Only
 //!   the height on the axis is given.
+//! - `rule`: no survey had the deck here, or anywhere near: the height
+//!   is a rule's. Only a deck made from the map has these
+//!   (`crate::viaduct`); `uncertainty` is then zero, and means nothing.
 //!
 //! `barriers` and `markings` are what stands on the deck and what is
 //! painted on it, where the lidar shows them: a barrier as returns a
@@ -80,6 +83,10 @@ pub enum Basis {
     Surveyed,
     Interpolated,
     Ground,
+    /// No survey had this station, nor either side of it: the height is
+    /// a rule's (`crate::viaduct`), a deck of the map that no lidar
+    /// reaches.
+    Rule,
 }
 
 /// What is beside the bridge at a station: the ground or the water the

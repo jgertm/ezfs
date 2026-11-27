@@ -1,0 +1,81 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//landmark:defs.bzl", "bridge_tiles", "spans")
+
+# Every bridge of the map over the box of the `bay_area` terrain but the
+# landmarks', as a deck each: what the map, the terrain the page draws,
+# the inventory and lidar say of it. README, "Bridges".
+spans(
+    name = "bay_area",
+    src = "@openstreetmap//:norcal",
+    bounds = [
+        "36.5625",
+        "-123.046875",
+        "38.671875",
+        "-120.9375",
+    ],
+    geoid18 = "@geoids//:geoid18",
+    inventory = "@fhwa_nbi//:ca",
+    jurisdiction = "US-CA",
+    # The Dumbarton Bridge has a model of its own.
+    landmarks = ["//assets/landmarks:dumbarton_bridge"],
+    leaf_level = 13,
+    lidar = [
+        "@noaa_lidar//:sf_bay_2025",
+        "@noaa_lidar//:sf_bay_2025_palo_alto",
+    ],
+    survey = "sf_bay_2025",
+    terrain = "//assets/terrain:bay_area",
+    year = 2025,
+    visibility = ["//visibility:public"],
+)
+
+# Each deck planned and made, and filed into the tree the page draws
+# them from: `bay_area/<level>/<x>/<y>.brg` and `bridges.json`.
+bridge_tiles(
+    name = "bridges",
+    # The root is served beside the tiles' directory.
+    spans = ":bay_area",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "summaries",
+    srcs = [":bridges"],
+    output_group = "summaries",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "report",
+    srcs = [":bridges"],
+    output_group = "report",
+    visibility = ["//visibility:public"],
+)
+
+# The bridges as built against the real world, the roads and the
+# terrain they meet, and their budget.
+rust_test(
+    name = "bridges_test",
+    size = "medium",
+    srcs = ["bridges_test.rs"],
+    aliases = {"//assets/roads:built": "roads_built"},
+    data = [
+        ":bay_area",
+        ":bridges",
+        ":report",
+        ":summaries",
+        "//assets/roads",
+        "//assets/terrain",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/roads:built",
+        "//assets/terrain:built",
+        "//geodesy",
+        "//landmark",
+        "//road",
+        "//terrain",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)

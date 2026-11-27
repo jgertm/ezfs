@@ -1,0 +1,170 @@
+//! The bridges of the map on the GPU: many tiles of many decks
+//! (`landmark::bridges`), drawn in one draw.
+//!
+//! A landmark is a draw of its own (`landmark`), with its lines in a
+//! uniform. Sixteen thousand decks in a few hundred tiles cannot be:
+//! the frame has a budget of draws. So every tile's vertices go into
+//! one buffer, an arena, at a place of their own, and its indices into
+//! a second, already counted from that place; the indices of the tiles
+//! to draw are copied together, on the GPU, into a third whenever that
+//! set changes, and drawn at once.
+//!
+//! The vertices are a landmark's (`landmark::Vertex`), each about its
+//! tile's origin. What differs from deck to deck a vertex finds through
+//! its `material`: the low eight bits are the material, the rest the
+//! deck's slot in a table of decks (`Part`), which says which tile it
+//! is in, which lines are painted on it and where it fades out with its
+//! road. Each frame the tiles' origins relative to the camera are
+//! written into a table of their own: positions stay in f32 about an
+//! origin near them, as a landmark's do. `landmark_batch.wgsl` reads
+//! the tables.
+
+use std::collections::HashMap;
+
+use bytemuck::{Pod, Zeroable};
+use glam::DVec3;
+
+use crate::landmark::{Line, Vertex};
+
+/// A tile of decks as the renderer takes it.
+pub struct Mesh {
+    pub origin: DVec3,
+    /// Each vertex's `material` holds its deck's index in `parts` above
+    /// its eighth bit; the renderer counts it on to the deck's slot.
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    pub parts: Vec<Part>,
+}
+
+/// A deck: its lines, at most `landmark::MAX_LINES`, and the pixel
+/// sizes, m, where it begins to fade with the road it carries and where
+/// it is gone.
+pub struct Part {
+    pub lines: Vec<Line>,
+    pub fade: [f32; 2],
+}
+
+/// Mirrors `BridgePart` in landmark_batch.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct PartUniform {
+    /// The first line, how many, and the tile's slot.
+    pub lines: [u32; 4],
+    pub fade: [f32; 4],
+}
+
+/// Mirrors `PaintedLine` in materials.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+pub(crate) struct LineUniform {
+    pub place: [f32; 4],
+    pub paint: [f32; 4],
+}
+
+/// Ranges handed out of a run of slots: first fit, freed ranges joined
+/// to their neighbours.
+#[derive(Default)]
+pub(crate) struct Ranges {
+    /// Free ranges by start: (start, length).
+    free: Vec<(u32, u32)>,
+    pub capacity: u32,
+}
+
+impl Ranges {
+    /// A range of `n`, growing the run if it must: the new capacity is
+    /// then larger, and what is held must be moved to a buffer as large.
+    pub fn take(&mut self, n: u32) -> u32 {
+        if n == 0 {
+            return 0;
+        }
+        if let Some(i) = self.free.iter().position(|&(_, length)| length >= n) {
+            let (start, length) = self.free[i];
+            if length == n {
+                self.free.remove(i);
+            } else {
+                self.free[i] = (start + n, length - n);
+            }
+            return start;
+        }
+        // Grown by half again or as much as asked, whichever is more; a
+        // free range at the end is taken into the new one.
+        let tail = self.free.last().filter(|&&(start, length)| start + length == self.capacity).copied();
+        let start = tail.map_or(self.capacity, |(start, _)| start);
+        if tail.is_some() {
+            self.free.pop();
+        }
+        let grown = (self.capacity + self.capacity / 2).max(start + n).max(1024);
+        if grown > start + n {
+            self.free.push((start + n, grown - start - n));
+        }
+        self.capacity = grown;
+        start
+    }
+
+    pub fn give(&mut self, start: u32, n: u32) {
+        if n == 0 {
+            return;
+        }
+        let at = self.free.partition_point(|&(s, _)| s < start);
+        self.free.insert(at, (start, n));
+        // Join with the next and the one before.
+        if at + 1 < self.free.len() && self.free[at].0 + self.free[at].1 == self.free[at + 1].0 {
+            self.free[at].1 += self.free[at + 1].1;
+            self.free.remove(at + 1);
+        }
+        if at > 0 && self.free[at - 1].0 + self.free[at - 1].1 == self.free[at].0 {
+            self.free[at - 1].1 += self.free[at].1;
+            self.free.remove(at);
+        }
+    }
+}
+
+/// A tile in the arenas.
+pub(crate) struct Held {
+    pub origin: DVec3,
+    pub vertices: (u32, u32),
+    pub indices: (u32, u32),
+    pub parts: (u32, u32),
+    pub lines: (u32, u32),
+    pub tile: u32,
+}
+
+/// What the renderer keeps of the bridges.
+pub(crate) struct Bridges {
+    pub vertices: wgpu::Buffer,
+    pub indices: wgpu::Buffer,
+    pub parts: wgpu::Buffer,
+    pub lines: wgpu::Buffer,
+    pub tiles: wgpu::Buffer,
+    /// The indices drawn, and how many.
+    pub drawn: wgpu::Buffer,
+    pub drawn_count: u32,
+    /// The keys of the tiles in `drawn`, in order.
+    pub drawn_keys: Vec<u64>,
+    pub bind_group: wgpu::BindGroup,
+    pub ranges: [Ranges; 5],
+    pub held: HashMap<u64, Held>,
+}
+
+/// Which of `Bridges::ranges` is which.
+pub(crate) const VERTICES: usize = 0;
+pub(crate) const INDICES: usize = 1;
+pub(crate) const PARTS: usize = 2;
+pub(crate) const LINES: usize = 3;
+pub(crate) const TILES: usize = 4;
+
+/// The bytes of one slot of each arena.
+pub(crate) const SLOT_BYTES: [u64; 5] = [
+    size_of::<Vertex>() as u64,
+    4,
+    size_of::<PartUniform>() as u64,
+    size_of::<LineUniform>() as u64,
+    16,
+];
+
+pub(crate) fn line_uniform(line: &Line) -> LineUniform {
+    LineUniform {
+        place: [line.offset, line.half_width, line.cycle, line.stripe],
+        paint: [line.phase, line.color[0], line.color[1], line.color[2]],
+    }
+}

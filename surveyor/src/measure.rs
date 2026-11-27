@@ -1063,6 +1063,7 @@ mod tests {
                     }
                     assert!((200.0..300.0).contains(&s));
                 }
+                Basis::Rule => panic!("{s}: the surveyor gives no height by rule"),
             }
         }
         assert_eq!(sections.iter().filter(|s| s.basis == Basis::Interpolated).count(), 19);

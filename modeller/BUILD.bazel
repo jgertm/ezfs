@@ -6,13 +6,15 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 # generator itself is in //landmark, where the tests can call it.
 rust_binary(
     name = "modeller",
-    srcs = ["src/main.rs"],
+    srcs = glob(["src/**/*.rs"]),
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
         "//landmark",
+        "//road",
         "//session",
+        "//terrain",
         "@crates//:clap",
         "@crates//:glam",
         "@crates//:serde",

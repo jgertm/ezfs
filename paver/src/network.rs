@@ -184,51 +184,7 @@ pub fn join(ways: &mut Vec<Way>, bridge: &Bridge, spans: &[Way]) -> usize {
             (0.0..=bridge.length).contains(&station) && offset >= left - 1.0 && offset <= right + 1.0
         })
     };
-    // The pieces of a way off the deck, cut where it crosses an end of
-    // the deck: found by halving, since stations are not linear in
-    // latitude and longitude.
-    let off_deck = |way: &Way| -> Vec<(Vec<i64>, Vec<(f64, f64)>)> {
-        let mut pieces: Vec<(Vec<i64>, Vec<(f64, f64)>)> = Vec::new();
-        let mut open: Option<(Vec<i64>, Vec<(f64, f64)>)> = None;
-        let crossing = |mut off: (f64, f64), mut on: (f64, f64)| {
-            for _ in 0..40 {
-                let middle = ((off.0 + on.0) / 2.0, (off.1 + on.1) / 2.0);
-                if on_deck(middle) { on = middle } else { off = middle }
-            }
-            off
-        };
-        for (n, (&node, &point)) in way.nodes.iter().zip(&way.points).enumerate() {
-            let on = on_deck(point);
-            let before = n.checked_sub(1).map(|m| (way.points[m], on_deck(way.points[m])));
-            match (on, &mut open) {
-                (false, Some(piece)) => {
-                    piece.0.push(node);
-                    piece.1.push(point);
-                }
-                (false, None) => {
-                    let mut piece = (Vec::new(), Vec::new());
-                    if let Some((last, true)) = before {
-                        // A made-up node: no other way has it.
-                        piece.0.push(-node);
-                        piece.1.push(crossing(point, last));
-                    }
-                    piece.0.push(node);
-                    piece.1.push(point);
-                    open = Some(piece);
-                }
-                (true, Some(piece)) => {
-                    let (last, _) = before.expect("a piece is open after a point");
-                    piece.0.push(-node);
-                    piece.1.push(crossing(last, point));
-                    pieces.extend(open.take());
-                }
-                (true, None) => {}
-            }
-        }
-        pieces.extend(open);
-        pieces.retain(|piece| piece.1.len() >= 2);
-        pieces
-    };
+    let off_deck = |way: &Way| off(way, &on_deck);
 
     // A box about the bridge and two hundred metres more, so that
     // only the ways around it are looked at closely.
@@ -260,6 +216,107 @@ pub fn join(ways: &mut Vec<Way>, bridge: &Bridge, spans: &[Way]) -> usize {
         for (nodes, points) in off_deck(span) {
             kept.push(Way { nodes, points, ..span.clone() });
             taken += 1;
+        }
+    }
+    kept.sort_by_key(|way| way.id);
+    *ways = kept;
+    taken
+}
+
+/// The pieces of a way off a deck, `on` saying which points are on it,
+/// cut where the way crosses its edge: found by halving, since a deck's
+/// stations are not linear in latitude and longitude. A cut is a node
+/// no other way has, numbered as the negative of the next.
+fn off(way: &Way, on: &dyn Fn((f64, f64)) -> bool) -> Vec<(Vec<i64>, Vec<(f64, f64)>)> {
+    let mut pieces: Vec<(Vec<i64>, Vec<(f64, f64)>)> = Vec::new();
+    let mut open: Option<(Vec<i64>, Vec<(f64, f64)>)> = None;
+    let crossing = |mut off: (f64, f64), mut inside: (f64, f64)| {
+        for _ in 0..40 {
+            let middle = ((off.0 + inside.0) / 2.0, (off.1 + inside.1) / 2.0);
+            if on(middle) { inside = middle } else { off = middle }
+        }
+        off
+    };
+    for (n, (&node, &point)) in way.nodes.iter().zip(&way.points).enumerate() {
+        let here = on(point);
+        let before = n.checked_sub(1).map(|m| (way.points[m], on(way.points[m])));
+        match (here, &mut open) {
+            (false, Some(piece)) => {
+                piece.0.push(node);
+                piece.1.push(point);
+            }
+            (false, None) => {
+                let mut piece = (Vec::new(), Vec::new());
+                if let Some((last, true)) = before {
+                    piece.0.push(-node);
+                    piece.1.push(crossing(point, last));
+                }
+                piece.0.push(node);
+                piece.1.push(point);
+                open = Some(piece);
+            }
+            (true, Some(piece)) => {
+                let (last, _) = before.expect("a piece is open after a point");
+                piece.0.push(-node);
+                piece.1.push(crossing(last, point));
+                pieces.extend(open.take());
+            }
+            (true, None) => {}
+        }
+    }
+    pieces.extend(open);
+    // A sliver where the deck's end and the way's last node are a
+    // rounding apart is no piece.
+    pieces.retain(|piece| piece.1.len() >= 2 && crate::osm::length(&piece.1) >= 0.5);
+    pieces
+}
+
+/// The map's bridges made into decks of their own (`landmark::viaduct`):
+/// each way a deck carries, on the bridge or on the road it is carried
+/// on over, is drawn on the ground only off the deck; a bridge way of
+/// no deck made is drawn on the ground whole. Ways that pass under a
+/// deck are not its, and are left as they are. Returns how many pieces
+/// of bridge ways were taken up.
+pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, made: &[landmark::viaduct::Summary], landmarks: &[i64]) -> usize {
+    use std::collections::HashMap;
+    let index: HashMap<i64, usize> = decks.spans.iter().enumerate().map(|(n, s)| (s.id, n)).collect();
+    let mut footprints: HashMap<i64, Vec<landmark::viaduct::Footprint>> = HashMap::new();
+    for summary in made {
+        let Some(&n) = index.get(&summary.id) else { continue };
+        let span = &decks.spans[n];
+        for id in span.ways.iter().map(|w| w.id).chain(span.approaches.iter().flatten().copied()) {
+            footprints.entry(id).or_default().push(landmark::viaduct::Footprint::new(span, summary));
+        }
+    }
+    // A margin beyond the deck's edges: the road drawn on the ground
+    // has the width of its own class, which may be more.
+    const MARGIN: f64 = 1.0;
+    let mut kept = Vec::with_capacity(ways.len());
+    for way in ways.drain(..) {
+        match footprints.get(&way.id) {
+            Some(feet) => {
+                let on = |(lat, lon): (f64, f64)| feet.iter().any(|f| f.contains(lat, lon, MARGIN));
+                for (nodes, points) in off(&way, &on) {
+                    kept.push(Way { nodes, points, ..way.clone() });
+                }
+            }
+            None => kept.push(way),
+        }
+    }
+    let mut taken = 0;
+    for span in spans.iter().filter(|s| !landmarks.contains(&s.id)) {
+        match footprints.get(&span.id) {
+            Some(feet) => {
+                let on = |(lat, lon): (f64, f64)| feet.iter().any(|f| f.contains(lat, lon, MARGIN));
+                for (nodes, points) in off(span, &on) {
+                    kept.push(Way { nodes, points, ..span.clone() });
+                    taken += 1;
+                }
+            }
+            None => {
+                kept.push(span.clone());
+                taken += 1;
+            }
         }
     }
     kept.sort_by_key(|way| way.id);

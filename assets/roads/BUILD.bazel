@@ -19,6 +19,10 @@ road_tiles(
     bridges = ["//assets/landmarks:dumbarton_bridge"],
     jurisdiction = "US-CA",
     leaf_level = 13,
+    # Every other bridge is a deck the build makes: the roads stop where
+    # each begins and run on where it ends.
+    spans = "//assets/bridges:bay_area",
+    summaries = "//assets/bridges:summaries",
     root_level = 7,
     roots = [
         "%d,%d" % (x, y)
@@ -55,6 +59,7 @@ rust_library(
     srcs = ["built.rs"],
     data = [":roads"],
     edition = "2024",
+    visibility = ["//assets/bridges:__pkg__"],
     deps = [
         "//road",
         "//terrain",
