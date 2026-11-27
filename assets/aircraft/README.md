@@ -182,6 +182,30 @@ fails if the built file lacks one, has different limits, or moves the
 wrong way. The full list of what the tools read is under
 [Adding an aircraft](#adding-an-aircraft).
 
+## Speeds for the pilot
+
+`[speeds]` in `airframe.toml` holds what the aircraft chooser tells the
+pilot (key L): `rotation`, `best_climb`, `approach`, `cruise` and
+`never_exceed`, each a table with its `source` and `basis` like any
+other. The speed is in the unit it is published in, one of `kias`,
+`kcas`, `keas` or `ktas`, a number or `[low, high]` for a range. A limit
+that is also a Mach number has `mach`; a cruise is `ktas` with
+`altitude_ft`, the pressure altitude it is for; `symbol` names it where
+the usual one (Vr, Vy, Vne) does not fit, as `Vmo / Mmo`. A speed no
+source gives is left out, and `[speeds] unpublished` says why: nothing
+is estimated here. `derived` is for a speed worked out by rule from
+published ones, as the PC-21's approach speed is 1.3 times its published
+stall (14 CFR 23.73); the chooser marks it with `*`.
+
+`tools/aircraft/manifest.py` copies the speeds into the list of aircraft,
+refusing a table that is not well formed or a missing speed with no word
+of why. `//assets:aircraft_speeds_test` holds every aircraft's speeds in
+the list to its flight model: Vy within 10 % of the speed the model
+climbs fastest at, Vr 5 to 30 % above its stall flaps up, the approach
+1.25 to 1.6 times its stall with full flap, the cruise within its reach
+at full throttle, the never exceed speed above its top speed in level
+flight. What it finds for each aircraft is in the aircraft's README.
+
 ## Reference data
 
 `reference/` holds what the manufacturer publishes about how the aircraft

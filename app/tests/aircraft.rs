@@ -19,6 +19,14 @@ fn offered(chrome: &mut browser::Chrome) -> io::Result<serde_json::Value> {
     chrome.evaluate("[...document.querySelectorAll('#menu button.aircraft')].map(b => [b.dataset.id, b.querySelector('b').textContent])")
 }
 
+/// An aircraft's card's speeds, as the pilot reads them: symbol, name
+/// and value of each row.
+fn speeds(chrome: &mut browser::Chrome, id: &str) -> io::Result<serde_json::Value> {
+    chrome.evaluate(&format!(
+        "[...document.querySelectorAll('#menu button[data-id={id}] table.speeds tr')].map(r => [...r.cells].map(c => c.textContent.replace(/\\s+/g, ' ').trim()))"
+    ))
+}
+
 /// The list of aircraft as the server has it.
 fn manifest(chrome: &mut browser::Chrome, path: &str) -> io::Result<serde_json::Value> {
     chrome.evaluate(&format!("fetch('/{path}').then(r => r.json()).then(l => l.map(a => [a.id, a.name]))"))
@@ -52,6 +60,32 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
             Duration::from_secs(60),
         )
         .map_err(|e| std::io::Error::other(format!("the preview picture did not load: {e}")))?;
+
+    // Each card tells the pilot the aircraft's speeds, as its handbook or
+    // type certificate gives them (its airframe file's [speeds]).
+    assert_eq!(
+        speeds(chrome, "c172sp")?,
+        serde_json::json!([
+            ["Vr", "Rotate", "55 KIAS"],
+            ["Vy", "Best climb", "74 KIAS"],
+            ["", "Approach", "60–70 KIAS"],
+            ["", "Cruise", "124 KTAS at 8,500 ft"],
+            ["Vne", "Never exceed", "163 KIAS"],
+        ])
+    );
+    assert_eq!(
+        speeds(chrome, "pc21")?,
+        serde_json::json!([
+            ["Vr", "Rotate", "not published"],
+            ["Vy", "Best climb", "not published"],
+            ["Vref", "Approach", "105 KCAS*"],
+            ["", "Cruise", "335 KTAS at 10,000 ft"],
+            ["Vmo / Mmo", "Never exceed", "370 KEAS · M 0.72"],
+        ])
+    );
+    // Where each comes from, for whoever points at it.
+    let source = chrome.evaluate("document.querySelector('#menu button[data-id=c172sp] tr[data-kind=never_exceed]').title")?;
+    assert!(source.as_str().unwrap_or("").contains("poh:2-4"), "{source}");
 
     click(chrome, "#menu button[data-id=c172sp]")?;
     chrome.wait_for("document.body.dataset.menu === undefined", Duration::from_secs(300))?;

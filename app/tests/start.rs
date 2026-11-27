@@ -191,6 +191,12 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
 
     // Another aircraft starts where the first did.
     press(chrome, "KeyL")?;
+    // The menu as a pilot sees it, with its pictures, kept with the
+    // test's outputs (bazel-testlogs/app/start_test/test.outputs) to look at.
+    chrome.wait_for("[...document.querySelectorAll('#menu img')].every(i => i.complete && i.naturalWidth > 0)", Duration::from_secs(60))?;
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(Path::new(&dir).join("aircraft_menu.png"), chrome.screenshot()?)?;
+    }
     click(chrome, "#menu button[data-id=pc21]")?;
     chrome.wait_for("JSON.parse(document.body.dataset.flight).aircraft === 'Pilatus PC-21'", Duration::from_secs(300))?;
     run_for(chrome, 3.0)?;

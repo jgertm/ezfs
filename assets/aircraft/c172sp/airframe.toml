@@ -1027,3 +1027,41 @@ field = "contacts.left main.pos"
 station = ["gear.unloaded.main.0", "gear.unloaded.main.1", "gear.unloaded.main.2"]
 mirror = true
 tolerance = 1e-3
+
+# ---------------------------------------------------------------------------
+# Speeds for the pilot
+#
+# What the aircraft chooser shows: tools/aircraft/manifest.py copies them
+# into the list of aircraft, README.md in ../ describes the tables, and
+# //assets/aircraft:speeds_test holds them to the flight model.
+
+[speeds.rotation]
+source = "poh:4-15"
+basis = "published"
+note = "Normal takeoff, flaps 0 to 10: lift the nose wheel at 55 KIAS."
+kias = 55
+
+[speeds.best_climb]
+source = "poh:4-5"
+basis = "published"
+note = "Best rate of climb, flaps up, sea level; 72 KIAS at 10,000 ft."
+kias = 74
+
+[speeds.approach]
+source = "poh:4-5"
+basis = "published"
+note = "Normal approach, flaps 30; 65 to 75 KIAS with flaps up, 61 KIAS for a short field."
+kias = [60, 70]
+
+[speeds.cruise]
+source = "poh:iii"
+basis = "published"
+note = "75 % power at 8,500 ft, with speed fairings."
+ktas = 124
+altitude_ft = 8500
+
+[speeds.never_exceed]
+source = "poh:2-4"
+basis = "published"
+note = "Vne, figure 2-1."
+kias = 163

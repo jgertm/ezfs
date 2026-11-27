@@ -182,6 +182,23 @@ corrected when a source turns up:
   their second stage begins
 - tail and fin thickness, the livery
 
+## Speeds for the pilot
+
+The flight manual is not public, and nothing Pilatus or the authorities
+publish gives a rotation speed or a speed of best climb: the chooser
+says so (`[speeds]` in `airframe.toml`). The approach speed, 105 KCAS, is
+derived: 1.3 times the factsheet's 81 KCAS stall with flaps and gear down,
+the least reference approach speed 14 CFR 23.73 allows, and the speed
+`handbook.rs` already lands at. Cruise is the web page's 335 KTAS, which
+the brochure gives as the greatest level speed at 10,000 ft; never
+exceed is the data sheet's Vmo 370 KEAS and Mmo 0.72.
+
+Against the flight model (`//assets:aircraft_speeds_test`), at 3100 kg:
+it stalls at 81 KEAS with full flap, so the approach is 1.29 times that;
+it flies 336 KTAS at full throttle at 10,000 ft; and its top speed level
+at sea level is 325 KEAS, under Vmo. The model has no structure, so
+nothing else holds it to Vmo or Mmo.
+
 ## Reference data
 
 `reference/` has the limitations from the data sheets (airspeeds, load

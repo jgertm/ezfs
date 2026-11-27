@@ -1,6 +1,8 @@
 # This package holds the aircraft macros (aircraft/aircraft.bzl); each
 # aircraft, the terrain and the geoid are packages of their own below it.
 
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
 # The aircraft the page offers, `aircraft.json`: tools/aircraft/manifest.py.
 # An aircraft is offered once it is listed here; the first is the default.
 genrule(
@@ -27,4 +29,26 @@ genrule(
     ]),
     tools = ["//tools/aircraft:manifest"],
     visibility = ["//visibility:public"],
+)
+
+# Each aircraft's speeds for the pilot, as the list has them, held to its
+# flight model: aircraft/speeds_test.rs.
+rust_test(
+    name = "aircraft_speeds_test",
+    size = "medium",
+    srcs = ["aircraft/speeds_test.rs"],
+    crate_root = "aircraft/speeds_test.rs",
+    data = [
+        ":aircraft_manifest",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/c172sp:reference",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/pc21:reference",
+    ],
+    edition = "2024",
+    deps = [
+        "//flightlab",
+        "//sim",
+        "@crates//:serde_json",
+    ],
 )

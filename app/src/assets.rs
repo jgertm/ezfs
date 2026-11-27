@@ -147,6 +147,32 @@ pub struct Entry {
     pub model: String,
     pub flight: String,
     pub preview: Option<String>,
+    /// What the pilot is told of its speeds, as its airframe file gives
+    /// them (tools/aircraft/manifest.py), and why any are missing.
+    #[serde(default)]
+    pub speeds: Vec<Speed>,
+    #[serde(default)]
+    pub speeds_unpublished: Option<String>,
+}
+
+/// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,
+/// `approach`, `cruise` or `never_exceed`; `unit` is `KIAS`, `KCAS`,
+/// `KEAS` or `KTAS`; `low` and `high` are equal but for a range.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Speed {
+    pub kind: String,
+    pub symbol: Option<String>,
+    pub unit: String,
+    pub low: f64,
+    pub high: f64,
+    /// `published`, or `derived` from what is.
+    pub basis: String,
+    pub source: String,
+    pub note: String,
+    /// The limit as a Mach number too.
+    pub mach: Option<f64>,
+    /// The pressure altitude a cruise is for, ft.
+    pub altitude_ft: Option<f64>,
 }
 
 /// The list of aircraft at `path`. The first is the default.

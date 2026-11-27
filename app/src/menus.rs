@@ -17,7 +17,7 @@ use sim::Aircraft;
 use sim::atmosphere::{Aerosol, AerosolKind, SEA_LEVEL_TEMPERATURE, Weather};
 use sim::loading::{self, Balance, Loading, Loads};
 
-use crate::assets::Entry;
+use crate::assets::{Entry, Speed};
 
 pub const KNOT: f64 = 1852.0 / 3600.0;
 const KELVIN: f64 = 273.15;
@@ -407,20 +407,89 @@ pub fn aircraft(entries: &[Entry], current: usize) -> String {
                 .as_ref()
                 .map(|p| format!(r#"<img src="/{}" alt="">"#, escape(p)))
                 .unwrap_or_default();
-            let flying = if i == current { r#"<span class="dim">flying</span>"# } else { "" };
+            let flying = if i == current { r#" <span class="dim">· flying</span>"# } else { "" };
             format!(
-                r#"<button class="aircraft{}" data-action="aircraft" data-id="{}">{picture}<b>{}</b><span>{}</span>{flying}</button>"#,
+                r#"<button class="aircraft{}" data-action="aircraft" data-id="{}">{picture}<b>{}</b><span class="dim">{}{flying}</span>{}</button>"#,
                 if i == current { " current" } else { "" },
                 escape(&e.id),
                 escape(&e.name),
-                escape(&e.icao_type)
+                escape(&e.icao_type),
+                speeds(e),
             )
         })
         .collect();
     frame(
         title(Menu::Aircraft),
         "",
-        &format!(r#"<div class="cards">{cards}</div><p class="dim">Picking one, the one flying too, starts the flight again where the page started it, in the same weather and at the same time, at the aircraft's reference loading.</p>"#),
+        &format!(r#"<div class="cards">{cards}</div><p class="dim">Picking one, the one flying too, starts the flight again where the page started it, in the same weather and at the same time, at the aircraft's reference loading. Speeds are as the aircraft's handbook or type certificate gives them, at its maximum weight; one marked * is worked out from them by rule. Point at a speed for its source.</p>"#),
         false,
     )
+}
+
+/// What the pilot is told of each speed, in the chooser's order.
+const SPEEDS: [(&str, &str); 5] = [
+    ("rotation", "Rotate"),
+    ("best_climb", "Best climb"),
+    ("approach", "Approach"),
+    ("cruise", "Cruise"),
+    ("never_exceed", "Never exceed"),
+];
+
+/// An aircraft's speeds as a table: each with its symbol, its value in
+/// the unit it is published in and, for a cruise, its altitude; a speed
+/// not published says so.
+fn speeds(e: &Entry) -> String {
+    if e.speeds.is_empty() && e.speeds_unpublished.is_none() {
+        return String::new();
+    }
+    let rows: String = SPEEDS
+        .iter()
+        .map(|(kind, name)| {
+            let row = |symbol: &str, value: String, title: &str| {
+                format!(
+                    r#"<tr data-kind="{kind}" title="{}"><td class="sym">{}</td><td>{name}</td><td class="speed">{value}</td></tr>"#,
+                    escape(title),
+                    escape(symbol)
+                )
+            };
+            match e.speeds.iter().find(|s| s.kind == *kind) {
+                Some(s) => row(s.symbol.as_deref().unwrap_or(""), speed_value(s), &format!("{} Source: {}.", s.note, s.source)),
+                None => {
+                    let symbol = match *kind { "rotation" => "Vr", "best_climb" => "Vy", _ => "" };
+                    row(symbol, r#"<span class="dim">not published</span>"#.into(), e.speeds_unpublished.as_deref().unwrap_or(""))
+                }
+            }
+        })
+        .collect();
+    format!(r#"<table class="speeds">{rows}</table>"#)
+}
+
+/// A speed as the chooser writes it: `60–70 KIAS`, `370 KEAS · M 0.72`,
+/// `124 KTAS at 8,500 ft`; `*` after one worked out by rule.
+fn speed_value(s: &Speed) -> String {
+    let number = if s.low == s.high { format!("{:.0}", s.low) } else { format!("{:.0}–{:.0}", s.low, s.high) };
+    let mut out = format!("<b>{number}</b> {}", escape(&s.unit));
+    if let Some(mach) = s.mach {
+        out += &format!(" · <b>M {mach:.2}</b>");
+    }
+    if let Some(feet) = s.altitude_ft {
+        out += &format!(r#" <span class="dim">at {}&nbsp;ft</span>"#, thousands(feet));
+    }
+    if s.basis == "derived" {
+        out += "*";
+    }
+    out
+}
+
+/// A whole number with commas between its thousands: 8,500.
+fn thousands(n: f64) -> String {
+    let digits = format!("{:.0}", n);
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }

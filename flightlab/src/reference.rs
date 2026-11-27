@@ -62,7 +62,12 @@ impl Reference {
     }
 
     pub fn table(&self, id: &str) -> &Table {
-        self.tables.iter().find(|t| t.id == id).unwrap_or_else(|| panic!("no table {id:?}"))
+        self.find(id).unwrap_or_else(|| panic!("no table {id:?}"))
+    }
+
+    /// The table `id`, if the data has one.
+    pub fn find(&self, id: &str) -> Option<&Table> {
+        self.tables.iter().find(|t| t.id == id)
     }
 
     /// A number under `[values.<group>]`.

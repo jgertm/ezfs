@@ -73,6 +73,26 @@ waterline, 17 deg 44 min perpendicular to the hinge). Wheel fairings are
 separate nodes (`nose_wheel_fairing`, `main_wheel_fairing_*`) so they can
 be left off.
 
+## Speeds for the pilot
+
+From the handbook (`[speeds]` in `airframe.toml`): rotate 55 KIAS (normal
+take-off, page 4-15), best rate of climb 74 KIAS at sea level and normal
+approach with flaps 30 at 60 to 70 KIAS (page 4-5), cruise 124 KTAS at
+75 % power at 8,500 ft (page iii), never exceed 163 KIAS (figure 2-1).
+Against the flight model (`//assets:aircraft_speeds_test`), at 1157 kg:
+
+- The model climbs fastest at 79 KEAS, the handbook's Vy 73 KCAS: 8 %
+  faster, within the 10 % held to. The top of the curve is flat; the
+  handbook's own climb figures are flown at its speed and met
+  (`handbook.rs`).
+- It stalls at 52 KEAS flaps up (handbook 53 KCAS) and 50 KEAS with full
+  flap (handbook 48 KCAS): Vr is 1.13 times the first, the approach 1.26
+  to 1.43 times the second.
+- At full throttle at 8,500 ft it flies 122 KTAS, 2 % short of the
+  handbook's 124 at 75 % power.
+- Its top speed level at sea level is 130 KEAS, well under Vne, 160 KCAS.
+  The model has no structure, so nothing else holds it to Vne.
+
 ## Reference data
 
 `reference/` has the handbook's Section 5 tables (airspeed calibration,
