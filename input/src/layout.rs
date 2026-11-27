@@ -132,13 +132,18 @@ pub const KNOWN: &[Known] = &[Known {
     source: "the owner's ?pad readout after setting the pad up, Firefox 160 on macOS, 2026-11-25, \
              with the triggers' ends exchanged: the setup of that day took a trigger held down for \
              its rest. They rest at -1 and go to +1, on axes 6 (left) and 5 (right); the d-pad is \
-             a hat on axis 0, of which only up and down were asked for.",
+             a hat on axis 0, of which only up and down were asked for. Left and right are where a \
+             hat of eight places has them, in sevenths of the axis from up at -1 clockwise: right at \
+             -3/7 and left at 5/7, each taken only when the hat is square on it, so a diagonal \
+             while trimming moves neither the gear nor the airbrake.",
     layout: r#"{"axes":[{"axis":1,"invert":false},{"axis":2,"invert":false},{"axis":3,"invert":false},null],
         "buttons":[{"Button":0},{"Button":1},{"Button":3},{"Button":4},{"Button":6},{"Button":7},
         {"Axis":{"axis":6,"rest":-1.0,"full":1.0}},{"Axis":{"axis":5,"rest":-1.0,"full":1.0}},
         {"Button":10},{"Button":11},null,null,
         {"Hat":{"axis":0,"at":[-1.0],"within":0.2857142857142857}},
-        {"Hat":{"axis":0,"at":[0.1428571428571428],"within":0.2857142857142857}},null,null,null]}"#,
+        {"Hat":{"axis":0,"at":[0.1428571428571428],"within":0.2857142857142857}},
+        {"Hat":{"axis":0,"at":[0.7142857142857142],"within":0.1}},
+        {"Hat":{"axis":0,"at":[-0.4285714285714286],"within":0.1}},null]}"#,
 }];
 
 /// The layout `table` has for a pad with this id, if any.
