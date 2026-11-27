@@ -29,7 +29,7 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
     // 1,380 ft over the bay shore at Palo Alto, in stratus based at 900
     // ft above sea level with its top at 1,600: 150 m into the cloud.
     let (_server, chrome) = &mut open(
-        "paused&still&bare&camera=cockpit&hide-aircraft&lat=37.4485&lon=-122.0985&agl=420&heading=318&clouds=OVC009ST/016&date=2026-04-20&time=19:00",
+        "paused&still&bare&camera=cockpit&hide-aircraft&lat=37.4485&lon=-122.0985&agl=420&heading=318&clouds=OVC009ST/016&date=2026-04-20&time=19:00&probe=320,60;320,420",
     )?;
     let c = clouds(chrome)?;
     let sigma = c["extinction"].as_f64().unwrap();
@@ -49,6 +49,14 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
     assert_eq!(text(chrome, "ceiling")?, "900", "the ceiling's readout, ft");
     // And the visibility in the cloud, in metres to the 50 below.
     assert_eq!(c["metar"], format!("{:04} OVC009", (visibility / 50.0).floor() as u32 * 50), "{c}");
+
+    // The luminance the page probes is the picture's, clouds and all:
+    // above the horizon and below it the same grey, where without the
+    // clouds one is sky and the other ground.
+    chrome.wait_for("document.body.dataset.probe !== undefined", Duration::from_secs(300))?;
+    let probe = chrome.evaluate("JSON.parse(document.body.dataset.probe).points.map(p => p.luminance)")?;
+    let (up, down) = (probe[0].as_f64().unwrap(), probe[1].as_f64().unwrap());
+    assert!(up > 0.0 && (up / down - 1.0).abs() < 0.3, "probed {up} cd/m² above the horizon and {down} below");
 
     // The picture: grey, and even. Every pixel near the picture's mean,
     // and no colour to speak of.

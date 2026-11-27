@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1165378,
-  "draw_calls": 266,
-  "memory_mib": 401,
-  "bytes_written": 120997892,
+  "triangles": 1165379,
+  "draw_calls": 267,
+  "memory_mib": 422,
+  "bytes_written": 133900292,
   "overdraw": 1.918,
-  "fragment_operations": 6524988956,
+  "fragment_operations": 8495136638,
   "shadow_triangles": 16734,
   "shadow_draw_calls": 13,
   "passes": [
@@ -28,7 +28,7 @@
       "name": "aerial perspective",
       "draw_calls": 1,
       "triangles": 1,
-      "pixels": 32768,
+      "pixels": 65536,
       "samples": 1,
       "bytes_written": 524288
     },
@@ -94,7 +94,15 @@
       "triangles": 1148639,
       "pixels": 921600,
       "samples": 4,
-      "bytes_written": 51609600
+      "bytes_written": 60825600
+    },
+    {
+      "name": "clouds",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 230400,
+      "samples": 1,
+      "bytes_written": 3686400
     },
     {
       "name": "meter",
@@ -117,22 +125,22 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 922,
-      "texture_reads": 11,
+      "operations": 1560,
+      "texture_reads": 19,
       "coverage": 1.0
     },
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 918,
-      "texture_reads": 11,
+      "operations": 1559,
+      "texture_reads": 19,
       "coverage": 1.0
     },
     {
       "name": "sun shadow",
       "pass": "sun shadow",
-      "operations": 67,
-      "texture_reads": 2,
+      "operations": 1172,
+      "texture_reads": 15,
       "coverage": 1.0
     },
     {
@@ -215,15 +223,15 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 3813,
-      "texture_reads": 21,
+      "operations": 4275,
+      "texture_reads": 27,
       "coverage": 1.822
     },
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 615,
-      "texture_reads": 16,
+      "operations": 939,
+      "texture_reads": 19,
       "coverage": 0.0
     },
     {
@@ -236,8 +244,8 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1053,
-      "texture_reads": 8,
+      "operations": 1306,
+      "texture_reads": 12,
       "coverage": 0.0
     },
     {
@@ -248,17 +256,26 @@
       "coverage": 0.003
     },
     {
+      "name": "clouds",
+      "pass": "clouds",
+      "operations": 4021,
+      "texture_reads": 51,
+      "coverage": 1.0,
+      "march_steps": 0.0,
+      "light_steps": 0.0
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 233,
-      "texture_reads": 5,
+      "operations": 484,
+      "texture_reads": 8,
       "coverage": 1.0
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 53,
-      "texture_reads": 1,
+      "operations": 94,
+      "texture_reads": 3,
       "coverage": 1.0
     }
   ],

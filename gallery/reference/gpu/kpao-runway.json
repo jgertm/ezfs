@@ -9,10 +9,10 @@
   "height": 720,
   "triangles": 2419147,
   "draw_calls": 297,
-  "memory_mib": 419,
+  "memory_mib": 418,
   "bytes_written": 133900292,
   "overdraw": 1.62,
-  "fragment_operations": 5913320573,
+  "fragment_operations": 6602925028,
   "shadow_triangles": 16878,
   "shadow_draw_calls": 13,
   "passes": [
@@ -28,7 +28,7 @@
       "name": "aerial perspective",
       "draw_calls": 1,
       "triangles": 1,
-      "pixels": 32768,
+      "pixels": 65536,
       "samples": 1,
       "bytes_written": 524288
     },
@@ -125,22 +125,22 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 1131,
-      "texture_reads": 13,
+      "operations": 1560,
+      "texture_reads": 19,
       "coverage": 1.0
     },
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1127,
-      "texture_reads": 13,
+      "operations": 1559,
+      "texture_reads": 19,
       "coverage": 1.0
     },
     {
       "name": "sun shadow",
       "pass": "sun shadow",
-      "operations": 564,
-      "texture_reads": 11,
+      "operations": 1172,
+      "texture_reads": 15,
       "coverage": 1.0
     },
     {
@@ -230,7 +230,7 @@
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 933,
+      "operations": 939,
       "texture_reads": 19,
       "coverage": 0.059
     },
@@ -258,8 +258,8 @@
     {
       "name": "clouds",
       "pass": "clouds",
-      "operations": 1705,
-      "texture_reads": 30,
+      "operations": 4021,
+      "texture_reads": 51,
       "coverage": 1.0,
       "march_steps": 0.0,
       "light_steps": 0.0
@@ -267,15 +267,15 @@
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 483,
-      "texture_reads": 10,
+      "operations": 484,
+      "texture_reads": 8,
       "coverage": 1.0
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 92,
-      "texture_reads": 4,
+      "operations": 94,
+      "texture_reads": 3,
       "coverage": 1.0
     }
   ],

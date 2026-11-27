@@ -2893,7 +2893,8 @@ impl Renderer {
     }
 
     /// Asks for the luminance of some pixels of the scene, as drawn in
-    /// the next frame, before the tone curve: `Stats::probed`, in the
+    /// the next frame with the clouds over it, before the tone curve:
+    /// what the tone curve's pass is given. `Stats::probed`, in the
     /// frame the reading arrives in. For tests that check what is drawn
     /// against the real world.
     pub fn probe(&mut self, pixels: &[(u32, u32)]) -> Result<(), String> {
