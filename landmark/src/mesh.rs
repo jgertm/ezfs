@@ -46,6 +46,14 @@
 //! lane lines are drawn at their offsets and stations. `lines` lists
 //! the lines painted on the surfaces of material `ROAD`.
 //!
+//! # Light
+//!
+//! A vertex's `light` is how much of the sky it sees. The generator
+//! gives a first estimate from the shape it makes, the template's
+//! vertex's times the ring's; the build then bakes it from the level's
+//! own triangles (`occlusion`) into each ring's `sky`, one for each of
+//! the template's vertices, which replaces it.
+//!
 //! # Drawing thin things
 //!
 //! A ring's `right`, `up`, `half` and its sweep's `reach` say how thick
@@ -74,9 +82,10 @@
 //! | | templates: the numbers of vertices and edges, u16 each; then |
 //! | 13 each | vertices: `u`, `v` as i16 / 32767; the normal's three parts as i8 / 127; `material` u8; `light` u8 / 255; `across` f32 |
 //! | 4 each | edges: two vertices, u16 each |
-//! | | sweeps: `template` u16, `shaped` u8, `reach` f32, the number of rings u32; then |
+//! | | sweeps: `template` u16, `kind` u8 (1: `shaped`, 2: `seen`, or both), `reach` f32, the number of rings u32; then |
 //! | 33 each | rings: `anchor` 3 × f32; `right` and `up`, each a unit vector as two i16 (`octahedral`); `half` 2 × f32; `along` f32; `light` u8 / 255 |
 //! | 4 a vertex | if `shaped`, after each ring: `u`, `v` as i16 / 32767 for each vertex of the template |
+//! | 1 a vertex | if `seen`, after that: `sky` u8 / 255 for each vertex of the template |
 //!
 //! A reader refuses a file that does not begin `LMK1`. What `Model`
 //! holds is what the file holds: `decode(encode(m))` is `m` as the
@@ -172,6 +181,10 @@ pub struct Ring {
     /// For a shaped sweep, `(u, v)` of each of the template's vertices
     /// in this ring; empty otherwise.
     pub shape: Vec<[f32; 2]>,
+    /// How much of the sky each of the template's vertices sees in this
+    /// ring, baked (`occlusion`); empty where it was not, and `light`
+    /// stands.
+    pub sky: Vec<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -185,6 +198,11 @@ pub struct Sweep {
 impl Sweep {
     pub fn shaped(&self) -> bool {
         self.rings.first().is_some_and(|ring| !ring.shape.is_empty())
+    }
+
+    /// Whether how much of the sky each vertex sees was baked.
+    pub fn seen(&self) -> bool {
+        self.rings.first().is_some_and(|ring| !ring.sky.is_empty())
     }
 }
 
@@ -341,7 +359,7 @@ impl Model {
         }
         for sweep in &self.sweeps {
             out.extend(sweep.template.to_le_bytes());
-            out.push(sweep.shaped() as u8);
+            out.push(sweep.shaped() as u8 | (sweep.seen() as u8) << 1);
             out.extend(sweep.reach.to_le_bytes());
             out.extend((sweep.rings.len() as u32).to_le_bytes());
             for ring in &sweep.rings {
@@ -361,6 +379,7 @@ impl Model {
                     out.extend(snorm16(uv[0]).to_le_bytes());
                     out.extend(snorm16(uv[1]).to_le_bytes());
                 }
+                out.extend(ring.sky.iter().map(|&sky| unorm8(sky)));
             }
         }
         out
@@ -435,7 +454,11 @@ impl Model {
             .map(|_| {
                 let template = r.u16()?;
                 let vertices = templates.get(template as usize).ok_or(format!("a sweep names template {template} of {}", templates.len()))?.vertices.len();
-                let shaped = r.u8()? != 0;
+                let kind = r.u8()?;
+                if kind > 3 {
+                    return Err(format!("a sweep of kind {kind}"));
+                }
+                let (shaped, seen) = (kind & 1 != 0, kind & 2 != 0);
                 let reach = r.f32()?;
                 let rings = (0..r.u32()?)
                     .map(|_| {
@@ -446,7 +469,8 @@ impl Model {
                         let along = r.f32()?;
                         let light = r.u8()? as f32 / 255.0;
                         let shape = if shaped { (0..vertices).map(|_| r.uv()).collect::<Result<_, _>>()? } else { Vec::new() };
-                        Ok(Ring { anchor, right, up, half, along, light, shape })
+                        let sky = if seen { (0..vertices).map(|_| Ok(r.u8()? as f32 / 255.0)).collect::<Result<_, String>>()? } else { Vec::new() };
+                        Ok(Ring { anchor, right, up, half, along, light, shape, sky })
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 Ok(Sweep { template, reach, rings })
@@ -488,7 +512,7 @@ impl Model {
                         reach_up,
                         reach: sweep.reach,
                         normal: (ring.right * nr + ring.up * nu + axis * na).normalize_or_zero(),
-                        light: vertex.light * ring.light,
+                        light: ring.sky.get(n).copied().unwrap_or(vertex.light * ring.light),
                         material: vertex.material,
                         texture: [ring.along, vertex.across],
                     });
@@ -551,6 +575,7 @@ mod tests {
             along: z,
             light: 1.0,
             shape: Vec::new(),
+            sky: Vec::new(),
         };
         Model {
             origin: DVec3::new(-2.7e6, -4.3e6, 3.9e6),

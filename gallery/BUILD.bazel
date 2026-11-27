@@ -561,6 +561,19 @@ gallery(
             camera = "cockpit",
         ),
         scene(
+            name = "dumbarton-winter-noon",
+            title = "The Dumbarton Bridge at noon in midwinter",
+            about = "From a kilometre north of the channel span, 500 ft up, looking south into the sun, 29 degrees up: the shadows of the deck and of the piers on the water this side of the bridge, the faces towards the camera in shade, the poles' shadows a faint line where they are thinner than the shadow map's texels.",
+            lat = 37.515,
+            lon = -122.1185,
+            agl = 150,
+            heading = 180,
+            pitch = -10,
+            camera = "cockpit",
+            date = "2026-12-21",
+            time = "20:10",
+        ),
+        scene(
             name = "kpao-downwind",
             title = "Palo Alto from the downwind for runway 31",
             about = "800 ft, the pattern's height on the bay side, 700 m abeam the middle of the runway and looking at it: the whole airport as a pilot in the pattern sees it. The runway and its markings, the parallel taxiway and its connectors, the ramp, the hangars and the tower.",
@@ -596,13 +609,25 @@ gallery(
         scene(
             name = "kpao-ramp",
             title = "The ramp at Palo Alto, by the hangars",
-            about = "Eye height on the apron east of the hangar rows, looking north-west along them: pavement and taxilane lines close up, hangars from the ground with their gabled roofs, the control tower beyond. Buildings cast no shadows.",
+            about = "Eye height on the apron east of the hangar rows, looking north-west along them: pavement and taxilane lines close up, hangars from the ground with their gabled roofs, the control tower beyond, the morning sun behind the camera and the hangars' shadows falling away from it.",
             lat = 37.45599,
             lon = -122.11369,
             agl = 1.7,
             heading = 300,
             pitch = 2,
             camera = "cockpit",
+        ),
+        scene(
+            name = "kpao-ramp-evening",
+            title = "The ramp at Palo Alto in the evening",
+            about = "The same place an hour and a half before sunset, the sun 8 degrees up over the hangars ahead: their shadows long across the apron towards the camera, the walls facing it in shade, light along the roofs at a grazing angle. Where shadow maps most often go wrong: long shadows, surfaces nearly edge on to the sun.",
+            lat = 37.45599,
+            lon = -122.11369,
+            agl = 1.7,
+            heading = 300,
+            pitch = 2,
+            camera = "cockpit",
+            time = "02:00",
         ),
         scene(
             name = "kpao-above",
@@ -696,8 +721,19 @@ gallery(
     # device is no longer one to fly on and remove its file.
     budget = budget(
         triangles = 2600000,
-        draw_calls = 300,
-        memory_mib = 400,
+        # 296 in the runway scenes, which draw the airport's landmark into
+        # all five cascades of its shadow maps, 13 draws in all: 283
+        # before them.
+        draw_calls = 340,
+        # The landmarks drawn into their shadow maps, both draws of each
+        # cascade it reaches (render/src/shadow.rs): 300,050 triangles in
+        # 13 draws for the bridge from close by, every cascade holding
+        # some of it.
+        shadow_triangles = 350000,
+        shadow_draw_calls = 16,
+        # 433 with the shadow maps, five layers of 2048 by 2048 at 3
+        # bytes, 60 MiB; 373 before them.
+        memory_mib = 500,
         # Exactly what the passes write today at the pictures' size: four
         # samples of 16-bit float colour and of depth, the colour
         # resolved, 56 bytes a pixel, and 4 for the canvas; then the
@@ -705,15 +741,22 @@ gallery(
         # sky view (192x108) and the haze volume (2 x 1024x32) at 8 bytes a
         # texel, the terrain's sun shadows (256x512, 8 bytes), the
         # aircraft's shadow map (512x512, 4 bytes) and the meter's pixel,
-        # 2,787,332 bytes in all. It depends on no scene, so there is
-        # nothing to spare: a new render target means a new number here.
-        bytes_written = 60 * 1280 * 720 + 2787332,
+        # 2,787,332 bytes in all; and the landmarks' shadow maps, five
+        # cascades of 2048x2048 at 16-bit depth and a byte of cover. It
+        # depends on no scene, so there is nothing to spare: a new render
+        # target means a new number here.
+        bytes_written = 60 * 1280 * 720 + 2787332 + 5 * 2048 * 2048 * 3,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the
         # most was 1.64.
         overdraw = 2.5,
-        fragment_operations = 900 * 1000 * 1000,
+        # 7.07 billion in the road scenes that look down at hills. This
+        # was 900 million until the shadow maps, and was never held to:
+        # a draw whose shading is not counted, the aircraft's shadow
+        # map's, made every scene's count absent (`perf::Counts::
+        # fragment_operations`, which now leaves such draws out).
+        fragment_operations = 8300 * 1000 * 1000,
         # The terrain's: 1,229 since water is drawn as a rough sea (the
         # sky from the water mirrored by eight facets of the waves for
         # the sun and the moon, their glitter, the light from below), and
@@ -730,7 +773,9 @@ gallery(
         # this shader too (render/shaders/paint.wgsl): finding the cell
         # of a sheet a pixel is in, how much of the pixel a shape
         # covers, and the pavement lit as the roads are. A pixel not
-        # near a sheet pays for one test of the sheet's bounds.
+        # near a sheet pays for one test of the sheet's bounds. 3,813
+        # since the landmarks cast shadows on the ground: two cascades'
+        # nine taps and their cover (`landmark_shadow`, common.wgsl).
         shader_operations = 4000,
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,

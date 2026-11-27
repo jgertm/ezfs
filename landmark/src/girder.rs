@@ -1066,6 +1066,7 @@ impl Builder {
                     along: place.along as f32,
                     light: place.light as f32,
                     shape: if shaped { uv(n) } else { Vec::new() },
+                    sky: Vec::new(),
                 }
             })
             .collect();

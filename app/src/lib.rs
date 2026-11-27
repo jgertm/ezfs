@@ -382,7 +382,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let standing = {
         let mut landmarks = app.landmarks.borrow_mut();
         let standing = landmarks.select(&eye);
-        landmarks.settle(&mut app.renderer, &standing.draws, app.frame);
+        landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
         standing
     };
     // The picture is complete once nothing would make it better, and
@@ -492,6 +492,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
+            casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             paints: standing.paints.iter().map(|&n| n as u64).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,

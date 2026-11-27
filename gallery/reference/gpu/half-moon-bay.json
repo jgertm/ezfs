@@ -7,12 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1939654,
-  "draw_calls": 268,
-  "memory_mib": 338,
-  "bytes_written": 58083332,
+  "triangles": 1941916,
+  "draw_calls": 272,
+  "memory_mib": 400,
+  "bytes_written": 120997892,
   "overdraw": 1.29,
-  "fragment_operations": null,
+  "fragment_operations": 3692233859,
+  "shadow_triangles": 2262,
+  "shadow_draw_calls": 4,
   "passes": [
     {
       "name": "sky view",
@@ -45,6 +47,46 @@
       "pixels": 262144,
       "samples": 1,
       "bytes_written": 1048576
+    },
+    {
+      "name": "shadow cascade 0",
+      "draw_calls": 0,
+      "triangles": 0,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 1",
+      "draw_calls": 0,
+      "triangles": 0,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 2",
+      "draw_calls": 0,
+      "triangles": 0,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 3",
+      "draw_calls": 0,
+      "triangles": 0,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 4",
+      "draw_calls": 4,
+      "triangles": 2262,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
     },
     {
       "name": "scene",
@@ -101,17 +143,87 @@
       "coverage": null
     },
     {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 0",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 0",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 1",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 1",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 2",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 2",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 3",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 3",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 4",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 4",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
       "name": "terrain",
       "pass": "scene",
-      "operations": 3692,
-      "texture_reads": 17,
+      "operations": 3813,
+      "texture_reads": 21,
       "coverage": 1.0
     },
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 494,
-      "texture_reads": 12,
+      "operations": 615,
+      "texture_reads": 16,
       "coverage": 0.059
     },
     {
@@ -124,8 +236,8 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 932,
-      "texture_reads": 4,
+      "operations": 1053,
+      "texture_reads": 8,
       "coverage": 0.0
     },
     {

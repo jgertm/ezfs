@@ -94,6 +94,35 @@ struct Frame {
 @group(0) @binding(10) var sun_shadow: texture_2d<f32>;
 @group(0) @binding(11) var shadow_sampler: sampler_comparison;
 @group(0) @binding(12) var aircraft_shadow_map: texture_depth_2d;
+// The landmarks' shadow maps, cascades about the camera
+// (render/src/shadow.rs): the depth of what is whole in each, and the
+// share of the sunlight let through by the faint parts in front of it
+// (landmark_shadow.wgsl).
+@group(0) @binding(18) var<uniform> cascades: Cascades;
+@group(0) @binding(19) var cascade_depth: texture_depth_2d_array;
+@group(0) @binding(20) var cascade_cover: texture_2d_array<f32>;
+
+struct Cascade {
+    // From a point relative to the camera to the map: x and y from -1
+    // to 1 across it, depth from 0 towards the sun to 1 away from it.
+    light: mat4x4f,
+    // x: the size of a texel, m.
+    texel: vec4f,
+}
+
+struct Cascades {
+    cascades: array<Cascade, CASCADES>,
+}
+
+// A part of a landmark whose thickness comes to less than this share of
+// a pixel, or of a texel of a shadow map, is not drawn, and fades out
+// from twice that (parts.wgsl). `landmark::index::GONE`: the generator
+// leaves a part out of a level of detail on the strength of it.
+const GONE = 0.0625;
+
+// Mirrored in render/src/shadow.rs.
+const CASCADES = 5u;
+const CASCADE_SIZE = 2048.0;
 
 // The heightfield's levels: HEIGHTFIELD_SIZE heights square, this many
 // metres apart. Mirrored in render/src/lib.rs.
@@ -145,6 +174,68 @@ fn aircraft_shadow(p: vec3f) -> f32 {
         lit += textureSampleCompareLevel(aircraft_shadow_map, shadow_sampler, uv + o, depth);
     }
     return lit * 0.25;
+}
+
+// How much of the sun the landmarks leave a point `p`, relative to the
+// camera, on a surface facing `normal`, from the finest cascade that
+// holds it, blended into the next over the outer part of each and out
+// to nothing over the outer part of the last. `own` is, for a part of a
+// landmark, how far it reaches either way across the sunlight, so that
+// the share of the light it lets through itself where it is faint in a
+// map is not taken from it; 0 for anything else. A surface that is in
+// the maps itself, a landmark's, is looked up `offset` texels out along
+// its normal as far as it slopes from the sunlight, so as not to shadow
+// itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
+// aircraft, which are not in them, are looked up where they are.
+fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
+    let n_l = dot(normal, frame.sun_dir.xyz);
+    let slope = sqrt(max(1.0 - n_l * n_l, 0.0));
+    for (var k = 0u; k < CASCADES; k++) {
+        let at = cascade_at(k, p + normal * (offset * slope * cascades.cascades[k].texel.x));
+        let edge = max(abs(at.x), abs(at.y));
+        if edge < 1.0 - 2.0 / CASCADE_SIZE && at.z > 0.0 && at.z < 1.0 {
+            let lit = cascade_lit(k, at, own);
+            let blend = smoothstep(0.8, 0.95, edge);
+            if blend <= 0.0 {
+                return lit;
+            }
+            if k + 1u == CASCADES {
+                return mix(lit, 1.0, blend);
+            }
+            let next = cascade_at(k + 1u, p + normal * (offset * slope * cascades.cascades[k + 1u].texel.x));
+            return mix(lit, cascade_lit(k + 1u, next, own), blend);
+        }
+    }
+    return 1.0;
+}
+
+fn cascade_at(k: u32, p: vec3f) -> vec3f {
+    return (cascades.cascades[k].light * vec4f(p, 1.0)).xyz;
+}
+
+// How much of the sun a point at `at` in cascade `k` sees: nine
+// compared taps of the depth a texel apart, each between four texels,
+// which weigh the texels of a square four wide as 1, 3, 3, 1 each way;
+// times the share the faint parts let through.
+fn cascade_lit(k: u32, at: vec3f, own: f32) -> f32 {
+    let uv = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
+    let texel = 1.0 / CASCADE_SIZE;
+    var lit = 0.0;
+    for (var i = 0; i < 9; i++) {
+        let o = vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0) * texel;
+        let w = (2.0 - abs(f32(i % 3) - 1.0)) * (2.0 - abs(f32(i / 3) - 1.0));
+        lit += w * textureSampleCompareLevel(cascade_depth, shadow_sampler, uv + o, k, at.z);
+    }
+    lit /= 16.0;
+    let through = textureSampleLevel(cascade_cover, lut_sampler, uv, k, 0.0).r;
+    // What the point's own part lets through, if it is faint here: as
+    // landmark_shadow.wgsl drew it, `coverage` in parts.wgsl.
+    var mine = 1.0;
+    let whole = cascades.cascades[k].texel.x;
+    if own > 0.0 && 2.0 * own < whole {
+        mine = 1.0 - smoothstep(GONE, 2.0 * GONE, 2.0 * own / whole) * 2.0 * own / whole;
+    }
+    return lit * min(through / max(mine, 1e-3), 1.0);
 }
 
 const PI = 3.14159265;

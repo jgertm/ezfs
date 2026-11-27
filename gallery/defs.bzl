@@ -21,6 +21,8 @@ HEIGHT = 720
 def budget(
         triangles,
         draw_calls,
+        shadow_triangles,
+        shadow_draw_calls,
         memory_mib,
         bytes_written,
         overdraw,
@@ -35,6 +37,9 @@ def budget(
     Args:
       triangles: triangles a frame draws.
       draw_calls: draw calls a frame issues.
+      shadow_triangles: of those triangles, the ones drawn into the
+        landmarks' shadow maps.
+      shadow_draw_calls: of those draw calls, the same.
       memory_mib: render targets and meshes held on the GPU, MiB.
       bytes_written: bytes of render target a frame's passes write.
       overdraw: how many times over the picture is shaded.
@@ -46,6 +51,8 @@ def budget(
     return struct(
         triangles = triangles,
         draw_calls = draw_calls,
+        shadow_triangles = shadow_triangles,
+        shadow_draw_calls = shadow_draw_calls,
         memory_mib = memory_mib,
         bytes_written = bytes_written,
         overdraw = overdraw,

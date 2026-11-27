@@ -104,7 +104,7 @@ fn run(command: Command) -> Result<(), String> {
             let mut levels = Vec::new();
             let mut finest = None;
             for ((&tolerance, out), path) in tolerances.iter().zip(&out).zip(path) {
-                let model = girder::model(&bridge, &made, tolerance);
+                let model = landmark::occlusion::bake(&girder::model(&bridge, &made, tolerance));
                 let bytes = model.encode();
                 fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
                 let mesh = model.mesh();
@@ -168,7 +168,7 @@ fn run(command: Command) -> Result<(), String> {
             let mut levels = Vec::new();
             let mut finest = None;
             for ((&tolerance, out), path) in tolerances.iter().zip(&out).zip(path) {
-                let model = aerodrome::model(&airport, &made, tolerance)?;
+                let model = landmark::occlusion::bake(&aerodrome::model(&airport, &made, tolerance)?);
                 let bytes = model.encode();
                 fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
                 let mesh = model.mesh();

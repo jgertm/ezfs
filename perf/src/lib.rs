@@ -105,6 +105,10 @@ pub struct Counts {
 /// The name of the pass that draws the world.
 pub const SCENE_PASS: &str = "scene";
 
+/// What the names of the passes that draw the landmarks' shadow maps
+/// begin with, one pass for each cascade: `render::shadow`.
+pub const SHADOW_CASCADE: &str = "shadow cascade";
+
 impl Counts {
     pub fn triangles(&self) -> u64 {
         self.passes.iter().map(|pass| pass.triangles).sum()
@@ -116,6 +120,21 @@ impl Counts {
 
     pub fn bytes_written(&self) -> u64 {
         self.passes.iter().map(|pass| pass.bytes_written).sum()
+    }
+
+    /// The passes that draw the landmarks' shadow maps.
+    fn cascades(&self) -> impl Iterator<Item = &Pass> {
+        self.passes.iter().filter(|pass| pass.name.starts_with(SHADOW_CASCADE))
+    }
+
+    /// Triangles and draw calls of the landmarks' shadow maps, which are
+    /// among `triangles` and `draw_calls` too.
+    pub fn shadow_triangles(&self) -> u64 {
+        self.cascades().map(|pass| pass.triangles).sum()
+    }
+
+    pub fn shadow_draw_calls(&self) -> u32 {
+        self.cascades().map(|pass| pass.draw_calls).sum()
     }
 
     /// How many times over the picture was shaded by the scene's pass,
@@ -137,15 +156,25 @@ impl Counts {
     ///
     /// Shading is counted by sample, so this leaves out what a GPU pays
     /// where several small triangles share a pixel and each runs the
-    /// shader for it.
+    /// shader for it. It leaves out too the draws into shadow maps,
+    /// whose shading is not counted: the aircraft's has no fragment
+    /// shader, and the landmarks' a few operations a texel, which only
+    /// leave out what the other of their two draws keeps.
     pub fn fragment_operations(&self) -> Option<f64> {
-        self.draws
-            .iter()
-            .map(|draw| {
-                let pass = self.passes.iter().find(|pass| pass.name == draw.pass)?;
-                Some(draw.coverage? * pass.pixels as f64 * draw.operations as f64)
-            })
-            .sum()
+        // Counted only if the scene's pass was.
+        let scene = self.passes.iter().find(|pass| pass.name == SCENE_PASS)?;
+        if self.draws.iter().any(|draw| draw.pass == scene.name && draw.coverage.is_none()) {
+            return None;
+        }
+        Some(
+            self.draws
+                .iter()
+                .filter_map(|draw| {
+                    let pass = self.passes.iter().find(|pass| pass.name == draw.pass)?;
+                    Some(draw.coverage? * pass.pixels as f64 * draw.operations as f64)
+                })
+                .sum(),
+        )
     }
 }
 
@@ -394,6 +423,24 @@ pub(crate) mod tests {
         let counts = counts(1000, 10, 500, None);
         assert_eq!(counts.overdraw(), None);
         assert_eq!(counts.fragment_operations(), None);
+    }
+
+    /// A shadow map's draws, whose shading is not counted, leave the
+    /// operations of the rest counted, and their triangles are told
+    /// apart.
+    #[test]
+    fn shadow_maps_are_counted_apart() {
+        let mut counts = counts(1000, 10, 500, Some(1.5));
+        for (n, name) in ["aircraft shadow", "shadow cascade 0", "shadow cascade 1"].into_iter().enumerate() {
+            counts.passes.insert(
+                0,
+                Pass { name: name.into(), draw_calls: 2, triangles: 300 + n as u64, pixels: 64, samples: 1, bytes_written: 192 },
+            );
+            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None });
+        }
+        assert_eq!(counts.triangles(), 1001 + 300 + 301 + 302);
+        assert_eq!((counts.shadow_triangles(), counts.shadow_draw_calls()), (301 + 302, 4));
+        assert_eq!(counts.fragment_operations(), Some(75_000.0 + 10_000.0));
     }
 
     #[test]

@@ -19,6 +19,8 @@
 //!   description, the plan and a tolerance to a shape.
 //! - `mesh`: a landmark's shape at one level of detail, as the page
 //!   downloads it.
+//! - `occlusion`: how much of the sky each vertex of a shape sees past
+//!   the shape itself, baked into it.
 //! - `index`: the list of landmarks the page reads.
 //!
 //! The surveyor (`surveyor/`) writes the first four and the modeller
@@ -32,6 +34,7 @@ pub mod girder;
 pub mod index;
 pub mod mesh;
 pub mod nbi;
+pub mod occlusion;
 pub mod osm;
 pub mod paint;
 pub mod plan;

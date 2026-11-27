@@ -2,17 +2,19 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-580.95.5.0)",
-    "driver": "NVIDIA 580.95.5.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
+    "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2019292,
-  "draw_calls": 227,
-  "memory_mib": 289,
-  "bytes_written": 58083332,
+  "triangles": 2036170,
+  "draw_calls": 240,
+  "memory_mib": 350,
+  "bytes_written": 120997892,
   "overdraw": 1.308,
-  "fragment_operations": null,
+  "fragment_operations": 3238017769,
+  "shadow_triangles": 16878,
+  "shadow_draw_calls": 13,
   "passes": [
     {
       "name": "sky view",
@@ -45,6 +47,46 @@
       "pixels": 262144,
       "samples": 1,
       "bytes_written": 1048576
+    },
+    {
+      "name": "shadow cascade 0",
+      "draw_calls": 1,
+      "triangles": 542,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 1",
+      "draw_calls": 2,
+      "triangles": 1084,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 2",
+      "draw_calls": 2,
+      "triangles": 1084,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 3",
+      "draw_calls": 4,
+      "triangles": 7084,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
+    },
+    {
+      "name": "shadow cascade 4",
+      "draw_calls": 4,
+      "triangles": 7084,
+      "pixels": 4194304,
+      "samples": 1,
+      "bytes_written": 12582912
     },
     {
       "name": "scene",
@@ -101,17 +143,87 @@
       "coverage": null
     },
     {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 0",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 0",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 1",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 1",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 2",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 2",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 3",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 3",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow",
+      "pass": "shadow cascade 4",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "landmark shadow, faint parts",
+      "pass": "shadow cascade 4",
+      "operations": 2,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
       "name": "terrain",
       "pass": "scene",
-      "operations": 3692,
-      "texture_reads": 17,
+      "operations": 3813,
+      "texture_reads": 21,
       "coverage": 0.867
     },
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 494,
-      "texture_reads": 12,
+      "operations": 615,
+      "texture_reads": 16,
       "coverage": 0.022
     },
     {
@@ -124,8 +236,8 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 932,
-      "texture_reads": 4,
+      "operations": 1053,
+      "texture_reads": 8,
       "coverage": 0.005
     },
     {

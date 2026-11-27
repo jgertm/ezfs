@@ -264,6 +264,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         terrain: Vec::new(),
         // Chosen by the page: landmarks.rs.
         landmarks: Vec::new(),
+        casters: Vec::new(),
         paints: Vec::new(),
     }
 }

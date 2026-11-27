@@ -972,6 +972,7 @@ impl Maker<'_> {
             along,
             light: 1.0,
             shape: Vec::new(),
+            sky: Vec::new(),
         };
         let h = [half[0] as f32, half[1] as f32];
         let reach = places[0].0.distance(places[places.len() - 1].0) / 2.0;
@@ -1052,7 +1053,7 @@ impl Maker<'_> {
                 template.edges.push([n as u16, ((n + 1) % 3) as u16]);
             }
             let at = self.local(middle, top) + north * offset[0] as f32 + east * offset[1] as f32;
-            let ring = |half| Ring { anchor: at, right: north, up: east, half, along: (top - bottom) as f32, light: 1.0, shape: Vec::new() };
+            let ring = |half| Ring { anchor: at, right: north, up: east, half, along: (top - bottom) as f32, light: 1.0, shape: Vec::new(), sky: Vec::new() };
             let t = self.template(template);
             self.sweeps.push(Sweep { template: t, reach: (top - bottom) as f32 / 2.0, rings: vec![ring(half), ring([0.0, 0.0])] });
         }

@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::shader::{FragmentCost, fragment_cost, preprocess};
+use crate::shadow;
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
     Metered, ATMOSPHERE_SAMPLES, Atmosphere, SPECTRUM, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
@@ -87,6 +88,11 @@ enum Target {
     Heightfield,
     SunShadow,
     AircraftShadow,
+    /// The landmarks' shadow maps, a layer for each cascade
+    /// (`shadow`): the depth of what is drawn whole, and the share of
+    /// the sunlight the faint parts in front of it let through.
+    Cascades,
+    CascadeCover,
     /// The scene's colour and depth, multisampled.
     SceneColor,
     SceneDepth,
@@ -106,6 +112,9 @@ struct TargetDesc {
     samples: u32,
     /// Width and height, pixels; None for the surface's.
     size: Option<(u32, u32)>,
+    /// Layers: 1 for a plain texture, more for an array of them that
+    /// passes draw into a layer at a time.
+    layers: u32,
     /// Whether a later pass reads it as a texture.
     read: bool,
 }
@@ -142,6 +151,7 @@ const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetD
         format: TABLE_FORMAT,
         samples: 1,
         size: Some(size),
+        layers: 1,
         read: true,
     }
 }
@@ -152,7 +162,16 @@ const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
-const TARGETS: [TargetDesc; 16] = [
+/// The landmarks' shadow maps' depth: 16 bits across a cube 50 m deep
+/// in the finest cascade and 48 km in the coarsest, 0.8 mm and 0.7 m,
+/// a thirtieth of a texel of each.
+const CASCADE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
+/// The share of the sunlight let through, which is blended by
+/// multiplying, in bytes: the faintest shadow kept is a 255th.
+const CASCADE_COVER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+const CASCADE_TEXELS: (u32, u32) = (shadow::CASCADE_SIZE, shadow::CASCADE_SIZE);
+
+const TARGETS: [TargetDesc; 18] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -169,6 +188,7 @@ const TARGETS: [TargetDesc; 16] = [
         format: wgpu::TextureFormat::R16Float,
         samples: 1,
         size: Some(HEIGHTFIELD_TEXELS),
+        layers: 1,
         read: true,
     },
     table(Target::SunShadow, "sun shadow", HEIGHTFIELD_TEXELS),
@@ -180,6 +200,7 @@ const TARGETS: [TargetDesc; 16] = [
         format: wgpu::TextureFormat::R16Float,
         samples: 1,
         size: Some((HEIGHTFIELD_SIZE as u32, HEIGHTFIELD_SIZE as u32)),
+        layers: 1,
         read: true,
     },
     TargetDesc {
@@ -188,6 +209,25 @@ const TARGETS: [TargetDesc; 16] = [
         format: DEPTH_FORMAT,
         samples: 1,
         size: Some((AIRCRAFT_SHADOW_SIZE, AIRCRAFT_SHADOW_SIZE)),
+        layers: 1,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::Cascades,
+        label: "cascades",
+        format: CASCADE_FORMAT,
+        samples: 1,
+        size: Some(CASCADE_TEXELS),
+        layers: shadow::CASCADES as u32,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::CascadeCover,
+        label: "cascade cover",
+        format: CASCADE_COVER_FORMAT,
+        samples: 1,
+        size: Some(CASCADE_TEXELS),
+        layers: shadow::CASCADES as u32,
         read: true,
     },
     TargetDesc {
@@ -196,6 +236,7 @@ const TARGETS: [TargetDesc; 16] = [
         format: HDR_FORMAT,
         samples: SAMPLES,
         size: None,
+        layers: 1,
         read: false,
     },
     TargetDesc {
@@ -204,6 +245,7 @@ const TARGETS: [TargetDesc; 16] = [
         format: DEPTH_FORMAT,
         samples: SAMPLES,
         size: None,
+        layers: 1,
         read: false,
     },
     TargetDesc {
@@ -212,6 +254,7 @@ const TARGETS: [TargetDesc; 16] = [
         format: HDR_FORMAT,
         samples: 1,
         size: None,
+        layers: 1,
         read: true,
     },
     // Bytes. Chosen when WebGL2, since removed, had to read it back too;
@@ -223,6 +266,7 @@ const TARGETS: [TargetDesc; 16] = [
         format: wgpu::TextureFormat::Rgba8Unorm,
         samples: 1,
         size: Some((1, 1)),
+        layers: 1,
         read: true,
     },
 ];
@@ -262,6 +306,10 @@ enum Draw {
     /// What the terrain hides of the sun, and the aircraft from the sun.
     SunShadow,
     AircraftShadow,
+    /// The landmarks from the sun, into a cascade of their shadow maps:
+    /// the parts drawn whole, then the faint ones (landmark_shadow.wgsl).
+    LandmarkShadow,
+    LandmarkFaint,
     Terrain,
     Aircraft,
     /// The sky, where nothing else was drawn.
@@ -275,7 +323,7 @@ enum Draw {
     Tonemap,
 }
 
-const DRAWS: [Draw; 16] = [
+const DRAWS: [Draw; 18] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -285,6 +333,8 @@ const DRAWS: [Draw; 16] = [
     Draw::Aerial,
     Draw::SunShadow,
     Draw::AircraftShadow,
+    Draw::LandmarkShadow,
+    Draw::LandmarkFaint,
     Draw::Terrain,
     Draw::Aircraft,
     Draw::Sky,
@@ -306,6 +356,8 @@ impl Draw {
             Draw::Aerial => "aerial perspective",
             Draw::SunShadow => "sun shadow",
             Draw::AircraftShadow => "aircraft shadow",
+            Draw::LandmarkShadow => "landmark shadow",
+            Draw::LandmarkFaint => "landmark shadow, faint parts",
             Draw::Terrain => "terrain",
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
@@ -328,10 +380,11 @@ impl Draw {
             Draw::Aerial => &["common", "atmosphere", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "aircraft_shadow"],
+            Draw::LandmarkShadow | Draw::LandmarkFaint => &["common", "atmosphere", "noise", "materials", "parts", "landmark_shadow"],
             Draw::Terrain => &["common", "atmosphere", "noise", "waves", "water", "materials", "roads", "paint", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "world"],
-            Draw::Landmark => &["common", "atmosphere", "noise", "materials", "landmark"],
+            Draw::Landmark => &["common", "atmosphere", "noise", "materials", "parts", "landmark"],
             Draw::Stars => &["common", "atmosphere", "stars"],
             Draw::Meter => &["common", "atmosphere", "lut", "meter"],
             Draw::Tonemap => &["tonemap"],
@@ -342,7 +395,19 @@ impl Draw {
     /// whatever the scene: a triangle over the whole of it that nothing
     /// can hide.
     fn fills_its_target(self) -> bool {
-        !matches!(self, Draw::Terrain | Draw::Aircraft | Draw::Sky | Draw::Landmark | Draw::Stars | Draw::AircraftShadow)
+        !matches!(
+            self,
+            Draw::Terrain | Draw::Aircraft | Draw::Sky | Draw::Landmark | Draw::Stars | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::LandmarkFaint
+        )
+    }
+
+    /// The names defined for its shader besides those of every draw
+    /// (`defines`).
+    fn own_defines(self) -> &'static [&'static str] {
+        match self {
+            Draw::LandmarkFaint => &["FADED"],
+            _ => &[],
+        }
     }
 
     /// The tables it may read. The frame's bind group has them all; a
@@ -359,6 +424,7 @@ impl Draw {
             Draw::Aerial => Stage::Aerial,
             Draw::SunShadow => Stage::SunShadow,
             Draw::AircraftShadow => Stage::AircraftShadow,
+            Draw::LandmarkShadow | Draw::LandmarkFaint => Stage::Cascades,
             _ => Stage::Scene,
         }
     }
@@ -377,10 +443,11 @@ enum Stage {
     Aerial,
     SunShadow,
     AircraftShadow,
+    Cascades,
     Scene,
 }
 
-const STAGES: [Stage; 10] = [
+const STAGES: [Stage; 11] = [
     Stage::Transmittance,
     Stage::MultipleScattering,
     Stage::Irradiance,
@@ -390,6 +457,7 @@ const STAGES: [Stage; 10] = [
     Stage::Aerial,
     Stage::SunShadow,
     Stage::AircraftShadow,
+    Stage::Cascades,
     Stage::Scene,
 ];
 
@@ -413,13 +481,16 @@ struct Pass {
     depth: Option<Target>,
     draws: &'static [Draw],
     when: When,
+    /// The layer of its targets it draws into, for targets that have
+    /// several.
+    layer: Option<u32>,
 }
 
 /// Whether a pass's depth is the scene's, reversed (`FARTHEST`), or a
 /// shadow map's: 0 nearest the sun to 1 farthest, kept for later passes
 /// to read.
 fn is_shadow_map(pass: &Pass) -> bool {
-    pass.depth == Some(Target::AircraftShadow)
+    matches!(pass.depth, Some(Target::AircraftShadow | Target::Cascades))
 }
 
 const fn table_pass(name: &'static str, colors: &'static [Target], draws: &'static [Draw], when: When) -> Pass {
@@ -430,11 +501,29 @@ const fn table_pass(name: &'static str, colors: &'static [Target], draws: &'stat
         depth: None,
         draws,
         when,
+        layer: None,
     }
 }
 
-/// The frame. Shadow maps and post effects are passes to come.
-const PASSES: [Pass; 12] = [
+/// A cascade of the landmarks' shadow maps.
+const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
+    Pass {
+        name,
+        colors: &[Target::CascadeCover],
+        resolve: None,
+        depth: Some(Target::Cascades),
+        draws: &[Draw::LandmarkShadow, Draw::LandmarkFaint],
+        when: When::Always,
+        layer: Some(layer),
+    }
+}
+
+/// The names of the cascades' passes: `perf::SHADOW_CASCADE` and the
+/// cascade's number.
+const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
+
+/// The frame. Post effects are passes to come.
+const PASSES: [Pass; 17] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -460,7 +549,14 @@ const PASSES: [Pass; 12] = [
         depth: Some(Target::AircraftShadow),
         draws: &[Draw::AircraftShadow],
         when: When::Always,
+        layer: None,
     },
+    // The landmarks', a cascade at a time.
+    cascade_pass(CASCADE_PASSES[0], 0),
+    cascade_pass(CASCADE_PASSES[1], 1),
+    cascade_pass(CASCADE_PASSES[2], 2),
+    cascade_pass(CASCADE_PASSES[3], 3),
+    cascade_pass(CASCADE_PASSES[4], 4),
     // The world in linear light. Opaque surfaces first, then the sky, so
     // that hidden fragments are rejected by depth before they are shaded;
     // then the landmarks, whose thin parts are blended with whatever is
@@ -472,6 +568,7 @@ const PASSES: [Pass; 12] = [
         depth: Some(Target::SceneDepth),
         draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Stars],
         when: When::Always,
+        layer: None,
     },
     // How much light falls where the camera is, for the exposure of the
     // frames to come.
@@ -484,6 +581,7 @@ const PASSES: [Pass; 12] = [
         depth: None,
         draws: &[Draw::Tonemap],
         when: When::Always,
+        layer: None,
     },
 ];
 
@@ -801,7 +899,7 @@ impl Layouts {
         match draw {
             Draw::Terrain => &self.tile,
             Draw::Aircraft | Draw::AircraftShadow => &self.aircraft,
-            Draw::Landmark => &self.landmark,
+            Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => &self.landmark,
             Draw::Tonemap => &self.tonemap,
             Draw::Meter => &self.meter,
             _ => &self.frame,
@@ -813,7 +911,8 @@ impl Layouts {
 fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, FragmentCost), String> {
     let name = draw.name();
     let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
-    let source = preprocess(&parts.join("\n"), defines).map_err(|e| format!("{name}: {e}"))?;
+    let defines: Vec<&str> = defines.iter().chain(draw.own_defines()).copied().collect();
+    let source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
     let module = validate(name, &source)?;
     // A shadow map is depth alone, with no fragment shader.
     let cost = match fragment_cost(&module) {
@@ -831,6 +930,9 @@ enum DepthUse {
     Surface,
     /// Drawn at the farthest depth, where nothing else has been.
     Behind,
+    /// Drawn where it is closer than what is there, without writing
+    /// its own depth.
+    Tested,
 }
 
 /// What is drawn laid over what is there by how much of the pixel it
@@ -838,6 +940,14 @@ enum DepthUse {
 const OVER: wgpu::BlendComponent = wgpu::BlendComponent {
     src_factor: wgpu::BlendFactor::One,
     dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::Add,
+};
+
+/// Light let through multiplied by what is there: the faint parts of the
+/// landmarks over each other in their shadow maps.
+const MULTIPLY: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    dst_factor: wgpu::BlendFactor::Src,
     operation: wgpu::BlendOperation::Add,
 };
 
@@ -869,19 +979,23 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::AircraftShadow => Some(DepthUse::Surface),
+            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::AircraftShadow | Draw::LandmarkShadow => Some(DepthUse::Surface),
+            Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             _ => None,
         };
         let depth_stencil = pass.depth.zip(depth_use).map(|(target, depth_use)| {
             let (write, compare) = match depth_use {
+                DepthUse::Tested => (false, wgpu::CompareFunction::Less),
                 _ if is_shadow_map(pass) => (true, wgpu::CompareFunction::Less),
                 DepthUse::Surface => (true, CLOSER),
                 DepthUse::Behind => (false, UNTOUCHED),
             };
             // A shadow map's surfaces are pushed back from the sun a
             // little, more where they slope away from it, so that a
-            // surface does not shadow itself.
+            // surface does not shadow itself. The faint parts are at
+            // the depth the parts drawn whole would be, and are tested
+            // against them as they are.
             let bias = if is_shadow_map(pass) {
                 wgpu::DepthBiasState {
                     constant: 2,
@@ -910,9 +1024,13 @@ fn pipelines(
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Landmark {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
+        } else if draw == Draw::LandmarkFaint {
+            Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
         } else {
             None
         };
+        // The parts drawn whole write depth alone.
+        let write_mask = if draw == Draw::LandmarkShadow { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -920,7 +1038,7 @@ fn pipelines(
                 Some(wgpu::ColorTargetState {
                     format: target_format(target, surface).0,
                     blend,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    write_mask,
                 })
             })
             .collect();
@@ -947,13 +1065,14 @@ fn pipelines(
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark => vec![Some(landmark_layout)],
+            Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             _ => vec![],
         };
         // The model's surfaces are closed and seen from outside only, and
         // so are a landmark's. A terrain skirt faces whichever way its
-        // edge does.
+        // edge does. From the sun every face of a landmark is drawn:
+        // a building stands on the ground without a floor.
         let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -992,7 +1111,10 @@ fn pipelines(
 struct Held {
     target: Target,
     texture: wgpu::Texture,
+    /// The whole of it, as passes read it: an array if it has layers.
     view: wgpu::TextureView,
+    /// Each layer alone, as a pass draws into it.
+    layers: Vec<wgpu::TextureView>,
 }
 
 /// Creates the targets of `TARGETS` that `which` picks, the surface
@@ -1017,7 +1139,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, which: impl Fn
                 size: wgpu::Extent3d {
                     width: w,
                     height: h,
-                    depth_or_array_layers: 1,
+                    depth_or_array_layers: desc.layers,
                 },
                 mip_level_count: 1,
                 sample_count: desc.samples,
@@ -1026,8 +1148,22 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, which: impl Fn
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | read,
                 view_formats: &[],
             });
-            let view = texture.create_view(&Default::default());
-            Held { target: desc.target, texture, view }
+            let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(if desc.layers > 1 { wgpu::TextureViewDimension::D2Array } else { wgpu::TextureViewDimension::D2 }),
+                ..Default::default()
+            });
+            let layers = (0..desc.layers)
+                .filter(|_| desc.layers > 1)
+                .map(|layer| {
+                    texture.create_view(&wgpu::TextureViewDescriptor {
+                        dimension: Some(wgpu::TextureViewDimension::D2),
+                        base_array_layer: layer,
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    })
+                })
+                .collect();
+            Held { target: desc.target, texture, view, layers }
         })
         .collect()
 }
@@ -1037,7 +1173,7 @@ fn held_bytes(held: &[Held]) -> u64 {
     held.iter()
         .map(|h| {
             let size = h.texture.size();
-            size.width as u64 * size.height as u64 * h.texture.sample_count() as u64 * texel_bytes(h.texture.format())
+            size.width as u64 * size.height as u64 * size.depth_or_array_layers as u64 * h.texture.sample_count() as u64 * texel_bytes(h.texture.format())
         })
         .sum()
 }
@@ -1075,9 +1211,8 @@ fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfi
 /// sees them.
 struct Tables {
     held: Vec<Held>,
-    /// A texture that stands in for a table not yet made.
-    _stand_in: wgpu::Texture,
-    _stand_in_depth: wgpu::Texture,
+    /// Textures that stand in for a table not yet made, one of each kind.
+    _stand_in: Vec<wgpu::Texture>,
     groups: Vec<(Stage, wgpu::BindGroup)>,
 }
 
@@ -1093,6 +1228,22 @@ enum TableRead {
     Filtered,
     /// A depth map, compared.
     Compared,
+    /// The same of an array of them, a layer for each cascade.
+    FilteredLayers,
+    ComparedLayers,
+}
+
+impl TableRead {
+    fn is_depth(self) -> bool {
+        matches!(self, TableRead::Compared | TableRead::ComparedLayers)
+    }
+
+    fn dimension(self) -> wgpu::TextureViewDimension {
+        match self {
+            TableRead::Filtered | TableRead::Compared => wgpu::TextureViewDimension::D2,
+            TableRead::FilteredLayers | TableRead::ComparedLayers => wgpu::TextureViewDimension::D2Array,
+        }
+    }
 }
 
 /// The textures of the frame's group, after the uniforms and the
@@ -1100,7 +1251,7 @@ enum TableRead {
 /// how it is read. The bindings are those of atmosphere.wgsl and
 /// common.wgsl. The heightfield is uploaded, not made by a stage; it is
 /// there from the first.
-const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 12] = [
+const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 14] = [
     (3, Target::Transmittance, Stage::Transmittance, TableRead::Filtered),
     (4, Target::MultipleScattering, Stage::MultipleScattering, TableRead::Filtered),
     (5, Target::Irradiance, Stage::Irradiance, TableRead::Filtered),
@@ -1113,7 +1264,28 @@ const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 12] = [
     (14, Target::WaterSky, Stage::WaterSky, TableRead::Filtered),
     (15, Target::WaterReflectance, Stage::WaterReflectance, TableRead::Filtered),
     (16, Target::Fetch, Stage::Transmittance, TableRead::Filtered),
+    (19, Target::Cascades, Stage::Cascades, TableRead::ComparedLayers),
+    (20, Target::CascadeCover, Stage::Cascades, TableRead::FilteredLayers),
 ];
+
+/// The cascades' uniform: `CascadesUniform`, common.wgsl's `Cascades`.
+const CASCADES_UNIFORM: u32 = 18;
+
+/// Mirrors `Cascades` in common.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct CascadesUniform {
+    cascades: [CascadeUniform; shadow::CASCADES],
+}
+
+/// Mirrors `Cascade` in common.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct CascadeUniform {
+    light: [[f32; 4]; 4],
+    /// The size of a texel, m; the rest is padding.
+    texel: [f32; 4],
+}
 
 /// The waves' uniform: `waves::Uniform`, water.wgsl's `Waves`.
 const WAVES_UNIFORM: u32 = 17;
@@ -1126,7 +1298,15 @@ const WATER_UNIFORM: u32 = 13;
 const TABLE_SAMPLER: u32 = 2;
 const SHADOW_SAMPLER: u32 = 11;
 
-fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosphere: &wgpu::Buffer, water: &wgpu::Buffer, waves: &wgpu::Buffer) -> Tables {
+fn tables(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    frame: &wgpu::Buffer,
+    atmosphere: &wgpu::Buffer,
+    water: &wgpu::Buffer,
+    waves: &wgpu::Buffer,
+    cascades: &wgpu::Buffer,
+) -> Tables {
     let held = create_targets(device, 1, 1, |desc| desc.size.is_some());
     let stand_in_of = |label, format, usage| {
         device.create_texture(&wgpu::TextureDescriptor {
@@ -1150,8 +1330,22 @@ fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosp
         DEPTH_FORMAT,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
     );
+    let stand_in_cover = stand_in_of("stand-in cover", CASCADE_COVER_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING);
+    let stand_in_cascades = stand_in_of(
+        "stand-in cascades",
+        CASCADE_FORMAT,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let stand_in_view = stand_in.create_view(&Default::default());
     let stand_in_depth_view = stand_in_depth.create_view(&Default::default());
+    let layered = |texture: &wgpu::Texture| {
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        })
+    };
+    let stand_in_cover_view = layered(&stand_in_cover);
+    let stand_in_cascades_view = layered(&stand_in_cascades);
     // Clamped across the tables' heights; around the sky-view table's
     // azimuth, which closes on itself.
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -1198,14 +1392,21 @@ fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosp
                     binding: SHADOW_SAMPLER,
                     resource: wgpu::BindingResource::Sampler(&shadow_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: CASCADES_UNIFORM,
+                    resource: cascades.as_entire_binding(),
+                },
             ];
             for (binding, target, made_by, read) in TABLE_BINDINGS {
                 let view = if made_by < stage {
                     &held.iter().find(|h| h.target == target).expect("a table").view
-                } else if read == TableRead::Compared {
-                    &stand_in_depth_view
                 } else {
-                    &stand_in_view
+                    match read {
+                        TableRead::Filtered => &stand_in_view,
+                        TableRead::Compared => &stand_in_depth_view,
+                        TableRead::FilteredLayers => &stand_in_cover_view,
+                        TableRead::ComparedLayers => &stand_in_cascades_view,
+                    }
                 };
                 entries.push(wgpu::BindGroupEntry {
                     binding,
@@ -1222,8 +1423,7 @@ fn tables(device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, atmosp
         .collect();
     Tables {
         held,
-        _stand_in: stand_in,
-        _stand_in_depth: stand_in_depth,
+        _stand_in: vec![stand_in, stand_in_depth, stand_in_cover, stand_in_cascades],
         groups,
     }
 }
@@ -1651,6 +1851,36 @@ struct Landmark {
     uniform: wgpu::Buffer,
     lines: Vec<crate::landmark::Line>,
     bind_group: wgpu::BindGroup,
+    /// A sphere that holds it, its centre from `origin`, m: which of the
+    /// cascades of the shadow maps it is drawn into.
+    centre: Vec3,
+    radius: f32,
+    /// Twice the least reach of any of its cross-sections, m: no part
+    /// is thinner than that from any side, and in a cascade whose texels
+    /// are no larger nothing of it is faint.
+    thinnest: f32,
+}
+
+/// A sphere that holds a landmark's vertices, as they are before any is
+/// widened: its centre, from the mesh's origin, and its radius.
+fn landmark_bounds(vertices: &[crate::landmark::Vertex]) -> (Vec3, f32) {
+    let low = vertices.iter().map(|v| Vec3::from(v.position)).fold(Vec3::splat(f32::MAX), Vec3::min);
+    let high = vertices.iter().map(|v| Vec3::from(v.position)).fold(Vec3::splat(f32::MIN), Vec3::max);
+    if vertices.is_empty() {
+        return (Vec3::ZERO, 0.0);
+    }
+    ((low + high) / 2.0, (high - low).length() / 2.0)
+}
+
+/// Twice the least reach of a landmark's cross-sections, m: how thin
+/// its thinnest part is seen from any side, at the least.
+fn landmark_thinnest(vertices: &[crate::landmark::Vertex]) -> f32 {
+    vertices
+        .iter()
+        .flat_map(|v| [Vec3::from(v.reach_right).length(), Vec3::from(v.reach_up).length()])
+        .filter(|&reach| reach > 0.0)
+        .fold(f32::MAX, f32::min)
+        * 2.0
 }
 
 /// A terrain tile on the GPU.
@@ -1742,6 +1972,10 @@ pub struct Renderer {
     /// The size of those buffers together, bytes.
     tile_index_bytes: u64,
     frame_buffer: wgpu::Buffer,
+    /// The landmarks' shadow maps' uniform, and the cascades of the
+    /// frame being drawn.
+    cascades_buffer: wgpu::Buffer,
+    cascades: Option<[shadow::Cascade; shadow::CASCADES]>,
     /// The water's uniform: `water::Uniform`.
     water_buffer: wgpu::Buffer,
     /// What the atmosphere is made of: `set_atmosphere`.
@@ -1892,6 +2126,16 @@ impl Renderer {
                 count: None,
             },
             wgpu::BindGroupLayoutEntry {
+                binding: CASCADES_UNIFORM,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
                 binding: WATER_UNIFORM,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
@@ -1915,16 +2159,17 @@ impl Renderer {
             },
         ];
         for (binding, _, _, read) in TABLE_BINDINGS {
-            let sample_type = match read {
-                TableRead::Filtered => wgpu::TextureSampleType::Float { filterable: true },
-                TableRead::Compared => wgpu::TextureSampleType::Depth,
+            let sample_type = if read.is_depth() {
+                wgpu::TextureSampleType::Depth
+            } else {
+                wgpu::TextureSampleType::Float { filterable: true }
             };
             frame_entries.push(wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type,
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                    view_dimension: read.dimension(),
                     multisampled: false,
                 },
                 count: None,
@@ -2120,7 +2365,13 @@ impl Renderer {
             contents: bytemuck::bytes_of(&waves),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer);
+        let cascades_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cascades"),
+            size: size_of::<CascadesUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let paints = paints(&device, &layouts.paint_group, HashMap::new());
         let renderer = Renderer {
@@ -2141,6 +2392,8 @@ impl Renderer {
             tile_indices,
             tile_index_bytes,
             frame_buffer,
+            cascades_buffer,
+            cascades: None,
             atmosphere_buffer,
             tone_buffer,
             water_buffer,
@@ -2175,7 +2428,7 @@ impl Renderer {
         for desc in PASSES.iter().filter(|pass| pass.when == When::Once) {
             let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
             for &draw in desc.draws {
-                self.draw(&mut pass, &self.pipelines, draw, view);
+                self.draw(&mut pass, &self.pipelines, draw, view, desc.layer);
             }
         }
         self.queue.submit([encoder.finish()]);
@@ -2504,6 +2757,9 @@ impl Renderer {
             }),
             uniform,
             lines: mesh.lines.clone(),
+            centre: landmark_bounds(&mesh.vertices).0,
+            radius: landmark_bounds(&mesh.vertices).1,
+            thinnest: landmark_thinnest(&mesh.vertices),
         };
         self.landmarks.insert(key, landmark);
     }
@@ -2595,6 +2851,25 @@ impl Renderer {
             .collect();
         self.queue
             .write_buffer(&self.aircraft.uniform, 0, bytemuck::cast_slice(&nodes));
+        // The landmarks' shadow maps, and where each landmark drawn or
+        // casting a shadow is: once, for every draw of it.
+        let cascades = shadow::cascades(view.camera_pos, view.sun.direction);
+        let cascades_uniform = CascadesUniform {
+            cascades: cascades.map(|c| CascadeUniform {
+                light: c.light.to_cols_array_2d(),
+                texel: [c.texel as f32, 0.0, 0.0, 0.0],
+            }),
+        };
+        self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
+        self.cascades = Some(cascades);
+        let mut placed = std::collections::HashSet::new();
+        for key in view.landmarks.iter().chain(&view.casters) {
+            let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
+            let mut uniform = crate::landmark::uniform(&landmark.lines);
+            let offset = (landmark.origin - view.camera_pos).as_vec3();
+            uniform.offset[..3].copy_from_slice(&offset.to_array());
+            self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
+        }
 
         // What the GPU has sent back since the last frame, and whether
         // there is room to measure this one.
@@ -2626,7 +2901,7 @@ impl Renderer {
                 ..pass_stats(desc, self.config.format, self.config.width, self.config.height)
             };
             for &draw in desc.draws {
-                let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, Some(view));
+                let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, Some(view), desc.layer);
                 drawn.draw_calls += draw_calls;
                 drawn.triangles += triangles;
                 // A count is of the draws of the counted pass, in order.
@@ -2708,6 +2983,13 @@ impl Renderer {
         &held.into_iter().find(|h| h.target == target).expect("the target is one of TARGETS").view
     }
 
+    /// A layer of a target that has several, to draw into.
+    fn layer_of(&self, target: Target, layer: u32) -> &wgpu::TextureView {
+        let held = self.targets.held.iter().chain(&self.tables.held);
+        let held = held.into_iter().find(|h| h.target == target).expect("the target is one of TARGETS");
+        held.layers.get(layer as usize).expect("a target with layers")
+    }
+
     /// Begins a pass of `PASSES`, with its targets cleared. `surface` is
     /// the canvas, for a pass that draws into it.
     fn begin_pass<'e>(
@@ -2718,10 +3000,13 @@ impl Renderer {
         clear: wgpu::Color,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites>,
     ) -> wgpu::RenderPass<'e> {
-        let target = |target: Target| match target {
-            Target::Surface => surface.expect("the canvas, for the pass that draws into it"),
-            held => self.view_of(held),
+        let target = |target: Target| match (target, desc.layer) {
+            (Target::Surface, _) => surface.expect("the canvas, for the pass that draws into it"),
+            (held, Some(layer)) => self.layer_of(held, layer),
+            (held, None) => self.view_of(held),
         };
+        // A shadow map's cover starts with all the light let through.
+        let clear = if is_shadow_map(desc) { wgpu::Color::WHITE } else { clear };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
         // neither is kept.
@@ -2788,7 +3073,7 @@ impl Renderer {
                     // adds nothing.
                     let channel = if n / COUNT_CHANNELS.len() == round { COUNT_CHANNELS[n % COUNT_CHANNELS.len()] } else { wgpu::Color::TRANSPARENT };
                     pass.set_blend_constant(channel);
-                    self.draw(&mut pass, pipelines, draw, Some(view));
+                    self.draw(&mut pass, pipelines, draw, Some(view), desc.layer);
                 }
                 drop(pass);
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -2861,7 +3146,7 @@ impl Renderer {
 
     /// Issues one of a pass's draws with the pipeline `pipelines` has
     /// for it. The tables made once are drawn without a view.
-    fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: Option<&View>) -> Drawn {
+    fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: Option<&View>, layer: Option<u32>) -> Drawn {
         pass.set_pipeline(pipelines.of(draw));
         if draw != Draw::Tonemap {
             pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
@@ -2873,6 +3158,9 @@ impl Renderer {
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
+            Draw::LandmarkShadow | Draw::LandmarkFaint => {
+                self.draw_casters(pass, view.expect("a view"), layer.expect("a cascade"), draw == Draw::LandmarkFaint)
+            }
             Draw::Stars => self.draw_stars(pass),
             Draw::Tonemap => {
                 pass.set_bind_group(0, &self.targets.tonemap_group, &[]);
@@ -2936,14 +3224,34 @@ impl Renderer {
     fn draw_landmarks(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
         let mut drawn = Drawn::default();
         for landmark in view.landmarks.iter().filter_map(|key| self.landmarks.get(key)) {
-            let mut uniform = crate::landmark::uniform(&landmark.lines);
-            let offset = (landmark.origin - view.camera_pos).as_vec3();
-            uniform.offset[..3].copy_from_slice(&offset.to_array());
-            self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
             pass.set_bind_group(1, &landmark.bind_group, &[]);
             pass.set_vertex_buffer(0, landmark.vertices.slice(..));
             pass.set_index_buffer(landmark.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..landmark.index_count, 0, 0..1);
+            drawn.draw_calls += 1;
+            drawn.triangles += landmark.index_count as u64 / 3;
+        }
+        drawn
+    }
+
+    /// The landmarks that cast shadows into cascade `layer` from the
+    /// sun, the cascade as the instance: the parts drawn whole, or with
+    /// `faint` the faint ones, where a landmark has parts thin enough to
+    /// be faint in it.
+    fn draw_casters(&self, pass: &mut wgpu::RenderPass, view: &View, layer: u32, faint: bool) -> Drawn {
+        let mut drawn = Drawn::default();
+        let Some(cascade) = self.cascades.as_ref().map(|cascades| cascades[layer as usize]) else {
+            return drawn;
+        };
+        for landmark in view.casters.iter().filter_map(|key| self.landmarks.get(key)) {
+            let centre = (landmark.origin - view.camera_pos).as_vec3() + landmark.centre;
+            if !shadow::casts_into(&cascade, centre, landmark.radius) || (faint && landmark.thinnest >= cascade.texel as f32) {
+                continue;
+            }
+            pass.set_bind_group(1, &landmark.bind_group, &[]);
+            pass.set_vertex_buffer(0, landmark.vertices.slice(..));
+            pass.set_index_buffer(landmark.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..landmark.index_count, 0, layer..layer + 1);
             drawn.draw_calls += 1;
             drawn.triangles += landmark.index_count as u64 / 3;
         }
@@ -2988,7 +3296,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 25] = [
+        let files: [(&str, &str); 27] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -3010,7 +3318,9 @@ mod tests {
             ("aircraft", include_str!("../shaders/aircraft.wgsl")),
             ("materials", include_str!("../shaders/materials.wgsl")),
             ("paint", include_str!("../shaders/paint.wgsl")),
+            ("parts", include_str!("../shaders/parts.wgsl")),
             ("landmark", include_str!("../shaders/landmark.wgsl")),
+            ("landmark_shadow", include_str!("../shaders/landmark_shadow.wgsl")),
             ("stars", include_str!("../shaders/stars.wgsl")),
             ("meter", include_str!("../shaders/meter.wgsl")),
             ("tonemap", include_str!("../shaders/tonemap.wgsl")),
@@ -3092,7 +3402,23 @@ mod tests {
         let stats: Vec<PassStats> = frame_passes().map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
         let pixels = 1280 * 720;
         let names: Vec<&str> = stats.iter().map(|s| s.name).collect();
-        assert_eq!(names, ["sky view", "aerial perspective", "sun shadow", "aircraft shadow", "scene", "meter", "tonemap"]);
+        assert_eq!(
+            names,
+            [
+                "sky view",
+                "aerial perspective",
+                "sun shadow",
+                "aircraft shadow",
+                "shadow cascade 0",
+                "shadow cascade 1",
+                "shadow cascade 2",
+                "shadow cascade 3",
+                "shadow cascade 4",
+                "scene",
+                "meter",
+                "tonemap"
+            ]
+        );
         assert_eq!(stats[0].pixels, 192 * 108);
         assert_eq!(stats[0].bytes_written, 192 * 108 * 8);
         // Two targets of a row of 32 slices of 32 by 32.
@@ -3103,11 +3429,16 @@ mod tests {
         // shadow map, depth alone.
         assert_eq!(stats[2].bytes_written, 256 * 512 * 8);
         assert_eq!((stats[3].pixels, stats[3].bytes_written), (512 * 512, 512 * 512 * 4));
-        assert_eq!((stats[4].name, stats[4].pixels, stats[4].samples), ("scene", pixels, 4));
-        assert_eq!(stats[4].bytes_written, pixels * (4 * 8 + 4 * 4 + 8));
-        assert_eq!((stats[5].pixels, stats[5].bytes_written), (1, 4));
-        assert_eq!((stats[6].pixels, stats[6].samples), (pixels, 1));
-        assert_eq!(stats[6].bytes_written, pixels * 4);
+        // Each cascade one layer of 2048 by 2048: 16-bit depth and the
+        // cover's byte.
+        for cascade in &stats[4..9] {
+            assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
+        }
+        assert_eq!((stats[9].name, stats[9].pixels, stats[9].samples), ("scene", pixels, 4));
+        assert_eq!(stats[9].bytes_written, pixels * (4 * 8 + 4 * 4 + 8));
+        assert_eq!((stats[10].pixels, stats[10].bytes_written), (1, 4));
+        assert_eq!((stats[11].pixels, stats[11].samples), (pixels, 1));
+        assert_eq!(stats[11].bytes_written, pixels * 4);
     }
 
     #[test]

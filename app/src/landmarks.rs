@@ -73,6 +73,10 @@ pub async fn open() -> Result<Shared, JsValue> {
 #[derive(Default)]
 pub struct Selection {
     pub draws: Vec<Level>,
+    /// What casts a shadow into the picture, in sight or not: every
+    /// landmark near enough, at the level it is drawn at when in sight
+    /// (`render::shadow`).
+    pub casters: Vec<Level>,
     /// Levels to fetch, most wanted first.
     pub fetch: Vec<Level>,
     /// Whether every landmark in sight is drawn at the level it should be.
@@ -83,15 +87,29 @@ pub struct Selection {
     pub fetch_paint: Vec<usize>,
 }
 
-/// The level of an entry to draw from `eye`, if any of it can be seen.
-fn wanted(entry: &Entry, eye: &Eye) -> Option<usize> {
-    if !eye.sees(entry.centre(), entry.radius) {
-        return None;
-    }
+/// The level of an entry to draw from `eye`, if any of it is large
+/// enough to be drawn from there, and whether it is in sight. A level
+/// follows from the distance alone, so that a landmark that comes into
+/// sight is drawn at the level its shadow was cast from.
+fn wanted(entry: &Entry, eye: &Eye) -> Option<(usize, bool)> {
     let focal = eye.pixels / (2.0 * (eye.fov_y / 2.0).tan());
-    let per_metre = focal / entry.distance(eye.position).max(1.0);
-    entry.visible(per_metre).then(|| entry.level(per_metre))
+    let distance = entry.distance(eye.position);
+    let per_metre = focal / distance.max(1.0);
+    let seen = eye.sees(entry.centre(), entry.radius);
+    // Out of sight, it matters only for its shadow, which the farthest
+    // cascade holds; and only if what it shades is in the picture, which
+    // is never decided here: the cascades reach all round.
+    let casts = distance <= SHADOW_REACH;
+    (entry.visible(per_metre) && (seen || casts)).then(|| (entry.level(per_metre), seen))
 }
+
+/// How far from the camera a landmark can cast a shadow that is drawn,
+/// m: to the corners of the farthest cascade's cube, and on by the
+/// length of the shadow of a structure 100 m high with the sun 5 degrees
+/// up, which could fall into the cube from outside it. A landmark
+/// farther than that casts no shadow, though with the sun lower its
+/// shadow could reach the cube.
+const SHADOW_REACH: f64 = render::shadow::CASCADE_REACH[render::shadow::CASCADES - 1] * 1.733 + 1143.0;
 
 /// How many frames a level may go undrawn before its mesh is dropped.
 const KEEP_FRAMES: u64 = 600;
@@ -106,9 +124,9 @@ impl Landmarks {
         let mut out = Selection { complete: true, ..Selection::default() };
         let mut painted: Vec<(f64, usize)> = Vec::new();
         for (n, entry) in self.index.landmarks.iter().enumerate() {
-            let Some(level) = wanted(entry, eye) else { continue };
+            let Some((level, seen)) = wanted(entry, eye) else { continue };
             // What it lays on the ground is drawn whenever any of it is.
-            if entry.paint.is_some() {
+            if seen && entry.paint.is_some() {
                 if self.sheets_held.contains(&n) {
                     painted.push((entry.distance(eye.position), n));
                 } else if !self.sheets_failed.contains(&n) {
@@ -121,7 +139,10 @@ impl Landmarks {
             // rather than a finer.
             let nearest = (level..entry.levels.len()).find(held).or_else(|| (0..level).rev().find(held));
             if let Some(drawn) = nearest {
-                out.draws.push((n, drawn));
+                if seen {
+                    out.draws.push((n, drawn));
+                }
+                out.casters.push((n, drawn));
             }
             if nearest != Some(level) {
                 let missing = !self.failed.contains(&(n, level));

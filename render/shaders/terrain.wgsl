@@ -1,7 +1,7 @@
 // The ground: terrain tiles as meshes, coloured by height and slope until
 // there is imagery, with the roads on it (roads.wgsl), an airport's
 // pavement and its paint over those (paint.wgsl), water (water.wgsl),
-// and the shadows of the hills and of the aircraft.
+// and the shadows of the hills, of the aircraft and of the landmarks.
 
 struct Tile {
     // The tile's origin relative to the camera.
@@ -208,7 +208,7 @@ fn fs(in: VsOut) -> FsOut {
 
     let normal = normalize(in.normal);
     let steepness = 1.0 - dot(normal, up);
-    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position);
+    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0);
 
     let light = lighting_of(in.sun, in.moon, in.sky, up);
 

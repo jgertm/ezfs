@@ -459,6 +459,13 @@ pub struct Record {
     /// page counts it only when asked to, with `?overdraw`.
     pub overdraw: Option<f64>,
     pub fragment_operations: Option<u64>,
+    /// Of `triangles` and `draw_calls`, those of the landmarks' shadow
+    /// maps: `perf::Counts::shadow_triangles`. Absent from records older
+    /// than the maps.
+    #[serde(default)]
+    pub shadow_triangles: u64,
+    #[serde(default)]
+    pub shadow_draw_calls: u32,
     /// The frame pass by pass and draw by draw: `perf::Pass`, `perf::Draw`.
     pub passes: Vec<perf::Pass>,
     pub draws: Vec<perf::Draw>,
@@ -496,6 +503,8 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
         bytes_written: counts.bytes_written(),
         overdraw: counts.overdraw().map(|overdraw| (overdraw * 1000.0).round() / 1000.0),
         fragment_operations: counts.fragment_operations().map(|operations| operations.round() as u64),
+        shadow_triangles: counts.shadow_triangles(),
+        shadow_draw_calls: counts.shadow_draw_calls(),
         passes: counts.passes.clone(),
         draws: counts.draws.clone(),
         predicted: predicted.collect(),
@@ -510,6 +519,8 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
 pub struct Budget {
     pub triangles: u64,
     pub draw_calls: u32,
+    pub shadow_triangles: u64,
+    pub shadow_draw_calls: u32,
     pub memory_mib: u64,
     pub bytes_written: u64,
     pub overdraw: f64,
@@ -541,6 +552,8 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
     };
     limit("triangles", Some(record.triangles as f64), budget.triangles as f64);
     limit("draw_calls", Some(record.draw_calls as f64), budget.draw_calls as f64);
+    limit("shadow_triangles", Some(record.shadow_triangles as f64), budget.shadow_triangles as f64);
+    limit("shadow_draw_calls", Some(record.shadow_draw_calls as f64), budget.shadow_draw_calls as f64);
     limit("memory_mib", Some(record.memory_mib as f64), budget.memory_mib as f64);
     limit("bytes_written", Some(record.bytes_written as f64), budget.bytes_written as f64);
     limit("overdraw", record.overdraw, budget.overdraw);
@@ -719,6 +732,8 @@ mod tests {
     const BUDGET: Budget = Budget {
         triangles: 2_500_000,
         draw_calls: 300,
+        shadow_triangles: 100,
+        shadow_draw_calls: 10,
         memory_mib: 400,
         bytes_written: 60_000,
         overdraw: 2.0,
@@ -776,7 +791,8 @@ mod tests {
 
     #[test]
     fn each_limit_is_held() {
-        let record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
+        let mut record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
+        (record.shadow_triangles, record.shadow_draw_calls) = (42, 3);
         let over = |budget: Budget| check(&record, &budget).over;
         let named = |budget: Budget, name: &str| {
             let over = over(budget);
@@ -784,6 +800,8 @@ mod tests {
         };
         named(Budget { triangles: 2_000_000, ..BUDGET }, "triangles");
         named(Budget { draw_calls: 200, ..BUDGET }, "draw_calls");
+        named(Budget { shadow_triangles: 41, ..BUDGET }, "shadow_triangles");
+        named(Budget { shadow_draw_calls: 2, ..BUDGET }, "shadow_draw_calls");
         named(Budget { memory_mib: 299, ..BUDGET }, "memory_mib");
         named(Budget { bytes_written: 59_999, ..BUDGET }, "bytes_written");
         named(Budget { overdraw: 1.6, ..BUDGET }, "overdraw");

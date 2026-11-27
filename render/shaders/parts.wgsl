@@ -1,0 +1,107 @@
+// What the landmarks' draws share: the mesh's uniform, its vertices, and
+// how a part thinner than what is drawn whole is widened to it and
+// faded. landmark.wgsl draws them as the camera sees them, where that is
+// a pixel; landmark_shadow.wgsl as the sun does, into the cascades of
+// its shadow maps, where it is a texel (render/src/shadow.rs).
+
+struct Landmark {
+    // The mesh's origin relative to the camera; w: how many lines.
+    offset: vec4f,
+    lines: array<PaintedLine, MAX_LINES>,
+}
+
+@group(1) @binding(0) var<uniform> landmark: Landmark;
+
+struct VsIn {
+    // Relative to the mesh's origin.
+    @location(0) position: vec3f,
+    // How far the cross-section the vertex is part of reaches from its
+    // middle, along its two axes.
+    @location(1) reach_right: vec3f,
+    @location(2) reach_up: vec3f,
+    // xy: where the vertex is in the cross-section, -1 to 1 of each
+    // reach. z: half the part's length along its axis, m.
+    @location(3) place: vec3f,
+    // xyz: the surface normal. w: how much of the sky the vertex sees.
+    @location(4) normal_light: vec4f,
+    // Along and across, m.
+    @location(5) texture: vec2f,
+    @location(6) material: u32,
+}
+
+// The vertex's place in its cross-section, from the middle of it.
+fn from_middle(in: VsIn) -> vec3f {
+    return in.place.x * in.reach_right + in.place.y * in.reach_up;
+}
+
+// The axis the part runs along.
+fn part_axis(in: VsIn) -> vec3f {
+    return normalize(cross(in.reach_up, in.reach_right) + vec3f(1e-12, 0.0, 0.0));
+}
+
+// How far the part reaches either way from its middle across a line of
+// sight `sight`, square to its axis: half its thickness as seen from
+// there. `aside` is a direction across the sight for a part seen end on.
+fn half_thickness(in: VsIn, sight: vec3f, aside: vec3f) -> f32 {
+    var thin = cross(part_axis(in), sight);
+    if dot(thin, thin) < 1e-8 {
+        thin = aside;
+    }
+    thin = normalize(thin);
+    return abs(dot(in.reach_right, thin)) + abs(dot(in.reach_up, thin));
+}
+
+// How much of what is drawn whole a part of half thickness `half` covers
+// when it is widened to it: 1 if it is at least that thick, its share if
+// less, faded out as it comes to nothing.
+fn coverage(half: f32, whole: f32) -> f32 {
+    if half <= 0.0 {
+        return 1.0;
+    }
+    let widen = max(1.0, 0.5 * whole / half);
+    return smoothstep(GONE, 2.0 * GONE, 2.0 * half / whole) / widen;
+}
+
+// A vertex of a part as drawn when the least that is drawn whole is
+// `whole` metres across, seen along `sight` from far enough for it to
+// be the same for the whole part: where it is moved to, and how much
+// of what it is drawn over the part really covers.
+struct Widened {
+    moved: vec3f,
+    cover: f32,
+}
+
+// Two directions across the line of sight: `thin`, square to the part's
+// axis too, in which the part is as thick as its cross-section, and
+// `long`, in which it is as long as it is seen. It is widened to half of
+// `whole` either side of its middle where it is less; the length is
+// widened only where the whole part is shorter than that, as a pole seen
+// from above is. `aside` is a direction across the sight for a part
+// seen end on.
+fn widened(in: VsIn, sight: vec3f, whole: f32, aside: vec3f) -> Widened {
+    let axis = part_axis(in);
+    var thin = cross(axis, sight);
+    if dot(thin, thin) < 1e-8 {
+        thin = aside;
+    }
+    thin = normalize(thin);
+    let long = cross(sight, thin);
+    let half_thin = abs(dot(in.reach_right, thin)) + abs(dot(in.reach_up, thin));
+    let half_long_section = abs(dot(in.reach_right, long)) + abs(dot(in.reach_up, long));
+    let half_long_axis = in.place.z * abs(dot(axis, long));
+
+    var widen = 1.0;
+    var lengthen = 1.0;
+    var cover = 1.0;
+    if half_thin > 0.0 {
+        widen = max(1.0, 0.5 * whole / half_thin);
+        cover = coverage(half_thin, whole);
+    }
+    if half_long_section > 0.0 {
+        lengthen = max(1.0, (0.5 * whole - half_long_axis) / half_long_section);
+        cover *= (half_long_axis + half_long_section) / (half_long_axis + lengthen * half_long_section);
+    }
+    let middle = from_middle(in);
+    let moved = (widen - 1.0) * dot(middle, thin) * thin + (lengthen - 1.0) * dot(middle, long) * long;
+    return Widened(moved, cover);
+}

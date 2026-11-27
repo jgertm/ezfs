@@ -17,6 +17,7 @@ pub mod landmark;
 pub mod metering;
 pub mod paint;
 pub mod shader;
+pub mod shadow;
 pub mod terrain;
 pub mod water;
 pub mod waves;
@@ -32,7 +33,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 25] = [
+pub const SHADERS: [&str; 27] = [
     "common",
     "atmosphere",
     "lut",
@@ -54,7 +55,9 @@ pub const SHADERS: [&str; 25] = [
     "aircraft",
     "materials",
     "paint",
+    "parts",
     "landmark",
+    "landmark_shadow",
     "stars",
     "meter",
     "tonemap",
@@ -261,6 +264,9 @@ pub struct View {
     pub terrain: Vec<TileDraw>,
     /// The landmarks to draw: the keys their meshes were uploaded under.
     pub landmarks: Vec<u64>,
+    /// The landmarks whose shadows are cast, in sight or not: those near
+    /// enough for their shadows to be in the picture (`shadow`).
+    pub casters: Vec<u64>,
     /// The sheets of pavement and paint to lay on the ground, the
     /// nearest first: the keys they were uploaded under.
     pub paints: Vec<u64>,

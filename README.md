@@ -648,7 +648,8 @@ holds what drawing it asks of the GPU:
 | `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it |
 | `draws[].coverage` | how many times over the picture that draw was shaded |
 | `overdraw` | the same for the scene's pass as a whole: 1 is every sample shaded once |
-| `fragment_operations` | shader operations run per frame: coverage times pixels times shader size, summed |
+| `shadow_triangles`, `shadow_draw_calls` | of the frame's, those drawing the landmarks' shadow maps, the passes `shadow cascade *` |
+| `fragment_operations` | shader operations run per frame: coverage times pixels times shader size, summed; the shadow maps' draws, whose shading is not counted, left out |
 | `predicted` | GPU time on each benchmarked device; see below |
 
 Coverage is counted by the page itself, with `?overdraw` in its address:
@@ -757,12 +758,13 @@ change; the rest every frame:
 | aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and light let through | 2 × 1024×32 |
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera | 256×512 |
 | aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
+| shadow cascade 0 to 4 | every frame | the landmarks from the sun, one cascade each: the parts drawn whole into the depth, then the faint ones into the share of the light let through | a layer each of 5 × 2048×2048, 16-bit depth and a byte |
 | scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, then the stars | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
 | meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
 | tonemap | every frame | the scene through night vision and the tone curve | the canvas |
 
 All the tables are 16-bit floats. Every pass is a full-screen triangle
-in a fragment shader but the scene's and the aircraft's shadow map. That,
+in a fragment shader but the scene's and the shadow maps. That,
 and the meter's 8-bit pixel, were for WebGL2, which had no compute
 shaders and could not read a float target back; since it was removed
 they are free to change, and have not been yet.
@@ -906,13 +908,60 @@ they are free to change, and have not been yet.
   instead of cascaded shadow maps of the terrain, which would draw its
   quarter of a thousand tiles and two million triangles again every
   frame. What it misses: terrain finer than 60 m does not cast shadows,
-  nor terrain more than 46 km towards the sun, and nothing but the
-  aircraft casts a shadow on the aircraft but the terrain.
+  nor terrain more than 46 km towards the sun.
+- **The landmarks' shadows** (`render/src/shadow.rs`,
+  `render/shaders/landmark_shadow.wgsl`, `landmark_shadow` in
+  common.wgsl) fall on the ground, the water, the aircraft, other
+  landmarks and themselves, from five cascaded shadow maps: cubes about
+  the camera reaching 25 m, 150 m, 900 m, 5.4 km and 24 km along each
+  axis, 2048 texels across, so 2.4 cm to 23 m a texel, the landmarks
+  drawn into each from the sun. A point is shaded from the finest
+  cascade that holds it, nine compared taps of its depth a texel apart,
+  blended into the next over the outer part of each and to nothing over
+  the outer part of the last.
+  - *Still as the camera moves.* A cube's size depends on nothing that
+    turns with the camera, its axes on the sun and the earth, and its
+    centre moves in whole texels, reckoned in the earth's axes in f64:
+    a point of the world lands on the same place in a texel from every
+    camera, and the edges a map draws do not crawl
+    (`the_texels_stay_where_they_are_as_the_camera_moves`). Cubes about
+    the camera, not about the slices of the frustum they serve: with the
+    cockpit's 70 degrees the sphere about a slice is the larger.
+  - *Thin parts.* In the camera's picture a part thinner than a pixel is
+    widened to one and drawn as much fainter; in a shadow map, the same
+    to a texel (`widened` in `parts.wgsl`, shared by both). A part drawn
+    whole goes into the depth; a faint one, which a depth cannot hold,
+    into a second layer, the share of the sunlight let through,
+    multiplied over every faint part in front of the nearest whole one
+    and tested against it. So a pole's shadow on the deck from 2 km is a
+    faint band, as the pole is a faint line, and like the pole it
+    neither flickers nor pops. A faint part takes out of its own light
+    what it let through itself, or it would shade itself.
+  - *Who casts.* The page hands the renderer every landmark near enough
+    for its shadow to be in a cascade, in sight or not, at the level of
+    detail its distance asks for, which is the level it is drawn at when
+    in sight (`app/src/landmarks.rs`), and the renderer draws each into
+    the cascades its sphere can shade. Something towards the sun from a
+    cube is drawn on its face.
+  - *Not shading oneself.* What is in the maps, the landmarks, is pushed
+    back from the sun as it slopes away from it when drawn, and looked
+    up a texel out along its normal as far as it slopes from the
+    sunlight (Holbert's normal offset). The terrain, the water and the
+    aircraft are in no map and are looked up where they are.
+  - *Flicker,* measured with the clips (Clips, above), with the
+    aircraft hidden, against the same scenes with these shadows off:
+    the share of pixels that flicker is the same to a few tenths of a
+    percent (`kpao-ramp` rolling along the hangars 9.4 and 9.7,
+    `dumbarton-low` over waves 7.3 and 7.5, `kpao-above`,
+    `kpao-downwind` and `dumbarton-south` 1.29, 0.36 and 0.22 with and
+    1.29, 0.36 and 0.25 without).
+- **The aircraft's shadow**, on itself, the ground, the water and the
+  landmarks, is from its own map. The landmarks' shadows fall on it.
 - **Landmarks** (`render/src/landmark.rs`, `render/shaders/landmark.wgsl`,
   `materials.wgsl`; Landmarks, below) are meshes a generator made, lit
   by `lit` like everything else, with the sun's and the sky's light and
   the haze worked out at their vertices as the terrain's are, in the
-  shadow of the hills and of the aircraft.
+  shadow of the hills, of the aircraft and of the landmarks.
   - *Thin parts fade by what they cover.* A pole is 0.25 m thick and
     from 20 km the whole bridge is a tenth of a pixel. Every vertex
     carries the cross-section it is part of; where that comes to less
@@ -933,10 +982,21 @@ they are free to change, and have not been yet.
     share of each pixel they cover.
   - *Roads* are not landmarks: they are drawn by the terrain's shader
     (Roads, below).
-  - *Light under a deck.* The generator gives each vertex the share of
-    the sky it sees (under a deck, little), and the sky's light on it is
-    that much less. This is worked out from the shape in the build, not
-    by the renderer.
+  - *Ambient occlusion, baked.* The sky's light on a vertex is the share
+    of the sky it sees past the landmark itself: under a deck, little;
+    in the corner of a girder's web and flange, at a column's foot,
+    between rows of hangars, less. The build works it out for every
+    vertex of every level of detail from that level's triangles
+    (`landmark/src/occlusion.rs`): 128 rays on a fixed spiral over the
+    hemisphere the surface faces, as many in each part as the cosine
+    law gives it, through a bounding volume hierarchy; of those that go
+    upwards, the share that leaves the landmark. A floor under a deck
+    10 m wide and 10 m up sees 0.553 of the sky, as the view factor of
+    an endless strip says (`under_a_deck_little_of_the_sky_is_seen`).
+    It is kept in the mesh, a byte a vertex (`landmark::mesh`), and the
+    generator's own estimate, a deck taken as endless and level, is
+    only its first draft. About two minutes of the build for the bridge,
+    once.
 - **Exposure** follows a light meter, as an eye adapts
   (`render/src/metering.rs`). The meter, read back a few frames late,
   gives the picture's log-average luminance and the illuminance where the
@@ -1006,9 +1066,8 @@ they are free to change, and have not been yet.
   the GPU a few frames late and are never waited for. The page shows the
   totals; Performance, above, says what is done with them.
 
-Not there yet: ambient occlusion (but for what landmarks bring with
-them, above); shadows cast by landmarks, on the water, the ground or
-themselves; the samples of the scene are averaged
+Not there yet: ambient occlusion but the landmarks' own, above: none on
+the ground, the water or the aircraft; the samples of the scene are averaged
 before the tone curve, so an edge against something far brighter, such
 as the sun's disc, is not smoothed.
 
@@ -1391,12 +1450,29 @@ hidden in the code: the module named says the same.
 - **Landmarks** (`landmark/`, `surveyor/`, `modeller/`; Landmarks,
   below). One bridge is drawn; nothing is flown into yet: a landmark
   has no collision shape, and an aircraft flies through it.
-  - A landmark casts no shadow, on the water, the ground or itself: the
-    renderer's shadows are the terrain's heightfield, 60 m to a sample,
-    and the aircraft's map. Piers under a deck are sunlit, and nothing
-    darkens the water under a bridge. Only the sky's light is less under
-    a deck, by a share worked out in the build for a deck endless along
-    and level.
+  - A landmark's shadow reaches 24 km from the camera and no farther,
+    fading out from 19 km to 23 km along the cascade's axes: a deck 12 m wide is under a pixel from
+    there. A landmark more than 42.7 km off casts none at all, though
+    with the sun under 5 degrees one 100 m high could shade the farthest
+    cascade from there (`SHADOW_REACH`, `app/src/landmarks.rs`).
+  - The shadows' edges are as sharp as a cascade's texels and its
+    filter make them, three or four texels: 7 cm close by to some 80 m
+    at 20 km. The sun's own penumbra, a hundredth of the distance from
+    what casts the shadow, is not drawn: a deck's shadow on the water
+    15 m under it should blur over 14 cm, and is as sharp as the
+    cascade. Within 150 m the cascades' texels are up to three of the
+    cockpit's pixels, and an edge along a texel row steps.
+  - The sky a landmark's vertex sees is reckoned from the landmark
+    alone: the terrain hides none of it, nor do other landmarks, and
+    the ground and the water under a deck are lit by as much sky as in
+    the open, as is the aircraft under one. The light from the ground on
+    a deck's underside is not lessened either. The bake is per vertex,
+    so it is as coarse as the mesh: a long face with no vertices between
+    its ends is shaded from them.
+  - A part's thinness in a shadow map is reckoned square to its axis
+    and the sunlight, as in the picture; a faint part behind another
+    faint one, from the sun, is shaded by it as well as the other way
+    round.
   - A bridge is drawn by day. It has no lights: street lights,
     obstruction and navigation lights are not made, and nothing of a
     landmark is mirrored in the water.
@@ -1567,9 +1643,10 @@ hidden in the code: the module named says the same.
     - FAA positions are read as NAD 83(2011): the record does not say
       which adjustment of NAD 83 a survey used (`landmark/src/faa.rs`).
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
-  terrain more than 46 km away towards the sun; the moon casts none; only
-  the aircraft and the terrain cast shadows on the aircraft. Buildings
-  cast none: a hangar stands on sunlit pavement on every side.
+  terrain more than 46 km away towards the sun; the terrain is in none of
+  the shadow maps, so a levee or a building's lidar ground casts no
+  shadow of its own; the moon casts none. Buildings' shadows: Landmarks,
+  above.
 - **Exposure**: the eye's quick adaptation is modelled, its slow dark
   adaptation over tens of minutes is not. How much of Ferwerda's
   darkening of night is shown, three quarters, is a choice for a display
@@ -1685,8 +1762,7 @@ percent of real time, and allocates nothing.
 
 Not there yet: the model has no cabin interior, so the cockpit view shows
 only what is outside the fuselage; the glazing is opaque; the propeller is
-drawn as blades at every speed, not as a disc; and the aircraft casts no
-shadow on itself.
+drawn as blades at every speed, not as a disc.
 
 ## Terrain in the simulator
 

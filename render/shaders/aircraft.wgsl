@@ -57,11 +57,11 @@ fn fs(in: VsOut) -> FsOut {
     let surface = Surface(in.color, in.surface.x, in.surface.y, 0.04);
     let up = frame.up.xyz;
     let normal = normalize(in.normal);
-    // In the shadow of the hills, and of itself: the point is moved a
+    // In the shadow of the hills, of the landmarks, and of itself: the point is moved a
     // little out along its normal so as not to shadow itself where it
     // faces the sun.
     let sunlit = terrain_shadow(in.position, frame.up.w + dot(in.position, up))
-        * aircraft_shadow(in.position + normal * 0.02);
+        * aircraft_shadow(in.position + normal * 0.02) * landmark_shadow(in.position, normal, 0.0, 0.0);
     let light = lighting(camera_radius() - ground_radius() + dot(in.position, up), up);
     let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
     let haze = haze(in.clip.xy, normalize(in.position), length(in.position));
