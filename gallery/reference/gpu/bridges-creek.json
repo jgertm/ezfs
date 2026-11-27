@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1347661,
+  "triangles": 1326871,
   "draw_calls": 225,
-  "memory_mib": 412,
+  "memory_mib": 405,
   "bytes_written": 133900292,
-  "overdraw": 1.882,
-  "fragment_operations": 8870513534,
-  "shadow_triangles": 37592,
+  "overdraw": 1.855,
+  "fragment_operations": 8914402890,
+  "shadow_triangles": 32320,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 7952,
+      "triangles": 4726,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 1,
-      "triangles": 7952,
+      "triangles": 4726,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 1,
-      "triangles": 7952,
+      "triangles": 9132,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 208,
-      "triangles": 1310063,
+      "triangles": 1294545,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -261,7 +261,7 @@
       "operations": 4380,
       "texture_reads": 27,
       "coverage": 1.44,
-      "work": 5616.0
+      "work": 5676.0
     },
     {
       "name": "aircraft",
@@ -292,8 +292,8 @@
       "pass": "scene",
       "operations": 1317,
       "texture_reads": 12,
-      "coverage": 0.038,
-      "work": 1459.0
+      "coverage": 0.011,
+      "work": 1515.0
     },
     {
       "name": "stars",

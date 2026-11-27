@@ -2,19 +2,19 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
-    "driver": "NVIDIA 595.84.0.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002486)), NVIDIA-595.104.2.0)",
+    "driver": "NVIDIA 595.104.2.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1454293,
-  "draw_calls": 254,
-  "memory_mib": 437,
+  "triangles": 1390605,
+  "draw_calls": 253,
+  "memory_mib": 427,
   "bytes_written": 133900292,
-  "overdraw": 1.929,
-  "fragment_operations": 10112235902,
-  "shadow_triangles": 34802,
-  "shadow_draw_calls": 12,
+  "overdraw": 1.927,
+  "fragment_operations": 10111046116,
+  "shadow_triangles": 23410,
+  "shadow_draw_calls": 11,
   "passes": [
     {
       "name": "sky view",
@@ -58,8 +58,8 @@
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 1,
-      "triangles": 8882,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 11928,
+      "triangles": 9418,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 236,
-      "triangles": 1419485,
+      "triangles": 1367189,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -261,7 +261,7 @@
       "operations": 4380,
       "texture_reads": 27,
       "coverage": 1.853,
-      "work": 5150.0
+      "work": 5151.0
     },
     {
       "name": "aircraft",
@@ -292,8 +292,8 @@
       "pass": "scene",
       "operations": 1317,
       "texture_reads": 12,
-      "coverage": 0.003,
-      "work": 1586.0
+      "coverage": 0.001,
+      "work": 1614.0
     },
     {
       "name": "stars",

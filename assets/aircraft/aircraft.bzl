@@ -41,6 +41,11 @@ load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
+# Renders for looking at a model while working on it. Nothing is built
+# from them, and each takes a minute of eight cores, so they are built
+# only when asked for by name: `bazelisk build //assets/aircraft/pc21:pc21_preview`.
+PICTURES_FOR_PEOPLE = ["manual"]
+
 def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, extra_poses, details, max_triangles):
     glb = name + ".glb"
     blender_model(
@@ -56,6 +61,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
         model = glb,
         views = ["quarter", "rear_quarter", "side", "top", "front"],
         visibility = visibility,
+        tags = PICTURES_FOR_PEOPLE,
     )
     # The picture the aircraft chooser shows (app/src/menus.rs): the
     # quarter view at the size it is shown, 120 by 72 CSS pixels, at
@@ -79,6 +85,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
         views = ["quarter", "rear_quarter"],
         pose = deflected_pose,
         visibility = visibility,
+        tags = PICTURES_FOR_PEOPLE,
     )
     blender_render(
         name = name + "_four_view",
@@ -86,6 +93,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
         views = ["side", "top", "front", "quarter"],
         sheet = True,
         visibility = visibility,
+        tags = PICTURES_FOR_PEOPLE,
     )
     for pose_name, controls in extra_poses.items():
         blender_render(
@@ -95,6 +103,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
             pose = dict([control.split("=", 1) for control in controls]),
             sheet = True,
             visibility = visibility,
+            tags = PICTURES_FOR_PEOPLE,
         )
     for detail, nodes in details.items():
         blender_render(
@@ -103,6 +112,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
             focus = nodes,
             views = ["quarter", "side", "top", "front"],
             visibility = visibility,
+            tags = PICTURES_FOR_PEOPLE,
         )
     py_test(
         name = name + "_model_test",

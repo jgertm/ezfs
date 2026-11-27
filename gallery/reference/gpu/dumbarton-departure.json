@@ -2,19 +2,19 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
-    "driver": "NVIDIA 595.84.0.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002486)), NVIDIA-595.104.2.0)",
+    "driver": "NVIDIA 595.104.2.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2475602,
-  "draw_calls": 244,
-  "memory_mib": 433,
+  "triangles": 2397936,
+  "draw_calls": 242,
+  "memory_mib": 418,
   "bytes_written": 133900292,
-  "overdraw": 1.203,
-  "fragment_operations": 5788939338,
-  "shadow_triangles": 44584,
-  "shadow_draw_calls": 13,
+  "overdraw": 1.202,
+  "fragment_operations": 5789362353,
+  "shadow_triangles": 23016,
+  "shadow_draw_calls": 11,
   "passes": [
     {
       "name": "sky view",
@@ -50,16 +50,16 @@
     },
     {
       "name": "shadow cascade 0",
-      "draw_calls": 1,
-      "triangles": 2430,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 1,
-      "triangles": 2430,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 19328,
+      "triangles": 2620,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 225,
-      "triangles": 2431012,
+      "triangles": 2374914,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -261,7 +261,7 @@
       "operations": 4380,
       "texture_reads": 27,
       "coverage": 0.679,
-      "work": 7017.0
+      "work": 7020.0
     },
     {
       "name": "aircraft",
@@ -292,8 +292,8 @@
       "pass": "scene",
       "operations": 1317,
       "texture_reads": 12,
-      "coverage": 0.007,
-      "work": 1590.0
+      "coverage": 0.006,
+      "work": 1592.0
     },
     {
       "name": "stars",

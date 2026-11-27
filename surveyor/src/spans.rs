@@ -364,6 +364,26 @@ fn decks(ways: &[Mapped], chains: Vec<Chain>) -> Vec<Deck> {
     out
 }
 
+/// The shortest bridge of a road or a railway that is made a deck, m:
+/// chosen. A culvert or a street over a creek is a few metres of road
+/// at the ground's height, which from the air is the road; under 30 m
+/// were 8,269 of the bay area's 15,558 decks and 15 % of their length.
+const MIN_ROAD: f64 = 30.0;
+
+/// The shortest bridge of a path, a cycleway or a track that is made a
+/// deck, m: chosen. A footbridge is 2 to 4 m wide; one over a freeway
+/// is 100 m and more and stands out, one over a ditch does not.
+const MIN_PATH: f64 = 100.0;
+
+/// The shortest bridge of a class that is made a deck. A shorter one's
+/// way is drawn on the ground, like any bridge of no deck (`paver`).
+fn shortest(class: Class) -> f64 {
+    match class {
+        Class::Track | Class::Cycleway | Class::Footway | Class::Path => MIN_PATH,
+        _ => MIN_ROAD,
+    }
+}
+
 fn length(deck: &Deck) -> f64 {
     deck.axis.last()
 }
@@ -604,6 +624,10 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
     let landmarks = decks.len();
     decks.retain(|d| !d.chain.ways.iter().map(|&(w, _)| ways[w].id).chain(d.absorbed.iter().copied()).any(|id| given.taken.contains(&id)));
     notes.push(format!("{} decks left to the landmarks", landmarks - decks.len()));
+    // Small bridges stay on the ground: see `MIN_ROAD` and `MIN_PATH`.
+    let large = decks.len();
+    decks.retain(|d| length(d) >= shortest(d.described.class));
+    notes.push(format!("{} decks too short to be made, drawn on the ground", large - decks.len()));
     notes.push(format!("{} decks taken into others beside them, {} left", before - decks.len(), decks.len()));
     let step = given.step;
     let height = |lat: f64, lon: f64| given.ground.height(lat, lon).ok_or(format!("no terrain at {lat}, {lon}"));
