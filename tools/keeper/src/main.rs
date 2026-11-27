@@ -45,7 +45,10 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 1;
+pub const GENERATION: u32 = 2;
+
+/// The models the shared pool rents: the RTX 30 series.
+pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
 
 /// The driver branch the keeper rents: the one with the most RTX 3060
 /// offers, over eleven listings in half an hour on 2026-11-27, and the
@@ -120,10 +123,11 @@ pub struct Config {
     #[arg(long, global = true)]
     state: Option<PathBuf>,
 
-    /// The GPU model to rent, as vast.ai names it. Pictures differ
-    /// between models, so there is one, and its references are
-    /// gallery/reference/gpu/.
-    #[arg(long, global = true, default_value = "RTX 3060")]
+    /// The GPU models to rent, as vast.ai names them, comma-separated:
+    /// the RTX 30 series, one architecture and one driver, so that a
+    /// worker can be had. The references in gallery/reference/gpu/ were
+    /// drawn on an RTX 3060.
+    #[arg(long, global = true, default_value = GPUS)]
     gpu: String,
 
     /// The NVIDIA driver branch to rent, or with --driver-policy prefer
@@ -135,7 +139,9 @@ pub struct Config {
     #[arg(long, global = true, default_value = DRIVER)]
     driver: String,
 
-    #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Require)]
+    /// Prefer: on 2026-11-27 requiring the branch left no offer at all
+    /// and every checkout's remote actions failed.
+    #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Prefer)]
     driver_policy: DriverPolicy,
 
     /// The most actions the shared worker runs at once; 0 for one for
@@ -149,8 +155,8 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 20)]
     max_action_minutes: u64,
 
-    /// The GPU model of the bench pool. Default: --gpu.
-    #[arg(long, global = true)]
+    /// The GPU model of the bench pool: one, so that timings compare.
+    #[arg(long, global = true, default_value = "RTX 3060")]
     bench_gpu: Option<String>,
 
     /// The driver branch of the bench pool, or "any". Default: --driver.
@@ -235,8 +241,10 @@ pub struct Config {
     min_upload_mb_per_s: f64,
 
     /// Minutes without remote work after which the shared instance is
-    /// destroyed.
-    #[arg(long, global = true, default_value_t = 15.0)]
+    /// destroyed. A day: a good worker is hard to find (few offers of
+    /// the driver, slow uploads, minutes to come up) and cheap to keep,
+    /// about $2 a day.
+    #[arg(long, global = true, default_value_t = 1440.0)]
     idle_minutes: f64,
 
     /// Seconds a host has to come up, from renting until NativeLink

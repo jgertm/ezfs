@@ -45,11 +45,11 @@ types, including supersonic ones. Design for that.
   4 GB of source data.
 - The gallery and the browser tests draw with the renderer of
   `--//gallery:renderer` (`--renderer`): `gpu`, the default, Chrome on an
-  RTX 3060 rented from vast.ai through Bazel's remote execution, or
+  RTX 30-series card rented from vast.ai through Bazel's remote execution, or
   `software`, Chrome on SwiftShader here. Each has its own references,
   `gallery/reference/<renderer>/`. `tools/bazel`, which bazelisk runs,
   starts the keeper (`tools/keeper/`) for `gpu`; it rents a worker on the
-  first remote action and destroys it after 15 idle minutes. The API key
+  first remote action and keeps it until it has been idle for a day. The API key
   is `~/.config/flightsim/vast_api_key`; the keeper's log, journal and
   state are in `~/.local/state/flightsim/keeper/`. Without a key, offline,
   or to draw here, add `--renderer=software`. README, "The GPU worker".

@@ -338,11 +338,12 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
     let offers = || vec![offer(1, "595.84"), offer(2, "580.82.09"), offer(3, "5800.1"), offer(4, "580")];
     let ids = |offers: Vec<Offer>| offers.iter().map(|o| o.id).collect::<Vec<_>>();
     let cli = Cli::parse_from(["keeper", "status"]);
-    // The default: the branch the references were drawn with, and only it.
+    // The default: the branch the references were drawn with first, then
+    // the rest, so that a worker can be had when the branch has no offer.
     let settings = cli.config.settings(Kind::Shared);
     assert_eq!(settings.driver.as_deref(), Some(crate::DRIVER));
-    assert!(settings.require_driver);
-    let mut settings = Settings { driver: Some("580".into()), ..settings };
+    assert!(!settings.require_driver);
+    let mut settings = Settings { driver: Some("580".into()), require_driver: true, ..settings };
     assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [2, 4]);
     settings.require_driver = false;
     assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [2, 4, 1, 3]);

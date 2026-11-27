@@ -129,11 +129,13 @@ impl Vast {
 
     /// The offers that fit `wanted`, cheapest first.
     pub fn offers(&self, wanted: &Wanted) -> io::Result<Vec<Offer>> {
+        // One model or several, comma-separated.
+        let models: Vec<&str> = wanted.gpu.split(',').map(str::trim).filter(|model| !model.is_empty()).collect();
         let mut query = json!({
             "rentable": {"eq": true},
             "rented": {"eq": false},
             "num_gpus": {"eq": 1},
-            "gpu_name": {"eq": wanted.gpu},
+            "gpu_name": {"in": models},
             "reliability": {"gte": wanted.min_reliability},
             "dph_total": {"lte": wanted.max_price},
             "disk_space": {"gte": wanted.disk_gb},
@@ -156,7 +158,7 @@ impl Vast {
             .filter(|offer| {
                 number(offer, "cpu_cores_effective") >= wanted.min_cpus
                     && number(offer, "cpu_ram") >= wanted.min_ram_gb * 1000.0
-                    && offer["gpu_name"] == wanted.gpu
+                    && offer["gpu_name"].as_str().is_some_and(|name| models.contains(&name))
                     && !wanted.avoid.iter().any(|country| {
                         offer["geolocation"].as_str().is_some_and(|place| place.ends_with(&format!(", {country}")))
                     })

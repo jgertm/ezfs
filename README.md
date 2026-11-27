@@ -632,8 +632,8 @@ about 13 ms otherwise.
   The disk cache works as before.
 - The first call that needs the worker makes the keeper rent one: the
   cheapest offer, for the actions it can run at once, of the GPU model
-  and driver branch (an RTX 3060 with driver 595: pictures differ between
-  models and drivers, so there is one of each, and its references) that is
+  and driver branch (an RTX 30-series card, driver 595 first: the
+  references were drawn on an RTX 3060 with 595.84) that is
   verified, on demand, at least 98% reliable and at most $0.15 an hour,
   among those whose round trip from here is at most 80 ms, or that do not
   answer a ping. The instance is the stock `ubuntu:24.04` image with an
@@ -682,8 +682,10 @@ about 13 ms otherwise.
   the hosts seen so far run Linux 5.15, which does not, so the counts
   above were sampled every tenth of a second). When Chrome dies under a test,
   `browser` reports how it ended and the last of its standard error.
-- After 15 minutes without remote work the keeper destroys the instance:
-  destroys, because a stopped one still bills its disk.
+- After a day without remote work (`--idle-minutes`) the keeper destroys
+  the instance: destroys, because a stopped one still bills its disk. A
+  day, because a good worker is hard to find and costs about $2 a day
+  to keep.
 - On start the keeper destroys every instance with its label,
   `flightsim-gpu-worker`, so a keeper that died leaves nothing billing.
   Each instance has a dead man's switch as well: the keeper's SSH session
@@ -766,18 +768,18 @@ A long timing run needs a test timeout to match: `--test_timeout=`.
 
 **Drivers.** The driver comes with the host, and changes a picture's
 last bits. On 2026-11-27 three workers in a day had 615.71, 595.84 and
-580.82. So the keeper rents only hosts of one branch, 595 (`DRIVER` in
+580.82. So the keeper tries hosts of one branch first, 595 (`DRIVER` in
 `tools/keeper/src/main.rs`, the default of `--driver`; `--driver any`
-takes every driver, `--driver-policy prefer` tries the branch first and
-then the rest; `--bench-driver` and `--bench-driver-policy` for the bench
+takes every driver, `--driver-policy require` rents only the branch; `--bench-driver` and `--bench-driver-policy` for the bench
 pool, which follows the shared pool's otherwise). It was the branch with
 the most RTX 3060 offers within the keeper's other limits over eleven
 listings in half an hour that day: 595 a mean of 2.5 offers (1 to 4, on
 10 machines), 615 2.3 (7), 580 2.2 (8), 570 and 610 1.2, others less, of
 8 to 13 offers in all. And every reference picture on main was drawn by
-595.84. What it costs: of about 11 offers, 2 or 3 are left, and
-hosts turned down are not tried for a week; when none is left, renting
-fails, and says the driver was the reason. `keeper offers` counts the
+595.84. Requiring the branch left 2 or 3 of about 11 offers, and the
+same afternoon none: renting failed and every checkout's remote actions
+with it. So the branch is preferred, not required, and a worker, once
+found, is kept for a day. `keeper offers` counts the
 offers by branch (`--pool bench` for the bench pool's). Changing the
 branch means redrawing every reference.
 
@@ -796,8 +798,8 @@ the keeper, and every action's course: a build that draws nothing shows
 only `GetCapabilities`.
 
 **What it costs.** An RTX 3060 costs about $0.06 to $0.11 an hour,
-storage included; a worker lives for its 15 idle minutes after the last
-action, so a test run costs about 2 cents. A timing run rents a second
+storage included; a worker is kept until it has been idle for a day,
+so a day of work costs about $1.50 to $2.60. A timing run rents a second
 one, the bench worker, for the run and its 10 idle minutes after: about
 2 cents for a run of a few minutes, 30 for three hours, and a cold
 worker's 1.5 GB upload and a minute or more of renting before it.

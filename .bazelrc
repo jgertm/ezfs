@@ -51,8 +51,8 @@ build:gpu_worker --strategy=GallerySceneGpu=remote
 build:gpu_worker --strategy=TestRunner=sandboxed,remote
 build:gpu_worker --noremote_accept_cached
 build:gpu_worker --noremote_upload_local_results
-# Every output comes back: the worker and its cache are gone 15 minutes
-# after the last remote action.
+# Every output comes back: the worker and its cache are gone when it has
+# been idle for a day, or is replaced.
 build:gpu_worker --remote_download_outputs=all
 # Renting a worker can take minutes, and every call waits for it.
 build:gpu_worker --remote_timeout=1800
