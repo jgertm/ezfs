@@ -405,7 +405,7 @@ pub fn aircraft(entries: &[Entry], current: usize) -> String {
             let picture = e
                 .preview
                 .as_ref()
-                .map(|p| format!(r#"<img src="/{}" alt="">"#, escape(p)))
+                .map(|p| format!(r#"<img src="/{}" alt="" width="120" height="72" loading="lazy" decoding="async">"#, escape(p)))
                 .unwrap_or_default();
             let flying = if i == current { r#" <span class="dim">· flying</span>"# } else { "" };
             format!(

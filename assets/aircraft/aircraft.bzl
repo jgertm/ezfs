@@ -57,6 +57,22 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
         views = ["quarter", "rear_quarter", "side", "top", "front"],
         visibility = visibility,
     )
+    # The picture the aircraft chooser shows (app/src/menus.rs): the
+    # quarter view at the size it is shown, 120 by 72 CSS pixels, at
+    # twice that for a high-density screen, as WebP. Rendered small with
+    # more samples, so that there is little noise left to encode, and
+    # held to a budget by //assets:aircraft_pictures_test.
+    blender_render(
+        name = name + "_thumbnail",
+        model = glb,
+        views = ["quarter"],
+        width = 240,
+        height = 144,
+        samples = 64,
+        format = "webp",
+        quality = 90,
+        visibility = visibility,
+    )
     blender_render(
         name = name + "_preview_deflected",
         model = glb,

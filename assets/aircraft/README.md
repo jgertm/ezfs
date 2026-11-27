@@ -20,6 +20,7 @@ one file the simulation loads (`tools/aircraft/build_flight.py`).
 
     bazelisk build //assets/aircraft/c172sp                    # c172sp.glb
     bazelisk build //assets/aircraft/c172sp:c172sp_preview     # PNG views
+    bazelisk build //assets/aircraft/c172sp:c172sp_thumbnail   # the chooser's picture, WebP
     bazelisk build //assets/aircraft/c172sp:c172sp_detail_tail # close views of one part
     bazelisk build //assets/aircraft/c172sp:c172sp_four_view   # side, top, front, quarter on one sheet
     bazelisk build //assets/aircraft/c172sp:flight             # flight.json
@@ -509,7 +510,8 @@ sheet of five views including from below). Raise `max_triangles` if the
 shape needs it. To
 offer the aircraft on the page, add it to `//assets:aircraft_manifest`
 in `assets/BUILD.bazel`: its id, airframe file, model, flight model and
-preview target, as the 172S's line there. The page reads the list the
+`_thumbnail` target, as the 172S's line there, and the thumbnail to
+`//assets:aircraft_pictures_test` and the site (`web/BUILD.bazel`). The page reads the list the
 rule writes; nothing in the app names an aircraft. In the README, list the sources, what is
 published, measured and estimated, and anything a reader would otherwise
 get wrong (which attitude the published height applies to, what the

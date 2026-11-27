@@ -60,6 +60,10 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
             Duration::from_secs(60),
         )
         .map_err(|e| std::io::Error::other(format!("the preview picture did not load: {e}")))?;
+    // The picture is the small one made for the chooser, twice the size
+    // it is shown at.
+    let size = chrome.evaluate("(i => [i.naturalWidth, i.naturalHeight])(document.querySelector('#menu button.aircraft img'))")?;
+    assert_eq!(size, serde_json::json!([240, 144]));
 
     // Each card tells the pilot the aircraft's speeds, as its handbook or
     // type certificate gives them (its airframe file's [speeds]).

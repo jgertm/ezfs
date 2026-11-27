@@ -1,14 +1,13 @@
 """Write the list of aircraft the page offers.
 
     manifest --out aircraft.json \
-        --aircraft c172sp <airframe.toml> <served .glb> <served flight.json> "<served preview PNGs>"
+        --aircraft c172sp <airframe.toml> <served .glb> <served flight.json> <served picture>
 
 One `--aircraft` per aircraft: an id, its airframe file to read the
 name and ICAO type from, and the paths the page fetches its model, its
-flight model and its preview picture at (workspace-relative, as the
-server serves them). The last is a space-separated list, as Bazel's
-`$(rootpaths)` gives the outputs of a preview target; the quarter view
-is taken, and an empty string means no picture. The page reads the
+flight model and the picture the chooser shows at (workspace-relative,
+as the server serves them): the aircraft's `_thumbnail`
+(assets/aircraft/aircraft.bzl); an empty string means no picture. The page reads the
 output (app/src/assets.rs); the first entry is the default aircraft.
 
 Each entry carries the aircraft's speeds for the pilot, from its
@@ -35,7 +34,7 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(prog="manifest", description=__doc__.split("\n")[0])
     parser.add_argument("--out", required=True)
     parser.add_argument("--aircraft", nargs=5, action="append", required=True,
-                        metavar=("ID", "AIRFRAME", "MODEL", "FLIGHT", "PREVIEWS"))
+                        metavar=("ID", "AIRFRAME", "MODEL", "FLIGHT", "PICTURE"))
     return parser.parse_args(argv)
 
 
@@ -92,10 +91,9 @@ def speeds(airframe, where):
     return listed, tables.get("unpublished") if missing else None
 
 
-def entry(id, airframe_path, model, flight, previews):
+def entry(id, airframe_path, model, flight, picture):
     with open(airframe_path, "rb") as f:
         airframe = tomllib.load(f)
-    quarter = [p for p in previews.split() if p.endswith("_preview_quarter.png")]
     listed, unpublished = speeds(airframe, airframe_path)
     return {
         "id": id,
@@ -103,7 +101,7 @@ def entry(id, airframe_path, model, flight, previews):
         "icao_type": airframe["icao_type"],
         "model": model,
         "flight": flight,
-        "preview": quarter[0] if quarter else None,
+        "preview": picture or None,
         "speeds": listed,
         "speeds_unpublished": unpublished,
     }

@@ -281,3 +281,4 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
     assert_at_the_start(chrome, "reloaded from a page left open across a rebuild")?;
     Ok(())
 }
+

@@ -95,7 +95,9 @@ documented in tools/blender/README.md. It may import the modules in
 )
 
 def _blender_render_impl(ctx):
-    outs = {view: ctx.actions.declare_file("{}_{}.png".format(ctx.label.name, view)) for view in ctx.attr.views}
+    if ctx.attr.sheet and ctx.attr.format != "png":
+        fail("a sheet is made of PNGs")
+    outs = {view: ctx.actions.declare_file("{}_{}.{}".format(ctx.label.name, view, ctx.attr.format)) for view in ctx.attr.views}
     arguments = ctx.actions.args()
     sheet = []
     if ctx.attr.sheet:
@@ -105,6 +107,8 @@ def _blender_render_impl(ctx):
     arguments.add("--width", ctx.attr.width)
     arguments.add("--height", ctx.attr.height)
     arguments.add("--samples", ctx.attr.samples)
+    arguments.add("--format", ctx.attr.format)
+    arguments.add("--quality", ctx.attr.quality)
     arguments.add_all(ctx.attr.focus, before_each = "--focus")
     for name, value in ctx.attr.pose.items():
         arguments.add("--pose", "{}={}".format(name, value))
@@ -123,7 +127,7 @@ def _blender_render_impl(ctx):
 
 blender_render = rule(
     implementation = _blender_render_impl,
-    doc = """Renders views of a built `.glb` to `<name>_<view>.png`.
+    doc = """Renders views of a built `.glb` to `<name>_<view>.png` (or `.webp`).
 
 With `sheet`, the views are also laid out two to a row in one picture,
 `<name>.png`, which is then the rule's only default output.
@@ -145,6 +149,8 @@ loader will get, not what the authoring script meant.""",
         "width": attr.int(default = 1280),
         "height": attr.int(default = 800),
         "samples": attr.int(default = 24, doc = "Cycles samples per pixel."),
+        "format": attr.string(default = "png", values = ["png", "webp"], doc = "PNG, lossless, for looking at the model; WebP, lossy, for a picture a page shows."),
+        "quality": attr.int(default = 80, doc = "WebP's quality, 0 to 100."),
         "sheet": attr.bool(default = False, doc = "Also write the views as one picture, two to a row, in the order given."),
         "_render_model": attr.label(default = Label("//tools/blender:render_model.py"), allow_single_file = True),
     },

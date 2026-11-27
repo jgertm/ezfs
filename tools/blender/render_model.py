@@ -56,6 +56,9 @@ def parse_args(argv):
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--format", choices=["png", "webp"], default="png",
+                        help="how to write the views: PNG, lossless, or WebP, lossy, for pictures a page shows")
+    parser.add_argument("--quality", type=int, default=80, help="WebP's quality, 0 to 100")
     parser.add_argument("--sheet", metavar="PNG", help="also write all views in one picture, two to a row")
     args = parser.parse_args(argv)
     for name, _ in args.view:
@@ -145,7 +148,12 @@ def setup_scene(args, ground_z):
     scene.cycles.use_denoising = True
     scene.cycles.seed = 0
     scene.render.resolution_x, scene.render.resolution_y = args.width, args.height
-    scene.render.image_settings.file_format = "PNG"
+    if args.format == "webp":
+        scene.render.image_settings.file_format = "WEBP"
+        scene.render.image_settings.color_mode = "RGB"
+        scene.render.image_settings.quality = args.quality
+    else:
+        scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "Standard"
 
     world = bpy.data.worlds.new("sky")

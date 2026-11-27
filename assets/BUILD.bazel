@@ -1,6 +1,7 @@
 # This package holds the aircraft macros (aircraft/aircraft.bzl); each
 # aircraft, the terrain and the geoid are packages of their own below it.
 
+load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 
 # The aircraft the page offers, `aircraft.json`: tools/aircraft/manifest.py.
@@ -11,21 +12,21 @@ genrule(
         "//assets/aircraft/c172sp:airframe.toml",
         "//assets/aircraft/c172sp",
         "//assets/aircraft/c172sp:flight",
-        "//assets/aircraft/c172sp:c172sp_preview",
+        "//assets/aircraft/c172sp:c172sp_thumbnail",
         "//assets/aircraft/pc21:airframe.toml",
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",
-        "//assets/aircraft/pc21:pc21_preview",
+        "//assets/aircraft/pc21:pc21_thumbnail",
     ],
     outs = ["aircraft.json"],
     cmd = " ".join([
         "$(execpath //tools/aircraft:manifest) --out $@",
         "--aircraft c172sp $(execpath //assets/aircraft/c172sp:airframe.toml)",
         "$(rootpath //assets/aircraft/c172sp) $(rootpath //assets/aircraft/c172sp:flight)",
-        "\"$(rootpaths //assets/aircraft/c172sp:c172sp_preview)\"",
+        "$(rootpath //assets/aircraft/c172sp:c172sp_thumbnail)",
         "--aircraft pc21 $(execpath //assets/aircraft/pc21:airframe.toml)",
         "$(rootpath //assets/aircraft/pc21) $(rootpath //assets/aircraft/pc21:flight)",
-        "\"$(rootpaths //assets/aircraft/pc21:pc21_preview)\"",
+        "$(rootpath //assets/aircraft/pc21:pc21_thumbnail)",
     ]),
     tools = ["//tools/aircraft:manifest"],
     visibility = ["//visibility:public"],
@@ -51,4 +52,20 @@ rust_test(
         "//sim",
         "@crates//:serde_json",
     ],
+)
+
+# The pictures the aircraft chooser shows, held to their size and a
+# budget in bytes: aircraft/pictures_test.py.
+py_test(
+    name = "aircraft_pictures_test",
+    size = "small",
+    srcs = ["aircraft/pictures_test.py"],
+    args = ["--manifest $(rootpath :aircraft_manifest)"],
+    data = [
+        ":aircraft_manifest",
+        "//assets/aircraft/c172sp:c172sp_thumbnail",
+        "//assets/aircraft/pc21:pc21_thumbnail",
+    ],
+    legacy_create_init = 0,
+    main = "aircraft/pictures_test.py",
 )

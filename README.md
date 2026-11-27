@@ -128,8 +128,12 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   tests and the handbook checks fly in stays calm.
 - **Aircraft** (L). The aircraft the build provides, from the list it
   writes, `assets/aircraft.json` (`//assets:aircraft_manifest`), each
-  with its name, ICAO type and the preview picture its model build
-  renders. Picking one, the one flying too, loads its model and flight
+  with its name, ICAO type, its speeds for the pilot and a picture its
+  model build renders for the chooser: the quarter view at twice the
+  size it is shown, as WebP, about 2 kB (`<name>_thumbnail`,
+  `//assets:aircraft_pictures_test` holds it to 10 kB). The pictures load
+  lazily, when the menu opens. The large PNG previews are for looking at
+  the model and are not served. Picking one, the one flying too, loads its model and flight
   model and starts the flight again where the page started it (its
   query, or the runway), at the aircraft's reference loading, in the same
   weather and at the same time. The aircraft's id goes into the page's
