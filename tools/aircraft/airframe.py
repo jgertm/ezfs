@@ -2,7 +2,9 @@
 
 import math
 
-BASES = ("published", "derived", "measured", "estimated")
+BASES = ("published", "derived", "measured", "estimated", "reported", "model")
+# Bases that need no source: what no document gives.
+UNSOURCED = ("estimated", "model")
 # Station axis name -> index in the model frame (x right, y up, z aft).
 AXES = {"bl": 0, "wl": 1, "fs": 2}
 
@@ -49,7 +51,7 @@ def provenance_problems(airframe):
     def walk(table, path):
         if "basis" in table and table["basis"] not in BASES:
             problems.append("{}: basis {!r} is not one of {}".format(path, table["basis"], BASES))
-        if "basis" in table and table["basis"] != "estimated" and "source" not in table:
+        if "basis" in table and table["basis"] not in UNSOURCED and "source" not in table:
             problems.append("{}: {} but no source".format(path, table["basis"]))
         if isinstance(table.get("source"), str):
             for ref in table["source"].split(","):

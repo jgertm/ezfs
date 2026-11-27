@@ -17,6 +17,9 @@
 #           "measured"   scaled off a manufacturer drawing; good to about
 #                        2 in unless the note says otherwise
 #           "estimated"  not in any source we hold; typical for the type
+#           "reported"   flown and printed by a pilot report, not the maker
+#           "model"      worked out from the flight model by the build
+#                        ([speeds] only: no source)
 
 name = "Cessna 172S Skyhawk SP"
 icao_type = "C172"
@@ -1040,6 +1043,7 @@ source = "poh:4-15"
 basis = "published"
 note = "Normal takeoff, flaps 0 to 10: lift the nose wheel at 55 KIAS."
 kias = 55
+flap = 0.0                   # flaps up, the least of the normal take-off's 0 to 10 degrees
 
 [speeds.best_climb]
 source = "poh:4-5"

@@ -421,7 +421,7 @@ pub fn aircraft(entries: &[Entry], current: usize) -> String {
     frame(
         title(Menu::Aircraft),
         "",
-        &format!(r#"<div class="cards">{cards}</div><p class="dim">Picking one, the one flying too, starts the flight again where the page started it, in the same weather and at the same time, at the aircraft's reference loading. Speeds are as the aircraft's handbook or type certificate gives them, at its maximum weight; one marked * is worked out from them by rule. Point at a speed for its source.</p>"#),
+        &format!(r#"<div class="cards">{cards}</div><p class="dim">Picking one, the one flying too, starts the flight again where the page started it, in the same weather and at the same time, at the aircraft's reference loading. Speeds are as the aircraft's handbook or type certificate gives them, at its maximum weight, unless marked: <span class="mark">report</span> as a pilot report flew it, <span class="mark">rule</span> worked out by rule from published figures, <span class="mark">model</span> from the flight model. Point at a speed for its source.</p>"#),
         false,
     )
 }
@@ -439,33 +439,41 @@ const SPEEDS: [(&str, &str); 5] = [
 /// the unit it is published in and, for a cruise, its altitude; a speed
 /// not published says so.
 fn speeds(e: &Entry) -> String {
-    if e.speeds.is_empty() && e.speeds_unpublished.is_none() {
+    if e.speeds.is_empty() {
         return String::new();
     }
     let rows: String = SPEEDS
         .iter()
-        .map(|(kind, name)| {
-            let row = |symbol: &str, value: String, title: &str| {
-                format!(
-                    r#"<tr data-kind="{kind}" title="{}"><td class="sym">{}</td><td>{name}</td><td class="speed">{value}</td></tr>"#,
-                    escape(title),
-                    escape(symbol)
-                )
-            };
-            match e.speeds.iter().find(|s| s.kind == *kind) {
-                Some(s) => row(s.symbol.as_deref().unwrap_or(""), speed_value(s), &format!("{} Source: {}.", s.note, s.source)),
-                None => {
-                    let symbol = match *kind { "rotation" => "Vr", "best_climb" => "Vy", _ => "" };
-                    row(symbol, r#"<span class="dim">not published</span>"#.into(), e.speeds_unpublished.as_deref().unwrap_or(""))
-                }
-            }
+        .filter_map(|(kind, name)| {
+            let s = e.speeds.iter().find(|s| s.kind == *kind)?;
+            let title = format!("{}: {}. {}", provenance(&s.provenance).1, s.source, s.note);
+            Some(format!(
+                r#"<tr data-kind="{kind}" data-provenance="{}" title="{}"><td class="sym">{}</td><td>{name}</td><td class="speed">{}</td></tr>"#,
+                escape(&s.provenance),
+                escape(&title),
+                escape(s.symbol.as_deref().unwrap_or("")),
+                speed_value(s)
+            ))
         })
         .collect();
     format!(r#"<table class="speeds">{rows}</table>"#)
 }
 
+/// How the chooser marks a speed of each provenance, and says where it
+/// comes from: a published speed has no mark.
+fn provenance(of: &str) -> (&'static str, &'static str) {
+    match of {
+        "published" => ("", "Published"),
+        "reported" => ("report", "From a pilot report"),
+        "rule" => ("rule", "Worked out by rule"),
+        "model" => ("model", "From the flight model"),
+        _ => ("?", "Of unknown provenance"),
+    }
+}
+
 /// A speed as the chooser writes it: `60–70 KIAS`, `370 KEAS · M 0.72`,
-/// `124 KTAS at 8,500 ft`; `*` after one worked out by rule.
+/// `124 KTAS at 8,500 ft`, `92 KIAS report`: with the mark of where it
+/// comes from, unless the maker published it.
 fn speed_value(s: &Speed) -> String {
     let number = if s.low == s.high { format!("{:.0}", s.low) } else { format!("{:.0}–{:.0}", s.low, s.high) };
     let mut out = format!("<b>{number}</b> {}", escape(&s.unit));
@@ -475,8 +483,9 @@ fn speed_value(s: &Speed) -> String {
     if let Some(feet) = s.altitude_ft {
         out += &format!(r#" <span class="dim">at {}&nbsp;ft</span>"#, thousands(feet));
     }
-    if s.basis == "derived" {
-        out += "*";
+    let (mark, _) = provenance(&s.provenance);
+    if !mark.is_empty() {
+        out += &format!(r#" <span class="mark">{mark}</span>"#);
     }
     out
 }

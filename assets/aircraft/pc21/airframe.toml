@@ -27,6 +27,9 @@
 #           "derived"    computed from published numbers; the note says how
 #           "measured"   scaled off the manufacturer's drawing
 #           "estimated"  not in any source we hold
+#           "reported"   flown and printed by a pilot report, not the maker
+#           "model"      worked out from the flight model by the build
+#                        ([speeds] only: no source)
 
 name = "Pilatus PC-21"
 icao_type = "PC21"
@@ -73,6 +76,18 @@ title = "Pilatus PC-21 Technical Data (web page)"
 revision = "as served on 2026-11-25"
 publisher = "Pilatus Aircraft Ltd"
 note = "https://www.pilatus-aircraft.com/en/pc-21/technical-data; reference/documents.toml has the retrieval."
+
+[sources.flight_test]
+title = "FLIGHT TEST: Pilatus PC-21 - Fast learner"
+revision = "2 December 2008"
+publisher = "Flight International (FlightGlobal), by Peter Collins"
+note = "A pilot report, not the manufacturer's figures: https://www.flightglobal.com/flight-test-pilatus-pc-21-fast-learner/84147.article. Pages are cited by the part of the flight."
+
+[sources.skies]
+title = "Pilatus PC-21: This simulator burns jet fuel"
+revision = "6 January 2020"
+publisher = "Skies Magazine, by Robert Erdos"
+note = "A pilot report: https://skiesmag.com/features/pilatus-pc-21-this-simulator-burns-jet-fuel/"
 
 [sources.far23]
 title = "14 CFR Part 23, Airworthiness Standards: Normal, Utility, Acrobatic, and Commuter Category Airplanes, section 23.73, Reference landing approach speed"
@@ -1287,21 +1302,39 @@ tolerance = 1e-3
 #
 # What the aircraft chooser shows: tools/aircraft/manifest.py copies them
 # into the list of aircraft, README.md in ../ describes the tables, and
-# //assets/aircraft:speeds_test holds them to the flight model.
+# //assets:aircraft_speeds_test holds them to the flight model.
 #
-# The flight manual (Pilatus report 02255) is not public, and nothing
-# Pilatus or the authorities publish gives a rotation speed or a speed of
-# best climb: those two are left out, and the chooser says so.
+# The flight manual (Pilatus report 02255) is not public. The rotation
+# and approach speeds are those Flight International's flight test flew
+# (`flight_test`), a pilot report, marked as such; the speed of best
+# climb is in no source we hold, and is the flight model's, worked out
+# by the build (tools/aircraft/model_speeds.rs). It agrees with the
+# scheduled climb speed of another pilot report (`skies`): 190 KIAS,
+# 3,900 ft/min, against the model's 187 KEAS and 4,114 ft/min.
 
-[speeds]
-unpublished = "The flight manual is not public: no rotation speed or speed of best climb is published."
+[speeds.rotation]
+source = "flight_test:take-off"
+basis = "reported"
+note = "Rotated at 92 KIAS with take-off flap (20 degrees), at 3,043 kg, 13 C, from Buochs."
+kias = 92
+flap = 0.588                 # take-off flap, 20 of the 34 degrees
+
+[speeds.best_climb]
+basis = "model"
+note = "The flight model's speed of best rate of climb, full power, flaps and gear up, sea level, ISA, 3,100 kg. A pilot report (Skies, 2020) gives the scheduled climb speed as 190 KIAS."
+
+# What the model's figure is held to (//assets:aircraft_speeds_test).
+[speeds.best_climb.compare]
+source = "skies:climb"
+note = "The scheduled climb speed, flaps and gear up, at which the report's aircraft climbed at 3,900 ft/min."
+kias = 190
+tolerance = 0.05
 
 [speeds.approach]
-source = "far23:23.73, factsheet:2"
-basis = "derived"
-note = "1.3 times the published stall speed with flaps and gear down, 81 KCAS: the least reference approach speed the rule allows. Not Pilatus's figure."
-symbol = "Vref"
-kcas = 105
+source = "flight_test:circuit, far23:23.73"
+basis = "reported"
+note = "Final approach with flap LAND at 8 units of angle of attack. 1.36 times the published stall with flaps and gear down, 81 KCAS: above the 1.3 times 14 CFR 23.73 asks of a reference approach speed."
+kias = 110
 
 [speeds.cruise]
 source = "website, brochure:36"

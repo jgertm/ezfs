@@ -2,12 +2,17 @@
 //! has them (`aircraft.json`, from each airframe file's `[speeds]`), held
 //! to its flight model where the model can say something about them:
 //!
+//! - every speed: one of each kind, of a known provenance (published,
+//!   reported, by rule, from the model); one with `compare` within its
+//!   tolerance of that other source's figure.
 //! - best climb (Vy): within 10 % of the speed at which the model climbs
 //!   fastest, at full throttle, flaps up, at sea level on a standard day
-//!   and its reference loading. The curve of climb against speed is flat
-//!   at its top, so that a few knots either way cost little.
-//! - rotation (Vr): 5 to 30 % above the model's stall with flaps up,
-//!   the margin a handbook's rotation speed has over the stall.
+//!   and its reference loading (`measure::best_climb`). The curve of
+//!   climb against speed is flat at its top, so that a few knots either
+//!   way cost little. A Vy from the model is that speed, to the knot.
+//! - rotation (Vr): no less than the model's stall with the flap the
+//!   speed is flown with, as 14 CFR 23.51(a) has it (VR not less than
+//!   VS1), and no more than 1.3 times it.
 //! - approach: no less than 1.25 times the model's stall with full flap,
 //!   and no more than 1.6 times it: about the 1.3 times the rule asks of
 //!   a reference approach speed (14 CFR 23.73), and an approach that is
@@ -43,6 +48,13 @@ struct Speed {
     low: f64,
     high: f64,
     altitude_ft: Option<f64>,
+    flap: Option<f64>,
+}
+
+/// Where one of an aircraft's speeds comes from.
+fn speed_provenance(entry: &Value, kind: &str) -> String {
+    let s = entry["speeds"].as_array().and_then(|l| l.iter().find(|s| s["kind"] == kind));
+    s.and_then(|s| s["provenance"].as_str()).unwrap_or("").to_string()
 }
 
 fn speed(entry: &Value, kind: &str) -> Option<Speed> {
@@ -52,6 +64,7 @@ fn speed(entry: &Value, kind: &str) -> Option<Speed> {
         low: s["low"].as_f64()?,
         high: s["high"].as_f64()?,
         altitude_ft: s["altitude_ft"].as_f64(),
+        flap: s["flap"].as_f64(),
     })
 }
 
@@ -140,11 +153,13 @@ impl Findings {
 #[test]
 fn every_aircraft_has_its_speeds() {
     for (entry, f) in aircraft() {
-        let listed = entry["speeds"].as_array().map_or(0, Vec::len);
-        let why = entry["speeds_unpublished"].as_str().unwrap_or("");
-        assert!(listed == 5 || !why.is_empty(), "{}: {listed} of 5 speeds, and no word of why", f.id);
-        for kind in ["cruise", "never_exceed"] {
-            assert!(speed(&entry, kind).is_some(), "{}: no {kind} speed", f.id);
+        let speeds = entry["speeds"].as_array().cloned().unwrap_or_default();
+        let kinds: Vec<&str> = speeds.iter().filter_map(|s| s["kind"].as_str()).collect();
+        assert_eq!(kinds, ["rotation", "best_climb", "approach", "cruise", "never_exceed"], "{}", f.id);
+        for s in &speeds {
+            let provenance = s["provenance"].as_str().unwrap_or("");
+            assert!(["published", "reported", "rule", "model"].contains(&provenance), "{}: {s}", f.id);
+            assert!(!s["source"].as_str().unwrap_or("").is_empty(), "{}: no source for {s}", f.id);
         }
     }
 }
@@ -157,34 +172,45 @@ fn the_speeds_agree_with_the_flight_model() {
         let stall_full = f.stall(1.0);
         println!("{}: {:.0} kg, stalls at {stall_clean:.1} KEAS flaps up, {stall_full:.1} KEAS full flap", f.id, f.ac.mass);
 
-        if let Some(vy) = speed(&entry, "best_climb") {
-            let published = f.calibrated(&vy.unit, vy.low, 0.0);
-            let (day, height) = aloft(0.0);
-            let best = day.earth(|earth| {
-                let speeds = (1.05 * stall_clean).ceil() as i32..=(3.0 * stall_clean) as i32;
-                speeds
-                    .filter_map(|kt| {
-                        let t = measure::climb(&f.ac, earth, height, kt as f64 * KNOT, 1.0, 0.0);
-                        t.converged.then(|| (kt as f64, measure::rate_of_climb(&t) / FEET_PER_MINUTE))
-                    })
-                    .fold((0.0, f64::MIN), |a, b| if b.1 > a.1 { b } else { a })
-            });
+        for s in entry["speeds"].as_array().into_iter().flatten() {
+            let Some(compare) = s.get("compare") else { continue };
+            let (value, other) = (s["low"].as_f64().unwrap_or(f64::NAN), compare["value"].as_f64().unwrap_or(f64::NAN));
+            let tolerance = compare["tolerance"].as_f64().unwrap_or(0.0);
             findings.check(
-                (published - best.0).abs() <= 0.10 * best.0,
+                (value - other).abs() <= tolerance * other,
                 format!(
-                    "{}: Vy {:.0} {} is {published:.1} KCAS; the model climbs fastest at {:.0} KEAS, {:.0} ft/min",
-                    f.id, vy.low, vy.unit, best.0, best.1
+                    "{}: {} {value:.0} {} ({}) against {other:.0} {} ({})",
+                    f.id, s["kind"].as_str().unwrap_or(""), s["unit"].as_str().unwrap_or(""), s["provenance"].as_str().unwrap_or(""),
+                    compare["unit"].as_str().unwrap_or(""), compare["source"].as_str().unwrap_or("")
                 ),
             );
         }
-        if let Some(vr) = speed(&entry, "rotation") {
-            let published = f.calibrated(&vr.unit, vr.low, 0.0);
-            let margin = published / stall_clean;
-            findings.check(
-                (1.05..=1.30).contains(&margin),
-                format!("{}: Vr {:.0} {} is {published:.1} KCAS, {margin:.2} times the model's stall flaps up", f.id, vr.low, vr.unit),
-            );
-        }
+
+        let vy = speed(&entry, "best_climb").expect("a best climb speed");
+        let published = f.calibrated(&vy.unit, vy.low, 0.0);
+        let (day, height) = aloft(0.0);
+        let (best, rate) = day
+            .earth(|earth| measure::best_climb(&f.ac, earth, height, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT))
+            .map(|(speed, rate)| (speed / KNOT, rate / FEET_PER_MINUTE))
+            .expect("a climb that trims");
+        let modelled = speed_provenance(&entry, "best_climb") == "model";
+        findings.check(
+            if modelled { (published - best).abs() <= 1.0 } else { (published - best).abs() <= 0.10 * best },
+            format!("{}: Vy {:.0} {} is {published:.1} KCAS; the model climbs fastest at {best:.0} KEAS, {rate:.0} ft/min", f.id, vy.low, vy.unit),
+        );
+
+        let vr = speed(&entry, "rotation").expect("a rotation speed");
+        let flap = vr.flap.unwrap_or(0.0);
+        let stall_takeoff = if flap == 0.0 { stall_clean } else { f.stall(flap) };
+        let rotation = f.calibrated(&vr.unit, vr.low, 0.0);
+        let margin = rotation / stall_takeoff;
+        findings.check(
+            (1.0..=1.30).contains(&margin),
+            format!(
+                "{}: Vr {:.0} {} is {rotation:.1} KCAS, {margin:.2} times the model's stall with the flap lever at {flap:.2}, {stall_takeoff:.1} KEAS",
+                f.id, vr.low, vr.unit
+            ),
+        );
         if let Some(app) = speed(&entry, "approach") {
             let (low, high) = (f.calibrated(&app.unit, app.low, f64::MAX), f.calibrated(&app.unit, app.high, f64::MAX));
             let (low_margin, high_margin) = (low / stall_full, high / stall_full);

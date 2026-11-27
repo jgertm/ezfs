@@ -196,6 +196,16 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
         tools = ["//tools/aircraft:build_flight"],
         visibility = visibility,
     )
+    # The speeds the flight model gives, for the pilot where the book
+    # gives none (README.md, "Speeds for the pilot").
+    native.genrule(
+        name = name + "_speeds",
+        srcs = [built],
+        outs = [name + "_speeds.json"],
+        cmd = "$(execpath //tools/aircraft:model_speeds) --flight $(execpath {}) --out $@".format(built),
+        tools = ["//tools/aircraft:model_speeds"],
+        visibility = visibility,
+    )
     py_test(
         name = name + "_consistency_test",
         size = "small",

@@ -83,6 +83,24 @@ pub fn rate_of_climb(t: &Trimmed) -> f64 {
     t.steady.speed * t.steady.gamma.sin()
 }
 
+/// The speed of best rate of climb, Vy: the equivalent airspeed, m/s,
+/// among those from `slowest` to `fastest` a knot apart, at which the
+/// aircraft climbs fastest at full throttle, flaps up, at `altitude`;
+/// and that rate, m/s. None if no climb among them trims.
+pub fn best_climb(ac: &Aircraft, earth: &Earth, altitude: f64, slowest: f64, fastest: f64) -> Option<(f64, f64)> {
+    let knot = crate::KNOT;
+    let (from, to) = ((slowest / knot).ceil() as i32, (fastest / knot).floor() as i32);
+    (from..=to)
+        .filter_map(|kt| {
+            let t = climb(ac, earth, altitude, kt as f64 * knot, 1.0, 0.0);
+            t.converged.then(|| (kt as f64 * knot, rate_of_climb(&t)))
+        })
+        .fold(None, |best: Option<(f64, f64)>, c| match best {
+            Some(b) if b.1 >= c.1 => Some(b),
+            _ => Some(c),
+        })
+}
+
 /// Level cruise at an engine speed (rev/min). `guess` is a true
 /// airspeed to start from, m/s. If the engine cannot turn that fast in
 /// level flight, the cruise at full throttle, if that is within

@@ -148,11 +148,9 @@ pub struct Entry {
     pub flight: String,
     pub preview: Option<String>,
     /// What the pilot is told of its speeds, as its airframe file gives
-    /// them (tools/aircraft/manifest.py), and why any are missing.
+    /// them (tools/aircraft/manifest.py).
     #[serde(default)]
     pub speeds: Vec<Speed>,
-    #[serde(default)]
-    pub speeds_unpublished: Option<String>,
 }
 
 /// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,
@@ -165,8 +163,11 @@ pub struct Speed {
     pub unit: String,
     pub low: f64,
     pub high: f64,
-    /// `published`, or `derived` from what is.
-    pub basis: String,
+    /// Where it comes from: `published` by the maker or the type
+    /// certificate, `reported` by a pilot report, worked out by `rule`
+    /// from published figures, or from the flight `model`. `source`
+    /// names the document, the publication, the rule or the model.
+    pub provenance: String,
     pub source: String,
     pub note: String,
     /// The limit as a Mach number too.

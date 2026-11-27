@@ -1,27 +1,40 @@
 """Write the list of aircraft the page offers.
 
     manifest --out aircraft.json \
-        --aircraft c172sp <airframe.toml> <served .glb> <served flight.json> <served picture>
+        --aircraft c172sp <airframe.toml> <served .glb> <served flight.json> <served picture> <model speeds>
 
 One `--aircraft` per aircraft: an id, its airframe file to read the
 name and ICAO type from, and the paths the page fetches its model, its
 flight model and the picture the chooser shows at (workspace-relative,
 as the server serves them): the aircraft's `_thumbnail`
-(assets/aircraft/aircraft.bzl); an empty string means no picture. The page reads the
-output (app/src/assets.rs); the first entry is the default aircraft.
+(assets/aircraft/aircraft.bzl); an empty string means no picture. Last,
+the speeds its flight model gives (`flight_speeds.json`, written by
+tools/aircraft/model_speeds.rs). The page reads the output
+(app/src/assets.rs); the first entry is the default aircraft.
 
-Each entry carries the aircraft's speeds for the pilot, from its
+Each entry carries the aircraft's five speeds for the pilot, from its
 airframe file's `[speeds]` (see assets/aircraft/README.md, "Speeds for
 the pilot"), in the order the chooser shows them:
 
     "speeds": [{"kind": "rotation", "symbol": "Vr", "unit": "KIAS",
-                "low": 55, "high": 55, "basis": "published",
-                "source": "poh:4-15", "note": "..."}, ...],
-    "speeds_unpublished": "why some are missing" or null
+                "low": 55, "high": 55, "provenance": "published",
+                "source": "poh:4-15", "note": "...", "flap": 0.0}, ...]
 
-`low` and `high` are equal but for a range. A limit that is also a Mach
-number has `mach`; a cruise has `altitude_ft`, the pressure altitude it
-is for. A speed the airframe file does not give is not in the list.
+`low` and `high` are equal but for a range. `provenance` is where the
+speed comes from, and `source` names it:
+
+    published   the maker's book or the type certificate: the document
+    reported    a pilot report: the publication
+    rule        worked out from published figures by a rule: the rule
+                and the figures (an airframe file's basis `derived`)
+    model       the flight model, by the build: model_speeds.rs
+
+A limit that is also a Mach number has `mach`; a cruise has
+`altitude_ft`, the pressure altitude it is for; a speed flown with flap
+has `flap`, the lever, 0 to 1. A speed may have `compare`: a figure from
+another source (`unit`, `value`, `source`, `tolerance`, a fraction) that
+//assets:aircraft_speeds_test holds it to, as a modelled Vy to a pilot
+report's climb speed.
 """
 
 import argparse
@@ -33,8 +46,8 @@ import tomllib
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="manifest", description=__doc__.split("\n")[0])
     parser.add_argument("--out", required=True)
-    parser.add_argument("--aircraft", nargs=5, action="append", required=True,
-                        metavar=("ID", "AIRFRAME", "MODEL", "FLIGHT", "PICTURE"))
+    parser.add_argument("--aircraft", nargs=6, action="append", required=True,
+                        metavar=("ID", "AIRFRAME", "MODEL", "FLIGHT", "PICTURE", "MODEL_SPEEDS"))
     return parser.parse_args(argv)
 
 
@@ -50,51 +63,74 @@ KINDS = {
 UNITS = ("kias", "kcas", "keas", "ktas")
 
 
-def speed(kind, table, where):
+# An airframe file's basis for a speed, and its provenance in the list.
+PROVENANCE = {"published": "published", "reported": "reported", "derived": "rule", "model": "model"}
+MODEL_SOURCE = "the flight model: tools/aircraft/model_speeds.rs"
+
+
+def speed(kind, table, modelled, where):
     """One of `[speeds]`, as the list has it; raises ValueError if it is not well formed."""
+    basis = table.get("basis")
+    if basis not in PROVENANCE:
+        raise ValueError("{}: basis {!r} is not one of {}".format(where, basis, list(PROVENANCE)))
     units = [u for u in UNITS if u in table]
-    if len(units) != 1:
-        raise ValueError("{}: one of {} is needed, not {}".format(where, UNITS, units))
-    value = table[units[0]]
+    if basis == "model":
+        if units or kind not in modelled:
+            raise ValueError("{}: the flight model gives {}, and a modelled speed has no number of its own".format(where, sorted(modelled)))
+        units, value, source = ["keas"], round(modelled[kind]), MODEL_SOURCE
+    else:
+        if len(units) != 1:
+            raise ValueError("{}: one of {} is needed, not {}".format(where, UNITS, units))
+        if "source" not in table:
+            raise ValueError("{}: a {} speed names its source".format(where, basis))
+        value, source = table[units[0]], table["source"]
     low, high = (value, value) if isinstance(value, (int, float)) else tuple(value)
     if not 0 < low <= high:
         raise ValueError("{}: {!r} is not a speed or a range of speeds".format(where, value))
-    if "source" not in table or table.get("basis") not in ("published", "derived"):
-        raise ValueError("{}: a speed is published or derived from what is, with its source".format(where))
     out = {
         "kind": kind,
         "symbol": table.get("symbol", KINDS[kind]),
         "unit": units[0].upper(),
         "low": low,
         "high": high,
-        "basis": table["basis"],
-        "source": table["source"],
+        "provenance": PROVENANCE[basis],
+        "source": source,
         "note": table.get("note", ""),
     }
-    if "mach" in table:
-        out["mach"] = table["mach"]
+    for key in ("mach", "flap"):
+        if key in table:
+            out[key] = table[key]
+    if "compare" in table:
+        # A figure of another source the speed is held to by the tests.
+        compare = table["compare"]
+        unit = [u for u in UNITS if u in compare]
+        if len(unit) != 1 or "source" not in compare or "tolerance" not in compare:
+            raise ValueError("{}.compare: a speed, its source and a tolerance".format(where))
+        out["compare"] = {"unit": unit[0].upper(), "value": compare[unit[0]], "source": compare["source"],
+                          "tolerance": compare["tolerance"], "note": compare.get("note", "")}
     if kind == "cruise":
         out["altitude_ft"] = table["altitude_ft"]
     return out
 
 
-def speeds(airframe, where):
-    """The `[speeds]` of an airframe file, and why any are missing."""
+def speeds(airframe, modelled, where):
+    """The five `[speeds]` of an airframe file, with the flight model's where it says so."""
     tables = airframe.get("speeds", {})
-    unknown = [k for k, v in tables.items() if isinstance(v, dict) and k not in KINDS]
-    if unknown:
-        raise ValueError("{}: speeds {} are not among {}".format(where, unknown, list(KINDS)))
-    listed = [speed(kind, tables[kind], "{}: speeds.{}".format(where, kind)) for kind in KINDS if kind in tables]
-    missing = [kind for kind in KINDS if kind not in tables]
-    if missing and "unpublished" not in tables:
-        raise ValueError("{}: speeds {} are missing and `speeds.unpublished` does not say why".format(where, missing))
-    return listed, tables.get("unpublished") if missing else None
+    unknown = [k for k in tables if k not in KINDS]
+    missing = [k for k in KINDS if k not in tables]
+    if unknown or missing:
+        raise ValueError("{}: speeds {} are needed, each published, reported, worked out by rule or from the model; {} are missing, {} unknown".format(
+            where, list(KINDS), missing, unknown))
+    return [speed(kind, tables[kind], modelled, "{}: speeds.{}".format(where, kind)) for kind in KINDS]
 
 
-def entry(id, airframe_path, model, flight, picture):
+def entry(id, airframe_path, model, flight, picture, model_speeds):
     with open(airframe_path, "rb") as f:
         airframe = tomllib.load(f)
-    listed, unpublished = speeds(airframe, airframe_path)
+    modelled = {}
+    if model_speeds:
+        with open(model_speeds) as f:
+            modelled = json.load(f)
     return {
         "id": id,
         "name": airframe["name"],
@@ -102,8 +138,7 @@ def entry(id, airframe_path, model, flight, picture):
         "model": model,
         "flight": flight,
         "preview": picture or None,
-        "speeds": listed,
-        "speeds_unpublished": unpublished,
+        "speeds": speeds(airframe, modelled, airframe_path),
     }
 
 

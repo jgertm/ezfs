@@ -184,20 +184,33 @@ corrected when a source turns up:
 
 ## Speeds for the pilot
 
-The flight manual is not public, and nothing Pilatus or the authorities
-publish gives a rotation speed or a speed of best climb: the chooser
-says so (`[speeds]` in `airframe.toml`). The approach speed, 105 KCAS, is
-derived: 1.3 times the factsheet's 81 KCAS stall with flaps and gear down,
-the least reference approach speed 14 CFR 23.73 allows, and the speed
-`handbook.rs` already lands at. Cruise is the web page's 335 KTAS, which
-the brochure gives as the greatest level speed at 10,000 ft; never
-exceed is the data sheet's Vmo 370 KEAS and Mmo 0.72.
+The flight manual is not public (`[speeds]` in `airframe.toml`):
+
+- **Rotate, 92 KIAS, `report`.** Flight International's flight test
+  (Peter Collins, "Fast learner", 2 December 2008) rotated with take-off
+  flap at 92 KIAS. It weighed 3,043 kg, at 13 C, at Buochs.
+- **Best climb, 187 KEAS, `model`.** No source gives a speed of best rate
+  of climb. This is the flight model's, at full power, flaps and gear up,
+  sea level, ISA and 3,100 kg, where it climbs at 4,114 ft/min. Skies
+  Magazine's pilot report (Robert Erdos, 2020) climbed at the scheduled
+  190 KIAS at 3,900 ft/min, and the factsheet gives 4,091 ft/min: the
+  test holds the model's Vy to 5 % of 190.
+- **Approach, 110 KIAS, `report`.** The same flight test's final
+  approach, with flap LAND at 8 units of angle of attack. That is 1.36
+  times the factsheet's 81 KCAS stall with flaps and gear down, above the
+  1.3 that 14 CFR 23.73 asks of a reference approach speed.
+- **Cruise, 335 KTAS at 10,000 ft.** The web page's cruise speed, which
+  the brochure gives as the greatest level speed at that height.
+- **Never exceed.** The data sheet's Vmo of 370 KEAS and Mmo of 0.72.
 
 Against the flight model (`//assets:aircraft_speeds_test`), at 3100 kg:
-it stalls at 81 KEAS with full flap, so the approach is 1.29 times that;
-it flies 336 KTAS at full throttle at 10,000 ft; and its top speed level
-at sea level is 325 KEAS, under Vmo. The model has no structure, so
-nothing else holds it to Vmo or Mmo.
+
+- The model stalls at 83.2 KEAS with take-off flap, so the reported Vr
+  is 1.11 times VS1: about the lift-off 14 CFR 23.51 implies.
+- The approach is 1.36 times its 81.2 KEAS stall with full flap.
+- It flies 336 KTAS at full throttle at 10,000 ft.
+- Its top speed in level flight at sea level is 325 KEAS, under Vmo. The
+  model has no structure, so nothing else holds it to Vmo or Mmo.
 
 ## Reference data
 

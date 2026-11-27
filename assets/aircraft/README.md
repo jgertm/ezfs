@@ -187,25 +187,50 @@ wrong way. The full list of what the tools read is under
 
 `[speeds]` in `airframe.toml` holds what the aircraft chooser tells the
 pilot (key L): `rotation`, `best_climb`, `approach`, `cruise` and
-`never_exceed`, each a table with its `source` and `basis` like any
-other. The speed is in the unit it is published in, one of `kias`,
-`kcas`, `keas` or `ktas`, a number or `[low, high]` for a range. A limit
-that is also a Mach number has `mach`; a cruise is `ktas` with
-`altitude_ft`, the pressure altitude it is for; `symbol` names it where
-the usual one (Vr, Vy, Vne) does not fit, as `Vmo / Mmo`. A speed no
-source gives is left out, and `[speeds] unpublished` says why: nothing
-is estimated here. `derived` is for a speed worked out by rule from
-published ones, as the PC-21's approach speed is 1.3 times its published
-stall (14 CFR 23.73); the chooser marks it with `*`.
+`never_exceed`, all five, each a table with its `basis`. The basis says
+where the speed comes from, and the chooser marks it:
 
-`tools/aircraft/manifest.py` copies the speeds into the list of aircraft,
-refusing a table that is not well formed or a missing speed with no word
-of why. `//assets:aircraft_speeds_test` holds every aircraft's speeds in
-the list to its flight model: Vy within 10 % of the speed the model
-climbs fastest at, Vr 5 to 30 % above its stall flaps up, the approach
-1.25 to 1.6 times its stall with full flap, the cruise within its reach
-at full throttle, the never exceed speed above its top speed in level
-flight. What it finds for each aircraft is in the aircraft's README.
+| Basis | From | `source` | Mark |
+|---|---|---|---|
+| `published` | the maker's book or the type certificate | the document and page | none |
+| `reported` | a pilot report in a reputable publication | the publication | `report` |
+| `derived` | worked out from published figures by a rule | the rule and the figures; the note says how | `rule` |
+| `model` | the flight model, worked out by the build | none: `tools/aircraft/model_speeds.rs` | `model` |
+
+Pointing at a speed shows where it comes from, the source and the note.
+Take a speed from the book where there is one. For an aircraft whose
+manual is not public, take it from a pilot report, or by rule from
+published figures (Vr from the stall in the take-off configuration, 14
+CFR 23.51: not less than VS1, lift-off about 1.1 VS1; an approach 1.3
+VS0, 14 CFR 23.73). Failing those, take it from the model. Only Vy is
+worked out from the model so far (`best_climb`: best rate of climb at
+full throttle, flaps up, sea level, ISA, reference weight,
+`measure::best_climb`). Every aircraft's model's figures are in its
+`flight_speeds.json`.
+
+A published, reported or ruled speed is in the unit it is given in:
+`kias`, `kcas`, `keas` or `ktas`, a number or `[low, high]`. A modelled
+one is KEAS. A limit that is also a Mach number has `mach`. A cruise is
+`ktas` with `altitude_ft`, the pressure altitude it is for. A speed flown
+with flap has `flap`, the lever, 0 to 1. `symbol` names a speed where the
+usual one (Vr, Vy, Vne) does not fit, as `Vmo / Mmo`. `[speeds.<kind>.compare]`
+holds a figure from another source (`kias` or the like, `source`,
+`tolerance`, a fraction) that the tests hold the speed to.
+
+`tools/aircraft/manifest.py` copies the speeds into the list of aircraft.
+It refuses a missing speed or a table that is not well formed.
+`//assets:aircraft_speeds_test` holds every aircraft's speeds in the list
+to its flight model:
+- Vy within 10 % of the speed the model climbs fastest at, and the
+  model's own to the knot;
+- Vr no less than the model's stall with the speed's flap, and no more
+  than 1.3 times it;
+- the approach 1.25 to 1.6 times the stall with full flap;
+- the cruise within reach at full throttle;
+- the never exceed speed above the top speed in level flight;
+- each `compare` within its tolerance.
+
+What it finds for each aircraft is in the aircraft's README.
 
 ## Reference data
 
