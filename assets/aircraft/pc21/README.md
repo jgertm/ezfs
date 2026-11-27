@@ -281,6 +281,26 @@ the thermodynamic lapse exponent -0.41; the 1080 SHP limit holding to 89
 KEAS and lifting to the full rating by 262 KEAS; aileron effectiveness
 0.99; brake friction 0.25 (the end of its range).
 
+### Rigging
+
+`lateral_test.rs`, `rigging.rs`. The engine is canted 3.5 degrees right
+and 4 down (the drawing); with the rudder tab at zero that over-corrects
+in a fast cruise (the thrust line yaws it right by 3750 N m at 270 KTAS,
+the swirl on the fin left by 2050), and the engine's torque, 2400 N m at
+60 % power, rolls it left. `flight_rig` sets the rudder tab's rigging
+(2.6 degrees trailing edge right), the gain of the automatic yaw
+compensation (0.0141 rad of tab per m^3 of torque over dynamic pressure)
+and the ailerons' neutral (1.1 degrees, right aileron up) so that it
+flies hands off with the ball centred at 270 KTAS and 15 000 ft; it then
+holds its wings within 0.15 degrees and its heading within 3 degrees
+for five minutes. At full power the compensation keeps the ball centred
+from 100 to 170 KEAS, where without it the rudder wanted goes from 0.5
+to 1.4 degrees right of the cruise's, and the torque rolls it left at
+6 degrees a second at 170 KEAS until the aileron trim, a quarter of its
+estimated travel, takes it out. How the real compensation works and
+the travel of the aileron trim are not published (flight.toml,
+`[lateral_trim]`).
+
 ### Findings
 
 - **The propeller is too efficient** (blade section drag at the top of

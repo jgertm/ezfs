@@ -91,12 +91,14 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
                 if angle > 0.0 { angle / a.max as f64 } else { -angle / a.min as f64 }
             }
             "flap" => flight.state.flap,
-            "aileron" => c.roll.clamp(-1.0, 1.0),
-            "rudder" => -c.yaw.clamp(-1.0, 1.0),
+            // The ailerons and rudder are where the trims and the pilot
+            // have put them, as the flight model has them.
+            "aileron" => flight.state.aileron,
+            "rudder" => flight.state.rudder,
             // Nose-up trim holds the elevator up with the tab down.
             "elevator_trim" => c.trim.clamp(-1.0, 1.0),
             // Roll spoilers move with the ailerons.
-            "spoiler" => c.roll.clamp(-1.0, 1.0),
+            "spoiler" => flight.state.aileron,
             "gear" => flight.state.gear,
             // Doors that open while the gear moves, and are shut down and up.
             "gear_door" => (4.0 * flight.state.gear.min(1.0 - flight.state.gear)).clamp(0.0, 1.0),

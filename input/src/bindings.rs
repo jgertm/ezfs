@@ -67,9 +67,13 @@ pub enum Action {
     Roll,
     Yaw,
     /// Moved at a rate while the input is held, and left where they are:
-    /// positive opens the throttle, trims nose up.
+    /// positive opens the throttle, trims nose up, trims roll right and
+    /// trims nose right. The last two do something only for an aircraft
+    /// with aileron and rudder trim in the cockpit.
     Throttle,
     Trim,
+    RollTrim,
+    YawTrim,
     /// Applied while held.
     Brake,
     Do(Command),
@@ -135,7 +139,10 @@ const fn keys(
 /// buttons work the flap lever a notch at a time, the right one down:
 /// they are under the fingers on final with both thumbs busy. The d-pad's
 /// sideways directions are the gear (left) and the airbrake (right),
-/// switches that are thrown once and left.
+/// switches that are thrown once and left. Aileron trim is on the stick
+/// presses, the left one trimming left: the last buttons a pad has free.
+/// Rudder trim has none, and is on the keys only; the aircraft that has
+/// it (the PC-21) trims its rudder itself with power and speed.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Pitch,
@@ -176,6 +183,22 @@ pub const BINDINGS: &[Binding] = &[
         keys_label: "T G",
         pad: Some(PadInput::Buttons { positive: 13, negative: 12 }),
         pad_label: "d-pad ↑ ↓",
+    },
+    Binding {
+        action: Action::RollTrim,
+        what: "aileron trim left, right",
+        keys: keys(&["BracketRight"], &["BracketLeft"]),
+        keys_label: "[ ]",
+        pad: Some(PadInput::Buttons { positive: 11, negative: 10 }),
+        pad_label: "L3 R3",
+    },
+    Binding {
+        action: Action::YawTrim,
+        what: "rudder trim left, right",
+        keys: keys(&["Period"], &["Comma"]),
+        keys_label: ", .",
+        pad: None,
+        pad_label: "",
     },
     Binding {
         action: Action::Do(Command::FlapsUp),

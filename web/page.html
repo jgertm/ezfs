@@ -15,7 +15,7 @@
   canvas { display: block; width: 100%; height: 100%; }
   .panel { position: fixed; background: rgba(8, 16, 26, 0.62); border-radius: 6px; padding: 8px 12px; }
   .hidden { display: none; }
-  /* A readout the aircraft has nothing for (fixed gear, no airbrake) is left empty. */
+  /* A readout the aircraft has nothing for (fixed gear, no airbrake, no aileron trim) is left empty. */
   .readout:has(> b:empty) { display: none; }
   /* Until the app is running there is nothing for the panels to show. */
   body.loading .panel { visibility: hidden; }
@@ -173,6 +173,8 @@
   <div class="readout"><b id="thr">–</b><span>THR %</span></div>
   <div class="readout"><b id="rpm">–</b><span>RPM</span></div>
   <div class="readout"><b id="trim">–</b><span>TRIM</span></div>
+  <div class="readout"><b id="aileron_trim"></b><span>AIL TRIM</span></div>
+  <div class="readout"><b id="rudder_trim"></b><span>RUD TRIM</span></div>
   <div class="readout"><b id="flaps">–</b><span>FLAPS</span></div>
   <div class="readout"><b id="gear"></b><span>GEAR</span></div>
   <div class="readout"><b id="airbrake"></b><span>AIRBRAKE</span></div>

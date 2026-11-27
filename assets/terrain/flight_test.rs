@@ -95,6 +95,8 @@ const BRAKES: Controls = Controls {
     cutoff: false,
     gear: 0.0,
     airbrake: 0.0,
+    roll_trim: 0.0,
+    yaw_trim: 0.0,
 };
 
 #[test]

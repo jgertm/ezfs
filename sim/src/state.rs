@@ -56,6 +56,14 @@ pub struct State {
     pub gear: f64,
     #[serde(default)]
     pub airbrake: f64,
+    /// Where the ailerons and the rudder are, as inputs (-1 to 1 of their
+    /// travel, aileron roll right, rudder trailing edge left): the
+    /// pilot's hands and feet from where the trims leave them. Not
+    /// integrated: recorded each step for drawing, as `elevator` is.
+    #[serde(default)]
+    pub aileron: f64,
+    #[serde(default)]
+    pub rudder: f64,
 }
 
 /// Engine speed a flight starts with in the air, rad/s (2300 rev/min);
@@ -89,6 +97,12 @@ pub struct Controls {
     /// Airbrake switch, 0 in, 1 out.
     #[serde(default)]
     pub airbrake: f64,
+    /// Aileron and rudder trim in the cockpit, -1 to 1, for an aircraft
+    /// that has them: positive trims roll right and nose right.
+    #[serde(default)]
+    pub roll_trim: f64,
+    #[serde(default)]
+    pub yaw_trim: f64,
 }
 
 impl State {
@@ -116,6 +130,8 @@ impl State {
             blade_pitch: 0.0,
             gear: 0.0,
             airbrake: 0.0,
+            aileron: 0.0,
+            rudder: 0.0,
         }
     }
 

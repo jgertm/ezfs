@@ -509,6 +509,8 @@ mod tests {
                 Control::Button(1) => with(&[], &[0]),
                 Control::Button(4) => with(&[], &[6]),
                 Control::Button(5) => with(&[], &[7]),
+                Control::Button(10) => with(&[], &[12]),
+                Control::Button(11) => with(&[], &[13]),
                 other => panic!("{other:?} is not asked for by the bindings this test knows"),
             };
             let before = setup.found.len();
@@ -550,8 +552,9 @@ mod tests {
         assert_eq!(layout.buttons[0], Some(Source::Button(1)));
         assert_eq!(layout.buttons[9], Some(Source::Button(11)));
         assert_eq!(layout.buttons[4], Some(Source::Button(6)));
-        // Nothing is bound to the stick clicks, so they are not asked for.
-        assert_eq!(layout.buttons[10], None);
+        assert_eq!(layout.buttons[10], Some(Source::Button(12)));
+        // Nothing is bound to home, so it is not asked for.
+        assert_eq!(layout.buttons[16], None);
 
         // And the pad reads as a standard one.
         let pad = apply(&layout, &with(&[(1, -0.5), (0, 0.25), (4, 0.5), (9, HAT[0])], &[1, 10]));
@@ -709,7 +712,7 @@ mod tests {
     fn the_panel_says_what_to_do() {
         let setup = begin(&resting());
         let text = panel(&setup, true);
-        assert!(text.starts_with("Setting up Odd Pad · 1 of 17\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
+        assert!(text.starts_with("Setting up Odd Pad · 1 of 19\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
         assert!(text.ends_with("Enter skips this one · Esc cancels · Backspace forgets the saved layout"));
         assert!(panel(&setup, false).ends_with("Esc cancels"));
         assert_eq!(panel(&walk_through(), false), "");

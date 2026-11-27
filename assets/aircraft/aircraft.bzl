@@ -34,7 +34,8 @@ gives `:flight` (the file `flight.json`: the flight model the simulation
 loads, built from both files), `:flight_consistency_test` (the flight
 data states the same airplane as the airframe data) and a test for each
 of `test_srcs` (the simulation flies it, with the built model and the
-reference data at hand to compare against). See assets/aircraft/README.md for what each aircraft directory holds.
+reference data at hand to compare against). With `rigging = "rigging.rs"`
+it also gives `:flight_rig`, the tool that rigs the trim tabs. See assets/aircraft/README.md for what each aircraft directory holds.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -195,7 +196,7 @@ aircraft_reference = macro(
     },
 )
 
-def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, test_srcs, handbook, fit):
+def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, test_srcs, handbook, fit, rigging):
     native.exports_files([flight.name], visibility = visibility)
     built = name + ".json"
     native.genrule(
@@ -235,7 +236,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
         rust_test(
             name = "{}_{}".format(name, src.name.removesuffix(".rs")).replace("flight_flight", "flight"),
             size = "medium",
-            srcs = [src] + ([handbook] if handbook else []),
+            srcs = [src] + ([handbook] if handbook else []) + ([rigging] if rigging else []),
             crate_root = src,
             data = [model, built] + ([reference] if reference else []),
             edition = "2024",
@@ -270,6 +271,23 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             deps = ["//flightlab", "//sim"],
         )
 
+    if rigging:
+        rust_binary(
+            name = name + "_rig",
+            srcs = [rigging],
+            crate_root = rigging,
+            args = [
+                "--flight",
+                "$(rootpath :{})".format(built),
+                "--source",
+                "{}/{}".format(native.package_name(), flight.name),
+            ],
+            data = [built],
+            edition = "2024",
+            visibility = visibility,
+            deps = ["//flightlab", "//sim"],
+        )
+
 aircraft_flight = macro(
     doc = "An aircraft's flight model file, tested for agreement with its airframe data and flown by the simulation.",
     implementation = _aircraft_flight_impl,
@@ -280,6 +298,7 @@ aircraft_flight = macro(
         "reference": attr.label(configurable = False, doc = "The aircraft_reference target, for tests that fly against the published data."),
         "handbook": attr.label(configurable = False, doc = "Rust file listing the aircraft's checks against its reference data (`pub fn checks`); compiled into every test and the fit tool, which include it with `#[path]`."),
         "fit": attr.label(configurable = False, doc = "Rust file whose `main` is the fit tool, giving `:<name>_fit`."),
+        "rigging": attr.label(configurable = False, doc = "Rust file with `pub fn rigging`, the conditions the aircraft's trim tabs are rigged in, and a `main` that is the rigging tool, giving `:<name>_rig`; compiled into every test too, which include it with `#[path]`."),
         "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust tests, one target each: `flight_test.rs` is `:<name>_test`, any other `x.rs` is `:<name>_x`. They read the built flight model, the model and the reference data from their runfiles, and may use the `sim`, `flightlab`, `model` and `glam` crates."),
     },
 )

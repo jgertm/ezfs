@@ -53,6 +53,11 @@ pub struct Telemetry {
     pub attached: f64,
     pub stalled: bool,
     pub on_ground: bool,
+    /// Whether the aircraft has aileron and rudder trim in the cockpit.
+    #[serde(default)]
+    pub aileron_trim: bool,
+    #[serde(default)]
+    pub rudder_trim: bool,
 }
 
 /// Below this attached fraction the wing counts as stalled.
@@ -101,6 +106,8 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         attached,
         stalled: air.tas > 5.0 && attached < STALLED,
         on_ground: ground_loads(ac, earth, s, &local, &Controls::default()).on_ground,
+        aileron_trim: ac.lateral_trim.aileron.is_some_and(|k| k.cockpit.is_some()),
+        rudder_trim: ac.lateral_trim.rudder.is_some_and(|k| k.cockpit.is_some()),
     }
 }
 

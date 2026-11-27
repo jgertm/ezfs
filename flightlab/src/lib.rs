@@ -8,12 +8,15 @@
 //!   pilot sees to the controls.
 //! - `measure` holds the manoeuvres a handbook's figures come from
 //!   (a stall, a climb, a take-off), each returning the figure.
+//! - `lateral` flies an aircraft hands off, breaks its rolling and
+//!   yawing moments down by source, and rigs its trim tabs.
 //!
 //! Everything flies over an earth with no terrain: a level plain at a
 //! chosen pressure altitude, on a day a chosen amount warmer than
 //! standard, with no wind.
 
 pub mod fitting;
+pub mod lateral;
 pub mod measure;
 pub mod reference;
 pub mod trim;

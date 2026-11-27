@@ -100,6 +100,7 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
             ram_recovery: 0.0,
         }),
         pitch_control: PitchControl { hinge_alpha: 0.0, hinge_delta: -1.0, hinge_tab: 0.0 },
+        lateral_trim: Default::default(),
         flap_time: 1.0,
         gear_time: None,
         airbrake_time: None,

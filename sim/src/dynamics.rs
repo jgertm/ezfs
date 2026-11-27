@@ -110,6 +110,8 @@ pub fn relaxed(ac: &Aircraft, s: &State, e: &Evaluation, dt: f64) -> State {
         induced: relax(s.induced, e.rotor.induced_target, e.rotor.induced_rate, dt, 1.0),
         core: relax(s.core, e.core_target, e.core_rate, dt, 1.0),
         elevator: e.elevator,
+        aileron: e.inputs[crate::aircraft::Input::Aileron as usize],
+        rudder: e.inputs[crate::aircraft::Input::Rudder as usize],
         ..*s
     };
     for i in 0..ac.strips.len() {

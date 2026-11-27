@@ -32,11 +32,13 @@ aircraft_flight(
     flight = "flight.toml",
     model = ":c172sp",
     reference = ":reference",
+    rigging = "rigging.rs",
     fit = "fit.rs",
     handbook = "handbook.rs",
     test_srcs = [
         "flight_test.rs",
         "handling_test.rs",
+        "lateral_test.rs",
         "loading_test.rs",
         "performance_test.rs",
     ],

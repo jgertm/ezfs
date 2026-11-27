@@ -210,6 +210,8 @@ const ANSWERS: &[(&str, &str, &str)] = &[
     ("Press select", "hold(10, true)", "hold(10, false)"),
     ("Press the left shoulder button", "hold(6, true)", "hold(6, false)"),
     ("Press the right shoulder button", "hold(7, true)", "hold(7, false)"),
+    ("Press the left stick in", "hold(13, true)", "hold(13, false)"),
+    ("Press the right stick in", "hold(14, true)", "hold(14, false)"),
 ];
 
 /// The odd pad's layout as the page has saved it, or null.
@@ -247,7 +249,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     // The setup asks for each control the bindings use; the pad answers,
     // except for one that is skipped.
     key(chrome, "KeyM")?;
-    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 17')", PATIENCE)?;
+    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 19')", PATIENCE)?;
     let mut asked = 0;
     loop {
         let question = text(chrome, "setup")?;
@@ -255,7 +257,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
             break;
         }
         asked += 1;
-        assert!(asked <= 17, "the setup does not end: {question}");
+        assert!(asked <= 19, "the setup does not end: {question}");
         if question.contains("Press the right face button") {
             key(chrome, "Enter")?;
         } else {
@@ -270,7 +272,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
         let next = format!("document.getElementById('setup').textContent !== {}", Value::from(question));
         chrome.wait_for(&next, PATIENCE)?;
     }
-    assert_eq!(asked, 17);
+    assert_eq!(asked, 19);
     chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;
     assert_eq!(help_columns(chrome)?, 3);
     assert_ne!(chrome.evaluate(SAVED)?, Value::Null);
@@ -302,6 +304,11 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     let trim = controls(chrome)?["trim"].as_f64();
     frames(chrome, 2)?;
     assert_eq!(controls(chrome)?["trim"].as_f64(), trim);
+    // The stick presses trim the ailerons, the left one left.
+    let roll_trim = controls(chrome)?["roll_trim"].as_f64().expect("an aileron trim");
+    run(chrome, "hold(13, true)")?;
+    chrome.wait_for(&format!("JSON.parse(document.body.dataset.controls).roll_trim < {roll_trim}"), PATIENCE)?;
+    run(chrome, "hold(13, false)")?;
     // Start, where this pad has it, pauses.
     run(chrome, "hold(11, true)")?;
     chrome.wait_for("document.getElementById('warning').textContent === 'PAUSED'", PATIENCE)?;

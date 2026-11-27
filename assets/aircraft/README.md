@@ -483,6 +483,7 @@ number where it is from.
 | `[propeller]` | `section`, `pitch_offset`, `chord_scale`, `inertia`, `swirl`; and `[propeller.governor]` for a constant-speed propeller: `rpm`, `travel` (the blades' turn from the stations' pitch, the low pitch stop, to feather), `gain`, `rate`, and optionally `ground_stop` (how much finer they go with weight on the wheels and the lever at idle) |
 | `[engine]` | `model = "piston"`: `rated_power`, `rated_rpm`, `friction`, `temperature_exponent`, `closed_throttle`, `pumping`, `ram_recovery`, `indicated_fuel`. `model = "turboprop"`: `rated_power` (the flat rating), `rated_rpm`, `flat_rated_temperature`, `lapse_exponent`, `ram_recovery`, `idle_power`, `ground_idle_power` (optional, with weight on the wheels), `low_speed_power`, `low_speed`, `full_power_speed`, `spool_time`, `specific_fuel`, `jet_thrust`. `sim/src/propulsion.rs` has the models |
 | `[pitch_control]` | The elevator's hinge moment coefficients, which decide where it floats |
+| `[lateral_trim]` | Where the ailerons and rudder sit hands off: `wing_incidence` (the wings' rigging, right less left, rad), and `[lateral_trim.aileron]`, `[lateral_trim.rudder]`, each a trimmer with its `gearing` (surface per trimmer), `rig` (its ground setting), `travel`, and optionally `cockpit` (a cockpit trim's reach) and `aid` (`per_torque`, `least_pressure`: an automatic rudder trim). `sim/src/aircraft.rs`, `LateralTrim`, has the meanings. The values marked "rigged" are written by `flight_rig` |
 | `flap_time` | Seconds for the flaps' whole travel |
 | `[[contacts]]`, `[hull]` | Landing gear and the points that must not touch the ground (at most 8 contacts). A contact may have `retracts = true` (it carries load only with the gear down and locked) and `second_stage = { from, stiffness }` for a two-stage strut, stiffer past a compression |
 | `[[fit.parameter]]` | What the fit may adjust: `path` (as in this file; a list of named tables by name, `contacts.left main.mu_brake`), `also` (other paths that take the same value), `start` (the textbook value the fit starts from) and `range`, with a comment saying why that range |
@@ -512,6 +513,13 @@ Then:
    met says FINDING in `handbook.rs` with the tolerance it is held to
    instead.
 4. Rerun the fit after any change to the simulation's physics.
+5. Then rig it: `rigging.rs` gives the cruise the aircraft is rigged to
+   fly hands off in (and a full-power climb for an automatic rudder
+   trim), and `bazelisk run //assets/aircraft/<id>:flight_rig` sets the
+   `[lateral_trim]` values marked "rigged" for it. Rerun it after the
+   fit, and after any change that moves the propeller's or the
+   airframe's rolling and yawing moments; `lateral_test.rs` fails
+   until it has been.
 
 `performance_test.rs` asserts every check (copy `c172sp/`'s: it is ten
 lines). `handling_test.rs` checks what handbooks do not give, against

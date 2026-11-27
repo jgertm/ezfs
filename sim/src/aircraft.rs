@@ -45,6 +45,10 @@ pub struct Description {
     pub propeller: Propeller,
     pub engine: Engine,
     pub pitch_control: PitchControl,
+    /// Where the ailerons and the rudder sit with the pilot's hands and
+    /// feet off: their tabs, rigging and trims. None of it: centred.
+    #[serde(default)]
+    pub lateral_trim: LateralTrim,
     /// Seconds the flaps take over their whole travel.
     pub flap_time: f64,
     /// Retractable landing gear: seconds for it to go up or down. None
@@ -226,6 +230,78 @@ pub struct PitchControl {
     pub hinge_tab: f64,
 }
 
+/// The trims of the ailerons and the rudder. See `aero` for what the
+/// stick and pedals then mean.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct LateralTrim {
+    #[serde(default)]
+    pub aileron: Option<Trimmer>,
+    #[serde(default)]
+    pub rudder: Option<Trimmer>,
+    /// The right wing's incidence less the left's, rad, as the rigging
+    /// of the wings sets it (the eccentric bushings at a Cessna's rear
+    /// spar): positive rolls left. Each wing is turned by half of it
+    /// about the body's y axis. None: the wings are not rigged that way.
+    #[serde(default)]
+    pub wing_incidence: Option<f64>,
+}
+
+/// What sets where a surface sits hands off: a trim tab it floats
+/// against, or a trim that moves its neutral itself.
+///
+/// Its position is an angle, rad, in the sense of the control it trims:
+/// positive trims roll right (an aileron's) or nose right (a rudder's).
+/// The surface then sits at `gearing` times it, also in that sense: the
+/// aileron's angle is the right aileron's, up. A tab is moved against
+/// the surface's travel, and the surface floats where their hinge
+/// moments cancel: the gearing is Ch_tab / Ch_delta, about 1 for a tab
+/// of a fifth of the surface's chord. A trim that moves the neutral of
+/// a powered or spring-loaded control has a gearing of 1.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Trimmer {
+    pub gearing: f64,
+    /// Its ground setting, rad: a fixed tab bent on the ground, or the
+    /// rigging of the control's neutral, set so that the aircraft flies
+    /// hands off in the condition it is rigged for.
+    #[serde(default)]
+    pub rig: f64,
+    /// A trim in the cockpit: how far it moves the trimmer from its
+    /// rigging at the trim's two ends, rad, [at -1, at +1] of the
+    /// control's trim. None: no cockpit trim.
+    #[serde(default)]
+    pub cockpit: Option<[f64; 2]>,
+    /// The most the trimmer can move either way, rad: [least, most].
+    pub travel: [f64; 2],
+    /// A device that trims by itself, with power and speed.
+    #[serde(default)]
+    pub aid: Option<TrimAid>,
+}
+
+/// An automatic trim that moves the trimmer by `per_torque` rad for
+/// each m^3 of the engine's torque over the dynamic pressure: the yaw of
+/// a propeller grows with its torque, and the rudder's authority with
+/// the dynamic pressure. Below `least_pressure`, Pa, it takes that, and
+/// with weight on the wheels it is off.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct TrimAid {
+    pub per_torque: f64,
+    pub least_pressure: f64,
+}
+
+impl Trimmer {
+    /// Where the surface sits hands off, rad in the control's sense, for
+    /// a cockpit trim of `trim` (-1 to 1) and the aid's inputs.
+    pub fn surface(&self, trim: f64, torque: f64, qbar: f64, on_ground: bool) -> f64 {
+        let t = trim.clamp(-1.0, 1.0);
+        let cockpit = self.cockpit.map_or(0.0, |[low, high]| if t > 0.0 { t * high } else { -t * low });
+        let aid = match self.aid {
+            Some(aid) if !on_ground => aid.per_torque * torque / qbar.max(aid.least_pressure),
+            _ => 0.0,
+        };
+        self.gearing * (self.rig + cockpit + aid).clamp(self.travel[0], self.travel[1])
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Contact {
     pub name: String,
@@ -344,6 +420,11 @@ pub struct Aircraft {
     pub pitch_control: PitchControl,
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
+    pub lateral_trim: LateralTrim,
+    /// The ailerons' and the rudder's travel, rad, each way: what an
+    /// input of 1 turns them by. Mean of the two ways where they differ.
+    pub aileron_travel: f64,
+    pub rudder_travel: f64,
     pub flap_time: f64,
     pub gear_time: Option<f64>,
     pub airbrake_time: Option<f64>,
@@ -511,8 +592,18 @@ impl Aircraft {
             .zip(strips)
             .map(|(s, strip)| {
                 let Section::Subsonic(section) = strip.section;
+                let main = s.surface == main;
+                // The wings' rigging: each wing turned about the y axis,
+                // trailing edge down for more incidence.
+                let twist = d.lateral_trim.wing_incidence.filter(|_| main).unwrap_or(0.0) * 0.5 * strip.at.y.signum();
+                let turn = glam::DQuat::from_rotation_y(twist);
+                let chord_dir = turn * strip.chord_dir;
+                let normal = turn * strip.normal;
                 Strip {
-                    main: s.surface == main,
+                    chord_dir,
+                    normal,
+                    pitch_axis: normal.cross(chord_dir),
+                    main,
                     section: Section::Subsonic(crate::section::Subsonic {
                         drag_min: section.drag_min * d.aero.profile_scale,
                         lift_slope: section.lift_slope * lift_factor(s),
@@ -569,6 +660,11 @@ impl Aircraft {
             .map(|c| if c.sign > 0.0 { (c.min, c.max) } else { (-c.max, -c.min) })
             .ok_or("no strip carries the elevator")?;
 
+        let travel = |input: Input| {
+            d.strips.iter().flat_map(|s| &s.controls).find(|c| c.input == input).map_or(1.0, |c| 0.5 * (c.max - c.min))
+        };
+        let (aileron_travel, rudder_travel) = (travel(Input::Aileron), travel(Input::Rudder));
+
         let inertia = d.inertia.matrix();
         if d.mass <= 0.0 || inertia.determinant() <= 0.0 {
             return Err("mass and inertia must be positive".into());
@@ -604,6 +700,9 @@ impl Aircraft {
             engine: d.engine,
             pitch_control: d.pitch_control,
             pitch_travel,
+            lateral_trim: d.lateral_trim,
+            aileron_travel,
+            rudder_travel,
             flap_time: d.flap_time,
             gear_time: d.gear_time,
             airbrake_time: d.airbrake_time,

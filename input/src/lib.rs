@@ -22,8 +22,8 @@ pub use setup::Setup;
 /// Keys currently held, as `KeyboardEvent.code` values.
 pub type Keys = HashSet<String>;
 
-/// How far pitch trim goes either way: the trim tab's whole travel
-/// (`sim::Controls::trim`).
+/// How far each trim goes either way: the trim's whole travel
+/// (`sim::Controls::trim`, `roll_trim`, `yaw_trim`).
 pub const TRIM_RANGE: f64 = 1.0;
 
 /// How fast the keys move the stick away from the centre, and how fast
@@ -35,7 +35,7 @@ const KEY_RETURN_RATE: f64 = 3.0;
 /// per second: two seconds from idle to full.
 pub const THROTTLE_RATE: f64 = 0.5;
 
-/// How fast trim moves, per second, of the tab's travel either way.
+/// How fast a trim moves, per second, of its travel either way.
 pub const TRIM_RATE: f64 = 0.1;
 
 /// Everything the pilot is doing in one frame.
@@ -138,6 +138,8 @@ pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
         cutoff: previous.cutoff,
         gear: previous.gear,
         airbrake: previous.airbrake,
+        roll_trim: (previous.roll_trim + TRIM_RATE * dt * rate(Action::RollTrim)).clamp(-TRIM_RANGE, TRIM_RANGE),
+        yaw_trim: (previous.yaw_trim + TRIM_RATE * dt * rate(Action::YawTrim)).clamp(-TRIM_RANGE, TRIM_RANGE),
     }
 }
 

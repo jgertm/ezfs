@@ -129,6 +129,10 @@ pub struct Problem {
     pub tab: f64,
     /// Engine starved of fuel, the propeller turning it.
     pub cutoff: bool,
+    /// The cockpit's aileron and rudder trims, held where they are: the
+    /// trim's aileron and rudder are the stick and pedals from there.
+    pub roll_trim: f64,
+    pub yaw_trim: f64,
     /// The two numbers that are given; the other seven are solved for.
     pub given: [Variable; 2],
     /// Where to start: the given numbers, and a guess at the rest.
@@ -144,6 +148,8 @@ impl Problem {
             stick_free: true,
             tab: 0.0,
             cutoff: false,
+            roll_trim: 0.0,
+            yaw_trim: 0.0,
             given: [Variable::Speed, Variable::Gamma],
             start: Steady {
                 alpha: 0.05,
@@ -206,6 +212,8 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         cutoff: p.cutoff,
         gear: gear(p),
         airbrake: 0.0,
+        roll_trim: p.roll_trim,
+        yaw_trim: p.yaw_trim,
     }
 }
 

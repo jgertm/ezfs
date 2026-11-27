@@ -227,6 +227,27 @@ and recovers in under half a second with the stick forward; held in, a
 wing drops. Crossed controls in a turn roll it over into the start of a
 spin, which opposite rudder and forward stick stop.
 
+### Rigging
+
+`lateral_test.rs`, `rigging.rs`. Built straight, the airplane needed
+right rudder and a little aileron in every condition, as an unrigged one
+would: in cruise at 6000 ft and 2600 RPM, with the controls centred and
+no sideslip, the engine's torque rolls it left by 357 N m, the
+slipstream's swirl rolls it back right by 227 N m (an upwash on the left
+wing, a downwash on the right) and yaws it left by 851 N m on the fin,
+the P-factor yaws it left by 31 N m, and the elevator tab on the right
+side only rolls and yaws it a little to the right. The yaw made a
+sideslip, the dihedral turned that into a roll to the left, and the
+spiral took it from there: hands off it was at 50 degrees of bank within
+a minute. A 172 is rigged for that with the ground adjustable tab on the
+rudder, and a wing heavy with the eccentric bushings at the wings' rear
+spars. `flight_rig` sets the tab 2.5 degrees trailing edge left and the
+right wing's incidence 0.10 degrees above the left's (each 0.05
+degrees); after it, the airplane at the rigging condition holds its
+wings within 0.02 degrees and its heading within 0.6 degrees for five
+minutes. At full power at 74 KIAS it wants 2.3 degrees of right rudder,
+and without it rolls left at about 2 degrees a second.
+
 ### Gear
 
 The gear springs start where the model's wheels hang with no weight on

@@ -59,8 +59,10 @@ aircraft_flight(
     handbook = "handbook.rs",
     model = ":pc21",
     reference = ":reference",
+    rigging = "rigging.rs",
     test_srcs = [
         "flight_test.rs",
+        "lateral_test.rs",
         "loading_test.rs",
         "performance_test.rs",
     ],

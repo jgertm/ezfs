@@ -194,6 +194,30 @@ hinge_alpha = -0.0584
 hinge_delta = -0.585
 hinge_tab = -0.5
 
+# Where the ailerons and the rudder sit hands off (sim/src/aircraft.rs,
+# `LateralTrim`). The rudder has a ground adjustable trim tab at the base
+# of its trailing edge (the 172R handbook's description of the flight
+# controls, section 7, page 7-6, Dec 2/96; the 172S's is the same
+# airframe and was not checked). Nothing else: no aileron tab, and no
+# aileron or rudder trim in the cockpit. A wing that flies heavy is
+# rigged out with the eccentric bushings at the wings' rear spar
+# fittings, which turn a wing's trailing edge up or down: the heavy
+# wing's first, then the other's the other way (maintenance manual
+# 57-10-00, "Adjustment (correcting wing heavy conditions)"), until it
+# flies with the wheel free.
+#
+# Both are set for cruise: `wing_incidence` and the tab's `rig` are
+# written by `bazelisk run //assets/aircraft/c172sp:flight_rig`
+# (rigging.rs), which turns the bushings and bends the tab until the
+# airplane flies hands off, wings level, with the ball centred.
+[lateral_trim]
+wing_incidence = 0.001689          # rad, the right wing's less the left's; rigged
+
+[lateral_trim.rudder]
+gearing = 0.855               # rudder per tab, Ch_tab / Ch_delta: the elevator's -0.5 / -0.585 above, for a tab of like proportions; estimated
+rig = 0.0438                     # rad, positive trailing edge left (nose right); rigged
+travel = [-0.26, 0.26]        # rad, 15 degrees either way, as far as such a tab is bent; estimated
+
 # Points that carry load on the ground: the bottom of each tyre with no
 # weight on the wheels, which is airframe.toml's [gear.unloaded]. Each
 # spring is as stiff as it takes to carry its share of the reference

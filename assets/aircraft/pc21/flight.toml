@@ -237,6 +237,45 @@ hinge_alpha = -0.1
 hinge_delta = -0.4
 hinge_tab = -0.4
 
+# Where the ailerons and the rudder sit hands off (sim/src/aircraft.rs,
+# `LateralTrim`).
+#
+# The rudder has a trim tab, 19 degrees trailing edge left (nose right)
+# and 4.5 right (the data sheet, tcds:p6), worked from the cockpit and by
+# the automatic yaw compensation the brochure names (brochure:p8, PDF page, "A
+# digital power management system and automatic yaw compensation make
+# the PC-21 easy to fly in the circuit"). How the compensation works is
+# not published. It is taken to move the tab with the engine's torque
+# over the dynamic pressure, which is how a propeller's yaw and the
+# rudder's authority go (Wikipedia's article says it compensates "for
+# airspeed and engine power changes", unsourced there), off with weight
+# on the wheels; its gain and the tab's rigging are written by
+# `bazelisk run //assets/aircraft/pc21:flight_rig` (rigging.rs) so that
+# the aircraft flies hands off with the ball centred in cruise and in
+# the climb.
+#
+# The ailerons are powered (special condition CRI D-12 of the data
+# sheet), and their Flettner tabs are fixed at 0 (note 5, SB 27-015), so
+# no tab trims them. Pilot training notes list aileron trim among the
+# PC-21's trims; with powered controls that is a trim of the stick's
+# neutral, and so of the ailerons'. Its travel is not published.
+# `rig` is the ailerons' neutral as rigged, written by the same tool.
+[lateral_trim.rudder]
+gearing = 1.0                 # rudder per tab, Ch_tab / Ch_delta as the elevator's above; estimated
+rig = -0.04525                     # rad, positive trailing edge left (nose right); rigged
+travel = [-0.0785, 0.3316]    # rad: 4.5 degrees right, 19 left; tcds:p6
+cockpit = [-0.0785, 0.3316]   # rad from the rigging, at the trim's ends: the whole travel; estimated
+
+[lateral_trim.rudder.aid]
+per_torque = 0.01406              # rad of tab per m^3 of torque over dynamic pressure; rigged
+least_pressure = 1600.0       # Pa, 100 KEAS: slower, it holds what it had there; estimated
+
+[lateral_trim.aileron]
+gearing = 1.0                 # it moves the ailerons' neutral itself
+rig = 0.01895                     # rad of the right aileron, up; rigged
+travel = [-0.07, 0.07]        # rad, 4 degrees either way with the rigging; estimated
+cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
+
 # Points that carry load on the ground: the bottom of each tyre with the
 # struts at their extension limit, airframe.toml's [gear.unloaded]. Each
 # spring is as stiff as it takes to carry its share of the reference

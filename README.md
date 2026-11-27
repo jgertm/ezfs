@@ -47,6 +47,8 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | rudder, nose wheel | Q E | right stick ↔ |
 | throttle up, down | R F | right, left trigger (R2, L2) |
 | trim nose down, up | T G | d-pad ↑ ↓ |
+| aileron trim left, right | [ ] | left, right stick pressed (L3, R3) |
+| rudder trim left, right | , . | |
 | flaps up a notch | Z | left shoulder (L1) |
 | flaps down a notch | X | right shoulder (R1) |
 | brakes, while held | Space | bottom face button |
@@ -74,7 +76,12 @@ is first opened or the brakes are first touched
 (`session::flight::Flight::parking_brake`).
 
 The gear and the airbrake keys do something only for an aircraft that
-has them; the instruments show GEAR and AIRBRAKE for one that does. The
+has them; the instruments show GEAR and AIRBRAKE for one that does. So
+do the aileron and rudder trims, with AIL TRIM and RUD TRIM: the PC-21
+has both, the 172S neither (its rudder tab is bent on the ground, The
+flight model below). A pad whose layout was set up before the trims had
+stick presses bound (the 8BitDo Ultimate 2C's built-in layout among
+them) needs setting up again (M) for L3 and R3. The
 gear does not come up with weight on the wheels.
 
 ### Menus
@@ -1850,13 +1857,25 @@ hidden in the code: the module named says the same.
   goes in proportion to its position, without the doors'. A gear-up
   landing is a crash.
 - **Controls.** The elevator floats on its hinge moments without
-  inertia or friction; ailerons, spoilers and rudder are plain
-  positions. There is one elevator trim tab input and no rudder trim:
-  geared (Flettner) tabs, a tab that moves with an airbrake and automatic
-  yaw compensation are drawn but not flown. An airbrake is drag only,
-  with no pitching moment of its own.
+  inertia or friction. The ailerons and rudder sit where their trims put
+  them, but do not float with the flow at them: a rudder's float in a
+  sideslip, which weakens directional stability with the feet off, is
+  left out. A trim tab's own lift is left out; only the surface's float
+  against it is flown, with a hinge-moment ratio taken from the
+  elevator's. The PC-21's automatic yaw compensation is a law of our
+  own (tab angle in proportion to torque over dynamic pressure), as its
+  real one is not published; its gain and both aircraft's rigging are
+  set by `flight_rig` for one cruise (and the PC-21's climb), and the
+  conditions they are rigged in are estimates for the PC-21. Geared
+  (Flettner) tabs and the tab that moves with an airbrake are drawn but
+  not flown. An airbrake is drag only, with no pitching moment of its
+  own.
 - **Loading** (`sim/src/loading.rs`). Loads are point masses at their
-  stations (a pair of seats or tanks two half masses). The inertia of a
+  stations (a pair of seats or tanks two half masses). So the two sides
+  always carry the same: a pilot alone in the 172S's left seat, which
+  in the real airplane weighs the left wing down by about 180 N m (a
+  77 kg pilot 0.24 m left of the centreline, half the engine's torque
+  in cruise), and fuel burnt from one tank, are not modelled. The inertia of a
   loading is the reference loading's with its loads swapped for the new
   ones, so the empty airframe's own inertia never enters, but the
   reference's is Roskam's for a 172 at 2645 lb and the stations' heights
@@ -2358,7 +2377,29 @@ of coefficients, so that an aircraft can be flown from its dimensions.
 - **Controls.** Flaps are a control. The elevator floats where its hinge
   moment is zero, which the trim tab sets: stick position is how far
   the pilot has moved it from there, so the stick's centre is "hands
-  off" and a trimmed aircraft holds its speed.
+  off" and a trimmed aircraft holds its speed. The ailerons and the
+  rudder sit hands off where their trims put them (`LateralTrim` in
+  `sim/src/aircraft.rs`), and the stick and pedals move them from
+  there the same way.
+- **Rigging.** A real aircraft is rigged to fly hands off in cruise, and
+  so is each one here. The propeller rolls it left with its torque and
+  yaws it left with its swirl on the fin and its P-factor; the
+  aircraft's own trims undo that at the condition it is rigged for. The
+  172S has a ground adjustable rudder tab and, for a heavy wing, the
+  eccentric bushings at the wings' rear spars; the PC-21 has its
+  engine canted 3.5 degrees right and 4 down, a rudder tab worked by an
+  automatic yaw compensation with power and speed and from the cockpit,
+  and aileron trim. `bazelisk run //assets/aircraft/<id>:flight_rig`
+  sets the ground settings (and the compensation's gain) by flying the
+  aircraft's `rigging.rs` conditions, reading off the aileron and rudder
+  held, and moving them by as much, as a rigger bends a tab between
+  flights; it writes them into `flight.toml`. Away from that condition
+  the tendencies come back: at full power at climb speed the 172S wants
+  2.3 degrees of right rudder and rolls left at 2 degrees a second
+  without, and the PC-21's ball stays centred but its torque rolls it
+  left until trimmed. `lateral_test.rs` of each aircraft holds both.
+  `flightlab::lateral` measures it all, and breaks the rolling and
+  yawing moments down by source.
 - **Nothing is scripted.** Stall, wing drop, spin entry and recovery,
   roll and pitch damping, adverse yaw, dihedral effect and the need for
   right rudder in the climb are consequences of the above.

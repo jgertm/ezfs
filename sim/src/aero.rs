@@ -63,8 +63,15 @@
 //! how far the pilot has moved the elevator from there towards a stop:
 //! 0 is hands off, +1 the elevator fully up, -1 fully down. Trimmed and
 //! released, the aircraft flies stick-free. The elevator has no inertia
-//! or friction: it is where its hinge moment puts it at once. Ailerons
-//! and rudder are plain positions.
+//! or friction: it is where its hinge moment puts it at once.
+//!
+//! **Ailerons and rudder.** The same holds for them, with their trims
+//! (`aircraft::LateralTrim`): a tab, bent on the ground or set from the
+//! cockpit, or a trim that moves the control's neutral, decides where
+//! the surface sits hands off, and the stick and pedals move it from
+//! there towards a stop. With no trim that is the centre. Their float
+//! with the flow at the surface is left out: they are held by the
+//! pilot, or by a powered control.
 
 use geodesy::Local;
 use glam::DVec3;
@@ -331,11 +338,12 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     );
     let tail_alpha = if a.tas > 1.0 && tail_area > 0.0 { tail_alpha / tail_area } else { 0.0 };
     let mut inputs: Inputs = [0.0; INPUTS];
-    inputs[Input::Aileron as usize] = c.roll.clamp(-1.0, 1.0);
-    inputs[Input::Rudder as usize] = -c.yaw.clamp(-1.0, 1.0);
+    let (aileron, rudder) = lateral(ac, c, engine_torque, a.qbar, on_ground);
+    inputs[Input::Aileron as usize] = aileron;
+    inputs[Input::Rudder as usize] = rudder;
     inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
     inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
-    inputs[Input::Spoiler as usize] = c.roll.clamp(-1.0, 1.0);
+    inputs[Input::Spoiler as usize] = aileron;
     let elevator = pitch_surface(ac, tail_alpha, c, &inputs);
     let (down_stop, up_stop) = (ac.pitch_travel.1, ac.pitch_travel.0);
     inputs[Input::Elevator as usize] = if elevator > 0.0 { elevator / down_stop } else { -elevator / up_stop };
@@ -422,6 +430,26 @@ pub fn drive<'a>(a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::pr
         core: s.core,
         on_ground: false,
     }
+}
+
+/// Where the ailerons and the rudder are, as inputs (aileron roll right,
+/// rudder trailing edge left, -1 to 1 of their travel): where the trims
+/// leave them, moved towards a stop by the stick and pedals. The rudder
+/// floats where its tab holds it whatever the sideslip: its own float
+/// with the flow across the fin is left out, as the ailerons' is.
+pub fn lateral(ac: &Aircraft, c: &Controls, engine_torque: f64, qbar: f64, on_ground: bool) -> (f64, f64) {
+    let t = &ac.lateral_trim;
+    let free = |trimmer: Option<crate::aircraft::Trimmer>, trim: f64, travel: f64| {
+        trimmer.map_or(0.0, |k| k.surface(trim, engine_torque, qbar, on_ground) / travel).clamp(-1.0, 1.0)
+    };
+    let towards = |free: f64, stick: f64| {
+        let stick = stick.clamp(-1.0, 1.0);
+        if stick > 0.0 { free + stick * (1.0 - free) } else { free + stick * (1.0 + free) }
+    };
+    let aileron = towards(free(t.aileron, c.roll_trim, ac.aileron_travel), c.roll);
+    // Nose right is trailing edge right: the input's negative.
+    let rudder = -towards(free(t.rudder, c.yaw_trim, ac.rudder_travel), c.yaw);
+    (aileron, rudder)
 }
 
 /// Deflection of the pitch control's surface, rad, positive trailing

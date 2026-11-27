@@ -275,7 +275,7 @@ fn minimise(start: Vec<f64>, errors: &(dyn Fn(&[f64]) -> Vec<f64> + Sync), round
 
 /// A number with four significant figures, which is more than any of
 /// these parameters is known to.
-fn rounded(x: f64) -> f64 {
+pub(crate) fn rounded(x: f64) -> f64 {
     if x == 0.0 {
         return 0.0;
     }
@@ -285,7 +285,7 @@ fn rounded(x: f64) -> f64 {
 
 /// Sets the number at a dotted path in the flight file, keeping the
 /// comment beside it.
-fn set_toml(doc: &mut toml_edit::DocumentMut, path: &str, x: f64) {
+pub(crate) fn set_toml(doc: &mut toml_edit::DocumentMut, path: &str, x: f64) {
     let mut item: &mut toml_edit::Item = doc.as_item_mut();
     for step in path.split('.') {
         item = if let Some(tables) = item.as_array_of_tables_mut() {
