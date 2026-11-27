@@ -103,7 +103,7 @@ pub struct Scales {
 /// stratus and cirrus broad and even.
 pub fn scales(kind: Kind) -> Scales {
     match kind {
-        Kind::Cumulus => Scales { texel: 40.0, detail: 10.0, map_cell: 6000.0, erosion: 0.4 },
+        Kind::Cumulus => Scales { texel: 80.0, detail: 15.0, map_cell: 8000.0, erosion: 0.35 },
         Kind::Stratocumulus => Scales { texel: 50.0, detail: 12.5, map_cell: 10_000.0, erosion: 0.3 },
         Kind::Stratus => Scales { texel: 80.0, detail: 20.0, map_cell: 20_000.0, erosion: 0.15 },
         Kind::Cirrus => Scales { texel: 150.0, detail: 40.0, map_cell: 30_000.0, erosion: 0.45 },
@@ -405,20 +405,21 @@ fn shapes(scales: &Scales, epochs: &[ShapeEpoch; 2], offset: DVec3) -> (f64, f64
     let at = |origin: [f64; 3], size: f64| [origin[0] + offset.x / size, origin[1] + offset.y / size, origin[2] + offset.z / size];
     let weights = [epochs[0].weight, epochs[1].weight];
     let base = blend(weights, [0, 1].map(|e| smooth(at(epochs[e].base, scales.texel), 0)));
-    let detail = blend(weights, [0, 1].map(|e| sample(at(epochs[e].detail, scales.detail), 1)));
+    let detail = blend(weights, [0, 1].map(|e| smooth(at(epochs[e].detail, scales.detail), 1)));
     (base, detail)
 }
 
 /// How a column's strength sets the height of its tower, as a fraction
-/// of the layer's depth: the strongest cells reach the top, the weakest
-/// barely rise from the base, and every cell is a dome, falling to the
-/// base at its edge.
-pub const TOWER: f64 = 0.6;
+/// of the layer's depth: 1 - (1 - strength)^TOWER, so that the
+/// strongest cells reach the top, the weakest barely rise from the
+/// base, and every cell is a dome, steep at its edge and rounded over
+/// its middle.
+pub const TOWER: f64 = 2.0;
 /// How deep the rounding of a tower's top is, of the layer's depth.
 pub const ROUNDING: f64 = 0.12;
 /// How far billows push a tower's surface in and out, of the layer's
 /// depth.
-pub const BILLOWS: f64 = 0.25;
+pub const BILLOWS: f64 = 0.35;
 /// How soft a cumulus's base is, of the layer's depth.
 pub const BASE_SOFTNESS: f64 = 0.02;
 
@@ -440,19 +441,19 @@ pub fn cumulus(column: f64, billow: f64, detail: f64, y: f64, cover: f64, erosio
     if strength <= 0.0 {
         return 0.0;
     }
-    let top = strength.min(1.0).powf(TOWER);
+    let top = 1.0 - (1.0 - strength.min(1.0)).powf(TOWER);
     let reach = top - y + BILLOWS * (billow - 0.5) * smoothstep(0.0, 0.1, y);
     let d0 = smoothstep(0.0, ROUNDING, reach) * smoothstep(0.0, BASE_SOFTNESS, y);
     let e = detail * erosion;
     ((d0 - e) / (1.0 - e)).clamp(0.0, 1.0)
 }
 
-/// The billows on a tower at `offset`: the base's table, filtered
-/// linearly, at twice its scale, of two epochs.
+/// The billows on a tower at `offset`: the base's table, smoothly, at
+/// twice its scale, of two epochs.
 pub fn billow(scales: &Scales, epochs: &[ShapeEpoch; 2], offset: DVec3) -> f64 {
     let size = scales.texel * 0.5;
     let at = |origin: [f64; 3]| [origin[0] * 2.0 + offset.x / size, origin[1] * 2.0 + offset.y / size, origin[2] * 2.0 + offset.z / size];
-    blend([epochs[0].weight, epochs[1].weight], [0, 1].map(|e| sample(at(epochs[e].base), 0)))
+    blend([epochs[0].weight, epochs[1].weight], [0, 1].map(|e| smooth(at(epochs[e].base), 0)))
 }
 
 /// How far above the cover's threshold a column's shapes are, of the

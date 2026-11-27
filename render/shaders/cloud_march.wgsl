@@ -46,6 +46,9 @@ const CLOUD_SHORTEST = 6.0;
 const CLOUD_FINE = 0.005;
 const CLOUD_COARSE = 6.0;
 const CLOUD_FINE_EMPTY = 3u;
+// How many times the part of a short step before the first sample in a
+// cloud is halved to find the cloud's surface.
+const CLOUD_SURFACE_HALVINGS = 3u;
 
 @group(1) @binding(0) var scene_distance: texture_2d<f32>;
 
@@ -185,7 +188,15 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let mu = dot(dir, frame.up.xyz);
     // The scene's distance is along the camera's axis; the march's along
     // the ray.
-    let limit = min(nearest / max(dot(dir, frame.cam_forward.xyz), 1e-3), frame.aerial.x);
+    // Nor beyond the sea-level sphere: a ray below the horizon that the
+    // terrain drawn does not stop, beyond the tiles, meets the earth
+    // there, and would otherwise march on through it into the clouds
+    // on the far side.
+    var limit = min(nearest / max(dot(dir, frame.cam_forward.xyz), 1e-3), frame.aerial.x);
+    let earth = to_ground(camera_radius(), mu, ground_radius());
+    if earth >= 0.0 {
+        limit = min(limit, earth);
+    }
 
     // The spans within the layers, nearest first.
     var list: array<Span, 10>;
@@ -252,6 +263,8 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         var fine = false;
         var empty = 0u;
         var previous = 0.0;
+        // Where the last sample that found no cloud was.
+        var clear = list[i].a;
         loop {
             if t >= b || budget == 0u {
                 break;
@@ -269,10 +282,12 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             // texels: so that a small cloud far off fades as it shrinks
             // below a pixel rather than twinkling.
             let footprint = 2.0 * tm * sqrt(frame.viewport.z);
-            let sigma = cloud_extinction_soft(p, z, erode, max(1.0, footprint / 100.0));
+            let soft = max(1.0, footprint / 100.0);
+            let sigma = cloud_extinction_soft(p, z, erode, soft);
             steps += 1.0;
             budget -= 1u;
             if sigma <= 1e-7 {
+                clear = tm;
                 t += dt;
                 empty += 1u;
                 previous = 0.0;
@@ -282,10 +297,14 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                 continue;
             }
             if !fine {
-                // Cloud somewhere in a long step: the step again, short.
+                // Cloud somewhere since the last sample, which was clear:
+                // from there again, in short steps. Not from this long
+                // step's start, half a long step after that sample: the
+                // cloud may begin before it.
                 fine = true;
                 previous = 0.0;
                 empty = 0u;
+                t = clear;
                 continue;
             }
             empty = 0u;
@@ -316,10 +335,30 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                 + ground * (1.0 - reflect);
             let ambient = 0.5 * down / PI + 0.5 * upwelling;
             let scattered = sunlight * many_times(tau, nu_sun) + moonlight * many_times(tau, nu_moon) + ambient;
-            // The extinction taken as a straight line from the sample
-            // before, in short steps: a cloud's surface that falls between
-            // two samples gives a ramp, not a terrace.
-            let step = exp(-0.5 * (sigma + previous) * dt);
+            // Coming into cloud, where its surface is, found to an eighth
+            // of the step by halving the part before the sample three
+            // times; the extinction rises from nothing there to the
+            // sample's and is the sample's beyond. Further in, the
+            // extinction is taken as a straight line from the sample
+            // before. Either way a cloud's surface that falls between two
+            // samples is where it is, not at one of them: no terraces.
+            var depth = 0.5 * (sigma + previous) * dt;
+            if previous <= 0.0 {
+                var lo = t;
+                var hi = tm;
+                for (var b = 0u; b < CLOUD_SURFACE_HALVINGS; b++) {
+                    let mid = 0.5 * (lo + hi);
+                    if cloud_extinction_soft(dir * mid, ray_height(mid, mu), erode, soft) > 1e-7 {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                steps += f32(CLOUD_SURFACE_HALVINGS);
+                let surface = 0.5 * (lo + hi);
+                depth = sigma * (0.5 * (tm - surface) + (t + dt - tm));
+            }
+            let step = exp(-depth);
             previous = sigma;
             // Hillaire's integral over the step: what it scatters reaches
             // the start of the step through as much of it as it crosses.

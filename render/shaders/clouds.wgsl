@@ -71,9 +71,9 @@ const CLOUD_PERIOD = 128.0;
 const CLOUD_SHAPE_STRETCH = 2.6;
 const CLOUD_MAP_SPREAD = 1.5;
 const CLOUD_MAP_STRETCH = 2.6;
-const CUMULUS_TOWER = 0.6;
+const CUMULUS_TOWER = 2.0;
 const CUMULUS_ROUNDING = 0.12;
-const CUMULUS_BILLOWS = 0.25;
+const CUMULUS_BILLOWS = 0.35;
 const CUMULUS_BASE_SOFTNESS = 0.02;
 const MARINE_LUMPS = 40.0;
 const MARINE_SOFT_TOP = 30.0;
@@ -125,6 +125,11 @@ fn cloud_table(c: vec3f) -> vec2f {
 // crease at every texel, which a cloud's flank shows as a ridge of
 // light; the spline has none.
 fn cloud_smooth(c: vec3f) -> f32 {
+    return cloud_smooth_both(c).r;
+}
+
+// Both channels of the table so.
+fn cloud_smooth_both(c: vec3f) -> vec2f {
     let i = floor(c);
     let t = c - i;
     let t2 = t * t;
@@ -138,12 +143,12 @@ fn cloud_smooth(c: vec3f) -> f32 {
     // Where to read, between texels i - 1 and i, and i + 1 and i + 2.
     let h0 = i - 1.0 + w1 / g0;
     let h1 = i + 1.0 + w3 / g1;
-    var sum = 0.0;
+    var sum = vec2f(0.0);
     for (var k = 0u; k < 8u; k++) {
         let o = vec3<bool>((k & 1u) != 0u, (k & 2u) != 0u, (k & 4u) != 0u);
         let at = select(h0, h1, o);
         let g = select(g0, g1, o);
-        sum += g.x * g.y * g.z * cloud_table(at).r;
+        sum += g.x * g.y * g.z * cloud_table(at);
     }
     return sum;
 }
@@ -186,23 +191,17 @@ fn cloud_shapes(l: CloudLayer, p: vec3f, detailed: bool) -> vec2f {
     let b = vec2f(cloud_smooth(l.base0.xyz + p / l.scales.x), cloud_smooth(l.base1.xyz + p / l.scales.x));
     var d = 0.5;
     if detailed {
-        let dv = vec2f(cloud_table(l.detail0.xyz + p / l.scales.y).g, cloud_table(l.detail1.xyz + p / l.scales.y).g);
+        let dv = vec2f(cloud_smooth_both(l.detail0.xyz + p / l.scales.y).g, cloud_smooth_both(l.detail1.xyz + p / l.scales.y).g);
         d = cloud_blend(w, dv);
     }
     return vec2f(cloud_blend(w, b), d);
 }
 
-// The base of two epochs at `p`, filtered linearly: cheaper than the
-// spline, for the march towards the light.
-fn cloud_column_rough(l: CloudLayer, p: vec3f) -> f32 {
-    let b = vec2f(cloud_table(l.base0.xyz + p / l.scales.x).r, cloud_table(l.base1.xyz + p / l.scales.x).r);
-    return cloud_blend(l.optics.yz, b);
-}
 
-// `field::billow`: the base's table at twice its scale, linearly.
+// `field::billow`: the base's table at twice its scale, smoothly.
 fn cloud_billow(l: CloudLayer, p: vec3f) -> f32 {
     let size = l.scales.x * 0.5;
-    let b = vec2f(cloud_table(l.base0.xyz * 2.0 + p / size).r, cloud_table(l.base1.xyz * 2.0 + p / size).r);
+    let b = vec2f(cloud_smooth(l.base0.xyz * 2.0 + p / size), cloud_smooth(l.base1.xyz * 2.0 + p / size));
     return cloud_blend(l.optics.yz, b);
 }
 
@@ -221,7 +220,7 @@ fn cloud_cumulus(column: f32, billow: f32, detail: f32, y: f32, cover: f32, eros
     if strength <= 0.0 {
         return 0.0;
     }
-    let top = pow(min(strength, 1.0), CUMULUS_TOWER);
+    let top = 1.0 - pow(1.0 - min(strength, 1.0), CUMULUS_TOWER);
     let reach = top - y + CUMULUS_BILLOWS * (billow - 0.5) * smoothstep(0.0, 0.1, y);
     let d0 = smoothstep(0.0, CUMULUS_ROUNDING * soft, reach) * smoothstep(0.0, CUMULUS_BASE_SOFTNESS, y);
     let e = detail * erosion;
@@ -267,7 +266,7 @@ fn cloud_layer_extinction(i: u32, p: vec3f, z: f32, erode: f32, soft: f32) -> f3
     if y < 0.0 || y > 1.0 {
         return 0.0;
     }
-    return cloud_layer_extinction_in(i, p, z, erode, soft, cloud_local_cover(l.heights.z, cloud_map(l, p)), true);
+    return cloud_layer_extinction_in(i, p, z, erode, soft, cloud_local_cover(l.heights.z, cloud_map(l, p)));
 }
 
 // The same where the layer covers `cover` of the sky: the map's work
@@ -275,22 +274,18 @@ fn cloud_layer_extinction(i: u32, p: vec3f, z: f32, erode: f32, soft: f32) -> f3
 // which the map, kilometres across, hardly changes.
 //
 // The column through the place is read at the layer's base straight
-// below it, along the camera's up (`field::layer_extinction`); with
-// `exact` false it is read linearly, as the march towards the light
-// does.
-fn cloud_layer_extinction_in(i: u32, p: vec3f, z: f32, erode: f32, soft: f32, cover: f32, exact: bool) -> f32 {
+// below it, along the camera's up (`field::layer_extinction`).
+fn cloud_layer_extinction_in(i: u32, p: vec3f, z: f32, erode: f32, soft: f32, cover: f32) -> f32 {
     let l = clouds.layers[i];
     let y = (z - l.heights.x) / (l.heights.y - l.heights.x);
     if y < 0.0 || y > 1.0 || cover <= 0.0 {
         return 0.0;
     }
     let below = p - frame.up.xyz * (z - l.heights.x);
-    var column = 0.0;
-    if exact {
-        column = cloud_shapes(l, below, false).x;
-    } else {
-        column = cloud_column_rough(l, below);
-    }
+    // Smoothly even for the light: a linear filter's creases in the
+    // light the march finds show as lines on a cloud as plainly as in
+    // its surface.
+    let column = cloud_shapes(l, below, false).x;
     var detail = 0.5;
     if erode > 0.0 {
         detail = cloud_shapes_detail(l, p);
@@ -307,7 +302,7 @@ fn cloud_layer_extinction_in(i: u32, p: vec3f, z: f32, erode: f32, soft: f32, co
 
 // The detail of two epochs at `p`.
 fn cloud_shapes_detail(l: CloudLayer, p: vec3f) -> f32 {
-    let dv = vec2f(cloud_table(l.detail0.xyz + p / l.scales.y).g, cloud_table(l.detail1.xyz + p / l.scales.y).g);
+    let dv = vec2f(cloud_smooth_both(l.detail0.xyz + p / l.scales.y).g, cloud_smooth_both(l.detail1.xyz + p / l.scales.y).g);
     return cloud_blend(l.optics.yz, dv);
 }
 
@@ -365,12 +360,18 @@ fn cloud_covers(p: vec3f) -> vec4f {
     return covers;
 }
 
+// How much softer a cloud's edges are to the march towards the light
+// than to the eye: its few samples, each in cloud or out of it at a
+// sharp edge, would light a cloud's flank in bands that follow its
+// surface.
+const CLOUD_LIGHT_SOFTNESS = 4.0;
+
 // All the cloud at `p` where the layers cover `covers`, without the
-// detail: for marching towards the light.
+// detail and with soft edges: for marching towards the light.
 fn cloud_extinction_in(p: vec3f, z: f32, covers: vec4f) -> f32 {
     var sigma = 0.0;
     for (var i = 0u; i < clouds.count.x; i++) {
-        sigma += cloud_layer_extinction_in(i, p, z, 0.0, 1.0, covers[i], false);
+        sigma += cloud_layer_extinction_in(i, p, z, 0.0, CLOUD_LIGHT_SOFTNESS, covers[i]);
     }
     if clouds.count.y > 0u {
         sigma += marine_extinction(p, z, 0.0);

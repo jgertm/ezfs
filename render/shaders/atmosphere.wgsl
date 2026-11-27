@@ -378,23 +378,20 @@ fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light,
         let mu_2 = (r * second.mu_s + t * second.nu) / r_t;
         var sun_1 = light_through(height, mu_1, first.radius);
         var sun_2 = light_through(height, mu_2, second.radius);
-        var dim = vec2f(1.0);
-        if clouded && cloud_any() {
-            dim = vec2f(cloud_light(vec3f(0.0), height, max(mu_1, 0.0), false).direct, cloud_light(vec3f(0.0), height, max(mu_2, 0.0), false).direct);
-            for (var k = 0u; k < GROUPS; k++) {
-                sun_1[k] *= dim.x;
-                sun_2[k] *= dim.y;
-            }
-        }
         var ms_1 = spectrum(0.0);
         var ms_2 = spectrum(0.0);
         if !isotropic {
             ms_1 = multiple_scattering(height, mu_1);
             ms_2 = multiple_scattering(height, mu_2);
-            for (var k = 0u; k < GROUPS; k++) {
-                ms_1[k] *= dim.x;
-                ms_2[k] *= dim.y;
-            }
+        }
+        if clouded && cloud_any() {
+            // Under clouds the air is lit by what the layers above let
+            // through: the direct light as much as they leave it, and
+            // the sky's and the sun's that they spread, evenly, as
+            // `lighting_at` has it for a surface. In clear air nothing
+            // changes.
+            ms_1 = clouded_air(&sun_1, ms_1, height, mu_1, first.radius);
+            ms_2 = clouded_air(&sun_2, ms_2, height, mu_2, second.radius);
         }
         for (var k = 0u; k < GROUPS; k++) {
             let rayleigh = atmosphere.rayleigh_scattering[k] * d.x;
@@ -636,6 +633,27 @@ fn ground_light(height: f32, mu_s: f32, radius: f32) -> Spectrum {
         e[k] += direct[k] * max(mu_s, 0.0);
     }
     return e;
+}
+
+// The light a step of air `height` m above sea level scatters from a
+// light at cosine mu_s under the cloud layers: its direct light
+// `direct` (`light_through`) dimmed in place by what the layers let
+// through, and the light scattered more than once `ms` as much, with
+// the diffuse light the layers let through (`cloud_light`) added as
+// even light, per steradian, less what the clear sky's diffuse light
+// would have been, which `ms` and the scattering of the sky's light
+// already stand for. Returns the new `ms`.
+fn clouded_air(direct: ptr<function, Spectrum>, ms: Spectrum, height: f32, mu_s: f32, radius: f32) -> Spectrum {
+    let c = cloud_light(vec3f(0.0), height, max(mu_s, 0.0), false);
+    let sky = sky_irradiance_spectrum(height, mu_s);
+    var out: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        let d = (*direct)[k];
+        let down = sky[k] * c.sky + d * max(mu_s, 0.0) * c.diffused;
+        out[k] = ms[k] * c.direct + max(down - sky[k] * c.direct, vec4f(0.0)) / (4.0 * PI);
+        (*direct)[k] = d * c.direct;
+    }
+    return out;
 }
 
 // The light `e` that reaches level ground at sea level from a light at

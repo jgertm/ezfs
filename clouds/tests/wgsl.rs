@@ -54,6 +54,14 @@ fn camera_radius() -> f32 {
 
 /// The table's texels, filtered: what the GPU does with the 3D table.
 const TABLE: &str = "
+fn half_round(x: f32) -> f32 {
+    if x == 0.0 {
+        return 0.0;
+    }
+    let step = exp2(max(floor(log2(abs(x))), -14.0) - 10.0);
+    return round(x / step) * step;
+}
+
 fn cloud_table_computed(c: vec3f) -> vec2f {
     let b = floor(c);
     let f = c - b;
@@ -63,8 +71,10 @@ fn cloud_table_computed(c: vec3f) -> vec2f {
         let w = select(1.0 - f, f, o == vec3f(1.0));
         let t = vec3i(b + o);
         let texel = vec3u((t % 128 + 128) % 128);
-        // As the table's 16-bit floats hold it.
-        sum += w.x * w.y * w.z * unpack2x16float(pack2x16float(cloud_noise_texel(texel)));
+        // As the table's 16-bit floats hold it, rounded as the crate
+        // rounds them (`field::stored`): to nearest, ties to even.
+        let v = cloud_noise_texel(texel);
+        sum += w.x * w.y * w.z * vec2f(half_round(v.x), half_round(v.y));
     }
     return sum;
 }

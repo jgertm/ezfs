@@ -994,14 +994,17 @@ struct Layouts {
 
 impl Layouts {
     fn of(&self, draw: Draw) -> &wgpu::PipelineLayout {
-        match draw {
-            Draw::Terrain => &self.tile,
-            Draw::Aircraft | Draw::AircraftShadow => &self.aircraft,
-            Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => &self.landmark,
-            Draw::Tonemap => &self.tonemap,
-            Draw::Meter => &self.meter,
-            Draw::Clouds => &self.clouds,
-            _ => &self.frame,
+        // The layout made of the groups `layout_groups` gives, which the
+        // limits are counted from.
+        match layout_groups(draw) {
+            [Group::Frame, Group::Tile, Group::Paint] => &self.tile,
+            [Group::Frame, Group::Aircraft] => &self.aircraft,
+            [Group::Frame, Group::Landmark] => &self.landmark,
+            [Group::Empty, Group::Tonemap] => &self.tonemap,
+            [Group::Frame, Group::Meter] => &self.meter,
+            [Group::Frame, Group::Clouds] => &self.clouds,
+            [Group::Frame] => &self.frame,
+            groups => unreachable!("no layout of {groups:?}"),
         }
     }
 }
