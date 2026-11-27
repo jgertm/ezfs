@@ -259,15 +259,52 @@ struct Lighting {
 }
 
 // The light at a point `height` metres above sea level whose zenith is
-// `up`.
+// `up`, where the camera is.
 fn lighting(height: f32, up: vec3f) -> Lighting {
+    return lighting_at(vec3f(0.0), height, up);
+}
+
+// The light at a point `p` from the camera, `height` metres above sea
+// level, whose zenith is `up`. Under clouds the sky's light is what the
+// layers above let through, with the sunlight they spread
+// (`cloud_light` in clouds.wgsl); the sun's own light is not dimmed
+// here, but by the cloud's shadow where the surface is shaded
+// (`cloud_shadow`), which knows where the clouds are.
+fn lighting_at(p: vec3f, height: f32, up: vec3f) -> Lighting {
     let mu_s = dot(up, frame.sun_dir.xyz);
     let mu_m = dot(up, frame.moon_dir.xyz);
     let sun = frame.sun_light.xyz * transmittance_to_light(height, mu_s, frame.sun_dir.w);
     let moon = frame.moon_light.xyz * transmittance_to_light(height, mu_m, frame.moon_dir.w);
-    let sky = frame.sun_light.xyz * sky_irradiance(height, mu_s) + frame.moon_light.xyz * sky_irradiance(height, mu_m)
+    var sky = frame.sun_light.xyz * sky_irradiance(height, mu_s) + frame.moon_light.xyz * sky_irradiance(height, mu_m)
         + PI * frame.night.xyz;
+    if cloud_any() {
+        let c = cloud_light(p, height, max(mu_s, 0.0), true);
+        let m = cloud_light(p, height, max(mu_m, 0.0), true);
+        sky = sky * c.sky + sun * max(mu_s, 0.0) * c.diffused + moon * max(mu_m, 0.0) * m.diffused;
+    }
     return lighting_of(sun, moon, sky, up);
+}
+
+// How much of the sun's light the clouds leave a point on the ground or
+// near it, `p` from the camera: the sun-shadow table's second channel,
+// marched from the heightfield's ground towards the sun every frame
+// (sun_shadow.wgsl), and beyond the table what the layers let through
+// on average. 1 without clouds.
+fn cloud_shadow(p: vec3f, height: f32) -> f32 {
+    if !cloud_any() {
+        return 1.0;
+    }
+    let rel = p - frame.field_origin.xyz;
+    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let near = sun_shadow_uv(plane, 0u);
+    let far = sun_shadow_uv(plane, 1u);
+    let c_near = textureSampleLevel(sun_shadow, lut_sampler, near.xy, 0.0).g;
+    let c_far = textureSampleLevel(sun_shadow, lut_sampler, far.xy, 0.0).g;
+    let fine = 1.0 - smoothstep(0.42, 0.48, near.z);
+    let coarse = 1.0 - smoothstep(0.42, 0.48, far.z);
+    let up = normalize(p + frame.up.xyz * frame.sphere.x);
+    let mean = cloud_light(p, height, max(dot(up, frame.sun_dir.xyz), 0.0), true).direct;
+    return mix(mean, mix(c_far, c_near, fine), coarse);
 }
 
 // The light at a point from its parts, where `lighting` has worked them
@@ -288,8 +325,15 @@ fn ambient(light: Lighting, normal: vec3f, up: vec3f) -> vec3f {
 
 // What a mirror facing along `dir` would show: the sky above the
 // horizon, as the camera sees it, and the ground below it.
+// Under clouds the sky is their base, as bright as the light they let
+// through over π, as much as they cover it above the camera.
 fn surroundings(light: Lighting, dir: vec3f, up: vec3f) -> vec3f {
-    return mix(light.ground, sky_luminance(dir), smoothstep(-0.05, 0.05, dot(dir, up)));
+    var sky = sky_luminance(dir);
+    if cloud_any() {
+        let cover = cloud_light(vec3f(0.0), frame.planet.w, max(dot(up, frame.sun_dir.xyz), 0.0), true).cover;
+        sky = mix(sky, light.sky / PI, cover);
+    }
+    return mix(light.ground, sky, smoothstep(-0.05, 0.05, dot(dir, up)));
 }
 
 // A surface as the metallic-roughness model of glTF 2.0 describes it.
@@ -388,17 +432,27 @@ fn compressed(luminance: vec3f) -> vec3f {
     return c / (1.0 + max(max(c.r, c.g), c.b));
 }
 
-// What a fragment of a surface writes: its colour. `distance` is how far
-// it is in front of the camera, m. Depth comes from the projection: the
-// near plane is 1, and depth falls as near / distance towards 0 at
-// infinity. In 32-bit floats, which are finest near 0, that tells
-// centimetres apart at the horizon.
+// What a fragment of a surface writes: its colour, and its distance
+// in front of the camera for the clouds (cloud_march.wgsl): log2 of
+// `distance`, m, which is how far it is along the camera's axis. Depth
+// comes from the projection: the near plane is 1, and depth falls as
+// near / distance towards 0 at infinity. In 32-bit floats, which are
+// finest near 0, that tells centimetres apart at the horizon.
 struct FsOut {
     @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+}
+
+// log2 of the distance written for what is at infinity: 10^9 m, beyond
+// any cloud.
+const FARTHEST_LOG2 = 30.0;
+
+fn distance_out(distance: f32) -> vec4f {
+    return vec4f(log2(max(distance, 1e-3)), 0.0, 0.0, 1.0);
 }
 
 fn fs_out(luminance: vec3f, distance: f32) -> FsOut {
-    return FsOut(exposed(luminance));
+    return FsOut(exposed(luminance), distance_out(distance));
 }
 
 // The depth of what is behind everything else.
@@ -406,14 +460,14 @@ const BEHIND = 0.0;
 
 // What a fragment at infinity writes: the sky and the stars.
 fn fs_out_behind(luminance: vec3f) -> FsOut {
-    return FsOut(exposed(luminance));
+    return FsOut(exposed(luminance), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
 }
 
 // The same for a colour already in the target's form, `compressed`.
 fn fs_out_behind_stored(stored: vec3f) -> FsOut {
 #if COUNT
-    return FsOut(vec4f(1.0));
+    return FsOut(vec4f(1.0), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
 #else
-    return FsOut(vec4f(stored, 1.0));
+    return FsOut(vec4f(stored, 1.0), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
 #endif
 }

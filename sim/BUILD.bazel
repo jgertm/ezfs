@@ -6,6 +6,7 @@ rust_library(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//clouds",
         "//geodesy",
         "@crates//:glam",
         "@crates//:serde",

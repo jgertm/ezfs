@@ -22,7 +22,7 @@ use terrain::Tiles;
 pub const LIMIT: f64 = 2.0e6;
 
 /// Whether the tiles have water at a point, ECEF.
-fn wet(tiles: &Tiles, p: DVec3) -> bool {
+pub fn wet(tiles: &Tiles, p: DVec3) -> bool {
     let g = geodesy::from_ecef(p);
     tiles.water(g.lat.to_degrees(), g.lon.to_degrees()).unwrap_or(0.0) >= 0.5
 }

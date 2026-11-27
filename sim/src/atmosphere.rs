@@ -88,7 +88,8 @@ fn standard(h: f64) -> (f64, f64) {
 }
 
 /// The weather: the air's departure from the standard atmosphere, the
-/// wind and the haze. The same everywhere and at every height.
+/// wind, the haze and the clouds. The same everywhere and at every
+/// height, but for where the clouds are.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Weather {
     /// How much warmer than standard the air is at every pressure
@@ -103,6 +104,10 @@ pub struct Weather {
     /// The particles in the air.
     #[serde(default)]
     pub aerosol: Aerosol,
+    /// The clouds: layers as a METAR has them, and the marine layer
+    /// (`clouds`).
+    #[serde(default)]
+    pub clouds: clouds::Clouds,
 }
 
 impl Weather {
@@ -111,6 +116,7 @@ impl Weather {
         sea_level_pressure: SEA_LEVEL_PRESSURE,
         wind: DVec3::ZERO,
         aerosol: Aerosol::CLEAR,
+        clouds: clouds::Clouds::CLEAR,
     };
 
     /// The air at a geometric height above sea level, m.

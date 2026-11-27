@@ -28,6 +28,8 @@ def budget(
         overdraw,
         fragment_operations,
         shader_operations,
+        march_steps,
+        light_steps,
         gpu_ms):
     """The most a scene may take, for `gallery`.
 
@@ -45,6 +47,9 @@ def budget(
       overdraw: how many times over the picture is shaded.
       fragment_operations: shader operations a frame runs.
       shader_operations: the size of the largest fragment shader.
+      march_steps: the most samples a pixel of the clouds' march may
+        take along its ray, on average over the clouds' target.
+      light_steps: the same, towards the light.
       gpu_ms: the GPU time predicted for any device that has a
         benchmark in perf/, ms. 16.6 is a frame at 60 a second.
     """
@@ -58,6 +63,8 @@ def budget(
         overdraw = overdraw,
         fragment_operations = fragment_operations,
         shader_operations = shader_operations,
+        march_steps = march_steps,
+        light_steps = light_steps,
         gpu_ms = gpu_ms,
     )
 
@@ -67,7 +74,7 @@ def budget(
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -96,6 +103,11 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         the middle from the cockpit, no aircraft in front of the chase
         camera, and no shadow of either. True for a scene that is about
         the aircraft itself.
+      clouds: layers of cloud as a METAR's groups, heights in hundreds
+        of feet above sea level, `+` between them, as
+        "SCT035CU+BKN080SC/095". None without it.
+      marine: the marine layer: "summer", or its inversion and the
+        thickness of its deck, m, as "427,300". None without it.
     """
     return struct(
         name = name,
@@ -115,6 +127,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         aerosol = aerosol,
         haze_height = haze_height,
         draw_aircraft = draw_aircraft,
+        clouds = clouds,
+        marine = marine,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -135,7 +149,7 @@ CLIP_RATE = 60
 # the air flies at the page's own speed for a start in the air.
 CLIP_ROLL = 20
 
-_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height"]
+_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine"]
 
 def _place(s):
     """The part of a scene's query that says where, when and in what."""

@@ -664,6 +664,11 @@ pub struct Budget {
     pub fragment_operations: u64,
     /// The largest fragment shader of any draw, in operations.
     pub shader_operations: u32,
+    /// The most samples a pixel of a marching draw may take on average,
+    /// along its ray and towards the light: `perf::Draw::march_steps`
+    /// and `light_steps`.
+    pub march_steps: f64,
+    pub light_steps: f64,
     /// The longest any device with a benchmark may be predicted to take
     /// over the scene, ms of GPU time: filling its own window where the
     /// benchmark says what that costs, at the picture's size otherwise.
@@ -702,6 +707,10 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
     for draw in &record.draws {
         let name = format!("shader_operations of {}", draw.name);
         limit(&name, Some(draw.operations as f64), budget.shader_operations as f64);
+        if draw.march_steps.is_some() || draw.light_steps.is_some() {
+            limit(&format!("march_steps of {}", draw.name), draw.march_steps, budget.march_steps);
+            limit(&format!("light_steps of {}", draw.name), draw.light_steps, budget.light_steps);
+        }
     }
     for predicted in &record.predicted {
         let (ms, size) = match (predicted.screen_gpu_ms, predicted.screen) {
@@ -851,6 +860,8 @@ mod tests {
             operations,
             texture_reads: 0,
             coverage,
+            march_steps: None,
+            light_steps: None,
         };
         Counts {
             backend: "WebGPU".into(),
@@ -876,6 +887,8 @@ mod tests {
         overdraw: 2.0,
         fragment_operations: 300_000,
         shader_operations: 200,
+        march_steps: 40.0,
+        light_steps: 60.0,
         gpu_ms: 16.6,
     };
 

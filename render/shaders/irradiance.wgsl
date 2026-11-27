@@ -25,7 +25,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
             let nu = sin(theta) * cos(phi) * sin_s + mu * mu_s;
             let sun = Light(mu_s, nu, 0.0);
             let path = through_air(r, mu, R_TABLES);
-            let g = march(r, mu, max(path.y - path.x, 0.0), R_TABLES, sun, sun, 16u, false);
+            let g = march(r, mu, max(path.y - path.x, 0.0), R_TABLES, sun, sun, 16u, false, false);
             for (var k = 0u; k < GROUPS; k++) {
                 irradiance[k] += g.first[k] * mu * sin(theta) * d_theta * d_phi;
             }

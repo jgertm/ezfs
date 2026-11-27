@@ -39,6 +39,7 @@ pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Height
     let fetch = crate::fetch::build(tiles, wind, |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j));
     Heightfield {
         fetch,
+        marine: Vec::new(),
         origin,
         east,
         north,
@@ -46,4 +47,44 @@ pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Height
         radius,
         heights,
     }
+}
+
+/// The direction the marine air comes in from on a calm day, degrees
+/// true: the Bay Area's prevailing sea breeze, as `start::DEFAULT_WIND`.
+const SEA_BREEZE_FROM: f64 = 300.0;
+
+/// Where the marine layer reaches over the heightfield's coarse level
+/// (`clouds::marine`): its open sea is water the wind has crossed
+/// `SEA_FETCH` of open water to reach, the wind of the weather or, in a
+/// calm, the sea breeze. None without a marine layer.
+pub fn marine(field: &Heightfield, tiles: &Tiles, geoid: &Geoid, weather: &sim::atmosphere::Weather) -> Option<clouds::marine::MarineMap> {
+    let marine = weather.clouds.marine?;
+    let n = HEIGHTFIELD_SIZE;
+    let position = |i: usize, j: usize| Heightfield::position(field.origin, field.east, field.north, field.up, field.radius, 1, i, j);
+    let mut ground = Vec::with_capacity(n * n);
+    let mut water = Vec::with_capacity(n * n);
+    for k in 0..n * n {
+        let p = position(k % n, k / n);
+        let g = geodesy::from_ecef(p);
+        let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+        let sea_level = geoid.height(lat, lon) as f32;
+        ground.push(field.heights[n * n + k] - sea_level);
+        water.push(crate::fetch::wet(tiles, p));
+    }
+    let wind = if weather.wind.truncate().length() > 0.5 {
+        weather.wind
+    } else {
+        sim::atmosphere::Weather::wind_from(SEA_BREEZE_FROM.to_radians(), 1.0)
+    };
+    let fetch = if wind == weather.wind && field.fetch.len() == n * n { field.fetch.clone() } else { crate::fetch::build(tiles, wind, position) };
+    let sea: Vec<bool> = (0..n * n).map(|k| water[k] && fetch[k] as f64 >= clouds::marine::SEA_FETCH).collect();
+    let points = clouds::marine::build(n, HEIGHTFIELD_SPACING[1], &ground, &water, &sea, marine.inversion);
+    Some(clouds::marine::MarineMap {
+        origin: field.origin,
+        east: field.east,
+        north: field.north,
+        size: n,
+        spacing: HEIGHTFIELD_SPACING[1],
+        points,
+    })
 }

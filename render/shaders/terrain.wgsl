@@ -82,7 +82,7 @@ fn up_at(position: vec3f) -> vec3f {
 fn vs(in: VsIn) -> VsOut {
     let position = in.position + tile.offset.xyz;
     let clip = frame.view_proj * vec4f(position, 1.0);
-    let light = lighting(in.height, up_at(position));
+    let light = lighting_at(position, in.height, up_at(position));
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let haze = haze(pixel, normalize(position), length(position));
@@ -208,7 +208,8 @@ fn fs(in: VsOut) -> FsOut {
 
     let normal = normalize(in.normal);
     let steepness = 1.0 - dot(normal, up);
-    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0);
+    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
+        * cloud_shadow(in.position, in.height);
 
     let light = lighting_of(in.sun, in.moon, in.sky, up);
 

@@ -51,6 +51,8 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
                 // To a thousandth: the last digits of a count depend on
                 // how a GPU rounds the edges of triangles.
                 coverage: draw.coverage.map(|coverage| (coverage * 1000.0).round() / 1000.0),
+                march_steps: draw.march.map(|m| (m[0] * 100.0).round() / 100.0),
+                light_steps: draw.march.map(|m| (m[1] * 100.0).round() / 100.0),
             })
             .collect(),
     }

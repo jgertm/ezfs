@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+clouds = { path = "../clouds" }
 geodesy = { path = "../geodesy" }
 glam = { workspace = true }
 serde = { workspace = true }

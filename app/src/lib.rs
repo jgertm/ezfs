@@ -108,6 +108,14 @@ struct App {
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
     field: Option<(glam::DVec3, bool, glam::DVec3)>,
+    /// The heightfield itself, which the marine layer's reach is worked
+    /// out over; that reach, and the marine layer it was worked out
+    /// for: see `marine`.
+    heightfield: Option<render::Heightfield>,
+    marine: Option<clouds::marine::MarineMap>,
+    marine_for: Option<clouds::Marine>,
+    /// What `data-clouds` last said.
+    clouds_shown: String,
     /// The camera's exposure, which follows the scene's light.
     exposure: render::metering::Exposure,
     /// The renderer's number for the first frame of the picture as it
@@ -422,9 +430,15 @@ fn frame(app: &mut App, now: f64) -> bool {
         let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid, wind);
         app.renderer.set_heightfield(&field);
         app.field = Some((view.camera_pos, complete, wind));
+        app.heightfield = Some(field);
+        // The marine layer's reach is worked out over it again.
+        app.marine_for = None;
+        app.marine = None;
         // The shadows change with it.
         app.picture_from = app.renderer.frame();
     }
+    marine(app);
+    let (clouds, cloud_light) = clouds_at(app, &view, &flight, &telemetry);
     let settled = complete && app.exposure.settled;
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
@@ -496,6 +510,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             paints: standing.paints.iter().map(|&n| n as u64).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
+            clouds,
+            aircraft_cloud_light: cloud_light,
             ..view
         });
         if let Some(luminances) = &stats.probed {
@@ -524,6 +540,67 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
     keeps
+}
+
+/// Works out where the marine layer reaches again when the heightfield
+/// or the marine layer has changed, and gives it to the renderer.
+fn marine(app: &mut App) {
+    let wanted = app.flight.weather.clouds.marine;
+    let built = if wanted.is_some() { app.marine.is_some() } else { app.marine.is_none() };
+    if wanted == app.marine_for && built {
+        return;
+    }
+    let Some(field) = &app.heightfield else {
+        return;
+    };
+    app.marine = heightfield::marine(field, &app.terrain.borrow().tiles, &app.geoid, &app.flight.weather);
+    app.marine_for = wanted;
+    app.renderer.set_marine(app.marine.as_ref().map_or(&[][..], |m| &m.points));
+    app.picture_from = app.renderer.frame();
+}
+
+/// The clouds as the camera sees them this frame, and how much of the
+/// sun reaches the aircraft through them; with what the page says of
+/// them at the aircraft: the visibility and ceiling on the instruments,
+/// and the same with the METAR's groups in `data-clouds` for tests.
+fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) -> (Option<clouds::field::Setup>, f32) {
+    let weather = &flight.weather;
+    // The haze's visibility at the aircraft's height: its extinction
+    // falls off with height as the haze does.
+    let haze = weather.aerosol.visibility * (t.altitude.max(0.0) / weather.aerosol.scale_height).exp();
+    let (setup, report) = if weather.clouds.any() {
+        let up = (view.camera_pos / view.camera_pos.length()).normalize();
+        let sun = view.sun.direction.as_dvec3().normalize();
+        let setup = clouds::field::Setup::new(&weather.clouds, weather.wind, flight.utc, view.camera_pos, sun.dot(up).clamp(-1.0, 1.0).asin());
+        let (lat, lon) = (t.lat.to_degrees(), t.lon.to_degrees());
+        let sea = app.geoid.height(lat, lon);
+        let ground = app.terrain.borrow().tiles.height(lat, lon).unwrap_or(sea) - sea;
+        let offset = flight.state.pos - view.camera_pos;
+        let report = clouds::report::report(&setup, app.marine.as_ref(), offset, t.altitude, ground, sun, haze);
+        (Some(setup), Some(report))
+    } else {
+        (None, None)
+    };
+    let visibility = report.as_ref().map_or(haze, |r| r.visibility);
+    app.hud.set(
+        "vis",
+        &if visibility >= 10_000.0 { format!("{:.0}K", (visibility / 1000.0).min(99.0)) } else { format!("{:.0}", (visibility / 10.0).round() * 10.0) },
+    );
+    let ceiling = report.as_ref().and_then(|r| r.ceiling);
+    app.hud.set("ceiling", &ceiling.map_or(String::new(), |c| format!("{:.0}", (c / clouds::FOOT / 100.0).floor() * 100.0)));
+    let shown = serde_json::json!({
+        "visibility": visibility.round(),
+        "ceiling": ceiling.map(|c| c.round()),
+        "extinction": report.as_ref().map_or(0.0, |r| r.extinction),
+        "metar": report.as_ref().map_or_else(|| "9999 NSC".to_string(), |r| r.metar.clone()),
+        "sunlight": report.as_ref().map_or(1.0, |r| (r.sunlight * 1000.0).round() / 1000.0),
+    })
+    .to_string();
+    if shown != app.clouds_shown {
+        set_body(&app.window, "data-clouds", Some(&shown));
+        app.clouds_shown = shown;
+    }
+    (setup, report.map_or(1.0, |r| r.sunlight as f32))
 }
 
 /// Tells the page and its tools that the picture is no longer settled:
@@ -961,6 +1038,8 @@ fn weather_in_fields(app: &App) -> (f64, sim::atmosphere::Weather) {
             visibility: f("visibility"),
             aerosol: f("aerosol"),
             haze_height: f("haze-height"),
+            clouds: f("clouds"),
+            marine: f("marine"),
         },
     );
     (utc, weather)
@@ -997,7 +1076,8 @@ fn apply_menu(app: &mut App) {
             if air(&weather) != air(&app.flight.weather) {
                 app.renderer.set_atmosphere(&render_atmosphere(&app.atmosphere, &weather));
             }
-            if utc != app.flight.utc || air(&weather) != air(&app.flight.weather) {
+            // New clouds are a cut too.
+            if utc != app.flight.utc || air(&weather) != air(&app.flight.weather) || weather.clouds != app.flight.weather.clouds {
                 repicture(app);
             }
             app.flight.weather = weather;
@@ -1414,6 +1494,10 @@ async fn run() -> Result<(), JsValue> {
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,
+        heightfield: None,
+        marine: None,
+        marine_for: None,
+        clouds_shown: String::new(),
         still: start.still,
         stepped: start.stepped,
         hold_exposure: start.hold_exposure,

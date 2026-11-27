@@ -30,6 +30,8 @@
 //! | `visibility` | the visibility at sea level, km: how much haze there is | 32 |
 //! | `aerosol` | what the haze is, an OPAC type: `continental-clean`, `continental-average`, `continental-polluted`, `urban`, `desert`, `maritime-clean`, `maritime-polluted`, `maritime-tropical`, `arctic`, `antarctic` | `continental-average` |
 //! | `haze-height` | the haze's scale height, m | 1200 |
+//! | `clouds` | layers of cloud as a METAR's groups, heights in hundreds of feet above mean sea level, `+` or `,` between them: `SCT035CU+BKN080SC/095` (`clouds::Clouds::parse_layers`) | none |
+//! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), or its inversion and thickness, m, as `427,300` | none |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //!
@@ -89,6 +91,8 @@ pub struct Start {
     pub probe: Vec<(u32, u32)>,
     /// The haze.
     pub aerosol: Aerosol,
+    /// The clouds.
+    pub clouds: clouds::Clouds,
     /// The aircraft's id in the list of aircraft.
     pub aircraft: Option<String>,
     /// Where the list of aircraft is.
@@ -121,6 +125,7 @@ impl Default for Start {
             wind: default_wind(),
             probe: Vec::new(),
             aerosol: Aerosol::CLEAR,
+            clouds: clouds::Clouds::CLEAR,
             aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
         }
@@ -241,6 +246,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "aerosol" => {
                 start.aerosol.kind = AerosolKind::from_id(value).ok_or_else(|| format!("aerosol={value}: an OPAC type, as continental-average"))?
             }
+            "clouds" => start.clouds.layers = clouds::Clouds::parse_layers(value).map_err(|e| format!("clouds={value}: {e}"))?,
+            "marine" => start.clouds.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: summer, or the inversion and thickness, m, as 427,300"))?),
             "haze-height" => start.aerosol.scale_height = number(key, value)?.clamp(MIN_HAZE_HEIGHT, MAX_HAZE_HEIGHT),
             "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
             "aircraft" => start.aircraft = Some(value.into()),
@@ -254,6 +261,27 @@ pub fn parse(query: &str) -> Result<Start, String> {
         _ => return Err("lat and lon go together".into()),
     };
     Ok(start)
+}
+
+/// The lowest and highest inversion a marine layer may have, m, and the
+/// thinnest and thickest deck: from a layer lying on the sea to the
+/// deepest the coast sees (Iacobellis and Cayan 2013, table 2, has
+/// Oakland's on frontal days at 828 m).
+pub const MIN_INVERSION: f64 = 50.0;
+pub const MAX_INVERSION: f64 = 2000.0;
+pub const MAX_DECK: f64 = 1000.0;
+
+/// A marine layer as `summer` or `427,300`.
+pub fn marine(value: &str) -> Option<clouds::Marine> {
+    if value == "summer" {
+        return Some(clouds::Marine::SUMMER);
+    }
+    let (inversion, thickness) = value.split_once(',')?;
+    let (inversion, thickness): (f64, f64) = (inversion.trim().parse().ok()?, thickness.trim().parse().ok()?);
+    (inversion.is_finite() && thickness.is_finite() && thickness > 0.0).then(|| clouds::Marine {
+        inversion: inversion.clamp(MIN_INVERSION, MAX_INVERSION),
+        thickness: thickness.min(MAX_DECK),
+    })
 }
 
 /// A date as `2026-06-21`.
@@ -291,7 +319,7 @@ pub fn utc(start: &Start, now: f64) -> f64 {
 
 /// The weather to start in.
 pub fn weather(start: &Start) -> Weather {
-    Weather { wind: start.wind, aerosol: start.aerosol, ..Weather::STANDARD }
+    Weather { wind: start.wind, aerosol: start.aerosol, clouds: start.clouds, ..Weather::STANDARD }
 }
 
 /// The point whose terrain must be loaded before `flight` can be called.

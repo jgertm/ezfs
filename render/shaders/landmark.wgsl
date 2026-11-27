@@ -67,7 +67,7 @@ fn vs(in: VsIn) -> VsOut {
     }
 
     let height = camera_radius() - ground_radius() + dot(position, frame.up.xyz);
-    let light = lighting(height, up);
+    let light = lighting_at(position, height, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let at = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let haze = haze(at, normalize(position), length(position));
@@ -106,18 +106,18 @@ fn fs(in: VsOut) -> FsOut {
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.
     let sunlit = terrain_shadow(in.position, frame.up.w + dot(in.position, frame.up.xyz)) * aircraft_shadow(in.position + normal * 0.02)
-        * landmark_shadow(in.position, normal, in.own, 1.0);
+        * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
     // The sky's light as far as the surface sees the sky: under a deck,
     // little (`landmark::girder`).
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
     let seen = luminance * in.through + in.added;
 #if COUNT
-    return FsOut(vec4f(1.0));
+    return FsOut(vec4f(1.0), distance_out(dot(in.position, frame.cam_forward.xyz)));
 #else
     // Laid over what is behind by how much of the pixel it covers, in
     // the form the target stores: `compressed`, common.wgsl.
     let cover = clamp(in.cover_light.x, 0.0, 1.0);
-    return FsOut(vec4f(compressed(seen) * cover, cover));
+    return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz)));
 #endif
 }

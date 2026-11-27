@@ -109,9 +109,12 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   speed; the temperature and pressure at sea level; the haze: the
   visibility at sea level, the kind of aerosol (one of OPAC's ten
   types) and how quickly it thins with height. The menu shows where the
-  sun is at the time in the fields, and the haze's optical depth. There
-  are no clouds, rain or turbulence to set, because nothing draws or
-  flies them yet. The temperature and pressure change the air the
+  sun is at the time in the fields, and the haze's optical depth. The
+  clouds: layers as a METAR's groups, `SCT035CU BKN080SC/095`, their
+  bases and tops in hundreds of feet above sea level, and the marine
+  layer, its inversion and the thickness of its deck over the sea in
+  metres, `427,300` (World, "Clouds"). There is no rain or turbulence
+  to set, because nothing flies it yet. The temperature and pressure change the air the
   aircraft flies in, the air that scatters light, and the refraction of
   the sun and the moon; the haze changes the sky, the sun's colour, the
   light on the ground and how far one sees; the time moves the sky; the
@@ -703,6 +706,7 @@ holds what drawing it asks of the GPU:
 | `draws[].coverage` | how many times over the picture that draw was shaded |
 | `overdraw` | the same for the scene's pass as a whole: 1 is every sample shaded once |
 | `shadow_triangles`, `shadow_draw_calls` | of the frame's, those drawing the landmarks' shadow maps, the passes `shadow cascade *` |
+| `draws[].march_steps`, `light_steps` | for the clouds' march, how many samples a texel of its target took along its ray and towards the light, on average |
 | `fragment_operations` | shader operations run per frame: coverage times pixels times shader size, summed; the shadow maps' draws, whose shading is not counted, left out |
 | `predicted` | GPU time on each benchmarked device; see below |
 
@@ -772,7 +776,9 @@ pretending to be a GPU and are thrown away.
 
 What nothing measures yet: fragment shading is counted by sample, so the
 extra a GPU pays where many small triangles share a pixel is not in the
-model's terms; a shader's loops count once however often they run; and
+model's terms; a shader's loops count once however often they run, which
+for the clouds' march is why its samples are counted besides (and the
+budget holds them, `march_steps` and `light_steps`); and
 the model has never been checked against a real GPU, because no
 benchmark has been committed.
 
@@ -798,7 +804,7 @@ Builds with `-c opt` embed the assets and leave hot reload out.
 
 `render/` draws a frame as a list of passes, `PASSES` in
 `render/src/gpu.rs`, each into render targets declared beside it
-(`TARGETS`). Five run once, when the renderer starts or its shaders
+(`TARGETS`). Six run once, when the renderer starts or its shaders
 change; the rest every frame:
 
 | Pass | When | Draws | Into |
@@ -808,14 +814,16 @@ change; the rest every frame:
 | irradiance | once | the light the sky sheds on level ground, by height and sun angle, at sixteen wavelengths and as colour | 5 × 64×16 |
 | water sky | once | the sky seen from water at each height, for a light at each angle, by direction | 1024×384 |
 | water reflectance | once | the share of an even sky a rough sea reflects, by view and slope | 64×32 |
+| cloud noise | once | a period of the clouds' shapes, 128 slices of 128×128, then copied slice by slice into a 3D table | 2048×1024, and 128³ |
 | sky view | every frame | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
 | aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and light let through | 2 × 1024×32 |
-| sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera | 256×512 |
+| sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera, and how much of the sun the clouds let through to the ground there | 256×512 |
 | aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
 | shadow cascade 0 to 4 | every frame | the landmarks from the sun, one cascade each: the parts drawn whole into the depth, then the faint ones into the share of the light let through | a layer each of 5 × 2048×2048, 16-bit depth and a byte |
-| scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, then the stars | 4x multisampled 16-bit float colour and 32-bit float depth, resolved |
+| scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, then the stars; and how far in front of the camera each is | 4x multisampled 16-bit float colour, 32-bit float depth and 16-bit float distance, colour and distance resolved |
+| clouds | every frame | the clouds in front of what the scene drew: the light they add and how much they let through, and the distance marched with the samples taken | 2 × half the picture's size |
 | meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
-| tonemap | every frame | the scene through night vision and the tone curve | the canvas |
+| tonemap | every frame | the scene with the clouds laid over it, through night vision and the tone curve | the canvas |
 
 All the tables are 16-bit floats. Every pass is a full-screen triangle
 in a fragment shader but the scene's and the shadow maps. That,
@@ -947,6 +955,68 @@ they are free to change, and have not been yet.
     et al. (2001) have it.
   - `//app:water_test` holds the drawn sea to the drawn sky it mirrors,
     integrated over the slopes by brute force, in a calm and in 20 kt.
+- **Clouds** (`render/shaders/clouds.wgsl`, `cloud_march.wgsl`,
+  `composite.wgsl`; World, "Clouds"). The clouds are a field of cloud
+  water, the `clouds` crate's, marched through every frame at half the
+  picture's size and laid over the scene where it is tone-mapped.
+  - *The field* is `clouds::field` function for function, from the same
+    setup packed into a uniform (`render/src/clouds.rs`), and
+    `//clouds:wgsl_test` holds the shader to the crate on the GPU: what
+    the instruments report is what is drawn. Its shapes come from a
+    table made once (`cloud_noise.wgsl`), a period of a periodic fractal
+    128 texels to a side in a 3D texture that wraps around, the map of
+    cover from `noise` at each sample, the marine layer's reach from a
+    map uploaded with the heightfield.
+  - *The march* (`cloud_march.wgsl`) follows each ray through the spans
+    of it within a layer, up to the nearest of the scene's pixels under
+    the texel: long steps through clear air, short ones in cloud, both
+    a share of the distance; a long step that finds cloud is not taken
+    but made again in short ones, so a cloud's surface is found to a
+    short step. The extinction between samples is taken as a straight
+    line, so a surface between two samples is a ramp and not a terrace.
+    At most 128 samples a ray and six towards the light from each in
+    cloud; the samples taken are counted for the budget (Performance).
+    The steps are where they are for a ray from a camera, not jittered,
+    so there is no noise to crawl and nothing carried over from frame to
+    frame to ghost: there is no temporal reprojection. Where a step is
+    too long for the detail to show it is faded out rather than sampled,
+    and a cloud's edge is made no sharper than the texel's footprint, so
+    that a small cloud far away fades as it shrinks below a pixel
+    instead of twinkling.
+  - *The light* is Hillaire's (2016, section 5): the sun and the moon
+    through the clear air to each sample, dimmed by the cloud towards
+    them, marched in steps that double; light scattered many times as
+    Wrenninge, Kulla and Lundqvist's octaves, each with half the
+    extinction, scattering and asymmetry of the one before; a phase
+    function of two Henyey-Greenstein lobes, the forward one making the
+    silver lining of a thin edge before the sun; light from everywhere
+    else taken as even, from above the light the cloud above lets through
+    diffusely, from below what the cloud below reflects and the ground;
+    Hillaire's energy-conserving integral over each step.
+  - *Aerial perspective*: the haze between the camera and a cloud is
+    the haze volume's at the cloud's distance, weighted by what it hides.
+  - *Over the scene.* The scene writes beside its colour how far each
+    pixel is in front of the camera. The tone curve's pass and the meter
+    take for each pixel the four texels of the clouds around it,
+    weighted as a bilinear filter would and by how near each texel's
+    distance is to the pixel's own, so that the clear air before the
+    aircraft's nose does not spread over the cloud beside it, and lay
+    them over the scene's light. With no cloud nothing at all changes.
+  - *What clouds do to the rest.* The sky's light on everything is what
+    the layers above let through, with the sunlight they spread
+    (`cloud_light`): the two-stream transmission of a conservative
+    layer, 1 / (1 + 3/4 (1 - g) τ) for droplets' g = 0.85 (Bohren,
+    "Multiple scattering of light and some of its observable
+    consequences", Am. J. Phys. 55, 524, 1987), for the share of the sky
+    each covers. The sun's own light on the ground, the water and the
+    landmarks is dimmed by the clouds' shadow, marched from the
+    heightfield's ground towards the sun every frame in the sun-shadow
+    pass; on the aircraft by the same march on the CPU, once a frame. The
+    haze volume and the sky are lit through the layers above each point
+    on average. A mirror, the sea's and a surface's, sees the clouds'
+    base as much as they cover the sky. The light meter reads the clouds
+    over the scene and the sun through them at the camera, so the
+    exposure follows a flight into cloud and out.
 - **Haze.** Terrain and aircraft are seen through the aerial-perspective
   volume: what the air scatters into the line of sight is added and what
   it scatters out taken away, per channel. The haze itself is weather
@@ -1224,6 +1294,84 @@ altimeter reads about a metre less than the published figure there.
   one astronomical unit (`sky/src/atmosphere.rs`; `//sky:data_test`
   checks both files the build makes against the real sky).
 
+### Clouds
+
+The weather's clouds (`clouds/`, `sim::atmosphere::Weather::clouds`)
+are a METAR's: up to four layers, each a kind, an amount and a base and
+a top, the same everywhere, and apart from them the marine layer, which
+goes where the terrain lets the sea's air go. The page's `clouds=` and
+`marine=` set them (`app/src/start.rs`), and the weather menu.
+
+- **Layers.** A group is read as a METAR writes it, `BKN045SC/060`:
+  FEW is 2 oktas, SCT 4, BKN 6, OVC 8; the base, and the top after a
+  slash as a pilot report gives tops, in hundreds of feet. Bases and
+  tops here are above mean sea level: a METAR's are above its
+  aerodrome. A layer is cumulus (CU), stratocumulus (SC), stratus (ST) or
+  cirrus (CI); without a kind it is stratocumulus below 6 km and cirrus
+  above, and without a top a typical depth for the kind
+  (`Kind::default_depth`). Within a layer the cloud is where the map of
+  cover, value noise over cells of kilometres, lets the shapes, a
+  fractal on the earth-fixed lattice shaped in height by the kind, past
+  the cover's threshold, eaten into at the edges by a finer fractal
+  (`clouds::field`). Both are carried by the wind and change as they go,
+  in the two patterns of Randomness, below: a cloud's shape lives about
+  20 minutes, a pattern of cover an hour. A layer covers what its oktas
+  say to within a tenth of the sky (`field::tests`).
+- **Water and light.** Cloud is grey, and takes out σ = 3 W / (2 ρ_w r_e)
+  of a beam a metre for W of liquid water in droplets of effective
+  radius r_e (Stephens, J. Atmos. Sci. 35, 2123, 1978). The water grows
+  with height above the base at 1 g/m³ a kilometre up to 1 g/m³, which
+  gives the marine stratus Iacobellis and Cayan (2013) model, 300 m
+  thick, its 0.3 g/m³ at the top; their droplets of 10 µm, OPAC's for
+  marine stratus, are every water cloud's. Cirrus has Sassen and
+  Comstock's (J. Atmos. Sci. 58, 2113, 2001) mean optical depth, 0.75,
+  over its depth (`clouds::optics`).
+- **The marine layer** is cool air from the sea under the inversion
+  that caps it, its top a deck of stratus. Its heights where it comes
+  in from the sea are the weather's: by default, `marine=summer`, the
+  inversion's base at 427 m, the 12Z mean of Oakland's soundings on the
+  days of 1996 to 2011 when marine stratus covered the central coast,
+  and a deck 300 m thick, both from Iacobellis and Cayan, "The
+  variability of California summertime marine stratus: Impacts on
+  surface air temperatures", JGR Atmospheres 118 (2013),
+  doi:10.1002/jgrd.50652, table 2 and paragraph 25. Where it goes is
+  what their paragraph 51 says decides it: the inversion and the coast's
+  terrain (`clouds::marine`).
+  - *Spilling.* The cool air is heavier than the air above the
+    inversion, and goes where water would if the sea rose to the
+    inversion: a priority flood from the sea (Barnes, Lehman and Mulla,
+    Computers & Geosciences 62, 117, 2014) gives each point the lowest
+    height the sea must rise to to reach it. Through a gap whose floor is
+    below the inversion the air pours on; beyond a sill it runs down the
+    far side as deep as it was over the sill, its top following the
+    ground. Air that comes down warms, but its condensation level is a
+    property of the air and stays where it was, so the cloud fills the
+    current's top only while that is above the deck's base: it pours
+    over a ridge and vanishes part way down the slope.
+  - *Burning off.* Over land in the sun the ground heats the air, and
+    its condensation level rises by about 125 m for each kelvin
+    (Lawrence, BAMS 86, 225, 2005): the deck's base rises with the
+    distance the air has come over land, by the sensible heat of a
+    summer's day, 150 W/m² with the sun overhead and nothing at night,
+    over a layer as deep as the inversion moving at the wind's speed.
+    Over the bay a fifth as fast. So the deck thins inland by day and
+    comes back at night.
+  - *The open sea* it comes from is water the wind has crossed 40 km of
+    open water to reach: the Pacific, and so the bay only through the
+    Golden Gate. In a calm the sea breeze's direction is taken, 300°.
+  - The map is worked out on the heightfield's coarse level, 480 m
+    apart and 123 km across (`app/src/heightfield.rs`), when the
+    heightfield is made and when the marine layer changes.
+- **What the pilot is told** (`clouds::report`): the visibility at the
+  aircraft is the meteorological optical range of the cloud's
+  extinction there and the haze's together, as the instrument `VIS M`
+  shows it; the ceiling, `CEILING FT`, is the base of the lowest broken
+  or overcast layer, or of the marine deck there, above the ground under
+  the aircraft; and the page's `data-clouds` gives these with a METAR's
+  groups at that ground, `0100 OVC009`. They are worked out on the CPU
+  from the same field the GPU draws, which `//clouds:wgsl_test` holds
+  together, and `//app:clouds_test` checks the page in a cloud.
+
 ### Spectral accuracy
 
 Which sixteen wavelengths, and how they become colour, was chosen
@@ -1350,12 +1498,12 @@ hidden in the code: the module named says the same.
   converted with its calibration table before a test flies to it, as
   `handbook.rs` and `//session:takeoff_test` do.
 - **The sky** (`sky/`, `render/shaders/atmosphere.wgsl`):
-  - No clouds. The haze is the same everywhere, falling off with height
+  - The haze is the same everywhere, falling off with height
     above sea level rather than above the ground, one layer of one
     OPAC type: no free-tropospheric or stratospheric background
     aerosol (OPAC's 0.018 of optical depth), no humidity growth of
     the particles, and its albedo and asymmetry are OPAC's at 550 nm
-    at every wavelength. Weather is milestone 4.
+    at every wavelength.
   - The atmosphere is a sphere fitted to the ellipsoid at the camera, not
     the ellipsoid. Along a line of sight to the horizon from anywhere up
     to 100 km the two part by under 0.03 degrees of dip, under a pixel.
@@ -1394,6 +1542,54 @@ hidden in the code: the module named says the same.
     refraction, and their colours are black bodies.
   - Time before 1972 takes TAI - UTC as 10 s, and UT1 as UTC: errors of
     seconds in time, a few arcseconds in the sky. Polar motion is left out.
+- **Clouds** (`clouds/`, `render/shaders/clouds.wgsl`,
+  `cloud_march.wgsl`; World, "Clouds"):
+  - Layers are the same everywhere, as a METAR's are: no fronts, no
+    weather from data, no layer that lowers towards the coast. Only
+    cumulus, stratocumulus, stratus and cirrus: no cumulonimbus, no
+    towering cumulus, no altostratus or altocumulus by name, no rain,
+    snow, virga or icing, and nothing of the cloud acts on the flight
+    model: no updraughts under cumulus, no turbulence in them.
+  - The water in a cloud grows at one rate for every kind, from one
+    droplet size, and cirrus has one optical depth; a cloud's shape is
+    noise held to its kind by a profile in height, not the outcome of
+    convection: cumulus do not grow, rain or die by their own physics,
+    only by the epochs of the noise.
+  - The shapes are a periodic fractal, repeating every 128 texels (5 km
+    for cumulus); each layer and epoch sees it from elsewhere, and the
+    map of cover, which does not repeat, decides where cloud is. The
+    table is filtered trilinearly, which leaves faint lines a texel apart
+    on a cloud's flank seen at a glancing angle; a smoother filter
+    would need the CPU's field to follow it, which costs it sixty-four
+    times the work.
+  - The light is approximated: the march towards the light is six steps
+    over about a kilometre and sees nothing beyond; the moon's light is
+    marched along the sun's path; the light from around a sample is
+    taken as even, from the layers above and below on average and not
+    from the clouds there; and there is no light from one cloud onto
+    another but through those averages. A layer does not shadow another
+    except through the sun-shadow table where it falls on the ground.
+  - The light from the layers above on the sky, the haze, mirrors and
+    the ground's diffuse light is the layers' average, not where the
+    clouds are: a hole in a broken layer does not brighten the sky's
+    light on the ground below it, though the sun through it does.
+  - Cloud shadows on the ground come from the heightfield's ground,
+    60 m apart within 7.7 km of the camera and 480 m beyond, 61 km out,
+    marched without the detail: their edges are softer than the clouds'.
+    Beyond the heightfield the ground is lit by the layers' average.
+  - The marine layer is worked out over the heightfield's coarse level
+    around the camera, 123 km across and 480 m apart: a gap narrower
+    than a couple of points is not seen, and beyond the level there is
+    no marine layer at all, so from high up its deck ends 61 km off. Its
+    sea is water the wind has crossed 40 km of, so on a wind off the
+    land it has none. The heating that burns it off is one figure for
+    every land and every coast, the bay's water counts a fifth of land,
+    and its inversion and thickness are one day's, not a forecast.
+  - The march is at half the picture's size: a cloud's edge in front of
+    the aircraft or a landmark is matched to the scene's distance, four
+    texels at most, so the edge of a thin landmark against cloud is a
+    texel wide. The page's probe of luminances (`measure.rs`) reads the
+    scene before the clouds are laid over it.
 - **Water** (`render/src/water.rs`, `render/shaders/water.wgsl`):
   - Waves are normals on a flat surface, not displaced geometry: the
     horizon is a straight line however high the sea, a crest does not
@@ -2743,6 +2939,7 @@ record says "None stated" rather than guess one.
 | `sim/` | Flight model: pure functions over plain data, no browser dependencies |
 | `flightlab/` | Scripted flights, trim, measurements, the fit of a flight model to published figures, and the step benchmark |
 | `geodesy/` | The ellipsoid, coordinate conversions and reference frame transformations |
+| `clouds/` | Clouds as weather: METAR layers, the marine layer, the field of cloud water the renderer draws and the instruments report, and where the marine layer reaches over the terrain |
 | `noise/` | Everything random, as pure functions of place and time: the hash, the streams, the earth-fixed lattice, noise fields; no browser or GPU dependencies |
 | `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
@@ -2907,7 +3104,13 @@ that wants the functions lists `noise` among its sources
 there, `NOISE_<NAME>`. The renderer sends the camera's place on the
 lattice in cells of 4096 m in every frame's uniform
 (`Frame::noise_cell` and `noise_frac` in `common.wgsl`); finer lattices
-are its octaves. The waves on water are the first user (stream
+are its octaves. The clouds use `CLOUD_COVER` for their map of cover and
+`CLOUD_SHAPE` for their shapes (`clouds/src/field.rs`): the shapes are a
+fractal periodic over 128 texels, each corner hashed by its place within
+the period, made once into a table the shader reads, and each epoch and
+layer sees the table from a place of its own hashed from its key; they
+are still a pure function of the stream, the place and the time, of the
+place within the period. The waves on water are the first user (stream
 `WAVE_PHASE`, `render/src/waves.rs`); the weathering of landmarks'
 materials the second (`WEATHERING`, `render/shaders/materials.wgsl`).
 

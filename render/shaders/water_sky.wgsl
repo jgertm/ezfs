@@ -26,6 +26,6 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let r = R_TABLES + max(height, 1.0);
     let light = Light(mu_s, nu, WATER_SKY_LIGHT_RADIUS);
     let path = through_air(r, mu, R_TABLES);
-    let g = march(r, mu, max(path.y - path.x, 0.0), R_TABLES, light, light, 32u, false);
+    let g = march(r, mu, max(path.y - path.x, 0.0), R_TABLES, light, light, 32u, false, false);
     return vec4f(colour(g.first) * WATER_SKY_SCALE, 1.0);
 }

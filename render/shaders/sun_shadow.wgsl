@@ -11,6 +11,36 @@
 // `Heightfield`). The march follows the sun's ray over the curved
 // earth: a ray leaving a point at elevation θ is s tan θ + s² / 2R above
 // it after s metres.
+//
+// The second channel is how much of the sun the clouds let through to
+// the ground there: the optical depth of the cloud along the sun's ray
+// from the ground up through every layer, marched in CLOUD_SHADOW_STEPS
+// steps, without the detail. `cloud_shadow` in common.wgsl reads it.
+
+const CLOUD_SHADOW_STEPS = 24u;
+
+// The clouds' transmittance to the sun from a point `p` from the
+// camera, `z` m above sea level, the sun `sin_e` above its horizon.
+fn clouds_to_sun(p: vec3f, z: f32, sin_e: f32) -> f32 {
+    if !cloud_any() {
+        return 1.0;
+    }
+    let extent = cloud_extent();
+    let s = max(sin_e, 0.02);
+    let a = max(extent.x - z, 0.0) / s;
+    let b = min(max(extent.y - z, 0.0) / s, 80000.0);
+    if b <= a {
+        return 1.0;
+    }
+    let sun = frame.sun_dir.xyz;
+    let dt = (b - a) / f32(CLOUD_SHADOW_STEPS);
+    var tau = 0.0;
+    for (var k = 0u; k < CLOUD_SHADOW_STEPS; k++) {
+        let q = p + sun * (a + (f32(k) + 0.5) * dt);
+        tau += cloud_extinction(q, cloud_height_of(q), 0.0) * dt;
+    }
+    return exp(-tau);
+}
 
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
@@ -30,9 +60,13 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         // Below this point's horizon: the earth itself is in the way.
         return vec4f(1e4, 0.0, 0.0, 1.0);
     }
+    let ground = height_at(level, vec2f(texel) + 0.5);
+    // The ground here relative to the camera, on the curved earth.
+    let point = frame.field_origin.xyz + plane.x * frame.field_east.xyz + plane.y * frame.field_north.xyz
+        + frame.field_up.xyz * (ground + frame.field_origin.w - dot(plane, plane) / (2.0 * radius));
+    let clouded = clouds_to_sun(point, cloud_height_of(point), sin_e);
     let tan_e = sin_e / max(sqrt(max(1.0 - sin_e * sin_e, 0.0)), 1e-4);
     let step = toward / max(level_length, 1e-6);
-    let ground = height_at(level, vec2f(texel) + 0.5);
     var needed = -1e4;
     let steps = 96;
     for (var k = 1; k <= steps; k++) {
@@ -40,7 +74,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         let h = height_at(level, vec2f(texel) + 0.5 + step * f32(k));
         needed = max(needed, h - s * tan_e - s * s / (2.0 * radius));
     }
-    return vec4f(needed - ground, 0.0, 0.0, 1.0);
+    return vec4f(needed - ground, clouded, 0.0, 1.0);
 }
 
 // The heightfield's height at a point of a level, in texels from its

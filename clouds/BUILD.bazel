@@ -1,0 +1,48 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//gallery:renderer.bzl", "browser_test")
+
+# Clouds: the weather's layers and marine layer, the field of cloud water
+# they make, and where the marine layer reaches over the terrain. No
+# browser, no GPU: the page's visibility and ceiling come from here, and
+# render/shaders/clouds.wgsl is the same field on the GPU.
+rust_library(
+    name = "clouds",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//noise",
+        "@crates//:glam",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "clouds_test",
+    size = "small",
+    crate = ":clouds",
+    edition = "2024",
+)
+
+# render/shaders/clouds.wgsl against the crate: a compute pass in the
+# pinned headless Chrome, on the renderer of --//gallery:renderer.
+browser_test(
+    name = "wgsl_test",
+    srcs = ["tests/wgsl.rs"],
+    compile_data = ["//render:shaders"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        ":clouds",
+        "//browser",
+        "//gallery",
+        "//geodesy",
+        "//noise",
+        "//render",
+        "@crates//:bytemuck",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)

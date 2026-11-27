@@ -44,6 +44,7 @@ rust_binary(
     rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     visibility = [
         "//app:__pkg__",
+        "//clouds:__pkg__",
         "//gallery:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",

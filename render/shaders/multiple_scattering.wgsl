@@ -26,7 +26,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
             let sun = Light(mu_s, nu, 0.0);
             let path = through_air(r, mu, R_TABLES);
             let length = max(path.y - path.x, 0.0);
-            var g = march(r, mu, length, R_TABLES, sun, sun, 20u, true);
+            var g = march(r, mu, length, R_TABLES, sun, sun, 20u, true, false);
             var once = g.first[tile];
             // Light the ground sends back up.
             if to_ground(r, mu, R_TABLES) >= 0.0 {

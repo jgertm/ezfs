@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "flightlab", "gallery", "geodesy", "input", "landmark", "modeller", "model", "noise", "paver", "perf", "render", "road", "server", "session", "sim", "sky", "surveyor", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "clouds", "flightlab", "gallery", "geodesy", "input", "landmark", "modeller", "model", "noise", "paver", "perf", "render", "road", "server", "session", "sim", "sky", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

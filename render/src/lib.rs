@@ -12,6 +12,7 @@
 //! camera. The aircraft is a `model::Model`, in its own frame: x right, y
 //! up, z back, from an origin the model chooses.
 
+pub mod clouds;
 mod gpu;
 pub mod landmark;
 pub mod metering;
@@ -33,8 +34,12 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 27] = [
+pub const SHADERS: [&str; 31] = [
     "common",
+    "clouds",
+    "cloud_noise",
+    "cloud_march",
+    "composite",
     "atmosphere",
     "lut",
     "noise",
@@ -147,6 +152,9 @@ pub struct Heightfield {
     /// coarse level, m: `HEIGHTFIELD_SIZE` squared, in the same order.
     /// What the waves' age is worked out from (render/src/waves.rs).
     pub fetch: Vec<f32>,
+    /// Where the marine layer reaches over the coarse level, in the same
+    /// order: `Renderer::set_marine`. Empty where there is none.
+    pub marine: Vec<[f32; 3]>,
 }
 
 impl Heightfield {
@@ -270,6 +278,11 @@ pub struct View {
     /// The sheets of pavement and paint to lay on the ground, the
     /// nearest first: the keys they were uploaded under.
     pub paints: Vec<u64>,
+    /// The clouds as the camera sees them now, none for none.
+    pub clouds: Option<::clouds::field::Setup>,
+    /// How much of the sun's light the clouds let through to the
+    /// aircraft: 1 without clouds.
+    pub aircraft_cloud_light: f32,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the
@@ -364,6 +377,10 @@ pub struct DrawStats {
     /// when asked for (`Renderer::count_fragments`) and reported once,
     /// in the frame the count arrives in.
     pub coverage: Option<f64>,
+    /// For the clouds' march: how many samples a pixel of its target
+    /// took along its ray, and towards the light, on average. Counted
+    /// with the coverage, and reported with it.
+    pub march: Option<[f64; 2]>,
 }
 
 /// How much work a frame asked of the GPU, and how much memory the

@@ -44,7 +44,8 @@ rust_library(
     # The app's browser tests start the server and read the page the same way.
     visibility = [
         "//app:__pkg__",
-        # Its test starts the server for a page to run a shader in.
+        # Their tests start the server for a page to run a shader in.
+        "//clouds:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
     ],
@@ -684,6 +685,59 @@ gallery(
             pitch = -12,
             camera = "cockpit",
         ),
+        scene(
+name = "golden-gate-marine",
+            title = "The marine layer at the Golden Gate",
+            about = "A summer afternoon, 5,000 ft over the ocean west of the Golden Gate looking east, a 15 kt sea breeze, the inversion at 250 m, low among Oakland's soundings: the marine layer's deck over the sea pouring through the strait into the bay, the ridges of the headlands and of San Francisco standing out of it, the deck thinning inland where the sun has warmed the air.",
+            lat = 37.795,
+            lon = -122.62,
+            agl = 1500,
+            heading = 78,
+            pitch = -14,
+            camera = "cockpit",
+            date = "2026-07-15",
+            time = "23:30",
+            wind = "285,15",
+            marine = "250,200",
+        ),
+        scene(
+            name = "south-bay-cumulus",
+            title = "Broken cumulus over the South Bay",
+            about = "Mid-morning, 10,000 ft over the south bay looking north-east across the sun, cumulus based at 4,000 ft with tops near 9,000 broken below: sunlit tops, shaded sides, their shadows on the water and the shore, the bay through the gaps, a 10 kt breeze moving them.",
+            lat = 37.47,
+            lon = -122.16,
+            agl = 3050,
+            heading = 70,
+            pitch = -14,
+            camera = "cockpit",
+            wind = "300,10",
+            clouds = "BKN040CU/090",
+        ),
+        scene(
+            name = "kpao-overcast",
+            title = "Final for runway 31 under a low overcast",
+            about = "650 ft over the bay shore on final for Palo Alto, under stratus overcast based at 900 ft: the grey base just above, the ground in even light without shadows, the bay mirroring grey, the runway ahead.",
+            lat = 37.4485,
+            lon = -122.0985,
+            agl = 200,
+            heading = 318,
+            pitch = -3,
+            camera = "cockpit",
+            clouds = "OVC009ST/016",
+        ),
+        scene(
+            name = "kpao-in-cloud",
+            title = "In the overcast over Palo Alto",
+            about = "1,380 ft, 150 m inside the same stratus: the world gone, the cockpit in grey, the 135 m of visibility that the instruments report.",
+            lat = 37.4485,
+            lon = -122.0985,
+            agl = 420,
+            heading = 318,
+            camera = "cockpit",
+            clouds = "OVC009ST/016",
+            # The cockpit in grey is what the scene is about.
+            draw_aircraft = True,
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
@@ -715,16 +769,22 @@ gallery(
         memory_mib = 500,
         # Exactly what the passes write today at the pictures' size: four
         # samples of 16-bit float colour and of depth, the colour
-        # resolved, 56 bytes a pixel, and 4 for the canvas; then the
+        # resolved, 56 bytes a pixel, and 4 for the canvas; since the
+        # clouds, four samples of the distance in 16-bit floats and the
+        # distance resolved, 10 bytes, and the clouds at half the size,
+        # their light and their depth, 4 bytes a pixel; then the
         # tables made every frame, which do not grow with the picture: the
         # sky view (192x108) and the haze volume (2 x 1024x32) at 8 bytes a
         # texel, the terrain's sun shadows (256x512, 8 bytes), the
         # aircraft's shadow map (512x512, 4 bytes) and the meter's pixel,
         # 2,787,332 bytes in all; and the landmarks' shadow maps, five
-        # cascades of 2048x2048 at 16-bit depth and a byte of cover. It
-        # depends on no scene, so there is nothing to spare: a new render
-        # target means a new number here.
-        bytes_written = 60 * 1280 * 720 + 2787332 + 5 * 2048 * 2048 * 3,
+        # cascades of 2048x2048 at 16-bit depth and a byte of cover. Since
+        # the clouds, 74 bytes a pixel where there were 60: four samples
+        # of the distance in 16-bit floats and the distance resolved, 10
+        # bytes, and the clouds at half the size, their light and their
+        # depth, 4 bytes a pixel. It depends on no scene, so there is
+        # nothing to spare: a new render target means a new number here.
+        bytes_written = 74 * 1280 * 720 + 2787332 + 5 * 2048 * 2048 * 3,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the
@@ -734,8 +794,13 @@ gallery(
         # was 900 million until the shadow maps, and was never held to:
         # a draw whose shading is not counted, the aircraft's shadow
         # map's, made every scene's count absent (`perf::Counts::
-        # fragment_operations`, which now leaves such draws out).
-        fragment_operations = 8300 * 1000 * 1000,
+        # fragment_operations`, which now leaves such draws out). 8.42
+        # billion in roads-page-mill since the clouds: their march at half
+        # the picture's size, 0.39 billion counted once a loop whatever the
+        # clouds (the samples are held by march_steps and light_steps),
+        # their composite in the tone curve's pass and the meter's, and
+        # every lit shader's test for clouds.
+        fragment_operations = 9800 * 1000 * 1000,
         # The terrain's: 1,229 since water is drawn as a rough sea (the
         # sky from the water mirrored by eight facets of the waves for
         # the sun and the moon, their glitter, the light from below), and
@@ -755,7 +820,20 @@ gallery(
         # near a sheet pays for one test of the sheet's bounds. 3,813
         # since the landmarks cast shadows on the ground: two cascades'
         # nine taps and their cover (`landmark_shadow`, common.wgsl).
-        shader_operations = 4000,
+        # Then since the clouds: their shadow read from the sun-shadow
+        # table, and the light the layers above let through to the
+        # water's mirror of the sky.
+        shader_operations = 4600,
+        # The clouds' march, on average over its target at half the
+        # picture's size: samples along the ray, at most 128 for any one
+        # (render/shaders/cloud_march.wgsl), and towards the light, six
+        # for each sample in cloud. Most in a cloud, where every sample
+        # is in cloud and the march ends only when the cloud has hidden
+        # everything behind: 57 and 322 in kpao-in-cloud. A sample
+        # towards the light costs less than one along the ray: it reads
+        # the shapes without their detail, and the map not at all.
+        march_steps = 66,
+        light_steps = 380,
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),

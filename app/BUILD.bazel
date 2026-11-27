@@ -29,6 +29,7 @@ rust_shared_library(
     target_compatible_with = ["@platforms//cpu:wasm32"],
     deps = [
         "@crates//:futures-util",
+        "//clouds",
         "//input",
         "//landmark",
         "//model",
@@ -173,6 +174,7 @@ rust_binary(
     for name, server in [
         ("weight_balance", "//server:packed"),
         ("weather", "//server:packed"),
+        ("clouds", "//server:packed"),
         ("aircraft", ":test_server"),
         ("pc21", "//server"),
         ("keyboard", "//server:packed"),

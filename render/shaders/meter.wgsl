@@ -7,12 +7,12 @@
 //   Images", SIGGRAPH 2002), what the eye looking at it adapts to;
 // - in blue and alpha, the illuminance where the camera is, lx, on a
 //   level surface facing up, from the sun, the moon and the sky through
-//   the air (`lighting` in common.wgsl), not counting hills that shade
-//   the camera: what an incident-light meter held up in the open reads.
+//   the air (`lighting` in common.wgsl) and the clouds, not counting
+//   hills that shade the camera: what an incident-light meter held up in the open reads.
 //
 // Each is log2, in two bytes: the high one and what is left.
 
-@group(1) @binding(0) var scene_image: texture_2d<f32>;
+// The scene, with the clouds over it, is read through composite.wgsl.
 
 // The range of log2 values a reading can have: from starlight to the
 // sun's disc.
@@ -28,16 +28,14 @@ fn bytes(log2_value: f32) -> vec2f {
 @fragment
 fn fs() -> @location(0) vec4f {
     // The picture.
-    let size = vec2f(textureDimensions(scene_image));
+    let size = vec2f(textureDimensions(scene));
     let columns = 48u;
     let rows = 27u;
     var sum = 0.0;
     for (var j = 0u; j < rows; j++) {
         for (var i = 0u; i < columns; i++) {
             let at = vec2i((vec2f(f32(i), f32(j)) + 0.5) / vec2f(f32(columns), f32(rows)) * size);
-            let stored = textureLoad(scene_image, at, 0).rgb;
-            // The inverse of the compression of `exposed`.
-            let c = stored / (1.0 - min(max(max(stored.r, stored.g), stored.b), 1.0 - 1.0 / 1024.0));
+            let c = composited_unmatched(at);
             sum += log2(max(dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-12));
         }
     }
@@ -46,7 +44,9 @@ fn fs() -> @location(0) vec4f {
     // The light where the camera is.
     let up = frame.up.xyz;
     let light = lighting(camera_radius() - ground_radius(), up);
-    let e = light.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0)
+    // The sun as far as the clouds let it through to the aircraft, where
+    // the camera is (`clouds.aircraft`, 1 without clouds).
+    let e = light.sun * clouds.aircraft.x * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0)
         + light.sky;
     let incident = log2(max(dot(e, vec3f(0.2126, 0.7152, 0.0722)), 1e-12));
     return vec4f(bytes(picture), bytes(incident));

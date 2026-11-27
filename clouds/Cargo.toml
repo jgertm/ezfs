@@ -1,0 +1,17 @@
+[package]
+name = "clouds"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+geodesy = { path = "../geodesy" }
+glam = { workspace = true }
+noise = { path = "../noise" }
+serde = { workspace = true }
+
+[dev-dependencies]
+browser = { path = "../browser" }
+bytemuck = { workspace = true }
+gallery = { path = "../gallery" }
+render = { path = "../render" }
+serde_json = { workspace = true }

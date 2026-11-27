@@ -34,7 +34,8 @@
 //!                   "passes": [ { "name", "draw_calls", "triangles",
 //!                                 "pixels", "samples", "bytes_written" } ],
 //!                   "draws":  [ { "name", "pass", "operations",
-//!                                 "texture_reads", "coverage" | null } ] },
+//!                                 "texture_reads", "coverage" | null,
+//!                                 "march_steps"?, "light_steps"? } ] },
 //!       "frames": 300,
 //!       "frame_ms": { "count", "median", "p95", "max" },
 //!       "cpu_ms":   { ... },
@@ -82,6 +83,13 @@ pub struct Draw {
     /// when it shaded 40% of the samples once, 2 when it shaded all of
     /// them twice. Absent where it was not measured.
     pub coverage: Option<f64>,
+    /// For a draw that marches rays, the clouds': how many samples a
+    /// pixel of its target took along its ray, and towards the light, on
+    /// average. Absent for any other draw and where not measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub march_steps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_steps: Option<f64>,
 }
 
 /// What a frame asked of the GPU and what the renderer holds there. The
@@ -359,6 +367,8 @@ pub(crate) mod tests {
                     operations: 100,
                     texture_reads: 0,
                     coverage,
+                    march_steps: None,
+                    light_steps: None,
                 },
                 Draw {
                     name: "tonemap".into(),
@@ -366,6 +376,8 @@ pub(crate) mod tests {
                     operations: 20,
                     texture_reads: 1,
                     coverage: Some(1.0),
+                    march_steps: None,
+                    light_steps: None,
                 },
             ],
         }
@@ -436,7 +448,7 @@ pub(crate) mod tests {
                 0,
                 Pass { name: name.into(), draw_calls: 2, triangles: 300 + n as u64, pixels: 64, samples: 1, bytes_written: 192 },
             );
-            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None });
+            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None, march_steps: None, light_steps: None });
         }
         assert_eq!(counts.triangles(), 1001 + 300 + 301 + 302);
         assert_eq!((counts.shadow_triangles(), counts.shadow_draw_calls()), (301 + 302, 4));

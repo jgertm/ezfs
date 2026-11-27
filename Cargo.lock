@@ -87,6 +87,7 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "browser",
+ "clouds",
  "console_error_panic_hook",
  "futures-util",
  "gallery",
@@ -352,6 +353,21 @@ name = "clap_lex"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
+
+[[package]]
+name = "clouds"
+version = "0.1.0"
+dependencies = [
+ "browser",
+ "bytemuck",
+ "gallery",
+ "geodesy",
+ "glam",
+ "noise",
+ "render",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "codespan-reporting"
@@ -1549,6 +1565,7 @@ name = "render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "clouds",
  "glam",
  "model",
  "naga",
@@ -1750,6 +1767,7 @@ dependencies = [
 name = "sim"
 version = "0.1.0"
 dependencies = [
+ "clouds",
  "geodesy",
  "glam",
  "serde",

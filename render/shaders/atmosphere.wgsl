@@ -63,8 +63,9 @@ const DENSITY_SAMPLES = 64;
 @group(0) @binding(4) var multiple_scattering_lut: texture_2d<f32>;
 @group(0) @binding(5) var irradiance_lut: texture_2d<f32>;
 @group(0) @binding(6) var sky_view_lut: texture_2d<f32>;
-@group(0) @binding(7) var aerial_scattering_lut: texture_2d<f32>;
-@group(0) @binding(8) var aerial_transmittance_lut: texture_2d<f32>;
+// The haze volume: the light added in the left half, the light let
+// through in the right.
+@group(0) @binding(7) var aerial_lut: texture_2d<f32>;
 
 fn spectrum(x: f32) -> Spectrum {
     return Spectrum(vec4f(x), vec4f(x), vec4f(x), vec4f(x));
@@ -351,7 +352,10 @@ struct Gathered {
 // from two lights. With `isotropic` the lights are scattered evenly in
 // every direction and not at all more than once, which is how the table
 // of multiple scattering is made.
-fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light, steps: u32, isotropic: bool) -> Gathered {
+// With `clouded`, each light at each step is dimmed by what the cloud
+// layers above the step let through of it on average (`cloud_light`):
+// the haze and the sky under an overcast are lit by little sunlight.
+fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light, steps: u32, isotropic: bool, clouded: bool) -> Gathered {
     var gathered = Gathered(spectrum(0.0), spectrum(0.0), spectrum(1.0), spectrum(0.0));
     // Steps growing as the square of their number: short near the
     // start, where a ray from low down crosses the haze and the densest
@@ -372,13 +376,25 @@ fn march(r: f32, mu: f32, length: f32, bottom: f32, first: Light, second: Light,
         let d = densities(height);
         let mu_1 = (r * first.mu_s + t * first.nu) / r_t;
         let mu_2 = (r * second.mu_s + t * second.nu) / r_t;
-        let sun_1 = light_through(height, mu_1, first.radius);
-        let sun_2 = light_through(height, mu_2, second.radius);
+        var sun_1 = light_through(height, mu_1, first.radius);
+        var sun_2 = light_through(height, mu_2, second.radius);
+        var dim = vec2f(1.0);
+        if clouded && cloud_any() {
+            dim = vec2f(cloud_light(vec3f(0.0), height, max(mu_1, 0.0), false).direct, cloud_light(vec3f(0.0), height, max(mu_2, 0.0), false).direct);
+            for (var k = 0u; k < GROUPS; k++) {
+                sun_1[k] *= dim.x;
+                sun_2[k] *= dim.y;
+            }
+        }
         var ms_1 = spectrum(0.0);
         var ms_2 = spectrum(0.0);
         if !isotropic {
             ms_1 = multiple_scattering(height, mu_1);
             ms_2 = multiple_scattering(height, mu_2);
+            for (var k = 0u; k < GROUPS; k++) {
+                ms_1[k] *= dim.x;
+                ms_2[k] *= dim.y;
+            }
         }
         for (var k = 0u; k < GROUPS; k++) {
             let rayleigh = atmosphere.rayleigh_scattering[k] * d.x;
@@ -576,10 +592,14 @@ fn haze(pixel: vec2f, dir: vec3f, distance: f32) -> Haze {
     let atlas = AERIAL_SIZE * AERIAL_SIZE;
     let near = vec2f((max(slice, 0.0) * AERIAL_SIZE + x) / atlas, y);
     let far = vec2f((min(slice + 1.0, AERIAL_SIZE - 1.0) * AERIAL_SIZE + x) / atlas, y);
-    var s0 = textureSampleLevel(aerial_scattering_lut, lut_sampler, near, 0.0).rgb;
-    var t0 = textureSampleLevel(aerial_transmittance_lut, lut_sampler, near, 0.0).rgb;
-    let s1 = textureSampleLevel(aerial_scattering_lut, lut_sampler, far, 0.0).rgb;
-    let t1 = textureSampleLevel(aerial_transmittance_lut, lut_sampler, far, 0.0).rgb;
+    // Each half of the atlas is `atlas` wide; the transmittance's is the
+    // right one.
+    let half_way = vec2f(0.5, 0.0);
+    let to_half = vec2f(0.5, 1.0);
+    var s0 = textureSampleLevel(aerial_lut, lut_sampler, near * to_half, 0.0).rgb;
+    var t0 = textureSampleLevel(aerial_lut, lut_sampler, near * to_half + half_way, 0.0).rgb;
+    let s1 = textureSampleLevel(aerial_lut, lut_sampler, far * to_half, 0.0).rgb;
+    let t1 = textureSampleLevel(aerial_lut, lut_sampler, far * to_half + half_way, 0.0).rgb;
     // Before the first slice, nothing between.
     if slice < 0.0 {
         s0 = vec3f(0.0);
@@ -618,6 +638,21 @@ fn ground_light(height: f32, mu_s: f32, radius: f32) -> Spectrum {
     return e;
 }
 
+// The light `e` that reaches level ground at sea level from a light at
+// cosine mu_s (`ground_light`), under the cloud layers: the direct part
+// as much as they let through, the sky's as much as they let through
+// diffusely, with the direct light they spread (`cloud_light`).
+fn clouded_ground(e: Spectrum, mu_s: f32, radius: f32) -> Spectrum {
+    let c = cloud_light(vec3f(0.0), 0.0, max(mu_s, 0.0), false);
+    let direct = light_through(0.0, mu_s, radius);
+    var out: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        let d = direct[k] * max(mu_s, 0.0);
+        out[k] = (e[k] - d) * c.sky + d * (c.direct + c.diffused);
+    }
+    return out;
+}
+
 // The light the air adds along a ray from the camera, up to `distance`
 // metres or the ground, cd/m², and its transmittance, marched in
 // `steps`. With `ground`, where the ray meets the ground the ground at
@@ -643,7 +678,7 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     let sun = camera_light(dir, frame.sun_dir.xyz, frame.sun_dir.w);
     let moon = camera_light(dir, frame.moon_dir.xyz, frame.moon_dir.w);
     let start = advance(r, mu, sun, moon, path.x);
-    let g = march(start.r, start.mu, end - path.x, bottom, start.first, start.second, steps, false);
+    let g = march(start.r, start.mu, end - path.x, bottom, start.first, start.second, steps, false, true);
     let transmittance = colour(g.transmittance);
     // The night sky's own light lights the air too, from every side: a
     // path lit evenly by a luminance B glows towards B as it grows thick,
@@ -655,8 +690,14 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     let ground = to_ground(r, mu, bottom);
     if ground >= 0.0 && ground <= distance && with_ground {
         let at = advance(r, mu, sun, moon, ground);
-        let e_sun = ground_light(0.0, at.first.mu_s, sun.radius);
-        let e_moon = ground_light(0.0, at.second.mu_s, moon.radius);
+        var e_sun = ground_light(0.0, at.first.mu_s, sun.radius);
+        var e_moon = ground_light(0.0, at.second.mu_s, moon.radius);
+        // Under clouds, what the layers above let through to it: an
+        // overcast's ground beyond the terrain is not in sunshine.
+        if cloud_any() {
+            e_sun = clouded_ground(e_sun, at.first.mu_s, sun.radius);
+            e_moon = clouded_ground(e_moon, at.second.mu_s, moon.radius);
+        }
         var seen_sun: Spectrum;
         var seen_moon: Spectrum;
         for (var k = 0u; k < GROUPS; k++) {

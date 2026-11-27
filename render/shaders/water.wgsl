@@ -50,7 +50,6 @@ const CUTOFFS = 20;
 @group(0) @binding(13) var<uniform> water: Water;
 @group(0) @binding(14) var water_sky_lut: texture_2d<f32>;
 @group(0) @binding(15) var water_reflectance_lut: texture_2d<f32>;
-@group(0) @binding(16) var fetch_map: texture_2d<f32>;
 
 // The table of the sky seen from the water: for each height of the
 // water above sea level and each angle of a light from its zenith, a
@@ -218,7 +217,7 @@ fn water_reflectance(v_z: f32, variance: f32) -> f32 {
 // below. Its mean normal is `nrm`, tilted by the drawn waves, and its
 // facets have the slope variances `slopes` along `wu` and `wc` about it;
 // `up` is the vertical, which the sky is seen by.
-fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: vec3f, slopes: vec2f, height: f32, sunlit: f32) -> vec3f {
+fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: vec3f, slopes: vec2f, height: f32, sunlit: f32, position: vec3f) -> vec3f {
     // Seen from behind, as a wave's back is, the surface is taken as seen
     // edge on.
     let v_z = max(dot(v, nrm), 1e-4);
@@ -292,7 +291,15 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
             total += weight;
         }
     }
-    let sky = mirrored / max(total, 1e-6) * water_reflectance(v_z, var_t);
+    var mirror = mirrored / max(total, 1e-6);
+    // Under clouds, as much of the sky as they cover is their base, as
+    // bright as the light they let through over π: a mirror of the
+    // layers above the water taken as even, not of the clouds' shapes.
+    if cloud_any() {
+        let cover = cloud_light(position, height, max(dot(sun, up), 0.0), true).cover;
+        mirror = mix(mirror, light.sky / PI, cover);
+    }
+    let sky = mirror * water_reflectance(v_z, var_t);
 
     // The sun and the moon, mirrored by the waves.
     let lights = glitter(v, sun, nrm, wu, wc, slopes, lambda_v) * light.sun * sunlit
@@ -338,7 +345,8 @@ fn fetch_at(p: vec3f) -> f32 {
     let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
     let uv = plane / (HEIGHTFIELD_SPACING[1] * HEIGHTFIELD_SIZE) + 0.5;
     let inside = all(uv > vec2f(0.0)) && all(uv < vec2f(1.0));
-    let km = textureSampleLevel(fetch_map, lut_sampler, uv, 0.0).r;
+    // The coarse level's fourth channel (clouds.wgsl, `marine_map`).
+    let km = textureSampleLevel(marine_map, lut_sampler, uv, 0.0).a;
     return select(WAVE_FETCH_LIMIT, km * 1000.0, inside);
 }
 
@@ -438,7 +446,7 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
     // The mean normal, tilted by the drawn waves, and the slopes left.
     let nrm = normalize(up - slope);
     let slopes = max(water.wind.xy - vec2f(drawn.upwind, drawn.crosswind), vec2f(1e-5));
-    let water = water_rough(light, v, nrm, up, wu, wc, slopes, height, sunlit);
+    let water = water_rough(light, v, nrm, up, wu, wc, slopes, height, sunlit, position);
 
     // Whitecaps: where the sea, drawn and not, is above the height that
     // the fraction Monahan and O'Muircheartaigh measured is above

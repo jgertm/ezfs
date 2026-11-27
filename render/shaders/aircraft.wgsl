@@ -61,7 +61,9 @@ fn fs(in: VsOut) -> FsOut {
     // little out along its normal so as not to shadow itself where it
     // faces the sun.
     let sunlit = terrain_shadow(in.position, frame.up.w + dot(in.position, up))
-        * aircraft_shadow(in.position + normal * 0.02) * landmark_shadow(in.position, normal, 0.0, 0.0);
+        * aircraft_shadow(in.position + normal * 0.02) * landmark_shadow(in.position, normal, 0.0, 0.0)
+        // The clouds' shadow, worked out for the aircraft on the CPU.
+        * clouds.aircraft.x;
     let light = lighting(camera_radius() - ground_radius() + dot(in.position, up), up);
     let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
     let haze = haze(in.clip.xy, normalize(in.position), length(in.position));

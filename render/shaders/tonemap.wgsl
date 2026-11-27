@@ -3,16 +3,16 @@
 //
 // Lines starting with # choose between variants; see render/src/shader.rs.
 
-// The scene, resolved: linear Rec. 709 light times the camera's
-// exposure, compressed as `exposed` in common.wgsl stores it.
-@group(0) @binding(0) var scene: texture_2d<f32>;
+// The scene, resolved, is `scene` in composite.wgsl, which comes
+// first: linear Rec. 709 light times the camera's exposure, compressed
+// as `exposed` in common.wgsl stores it, with the clouds laid over it.
 
 struct Tone {
     // x: the exposure the scene was stored with, `render::exposure`.
     exposure: vec4f,
 }
 
-@group(0) @binding(1) var<uniform> tone: Tone;
+@group(1) @binding(1) var<uniform> tone: Tone;
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -101,18 +101,15 @@ fn night_vision(exposed: vec3f) -> vec3f {
     return mix(exposed, scotopic * vec3f(1.05, 0.97, 1.27), rods);
 }
 
-// The scene's exposed light from what its target holds: the inverse of
-// the compression in `exposed` (common.wgsl). 16-bit floats resolve
-// 1 - 1/1024 below 1, so nothing comes back brighter than about 1000
-// times the exposure's middle grey, which is far beyond white.
-fn decoded(stored: vec3f) -> vec3f {
-    let m = min(max(max(stored.r, stored.g), stored.b), 1.0 - 1.0 / 1024.0);
-    return stored / (1.0 - m);
-}
+// The scene's exposed light comes from what its target holds by the
+// inverse of the compression in `exposed` (common.wgsl), in
+// `composited`. 16-bit floats resolve 1 - 1/1024 below 1, so nothing
+// comes back brighter than about 1000 times the exposure's middle grey,
+// which is far beyond white.
 
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let display = tone_curve(night_vision(decoded(textureLoad(scene, vec2i(position.xy), 0).rgb)));
+    let display = tone_curve(night_vision(composited(vec2i(position.xy))));
     // The canvas takes encoded values as they are: WebGPU offers no sRGB
     // format for it (`Renderer::new`).
     return vec4f(srgb(display), 1.0);

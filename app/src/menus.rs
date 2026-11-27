@@ -257,7 +257,7 @@ pub fn weather(w: &Weather, utc: f64, observer: DVec3) -> String {
         .map(|p| format!(r#"<button data-action="preset" data-preset="{p}">{}</button>"#, capital(p)))
         .collect::<String>();
     let body = format!(
-        r#"<table class="form">{}{}<tr><td>Preset</td><td colspan="2" class="presets">{presets}</td></tr>{}{}{}{}</table><div id="menu-summary">{}</div><p class="dim">Dawn and dusk are sunrise and sunset, noon and night the sun at its highest and lowest, on the local day at the aircraft. The wind is the same everywhere, down to the ground; the temperature is the standard's plus one offset at every height. The haze is one of the aerosol types of OPAC, thinning with height above sea level; the visibility is how far the air and the haze together let one see at sea level.</p>"#,
+        r#"<table class="form">{}{}<tr><td>Preset</td><td colspan="2" class="presets">{presets}</td></tr>{}{}{}{}</table><div id="menu-summary">{}</div><p class="dim">Dawn and dusk are sunrise and sunset, noon and night the sun at its highest and lowest, on the local day at the aircraft. The wind is the same everywhere, down to the ground; the temperature is the standard's plus one offset at every height. The haze is one of the aerosol types of OPAC, thinning with height above sea level; the visibility is how far the air and the haze together let one see at sea level. Clouds are a METAR's groups, the same everywhere, their bases and tops in hundreds of feet above sea level; the marine layer is its inversion and the thickness of its deck over the sea, m, and goes where the terrain lets the sea's air go.</p>"#,
         field("date", "Date", format!(r#"<input id="date" type="date" value="{date}">"#), "UTC"),
         field("time", "Time", format!(r#"<input id="time" type="time" value="{time}">"#), "UTC"),
         field("wind-from", "Wind from", number("wind-from", from.round(), 0.0, 360.0), "° true"),
@@ -275,6 +275,21 @@ pub fn weather(w: &Weather, utc: f64, observer: DVec3) -> String {
                 "haze-height",
                 "Haze scale height",
                 number("haze-height", w.aerosol.scale_height, crate::start::MIN_HAZE_HEIGHT, crate::start::MAX_HAZE_HEIGHT),
+                "m",
+            )
+            + &field(
+                "clouds",
+                "Clouds",
+                format!(r#"<input id="clouds" type="text" spellcheck="false" placeholder="SCT035CU BKN080SC/095" value="{}">"#, escape(&w.clouds.layers_text())),
+                "ft MSL",
+            )
+            + &field(
+                "marine",
+                "Marine layer",
+                format!(
+                    r#"<input id="marine" type="text" spellcheck="false" placeholder="427,300 or none" value="{}">"#,
+                    w.clouds.marine.map_or(String::new(), |m| format!("{},{}", round(m.inversion), round(m.thickness)))
+                ),
                 "m",
             ),
         weather_summary(utc, observer, w),
@@ -323,6 +338,10 @@ pub struct WeatherFields {
     pub aerosol: String,
     /// m.
     pub haze_height: String,
+    /// Cloud groups: `clouds::Clouds::parse_layers`.
+    pub clouds: String,
+    /// The marine layer: empty for none, else as `start::marine`.
+    pub marine: String,
 }
 
 /// The weather the fields say. A field that does not read as a number
@@ -340,7 +359,13 @@ pub fn read_weather(before: &Weather, f: &WeatherFields) -> Weather {
     let scale_height = number(&f.haze_height).map_or(before.aerosol.scale_height, |m| {
         m.clamp(crate::start::MIN_HAZE_HEIGHT, crate::start::MAX_HAZE_HEIGHT)
     });
+    let layers = clouds::Clouds::parse_layers(&f.clouds).unwrap_or(before.clouds.layers);
+    let marine = match f.marine.trim() {
+        "" | "none" => None,
+        text => crate::start::marine(text).or(before.clouds.marine),
+    };
     Weather {
+        clouds: clouds::Clouds { layers, marine },
         temperature_offset,
         sea_level_pressure,
         wind: Weather::wind_from(from.to_radians(), speed * KNOT),
