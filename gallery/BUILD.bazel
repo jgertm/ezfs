@@ -791,8 +791,11 @@ name = "golden-gate-marine",
         shadow_triangles = 350000,
         shadow_draw_calls = 16,
         # 433 with the shadow maps, five layers of 2048 by 2048 at 3
-        # bytes, 60 MiB; 373 before them.
-        memory_mib = 500,
+        # bytes, 60 MiB; 373 before them. 560 since the map's bridges
+        # cast shadows and run on fill: the arenas that hold their tiles
+        # (render/src/bridges.rs) come to 516 in golden-gate-marine, the
+        # most, with the clouds' tables.
+        memory_mib = 560,
         # Exactly what the passes write today at the pictures' size: four
         # samples of 16-bit float colour and of depth, the colour
         # resolved, 56 bytes a pixel, and 4 for the canvas; since the

@@ -38,6 +38,7 @@ const MATERIAL_BALLAST = 5u;
 const MATERIAL_PAINTED_METAL = 6u;
 const MATERIAL_ROOFING = 7u;
 const MATERIAL_WINDSOCK = 8u;
+const MATERIAL_FILL = 9u;
 
 // A line painted along a road surface: `landmark::mesh::Line`.
 struct PaintedLine {
@@ -158,6 +159,12 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
             // A roof's membrane or felt, weathered and patchy.
             let roofing = vec3f(0.20, 0.20, 0.19) * (1.0 + 0.5 * mottle);
             return Surface(roofing, 0.0, 0.9, 0.04);
+        }
+        case MATERIAL_FILL: {
+            // An embankment's grassed earth: the terrain's lowland green
+            // (terrain.wgsl, `land`), patchy.
+            let earth = vec3f(0.13, 0.22, 0.07) * (1.0 + 0.6 * mottle);
+            return Surface(earth, 0.0, 0.95, 0.04);
         }
         case MATERIAL_WINDSOCK: {
             // The orange of a wind cone's fabric (FAA AC 150/5345-27

@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2409880,
-  "draw_calls": 241,
-  "memory_mib": 418,
+  "triangles": 2475602,
+  "draw_calls": 244,
+  "memory_mib": 429,
   "bytes_written": 133900292,
   "overdraw": 1.203,
-  "fragment_operations": 4072057521,
-  "shadow_triangles": 21392,
-  "shadow_draw_calls": 10,
+  "fragment_operations": 4075837002,
+  "shadow_triangles": 44584,
+  "shadow_draw_calls": 13,
   "passes": [
     {
       "name": "sky view",
@@ -50,24 +50,24 @@
     },
     {
       "name": "shadow cascade 0",
-      "draw_calls": 0,
-      "triangles": 0,
+      "draw_calls": 1,
+      "triangles": 2430,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 0,
-      "triangles": 0,
+      "draw_calls": 1,
+      "triangles": 2430,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 2,
-      "triangles": 996,
+      "draw_calls": 3,
+      "triangles": 19328,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 225,
-      "triangles": 2388482,
+      "triangles": 2431012,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -158,6 +158,13 @@
       "coverage": null
     },
     {
+      "name": "bridges shadow",
+      "pass": "shadow cascade 0",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
       "name": "landmark shadow, faint parts",
       "pass": "shadow cascade 0",
       "operations": 2,
@@ -172,6 +179,13 @@
       "coverage": null
     },
     {
+      "name": "bridges shadow",
+      "pass": "shadow cascade 1",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
       "name": "landmark shadow, faint parts",
       "pass": "shadow cascade 1",
       "operations": 2,
@@ -186,6 +200,13 @@
       "coverage": null
     },
     {
+      "name": "bridges shadow",
+      "pass": "shadow cascade 2",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
       "name": "landmark shadow, faint parts",
       "pass": "shadow cascade 2",
       "operations": 2,
@@ -200,6 +221,13 @@
       "coverage": null
     },
     {
+      "name": "bridges shadow",
+      "pass": "shadow cascade 3",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
       "name": "landmark shadow, faint parts",
       "pass": "shadow cascade 3",
       "operations": 2,
@@ -208,6 +236,13 @@
     },
     {
       "name": "landmark shadow",
+      "pass": "shadow cascade 4",
+      "operations": 1,
+      "texture_reads": 0,
+      "coverage": null
+    },
+    {
+      "name": "bridges shadow",
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
@@ -223,7 +258,7 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4277,
+      "operations": 4283,
       "texture_reads": 27,
       "coverage": 0.679
     },
@@ -244,14 +279,14 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1311,
+      "operations": 1314,
       "texture_reads": 12,
       "coverage": 0.002
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1314,
+      "operations": 1317,
       "texture_reads": 12,
       "coverage": 0.007
     },

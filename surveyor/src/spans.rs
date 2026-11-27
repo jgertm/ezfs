@@ -402,7 +402,12 @@ fn absorb(ways: &[Mapped], decks: &mut [Deck]) {
         let mut best: Option<(f64, usize, Vec<(f64, f64)>)> = None;
         for b in near {
             let db = decks[b].described;
-            if b == a || !decks[b].alive || decks[b].layer != decks[a].layer || is_path(&db) || (is_path(&da) && false) {
+            if b == a || !decks[b].alive || decks[b].layer != decks[a].layer || is_path(&db) {
+                continue;
+            }
+            // A track goes only into another track's deck, and a road
+            // only into a road's.
+            if da.class.is_railway() != db.class.is_railway() {
                 continue;
             }
             // A carriageway goes into a wider one; a path into a road.
@@ -411,7 +416,10 @@ fn absorb(ways: &[Mapped], decks: &mut [Deck]) {
             }
             let lb = length(&decks[b]);
             let located: Vec<(f64, f64)> = samples.iter().map(|g| decks[b].axis.locate(g.lat, g.lon)).collect();
-            let reach = db.width / 2.0 + da.width / 2.0 + if is_path(&da) { 2.0 } else { 0.0 };
+            // Tracks side by side on one bridge are as far apart as their
+            // centres, about 4.5 m, more than their ballast is wide: one
+            // deck carries them, as one does a footway beside a road.
+            let reach = db.width / 2.0 + da.width / 2.0 + if is_path(&da) || da.class.is_railway() { 2.0 } else { 0.0 };
             let beside = located.iter().filter(|(s, o)| *s >= -5.0 && *s <= lb + 5.0 && o.abs() <= reach).count();
             if (beside as f64) < 0.8 * located.len() as f64 {
                 continue;
@@ -949,13 +957,22 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             if distance > 150.0 || record.structure_length <= 0.0 {
                 continue;
             }
-            let ratio = mapped_length / record.structure_length;
-            if !(0.5..=2.0).contains(&ratio) {
+            // The inventory is of highway bridges: a railway's or a
+            // path's deck is none of its.
+            let carries = decks[n].described.class;
+            if carries.is_railway() || matches!(carries, Class::Footway | Class::Cycleway | Class::Path) {
                 continue;
             }
+            let ratio = mapped_length / record.structure_length;
             let mut names: Vec<&str> = span.ways.iter().flat_map(|w| [w.tags.get("name"), w.tags.get("ref")]).flatten().map(|s| s.as_str()).collect();
             names.dedup();
             let route = agree(&record.facility_carried, &names);
+            // A map's bridge often takes in some of its approaches: by as
+            // much again where the record names its route.
+            let (low, high) = if route { (0.4, 2.5) } else { (0.5, 2.0) };
+            if !(low..=high).contains(&ratio) {
+                continue;
+            }
             // A deck with a name the record's route does not agree with
             // is likelier another's.
             let against = !route && !names.is_empty();

@@ -86,14 +86,15 @@ impl Ranges {
             }
             return start;
         }
-        // Grown by half again or as much as asked, whichever is more; a
-        // free range at the end is taken into the new one.
+        // Grown by a quarter or as much as asked, whichever is more: the
+        // slack is memory held; a free range at the end is taken into the
+        // new one.
         let tail = self.free.last().filter(|&&(start, length)| start + length == self.capacity).copied();
         let start = tail.map_or(self.capacity, |(start, _)| start);
         if tail.is_some() {
             self.free.pop();
         }
-        let grown = (self.capacity + self.capacity / 2).max(start + n).max(1024);
+        let grown = (self.capacity + self.capacity / 4).max(start + n).max(1024);
         if grown > start + n {
             self.free.push((start + n, grown - start - n));
         }
@@ -122,12 +123,30 @@ impl Ranges {
 /// A tile in the arenas.
 pub(crate) struct Held {
     pub origin: DVec3,
+    /// A sphere about its vertices: the middle, from `origin`, and the
+    /// radius, m. What casts into which cascade of the shadow maps.
+    pub centre: glam::Vec3,
+    pub radius: f32,
     pub vertices: (u32, u32),
     pub indices: (u32, u32),
     pub parts: (u32, u32),
     pub lines: (u32, u32),
     pub tile: u32,
 }
+
+/// The cascades of the shadow maps the bridges cast into: the three
+/// finest, to 900 m from the camera, where a texel is 0.88 m at most.
+/// Only the parts at least a texel thick cast there: the landmarks'
+/// thinner parts cast a shadow as much fainter, a second draw a cascade
+/// the frame's budget has no room for, and a barrier's is left out where
+/// a texel is wider than it. Beyond, a deck's shadow is a pixel or two
+/// from where it is seen.
+pub const SHADOW_CASCADES: u32 = 3;
+
+/// The height of the tallest deck whose shadow is followed beyond a
+/// cascade's cube, m: chosen, a viaduct over a freeway's ramps. Its
+/// shadow is at most 50 times as long, the sun a degree up.
+pub const TALLEST: f32 = 30.0;
 
 /// What the renderer keeps of the bridges.
 pub(crate) struct Bridges {
@@ -139,8 +158,12 @@ pub(crate) struct Bridges {
     /// The indices drawn, and how many.
     pub drawn: wgpu::Buffer,
     pub drawn_count: u32,
-    /// The keys of the tiles in `drawn`, in order.
+    /// The keys of the tiles in `drawn`, in order: nearest the camera
+    /// first, when the set last changed, so that each cascade of the
+    /// shadow maps draws a run from the beginning (`gpu::draw_bridge_casters`).
     pub drawn_keys: Vec<u64>,
+    /// Where each of them ends in `drawn`, indices.
+    pub drawn_ends: Vec<u32>,
     pub bind_group: wgpu::BindGroup,
     pub ranges: [Ranges; 5],
     pub held: HashMap<u64, Held>,

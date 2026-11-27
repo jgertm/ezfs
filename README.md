@@ -1807,26 +1807,28 @@ hidden in the code: the module named says the same.
   ground knows nothing of them.
   - **Bridges are the map's and the rules'** (Bridges, below): every
     deck is a girder or slab deck, whatever it is; towers, cables,
-    trusses, arches and movable spans are not made, and 193 decks are
+    trusses, arches and movable spans are not made, and 182 decks are
     named so in their summaries (the Golden Gate, Richmond-San Rafael
-    and Carquinez bridges among them). Their heights are rules, not
-    measurements, for all of them: the pinned lidar has only the
-    Dumbarton's causeways and the airport, and the lidar step, which
-    runs over it, finds no other deck there. The terrain is 3DEP's bare
-    earth at 10 m, which smooths an embankment's crest by a metre or
-    more, so a deck that must clear a freeway is carried on over its
-    approach until a 6 % grade comes down to the drawn ground; 9,968
-    decks are, by 356 km in all, with piers under them where the real
-    road runs on fill. Where the road on the ground ends at a junction
-    first, the deck comes down steeper at its end: 500 decks have
-    grades over the rule's 6 %. Decks of the map cast no shadows, on
-    the ground or on each other (the landmarks do); a deck under
-    another is not darkened by it. Two decks side by side whose widths
-    overlap are one deck with a barrier between; ramps leaving a
-    viaduct in the air overlap it near the gore, and their roadways may
-    fight for depth there. The road on the ground under a deck is lit
-    as if the deck were not there. Bridges are made for the box of the
-    `bay_area` terrain only.
+    and Carquinez bridges among them, and El Camino Real's concrete arch
+    over San Francisquito Creek). Lidar sets the heights of 19 decks,
+    those the pinned tiles of the 2025 survey cover; the others' are
+    rules. The terrain is 3DEP's bare earth at 10 m, which smooths an
+    embankment's crest by a metre or more, so a deck that must clear a
+    freeway is carried on over its approach until a 6 % grade comes
+    down to the drawn ground, on fill where it is no higher than 3 m
+    over it and on piers where it is higher, which some real
+    embankments are. An embankment's end at the abutment is upright,
+    not a spill slope, and its sides are grass, not what the ground
+    beside it is. Where the road on the ground ends at a junction
+    first, the deck comes down steeper at its end: 494 decks have grades
+    over the rule's 6 %. Decks cast the sun's shadow only to 900 m from
+    the camera and only from parts at least a texel thick; the sky's
+    light under a deck is not lessened, on the ground or on the deck
+    below. Small streams are not drawn as water: the map has them as
+    lines with no width, and many, San Francisquito Creek among them,
+    run dry in summer. Where a ramp leaves a viaduct the viaduct's
+    barrier runs on across the ramp's roadway. Bridges are made for the
+    box of the `bay_area` terrain only.
   - **Widths are rules** for all but 0.5% of ways (the `width` tag);
     lanes are tagged on nearly every motorway and on a tenth of
     streets. A rule's width is a design standard's, and built roads
@@ -2958,8 +2960,8 @@ from, point by point.
 
 Every bridge OpenStreetMap has over the box of the `bay_area` terrain,
 the Dumbarton (a landmark of its own) aside, is a deck the build makes:
-18,098 bridge ways, joined and paired into 15,796 decks, of which 15,627
-are made, 1,434 km of them (169 are under 3 m long, marks on the map
+18,098 bridge ways, joined and paired into 15,558 decks, of which 15,389
+are made, 1,361 km of them (169 are under 3 m long, marks on the map
 rather than decks, and their ways are drawn on the ground). Each is a
 girder bridge of the landmarks' generator (`landmark/src/girder.rs`),
 from a description put together for it; the page draws them all in one
@@ -2970,14 +2972,15 @@ draw.
 1. **Measure** (`surveyor spans`, `landmark/src/span.rs`): the map's
    bridge ways joined where they run on into each other, and where
    several meet in the air the straightest pair; footways beside a road
-   on the same bridge, and carriageways mapped so close that their
-   widths overlap, taken into one deck (2,293 ways). For each deck: the
+   on the same bridge, carriageways mapped so close that their widths
+   overlap, and tracks side by side, taken into one deck (2,531 ways). For each deck: the
    road on the ground its ends run on into, followed 120 m or to the
    first junction; the terrain under its axis every 5 m, from the built
    tiles; what passes under it, roads, railways, waterways and lower
    decks; its record in the National Bridge Inventory, matched by place,
-   length and route (6,197 decks); and its heights from returns
-   classified as bridge deck, where a survey has it.
+   length and route (5,691 decks; the inventory is of highway bridges,
+   so a railway's or a path's deck has none); and its heights from
+   returns classified as bridge deck, where a survey has it (19 decks).
 2. **Plan** (`landmark/src/viaduct.rs`, which has every rule and its
    source): the width from the roads' rules or the inventory; the spans
    from the inventory or one for each 30 m, their piers moved out of
@@ -2986,7 +2989,7 @@ draw.
    PUC's order for railways, or the inventory's item 54B (8,830 of
    25,489 crossings); the heights: the straight line between the ends,
    raised over each crossing to its clearance and falling away at 6 %
-   (2 % on a railway); the paint, the very lines the ground has
+   (2 % on a railway); embankments; the paint, the very lines the ground has
    (`road::rules::lines`). Decks are planned in an order that has those
    they meet in the air or pass over first.
 3. **Make and file** (`modeller spans`, `landmark/src/bridges.rs`):
@@ -3011,7 +3014,43 @@ a grade of 6 % put the roadway above the ground at the map's end, the
 deck is carried on over the road beyond until they come down to it, and
 ends there, on a sample of the terrain; the road on the ground is cut to
 the new end. A deck that ends on another in the air meets that one's
-roadway instead. The Dumbarton's ends are eased to the terrain the same
+roadway instead.
+
+**Fill, not piers.** Where the deck is carried on over its road only
+because the terrain has smoothed the embankment away, no higher than
+3 m over the drawn ground and over nothing that passes under, the
+stretch is an embankment, not a viaduct: the roadway, lines and all, on
+grassed earth whose sides fall at 1:2 (Caltrans's steepest fill slope)
+to a metre into the ground (`girder::Fill`). The structure, its piers
+and its abutments are the mapped bridge's. 8,235 of the 9,786 decks
+carried on have fill, 180 of the 335 km; the rest stand higher, or over
+a road, and keep their piers.
+
+**Lidar.** The 2025 survey's returns classified as bridge deck set the
+heights of 19 decks, all those it covers: the ramps and overpasses of
+US 101 at Embarcadero Road and Oregon Expressway, at University Avenue
+and at State Route 85 and Shoreline Boulevard, and a few streets and
+paths. From the end of the survey a deck comes down to its road at the
+rule's grade as one by rule does. Against the heights the rules would
+have given, the survey moves them by 0.2 to 2.6 m on average, 3.6 m at
+most (a ramp at State Route 85); Embarcadero Road's decks by 0.35 and
+0.5 m, under a metre over the freeway. The survey follows the shore: El
+Camino Real and San Francisquito Creek's other crossings are not in it.
+
+**Ramps in the air.** A ramp that leaves a viaduct overlaps it until its
+edge clears the viaduct's: there its roadway is 5 cm under the other's
+(`viaduct::UNDER`), less than a pixel at any distance it is seen from
+and enough for the depth buffer to tell the two apart, so the viaduct's
+surface is drawn and the two do not flicker; its barriers begin where it
+leaves.
+
+**Shadows.** Decks cast the sun's shadow into the three finest cascades
+of the landmarks' shadow maps (Rendering, `render/src/shadow.rs`), to
+900 m from the camera and as far beyond as a 30 m deck's shadow reaches
+at the sun's height, in one draw a cascade: the tiles drawn, nearest
+first, as far as the last that reaches the cascade. Only parts at least
+a texel thick cast. The ground, the water and the roads under a deck
+are in its shadow; the sky's light under it is not lessened. The Dumbarton's ends are eased to the terrain the same
 way (Landmarks, "The bridge is not in the terrain").
 
 **What a deck rests on**, as every plan's summary records it:
@@ -3019,10 +3058,10 @@ way (Landmarks, "The bridge is not in the terrain").
 | | From the data | Otherwise, by rule |
 |---|---|---|
 | Where it runs, what it carries | the map | |
-| Width | the inventory's deck width, where one record is this deck's alone and agrees (2,331 decks) | the roads' widths and a barrier each side |
-| Spans | the inventory's main and approach spans (6,197) | one for each 30 m, 12 m of slab, 25 m of railway |
-| Clearance | the inventory's least under-clearance over the road or railway it names (8,830 crossings) | the standards, by what is crossed |
-| Heights | lidar's bridge-deck returns, where a survey has them (none today) | as above |
+| Width | the inventory's deck width, where one record is this deck's alone and agrees (2,634 decks) | the roads' widths and a barrier each side |
+| Spans | the inventory's main and approach spans (5,691) | one for each 30 m, 12 m of slab, 25 m of railway |
+| Clearance | the inventory's least under-clearance over the road or railway it names (8,237 of 24,586 crossings) | the standards, by what is crossed |
+| Heights | lidar's bridge-deck returns, where a survey has them (19 decks) | as above |
 | Depth, piers, barriers, paint | the inventory's material and design for the depth | AASHTO, Caltrans, the roads' paint |
 
 **Who draws which.** A tile is drawn where its tolerance is no more than
@@ -3040,17 +3079,20 @@ finds its deck's tile origin, lines and fading through its slot
 
 | Level | Tolerance | Tiles | Decks and pieces | Triangles | Bytes |
 |---|---|---|---|---|---|
-| 10 | 25.6 m | 112 | 7,015 | 284 k | 2.5 MB |
-| 11 | 6.4 m | 400 | 10,674 | 1.34 M | 8.5 MB |
-| 12 | 1.6 m | 1,225 | 16,052 | 2.27 M | 12.6 MB |
-| 13 | 0.4 m | 2,918 | 16,052 | 3.83 M | 16.9 MB |
-| 14 | 0.1 m | 5,409 | 16,052 | 7.40 M | 23.1 MB |
+| 10 | 25.6 m | 112 | 6,853 | 361 k | 3.3 MB |
+| 11 | 6.4 m | 400 | 10,363 | 1.53 M | 10.3 MB |
+| 12 | 1.6 m | 1,225 | 15,752 | 2.44 M | 15.2 MB |
+| 13 | 0.4 m | 2,918 | 15,752 | 3.76 M | 19.4 MB |
+| 14 | 0.1 m | 5,409 | 15,752 | 6.84 M | 25.6 MB |
 
-10,064 files and 63.6 MB in all. A view takes 50 to 330 thousand
+10,064 files and 73.8 MB in all. A view takes 50 to 330 thousand
 triangles of them, golden-gate the most, and one draw; the gallery's
 triangle budget is 3.3 million since (gallery/BUILD.bazel).
 
-**Tests** (`assets/bridges/bridges_test.rs`): the inventory's records
+**Tests** (`assets/bridges/bridges_test.rs`): lidar's heights where the
+survey has the deck, Embarcadero Road's within a metre of the rule over
+the freeway; no pier under an embankment; a ramp's roadway under the
+viaduct it leaves; the inventory's records
 lie on the decks they are matched to and are as long, Embarcadero Road
 over US 101 its record 37 0150 for both its decks; every crossing
 cleared, and the deck as built, cast through from above over US 101,

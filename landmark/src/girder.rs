@@ -93,6 +93,9 @@ pub const FORMAT: u32 = 2;
 /// of the built terrain to it.
 pub const EMBED: f64 = 4.0;
 
+/// How far an embankment's sides go into the ground, m: chosen.
+pub const FILL_FOOT: f64 = 1.0;
+
 /// What a number of the plan rests on. See the module's notes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -286,10 +289,24 @@ pub struct Plan {
     /// The heights the abutments at station 0 and at the deck's length
     /// go down to, above the ellipsoid, m.
     pub abutments: [f64; 2],
+    /// Where the roadway runs on earth fill rather than on girders: an
+    /// embankment the terrain's samples have smoothed away, from and to,
+    /// m, by station, outside the units. Empty for a deck all structure.
+    #[serde(default)]
+    pub fills: Vec<Fill>,
     /// The height the roadway on the axis meets at each end of the deck,
     /// above the ellipsoid, m: the road drawn on the ground, or another
     /// deck. The deck is eased to it over `EASE` metres (`eased`).
     pub ends: [Sourced<f64>; 2],
+}
+
+/// A stretch of roadway on an embankment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fill {
+    /// From and to, m.
+    pub stations: [f64; 2],
+    /// Its sides' slope, horizontal to vertical.
+    pub slope: Sourced<f64>,
 }
 
 /// How far from each end of a deck its height is eased to what it
@@ -946,6 +963,7 @@ pub fn plan(bridge: &Bridge, ends: Option<[Sourced<f64>; 2]>) -> Result<Plan, St
             "chosen: a tapered steel lighting standard with a tubular arm and a flat lamp",
         ),
         abutments: [beside(bridge, 0.0) - EMBED, beside(bridge, bridge.length) - EMBED],
+        fills: Vec::new(),
         ends: ends.unwrap_or_else(|| {
             let own = |station: f64| sourced(bridge.height(station), Basis::Measured, "the deck's own height at its end: nothing given to meet");
             [own(0.0), own(bridge.length)]
@@ -1238,6 +1256,45 @@ impl Maker<'_> {
     /// The superstructure's outline at a station, for a unit `depth`
     /// deep, as the faces of `shape`: the slab and its cantilevers, or
     /// with `plain` a trapezium.
+    /// The roadway's faces at a station, right to left: a strip between
+    /// each two barriers that stand at this level, and the crown on the
+    /// axis if `crown`.
+    fn roadway(&self, station: f64, [left, right]: [f64; 2], crossfall: [f64; 2], crown: bool) -> Vec<Face> {
+        let top = |x: f64| DVec2::new(x, rise(crossfall, x));
+        // Every station has the same breaks, so that the outline has the
+        // same points all along: a barrier the survey puts on the very
+        // edge is kept just inside it.
+        let count = self.plan.barriers.len();
+        let barriers: Vec<f64> = self
+            .barrier_offsets(station)
+            .iter()
+            .enumerate()
+            .map(|(n, &o)| o.clamp(left + 0.05 * (n + 1) as f64, right - 0.05 * (count - n) as f64))
+            .collect();
+        // Where the barriers are left out of the level, the roadway is
+        // not broken where they stand: one face across.
+        let standing = self.plan.barriers.iter().any(|b| !self.left_out(b.height.max(b.foot)));
+        let mut breaks = if standing { barriers.clone() } else { Vec::new() };
+        if crown && self.plan.barriers.iter().all(|b| mean_offset(b).abs() > 0.3) {
+            breaks.push(0.0);
+        }
+        breaks.extend([left, right]);
+        breaks.sort_by(|a, b| b.total_cmp(a));
+        breaks
+            .windows(2)
+            .map(|pair| {
+                let middle = (pair[0] + pair[1]) / 2.0;
+                let strip = barriers.iter().filter(|&&o| o < middle).count();
+                let surface = match self.plan.strips.get(strip).map(|s| s.what) {
+                    Some(Use::Road) => material::ROAD,
+                    Some(Use::Track) => material::BALLAST,
+                    _ => material::CONCRETE,
+                };
+                flat(top(pair[0]), top(pair[1]), surface)
+            })
+            .collect()
+    }
+
     fn outline(&self, station: f64, unit: &Unit, plain: bool, crown: bool) -> Vec<Face> {
         let ([left, right], crossfall) = across(self.bridge, station);
         let shape = self.plan.shape.value;
@@ -1259,37 +1316,7 @@ impl Maker<'_> {
             faces.push(lit(flat(root, edge, material::CONCRETE)));
             faces.push(lit(flat(edge, top(right), material::CONCRETE)));
         }
-        // The roadway, right to left: a strip between each two barriers,
-        // and the crown on the axis.
-        // Every station has the same breaks, so that the outline has the
-        // same points all along: a barrier the survey puts on the very
-        // edge is kept just inside it.
-        let count = self.plan.barriers.len();
-        let barriers: Vec<f64> = self
-            .barrier_offsets(station)
-            .iter()
-            .enumerate()
-            .map(|(n, &o)| o.clamp(left + 0.05 * (n + 1) as f64, right - 0.05 * (count - n) as f64))
-            .collect();
-        // Where the barriers are left out of the level, the roadway is
-        // not broken where they stand: one face across.
-        let standing = self.plan.barriers.iter().any(|b| !self.left_out(b.height.max(b.foot)));
-        let mut breaks = if standing { barriers.clone() } else { Vec::new() };
-        if crown && self.plan.barriers.iter().all(|b| mean_offset(b).abs() > 0.3) {
-            breaks.push(0.0);
-        }
-        breaks.extend([left, right]);
-        breaks.sort_by(|a, b| b.total_cmp(a));
-        for pair in breaks.windows(2) {
-            let middle = (pair[0] + pair[1]) / 2.0;
-            let strip = barriers.iter().filter(|&&o| o < middle).count();
-            let surface = match self.plan.strips.get(strip).map(|s| s.what) {
-                Some(Use::Road) => material::ROAD,
-                Some(Use::Track) => material::BALLAST,
-                _ => material::CONCRETE,
-            };
-            faces.push(flat(top(pair[0]), top(pair[1]), surface));
-        }
+        faces.extend(self.roadway(station, [left, right], crossfall, crown));
         if plain {
             faces.push(lit(flat(top(left), DVec2::new(web_left, -depth), body)));
         } else {
@@ -1318,7 +1345,7 @@ impl Maker<'_> {
     fn stations(&self) -> Vec<f64> {
         let bridge = self.bridge;
         let [from, to] = self.window;
-        let mut fixed: Vec<f64> = self.plan.units.iter().flat_map(|u| u.stations).collect();
+        let mut fixed: Vec<f64> = self.plan.units.iter().flat_map(|u| u.stations).chain(self.plan.fills.iter().flat_map(|f| f.stations)).collect();
         fixed.extend(self.plan.barriers.iter().flat_map(|b| [b.line[0][0], b.line[b.line.len() - 1][0]]));
         fixed.extend([0.0, bridge.length, from, to]);
         fixed.retain(|&s| s >= from - 1e-6 && s <= to + 1e-6);
@@ -1588,11 +1615,58 @@ impl Maker<'_> {
         }
     }
 
+    /// The embankments: the roadway's faces carried down each side at the
+    /// fill's slope to `FILL_FOOT` below the ground beside, closed under it,
+    /// of grassed earth. The roadway is the deck's, lines and all.
+    fn fills(&mut self, stations: &[f64]) {
+        let plan = self.plan;
+        for fill in &plan.fills {
+            let (from, to) = (fill.stations[0].max(self.window[0]), fill.stations[1].min(self.window[1]));
+            if to - from < 0.01 {
+                continue;
+            }
+            let slope = fill.slope.value;
+            let places: Vec<Place> = stations
+                .iter()
+                .filter(|&&s| s >= from - 0.005 && s <= to + 0.005)
+                .map(|&station| {
+                    let (centre, _, right_axis, up) = self.deck(station);
+                    let ([left, right], crossfall) = across(self.bridge, station);
+                    let deck = geodesy_height(self.bridge.frame(station).position);
+                    let beside = self.bridge.sections.iter().min_by(|a, b| (a.station - station).abs().total_cmp(&(b.station - station).abs())).and_then(|s| s.beside).map_or(deck - 1.0, |b| b.height);
+                    // A metre into the ground the page draws at its finest:
+                    // the embankment's sides meet it, and a coarser level
+                    // of the terrain, smoother, buries them.
+                    let bottom = (beside - FILL_FOOT - deck).min(-0.5);
+                    let top = |x: f64| DVec2::new(x, rise(crossfall, x));
+                    let (r, l) = (top(right), top(left));
+                    let toe_right = DVec2::new(right + slope * (r.y - bottom), bottom);
+                    let toe_left = DVec2::new(left - slope * (l.y - bottom), bottom);
+                    let mut faces = vec![flat(toe_left, toe_right, material::FILL), flat(toe_right, r, material::FILL)];
+                    faces.extend(self.roadway(station, [left, right], crossfall, false));
+                    faces.push(flat(l, toe_left, material::FILL));
+                    Place { centre, right: right_axis, up, along: station, light: 1.0, faces }
+                })
+                .collect();
+            if places.len() < 2 {
+                continue;
+            }
+            let reach = (to - from) / 2.0;
+            self.builder.end(&places[0], -1.0, reach, None);
+            self.builder.end(&places[places.len() - 1], 1.0, reach, None);
+            self.builder.sweep(&places, reach);
+        }
+    }
+
     /// The abutments: a block under each end of the deck, as wide as
     /// it, from below the ground to just under the roadway.
     fn abutments(&mut self) {
         const LENGTH: f64 = 3.0;
-        for (station, bottom, sign) in [(0.0, self.plan.abutments[0], -1.0), (self.bridge.length, self.plan.abutments[1], 1.0)] {
+        // At the ends of the structure: the deck's, or where it meets the
+        // fill either side.
+        let first = self.plan.units.iter().map(|u| u.stations[0]).fold(f64::INFINITY, f64::min);
+        let last = self.plan.units.iter().map(|u| u.stations[1]).fold(f64::NEG_INFINITY, f64::max);
+        for (station, bottom, sign) in [(first, self.plan.abutments[0], -1.0), (last, self.plan.abutments[1], 1.0)] {
             if !(self.window[0] - 1e-6..=self.window[1] + 1e-6).contains(&station) {
                 continue;
             }
@@ -1651,6 +1725,7 @@ pub fn model_part(bridge: &Bridge, plan: &Plan, tolerance: f64, window: [f64; 2]
     maker.barriers(&stations);
     maker.piers();
     maker.abutments();
+    maker.fills(&stations);
     maker.poles();
     let lines = plan
         .markings

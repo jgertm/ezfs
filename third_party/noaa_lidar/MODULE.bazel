@@ -26,8 +26,11 @@ reports. Two surveys:
   towers and poles among the classes. NAD 83(2011) / UTM zone 10N.
   "To the extent possible under law, the U.S. Government has waived all
   copyright and related or neighboring rights to this dataset." The
-  tiles along the Dumbarton Bridge, 191 MB, and the six over Palo
-  Alto's airport, 198 MB.
+  tiles along the Dumbarton Bridge, 191 MB, the six over Palo Alto's
+  airport, 198 MB, and 21 more, 923 MB, over the bridges of US 101 at
+  Palo Alto and of its interchange with State Route 85 that the
+  gallery shows (`sf_bay_2025_bridges`). The survey follows the shore:
+  it does not reach El Camino Real.
 - sf_bay_2010, id 1406: "2010 USGS Lidar: San Francisco (CA)", the USGS
   3DEP project ARRA_CA_SANFRANCOAST_2010, flown 2010 by Terrapoint:
   about 2 points per square metre, ground, water and everything else.
@@ -79,5 +82,26 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         ("sf_bay_2025", "14673/zone_3", "20250902_09530128", "sha256-b5fSixQC1AH31PsEljwohp2dIsJC5Qd+wKIer/xS8VY="),
         ("sf_bay_2025", "14673/zone_3", "20251006_09330108", "sha256-eqKm6btXXPjIN6Mi8bgouoyxLpsuoGcvhYOKpfHxpTw="),
         ("sf_bay_2025", "14673/zone_3", "20251006_09330128", "sha256-WMP+wyoaukPIyQzncuEdix893+UqVu15ifdTQ9L6V40="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08539908", "sha256-TQZZwwBUil2usGF0/II/ObW/mDROZdMd6H16Kedwy08="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08539928", "sha256-IhBAoQKeziFfQ7m5URrxGGAzrxiEKEt6E3YE7nNyJno="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08739908", "sha256-3H+bCRVoabFvF5FlJf2PjMPUgv4OqT4VXkrMq2QHzzY="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08939848", "sha256-Pv0jSeXVt6a3MWGO4qpgjJL/qctcBuM3n1oMGHh0nBU="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08939868", "sha256-6PfqFwC8W34odpl9IzBRLtF8M23syPlbdrjNoVylK1Y="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08939888", "sha256-Lcy+tFweFRY4HENTI25YH8AjMoE6nDMiTgBti4GICqY="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_08939908", "sha256-6F1Xe1VP8/SizAKZOisIFfl7nn1sTKvPWQ7NJ6/1h/s="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09139848", "sha256-Wr5BMX5rpzk2k7vk8SxMI8rIHsMoptuuM2WdFDZ61EM="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09139868", "sha256-pN7k+zElY0isGLovSltc+nj4ug5CKwkBzOXEYZzCaxg="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09139888", "sha256-MZ0ds6t8FN3JOV22jDHtbKTslKoeQfPaMBqtcbSKf5o="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09339848", "sha256-oaErXI4Oc0Oo1KpfdEmWoedn6wVLzLZGmF76AT4hiFg="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09339868", "sha256-pD1i0fmnyPotOjJtnWveXSV+8hSVn0ukmhFjvRIMmxE="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09939768", "sha256-/U4pa3a6WN7A4tCYByyyeflNIx/IuAsr0fFG87oi524="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_10139748", "sha256-2y3j8sQbaAHcreCRWOTwuC7COTpoP1G0cFJkhffzS0g="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_10139768", "sha256-oHaJ4M7p7LgijgoA28HlT0ThdF0iDRt8UexC5dUYhDk="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_10339748", "sha256-OUPcCP69+ws3zrM7kLK2d44rL5T+GEOY5DmhW1Eq6pc="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_10339768", "sha256-Ut5QXkJm8iq1ff6mpEh55uvXJukPqGE+imr9KXhEcbo="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_10539728", "sha256-ireIXN+5P0Nx5uGdrNrrEmCWilJXx9ptf3Qd3jjylUw="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_10539748", "sha256-eNDisQHPBBmHuBNovGZBLJBNnJjOompMyNaSczWBwgM="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_11139728", "sha256-3DICqHzcUuQ3i2k7f+rfnR1ZsSZXZHAPJZIwZhNq78A="),
+        ("sf_bay_2025", "14673/zone_3", "20251006_09539928", "sha256-JjgauvUkTgqgx/QUG6FY0RUtyUKPJIe6zQ4FVwr1rC0="),
     ]
 ]

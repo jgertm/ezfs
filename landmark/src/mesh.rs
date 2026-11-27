@@ -117,8 +117,10 @@ pub mod material {
     pub const ROOFING: u8 = 7;
     /// The orange fabric of a wind cone.
     pub const WINDSOCK: u8 = 8;
+    /// Earth under grass: an embankment's sides.
+    pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 9;
+    pub const COUNT: u8 = 10;
 }
 
 /// The colours of a painted line.

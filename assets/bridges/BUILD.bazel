@@ -22,6 +22,7 @@ spans(
     lidar = [
         "@noaa_lidar//:sf_bay_2025",
         "@noaa_lidar//:sf_bay_2025_palo_alto",
+        "@noaa_lidar//:sf_bay_2025_bridges",
     ],
     survey = "sf_bay_2025",
     terrain = "//assets/terrain:bay_area",

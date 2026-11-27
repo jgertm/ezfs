@@ -385,6 +385,9 @@ enum Draw {
     /// the parts drawn whole, then the faint ones (landmark_shadow.wgsl).
     LandmarkShadow,
     LandmarkFaint,
+    /// The map's bridges from the sun, all in one draw a cascade
+    /// (`bridges`).
+    BridgesShadow,
     Terrain,
     Aircraft,
     /// The sky, where nothing else was drawn.
@@ -404,7 +407,7 @@ enum Draw {
     Clouds,
 }
 
-const DRAWS: [Draw; 21] = [
+const DRAWS: [Draw; 22] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -416,6 +419,7 @@ const DRAWS: [Draw; 21] = [
     Draw::AircraftShadow,
     Draw::LandmarkShadow,
     Draw::LandmarkFaint,
+    Draw::BridgesShadow,
     Draw::Terrain,
     Draw::Aircraft,
     Draw::Sky,
@@ -442,6 +446,7 @@ impl Draw {
             Draw::AircraftShadow => "aircraft shadow",
             Draw::LandmarkShadow => "landmark shadow",
             Draw::LandmarkFaint => "landmark shadow, faint parts",
+            Draw::BridgesShadow => "bridges shadow",
             Draw::Terrain => "terrain",
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
@@ -468,7 +473,9 @@ impl Draw {
             Draw::Aerial => &["common", "atmosphere", "noise", "clouds", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "noise", "clouds", "lut", "sun_shadow"],
             Draw::AircraftShadow => &["common", "atmosphere", "noise", "clouds", "aircraft_shadow"],
-            Draw::LandmarkShadow | Draw::LandmarkFaint => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"],
+            Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
+                &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
+            }
             Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "paint", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
@@ -496,6 +503,7 @@ impl Draw {
                 | Draw::AircraftShadow
                 | Draw::LandmarkShadow
                 | Draw::LandmarkFaint
+                | Draw::BridgesShadow
         )
     }
 
@@ -505,7 +513,7 @@ impl Draw {
         match self {
             Draw::LandmarkFaint => &["FADED"],
             // The bridges are landmarks drawn many at once.
-            Draw::Bridges => &["BATCH"],
+            Draw::Bridges | Draw::BridgesShadow => &["BATCH"],
             _ => &[],
         }
     }
@@ -524,7 +532,7 @@ impl Draw {
             Draw::Aerial => Stage::Aerial,
             Draw::SunShadow => Stage::SunShadow,
             Draw::AircraftShadow => Stage::AircraftShadow,
-            Draw::LandmarkShadow | Draw::LandmarkFaint => Stage::Cascades,
+            Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => Stage::Cascades,
             _ => Stage::Scene,
         }
     }
@@ -612,7 +620,9 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
         colors: &[Target::CascadeCover],
         resolve: &[],
         depth: Some(Target::Cascades),
-        draws: &[Draw::LandmarkShadow, Draw::LandmarkFaint],
+        // The faint parts after every whole one, whose depth they are
+        // tested against.
+        draws: &[Draw::LandmarkShadow, Draw::BridgesShadow, Draw::LandmarkFaint],
         when: When::Always,
         layer: Some(layer),
     }
@@ -1073,7 +1083,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Terrain => &[Group::Frame, Group::Tile, Group::Paint],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => &[Group::Frame, Group::Landmark],
-        Draw::Bridges => &[Group::Frame, Group::Bridges],
+        Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::Meter => &[Group::Frame, Group::Meter],
         Draw::Clouds => &[Group::Frame, Group::Clouds],
@@ -1260,7 +1270,7 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow => Some(DepthUse::Surface),
+            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             _ => None,
@@ -1311,7 +1321,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if draw == Draw::LandmarkShadow { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -1350,7 +1360,7 @@ fn pipelines(
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark | Draw::Bridges | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout)],
+            Draw::Landmark | Draw::Bridges | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             _ => vec![],
         };
@@ -2438,6 +2448,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
         tiles,
         drawn_count: 0,
         drawn_keys: Vec::new(),
+        drawn_ends: Vec::new(),
         bind_group,
         ranges: Default::default(),
         held: HashMap::new(),
@@ -3228,6 +3239,12 @@ impl Renderer {
             .map(|v| crate::landmark::Vertex { material: (v.material & 255) | ((v.material >> 8) + starts[PARTS]) << 8, ..*v })
             .collect();
         let indices: Vec<u32> = mesh.indices.iter().map(|i| i + starts[VERTICES]).collect();
+        // A sphere about the box of its vertices.
+        let (low, high) = mesh.vertices.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(l, h), v| {
+            let p = glam::Vec3::from_array(v.position);
+            (l.min(p), h.max(p))
+        });
+        let (centre, radius) = if mesh.vertices.is_empty() { (glam::Vec3::ZERO, 0.0) } else { ((low + high) / 2.0, (high - low).length() / 2.0) };
         let mut lines = Vec::new();
         let parts: Vec<crate::bridges::PartUniform> = mesh
             .parts
@@ -3256,6 +3273,8 @@ impl Renderer {
                 parts: (starts[PARTS], counts[PARTS]),
                 lines: (starts[LINES], counts[LINES]),
                 tile: starts[TILES],
+                centre,
+                radius,
             },
         );
     }
@@ -3314,22 +3333,38 @@ impl Renderer {
             let offset = (held.origin - camera).as_vec3().extend(0.0).to_array();
             self.queue.write_buffer(&b.tiles, held.tile as u64 * 16, bytemuck::bytes_of(&offset));
         }
-        if keys == b.drawn_keys {
+        // Rebuilt when the set changes, not as it is ordered: the order is
+        // the nearest first as it was then.
+        let mut set = keys.clone();
+        set.sort_unstable();
+        let mut was = b.drawn_keys.clone();
+        was.sort_unstable();
+        if set == was {
             return;
         }
+        let mut keys = keys;
+        let gap = |key: &u64| {
+            let held = &b.held[key];
+            ((held.origin - camera).length() - held.radius as f64).max(0.0)
+        };
+        keys.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
         let total: u32 = keys.iter().map(|k| b.held[k].indices.1).sum();
         if (total as u64 * 4) > b.drawn.size() {
             b.drawn = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("bridges drawn"),
-                size: (total as u64 * 4).next_power_of_two().max(4096),
+                // A quarter more than now, in 64 kB: room to grow without
+                // holding twice what is drawn.
+                size: (total as u64 * 5).next_multiple_of(65536),
                 usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut at = 0u64;
+        b.drawn_ends.clear();
         for key in &keys {
             let (start, count) = b.held[key].indices;
+            b.drawn_ends.push((at / SLOT_BYTES[INDICES]) as u32 + count);
             if count == 0 {
                 continue;
             }
@@ -3787,6 +3822,7 @@ impl Renderer {
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, view.expect("a view"), layer.expect("a cascade"), draw == Draw::LandmarkFaint)
             }
+            Draw::BridgesShadow => self.draw_bridge_casters(pass, view.expect("a view"), layer.expect("a cascade")),
             Draw::Stars => self.draw_stars(pass),
             Draw::Tonemap => {
                 pass.set_bind_group(0, &self.layouts.empty, &[]);
@@ -3887,6 +3923,38 @@ impl Renderer {
             drawn.triangles += landmark.index_count as u64 / 3;
         }
         drawn
+    }
+
+    /// The bridges drawn into one cascade of the shadow maps: the run of
+    /// tiles from the nearest to the last that reaches into it.
+    fn draw_bridge_casters(&self, pass: &mut wgpu::RenderPass, view: &View, layer: u32) -> Drawn {
+        let b = &self.bridges;
+        let Some(cascade) = self.cascades.as_ref().map(|cascades| cascades[layer as usize]) else {
+            return Drawn::default();
+        };
+        // With the sun down there is no shadow to cast.
+        let elevation = view.sun.direction.dot(view.ground.up).asin();
+        if layer >= crate::bridges::SHADOW_CASCADES || b.drawn_count == 0 || elevation <= 0.0 {
+            return Drawn::default();
+        }
+        // A deck casts into the cascade if it is within the cascade's
+        // cube, or near enough for its shadow to reach it: as far as
+        // `TALLEST` throws a shadow at this sun, which the cube's
+        // looking along the sunlight would otherwise take for every deck
+        // between it and the horizon.
+        let reach = (cascade.reach * 3f64.sqrt()) as f32 + crate::bridges::TALLEST / elevation.tan().max(0.02);
+        let last = b.drawn_keys.iter().rposition(|key| {
+            let held = &b.held[key];
+            let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
+            centre.length() - held.radius <= reach && shadow::casts_into(&cascade, centre, held.radius)
+        });
+        let Some(last) = last else { return Drawn::default() };
+        let count = b.drawn_ends[last];
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        pass.set_index_buffer(b.drawn.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..count, 0, layer..layer + 1);
+        Drawn { draw_calls: 1, triangles: count as u64 / 3 }
     }
 
     fn draw_bridges(&self, pass: &mut wgpu::RenderPass) -> Drawn {
