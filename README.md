@@ -3174,11 +3174,15 @@ from, point by point.
     bazelisk build //assets/bridges:summaries    # what each deck's plan comes to, JSON
     bazelisk test //assets/bridges/...           # the decks against the real world
 
-Every bridge OpenStreetMap has over the box of the `bay_area` terrain,
-the Dumbarton (a landmark of its own) aside, is a deck the build makes:
-18,098 bridge ways, joined and paired into 15,558 decks, of which 15,389
-are made, 1,361 km of them (169 are under 3 m long, marks on the map
-rather than decks, and their ways are drawn on the ground). Each is a
+The larger bridges OpenStreetMap has over the box of the `bay_area`
+terrain, the Dumbarton (a landmark of its own) aside, are decks the
+build makes: 18,098 bridge ways, joined and paired into 15,558 bridges,
+of which 6,061 are made, 82 % of their length. A bridge of a road or a
+railway under 30 m, or of a path, cycleway or track under 100 m, is not
+(`MIN_ROAD`, `MIN_PATH` in `surveyor/src/spans.rs`): from the air it is
+the road, and its way is drawn on the ground. Where the ground under
+such a bridge is a real valley, the road dips into it, as the railway
+does at San Francisquito Creek. Each is a
 girder bridge of the landmarks' generator (`landmark/src/girder.rs`),
 from a description put together for it; the page draws them all in one
 draw.
