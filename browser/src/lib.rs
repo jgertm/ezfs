@@ -41,7 +41,10 @@ const SOFTWARE_WEBGPU: &[&str] = &[
 /// Vulkan driver: ANGLE on Vulkan for the page, Chrome's own Vulkan on
 /// the driver rather than SwiftShader, and Dawn on whatever Vulkan
 /// adapter there is. Headless Chrome keeps GPUs off its list unless told
-/// to ignore it, and has no window surface to give Vulkan.
+/// to ignore it, and has no window surface to give Vulkan. WebGPU's
+/// developer features give timestamp queries as the GPU writes them,
+/// not rounded to 0.1 ms, for the clips' GPU times (`gallery::Speed`);
+/// they change nothing that is drawn.
 const GPU_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
@@ -49,6 +52,7 @@ const GPU_WEBGPU: &[&str] = &[
     "--use-vulkan=native",
     "--ignore-gpu-blocklist",
     "--disable-vulkan-surface",
+    "--enable-webgpu-developer-features",
 ];
 
 /// The most CPUs one Chrome on the GPU worker is given. Chrome sizes its
@@ -554,6 +558,15 @@ impl Chrome {
             vendor: text("vendorString"),
             driver: format!("{} {}", text("driverVendor"), text("driverVersion")).trim().to_string(),
         })
+    }
+
+    /// The browser's name and version as it gives them: "HeadlessChrome/" and its version.
+    pub fn version(&mut self) -> io::Result<String> {
+        // A command to the browser, not to the page.
+        let session = std::mem::take(&mut self.session);
+        let version = self.call("Browser.getVersion", json!({}));
+        self.session = session;
+        Ok(version?["product"].as_str().unwrap_or("").to_string())
     }
 
     /// The page as it is drawn now, as a PNG file.

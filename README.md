@@ -381,7 +381,7 @@ they play in Safari rests on Safari's documentation and has not been
 tried here. A clip is 0.2 to 58 MB, 15 MB the median: dark and calm
 scenes compress to little, low flight over waves does not.
 
-**The record**, `<scene>.clip.json` beside the clip (`gallery::Temporal`),
+**The record**, `<scene>.clip.json` beside the clip (`gallery::Filmed`, its `gallery::Temporal`),
 is how much the picture changes from frame to frame. It is measured in
 the page from the clip itself, each chunk decoded again as it is
 encoded, so it is of what is watched, and it shows that the file
@@ -398,6 +398,54 @@ test: a camera flying low over sharp waves flickers honestly, and so
 does a propeller, which alone made 4 % of a cockpit scene's pixels
 flicker when the scenes were filmed with the aircraft (Without the
 aircraft, below).
+
+**How fast the GPU drew it.** The record also holds `speed`
+(`gallery::Speed`): the renderer's own time on the GPU for each frame
+of the clip, measured as `/bench` measures it, with WebGPU's timestamp
+queries, from the start of the frame's first pass to the end of its
+last (`gpu::Timing`, `render::Stats::gpu_ms`). Taking the frame from
+the canvas, encoding it and everything else the page and the browser
+do are outside it, so it is the same whether the encoder keeps up or
+not. The driven page keeps every frame's time as it comes back from
+the GPU, a few frames late, and gives those of the frames the clip
+kept (`flightsimGpuTimes`, `animate` in `app/src/lib.rs`). The frames
+drawn while the terrain came in and the exposure settled are not timed,
+and the clip's first ten are timed but not counted (`WARM_UP` in
+`gallery/src/lib.rs`, as many as `/bench` leaves out): the GPU comes
+back slowly from waiting for the terrain, and the first frame takes
+four or five times as long as those after it. Every frame's time is in
+the record, `frame_ms`, the warm-up's too. It gives the median, the 95th percentile
+and the longest, ms; the frames a second they come to uncapped (1000 /
+ms); and on a 60 Hz display that shows a frame only at a refresh, 60
+over the whole refreshes each takes. With it are what it is of: the
+GPU and its driver as Chrome names them, Chrome's version, the
+canvas's size, and how many of the clip's frames were timed.
+`//gallery:clips` prints it on each clip's line, and each clip's action
+prints it in the build's output. On the worker Chrome runs with WebGPU's
+developer features, so the timestamps are the GPU's own and not rounded
+to 0.1 ms as Chrome otherwise rounds them.
+
+These are the rented worker's numbers, an RTX 3060 in a data centre,
+not those of any machine anyone flies on, and they never go into
+`perf/`, which holds what `/bench` measured on real devices and is what
+the budget's predictions are made from. They are for seeing what a
+change costs from one clip to the next, filmed the same way. Their
+limits:
+
+- The worker is shared. Bazel films several clips at once, and other
+  builds may draw on the same GPU, each in a Chrome of its own; a pass
+  the GPU sets aside for another's work is timed with that work in it.
+  A clip filmed alone, `bazelisk run //gallery:clips -- <scene>`, is
+  timed on a GPU with nothing else to do but encode its frames.
+- A frame drawn while four others' times are still on their way back
+  is not timed (`TIMED_AT_ONCE` in `render/src/gpu.rs`); the record
+  says how many were.
+- A browser without `timestamp-query` gives no times, and the record's
+  `speed` is null. There is no other measure in its place.
+- It is the time of the passes alone: what the browser's compositor
+  does with the canvas, and the GPU's idle time between frames, are
+  not in it, so the frame rates are an upper bound on what the GPU
+  could show.
 
 Under `--renderer=software` the same targets film with SwiftShader
 here, a frame in several seconds. It works and is not meant to be used.

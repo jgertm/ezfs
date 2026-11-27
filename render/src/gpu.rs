@@ -1510,11 +1510,15 @@ struct Timing {
     /// Where the timestamps are written when a frame's passes are done.
     resolved: wgpu::Buffer,
     /// Buffers to copy them into for reading back, and those on their
-    /// way, oldest first.
+    /// way, oldest first, each with the number of its frame.
     free: Vec<wgpu::Buffer>,
-    reading: VecDeque<Readback>,
+    reading: VecDeque<(u64, Readback)>,
     /// Nanoseconds per unit of the timestamps.
     period: f32,
+    /// Every frame's GPU time as it arrives, with the frame's number,
+    /// until taken (`Renderer::take_gpu_frame_times`); kept only once
+    /// asked for (`Renderer::keep_gpu_frame_times`), and otherwise None.
+    kept: Option<Vec<(u64, f64)>>,
 }
 
 /// How many passes run every frame.
@@ -1554,6 +1558,7 @@ impl Timing {
                 .collect(),
             reading: VecDeque::new(),
             period: queue.get_timestamp_period(),
+            kept: None,
         }
     }
 
@@ -1561,12 +1566,16 @@ impl Timing {
     /// since this was last called, if any did.
     fn arrived(&mut self) -> Option<(Vec<Option<f64>>, Option<f64>)> {
         let mut latest = None;
-        while let Some(front) = self.reading.front() {
+        while let Some((frame, front)) = self.reading.front() {
             match front.poll() {
                 Read::Waiting => break,
                 Read::Done(bytes) => {
-                    latest = Some((pass_times(&bytes, self.period), frame_time(&bytes, self.period)));
-                    self.free.extend(self.reading.pop_front().map(|read| read.buffer));
+                    let total = frame_time(&bytes, self.period);
+                    if let (Some(kept), Some(ms)) = (&mut self.kept, total) {
+                        kept.push((*frame, ms));
+                    }
+                    latest = Some((pass_times(&bytes, self.period), total));
+                    self.free.extend(self.reading.pop_front().map(|(_, read)| read.buffer));
                 }
                 // The buffer is not used again: one frame fewer is timed
                 // at once.
@@ -2537,6 +2546,31 @@ impl Renderer {
         self.timing.is_some()
     }
 
+    /// Keeps the GPU time of every frame that is timed from now on, for
+    /// `take_gpu_frame_times`, rather than only the latest to arrive in
+    /// each frame's `Stats`. For a page whose frames are taken one by
+    /// one (the gallery's clips); nothing else should ask, since what is
+    /// kept grows until taken. Does nothing where nothing is timed.
+    pub fn keep_gpu_frame_times(&mut self) {
+        if let Some(timing) = &mut self.timing {
+            timing.kept.get_or_insert_with(Vec::new);
+        }
+    }
+
+    /// The GPU times kept since this was last called, each with the
+    /// number its frame had (`frame` while it was drawn), oldest first:
+    /// first pass to last, ms, as `Stats::gpu_ms`. What has arrived from
+    /// the GPU since the last frame is looked for first, so frames
+    /// drawn already arrive without another being drawn. A frame drawn
+    /// while `TIMED_AT_ONCE` others were on their way is not timed.
+    pub fn take_gpu_frame_times(&mut self) -> Vec<(u64, f64)> {
+        let Some(timing) = &mut self.timing else { return Vec::new() };
+        // What arrives here is not in a frame's `Stats`: the latest
+        // matters only for the HUD, which takes the next.
+        let _ = timing.arrived();
+        timing.kept.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
     /// Asks for a count of how much of the picture each draw shades. The
     /// next frame is counted as it is drawn, and the count is in the
     /// `Stats` of the frame it arrives in, a few frames on:
@@ -2960,7 +2994,7 @@ impl Renderer {
 
         // Ask for what was measured, now that the commands are with the GPU.
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
-            timing.reading.push_back(Readback::start(buffer));
+            timing.reading.push_back((self.frame, Readback::start(buffer)));
         }
         if let Some((buffer, count)) = probe {
             self.probe_asked = None;

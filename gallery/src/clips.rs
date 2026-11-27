@@ -95,21 +95,42 @@ fn main() -> io::Result<()> {
             Ok(out.join(name))
         };
         let (video, record) = (file("webm")?, file("json")?);
-        let temporal: gallery::Temporal = serde_json::from_slice(&fs::read(&record)?).map_err(io::Error::other)?;
-        clips.push((temporal, video));
+        let filmed: gallery::Filmed = serde_json::from_slice(&fs::read(&record)?).map_err(io::Error::other)?;
+        clips.push((filmed, video));
     }
     // What flickers most first: where to look first.
-    clips.sort_by(|a, b| b.0.flickering.total_cmp(&a.0.flickering));
-    println!("flickering %  flicker mean  change mean  worst at  clip");
-    for (t, video) in &clips {
+    clips.sort_by(|a, b| b.0.temporal.flickering.total_cmp(&a.0.temporal.flickering));
+    println!("flickering %  flicker mean  change mean  worst at  GPU ms: median    p95  worst  fps: uncapped  at 60 Hz  clip");
+    for (filmed, video) in &clips {
+        let t = &filmed.temporal;
+        let speed = match &filmed.speed {
+            Some(s) => format!(
+                "{:>14.2}  {:>5.2}  {:>5.2}  {:>13.0}  {:>8}",
+                s.ms.median,
+                s.ms.p95,
+                s.ms.max,
+                s.fps.median,
+                format!("{:.0}/{:.0}/{:.0}", s.fps_at_60_hz.median, s.fps_at_60_hz.p95, s.fps_at_60_hz.worst)
+            ),
+            None => format!("{:>14}  {:>5}  {:>5}  {:>13}  {:>8}", "-", "-", "-", "-", "-"),
+        };
         println!(
-            "{:>12.3}  {:>12.3}  {:>11.3}  {:>8}  {}{}",
+            "{:>12.3}  {:>12.3}  {:>11.3}  {:>8}  {speed}  {}{}",
             t.flickering * 100.0,
             t.flicker.mean,
             t.change.mean,
             t.worst_frame,
             video.display(),
             if t.identical > 0 { format!("  ({} frames drawn twice)", t.identical) } else { String::new() },
+        );
+    }
+    // What the times are of, once: every clip is filmed on one machine.
+    if let Some(s) = clips.iter().find_map(|(filmed, _)| filmed.speed.as_ref()) {
+        println!(
+            "GPU ms: the renderer's own time for a frame on the GPU, from timestamp queries, over each clip's frames; \
+             fps: uncapped at the median, and in whole refreshes of 60 Hz at the median, the 95th percentile and the worst. \
+             On {}, driver {}, {}, {}x{}: the GPU the clips were filmed on, not yours (README, Clips).",
+            s.device, s.driver, s.browser, s.width, s.height
         );
     }
     Ok(())

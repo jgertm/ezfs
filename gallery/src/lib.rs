@@ -164,10 +164,18 @@ pub struct Clip {
     /// Where the seconds went, in order: see `film`.
     pub phases: Vec<(String, f64)>,
     /// How many of those phases are the loading, before the first frame
-    /// was drawn.
+    /// was drawn, and how many after those are the filming, from the
+    /// first frame drawn to the file put together.
     pub loading: usize,
+    pub filming: usize,
     /// The encoders the browser offered, for the log.
     pub encoders: String,
+    /// The GPU's time for each frame of the clip that was timed, as the
+    /// frame's number and ms, in order; None where the browser does not
+    /// measure it. See `Speed`.
+    pub gpu_ms: Option<Vec<(usize, f64)>>,
+    /// The canvas the frames were drawn on, pixels.
+    pub canvas: (u32, u32),
 }
 
 /// How many bytes of the clip are taken from the page at once: the
@@ -244,6 +252,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         ("waiting for terrain between them", "terrain"),
         ("frames taken from the canvas and given to the encoder", "framing"),
         ("waiting for the encoder to take frames", "queue"),
+        ("waiting for the GPU's times of the last frames", "gathering"),
         ("the encoder finishing after the last frame", "flushing"),
         ("the last frames decoded again and measured", "decoding"),
         ("the file put together", "muxing"),
@@ -251,12 +260,15 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
     phases.extend(named.map(|(name, key)| (name.to_string(), seconds(&spent[key]))));
     let accounted: f64 = seconds(&spent["settling"]) - seconds(&spent["first_draw"]) + named.iter().map(|(_, key)| seconds(&spent[key])).sum::<f64>();
     phases.push(("the rest of filming".into(), filmed - accounted));
+    let filming = named.len() + 1;
     phases.push((format!("the file taken from the page ({:.1} MB)", bytes as f64 / 1e6), taken));
     phases.push((
         "(beside the drawing, in the page's own time: frames measured)".into(),
         seconds(&spent["measuring"]),
     ));
-    Ok(Clip { video, record, phases, loading, encoders })
+    let gpu_ms = serde_json::from_value(said["gpu_ms"].clone()).map_err(io::Error::other)?;
+    let canvas = serde_json::from_value(said["canvas"].clone()).map_err(io::Error::other)?;
+    Ok(Clip { video, record, phases, loading, filming, encoders, gpu_ms, canvas })
 }
 
 /// How much a clip's picture changes from frame to frame: what
@@ -361,6 +373,131 @@ pub fn temporal(counted: &Counted, rate: u32) -> Temporal {
         // The first mean is of frames 0 to 2, whose middle is frame 1.
         worst_frame: worst.map_or(0, |(n, _)| n + 1),
         identical: counted.identical,
+    }
+}
+
+/// What `<scene>.clip.json`, beside a clip, holds: how much its picture
+/// changes from frame to frame, and how fast the GPU drew its frames.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Filmed {
+    #[serde(flatten)]
+    pub temporal: Temporal,
+    /// None where the browser does not time the GPU.
+    pub speed: Option<Speed>,
+}
+
+/// How fast the GPU drew a clip's frames: the renderer's own work on
+/// the GPU for each frame, from WebGPU's timestamp queries, from the
+/// start of its first pass to the end of its last, as `/bench` measures
+/// it (`render::Stats::gpu_ms`, `gpu::Timing`). Taking each frame from
+/// the canvas and encoding it are not in it, nor anything else the page
+/// or the browser does: it is what the frame rate would be if the GPU
+/// were all there was to it.
+///
+/// It is of the machine that filmed, which for the `gpu` renderer is the
+/// rented GPU worker (an RTX 3060), not of any machine anyone flies on;
+/// those are measured by `/bench` into `perf/`, and these never go
+/// there. On the worker other clips or pictures may be drawn on the same
+/// GPU at the same time, by other Chromes, and a pass the GPU set aside
+/// for another's work is timed with that work in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Speed {
+    /// What drew: the GPU and its driver as Chrome names them, and the
+    /// browser and its version.
+    pub device: String,
+    pub driver: String,
+    pub browser: String,
+    /// The canvas, pixels.
+    pub width: u32,
+    pub height: u32,
+    /// Of how many frames of the clip. `ms.count` says how many were
+    /// counted: not the first `WARM_UP`, nor a frame drawn while the
+    /// times of four others were still on their way back from the GPU,
+    /// which is not timed.
+    pub frames: u32,
+    /// The GPU's time for a frame, ms, over the frames counted: median,
+    /// 95th percentile, longest, and the number of the frame that took
+    /// longest.
+    /// Chrome gives timestamps to 0.1 ms unless started with WebGPU's
+    /// developer features, as the gallery's Chrome on the GPU is.
+    pub ms: perf::Distribution,
+    pub slowest_frame: usize,
+    /// The frames a second those come to, uncapped: 1000 / ms.
+    pub fps: Rates,
+    /// And on a display of 60 Hz that shows a frame only at a refresh:
+    /// 60 over the whole refreshes a frame of that length takes.
+    pub fps_at_60_hz: Rates,
+    /// Each frame's time, ms, in order, the warm-up's too; null for one
+    /// not timed.
+    pub frame_ms: Vec<Option<f64>>,
+}
+
+/// Frames a second for each of a `perf::Distribution`'s times: the
+/// median's, the 95th percentile's and the longest's.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rates {
+    pub median: f64,
+    pub p95: f64,
+    pub worst: f64,
+}
+
+/// The first frames of a clip, which are timed but not counted in its
+/// `Speed`: the GPU is still coming up to speed after waiting for the
+/// terrain, and the first frame takes several times as long as those
+/// after it. As many as `/bench` leaves out (`WARM_UP` in
+/// app/src/measure.rs).
+pub const WARM_UP: usize = 10;
+
+/// The display refresh `Speed::fps_at_60_hz` is held to, Hz.
+pub const REFRESH: f64 = 60.0;
+
+/// How fast a clip's frames were drawn, from the GPU's time for each that
+/// was timed, by the frame's number, of `frames` in the clip; None if
+/// none was.
+pub fn speed(gpu_ms: &[(usize, f64)], frames: u32, canvas: (u32, u32), drawn_on: &DrawnOn, browser: &str) -> Option<Speed> {
+    let counted = || gpu_ms.iter().filter(|(n, _)| *n >= WARM_UP);
+    let times: Vec<f64> = counted().map(|(_, ms)| *ms).collect();
+    let ms = perf::distribution(&times)?;
+    let slowest_frame = counted().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(n, _)| *n);
+    let mut frame_ms = vec![None; frames as usize];
+    for &(n, ms) in gpu_ms {
+        if let Some(slot) = frame_ms.get_mut(n) {
+            *slot = Some(ms);
+        }
+    }
+    let rates = |rate: &dyn Fn(f64) -> f64| Rates {
+        median: rate(ms.median),
+        p95: rate(ms.p95),
+        worst: rate(ms.max),
+    };
+    // A frame of no measurable length still takes a refresh.
+    // A frame of exactly a refresh takes one, whatever the rounding.
+    let refreshes = |ms: f64| (ms * REFRESH / 1000.0 - 1e-9).ceil().max(1.0);
+    Some(Speed {
+        device: drawn_on.device.clone(),
+        driver: drawn_on.driver.clone(),
+        browser: browser.into(),
+        width: canvas.0,
+        height: canvas.1,
+        frames,
+        fps: rates(&|ms| if ms > 0.0 { 1000.0 / ms } else { f64::INFINITY }),
+        fps_at_60_hz: rates(&|ms| REFRESH / refreshes(ms)),
+        ms,
+        slowest_frame,
+        frame_ms,
+    })
+}
+
+impl std::fmt::Display for Speed {
+    /// One line: "GPU 2.31 ms median, 2.80 p95, 4.12 worst: 433 / 357 / 243 fps uncapped, 60 / 60 / 60 at 60 Hz (179 of 180 frames timed, 1280x720, ...)".
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let Speed { ms, fps, fps_at_60_hz: at60, .. } = self;
+        write!(
+            f,
+            "GPU {:.2} ms median, {:.2} p95, {:.2} worst (frame {}): {:.0} / {:.0} / {:.0} fps uncapped, {:.0} / {:.0} / {:.0} at 60 Hz ({} of {} frames counted, {}x{}, {}, driver {}, {})",
+            ms.median, ms.p95, ms.max, self.slowest_frame, fps.median, fps.p95, fps.worst, at60.median, at60.p95, at60.worst,
+            ms.count, self.frames, self.width, self.height, self.device, self.driver, self.browser,
+        )
     }
 }
 
@@ -931,6 +1068,33 @@ mod tests {
         // A clip of one frame has nothing to compare.
         let one = Counted { frames: 1, change: vec![0; 256], flicker: vec![0; 511], means: vec![], flickering: 0, ..counted };
         assert_eq!((temporal(&one, 60).change, temporal(&one, 60).flickering, temporal(&one, 60).worst_frame), (Spread::default(), 0.0, 0));
+    }
+
+    #[test]
+    fn a_clip_is_timed() {
+        let drawn_on = DrawnOn { renderer: "gpu".into(), device: "a GPU".into(), driver: "1.2".into() };
+        // Thirty-one frames: the warm-up, slow, and after it eighteen of
+        // 2 ms, one of 20, frame 14, and one of 10; frame 13 was not timed.
+        let mut times: Vec<(usize, f64)> = (0..31).filter(|n| *n != 13).map(|n| (n, if n < WARM_UP { 50.0 } else { 2.0 })).collect();
+        (times[13].1, times[20].1) = (20.0, 10.0);
+        let speed = speed(&times, 31, (1280, 720), &drawn_on, "HeadlessChrome/1").unwrap();
+        assert_eq!((speed.ms.count, speed.frames, speed.ms.median, speed.ms.p95, speed.ms.max), (20, 31, 2.0, 10.0, 20.0));
+        assert_eq!((speed.slowest_frame, speed.frame_ms[13], speed.frame_ms[14], speed.frame_ms[0]), (14, None, Some(20.0), Some(50.0)));
+        assert_eq!((speed.fps.median, speed.fps.p95, speed.fps.worst), (500.0, 100.0, 50.0));
+        // 2 and 10 ms fit in a refresh of 16.7; 20 ms takes two.
+        assert_eq!((speed.fps_at_60_hz.median, speed.fps_at_60_hz.p95, speed.fps_at_60_hz.worst), (60.0, 60.0, 30.0));
+        // Exactly a refresh is one; a hair over is two.
+        let refresh = |n: usize, ms: f64| (WARM_UP + n, ms);
+        let edge = super::speed(&[refresh(0, 1000.0 / 60.0), refresh(1, 1000.0 / 60.0), refresh(2, 1000.0 / 60.0 + 0.01)], 13, (1, 1), &drawn_on, "").unwrap();
+        assert_eq!((edge.fps_at_60_hz.median, edge.fps_at_60_hz.worst), (60.0, 30.0));
+        assert_eq!(super::speed(&[], 3, (1, 1), &drawn_on, ""), None);
+        assert_eq!(super::speed(&[(0, 1.0)], 3, (1, 1), &drawn_on, ""), None);
+        // The record reads back as it was written, beside what it had.
+        let counted = Counted { frames: 1, width: 1, height: 1, identical: 0, flickering: 0, change: vec![0; 256], flicker: vec![0; 511], means: vec![] };
+        let filmed = Filmed { temporal: temporal(&counted, 60), speed: Some(speed) };
+        let json = serde_json::to_string(&filmed).unwrap();
+        assert!(json.starts_with("{\"frames\":1,"), "{json}");
+        assert_eq!(serde_json::from_str::<Filmed>(&json).unwrap(), filmed);
     }
 
     #[test]

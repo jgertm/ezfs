@@ -635,15 +635,56 @@ fn forget_unused(app: &mut App) {
 ///   it says no is what to wait for between frames, when there is
 ///   something to wait for, in place of the display's next frame.
 ///
+/// - `flightsimGpuTimes()` gives the GPU time, ms, of each frame kept
+///   (one for which `flightsimFrame()` said so) whose time has arrived
+///   since it was last called, in the order they were drawn, as an
+///   array of `[n, ms]`, n counting the frames kept from 0; or null where the GPU's time is not measured (WebGPU
+///   without `timestamp-query`). It is the time from the start of the
+///   frame's first pass to the end of its last, from timestamp queries,
+///   as `/bench` has it (`render::Stats::gpu_ms`); it arrives a few
+///   frames after the frame is drawn, and a frame drawn while four
+///   others' are on their way is not timed (`gpu::TIMED_AT_ONCE`).
+///
 /// A driven page is paced by whoever calls, not by the display: a tool
 /// that films it takes frames as fast as they are drawn.
 /// `flightsim-driven` on the document says the functions are there.
 fn animate(app: Shared) {
     if app.borrow().driven {
         let window = app.borrow().window.clone();
+        app.borrow_mut().renderer.keep_gpu_frame_times();
+        // The renderer's numbers of the frames kept whose GPU times are
+        // still to be given, each with its place among the frames kept,
+        // and how many have been kept.
+        let kept: Rc<RefCell<(std::collections::BTreeMap<u64, u32>, u32)>> = Rc::default();
         let draw = Closure::<dyn FnMut() -> bool>::new({
-            let (app, window) = (app.clone(), window.clone());
-            move || frame(&mut app.borrow_mut(), clock(&window))
+            let (app, window, kept) = (app.clone(), window.clone(), kept.clone());
+            move || {
+                let mut app = app.borrow_mut();
+                let number = app.renderer.frame();
+                let keep = frame(&mut app, clock(&window));
+                if keep && app.renderer.frame() > number {
+                    let (waiting, count) = &mut *kept.borrow_mut();
+                    waiting.insert(number, *count);
+                    *count += 1;
+                }
+                keep
+            }
+        });
+        let gpu_times = Closure::<dyn FnMut() -> JsValue>::new({
+            let app = app.clone();
+            move || {
+                let mut app = app.borrow_mut();
+                if !app.renderer.times_passes() {
+                    return JsValue::NULL;
+                }
+                let (waiting, _) = &mut *kept.borrow_mut();
+                let times = app.renderer.take_gpu_frame_times().into_iter();
+                let times = times.filter_map(|(number, ms)| {
+                    let n = waiting.remove(&number)?;
+                    Some(js_sys::Array::of2(&JsValue::from(n), &JsValue::from_f64(ms)))
+                });
+                times.collect::<js_sys::Array>().into()
+            }
         });
         let busy = Closure::<dyn FnMut() -> bool>::new({
             let mut watched: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
@@ -656,8 +697,10 @@ fn animate(app: Shared) {
         });
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFrame"), draw.as_ref());
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimBusy"), busy.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimGpuTimes"), gpu_times.as_ref());
         draw.forget();
         busy.forget();
+        gpu_times.forget();
         mark(&window, "driven");
         if let (Some(document), Ok(event)) = (window.document(), web_sys::Event::new("flightsim-driven")) {
             let _ = document.dispatch_event(&event);

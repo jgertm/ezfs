@@ -24,6 +24,15 @@
 // each chunk is decoded again (`VideoDecoder`) and its luma compared
 // with the frames before, which also shows that the file decodes and
 // that every frame in it was drawn anew. See `gallery::Temporal`.
+//
+// And the time the GPU took to draw each frame of the clip is gathered
+// as it arrives (`flightsimGpuTimes`): from WebGPU's timestamp queries,
+// the start of the frame's first pass to the end of its last, as
+// `/bench` measures it. That is the renderer's own work, and leaves out
+// taking the frame from the canvas, encoding it, and everything else
+// the page and the browser do. The frames drawn while the terrain came
+// in and the exposure settled, before the first frame of the clip, are
+// the warm-up: they are not timed. See `gallery::Speed`.
 (() => {
     const QUEUED = 4;
     const turn = () => new Promise(done => {
@@ -196,7 +205,7 @@
         const view = document.getElementById('view');
         const spent = {
             settling: 0, settling_frames: 0, settling_calls: 0, first_draw: 0,
-            drawing: 0, terrain: 0, framing: 0, queue: 0, flushing: 0, measuring: 0, decoding: 0, muxing: 0,
+            drawing: 0, terrain: 0, framing: 0, queue: 0, gathering: 0, flushing: 0, measuring: 0, decoding: 0, muxing: 0,
         };
         let failed = null;
         const check = () => { if (failed) throw failed; };
@@ -242,6 +251,10 @@
             codec, width: view.width, height: view.height, framerate: rate,
             bitrateMode: 'quantizer', latencyMode: latency, hardwareAcceleration: 'prefer-software',
         });
+        // The GPU's time for each frame of the clip that was timed, as
+        // [frame, ms], or null where it is not measured.
+        const timed = window.flightsimGpuTimes() === null ? null : [];
+        const gather = () => { if (timed) timed.push(...window.flightsimGpuTimes()); };
         const family = codec.startsWith('vp09') ? 'vp9' : codec.startsWith('av01') ? 'av1' : codec.startsWith('avc') ? 'avc' : null;
         for (let n = 0; n < frames; n += 1) {
             if (n > 0) document.body.dataset.steps = '1';
@@ -256,6 +269,7 @@
                 check();
                 await drawn();
             }
+            gather();
             if (n === 0) { spent.settling = performance.now() - begun; spent.settling_frames = drew; spent.settling_calls = calls; }
             else { spent.drawing += drew; spent.terrain += performance.now() - begun - drew; }
             // In the task that drew it: the canvas still holds the frame.
@@ -272,6 +286,13 @@
             }
             spent.queue += performance.now() - queued;
         }
+        // The last frames' times arrive once the GPU has drawn them.
+        const gathering = performance.now();
+        for (let tries = 0; timed && timed.length < frames && tries < 20; tries += 1) {
+            await drawn();
+            gather();
+        }
+        spent.gathering = performance.now() - gathering;
         const flushing = performance.now();
         await encoder.flush();
         check();
@@ -291,6 +312,7 @@
         const requests = performance.getEntriesByType('resource');
         return JSON.stringify({
             marks, spent, colour,
+            gpu_ms: timed, canvas: [view.width, view.height],
             bytes: window.flightsimClip.length,
             key_frames: chunks.filter(chunk => chunk.key).length,
             requests: requests.length,

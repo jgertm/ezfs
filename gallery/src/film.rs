@@ -85,7 +85,9 @@ struct Cli {
     #[arg(long)]
     video: PathBuf,
 
-    /// Where to write the clip's record: a `gallery::Temporal` as JSON.
+    /// Where to write the clip's record: a `gallery::Filmed` as JSON.
+    /// It holds how fast the GPU drew the frames, beside the clip: of
+    /// this machine, never for `perf/`.
     #[arg(long)]
     record: PathBuf,
 }
@@ -108,6 +110,8 @@ fn main() -> io::Result<()> {
     let start = Instant::now();
     let server = gallery::serve(&cli.server, &[])?;
     let (mut chrome, gpu) = gallery::launch(cli.width, cli.height, renderer)?;
+    let browser = chrome.version()?;
+    let drawn_on = gallery::DrawnOn::new(renderer, &gpu);
     let started = start.elapsed().as_secs_f64();
     let clip = gallery::film(&mut chrome, &server, &cli.query, cli.frames, cli.rate, &encoding)?;
     let problems = gallery::problems(&chrome);
@@ -117,13 +121,15 @@ fn main() -> io::Result<()> {
     if clip.record.frames != cli.frames as usize {
         return Err(io::Error::other(format!("the clip decodes to {} frames, not {}", clip.record.frames, cli.frames)));
     }
+    let speed = clip.gpu_ms.as_deref().and_then(|ms| gallery::speed(ms, cli.frames, clip.canvas, &drawn_on, &browser));
+    let filmed = gallery::Filmed { temporal: clip.record, speed };
     let writing = Instant::now();
     fs::write(&cli.video, &clip.video)?;
-    fs::write(&cli.record, format!("{}\n", serde_json::to_string_pretty(&clip.record)?))?;
+    fs::write(&cli.record, format!("{}\n", serde_json::to_string_pretty(&filmed)?))?;
     let written = writing.elapsed().as_secs_f64();
 
     // From the first frame drawn to the file put together.
-    let filming: f64 = clip.phases.iter().skip(clip.loading).take(9).map(|(_, seconds)| seconds).sum();
+    let filming: f64 = clip.phases.iter().skip(clip.loading).take(clip.filming).map(|(_, seconds)| seconds).sum();
     let loading: f64 = started + clip.phases.iter().take(clip.loading).map(|(_, seconds)| seconds).sum::<f64>();
     println!(
         "{} frames in {:.1} s: {loading:.1} s loading, then {filming:.1} s filming, {:.0} frames a second (played at {}); {:.1} MB, {} {} at quantiser {}, on {}",
@@ -135,8 +141,12 @@ fn main() -> io::Result<()> {
         encoding.codec,
         encoding.latency,
         encoding.quantizer,
-        gallery::DrawnOn::new(renderer, &gpu),
+        drawn_on,
     );
+    match &filmed.speed {
+        Some(speed) => println!("{speed}"),
+        None => println!("the GPU's time is not measured: this browser's WebGPU has no timestamp-query"),
+    }
     let phases = [("the server and Chrome started".to_string(), started)]
         .into_iter()
         .chain(clip.phases)

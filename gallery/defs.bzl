@@ -276,7 +276,7 @@ def _clip_impl(ctx):
 
 _clip = rule(
     implementation = _clip_impl,
-    doc = """Films a scene in motion: its clip, `<scene>.clip.webm`, and the record of how much it changes from frame to frame, `<scene>.clip.json` (`gallery::Temporal`).
+    doc = """Films a scene in motion: its clip, `<scene>.clip.webm`, and the record of how much it changes from frame to frame, and how fast the GPU drew it, `<scene>.clip.json` (`gallery::Filmed`).
 
     One action, the same kind as a still's. The page that draws the
     frames encodes them and makes the file: no frame leaves the browser
@@ -400,7 +400,7 @@ def gallery(name, scenes, budget):
     the scenes for the benchmark page.
 
     `:s.clip` films the scene in motion, to look at (`s.clip.webm`), and
-    measures how much it changes from frame to frame (`s.clip.json`);
+    measures how much it changes from frame to frame and how fast the GPU drew it (`s.clip.json`);
     `:<name>_clips` is every scene's, and `:clips` builds those asked
     for and says where they are. None of them is built unless asked for.
 
