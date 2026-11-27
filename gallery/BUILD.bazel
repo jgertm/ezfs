@@ -97,6 +97,26 @@ browser_test(
     ],
 )
 
+# Times scenes on the renderer's GPU, the worker's RTX 3060 under `gpu`,
+# and prints the GPU time of their frames: gpu_time_test.rs says how to
+# choose them. In no suite: it is for measuring a change by hand.
+browser_test(
+    name = "gpu_time",
+    srcs = ["gpu_time_test.rs"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        ":gallery",
+        "//browser",
+        "//perf",
+    ],
+)
+
 # Draws one scene. The rules in defs.bzl run it; by hand, against the
 # server `bazelisk build //server` builds:
 #   bazelisk run //gallery:draw -- --server $PWD/bazel-bin/server/server \
@@ -819,17 +839,20 @@ name = "golden-gate-marine",
         # hide farther ones, as it always was; before those scenes the
         # most was 1.64.
         overdraw = 2.5,
-        # 7.07 billion in the road scenes that look down at hills. This
-        # was 900 million until the shadow maps, and was never held to:
-        # a draw whose shading is not counted, the aircraft's shadow
+        # 24.3 billion over the Dumbarton Bridge from above
+        # (dumbarton-above), where the water's loops run eleven octaves of
+        # waves for most of the picture; 7.3 billion at the start on the
+        # runway. Since every trip of every loop of the scene's pass is
+        # counted (`shader::instrument`); before that a loop's body was
+        # counted once, and the same view of the bridge came to 5.5
+        # billion, the most of any scene 9.1 (roads-page-mill).
+        # It was 900 million until the shadow maps, and was never held
+        # to: a draw whose shading is not counted, the aircraft's shadow
         # map's, made every scene's count absent (`perf::Counts::
-        # fragment_operations`, which now leaves such draws out). 8.42
-        # billion in roads-page-mill since the clouds: their march at half
-        # the picture's size, 0.39 billion counted once a loop whatever the
-        # clouds (the samples are held by march_steps and light_steps),
-        # their composite in the tone curve's pass and the meter's, and
-        # every lit shader's test for clouds.
-        fragment_operations = 9800 * 1000 * 1000,
+        # fragment_operations`, which now leaves such draws out). The
+        # clouds' march, at half the picture's size, is counted at its
+        # size, its samples held by march_steps and light_steps.
+        fragment_operations = 26000 * 1000 * 1000,
         # The terrain's: 1,229 since water is drawn as a rough sea (the
         # sky from the water mirrored by eight facets of the waves for
         # the sun and the moon, their glitter, the light from below), and
@@ -842,16 +865,17 @@ name = "golden-gate-marine",
         # walk over a cell's segments, the paint and material of the one
         # on top, the far field's two levels, and the road lit as
         # landmarks are. A tile with no roads leaves after one read.
-        # And 3,430 since an airport's pavement is laid on the ground by
-        # this shader too (render/shaders/paint.wgsl): finding the cell
-        # of a sheet a pixel is in, how much of the pixel a shape
-        # covers, and the pavement lit as the roads are. A pixel not
-        # near a sheet pays for one test of the sheet's bounds. 3,813
+        # 3,430 when an airport's pavement was a sheet of its own; 3,813
         # since the landmarks cast shadows on the ground: two cascades'
         # nine taps and their cover (`landmark_shadow`, common.wgsl).
         # Then since the clouds: their shadow read from the sun-shadow
         # table, and the light the layers above let through to the
-        # water's mirror of the sky.
+        # water's mirror of the sky: 4,283 with the airport's sheet. 4,380
+        # since an airport's pavement and paint are in the tiles of roads:
+        # finding the pixel's cell in the table's quadtree, the sides of
+        # areas crossed and the nearest two, and the marks of paint, in
+        # place of the sheet's walk. A loop's body is counted once here;
+        # what the loops run is fragment_work's.
         shader_operations = 4600,
         # The clouds' march, on average over its target at half the
         # picture's size: samples along the ray, at most 128 for any one
@@ -863,6 +887,11 @@ name = "golden-gate-marine",
         # the shapes without their detail, and the map not at all.
         march_steps = 66,
         light_steps = 380,
+        # What a fragment of a draw runs on average, every trip of every
+        # loop counted: 24,588 in the terrain over the water under the
+        # Dumbarton Bridge (dumbarton-above), where the waves' loops run
+        # for most of the picture; 4,842 at the start on the runway.
+        fragment_work = 26000,
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),

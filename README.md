@@ -702,19 +702,31 @@ holds what drawing it asks of the GPU:
 | `triangles`, `draw_calls` | per frame, and per pass under `passes` |
 | `memory_mib` | render targets and meshes held on the GPU |
 | `bytes_written` | bytes of render target the passes write: every sample of colour, depth and resolved colour, once |
-| `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it |
+| `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it: a loop's body once |
 | `draws[].coverage` | how many times over the picture that draw was shaded |
+| `draws[].work` | what a fragment of that draw ran on average, in the same operations, every trip of every loop counted: for the scene's pass |
 | `overdraw` | the same for the scene's pass as a whole: 1 is every sample shaded once |
 | `shadow_triangles`, `shadow_draw_calls` | of the frame's, those drawing the landmarks' shadow maps, the passes `shadow cascade *` |
 | `draws[].march_steps`, `light_steps` | for the clouds' march, how many samples a texel of its target took along its ray and towards the light, on average |
-| `fragment_operations` | shader operations run per frame: coverage times pixels times shader size, summed; the shadow maps' draws, whose shading is not counted, left out |
+| `fragment_operations` | shader operations run per frame: coverage times pixels times `work`, or the shader's size where there is no `work`, summed; the shadow maps' draws, whose shading is not counted, left out |
 | `predicted` | GPU time on each benchmarked device; see below |
 
 Coverage is counted by the page itself, with `?overdraw` in its address:
 the scene's pass is drawn again with every fragment adding 1 to a
-channel of its own, four draws to a round since a target has four
+channel of its own, and beside it, in a second channel, what that
+fragment ran in its loops; two draws to a round since a target has four
 channels, and the results are read back and averaged (`Counting` in
-`render/src/gpu.rs`).
+`render/src/gpu.rs`). What a fragment runs in its loops is counted by
+the shader itself: in the counting pass's shaders, the renderer puts at
+the head of every loop's body an addition to a counter of what one trip
+of it runs (`shader::instrument`), so a walk down a list of 30 segments
+counts 30 times, where the shader's size counts it once. With what it
+runs outside its loops, that is the draw's `work`. Before it was
+counted, the budget took the terrain's walks of its lists as one trip
+each, and the airport's pavement, which doubled the GPU's time for the
+view from the runway, cost it a few hundred operations; the water's
+eleven octaves of waves came to up to five and a half times the shader's size and were
+not seen at all.
 
 The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A
@@ -776,11 +788,24 @@ pretending to be a GPU and are thrown away.
 
 What nothing measures yet: fragment shading is counted by sample, so the
 extra a GPU pays where many small triangles share a pixel is not in the
-model's terms; a shader's loops count once however often they run, which
-for the clouds' march is why its samples are counted besides (and the
-budget holds them, `march_steps` and `light_steps`); and
+model's terms; the loops of passes other than the scene's, the sky
+view's and the haze's marches and the clouds', count once however often
+they run, which for the clouds' march is why its samples are counted
+besides (and the budget holds them, `march_steps` and `light_steps`); and
 the model has never been checked against a real GPU, because no
 benchmark has been committed.
+
+**Timing a change on the worker.** `//gallery:gpu_time`, a manual
+browser test, runs the benchmark page on the renderer's GPU, the
+worker's RTX 3060 under `gpu`, and prints each scene's GPU time; it
+keeps nothing (`gallery/gpu_time_test.rs` has the settings):
+
+    bazelisk test //gallery:gpu_time --test_output=streamed --test_arg=--nocapture \
+        --test_env=SCENES=kpao-runway,roads-101-pattern --test_env=FRAMES=300
+
+The worker is shared with whatever else is running, and its times
+wander by a millisecond or more from one run to the next: compare two
+builds by turns, and by the least of several runs' medians.
 
 `browser/` drives Chrome over the DevTools protocol: load a page, evaluate
 JavaScript, read the console, take a screenshot. To update Chrome, change
@@ -1920,26 +1945,41 @@ hidden in the code: the module named says the same.
       3DEP's at 10 m and is within half a metre of the lidar's runway
       (`//assets/airports:kpao_test`). It is not the lidar's surface:
       a kerb, a crown or a drain 10 m samples do not hold is not there.
-    - At most four sheets of pavement are laid in one picture
-      (`render/src/paint.rs`): the nearest four airports in sight.
-    - A pixel that reaches further over the ground than a sheet's
-      coarsest cells serve, 128 m, looks through every shape of the
-      sheet's coarsest level, 161 at Palo Alto: right for the few
-      pixels an airport is from far away, and a cost that grows with
-      the sheet for a low, flat look across a very large one.
-    - The sheet doubles the GPU's time for the default view: 5 to 6 ms
-      a frame on an RTX 3060 at 640 by 480 against 2.8 without it, as
-      the page's own timer has it. The budget's count of operations
-      takes a loop once and does not see this; no device's benchmark
-      in `perf/` has the airport in it yet.
-    - Ragged edges of an apron more than about 100 m ahead of an eye
-      near the ground are drawn from outlines straightened by 1 m, and
-      by 4 m further off: they shift a little as one taxis towards
-      them. Straight edges and markings do not.
-    - A strip of pavement narrower than a pixel is drawn too bright:
-      each triangle of a paved area covers what its outer edges leave
-      of the pixel, which for a strip is counted from one edge only.
-      A painted stripe, one shape with both its edges, is right.
+    - Areas of pavement in a tile may not overlap: a fragment follows
+      which one it is in, and the paver refuses a tile where they do.
+      Two airports, or an airport and a car park drawn as an area,
+      must be apart or share their edge.
+    - How much of a pixel an area covers is worked out from the
+      nearest side and the nearest that faces it, as a font's distance
+      field is: exact for an edge and for a strip narrower than the
+      pixel, a little too full on the pixel at a sharp outer corner of
+      an apron.
+    - An area is put whole, with every version of its outline, into
+      every tile within a quarter of a tile of it, and the page works
+      out its cells from all of it: Palo Alto's outline is 3,931
+      corners, 33 kB of its level-13 tile, and the table on the GPU 1.3
+      MB. An airport with outlines ten times as long would want them
+      cut to the tile. The quadtree's tables are larger than the
+      roads' single grid was: up to 14 MiB more on the GPU in the
+      gallery's scenes.
+    - Ragged edges of an apron seen by long pixels are drawn from
+      outlines straightened by a 32nd of the pixel's reach: from an
+      eye 5 m over the runway, by 0.6 m 300 m ahead, and 2.4 m 600 m
+      ahead, so they shift a little as one taxis towards them.
+      Straight edges and markings do not.
+    - Corners of areas and marks are on a lattice of 2.3 mm at level
+      13, 4.6 mm at 12 and so on: a marking's edge is within 1.2 mm of
+      where the standard puts it.
+    - What the airport costs is timed only on the GPU worker, which
+      others share (`//gallery:gpu_time`; Performance). With the clouds
+      in, the least of three runs' medians with the GPU at full clock
+      (2026-11-27): the start on the runway takes 4.6 ms of its RTX
+      3060 a frame at 1280 by 720, where the airport's own sheet of
+      shapes took 6.5; the cockpit's view 4.3 against 5.7, and 2.7
+      against 3.5 at 640 by 480. At 640 by 480 on the runway the scene's
+      pass took 2.7 ms either way in those runs, and 1.4 against 2.5 in
+      earlier ones: the worker's times are not finer than that. No
+      device's benchmark in `perf/` has the airport in it yet.
     - FAA positions are read as NAD 83(2011): the record does not say
       which adjustment of NAD 83 a survey used (`landmark/src/faa.rs`).
 - **Shadows**: terrain finer than the heightfield's 60 m casts none, nor
@@ -2103,7 +2143,7 @@ them as they are needed, starting from the two tiles that cover the world.
   slope, which knows nothing of climate, and water is drawn where tiles
   mark it. Roads and railways are drawn on the land (Roads, below).
   An airport's pavement and the paint on it are laid over them by the
-  same shader, from a landmark's sheet (Landmarks, "Airports", below):
+  same shader, from the same tiles (Landmarks, "Airports", below):
   flights start on runway 31 of Palo Alto's airport (KPAO), which is
   drawn that way.
 
@@ -2563,7 +2603,7 @@ lidar.
 | `airport` | a record, an `osm_extract`, lidar, GEOID18 | `<name>.airport.json`: the airport as measured (`landmark/src/airport.rs`) |
 | `airport_heights` | an airport, another survey's lidar | `<name>.heights.json`: its runways' heights in that survey |
 | `lidar_pictures` | lidar, a place | three PNGs to look at: intensity, heights, classes |
-| `aerodrome` | an airport | `<name>.plan.json`; `<name>.pnt`, the pavement and its paint; `<name>.<level>.lmk`, what stands on it; `<name>.runways.json`, where flights start; `<name>.landmark.json` |
+| `aerodrome` | an airport | `<name>.plan.json`; `<name>.pavement.json`, the pavement and its paint, for the paver; `<name>.<level>.lmk`, what stands on it; `<name>.runways.json`, where flights start; `<name>.landmark.json` |
 
 **Measuring an airport** (`surveyor/src/airport.rs`). Everything is
 worked out in a *plan*: the airport's own flat coordinates, east and
@@ -2615,70 +2655,50 @@ is what the terrain is made of there. The ground the page draws is a
 tile of whatever level the distance asks for, and the wheels roll on the
 finest tile loaded: a mesh of pavement laid over that would have to
 match every level's surface exactly or float, sink and flicker. So an
-airport's pavement is a *sheet* (`landmark/src/paint.rs`, which
-documents the file and the reasoning): flat shapes in the airport's
-plan, each a triangle or a convex quadrilateral of asphalt, concrete or
-a colour of paint. The terrain's own shader asks the sheet what covers
-each pixel of ground it draws (`render/shaders/paint.wgsl`). The
-pavement is then on the drawn ground at every level of detail, it is
-exactly the surface the flight model's wheels are on, and it costs no
-triangles and no draw calls.
+airport's pavement is drawn as the roads are, by the terrain's own
+shader, from the same tiles (Roads, below): the generator describes the
+pavement as flat shapes in the airport's plan (`<name>.pavement.json`,
+`landmark/src/pavement.rs`), areas of asphalt or concrete with holes and
+convex quadrilaterals of paint, and the paver cuts that into the tiles
+of roads at every level beside the roads. The pavement is then on the
+drawn ground at every level of detail, it is exactly the surface the
+flight model's wheels are on, and it costs no triangles and no draw
+calls.
 
-- A shape covers of a pixel what a box filter says it does, so a
-  stripe thinner than a pixel is fainter and neither aliases nor
-  vanishes: what the landmarks' thin parts get from their vertex
-  shader, here in the fragment's arithmetic. Seams between the
-  triangles of one area belong to exactly one of them.
-- The shapes are sorted into cells at four levels, for pixels that
-  reach up to 2, 8, 32 and 128 m over the ground, and a pixel reads
-  the list of the cell it is in at the level its own reach asks for.
-  A pixel that grazes the ground is long and thin; it takes up to four
-  samples along its long side, as anisotropic filtering does, where
-  that keeps it in the two finest levels, and is otherwise taken
-  whole: a shape's cover is exact for a pixel of any length.
-- Levels of detail come from the generator: the paved area is made
-  again for each size of cell with its outline straightened to that
-  cell's tolerance, and paint too small for a sample that large is left
-  out. Palo Alto's sheet has 4,037 triangles of pavement and 323 shapes
-  of paint at the finest level, 54 and 107 at the coarsest, 71 kB in
-  all.
-- The page fetches a landmark's sheet when anything of the landmark is
-  in sight and keeps it; the renderer holds the sheets in one buffer
-  and draws up to four at once.
+- An area is its outline, not triangles. Where a pixel is, is found by
+  counting the sides of outlines it crosses from a point of its cell
+  whose area the table holds (Nehab and Hoppe, "Random-access rendering
+  of general vector graphics", 2008); a cell inside the apron lists
+  none, and costs nothing.
+- An edge covers of a pixel what a box filter says it does, so a stripe
+  thinner than a pixel is fainter and neither aliases nor vanishes. For
+  an area, the share inside the nearest side and inside the nearest
+  that faces it: exact for an edge and for a strip of pavement narrower
+  than the pixel. For a mark, the product of its two pairs of opposite
+  sides' shares: exact for a stripe across it and along it.
+- A pixel reads the cell its footprint asks for, from a few centimetres
+  to the whole tile, so a pixel that grazes the runway 400 m ahead, 50 m
+  long and half a metre wide, finds the runway's edges and paint in one
+  list and keeps them sharp (`road/src/grid.rs`, "Cells").
+- Levels of detail come from the build: for each depth of a tile's
+  table the outline is straightened to a 32nd of the largest pixel that
+  depth serves, and paint smaller than that is left out. At level 13
+  Palo Alto's outline has 3,931 corners as traced for pixels up to about 10
+  m across, then 3,122, 1,605, 912, 540, 304, 112 and 46 for larger ones;
+  323 marks of paint, 413 in the two tiles the airport straddles. It
+  is in every level of the roads from 7, faded out before the level
+  above would be drawn instead, as a road is; a mark in the levels
+  whose smallest pixel can show it, and every mark at 13.
+- The roads lie under the pavement: a service road or a car park's aisle
+  inside the airport is under the apron the lidar has there, with no
+  lane lines showing through; where a mapped road leaves the pavement it
+  goes on as a road; and nothing mapped as a road shows on a runway,
+  which the roads' own test holds for their data and the order of
+  drawing for whatever the map gets wrong.
 
-**Sheets and roads.** The roads (Roads, below) are drawn the same way
-and for the same reason, by the same shader, from data of their own: a
-road is a line with a width in a terrain tile's own lattice, a tile of
-roads for every terrain tile. The two were made at the same time and
-are still two. What an airport needs that a tile of roads does not
-have:
-
-- *Areas.* 4,037 triangles of apron and taxiway with 54 holes, and
-  shapes of paint that belong to no line: numerals, bars, chevrons.
-  A tile of roads holds lines, and leaves areas out.
-- *Sharpness at a grazing angle.* The default view is from 5 m up
-  along a runway. Past the distance where a pixel is longer on the
-  ground than 2.8 terrain samples, about 300 m from there, a tile of
-  roads gives the share of the ground that is road in cells of 40 m:
-  right for a city's streets, and it would turn the far 400 m of the
-  runway into an even grey without edges or a centreline. A sheet's
-  shapes cover a pixel of any length exactly, and keep both.
-- *Its own frame.* A sheet is in metres in the airport's plan, where
-  a marking's 5.75 ft is 5.75 ft; a tile's lattice is 0.15 m at the
-  finest level and twice that at each level above, and a tile is as
-  wide as its latitude makes it.
-
-What it would take to make them one: the sheet's shape as a second
-kind of entry in a tile's table, with the samples along a long pixel,
-and the paver cutting an airport's sheet into the tiles at every level
-as it does a road. Until then they meet in one place, and do not fight
-there: the terrain's shader lays the roads on the ground and an
-airport's pavement over the roads. A service road or a car park's aisle
-inside the airport is under the apron the lidar has there, with no
-lane lines showing through; where a mapped road leaves the pavement it
-goes on as a road; and nothing mapped as a road shows on a runway,
-which the roads' own test holds for their data and the order of drawing
-for whatever the map gets wrong.
+`//assets/airports:kpao_pavement_test` reads the tiles as the shader
+does, at points all over the airport and for pixels of every size,
+against the outlines and against the description.
 
 **The generators** (`landmark/src/aerodrome.rs`, which lists every rule
 and its source). Markings are by FAA Advisory Circular 150/5340-1M: for
@@ -2710,7 +2730,8 @@ ends in WGS 84, and the page takes its start from it
 aircraft stands on the terrain, and so does the pavement.
 `//assets/airports:kpao_model_test` rolls a 172 the length of the
 runway over the terrain as built, with the page's own frame step, and
-holds every wheel to the sheet's pavement all the way.
+holds every wheel to the pavement of the finest tile of roads there,
+what the shader draws, all the way.
 
 **Lights** are not drawn. Every light the sources name is in the
 description with its source (`lights`), and the plan places them by
@@ -2764,27 +2785,21 @@ advice):
 - *Models are produced works.* A mesh or a picture made from a
   description is not a database, and may be under any licence, with
   the notice. But whoever receives it may ask for the derived database
-  and `*.bridge.json` and `*.airport.json` are derived from it: a
+  it was made from, or for the method that made it: here the method is
+  this build, so the surveyor's source and these pins must be on offer.
+  `*.bridge.json` and `*.airport.json` are derived from the map: a
   bridge's ways and lanes are OpenStreetMap's, and so is its axis
   where the lidar has a hole; an airport's taxiway lines, building
   outlines, holding positions, tie-downs, fences and the places of its
   beacon and wind cones are. If any of them is published, on its own
   or served to browsers, it is under the ODbL too, without technical
   restrictions on copying it. None is committed or served today; nor
-  are the plans, which are derived from them. What is served is the
-  meshes, an airport's sheet of pavement and paint, the list, and
-  `<name>.runways.json`, which holds the FAA's runway ends and nothing
-  of OpenStreetMap's.
-- *Models are produced works.* A mesh, a sheet or a picture made from
-  a description is not a database, and may be under any licence, with
-  the notice. A sheet is the nearest of them to data: shapes in plan
-  coordinates, some of which are lines the map has. It is read here as
-  a drawing of the airport, made by rules from the map among other
-  things, and not as a copy of a substantial part of the database; if
-  that reading is wrong, the sheet is under the ODbL as well, which
-  costs nothing but saying so. But whoever receives it may ask for the derived database
-  it was made from, or for the method that made it: here the method is
-  this build, so the surveyor's source and these pins must be on offer.
+  are the plans or `*.pavement.json`, which are derived from them.
+  What is served is the meshes, the list, `<name>.runways.json`, which
+  holds the FAA's runway ends and nothing of OpenStreetMap's, and the
+  tiles of roads, which carry an airport's pavement and paint (its
+  taxiway lines follow the map's) and are offered under the ODbL
+  already, above.
 - The lidar, the inventory and the FAA's airport data are in the
   public domain and ask for nothing. A description that must be free
   of the ODbL has to be made without the map: for a bridge, from the
@@ -2849,19 +2864,34 @@ before the level of tile that first holds it gives way to the one above,
 and towards the horizon, where a pixel spans many roads, the shader
 reads how much of the ground is road instead of which roads
 (`road/src/grid.rs`, "The far field"). What it costs is in the terrain's
-fragment shader: 1,069 operations as the budget counts them, with a walk
-over the segments near the pixel that the count takes once and a GPU
-takes for each; a cell lists 24 at most before a finer grid is taken,
-and 255 at the very most. No device with a GPU has timed it yet
-(Performance, above).
+fragment shader, walks of the segments near the pixel included: on
+average 4,800 to 5,300 operations a fragment of ground in the road
+scenes over land as the counting pass counts them, every trip of every loop
+(Performance, above), against 4,380 for the shader's size with each
+walk once.
+
+**One table for roads, areas and paint.** A tile holds an airport's
+pavement and paint too (Landmarks, "Airports", above): areas, outlines
+with holes, and marks, convex quadrilaterals of paint, on a lattice 64
+times finer than the lines'. The table the page makes of a tile is a
+quadtree of cells over it, each listing the segments, the sides of
+outlines and the marks within a margin of it, a pixel reading the
+deepest cell holding it whose margin its footprint fits: depth 5, cells
+of 8 samples and a margin of 2, is the grid roads had; below that a
+cell is divided where it lists more than 24 things or a finer depth has
+more of an outline, down to cells of 0.6 m at level 13; above it, for
+pixels longer than 4 samples, areas and marks are listed and the roads
+are in the far field. One lookup serves a fragment's roads and
+pavement.
 
 **Generation is in the build, but for one step.** The build
 (`paver`, one action, 36 s) reads the pinned extract, classes each way
 and fills what its tags leave open, joins ways that run on into each
 other, simplifies each level's lines and cuts them into tiles. The page
-does the last step, turning a tile's lines into the shader's table (a
-grid of cells listing the segments near each, and the far field): the
-table is several times the file, and nothing in it is a decision.
+does the last step, turning a tile into the shader's table (the
+quadtree of cells listing what is near each, the reference of each
+cell's area, and the far field): the table is several times the file,
+and nothing in it is a decision.
 
 **Tiles** (`road/src/tile.rs` has the file). A tile of roads has a
 terrain tile's address, and the set is indexed as terrain is, by a
@@ -3166,10 +3196,10 @@ record says "None stated" rather than guess one.
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
 | `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
-| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index; the roads a deck carries stop at it |
-| `landmark/` | Landmarks as data: the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, the sheet of pavement and paint, and the list the page reads; Bazel rules for building them |
+| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file, and airports' pavement and paint, into tiles and writes their index; the roads a deck carries stop at it |
+| `landmark/` | Landmarks as data: the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, an airport's pavement and paint as flat shapes, and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |
-| `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's sheet and the list of landmarks |
+| `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's pavement and paint and the list of landmarks |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |

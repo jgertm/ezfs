@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use crate::shader::{FragmentCost, fragment_cost, preprocess};
+use crate::shader::{FragmentCost, fragment_cost, instrument, preprocess};
 use crate::shadow;
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
@@ -61,7 +61,8 @@ const UNTOUCHED: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
 /// (`shader::preprocess`):
 ///
 /// - `COUNT`: every fragment of the scene writes 1 instead of its colour,
-///   for counting how much is shaded (`Counting`).
+///   and what it ran in its loops, for counting how much is shaded and
+///   what that took (`Counting`).
 fn defines(counting: bool) -> Vec<&'static str> {
     counting.then_some("COUNT").into_iter().collect()
 }
@@ -476,7 +477,7 @@ impl Draw {
             Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
-            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "paint", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
             Draw::Landmark | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
@@ -998,8 +999,6 @@ struct Layouts {
     frame: wgpu::PipelineLayout,
     tile: wgpu::PipelineLayout,
     tile_group: wgpu::BindGroupLayout,
-    /// What is laid on the ground, read where the terrain is shaded.
-    paint_group: wgpu::BindGroupLayout,
     aircraft: wgpu::PipelineLayout,
     aircraft_group: wgpu::BindGroupLayout,
     landmark: wgpu::PipelineLayout,
@@ -1023,7 +1022,7 @@ impl Layouts {
         // The layout made of the groups `layout_groups` gives, which the
         // limits are counted from.
         match layout_groups(draw) {
-            [Group::Frame, Group::Tile, Group::Paint] => &self.tile,
+            [Group::Frame, Group::Tile] => &self.tile,
             [Group::Frame, Group::Aircraft] => &self.aircraft,
             [Group::Frame, Group::Landmark] => &self.landmark,
             [Group::Frame, Group::Bridges] => &self.bridges,
@@ -1043,8 +1042,6 @@ enum Group {
     Frame,
     /// A terrain tile's uniform, its roads and their styles.
     Tile,
-    /// The sheets of pavement and paint.
-    Paint,
     Aircraft,
     Landmark,
     /// The bridges' tables: each deck, the lines on them, each tile's
@@ -1065,7 +1062,6 @@ impl Group {
         match self {
             Group::Frame => "frame",
             Group::Tile => "tile",
-            Group::Paint => "paint",
             Group::Aircraft => "aircraft",
             Group::Landmark => "landmark",
             Group::Bridges => "bridges",
@@ -1080,7 +1076,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain => &[Group::Frame, Group::Tile, Group::Paint],
+        Draw::Terrain => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => &[Group::Frame, Group::Landmark],
         Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
@@ -1174,7 +1170,6 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             buffer_entry(1, fragment, wgpu::BufferBindingType::Storage { read_only: true }),
             uniform_entry(2, fragment),
         ],
-        Group::Paint => vec![uniform_entry(0, fragment), buffer_entry(1, fragment, wgpu::BufferBindingType::Storage { read_only: true })],
         // The aircraft's nodes and materials, read by the vertex shader.
         Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX)],
         // A landmark's lines, read where its surfaces are shaded.
@@ -1203,8 +1198,12 @@ fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, Fr
     let name = draw.name();
     let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
     let defines: Vec<&str> = defines.iter().chain(draw.own_defines()).copied().collect();
-    let source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
-    let module = validate(name, &source)?;
+    let mut source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
+    let mut module = validate(name, &source)?;
+    if defines.contains(&"COUNT") {
+        source = instrument(&source).map_err(|e| format!("{name}: counting its loops: {e}"))?;
+        module = validate(name, &source)?;
+    }
     // A shadow map is depth alone, with no fragment shader.
     let cost = match fragment_cost(&module) {
         Some(cost) => cost,
@@ -1982,12 +1981,16 @@ fn frame_time(timestamps: &[u8], period: f32) -> Option<f64> {
 ///
 /// The draws of the scene's pass are issued as in any frame, with the
 /// same depth test, into the same targets. But every fragment writes 1
-/// (`COUNT` in common.wgsl), and it is added to what is there, in a
-/// channel of its own for each draw: the blend constant picks the
-/// channel. After the pass, a pixel's red is how many times the first
-/// draw shaded it, its green the second's, and so on, each the average
-/// of the pixel's samples. The picture is read back, and the mean of a
-/// channel is how many times over the whole target that draw shaded.
+/// and what it ran in its loops (`COUNT` in common.wgsl, and
+/// `shader::instrument`), and these are added to what is there, in two
+/// channels of their own for each draw: the blend constant picks them.
+/// After the pass, a pixel's red is how many times the first draw
+/// shaded it and its green what those fragments ran in loops, its blue
+/// and alpha the same for the second, each the average of the pixel's
+/// samples. The picture is read back, and the mean of a channel is how
+/// many times over the whole target that draw shaded, or what it ran.
+/// So a shader that walks a list costs what the walk did, where it
+/// did, in the scene drawn: `DrawStats::work`.
 ///
 /// What it counts is samples that passed the depth test when they were
 /// drawn, so surfaces hidden by what was drawn before them cost
@@ -2000,7 +2003,7 @@ struct Counting {
     pipelines: Option<Pipelines>,
     /// Whether the next frame is to be counted.
     asked: bool,
-    /// The counts on their way back, a picture for every four draws of
+    /// The counts on their way back, a picture for every two draws of
     /// the counted pass, then the clouds' depth with the samples their
     /// march took, each with its size.
     reading: Option<Vec<(Readback, u32, u32, bool)>>,
@@ -2014,18 +2017,20 @@ const COUNT_BLEND: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
-/// The channel that each draw of the counted pass is counted in, as a
-/// blend constant.
-const COUNT_CHANNELS: [wgpu::Color; 4] = [
-    wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 0.0 },
-    wgpu::Color { r: 0.0, g: 1.0, b: 0.0, a: 0.0 },
-    wgpu::Color { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
-    wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+/// The channels that each draw of the counted pass is counted in, as a
+/// blend constant: its fragments, and what they ran in loops.
+const COUNT_CHANNELS: [wgpu::Color; 2] = [
+    wgpu::Color { r: 1.0, g: 1.0, b: 0.0, a: 0.0 },
+    wgpu::Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 },
 ];
+
+/// Operations to a unit of what a fragment writes of its loops' work
+/// when counting: `counted` in common.wgsl.
+const COUNT_WORK_UNIT: f64 = 1024.0;
 
 /// The pass whose shading is counted: the one that draws the world. It
 /// resolves into a target of `HDR_FORMAT` that can be read. It has more
-/// draws than there are channels, so it is counted in rounds, four draws
+/// draws than there are channels, so it is counted in rounds, two draws
 /// to a round: each round draws the whole pass, for the depth to be
 /// what it is, with the draws of the other rounds adding nothing.
 fn counted_pass() -> &'static Pass {
@@ -2358,47 +2363,7 @@ struct TileUniform {
 
 /// The table of a tile with no roads: `road::grid::empty`, a header
 /// that says there are no cells.
-const NO_ROADS: [u32; 8] = [0; 8];
-/// The sheets of pavement and paint on the GPU: `paint`.
-struct Paints {
-    sheets: HashMap<u64, crate::paint::Sheet>,
-    /// Where each sheet's words begin in `words`.
-    bases: HashMap<u64, u32>,
-    uniform: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
-}
-
-fn paints(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sheets: HashMap<u64, crate::paint::Sheet>) -> Paints {
-    let mut bases = HashMap::new();
-    // A buffer may not be empty.
-    let mut all = vec![0u32; 4];
-    let mut keys: Vec<u64> = sheets.keys().copied().collect();
-    keys.sort();
-    for key in keys {
-        bases.insert(key, all.len() as u32);
-        all.extend(&sheets[&key].words);
-    }
-    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("paint"),
-        size: size_of::<crate::paint::Uniform>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let words = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("paint words"),
-        contents: bytemuck::cast_slice(&all),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("paint"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: words.as_entire_binding() },
-        ],
-    });
-    Paints { sheets, bases, uniform, bind_group }
-}
+const NO_ROADS: [u32; 16] = [0; 16];
 
 /// An arena of the bridges (`bridges::VERTICES` and the rest) of
 /// `capacity` slots.
@@ -2473,7 +2438,6 @@ pub struct Renderer {
     /// What each style of road is painted with: `RoadStyles` in
     /// roads.wgsl.
     road_styles: wgpu::Buffer,
-    paints: Paints,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -2644,7 +2608,6 @@ impl Renderer {
         });
         let landmark_group = group(Group::Landmark);
         let bridges_group = group(Group::Bridges);
-        let paint_group = group(Group::Paint);
         let tonemap_group = group(Group::Tonemap);
         let meter_group = group(Group::Meter);
         let clouds_group = group(Group::Clouds);
@@ -2665,7 +2628,7 @@ impl Renderer {
         // Each as `layout_groups` lists its groups.
         let layouts = Layouts {
             frame: layout("frame", &[Some(&frame_group)]),
-            tile: layout("tile", &[Some(&frame_group), Some(&tile_group), Some(&paint_group)]),
+            tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
             landmark: layout("landmark", &[Some(&frame_group), Some(&landmark_group)]),
             bridges: layout("bridges", &[Some(&frame_group), Some(&bridges_group)]),
@@ -2679,7 +2642,6 @@ impl Renderer {
             meter_group,
             frame_group,
             tile_group,
-            paint_group,
             aircraft_group,
             landmark_group,
             bridges_group,
@@ -2731,12 +2693,10 @@ impl Renderer {
         });
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
-        let paints = paints(&device, &layouts.paint_group, HashMap::new());
         let bridges = bridges(&device, &layouts.bridges_group);
         let renderer = Renderer {
             bridges,
             surface,
-            paints,
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,
             device,
@@ -3377,23 +3337,6 @@ impl Renderer {
         b.drawn_keys = keys;
     }
 
-    /// Puts a sheet of pavement and paint on the GPU under `key`.
-    pub fn upload_paint(&mut self, key: u64, sheet: crate::paint::Sheet) {
-        let mut sheets = std::mem::take(&mut self.paints.sheets);
-        sheets.insert(key, sheet);
-        self.paints = paints(&self.device, &self.layouts.paint_group, sheets);
-    }
-
-    pub fn drop_paint(&mut self, key: u64) {
-        let mut sheets = std::mem::take(&mut self.paints.sheets);
-        sheets.remove(&key);
-        self.paints = paints(&self.device, &self.layouts.paint_group, sheets);
-    }
-
-    pub fn has_paint(&self, key: u64) -> bool {
-        self.paints.sheets.contains_key(&key)
-    }
-
     pub fn drop_landmark(&mut self, key: u64) {
         self.landmarks.remove(&key);
     }
@@ -3527,15 +3470,16 @@ impl Renderer {
                 drawn.triangles += triangles;
                 // A count is of the draws of the counted pass, in order.
                 let channel = desc.draws.iter().position(|d| *d == draw).filter(|_| desc.name == counted_pass().name);
+                let counted = counts.as_ref().zip(channel).map(|(counts, channel)| (counts[2 * channel], counts[2 * channel + 1]));
+                let cost = self.pipelines.cost(draw);
                 stats.draws.push(DrawStats {
                     name: draw.name(),
                     pass: desc.name,
-                    cost: self.pipelines.cost(draw),
-                    coverage: if draw.fills_its_target() {
-                        Some(1.0)
-                    } else {
-                        counts.as_ref().zip(channel).map(|(counts, channel)| counts[channel])
-                    },
+                    cost,
+                    coverage: if draw.fills_its_target() { Some(1.0) } else { counted.map(|(coverage, _)| coverage) },
+                    // What a fragment ran outside loops, and on average
+                    // what it ran in them.
+                    work: counted.map(|(coverage, looped)| cost.unlooped as f64 + if coverage > 0.0 { looped / coverage } else { 0.0 }),
                     march: (draw == Draw::Clouds)
                         .then(|| counts.as_ref().map(|counts| [counts[counts.len() - 3], counts[counts.len() - 2]]))
                         .flatten(),
@@ -3772,7 +3716,12 @@ impl Renderer {
             match read.poll() {
                 Read::Waiting => return None,
                 Read::Done(picture) if *clouds => counts.extend(mean_march(&picture, *width, *height)),
-                Read::Done(picture) => counts.extend(mean_counts(&picture, *width, *height)),
+                Read::Done(picture) => {
+                    // Each draw's coverage, then what its fragments ran
+                    // in loops, operations over the target.
+                    let [r, g, b, a] = mean_counts(&picture, *width, *height);
+                    counts.extend([r, g * COUNT_WORK_UNIT, b, a * COUNT_WORK_UNIT]);
+                }
                 Read::Failed => failed = true,
             }
         }
@@ -3843,21 +3792,6 @@ impl Renderer {
 
     fn draw_terrain(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
         let mut drawn = Drawn::default();
-        // The sheets in sight, each plan from where the camera is.
-        let mut uniform = crate::paint::Uniform::zeroed();
-        for (key, sheet) in view.paints.iter().filter_map(|key| Some((key, self.paints.sheets.get(key)?))).take(crate::paint::MAX_SHEETS) {
-            let n = uniform.count[0] as usize;
-            uniform.base[n] = self.paints.bases[key];
-            uniform.sheets[n] = crate::paint::SheetUniform {
-                origin: (sheet.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
-                east: sheet.east.as_vec3().extend(0.0).to_array(),
-                north: sheet.north.as_vec3().extend(0.0).to_array(),
-                bounds: sheet.bounds,
-            };
-            uniform.count[0] += 1;
-        }
-        self.queue.write_buffer(&self.paints.uniform, 0, bytemuck::bytes_of(&uniform));
-        pass.set_bind_group(2, &self.paints.bind_group, &[]);
         for draw in &view.terrain {
             let Some(tile) = self.tiles.get(&draw.key) else {
                 continue;
@@ -4007,7 +3941,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 31] = [
+        let files: [(&str, &str); 30] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_noise", include_str!("../shaders/cloud_noise.wgsl")),
@@ -4032,7 +3966,6 @@ mod tests {
             ("terrain", include_str!("../shaders/terrain.wgsl")),
             ("aircraft", include_str!("../shaders/aircraft.wgsl")),
             ("materials", include_str!("../shaders/materials.wgsl")),
-            ("paint", include_str!("../shaders/paint.wgsl")),
             ("parts", include_str!("../shaders/parts.wgsl")),
             ("landmark", include_str!("../shaders/landmark.wgsl")),
             ("landmark_shadow", include_str!("../shaders/landmark_shadow.wgsl")),
@@ -4142,7 +4075,6 @@ mod tests {
             ("water", size_of::<crate::water::Uniform>()),
             ("waves", size_of::<crate::waves::Uniform>()),
             ("landmark", size_of::<crate::landmark::Uniform>()),
-            ("paint", size_of::<crate::paint::Uniform>()),
         ] {
             assert!(size as u64 <= limits.max_uniform_buffer_binding_size as u64, "the {name} uniform: {size} bytes");
         }

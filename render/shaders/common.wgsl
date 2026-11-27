@@ -414,11 +414,23 @@ fn lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, up: vec3
 // that reads the scene back.
 //
 // With COUNT the scene is not drawn but counted: every fragment writes 1,
-// which is added up to tell how much of the picture each draw shades.
-// See `Counting` in render/src/gpu.rs.
+// which is added up to tell how much of the picture each draw shades,
+// and beside it what it ran in its loops, in units of 1,024 operations:
+// `count_work`, which the renderer adds to at the head of every loop's
+// body (`shader::instrument`). See `Counting` in
+// render/src/gpu.rs.
+#if COUNT
+var<private> count_work: f32;
+
+fn counted() -> vec4f {
+    let work = count_work / 1024.0;
+    return vec4f(1.0, work, 1.0, work);
+}
+#endif
+
 fn exposed(luminance: vec3f) -> vec4f {
 #if COUNT
-    return vec4f(1.0);
+    return counted();
 #else
     return vec4f(compressed(luminance), 1.0);
 #endif
@@ -466,7 +478,7 @@ fn fs_out_behind(luminance: vec3f) -> FsOut {
 // The same for a colour already in the target's form, `compressed`.
 fn fs_out_behind_stored(stored: vec3f) -> FsOut {
 #if COUNT
-    return FsOut(vec4f(1.0), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
+    return FsOut(counted(), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
 #else
     return FsOut(vec4f(stored, 1.0), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
 #endif

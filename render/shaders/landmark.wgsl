@@ -119,7 +119,7 @@ fn fs(in: VsOut) -> FsOut {
     let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
     let seen = luminance * in.through + in.added;
 #if COUNT
-    return FsOut(vec4f(1.0), distance_out(dot(in.position, frame.cam_forward.xyz)));
+    return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz)));
 #else
     // Laid over what is behind by how much of the pixel it covers, in
     // the form the target stores: `compressed`, common.wgsl.

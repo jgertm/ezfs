@@ -419,7 +419,6 @@ fn frame(app: &mut App, now: f64) -> bool {
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
-    landmarks::request_paint(&app.landmarks, standing.fetch_paint.iter().copied());
     if !complete && !app.exposure_held {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
@@ -521,7 +520,6 @@ fn frame(app: &mut App, now: f64) -> bool {
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).collect(),
-            paints: standing.paints.iter().map(|&n| n as u64).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
             clouds,

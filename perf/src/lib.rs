@@ -77,6 +77,7 @@ pub struct Draw {
     /// The name of the pass it is drawn in.
     pub pass: String,
     /// The size of its fragment shader: see `render::shader::fragment_cost`.
+    /// A loop's body is in it once.
     pub operations: u32,
     pub texture_reads: u32,
     /// How many times over its pass's target the draw was shaded: 0.4
@@ -90,6 +91,12 @@ pub struct Draw {
     pub march_steps: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light_steps: Option<f64>,
+    /// What one of its fragments ran on average, in the same operations,
+    /// with every trip of every loop counted (`render::DrawStats::work`).
+    /// Absent where it was not measured: draws outside the scene's pass,
+    /// and records older than the count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<f64>,
 }
 
 /// What a frame asked of the GPU and what the renderer holds there. The
@@ -159,8 +166,10 @@ impl Counts {
     }
 
     /// Shader operations run per frame: for each draw, the pixels' worth
-    /// of its target that it shaded times the size of its fragment
-    /// shader. None where the shading was not measured.
+    /// of its target that it shaded times what a fragment of it ran,
+    /// `work`, where that was counted, and the size of its fragment
+    /// shader where it was not. A draw with no fragment shader, a
+    /// shadow map's, runs none. None where the shading was not measured.
     ///
     /// Shading is counted by sample, so this leaves out what a GPU pays
     /// where several small triangles share a pixel and each runs the
@@ -177,9 +186,10 @@ impl Counts {
         Some(
             self.draws
                 .iter()
+                .filter(|draw| draw.operations > 0)
                 .filter_map(|draw| {
                     let pass = self.passes.iter().find(|pass| pass.name == draw.pass)?;
-                    Some(draw.coverage? * pass.pixels as f64 * draw.operations as f64)
+                    Some(draw.coverage? * pass.pixels as f64 * draw.work.unwrap_or(draw.operations as f64))
                 })
                 .sum(),
         )
@@ -369,6 +379,7 @@ pub(crate) mod tests {
                     coverage,
                     march_steps: None,
                     light_steps: None,
+                    work: None,
                 },
                 Draw {
                     name: "tonemap".into(),
@@ -378,6 +389,7 @@ pub(crate) mod tests {
                     coverage: Some(1.0),
                     march_steps: None,
                     light_steps: None,
+                    work: None,
                 },
             ],
         }
@@ -448,7 +460,7 @@ pub(crate) mod tests {
                 0,
                 Pass { name: name.into(), draw_calls: 2, triangles: 300 + n as u64, pixels: 64, samples: 1, bytes_written: 192 },
             );
-            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None, march_steps: None, light_steps: None });
+            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None, march_steps: None, light_steps: None, work: None });
         }
         assert_eq!(counts.triangles(), 1001 + 300 + 301 + 302);
         assert_eq!((counts.shadow_triangles(), counts.shadow_draw_calls()), (301 + 302, 4));

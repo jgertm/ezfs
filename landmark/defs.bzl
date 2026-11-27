@@ -476,7 +476,7 @@ def _aerodrome_impl(ctx):
     name = ctx.label.name
     plan = ctx.actions.declare_file(name + ".plan.json")
     entry = ctx.actions.declare_file(name + ".landmark.json")
-    sheet = ctx.actions.declare_file(name + ".pnt")
+    pavement = ctx.actions.declare_file(name + ".pavement.json")
     runways = ctx.actions.declare_file(name + ".runways.json")
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
     args = ctx.actions.args()
@@ -484,8 +484,7 @@ def _aerodrome_impl(ctx):
     args.add("--airport", ctx.file.airport)
     args.add("--plan", plan)
     args.add("--entry", entry)
-    args.add("--sheet", sheet)
-    args.add("--sheet-path", sheet.short_path)
+    args.add("--pavement", pavement)
     args.add("--runways", runways)
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
@@ -494,25 +493,27 @@ def _aerodrome_impl(ctx):
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [ctx.file.airport],
-        outputs = [plan, entry, sheet, runways] + meshes,
+        outputs = [plan, entry, pavement, runways] + meshes,
         mnemonic = "Aerodrome",
         progress_message = "Making %{label}",
     )
     return [
-        DefaultInfo(files = depset(meshes + [sheet, runways])),
-        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), sheet = depset([sheet])),
-        LandmarkInfo(entry = entry, meshes = meshes + [sheet]),
+        DefaultInfo(files = depset(meshes + [runways])),
+        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), pavement = depset([pavement])),
+        LandmarkInfo(entry = entry, meshes = meshes),
     ]
 
 aerodrome = rule(
     implementation = _aerodrome_impl,
-    doc = """An airport as it is drawn, from its description: `<name>.pnt`, the pavement and
-the paint on it; `<name>.<level>.lmk`, what stands on it, for each tolerance; and
-`<name>.runways.json`, where flights start (session/src/airport.rs).
+    doc = """An airport as it is drawn, from its description: `<name>.<level>.lmk`, what
+stands on it, for each tolerance; and `<name>.runways.json`, where flights start
+(session/src/airport.rs).
 
 Beside them, in output groups of their own: `plan`, `<name>.plan.json`, the
 description with what it leaves open filled by rules, each number with what it
-rests on; and `entry`, `<name>.landmark.json`, for `landmark_index`.
+rests on; `entry`, `<name>.landmark.json`, for `landmark_index`; and `pavement`,
+`<name>.pavement.json`, the pavement and the paint on it (landmark/src/pavement.rs),
+which `road_tiles` cuts into the tiles of roads, where the terrain's shader draws it.
 `landmark/src/aerodrome.rs` has the rules.""",
     attrs = {
         "airport": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `airport`."),

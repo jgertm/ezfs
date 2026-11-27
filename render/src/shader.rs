@@ -69,7 +69,8 @@ pub fn preprocess(source: &str, defined: &[&str]) -> Result<String, String> {
 /// every branch are counted, and a loop's body is counted once however
 /// often it runs. A GPU's compiler will do better than that in places
 /// and the loop will cost more, so this ranks shaders and shows growth;
-/// it is not a time.
+/// it is not a time. What a fragment does run, loops and all, is counted
+/// by drawing (`instrument`, and `Counting` in gpu.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FragmentCost {
     /// Arithmetic, comparisons, selections, built-in functions,
@@ -77,74 +78,185 @@ pub struct FragmentCost {
     pub operations: u32,
     /// Of those, the texture samples and loads.
     pub texture_reads: u32,
+    /// Of the operations, those outside every loop: what a fragment runs
+    /// whatever its loops do.
+    pub unlooped: u32,
 }
 
-/// What a function does itself, and which functions it calls.
-fn own_cost(function: &naga::Function) -> (FragmentCost, Vec<naga::Handle<naga::Function>>) {
-    use naga::{Expression as E, Statement as S};
-
-    let mut cost = FragmentCost::default();
-    for (_, expression) in function.expressions.iter() {
-        match expression {
-            E::ImageSample { .. } | E::ImageLoad { .. } => {
-                cost.operations += 1;
-                cost.texture_reads += 1;
-            }
-            E::Unary { .. }
-            | E::Binary { .. }
-            | E::Select { .. }
-            | E::Derivative { .. }
-            | E::Relational { .. }
-            | E::Math { .. }
-            | E::As { .. } => cost.operations += 1,
-            _ => {}
-        }
+/// What one expression costs: operations, and of them texture reads.
+fn expression_cost(expression: &naga::Expression) -> (u32, u32) {
+    use naga::Expression as E;
+    match expression {
+        E::ImageSample { .. } | E::ImageLoad { .. } => (1, 1),
+        E::Unary { .. }
+        | E::Binary { .. }
+        | E::Select { .. }
+        | E::Derivative { .. }
+        | E::Relational { .. }
+        | E::Math { .. }
+        | E::As { .. } => (1, 0),
+        _ => (0, 0),
     }
-    fn calls(block: &naga::Block, found: &mut Vec<naga::Handle<naga::Function>>) {
+}
+
+/// The cost of each function of a module: everything once, and what is
+/// outside its loops.
+struct Costs<'a> {
+    module: &'a naga::Module,
+    /// By function: (operations, texture reads, operations outside loops).
+    known: std::collections::HashMap<naga::Handle<naga::Function>, (u32, u32, u32)>,
+}
+
+impl Costs<'_> {
+    fn function(&mut self, handle: naga::Handle<naga::Function>) -> (u32, u32, u32) {
+        if let Some(cost) = self.known.get(&handle) {
+            return *cost;
+        }
+        // WGSL has no recursion, so this ends.
+        let function = &self.module.functions[handle];
+        let cost = (self.block(function, &function.body, true), self.block(function, &function.body, false));
+        let cost = (cost.0.0, cost.0.1, cost.1.0);
+        self.known.insert(handle, cost);
+        cost
+    }
+
+    /// What a block costs: with `loops`, everything in it once; without,
+    /// only what is outside its loops, and outside its callees' loops.
+    fn block(&mut self, function: &naga::Function, block: &naga::Block, loops: bool) -> (u32, u32) {
+        use naga::Statement as S;
+        let mut cost = (0, 0);
+        let mut add = |(operations, texture_reads): (u32, u32)| {
+            cost.0 += operations;
+            cost.1 += texture_reads;
+        };
         for statement in block.iter() {
             match statement {
-                S::Call { function, .. } => found.push(*function),
-                S::Block(block) => calls(block, found),
-                S::If { accept, reject, .. } => {
-                    calls(accept, found);
-                    calls(reject, found);
+                S::Emit(range) => {
+                    for handle in range.clone() {
+                        add(expression_cost(&function.expressions[handle]));
+                    }
                 }
-                S::Switch { cases, .. } => cases.iter().for_each(|case| calls(&case.body, found)),
-                S::Loop { body, continuing, .. } => {
-                    calls(body, found);
-                    calls(continuing, found);
+                S::Call { function: callee, .. } => {
+                    let (operations, texture_reads, unlooped) = self.function(*callee);
+                    add(if loops { (operations, texture_reads) } else { (unlooped, 0) });
+                }
+                S::Block(inner) => add(self.block(function, inner, loops)),
+                S::If { accept, reject, .. } => {
+                    add(self.block(function, accept, loops));
+                    add(self.block(function, reject, loops));
+                }
+                S::Switch { cases, .. } => {
+                    for case in cases {
+                        add(self.block(function, &case.body, loops));
+                    }
+                }
+                S::Loop { body, continuing, .. } if loops => {
+                    add(self.block(function, body, true));
+                    add(self.block(function, continuing, true));
                 }
                 _ => {}
             }
         }
+        cost
     }
-    let mut called = Vec::new();
-    calls(&function.body, &mut called);
-    (cost, called)
+
+    /// What one trip of a loop runs that no loop inside it counts.
+    fn trip(&mut self, function: &naga::Function, body: &naga::Block, continuing: &naga::Block) -> u32 {
+        self.block(function, body, false).0 + self.block(function, continuing, false).0
+    }
+}
+
+fn fragment_entry(module: &naga::Module) -> Option<&naga::EntryPoint> {
+    module.entry_points.iter().find(|entry| entry.stage == naga::ShaderStage::Fragment)
 }
 
 /// The size of a module's fragment shader, or None if it has none.
 pub fn fragment_cost(module: &naga::Module) -> Option<FragmentCost> {
-    // WGSL has no recursion, so this ends.
-    fn total(module: &naga::Module, function: &naga::Function) -> FragmentCost {
-        let (mut cost, called) = own_cost(function);
-        for callee in called {
-            let inner = total(module, &module.functions[callee]);
-            cost.operations += inner.operations;
-            cost.texture_reads += inner.texture_reads;
-        }
-        cost
+    let entry = fragment_entry(module)?;
+    let mut costs = Costs { module, known: Default::default() };
+    let (operations, texture_reads) = costs.block(&entry.function, &entry.function.body, true);
+    let (unlooped, _) = costs.block(&entry.function, &entry.function.body, false);
+    Some(FragmentCost { operations, texture_reads, unlooped })
+}
+
+/// The name of the counter `instrument` adds to, which common.wgsl
+/// declares when counting.
+pub const COUNTER: &str = "count_work";
+
+/// `source` with a count of what its loops run: at the head of every
+/// loop's body, `count_work += K;`, K being what one trip runs that no
+/// loop inside it counts (as `FragmentCost` counts it). A fragment that
+/// has run then holds in `count_work` all it ran inside loops, which
+/// with `FragmentCost::unlooped` is all it ran. A source that does not
+/// declare `count_work` (`COUNTER`) is given back as it is; what is put
+/// in keeps every line where it was.
+pub fn instrument(source: &str) -> Result<String, String> {
+    let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
+    // A shader that writes no count, outside the counted pass, is left
+    // as it is.
+    if !module.global_variables.iter().any(|(_, global)| global.name.as_deref() == Some(COUNTER)) {
+        return Ok(source.to_string());
     }
-    let entry = module
-        .entry_points
-        .iter()
-        .find(|entry| entry.stage == naga::ShaderStage::Fragment)?;
-    Some(total(module, &entry.function))
+    let mut costs = Costs { module: &module, known: Default::default() };
+    let mut inserts: Vec<(usize, u32)> = Vec::new();
+
+    fn walk(costs: &mut Costs, function: &naga::Function, block: &naga::Block, source: &str, inserts: &mut Vec<(usize, u32)>) -> Result<(), String> {
+        use naga::Statement as S;
+        for (statement, span) in block.span_iter() {
+            match statement {
+                S::Loop { body, continuing, .. } => {
+                    let start = span.to_range().ok_or("a loop without a place in the source")?.start;
+                    // `loop {`: the body is the braces after the word. A
+                    // `for` or a `while` is a loop whose body ends with the
+                    // block written, after the condition's test.
+                    let open = if source[start..].starts_with("loop") {
+                        source[start..].find('{').map(|n| start + n)
+                    } else {
+                        body.span_iter().filter(|(s, _)| matches!(s, S::Block(_))).last().and_then(|(_, span)| span.to_range()).map(|r| r.start)
+                    };
+                    let open = open.filter(|&at| source.as_bytes().get(at) == Some(&b'{')).ok_or_else(|| format!("the body of the loop at byte {start} was not found"))?;
+                    inserts.push((open + 1, costs.trip(function, body, continuing)));
+                    walk(costs, function, body, source, inserts)?;
+                    walk(costs, function, continuing, source, inserts)?;
+                }
+                S::Block(inner) => walk(costs, function, inner, source, inserts)?,
+                S::If { accept, reject, .. } => {
+                    walk(costs, function, accept, source, inserts)?;
+                    walk(costs, function, reject, source, inserts)?;
+                }
+                S::Switch { cases, .. } => {
+                    for case in cases {
+                        walk(costs, function, &case.body, source, inserts)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    for (_, function) in module.functions.iter() {
+        walk(&mut costs, function, &function.body, source, &mut inserts)?;
+    }
+    for entry in &module.entry_points {
+        walk(&mut costs, &entry.function, &entry.function.body, source, &mut inserts)?;
+    }
+    inserts.sort_unstable();
+    inserts.dedup_by_key(|(at, _)| *at);
+    let mut out = String::with_capacity(source.len() + inserts.len() * 32);
+    let mut from = 0;
+    for (at, trip) in inserts {
+        out.push_str(&source[from..at]);
+        out.push_str(&format!(" {COUNTER} += {trip}.0;"));
+        from = at;
+    }
+    out.push_str(&source[from..]);
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FragmentCost, fragment_cost, preprocess};
+    use super::{FragmentCost, fragment_cost, instrument, preprocess};
 
     fn cost(source: &str) -> Option<FragmentCost> {
         fragment_cost(&naga::front::wgsl::parse_str(source).expect("valid WGSL"))
@@ -162,7 +274,7 @@ mod tests {
                 let texel = textureLoad(image, vec2i(0), 0);
                 return texel * twice(twice(at.x));
             }";
-        assert_eq!(cost(source), Some(FragmentCost { operations: 4, texture_reads: 1 }));
+        assert_eq!(cost(source), Some(FragmentCost { operations: 4, texture_reads: 1, unlooped: 4 }));
         assert_eq!(cost("@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }"), None);
     }
 
@@ -181,6 +293,40 @@ mod tests {
         let counted = cost(source).unwrap();
         assert_eq!(counted.texture_reads, 0);
         assert_eq!(counted.operations, 7, "{counted:?}");
+        // Outside the loop: the branch, its square root and the negation.
+        assert_eq!(counted.unlooped, 3, "{counted:?}");
+    }
+
+    #[test]
+    fn every_loop_counts_its_trips() {
+        // A loop in a function called twice, a `for` with a loop inside
+        // it, and a `while`.
+        let source = "
+            var<private> count_work: f32;
+            fn f(x: f32) -> f32 {
+                var y = x;
+                loop { y = y * 0.5; if y < 1.0 { break; } }
+                return y;
+            }
+            @fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+                var sum = 0.0;
+                for (var i = 0; i < 8; i++) {
+                    sum += f(at.x) + sqrt(sum);
+                    var j = 0u;
+                    while j < 3u { j += 1u; }
+                }
+                return vec4f(sum, f(at.y), 0.0, count_work);
+            }";
+        let counted = instrument(source).unwrap();
+        assert_eq!(counted.lines().count(), source.lines().count());
+        assert!(naga::front::wgsl::parse_str(&counted).is_ok(), "{counted}");
+        // `loop`: the product and the comparison. `for`: i < 8, i++, the
+        // sum, the addition and the square root (and the call's
+        // `var y = x`, which is no operation). `while`: j < 3 and j += 1.
+        for trip in ["loop { count_work += 2.0;", "{ count_work += 5.0;", "while j < 3u { count_work += 2.0;"] {
+            assert!(counted.contains(trip), "{trip} in {counted}");
+        }
+        assert_eq!(counted.matches("count_work +=").count(), 3);
     }
 
     const SOURCE: &str = "a\n#if X\nb\n  #if Y\nc\n  #endif\n#else\nd\n#endif\ne\n";

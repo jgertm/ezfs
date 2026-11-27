@@ -4,6 +4,7 @@
 
 mod network;
 mod osm;
+mod pavement;
 mod report;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -54,6 +55,10 @@ struct Cli {
     spans: Option<PathBuf>,
     #[arg(long, requires = "spans")]
     summaries: Option<PathBuf>,
+    /// Airports' pavement and the paint on it (`<name>.pavement.json`):
+    /// laid in the tiles with the roads.
+    #[arg(long)]
+    pavement: Vec<PathBuf>,
     /// The directory the set's directories are written into.
     #[arg(long)]
     out: PathBuf,
@@ -72,6 +77,16 @@ fn tiles(level: u8, list: &[String]) -> Result<BTreeSet<TileId>, String> {
             Ok(TileId { level, x: number(x)?, y: number(y)? })
         })
         .collect()
+}
+
+/// Whether two areas of a tile overlap, as their finest outlines are:
+/// a corner of one in the other.
+fn overlapping(tile: &RoadTile) -> bool {
+    let rings = |area: &road::tile::Area| -> Vec<Vec<[f64; 2]>> {
+        area.versions.first().map(|v| v.rings.iter().map(|r| r.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect()).unwrap_or_default()
+    };
+    let all: Vec<Vec<Vec<[f64; 2]>>> = tile.areas.iter().map(rings).collect();
+    (0..all.len()).any(|a| (0..all.len()).any(|b| a != b && all[a].iter().flatten().any(|p| road::tile::inside(&all[b], *p))))
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -100,6 +115,15 @@ fn run(cli: Cli) -> Result<(), String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
 
+    let pavements = cli
+        .pavement
+        .iter()
+        .map(|path| {
+            let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            landmark::pavement::Pavement::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
     let region = network::Region { root_level: cli.root_level, roots: &roots, block_level: cli.block_level, blocks: &blocks };
     let (mut ways, spans, mut counts) = osm::ways(&cli.osm, jurisdiction, &region)?;
     for bridge in &bridges {
@@ -121,16 +145,26 @@ fn run(cli: Cli) -> Result<(), String> {
     let mut made: BTreeMap<TileId, RoadTile> = BTreeMap::new();
     for level in cli.root_level..=cli.leaf {
         for (id, lines) in network::cut(&ways, level, &region) {
-            made.insert(id, RoadTile { id, lines });
+            made.insert(id, RoadTile { lines, ..RoadTile::empty(id) });
         }
+        for paved in &pavements {
+            for (id, cut) in pavement::cut(paved, level, cli.leaf, &region) {
+                let tile = made.entry(id).or_insert_with(|| RoadTile::empty(id));
+                tile.areas.extend(cut.areas);
+                tile.marks.extend(cut.marks);
+            }
+        }
+    }
+    if let Some(tile) = made.values().find(|tile| overlapping(tile)) {
+        return Err(format!("areas of pavement overlap in tile {}/{}/{}: the shader takes them not to", tile.id.level, tile.id.x, tile.id.y));
     }
     for id in made.keys().copied().collect::<Vec<_>>() {
         for level in cli.root_level..id.level {
-            made.entry(id.ancestor(level)).or_insert_with(|| RoadTile { id: id.ancestor(level), lines: Vec::new() });
+            made.entry(id.ancestor(level)).or_insert_with(|| RoadTile::empty(id.ancestor(level)));
         }
     }
     for &root in &roots {
-        made.entry(root).or_insert_with(|| RoadTile { id: root, lines: Vec::new() });
+        made.entry(root).or_insert_with(|| RoadTile::empty(root));
     }
 
     let directory = |id: TileId| {

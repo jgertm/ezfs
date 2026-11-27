@@ -48,6 +48,14 @@ filegroup(
     output_group = "plan",
 )
 
+# Its pavement and the paint on it, which the roads' tiles carry.
+filegroup(
+    name = "kpao_pavement",
+    srcs = [":kpao"],
+    output_group = "pavement",
+    visibility = ["//visibility:public"],
+)
+
 filegroup(
     name = "kpao_entry",
     srcs = [":kpao"],
@@ -108,29 +116,55 @@ rust_test(
     ],
 )
 
-# The plan, the sheet and what stands on the airport at every level of
-# detail against the description and the FAA's standard, and a 172
-# rolling the length of the runway on the terrain as built.
+# The plan, the pavement and paint, and what stands on the airport at
+# every level of detail against the description and the FAA's standard,
+# and a 172 rolling the length of the runway on the terrain as built and
+# the pavement the tiles of roads have there.
 rust_test(
     name = "kpao_model_test",
     size = "small",
     srcs = ["kpao_model_test.rs"],
+    aliases = {"//assets/roads:built": "roads_built"},
     data = [
         ":kpao_airport",
+        ":kpao_pavement",
         ":kpao_plan",
         ":kpao_runways",
         "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
         "//assets/landmarks",
+        "//assets/roads",
         "//assets/terrain",
     ],
     edition = "2024",
     deps = [
+        "//assets/roads:built",
         "//assets/terrain:built",
         "//geodesy",
         "//landmark",
+        "//road",
         "//session",
         "//sim",
+        "//terrain",
+        "@crates//:glam",
+    ],
+)
+
+# The pavement and paint in the tiles of roads, read as the shader reads
+# them, against the description they were cut from.
+rust_test(
+    name = "kpao_pavement_test",
+    size = "medium",
+    srcs = ["kpao_pavement_test.rs"],
+    data = [
+        ":kpao_pavement",
+        "//assets/roads",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/roads:built",
+        "//landmark",
+        "//road",
         "//terrain",
         "@crates//:glam",
     ],

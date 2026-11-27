@@ -1,7 +1,7 @@
 // The ground: terrain tiles as meshes, coloured by height and slope until
-// there is imagery, with the roads on it (roads.wgsl), an airport's
-// pavement and its paint over those (paint.wgsl), water (water.wgsl),
-// and the shadows of the hills, of the aircraft and of the landmarks.
+// there is imagery, with the roads on it and an airport's pavement and
+// its paint over those (roads.wgsl), water (water.wgsl), and the
+// shadows of the hills, of the aircraft and of the landmarks.
 
 struct Tile {
     // The tile's origin relative to the camera.
@@ -165,26 +165,6 @@ fn land(height: f32, steepness: f32, g: vec2f, grain: f32) -> vec3f {
     return color * (1.0 + mottle);
 }
 
-// An airport's pavement where a sheet has some: the surface as the
-// shared materials have it (materials.wgsl), weathered by the same
-// earth-fixed noise as a bridge's deck, with its paint, worn unevenly
-// by the same.
-fn paved(painted: Painted, position: vec3f) -> Surface {
-    let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, position / 4096.0);
-    let grain = sqrt(painted.footprint.x * painted.footprint.y);
-    // Paint wears off in patches a few decimetres across, down to
-    // three quarters of what was laid.
-    let worn = 1.0 - 0.25 * material_noise(at, 14u) * material_visible(0.25, grain);
-    var material = MATERIAL_CONCRETE;
-    if painted.surface == PAINT_ASPHALT {
-        material = MATERIAL_ROAD;
-    }
-    var surface = material_surface(material, painted.at, painted.footprint, at, at, 0.0, vec4f(0.0));
-    let paint = painted.paint * worn;
-    surface.color = surface.color * (1.0 - paint.a) + paint.rgb;
-    return surface;
-}
-
 @fragment
 fn fs(in: VsOut) -> FsOut {
     // Where this is on the ground, east and north of the pattern origin.
@@ -200,7 +180,6 @@ fn fs(in: VsOut) -> FsOut {
     let road_at = in.grid * tile.road_place.xy + tile.road_place.zw;
     let road_dx = dpdx(road_at);
     let road_dy = dpdy(road_at);
-    let painted = paint_at(in.position, dpdx(in.position), dpdy(in.position));
 
     let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
@@ -221,15 +200,15 @@ fn fs(in: VsOut) -> FsOut {
 
     // The roads on it, by how much of the pixel they cover.
     let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
-    let road = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0));
-    if road.cover > 0.0 {
-        ground = mix(ground, lit(road.surface, light, normal, to_eye, up, sunlit), road.cover);
+    let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0));
+    if on.road.cover > 0.0 {
+        ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit), on.road.cover);
     }
     // An airport's pavement over both: a service road or a car park
     // inside the airport is under the apron it is part of, and no road
     // shows on a runway.
-    if painted.paved > 0.0 {
-        ground = mix(ground, lit(paved(painted, in.position), light, normal, to_eye, up, sunlit), painted.paved);
+    if on.paved.cover > 0.0 {
+        ground = mix(ground, lit(on.paved.surface, light, normal, to_eye, up, sunlit), on.paved.cover);
     }
 
     // Water is level on average, and its waves mirror the sky, the sun

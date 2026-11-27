@@ -74,17 +74,6 @@ pub struct Level {
     pub triangles: u64,
 }
 
-/// What a landmark lays on the ground: a sheet of pavement and paint,
-/// `crate::paint`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Paint {
-    /// Where the file is served, its size and its digest, as a level's.
-    pub path: String,
-    pub bytes: u64,
-    pub digest: String,
-    pub shapes: u64,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: String,
@@ -104,11 +93,6 @@ pub struct Entry {
     pub tile: [u32; 3],
     /// Finest first.
     pub levels: Vec<Level>,
-    /// The sheet it lays on the ground, if it has one. It is drawn
-    /// whenever anything of the landmark is: a sheet has no levels,
-    /// the shader takes from it what a pixel can show.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paint: Option<Paint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -203,7 +187,6 @@ mod tests {
             radius: 1301.0,
             thickness: 26.0,
             tile: [0, 0, 0],
-            paint: None,
             levels: [0.1, 0.4, 1.6, 6.4, 25.6]
                 .iter()
                 .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0 })

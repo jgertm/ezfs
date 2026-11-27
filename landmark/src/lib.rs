@@ -38,7 +38,7 @@ pub mod mesh;
 pub mod nbi;
 pub mod occlusion;
 pub mod osm;
-pub mod paint;
+pub mod pavement;
 pub mod plan;
 pub mod profile;
 pub mod span;

@@ -16,7 +16,6 @@ use std::rc::Rc;
 
 use landmark::index::{Entry, Index};
 use landmark::mesh::{Model, paint};
-use landmark::paint::Sheet;
 use wasm_bindgen::JsValue;
 
 use crate::assets;
@@ -42,13 +41,6 @@ pub struct Landmarks {
     in_flight: HashSet<Level>,
     /// Levels that could not be fetched or read; not asked for again.
     failed: HashSet<Level>,
-    /// The sheets of pavement and paint, by landmark: those that have
-    /// arrived and are not yet in the renderer, those in it, those on
-    /// their way and those that could not be had.
-    sheets_arrived: Vec<(usize, render::paint::Sheet)>,
-    sheets_held: HashSet<usize>,
-    sheets_in_flight: HashSet<usize>,
-    sheets_failed: HashSet<usize>,
 }
 
 pub type Shared = Rc<RefCell<Landmarks>>;
@@ -62,10 +54,6 @@ pub async fn open() -> Result<Shared, JsValue> {
         held: HashMap::new(),
         in_flight: HashSet::new(),
         failed: HashSet::new(),
-        sheets_arrived: Vec::new(),
-        sheets_held: HashSet::new(),
-        sheets_in_flight: HashSet::new(),
-        sheets_failed: HashSet::new(),
     })))
 }
 
@@ -81,10 +69,6 @@ pub struct Selection {
     pub fetch: Vec<Level>,
     /// Whether every landmark in sight is drawn at the level it should be.
     pub complete: bool,
-    /// The landmarks whose sheets of pavement and paint are laid on the
-    /// ground, the nearest first, and those whose sheets to fetch.
-    pub paints: Vec<usize>,
-    pub fetch_paint: Vec<usize>,
 }
 
 /// The level of an entry to draw from `eye`, if any of it is large
@@ -117,23 +101,13 @@ const KEEP_FRAMES: u64 = 600;
 impl Landmarks {
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
-        self.in_flight.is_empty() && self.arrived.is_empty() && self.sheets_in_flight.is_empty() && self.sheets_arrived.is_empty()
+        self.in_flight.is_empty() && self.arrived.is_empty()
     }
 
     pub fn select(&self, eye: &Eye) -> Selection {
         let mut out = Selection { complete: true, ..Selection::default() };
-        let mut painted: Vec<(f64, usize)> = Vec::new();
         for (n, entry) in self.index.landmarks.iter().enumerate() {
             let Some((level, seen)) = wanted(entry, eye) else { continue };
-            // What it lays on the ground is drawn whenever any of it is.
-            if seen && entry.paint.is_some() {
-                if self.sheets_held.contains(&n) {
-                    painted.push((entry.distance(eye.position), n));
-                } else if !self.sheets_failed.contains(&n) {
-                    out.fetch_paint.push(n);
-                    out.complete = false;
-                }
-            }
             let held = |level: &usize| self.held.contains_key(&(n, *level));
             // The level wanted, or the nearest there is: a coarser one
             // rather than a finer.
@@ -156,20 +130,12 @@ impl Landmarks {
                 }
             }
         }
-        painted.sort_by(|a, b| a.0.total_cmp(&b.0));
-        out.paints = painted.into_iter().map(|(_, n)| n).collect();
         out
     }
 
     /// Hands the renderer the meshes that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[Level], frame: u64) {
-        // A sheet is kept once it has arrived: a few hundred kilobytes
-        // for an airport, and a flight comes back to where it began.
-        for (n, sheet) in self.sheets_arrived.drain(..) {
-            renderer.upload_paint(n as u64, sheet);
-            self.sheets_held.insert(n);
-        }
         for (level, mesh) in self.arrived.drain(..) {
             renderer.upload_landmark(key(level), &mesh);
             self.held.insert(level, frame);
@@ -238,39 +204,6 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
     let mesh = mesh(&model).map_err(|e| error(&e))?;
     landmarks.borrow_mut().arrived.push((level, mesh));
     Ok(())
-}
-
-async fn fetch_sheet(landmarks: &Shared, n: usize) -> Result<(), JsValue> {
-    let address = {
-        let l = &landmarks.borrow().index.landmarks[n];
-        let paint = l.paint.as_ref().ok_or_else(|| JsValue::from_str("a landmark without a sheet"))?;
-        format!("{}?v={}", paint.path, paint.digest)
-    };
-    let bytes = assets::load_bytes(&address).await?;
-    let sheet = Sheet::decode(&bytes).map_err(|e| JsValue::from_str(&format!("{address}: {e}")))?;
-    let packed = sheet.packed();
-    let sheet = render::paint::Sheet { origin: sheet.plan.origin(), east: sheet.plan.east(), north: sheet.plan.north(), bounds: packed.bounds, words: packed.words };
-    landmarks.borrow_mut().sheets_arrived.push((n, sheet));
-    Ok(())
-}
-
-/// Starts fetching the sheets of the landmarks `wanted` that are not on
-/// their way.
-pub fn request_paint(landmarks: &Shared, wanted: impl IntoIterator<Item = usize>) {
-    for n in wanted {
-        if !landmarks.borrow_mut().sheets_in_flight.insert(n) {
-            continue;
-        }
-        let landmarks = landmarks.clone();
-        wasm_bindgen_futures::spawn_local(async move {
-            let result = fetch_sheet(&landmarks, n).await;
-            let mut l = landmarks.borrow_mut();
-            l.sheets_in_flight.remove(&n);
-            if result.is_err() {
-                l.sheets_failed.insert(n);
-            }
-        });
-    }
 }
 
 /// Starts fetching the levels `wanted` that are not on their way.

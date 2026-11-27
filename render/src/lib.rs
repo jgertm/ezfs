@@ -17,7 +17,6 @@ pub mod bridges;
 mod gpu;
 pub mod landmark;
 pub mod metering;
-pub mod paint;
 pub mod shader;
 pub mod shadow;
 pub mod terrain;
@@ -35,7 +34,7 @@ pub use gpu::{NO_WEBGPU, Renderer, webgpu};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 31] = [
+pub const SHADERS: [&str; 30] = [
     "common",
     "clouds",
     "cloud_noise",
@@ -60,7 +59,6 @@ pub const SHADERS: [&str; 31] = [
     "terrain",
     "aircraft",
     "materials",
-    "paint",
     "parts",
     "landmark",
     "landmark_shadow",
@@ -279,9 +277,6 @@ pub struct View {
     /// The tiles of bridges to draw: the keys they were uploaded under
     /// (`bridges`).
     pub bridges: Vec<u64>,
-    /// The sheets of pavement and paint to lay on the ground, the
-    /// nearest first: the keys they were uploaded under.
-    pub paints: Vec<u64>,
     /// The clouds as the camera sees them now, none for none.
     pub clouds: Option<::clouds::field::Setup>,
     /// How much of the sun's light the clouds let through to the
@@ -385,6 +380,10 @@ pub struct DrawStats {
     /// took along its ray, and towards the light, on average. Counted
     /// with the coverage, and reported with it.
     pub march: Option<[f64; 2]>,
+    /// What one of its fragments ran on average, operations as
+    /// `FragmentCost` counts them, every trip of every loop counted:
+    /// known for the draws of the counted pass, with their coverage.
+    pub work: Option<f64>,
 }
 
 /// How much work a frame asked of the GPU, and how much memory the

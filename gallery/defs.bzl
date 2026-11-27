@@ -30,6 +30,7 @@ def budget(
         shader_operations,
         march_steps,
         light_steps,
+        fragment_work,
         gpu_ms):
     """The most a scene may take, for `gallery`.
 
@@ -46,10 +47,13 @@ def budget(
       bytes_written: bytes of render target a frame's passes write.
       overdraw: how many times over the picture is shaded.
       fragment_operations: shader operations a frame runs.
-      shader_operations: the size of the largest fragment shader.
+      shader_operations: the size of the largest fragment shader, a
+        loop's body once.
       march_steps: the most samples a pixel of the clouds' march may
         take along its ray, on average over the clouds' target.
       light_steps: the same, towards the light.
+      fragment_work: the most operations a fragment of any draw runs on
+        average, every trip of every loop counted.
       gpu_ms: the GPU time predicted for any device that has a
         benchmark in perf/, ms. 16.6 is a frame at 60 a second.
     """
@@ -65,6 +69,7 @@ def budget(
         shader_operations = shader_operations,
         march_steps = march_steps,
         light_steps = light_steps,
+        fragment_work = fragment_work,
         gpu_ms = gpu_ms,
     )
 

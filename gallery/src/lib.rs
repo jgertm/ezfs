@@ -662,13 +662,17 @@ pub struct Budget {
     pub bytes_written: u64,
     pub overdraw: f64,
     pub fragment_operations: u64,
-    /// The largest fragment shader of any draw, in operations.
+    /// The largest fragment shader of any draw, in operations, a loop's
+    /// body once.
     pub shader_operations: u32,
     /// The most samples a pixel of a marching draw may take on average,
     /// along its ray and towards the light: `perf::Draw::march_steps`
     /// and `light_steps`.
     pub march_steps: f64,
     pub light_steps: f64,
+    /// The most operations a fragment of any draw may run on average,
+    /// every trip of every loop counted: `perf::Draw::work`.
+    pub fragment_work: f64,
     /// The longest any device with a benchmark may be predicted to take
     /// over the scene, ms of GPU time: filling its own window where the
     /// benchmark says what that costs, at the picture's size otherwise.
@@ -710,6 +714,9 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
         if draw.march_steps.is_some() || draw.light_steps.is_some() {
             limit(&format!("march_steps of {}", draw.name), draw.march_steps, budget.march_steps);
             limit(&format!("light_steps of {}", draw.name), draw.light_steps, budget.light_steps);
+        }
+        if let Some(work) = draw.work {
+            limit(&format!("fragment_work of {}", draw.name), Some(work), budget.fragment_work);
         }
     }
     for predicted in &record.predicted {
@@ -854,7 +861,7 @@ mod tests {
             samples: 1,
             bytes_written,
         };
-        let draw = |name: &str, pass: &str, operations, coverage| perf::Draw {
+        let draw = |name: &str, pass: &str, operations, coverage: Option<f64>| perf::Draw {
             name: name.into(),
             pass: pass.into(),
             operations,
@@ -862,6 +869,8 @@ mod tests {
             coverage,
             march_steps: None,
             light_steps: None,
+            // The terrain's loops run 50 operations more than its size.
+            work: coverage.filter(|_| name != "tonemap").map(|_| operations as f64 + if name == "terrain" { 50.0 } else { 0.0 }),
         };
         Counts {
             backend: "WebGPU".into(),
@@ -873,6 +882,8 @@ mod tests {
                 draw("terrain", "scene", 150, coverage),
                 draw("sky", "scene", 50, coverage.map(|_| 0.5)),
                 draw("tonemap", "tonemap", 30, Some(1.0)),
+                // A shadow map: no fragment shader, and never counted.
+                draw("shadow", "shadow", 0, None),
             ],
         }
     }
@@ -889,6 +900,7 @@ mod tests {
         shader_operations: 200,
         march_steps: 40.0,
         light_steps: 60.0,
+        fragment_work: 250.0,
         gpu_ms: 16.6,
     };
 
@@ -931,9 +943,10 @@ mod tests {
         let record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
         assert_eq!((record.triangles, record.draw_calls, record.bytes_written), (2_000_001, 201, 60_000));
         assert_eq!(record.overdraw, Some(1.7));
-        // 1.2 times over 1000 pixels at 150 operations, half of them at
-        // 50, and the tone curve once at 30.
-        assert_eq!(record.fragment_operations, Some(180_000 + 25_000 + 30_000));
+        // 1.2 times over 1000 pixels at the 200 operations the terrain
+        // ran, half of them at 50, the tone curve once at its size of
+        // 30, and the shadow map nothing.
+        assert_eq!(record.fragment_operations, Some(240_000 + 25_000 + 30_000));
         assert_eq!(record.predicted, []);
         assert_eq!(check(&record, &BUDGET).over, [] as [String; 0]);
         assert!(check(&record, &BUDGET).notes[0].contains("No benchmark"));
@@ -955,10 +968,11 @@ mod tests {
         named(Budget { memory_mib: 299, ..BUDGET }, "memory_mib");
         named(Budget { bytes_written: 59_999, ..BUDGET }, "bytes_written");
         named(Budget { overdraw: 1.6, ..BUDGET }, "overdraw");
-        named(Budget { fragment_operations: 234_999, ..BUDGET }, "fragment_operations");
+        named(Budget { fragment_operations: 294_999, ..BUDGET }, "fragment_operations");
         named(Budget { shader_operations: 149, ..BUDGET }, "shader_operations of terrain");
+        named(Budget { fragment_work: 199.0, ..BUDGET }, "fragment_work of terrain");
         // At the limit is within it.
-        assert_eq!(over(Budget { triangles: 2_000_001, shader_operations: 150, ..BUDGET }), [] as [String; 0]);
+        assert_eq!(over(Budget { triangles: 2_000_001, shader_operations: 150, fragment_work: 200.0, ..BUDGET }), [] as [String; 0]);
     }
 
     #[test]

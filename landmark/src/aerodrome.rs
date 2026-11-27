@@ -8,8 +8,9 @@
 //!    on, as a bridge's plan does (`girder::Basis`): `measured` in the
 //!    lidar, from the `inventory` (the authority's record), or a
 //!    `rule`, with the rule's source.
-//! 2. `sheet`: the pavement and the paint on it, as flat shapes
-//!    (`paint`), drawn by the terrain's shader on the ground itself.
+//! 2. `pavement`: the pavement and the paint on it, as flat shapes
+//!    (`crate::pavement`), which the paver cuts into the tiles of
+//!    roads and the terrain's shader draws on the ground itself.
 //! 3. `model`: what stands on the ground, buildings and wind cones and
 //!    the beacon, as a mesh at a tolerance (`mesh`).
 //!
@@ -101,7 +102,7 @@
 
 use std::collections::HashMap;
 
-use glam::{DVec2, DVec3, Vec2, Vec3};
+use glam::{DVec2, DVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::airport::{Airport, Building, Line, RoofKind, Runway};
@@ -109,7 +110,7 @@ use crate::faa::FOOT;
 use crate::girder::{Basis, EMBED, Sourced};
 use crate::index::left_out;
 use crate::mesh::{self, Model, Ring, Sweep, Template, TemplateVertex, material};
-use crate::paint::{self, Shape, Sheet};
+use crate::pavement::{self, Area, Mark, Pavement};
 
 pub const FORMAT: u32 = 1;
 
@@ -242,7 +243,7 @@ pub struct Plan {
     pub format: u32,
     pub name: String,
     pub attribution: Vec<String>,
-    /// The surface of the pavement: `paint::kind`.
+    /// The surface of the pavement: `pavement::kind`.
     pub surface: Sourced<u8>,
     pub runways: Vec<RunwayPlan>,
     /// The width of the taxiways' centrelines, m.
@@ -703,7 +704,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         format: FORMAT,
         name: airport.name.clone(),
         attribution: airport.attribution.clone(),
-        surface: inventory(if concrete { paint::kind::CONCRETE } else { paint::kind::ASPHALT }, "the record's surface for the runway, taken for all the pavement: lidar does not tell asphalt from concrete"),
+        surface: inventory(if concrete { pavement::kind::CONCRETE } else { pavement::kind::ASPHALT }, "the record's surface for the runway, taken for all the pavement: lidar does not tell asphalt from concrete"),
         lights: lights(airport, &runways),
         runways,
         taxiway_line: rule(0.5 * FOOT, &format!("{AC}, 4.2.5.1")),
@@ -715,86 +716,45 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
 }
 
 // ---------------------------------------------------------------------
-// The sheet.
+// The pavement.
 
 /// The quadrilateral of a bar in a runway end's frame.
-fn bar_shape(line: &Line, bar: &Bar, kind: u8) -> Shape {
-    let at = |s: f64, o: f64| line.at(s, o).as_vec2();
+fn bar_shape(line: &Line, bar: &Bar, kind: u8) -> Mark {
+    let at = |s: f64, o: f64| line.at(s, o).to_array();
     let [s0, s1] = bar.stations;
     let [o0, o1] = bar.offsets;
     // Anticlockwise seen from above: the right of the line is clockwise
     // from its direction.
-    Shape::quad([at(s0, o1), at(s1, o1), at(s1, o0), at(s0, o0)], kind)
+    Mark { kind, corners: [at(s0, o1), at(s1, o1), at(s1, o0), at(s0, o0)] }
 }
 
 /// A straight stripe from `a` to `b`, `width` wide.
-fn stripe(a: DVec2, b: DVec2, width: f64, kind: u8) -> Shape {
+fn stripe(a: DVec2, b: DVec2, width: f64, kind: u8) -> Mark {
     let left = DVec2::new(-(b - a).y, (b - a).x).normalize_or_zero() * width / 2.0;
-    Shape::quad([(a - left).as_vec2(), (b - left).as_vec2(), (b + left).as_vec2(), (a + left).as_vec2()], kind)
+    Mark { kind, corners: [(a - left).to_array(), (b - left).to_array(), (b + left).to_array(), (a + left).to_array()] }
 }
 
-/// The triangles of a paved area. A side of a triangle is soft where it
-/// is a piece of the outline or of a hole.
-fn paved(area: &crate::airport::Pavement, kind: u8) -> Result<Vec<Shape>, String> {
-    let rings: Vec<&Vec<[f64; 2]>> = std::iter::once(&area.outline).chain(&area.holes).collect();
-    let mut coordinates = Vec::new();
-    let mut holes = Vec::new();
-    // For each corner, its ring and the corners before and after it there.
-    let mut ring_of = Vec::new();
-    for (r, ring) in rings.iter().enumerate() {
-        let first = coordinates.len() / 2;
-        if r > 0 {
-            holes.push(first);
+/// The airport's pavement as measured, of the plan's surface, and the
+/// paint the rules put on it. Each area runs anticlockwise and its
+/// holes clockwise.
+pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
+    use pavement::kind::{WHITE, YELLOW};
+    let ring = |points: &Vec<[f64; 2]>, anticlockwise: bool| {
+        let mut ring = points.clone();
+        if ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
         }
-        for (n, p) in ring.iter().enumerate() {
-            coordinates.extend([p[0], p[1]]);
-            ring_of.push((first + (n + 1) % ring.len(), first + (n + ring.len() - 1) % ring.len()));
+        if (pavement::twice_area(&ring) > 0.0) != anticlockwise {
+            ring.reverse();
         }
-    }
-    let triangles = earcutr::earcut(&coordinates, &holes, 2).map_err(|e| format!("triangulating the pavement: {e:?}"))?;
-    let corner = |n: usize| Vec2::new(coordinates[2 * n] as f32, coordinates[2 * n + 1] as f32);
-    let edge = |a: usize, b: usize| ring_of[a].0 == b || ring_of[a].1 == b;
-    Ok(triangles
-        .chunks(3)
-        .filter_map(|t| {
-            let [mut a, b, mut c] = [t[0], t[1], t[2]];
-            let area = (corner(b) - corner(a)).perp_dot(corner(c) - corner(a));
-            if area == 0.0 {
-                return None;
-            }
-            if area < 0.0 {
-                std::mem::swap(&mut a, &mut c);
-            }
-            Some(Shape::triangle([corner(a), corner(b), corner(c)], kind, [edge(a, b), edge(b, c), edge(c, a)]))
-        })
-        .collect())
-}
-
-/// A paved area with its outline and holes straightened to `tolerance`
-/// and what that leaves too small to show left out: a hole, or the
-/// whole area, less than four tolerances square.
-fn straightened(area: &crate::airport::Pavement, tolerance: f64) -> Option<crate::airport::Pavement> {
-    let ring = |points: &Vec<[f64; 2]>| -> Option<Vec<[f64; 2]>> {
-        let simple: Vec<[f64; 2]> = crate::airport::simplified(&points.iter().map(|p| DVec2::from_array(*p)).collect::<Vec<_>>(), tolerance).iter().map(|p| p.to_array()).collect();
-        (simple.len() >= 3 && crate::airport::area(&simple).abs() >= 16.0 * tolerance * tolerance).then_some(simple)
+        ring
     };
-    Some(crate::airport::Pavement { outline: ring(&area.outline)?, holes: area.holes.iter().filter_map(ring).collect() })
-}
-
-pub fn sheet(airport: &Airport, plan: &Plan) -> Result<Sheet, String> {
-    use paint::kind::{WHITE, YELLOW};
+    let areas = airport
+        .pavement
+        .iter()
+        .map(|area| Area { kind: plan.surface.value, outline: ring(&area.outline, true), holes: area.holes.iter().map(|hole| ring(hole, false)).collect() })
+        .collect();
     let mut shapes = Vec::new();
-    // The pavement, once for each tolerance: the two finest levels
-    // take it as traced, each level above its own (`paint::tolerance`).
-    for area in &airport.pavement {
-        shapes.extend(paved(area, plan.surface.value)?.into_iter().map(|shape| Shape { levels: 0b00011, ..shape }));
-        for level in 2..=paint::LEVELS {
-            if let Some(coarse) = straightened(area, paint::tolerance(level)) {
-                shapes.extend(paved(&coarse, plan.surface.value)?.into_iter().map(|shape| Shape { levels: 1 << level, ..shape }));
-            }
-        }
-    }
-    let paved_shapes = shapes.len();
     // Taxiway lines first: a runway's markings go over them.
     for taxiway in &airport.taxiways {
         for pair in taxiway.line.windows(2) {
@@ -849,11 +809,11 @@ pub fn sheet(airport: &Airport, plan: &Plan) -> Result<Sheet, String> {
                     // across the arm.
                     let w = end.chevron_width * std::f64::consts::SQRT_2;
                     for side in [-1.0, 1.0] {
-                        let at = |s: f64, o: f64| line.at(s, side * o).as_vec2();
+                        let at = |s: f64, o: f64| line.at(s, side * o);
                         let corners = [at(point, 0.0), at(point - half, half), at(point - half - w, half), at(point - w, 0.0)];
                         // Mirrored, the corners run the other way round.
                         let corners = if side > 0.0 { [corners[3], corners[2], corners[1], corners[0]] } else { corners };
-                        shapes.push(Shape::quad(corners, YELLOW));
+                        shapes.push(Mark { kind: YELLOW, corners: corners.map(|c| c.to_array()) });
                     }
                 }
             }
@@ -865,27 +825,20 @@ pub fn sheet(airport: &Airport, plan: &Plan) -> Result<Sheet, String> {
                 let scale = FOOT * end.designator_scale;
                 for quad in strokes {
                     // The character's own right is the pilot's.
-                    let corners = quad.map(|[x, y]| line.at(at.stations[0] + y * scale, at.offsets[0] + x * scale).as_vec2());
-                    shapes.push(Shape::quad(corners, WHITE));
+                    let corners = quad.map(|[x, y]| line.at(at.stations[0] + y * scale, at.offsets[0] + x * scale));
+                    shapes.push(Mark { kind: WHITE, corners: corners.map(|c| c.to_array()) });
                 }
             }
         }
     }
-    // Paint is left out of the lists whose samples are too large to
-    // show it: those whose tolerance is more than its longer side.
-    for shape in &mut shapes[paved_shapes..] {
-        let longer = (shape.corners[1] - shape.corners[0]).length().max((shape.corners[2] - shape.corners[1]).length()) as f64;
-        shape.levels = (0..=paint::LEVELS).filter(|&level| paint::tolerance(level) <= longer).fold(0, |bits, level| bits | 1 << level);
-    }
-    // Anticlockwise, every one: `Shape::cover` takes the inside to be
-    // on the left.
+    // Anticlockwise, every one: the paver takes the inside of a mark
+    // to be on the left of its sides.
     for shape in &shapes {
-        let [a, b, c, d] = shape.corners;
-        if (b - a).perp_dot(c - a) + (c - a).perp_dot(d - a) < 0.0 {
-            return Err(format!("a shape of kind {} runs clockwise", shape.kind));
+        if pavement::twice_area(&shape.corners) <= 0.0 {
+            return Err(format!("a mark of kind {} runs clockwise", shape.kind));
         }
     }
-    Ok(Sheet { plan: airport.plan, shapes })
+    Ok(Pavement { plan: airport.plan, height: airport.elevation, areas, marks: shapes })
 }
 
 // ---------------------------------------------------------------------
@@ -1162,9 +1115,9 @@ pub fn model(airport: &Airport, plan: &Plan, tolerance: f64) -> Result<Model, St
     Ok(Model { origin, tolerance: tolerance as f32, lines: Vec::new(), templates: maker.templates, sweeps: maker.sweeps }.rounded())
 }
 
-/// A box that holds the model at every level and the sheet: its middle
-/// and three half-axes, east, north and up.
-pub fn bounds(airport: &Airport, sheet: &Sheet, finest: &mesh::Mesh) -> (DVec3, [DVec3; 3]) {
+/// A box that holds the model at every level and the pavement: its
+/// middle and three half-axes, east, north and up.
+pub fn bounds(airport: &Airport, pavement: &Pavement, finest: &mesh::Mesh) -> (DVec3, [DVec3; 3]) {
     let plan = &airport.plan;
     let mut low = DVec3::splat(f64::INFINITY);
     let mut high = DVec3::splat(f64::NEG_INFINITY);
@@ -1172,7 +1125,7 @@ pub fn bounds(airport: &Airport, sheet: &Sheet, finest: &mesh::Mesh) -> (DVec3, 
         let p = plan.of(finest.origin + vertex.position.as_dvec3());
         (low, high) = (low.min(p), high.max(p));
     }
-    let [west, south, east, north] = sheet.bounds().map(|b| b as f64);
+    let [west, south, east, north] = pavement.bounds();
     let ground = plan.of(airport.position([0.0, 0.0], airport.elevation)).z;
     (low, high) = (low.min(DVec3::new(west, south, ground - 2.0)), high.max(DVec3::new(east, north, ground + 2.0)));
     let middle = (low + high) / 2.0;

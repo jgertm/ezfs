@@ -1,5 +1,7 @@
 //! A tile of roads: every line that comes within reach of one tile of
-//! the quadtree, at that tile's level of detail.
+//! the quadtree, at that tile's level of detail; and the areas of
+//! pavement and the marks of paint that are not lines, an airport's
+//! aprons, runways and markings.
 //!
 //! # Coordinates
 //!
@@ -10,6 +12,12 @@
 //! hold has the same place in both. At level 13 a step is 0.15 m.
 //! Lines run on past the tile's edges as far as they matter to it;
 //! such points lie below 0 or above `UNITS`.
+//!
+//! Areas and marks are on a lattice `FINE` times finer, 2.3 mm at level
+//! 13: a marking's edge is where the standard puts it to a millimetre,
+//! which 0.15 m would not hold for a stripe a foot wide, and stays put
+//! within a quarter of the smallest pixel the eye of an aircraft on the
+//! runway sees it with.
 //!
 //! # The file
 //!
@@ -49,6 +57,35 @@
 //! | varint | number of points                                           |
 //! | varints| each point's east and north, as differences from the point before; the first from the last point of the line before, or from 0, 0 |
 //!
+//! Then the number of areas and each area, a paved surface of any
+//! outline, with holes:
+//!
+//! | size   | content                                                    |
+//! |--------|------------------------------------------------------------|
+//! | 1      | surface (`Surface`)                                        |
+//! | 1      | the coarsest level the area is in                          |
+//! | varint | number of versions; then each version, finest first:      |
+//! | 1      | the coarsest depth of the shader's table it serves (`grid`) |
+//! | varint | number of rings, then each ring: its number of points, and each point's east and north on the fine lattice, as differences from the point before, the first of the tile's areas from 0, 0 |
+//!
+//! A ring does not repeat its first point. The outline runs
+//! anticlockwise and holes clockwise, so the pavement is on the left of
+//! every side. Areas do not overlap. A version is the outline
+//! straightened for the depths it serves (`grid::tolerance`); the first
+//! serves the finest depth, and each the depths from its own coarsest
+//! to the one before the previous version's coarsest. A version with
+//! no rings leaves the area out of those depths.
+//!
+//! Then the number of marks and each mark, a convex quadrilateral of
+//! paint, anticlockwise, laid over the areas in the order they come:
+//!
+//! | size   | content                                                    |
+//! |--------|------------------------------------------------------------|
+//! | 1      | colour (`Paint`)                                           |
+//! | 1      | the coarsest level the mark is in                          |
+//! | 1      | the coarsest depth it is listed at                         |
+//! | varints| its four corners, east and north on the fine lattice, as differences from the corner before, the first from the last corner of the mark before or from 0, 0 |
+//!
 //! `chain` is the same number for ways that run on into each other
 //! (`paver`), numbered within the tile: the shader lets a road's paint
 //! stop where another chain crosses it, and not where one way of a
@@ -65,11 +102,69 @@ use crate::class::{Class, Surface};
 use crate::rules::Style;
 
 const MAGIC: &[u8; 4] = b"FSRD";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const HEADER: usize = 20;
 
 /// Lattice steps along a tile's side.
 pub const UNITS: i32 = 16384;
+
+/// Steps of the fine lattice, which areas and marks are on, to one of
+/// the lattice.
+pub const FINE: i32 = 64;
+
+/// A colour of paint laid on an area. The numbers are the file's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Paint {
+    White = 0,
+    Yellow = 1,
+    /// The border round a marking on light pavement.
+    Black = 2,
+}
+
+impl Paint {
+    pub fn from_u8(n: u8) -> Option<Paint> {
+        [Paint::White, Paint::Yellow, Paint::Black].get(n as usize).copied()
+    }
+}
+
+/// One outline of an area, straightened for some depths of the
+/// shader's table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Version {
+    /// The coarsest depth it serves (`grid`).
+    pub coarsest: u8,
+    /// Outline anticlockwise, holes clockwise, on the fine lattice.
+    pub rings: Vec<Vec<[i32; 2]>>,
+}
+
+/// A paved surface of any outline: an apron, a runway.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Area {
+    pub surface: Surface,
+    pub min_level: u8,
+    /// Finest first.
+    pub versions: Vec<Version>,
+}
+
+/// A convex quadrilateral of paint: a stripe, a bar, a stroke of a
+/// number.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub paint: Paint,
+    pub min_level: u8,
+    /// The coarsest depth of the shader's table that lists it.
+    pub coarsest: u8,
+    /// Anticlockwise, on the fine lattice.
+    pub corners: [[i32; 2]; 4],
+}
+
+impl Area {
+    /// The version that serves `depth`, if one does.
+    pub fn version(&self, depth: u8) -> Option<&Version> {
+        self.versions.iter().find(|version| version.coarsest <= depth)
+    }
+}
 
 /// Which of a line's numbers its way's tags gave; the others are
 /// rules (`rules`).
@@ -104,6 +199,35 @@ pub struct Line {
 pub struct RoadTile {
     pub id: TileId,
     pub lines: Vec<Line>,
+    pub areas: Vec<Area>,
+    pub marks: Vec<Mark>,
+}
+
+/// Whether a point is inside rings, by the parity of the sides a ray
+/// from it eastwards crosses: a side holds the points of its southern
+/// end and not of its northern, so a corner on the ray is counted once.
+pub fn inside(rings: &[Vec<[f64; 2]>], p: [f64; 2]) -> bool {
+    let mut odd = false;
+    for ring in rings {
+        for n in 0..ring.len() {
+            let (a, b) = (ring[n], ring[(n + 1) % ring.len()]);
+            if (a[1] > p[1]) != (b[1] > p[1]) {
+                let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                if x > p[0] {
+                    odd = !odd;
+                }
+            }
+        }
+    }
+    odd
+}
+
+/// Whether a point is in a convex quadrilateral given anticlockwise.
+pub fn in_quad(corners: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
+    (0..4).all(|n| {
+        let (a, b) = (corners[n], corners[(n + 1) % 4]);
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0.0
+    })
 }
 
 /// Degrees to a lattice step at a level.
@@ -144,6 +268,11 @@ pub fn tolerance(level: u8) -> f64 {
 }
 
 impl RoadTile {
+    /// A tile with nothing in it.
+    pub fn empty(id: TileId) -> RoadTile {
+        RoadTile { id, lines: Vec::new(), areas: Vec::new(), marks: Vec::new() }
+    }
+
     /// The lattice coordinates of the tile's south-west corner.
     pub fn corner(id: TileId) -> [i64; 2] {
         [id.x as i64 * UNITS as i64, id.y as i64 * UNITS as i64]
@@ -201,6 +330,32 @@ impl RoadTile {
         found
     }
 
+    /// A latitude and longitude on the tile's fine lattice.
+    pub fn fine_place(&self, lat: f64, lon: f64) -> [f64; 2] {
+        self.place(lat, lon).map(|v| v * FINE as f64)
+    }
+
+    /// The surface of the area a point is on, as the finest version of
+    /// each area has it.
+    pub fn paved(&self, lat: f64, lon: f64) -> Option<Surface> {
+        let p = self.fine_place(lat, lon);
+        self.areas
+            .iter()
+            .find(|area| {
+                area.versions.first().is_some_and(|version| {
+                    let rings: Vec<Vec<[f64; 2]>> = version.rings.iter().map(|ring| ring.iter().map(|q| [q[0] as f64, q[1] as f64]).collect()).collect();
+                    inside(&rings, p)
+                })
+            })
+            .map(|area| area.surface)
+    }
+
+    /// The colour of the uppermost mark at a point, if one is there.
+    pub fn painted(&self, lat: f64, lon: f64) -> Option<Paint> {
+        let p = self.fine_place(lat, lon);
+        self.marks.iter().rev().find(|mark| in_quad(&mark.corners.map(|c| [c[0] as f64, c[1] as f64]), p)).map(|mark| mark.paint)
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         let twentieth = |m: f32| (m * 20.0).round();
         let description = |line: &Line| {
@@ -238,6 +393,36 @@ impl RoadTile {
                     varint(&mut body, zigzag(point[axis] as i64 - last[axis] as i64));
                 }
                 last = *point;
+            }
+        }
+        let point = |body: &mut Vec<u8>, last: &mut [i32; 2], p: [i32; 2]| {
+            for axis in 0..2 {
+                varint(body, zigzag(p[axis] as i64 - last[axis] as i64));
+            }
+            *last = p;
+        };
+        let mut last = [0i32; 2];
+        varint(&mut body, self.areas.len() as u64);
+        for area in &self.areas {
+            body.extend([area.surface as u8, area.min_level]);
+            varint(&mut body, area.versions.len() as u64);
+            for version in &area.versions {
+                body.push(version.coarsest);
+                varint(&mut body, version.rings.len() as u64);
+                for ring in &version.rings {
+                    varint(&mut body, ring.len() as u64);
+                    for p in ring {
+                        point(&mut body, &mut last, *p);
+                    }
+                }
+            }
+        }
+        let mut last = [0i32; 2];
+        varint(&mut body, self.marks.len() as u64);
+        for mark in &self.marks {
+            body.extend([mark.paint as u8, mark.min_level, mark.coarsest]);
+            for p in mark.corners {
+                point(&mut body, &mut last, p);
             }
         }
         let mut file = Vec::with_capacity(HEADER + body.len() / 2);
@@ -307,10 +492,55 @@ impl RoadTile {
             }
             lines.push(Line { chain, start, points, ..description.clone() });
         }
-        if read.at != body.len() {
-            return Err("corrupt: bytes after the last line".into());
+        let point = |read: &mut Reader, last: &mut [i64; 2]| -> Result<[i32; 2], String> {
+            for slot in last.iter_mut() {
+                *slot += unzigzag(read.varint()?);
+            }
+            match [i32::try_from(last[0]), i32::try_from(last[1])] {
+                [Ok(east), Ok(north)] => Ok([east, north]),
+                _ => Err("corrupt: a point is off the lattice".into()),
+            }
+        };
+        let mut last = [0i64; 2];
+        let count = read.varint()? as usize;
+        let mut areas = Vec::with_capacity(count.min(1 << 16));
+        for _ in 0..count {
+            let [surface, min_level] = read.take::<2>()?;
+            let surface = Surface::from_u8(surface).ok_or(format!("unknown surface {surface}"))?;
+            let versions_count = read.varint()? as usize;
+            let mut versions = Vec::with_capacity(versions_count.min(64));
+            for _ in 0..versions_count {
+                let [coarsest] = read.take::<1>()?;
+                let rings_count = read.varint()? as usize;
+                let mut rings = Vec::with_capacity(rings_count.min(1 << 16));
+                for _ in 0..rings_count {
+                    let points_count = read.varint()? as usize;
+                    let mut ring = Vec::with_capacity(points_count.min(1 << 16));
+                    for _ in 0..points_count {
+                        ring.push(point(&mut read, &mut last)?);
+                    }
+                    rings.push(ring);
+                }
+                versions.push(Version { coarsest, rings });
+            }
+            areas.push(Area { surface, min_level, versions });
         }
-        Ok(RoadTile { id, lines })
+        let mut last = [0i64; 2];
+        let count = read.varint()? as usize;
+        let mut marks = Vec::with_capacity(count.min(1 << 16));
+        for _ in 0..count {
+            let [paint, min_level, coarsest] = read.take::<3>()?;
+            let paint = Paint::from_u8(paint).ok_or(format!("unknown paint {paint}"))?;
+            let mut corners = [[0; 2]; 4];
+            for corner in &mut corners {
+                *corner = point(&mut read, &mut last)?;
+            }
+            marks.push(Mark { paint, min_level, coarsest, corners });
+        }
+        if read.at != body.len() {
+            return Err("corrupt: bytes after the last mark".into());
+        }
+        Ok(RoadTile { id, lines, areas, marks })
     }
 }
 
@@ -377,7 +607,39 @@ pub(crate) mod tests {
     }
 
     pub fn tile(lines: Vec<Line>) -> RoadTile {
-        RoadTile { id: TileId::containing(13, 37.4611, -122.115), lines }
+        RoadTile { lines, ..RoadTile::empty(TileId::containing(13, 37.4611, -122.115)) }
+    }
+
+    /// Where `apron` has its south-west corner, on the lattice.
+    pub const APRON: [i32; 2] = [3750, 5625];
+
+    /// A square apron 200 m across with a square hole in it, in two
+    /// versions, and a stripe of white paint on it and a yellow one
+    /// beside.
+    pub fn apron() -> RoadTile {
+        let mut tile = tile(Vec::new());
+        let metres = tile.metres(tile.id.south() + tile.id.size() / 2.0);
+        // Fine-lattice steps to a metre, east and north.
+        let per = [FINE as f64 / metres[0], FINE as f64 / metres[1]];
+        let at = |e: f64, n: f64| [(APRON[0] as f64 * FINE as f64 + e * per[0]).round() as i32, (APRON[1] as f64 * FINE as f64 + n * per[1]).round() as i32];
+        let square = |lo: f64, hi: f64, clockwise: bool| {
+            let mut ring = vec![at(lo, lo), at(hi, lo), at(hi, hi), at(lo, hi)];
+            if clockwise {
+                ring.reverse();
+            }
+            ring
+        };
+        tile.areas.push(Area {
+            surface: Surface::Concrete,
+            min_level: 9,
+            versions: vec![
+                Version { coarsest: 6, rings: vec![square(0.0, 200.0, false), square(80.0, 120.0, true)] },
+                Version { coarsest: 0, rings: vec![square(0.0, 200.0, false)] },
+            ],
+        });
+        tile.marks.push(Mark { paint: Paint::White, min_level: 11, coarsest: 4, corners: [at(20.0, 49.85), at(60.0, 49.85), at(60.0, 50.15), at(20.0, 50.15)] });
+        tile.marks.push(Mark { paint: Paint::Yellow, min_level: 12, coarsest: 6, corners: [at(30.0, 10.0), at(31.0, 10.0), at(31.0, 40.0), at(30.0, 40.0)] });
+        tile
     }
 
     #[test]
@@ -392,8 +654,31 @@ pub(crate) mod tests {
         motorway.start = 1234.5;
         let tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]])]);
         assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
-        let empty = RoadTile { id: tile.id, lines: Vec::new() };
+        let empty = RoadTile::empty(tile.id);
         assert_eq!(RoadTile::decode(&empty.encode()), Ok(empty));
+        let apron = apron();
+        assert_eq!(RoadTile::decode(&apron.encode()), Ok(apron));
+    }
+
+    #[test]
+    fn a_point_is_paved_inside_an_outline_and_not_in_its_holes() {
+        let tile = apron();
+        let metres = tile.metres(tile.id.south() + tile.id.size() / 2.0);
+        let (lat0, lon0) = tile.position(APRON);
+        let at = |e: f64, n: f64| (lat0 + n / metres_per_degree(lat0)[1], lon0 + e / metres_per_degree(lat0)[0]);
+        let _ = metres;
+        let paved = |e: f64, n: f64| {
+            let (lat, lon) = at(e, n);
+            tile.paved(lat, lon)
+        };
+        assert_eq!(paved(10.0, 10.0), Some(Surface::Concrete));
+        assert_eq!(paved(100.0, 100.0), None);
+        assert_eq!(paved(-1.0, 10.0), None);
+        assert_eq!(paved(199.0, 199.0), Some(Surface::Concrete));
+        let (lat, lon) = at(40.0, 50.0);
+        assert_eq!(tile.painted(lat, lon), Some(Paint::White));
+        let (lat, lon) = at(40.0, 51.0);
+        assert_eq!(tile.painted(lat, lon), None);
     }
 
     #[test]

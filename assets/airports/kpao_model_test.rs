@@ -1,22 +1,23 @@
-//! Holds what is drawn of Palo Alto's airport, its plan, its sheet of
-//! pavement and paint and what stands on it at every level of detail,
-//! to the description they were made from, to the FAA's figures and its
+//! Holds what is drawn of Palo Alto's airport, its plan, its pavement
+//! and paint and what stands on it at every level of detail, to the
+//! description they were made from, to the FAA's figures and its
 //! marking standard, and to a flight: an aircraft that rolls the length
-//! of the runway on the terrain the simulator draws, on pavement all
-//! the way.
+//! of the runway on the terrain the simulator draws, on the pavement the
+//! tiles of roads draw there all the way.
 
 use std::cell::RefCell;
 use std::fs;
 
 use built::index;
-use glam::{DVec2, DVec3, Vec2};
+use roads_built as roads;
+use glam::{DVec2, DVec3};
 use landmark::aerodrome::{Plan, character};
 use landmark::airport::{Airport, RoofKind};
 use landmark::faa::FOOT;
 use landmark::girder::Basis;
 use landmark::index::{Entry, Index, left_out};
 use landmark::mesh::{Mesh, Model, material};
-use landmark::paint::{self, Sheet, kind};
+use landmark::pavement::{Mark, Pavement, kind};
 use session::flight::Flight;
 use session::pilot::{self, FRAME, Wanted, World};
 use sim::{Aircraft, Earth};
@@ -39,13 +40,8 @@ fn entry() -> Entry {
     index.landmarks.into_iter().find(|l| l.name == "PALO ALTO airport").expect("the airport is listed")
 }
 
-fn sheet() -> Sheet {
-    let paint = entry().paint.expect("the airport has a sheet");
-    let bytes = fs::read(&paint.path).unwrap_or_else(|e| panic!("{}: {e}", paint.path));
-    assert_eq!((bytes.len() as u64, landmark::index::digest(&bytes)), (paint.bytes, paint.digest));
-    let sheet = Sheet::decode(&bytes).unwrap();
-    assert_eq!(sheet.shapes.len() as u64, paint.shapes);
-    sheet
+fn pavement() -> Pavement {
+    Pavement::from_json(&read("assets/airports/kpao.pavement.json")).unwrap()
 }
 
 /// Every level as the page reads it: finest first.
@@ -64,24 +60,30 @@ fn levels() -> Vec<(f64, Mesh)> {
         .collect()
 }
 
-/// The white or yellow shapes whose middles are in a box of a runway
+/// The white or yellow marks whose middles are in a box of a runway
 /// end's frame.
-fn painted(sheet: &Sheet, line: &landmark::airport::Line, colour: u8, stations: [f64; 2], offsets: [f64; 2]) -> Vec<paint::Shape> {
-    sheet
-        .finest()
+fn painted(pavement: &Pavement, line: &landmark::airport::Line, colour: u8, stations: [f64; 2], offsets: [f64; 2]) -> Vec<Mark> {
+    pavement
+        .marks
+        .iter()
         .filter(|s| s.kind == colour)
         .filter(|s| {
-            let middle = s.corners.iter().fold(Vec2::ZERO, |sum, c| sum + *c) / 4.0;
-            let (station, offset) = line.of(middle.as_dvec2());
+            let (station, offset) = line.of(s.middle());
             station >= stations[0] && station <= stations[1] && offset >= offsets[0] && offset <= offsets[1]
         })
         .copied()
         .collect()
 }
 
+/// A mark's sides, the first and the second.
+fn sides(mark: &Mark) -> (f64, f64) {
+    let c = mark.corners.map(DVec2::from_array);
+    ((c[1] - c[0]).length(), (c[2] - c[1]).length())
+}
+
 #[test]
 fn the_runway_is_marked_as_the_standard_marks_it() {
-    let (airport, plan, sheet) = (airport(), plan(), sheet());
+    let (airport, plan, pavement) = (airport(), plan(), pavement());
     let runway = &airport.runways[0];
     let marked = &plan.runways[0];
     let line = runway.line();
@@ -123,7 +125,7 @@ fn the_runway_is_marked_as_the_standard_marks_it() {
         }
     }
 
-    // The designators, in the sheet: at each end the end's own number,
+    // The designators, in the pavement's paint: at each end the end's own number,
     // its foot towards the threshold and its first numeral on the left
     // of an aircraft landing there.
     for (n, end) in marked.ends.iter().enumerate() {
@@ -137,9 +139,8 @@ fn the_runway_is_marked_as_the_standard_marks_it() {
             assert!((at.stations[0] - foot).abs() < 1e-9 && (at.stations[1] - foot - 60.0 * FOOT).abs() < 1e-9, "runway {}: {at:?}", end.id);
             assert!(at.offsets[0] > left_edge && at.offsets[1] <= half - 2.0 * FOOT && at.offsets[0] >= -half + 2.0 * FOOT);
             left_edge = at.offsets[1];
-            // Every stroke of the character is in the sheet, white, in
-            // its box.
-            let strokes = painted(&sheet, &from_end, kind::WHITE, at.stations, at.offsets);
+            // Every stroke of the character is painted, white, in its box.
+            let strokes = painted(&pavement, &from_end, kind::WHITE, at.stations, at.offsets);
             assert_eq!(strokes.len(), character(*c).unwrap().1.len(), "runway {}: the strokes of {c}", end.id);
         }
         // 13 is 7 + 15 + 20 ft across, 31 the same the other way round.
@@ -158,34 +159,35 @@ fn the_runway_is_marked_as_the_standard_marks_it() {
     let lengths: Vec<f64> = stripes.iter().map(|s| (s[1] - s[0]) / FOOT).collect();
     assert!(lengths[..4].iter().chain(&lengths[7..]).all(|l| (l - 120.0).abs() < 1e-6), "{lengths:?}");
     assert!(lengths[4..7].iter().all(|l| (80.0..120.0).contains(l)), "{lengths:?}");
-    let on_line = painted(&sheet, &line, kind::WHITE, [stripes[0][0], stripes[10][1]], [-0.3, 0.3]);
+    let on_line = painted(&pavement, &line, kind::WHITE, [stripes[0][0], stripes[10][1]], [-0.3, 0.3]);
     assert_eq!(on_line.len(), 11);
 }
 
 #[test]
-fn the_runway_in_the_sheet_is_the_records() {
-    let (airport, sheet) = (airport(), sheet());
+fn the_runway_in_the_pavement_is_the_records() {
+    let (airport, pavement) = (airport(), pavement());
     let runway = &airport.runways[0];
     let line = runway.line();
-    // Heading, length and width, from the sheet alone: the pavement
+    // Heading, length and width, from the pavement alone: the pavement
     // across the published line at every 10 m is as wide as published
     // to half a metre, and ends where the lidar has its end.
-    let edge = |station: f64, sign: f64| (0..400).map(|n| n as f64 * 0.05).find(|o| sheet.paved(line.at(station, sign * o)).is_none()).unwrap_or(20.0);
+    let edge = |station: f64, sign: f64| (0..400).map(|n| n as f64 * 0.05).find(|o| pavement.paved(line.at(station, sign * o)).is_none()).unwrap_or(20.0);
     let mut widths: Vec<f64> = (2..73).map(|n| edge(n as f64 * 10.0, -1.0) + edge(n as f64 * 10.0, 1.0)).collect();
     widths.sort_by(f64::total_cmp);
     let width = widths[widths.len() / 2];
     assert!((width - runway.width).abs() < 0.5, "{width} m of pavement across the runway, {} m published", runway.width);
     assert!((width - 70.0 * FOOT).abs() < 0.5);
     // It is asphalt, as the record says.
-    assert_eq!(sheet.paved(line.at(300.0, 3.0)), Some(kind::ASPHALT));
+    assert_eq!(pavement.paved(line.at(300.0, 3.0)), Some(kind::ASPHALT));
     // The white bars across it are 2,441 ft apart between their outer
     // edges, on the bearing the record gives: 142 degrees true.
-    let bars: Vec<DVec2> = sheet
-        .finest()
+    let bars: Vec<DVec2> = pavement
+        .marks
+        .iter()
         .filter(|s| s.kind == kind::WHITE)
-        .filter(|s| ((s.corners[1] - s.corners[0]).length().max((s.corners[2] - s.corners[1]).length()) as f64 - runway.width).abs() < 0.05)
-        .filter(|s| (s.corners[1] - s.corners[0]).length().min((s.corners[2] - s.corners[1]).length()) < 4.0)
-        .map(|s| (s.corners.iter().fold(Vec2::ZERO, |sum, c| sum + *c) / 4.0).as_dvec2())
+        .filter(|s| (sides(s).0.max(sides(s).1) - runway.width).abs() < 0.05)
+        .filter(|s| sides(s).0.min(sides(s).1) < 4.0)
+        .map(Mark::middle)
         .collect();
     assert_eq!(bars.len(), 2);
     let between = bars[0].distance(bars[1]) + 10.0 * FOOT;
@@ -193,44 +195,40 @@ fn the_runway_in_the_sheet_is_the_records() {
     let along = (bars[1] - bars[0]).normalize();
     let bearing = along.x.atan2(along.y).to_degrees().rem_euclid(180.0);
     assert!((bearing - 142.0).abs() < 0.5, "{bearing}");
-    // In space the sheet's plan is the airport's, and its origin is
+    // In space the pavement's plan is the airport's, and its origin is
     // under the published reference point.
     let reference = geodesy::from_ecef(DVec3::from_array(airport.reference));
-    let origin = geodesy::from_ecef(sheet.plan.origin());
+    let origin = geodesy::from_ecef(pavement.plan.origin());
     assert!((reference.lat - origin.lat).abs() < 1e-12 && (reference.lon - origin.lon).abs() < 1e-12 && origin.height.abs() < 1e-6);
 }
 
 #[test]
 fn paint_is_on_pavement_and_holds_are_across_their_taxiways() {
-    let (airport, plan, sheet) = (airport(), plan(), sheet());
-    // Every painted shape has pavement under its middle but the tips
-    // of a chevron on a pad narrower than the runway.
-    let painted: Vec<_> = sheet.finest().filter(|s| !kind::paved(s.kind)).collect();
-    let on = painted.iter().filter(|s| sheet.paved((s.corners.iter().fold(Vec2::ZERO, |sum, c| sum + *c) / 4.0).as_dvec2()).is_some()).count();
-    assert!(painted.len() > 300 && on as f64 >= 0.97 * painted.len() as f64, "{on} of {} painted shapes are on pavement", painted.len());
-    // The pavement's triangles are the description's areas: as much
-    // area, to a thousandth.
-    let area: f64 = sheet.finest().filter(|s| kind::paved(s.kind)).map(|s| ((s.corners[1] - s.corners[0]).perp_dot(s.corners[2] - s.corners[0]) / 2.0) as f64).sum();
+    let (airport, plan, pavement) = (airport(), plan(), pavement());
+    // Every mark has pavement under its middle but the tips of a
+    // chevron on a pad narrower than the runway.
+    let on = pavement.marks.iter().filter(|s| pavement.paved(s.middle()).is_some()).count();
+    assert!(pavement.marks.len() > 300 && on as f64 >= 0.97 * pavement.marks.len() as f64, "{on} of {} marks are on pavement", pavement.marks.len());
+    // The pavement's areas are the description's: as much area, to a
+    // millionth.
+    let area: f64 = pavement.areas.iter().map(|a| a.area()).sum();
     let described: f64 = airport.pavement.iter().map(|p| p.area()).sum();
-    assert!((area / described - 1.0).abs() < 1e-3, "{area} m² in the sheet, {described} m² described");
+    assert!((area / described - 1.0).abs() < 1e-6, "{area} m² of pavement, {described} m² described");
     // And cover the same ground: of points every 7 m over the airport,
-    // each is paved in the sheet if and only if it is in the description.
-    let [west, south, east, north] = sheet.bounds().map(|b| b as f64);
+    // each is paved if and only if it is in the description.
+    let [west, south, east, north] = pavement.bounds();
     let mut differing = 0;
     let mut y = south;
     while y < north {
         let mut x = west;
         while x < east {
             let p = DVec2::new(x, y);
-            differing += (sheet.paved(p).is_some() != airport.pavement.iter().any(|a| a.contains(p))) as usize;
+            differing += (pavement.paved(p).is_some() != airport.pavement.iter().any(|a| a.contains(p))) as usize;
             x += 7.0;
         }
         y += 7.0;
     }
-    // But a few: where a straightened outline crosses itself by
-    // centimetres, the triangles and the even-odd rule differ, and a
-    // float of the sheet may fall the other side of an edge.
-    assert!(differing <= 40, "{differing} points paved in one and not the other");
+    assert_eq!(differing, 0, "points paved in one and not the other");
 
     // Holding positions: pattern A, the solid lines away from the
     // runway and the broken ones towards it, right across the pavement,
@@ -246,79 +244,23 @@ fn paint_is_on_pavement_and_holds_are_across_their_taxiways() {
         assert!((3.0..40.0).contains(&(left + right)), "a taxiway {} m wide at its holding position", left + right);
         let across = DVec2::new(-towards.y, towards.x);
         let near = |from: DVec2, to: DVec2| {
-            sheet.finest().filter(|s| s.kind == kind::YELLOW).filter(move |s| {
-                let middle = (s.corners.iter().fold(Vec2::ZERO, |sum, c| sum + *c) / 4.0).as_dvec2();
+            pavement.marks.iter().filter(|s| s.kind == kind::YELLOW).filter(move |s| {
+                let middle = s.middle();
                 let (along, side) = ((middle - p).dot(towards), (middle - p).dot(across));
                 along >= from.x && along <= to.x && side >= from.y && side <= to.y
             })
         };
         // Two solid lines behind the mapped place, each one shape as
         // long as the taxiway is wide; dashes ahead of it.
-        let solid: Vec<_> = near(DVec2::new(-3.5 * FOOT, -right - 1.0), DVec2::new(-0.5 * FOOT, left + 1.0)).filter(|s| (s.corners[1] - s.corners[0]).length() > 2.5).collect();
+        let solid: Vec<_> = near(DVec2::new(-3.5 * FOOT, -right - 1.0), DVec2::new(-0.5 * FOOT, left + 1.0)).filter(|s| sides(s).0 > 2.5).collect();
         assert_eq!(solid.len(), 2);
-        let dashes = near(DVec2::new(0.5 * FOOT, -right - 1.0), DVec2::new(3.5 * FOOT, left + 1.0)).filter(|s| ((s.corners[1] - s.corners[0]).length() as f64 - 3.0 * FOOT).abs() < 1e-3).count();
+        let dashes = near(DVec2::new(0.5 * FOOT, -right - 1.0), DVec2::new(3.5 * FOOT, left + 1.0)).filter(|s| (sides(s).0 - 3.0 * FOOT).abs() < 1e-3).count();
         assert!(dashes >= 4 && dashes % 2 == 0, "{dashes} dashes");
     }
     // A yellow line along every mapped taxiway.
-    let lines = sheet.finest().filter(|s| s.kind == kind::YELLOW && ((s.corners[3] - s.corners[0]).length() as f64 - plan.taxiway_line.value).abs() < 1e-3).count();
+    let lines = pavement.marks.iter().filter(|s| s.kind == kind::YELLOW && (DVec2::from_array(s.corners[3]).distance(DVec2::from_array(s.corners[0])) - plan.taxiway_line.value).abs() < 1e-3).count();
     let pieces: usize = airport.taxiways.iter().map(|t| t.line.len() - 1).sum();
     assert!(lines >= pieces, "{lines} pieces of taxiway line for {pieces} mapped");
-}
-
-#[test]
-fn every_cell_lists_the_shapes_a_pixel_there_can_touch() {
-    let sheet = sheet();
-    let packed = sheet.packed();
-    // Over the airport, at pixels from a centimetre to more than the
-    // airport itself: whatever covers any of the pixel is in the list
-    // the shader reads.
-    let [west, south, east, north] = sheet.bounds();
-    let mut checked = 0;
-    for n in 0..4000u32 {
-        // Places and sizes from the sheet's own numbers, the same every run.
-        let (a, b) = ((n.wrapping_mul(2654435761) >> 8) as f32 / 16777216.0, (n.wrapping_mul(40503).wrapping_add(977) % 9973) as f32 / 9973.0);
-        let p = Vec2::new(west + a * (east - west), south + b * (north - south));
-        let reach = 0.01 * 10f32.powf(5.0 * (n % 17) as f32 / 16.0);
-        let listed = packed.listed(p, reach);
-        let (dx, dy) = (Vec2::X * reach * 0.75, Vec2::Y * reach * 0.25);
-        let level = (0..paint::LEVELS).find(|&l| reach <= paint::REACHES[l]).unwrap_or(paint::LEVELS);
-        for (k, shape) in sheet.shapes.iter().enumerate().filter(|(_, shape)| shape.levels >> level & 1 == 1) {
-            if shape.cover(p, dx, dy) > 0.0 {
-                assert!(listed.contains(&(k as u32)), "shape {k} covers a pixel of {reach} m at {p} and is not listed");
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 4000, "{checked} shapes found under pixels");
-    // The packed form is a megabyte or so: what the page keeps on the GPU.
-    assert!(packed.words.len() < 600_000, "{} words", packed.words.len());
-    // Each level above the two finest has the pavement again with
-    // fewer corners, and the same ground paved to its tolerance: of
-    // points every 11 m, those paved at one level and not at the
-    // finest are within the tolerance of an edge, or in a hole too
-    // small for the level to keep.
-    let fine = sheet.finest().filter(|s| kind::paved(s.kind)).count();
-    let mut before = fine;
-    for level in 2..=paint::LEVELS {
-        let shapes: Vec<_> = sheet.shapes.iter().filter(|s| kind::paved(s.kind) && s.levels >> level & 1 == 1).collect();
-        assert!(!shapes.is_empty() && shapes.len() < before, "level {level}: {} triangles of pavement, {before} at the level below", shapes.len());
-        before = shapes.len();
-        let (mut all, mut differing) = (0, 0);
-        let mut y = south;
-        while y < north {
-            let mut x = west;
-            while x < east {
-                let p = Vec2::new(x, y);
-                all += 1;
-                differing += (shapes.iter().any(|s| s.contains(p)) != sheet.paved(p.as_dvec2()).is_some()) as usize;
-                x += 11.0;
-            }
-            y += 11.0;
-        }
-        let share = differing as f64 / all as f64;
-        assert!(share < 0.004 * paint::tolerance(level).max(1.0), "level {level}: {differing} of {all} points differ from the finest");
-    }
-    assert!(before < fine / 8, "{before} triangles in the coarsest list, {fine} in the finest");
 }
 
 #[test]
@@ -481,9 +423,10 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
     // From the page's own start, with the page's own frame step and
     // keys, over the terrain as built: the ground under each wheel is
     // the finest tile there, which is the ground the pavement is drawn
-    // on (`landmark::paint`). So a wheel is on the drawn runway exactly
-    // when its place is paved in the sheet.
-    let (airport, sheet) = (airport(), sheet());
+    // on (`landmark::pavement`). So a wheel is on the drawn runway
+    // exactly when its place is paved in the finest tile of roads there,
+    // which is what the terrain's shader draws.
+    let (airport, pavement) = (airport(), pavement());
     let aircraft = Aircraft::from_json(&read("assets/aircraft/c172sp/flight.json")).unwrap();
     let site = session::airport::Airport::from_json(&read("assets/airports/kpao.runways.json")).unwrap().site("31").unwrap();
     let ground = Ground::open();
@@ -493,7 +436,14 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
 
     // The start is on the published line, 30 m from the end of 31.
     let runway = airport.runways[0].line().reversed();
-    let place = |flight: &Flight| runway.of(sheet.plan_of(flight.state.pos));
+    let place = |flight: &Flight| runway.of(pavement.plan_of(flight.state.pos));
+    let tiles = RefCell::new(std::collections::HashMap::new());
+    let paved = |wheel: DVec3| {
+        let at = geodesy::from_ecef(wheel);
+        let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
+        let id = TileId::containing(13, lat, lon);
+        tiles.borrow_mut().entry(id).or_insert_with(|| roads::tile(id).expect("a tile of roads under the runway")).paved(lat, lon)
+    };
     let mut flight = pilot::wait(&world, Flight::on_runway(&aircraft, &earth, &site), 3.0);
     let (station, offset) = place(&flight);
     // Its parking brake holds it there.
@@ -527,8 +477,8 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
         // Every wheel on the ground is on pavement, and the published
         // runway's at that: within its 70 ft.
         for wheel in wheels_at(&flight) {
-            let p = sheet.plan_of(wheel);
-            assert_eq!(sheet.paved(p), Some(kind::ASPHALT), "a wheel off the pavement {station:.0} m along, {offset:.2} m off the line");
+            let p = pavement.plan_of(wheel);
+            assert_eq!(paved(wheel), Some(road::Surface::Asphalt), "a wheel off the pavement {station:.0} m along, {offset:.2} m off the line");
             assert!(runway.of(p).1.abs() < airport.runways[0].width / 2.0);
         }
         let braking = rolled > 744.0 - 200.0;
@@ -551,8 +501,7 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
     // the runway's length.
     assert!((600.0..744.0).contains(&rolled), "stopped {rolled:.1} m along");
     // Past the end there is grass again by the far end of the pad.
-    assert_eq!(sheet.paved(runway.at(744.0 + 120.0, 0.0)), None);
-    let _ = TileId::containing(13, 37.46, -122.11);
+    assert_eq!(paved(pavement.plan.on_ellipsoid(runway.at(744.0 + 120.0, 0.0), pavement.height)), None);
 }
 
 #[test]

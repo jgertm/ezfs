@@ -1,6 +1,8 @@
 //! Roads and railways: the network as OpenStreetMap maps it, cut along
 //! the terrain's quadtree and drawn on the terrain by the terrain's own
-//! shader.
+//! shader; and with them an airport's pavement and paint, areas and
+//! marks (`tile::Area`, `tile::Mark`), drawn the same way from the same
+//! tiles.
 //!
 //! # How a road is drawn
 //!
@@ -25,9 +27,9 @@
 //! a road is seen"). `tile` has the file.
 //!
 //! The page turns a tile into a table for the shader, `grid`: the
-//! segments, a grid of cells listing the segments near each, and for
-//! ground seen at so flat an angle that a pixel spans many cells, how
-//! much of each cell is road.
+//! segments, sides of areas and marks, a quadtree of cells listing those
+//! near each, and for ground seen at so flat an angle that a pixel spans
+//! many cells, how much of each cell is road.
 //!
 //! # From the data, and from a rule
 //!

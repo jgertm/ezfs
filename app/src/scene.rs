@@ -265,7 +265,6 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         // Chosen by the page: landmarks.rs.
         landmarks: Vec::new(),
         casters: Vec::new(),
-        paints: Vec::new(),
         // Set by the page, from the weather: lib.rs.
         clouds: None,
         aircraft_cloud_light: 1.0,

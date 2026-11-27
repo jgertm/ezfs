@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand};
 use landmark::airport::Airport;
 use landmark::bridge::Bridge;
-use landmark::index::{Entry, Index, Level, Paint};
+use landmark::index::{Entry, Index, Level};
 use landmark::{aerodrome, girder, index};
 use serde::Serialize;
 
@@ -53,9 +53,9 @@ enum Command {
         #[arg(long, requires = "terrain")]
         leaf_level: Option<u8>,
     },
-    /// An airport: its plan, its sheet of pavement and paint, the shape
-    /// of what stands on it at each tolerance, where flights start,
-    /// and its entry for the list of landmarks.
+    /// An airport: its plan, its pavement and the paint on it, the
+    /// shape of what stands on it at each tolerance, where flights
+    /// start, and its entry for the list of landmarks.
     Airport {
         /// The airport as measured, from `surveyor airport`.
         #[arg(long)]
@@ -64,11 +64,9 @@ enum Command {
         plan: PathBuf,
         #[arg(long)]
         entry: PathBuf,
-        /// Where to write the sheet, and where it will be served.
+        /// Where to write the pavement and its paint, for the paver.
         #[arg(long)]
-        sheet: PathBuf,
-        #[arg(long)]
-        sheet_path: String,
+        pavement: PathBuf,
         /// Where to write the runways flights start from.
         #[arg(long)]
         runways: PathBuf,
@@ -181,11 +179,10 @@ fn run(command: Command) -> Result<(), String> {
                         [id.level as u32, id.x, id.y]
                     },
                     levels,
-                    paint: None,
                 },
             )
         }
-        Command::Airport { airport, plan, entry, sheet, sheet_path, runways, tolerances, out, path } => {
+        Command::Airport { airport, plan, entry, pavement, runways, tolerances, out, path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
             }
@@ -195,9 +192,8 @@ fn run(command: Command) -> Result<(), String> {
             let airport = Airport::from_json(&read(&airport)?)?;
             let made = aerodrome::plan(&airport)?;
             write(&plan, &made)?;
-            let painted = aerodrome::sheet(&airport, &made)?;
-            let sheet_bytes = painted.encode();
-            fs::write(&sheet, &sheet_bytes).map_err(|e| format!("{}: {e}", sheet.display()))?;
+            let paved = aerodrome::pavement(&airport, &made)?;
+            write(&pavement, &paved)?;
             // Where flights start: the record's runways, in WGS 84.
             let end = |end: &landmark::airport::RunwayEnd| {
                 let at = geodesy::from_ecef(glam::DVec3::from_array(end.position));
@@ -228,7 +224,7 @@ fn run(command: Command) -> Result<(), String> {
                 });
                 finest.get_or_insert(mesh);
             }
-            let (centre, half) = aerodrome::bounds(&airport, &painted, &finest.expect("a level"));
+            let (centre, half) = aerodrome::bounds(&airport, &paved, &finest.expect("a level"));
             let radius = half.iter().map(|axis| axis.length_squared()).sum::<f64>().sqrt();
             let id = index::owner(centre, radius);
             write(
@@ -244,7 +240,6 @@ fn run(command: Command) -> Result<(), String> {
                     thickness: airport.runways.iter().map(|r| r.width).fold(1.0, f64::max),
                     tile: [id.level as u32, id.x, id.y],
                     levels,
-                    paint: Some(Paint { path: sheet_path, bytes: sheet_bytes.len() as u64, digest: index::digest(&sheet_bytes), shapes: painted.shapes.len() as u64 }),
                 },
             )
         }

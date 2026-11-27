@@ -53,6 +53,8 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
                 coverage: draw.coverage.map(|coverage| (coverage * 1000.0).round() / 1000.0),
                 march_steps: draw.march.map(|m| (m[0] * 100.0).round() / 100.0),
                 light_steps: draw.march.map(|m| (m[1] * 100.0).round() / 100.0),
+                // To an operation: the count is in half floats.
+                work: draw.work.map(f64::round),
             })
             .collect(),
     }

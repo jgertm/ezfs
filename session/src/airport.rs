@@ -23,7 +23,7 @@
 //! 2010.0): the build has taken them there from the record's datum.
 //! `width` and `displaced`, how far the landing threshold is from the
 //! end, are metres. There is no height: an aircraft stands on the
-//! terrain, and so does the runway that is drawn (`landmark::paint`).
+//! terrain, and so does the runway that is drawn (`landmark::pavement`).
 //! The file holds nothing from OpenStreetMap.
 
 use glam::{DQuat, DVec3};
