@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "OWN_AIRCRAFT", "budget", "gallery", "own_aircraft_flag", "scene")
+load(":defs.bzl", "budget", "gallery", "scene")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -12,6 +12,10 @@ load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 #
 # Add scenes as the simulator learns to draw new things: one that shows
 # the new thing at its best, and one where it is most likely to go wrong.
+#
+# A scene is of the world, drawn without the aircraft flown: no nose and
+# propeller across it from the cockpit, nothing in front of the chase
+# camera. A scene about the aircraft itself says `draw_aircraft = True`.
 
 # What draws the gallery and the browser tests: `gpu`, Chrome on the
 # rented GPU worker, or `software`, SwiftShader on this machine. See
@@ -30,33 +34,6 @@ renderer_flag(
     )
     for name in RENDERERS
 ]
-
-# Whether the scenes seen from the cockpit are drawn with the aircraft
-# flown, `drawn`, or without it, `hidden`: its nose and propeller are
-# across the middle of most of them. See defs.bzl. The references and
-# the tests are for `drawn`.
-own_aircraft_flag(
-    name = "own_aircraft",
-    build_setting_default = "drawn",
-    visibility = ["//visibility:public"],
-)
-
-[
-    config_setting(
-        name = "own_aircraft_" + value,
-        flag_values = {":own_aircraft": value},
-    )
-    for value in OWN_AIRCRAFT
-]
-
-# What the references are of, and the tests compare with them.
-config_setting(
-    name = "references_kept",
-    flag_values = {
-        ":own_aircraft": "drawn",
-        ":renderer": "gpu",
-    },
-)
 
 rust_library(
     name = "gallery",
@@ -162,6 +139,7 @@ gallery(
             title = "Palo Alto, lined up on runway 31",
             about = "The default start, 30 m down runway 31 of the airport as built from the FAA's record, lidar and the map: the aircraft close up, its shadow, the threshold stripes and the number ahead, the pavement's edge as surveyed.",
             camera = "chase",
+            draw_aircraft = True,
         ),
         scene(
             name = "pc21-runway",
@@ -169,6 +147,7 @@ gallery(
             about = "The default start in the Pilatus PC-21: a larger aircraft framed by the chase camera as the 172 is.",
             camera = "chase",
             aircraft = "pc21",
+            draw_aircraft = True,
         ),
         scene(
             name = "kpao-cockpit",
@@ -380,7 +359,7 @@ gallery(
         scene(
             name = "bay-glitter",
             title = "The sun's glitter on the bay",
-            about = "Midsummer evening, the sun 6 degrees up ahead, 2,000 ft over the south bay looking north-west, the sun to the left of the propeller, a 10 kt breeze from the west: the sun's path on the water, the sky mirrored by the waves.",
+            about = "Midsummer evening, the sun 6 degrees up ahead, 2,000 ft over the south bay looking north-west, the sun left of the middle, a 10 kt breeze from the west: the sun's path on the water, the sky mirrored by the waves.",
             lat = 37.58,
             lon = -122.19,
             agl = 600,
@@ -632,7 +611,7 @@ gallery(
         scene(
             name = "kpao-above",
             title = "Palo Alto from 2,000 ft, straight down",
-            about = "The airport in plan, north-east up, the runway across the picture: every paved edge as the lidar has it, every marking the standard asks for, the buildings' roofs. The propeller is in the way of the middle.",
+            about = "The airport in plan, north-east up, the runway across the picture: every paved edge as the lidar has it, every marking the standard asks for, the buildings' roofs.",
             lat = 37.459744,
             lon = -122.115421,
             agl = 610,
@@ -643,7 +622,7 @@ gallery(
         scene(
             name = "dumbarton-far",
             title = "The Dumbarton Bridge from 20 km",
-            about = "2,000 ft over the bay off San Mateo, looking down it: the bridge 20 km away, left of the propeller and just under the far shore, all of it a tenth of a pixel thick and drawn as faint as that: a line one can only just find, as from a real aircraft in this haze.",
+            about = "2,000 ft over the bay off San Mateo, looking down it: the bridge 20 km away, left of the middle and just under the far shore, all of it a tenth of a pixel thick and drawn as faint as that: a line one can only just find, as from a real aircraft in this haze.",
             lat = 37.633,
             lon = -122.279,
             agl = 600,

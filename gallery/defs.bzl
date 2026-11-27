@@ -67,7 +67,7 @@ def budget(
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -90,6 +90,12 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       aerosol: what the haze is, an OPAC type as app/src/start.rs names
         them. Continental average without it.
       haze_height: the haze's scale height, m. 1200 without it.
+      draw_aircraft: whether the aircraft flown is drawn. A scene is of
+        the world unless it says otherwise, and the aircraft is left out
+        of it (the page's `hide-aircraft`): no nose and propeller across
+        the middle from the cockpit, no aircraft in front of the chase
+        camera, and no shadow of either. True for a scene that is about
+        the aircraft itself.
     """
     return struct(
         name = name,
@@ -108,6 +114,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         visibility = visibility,
         aerosol = aerosol,
         haze_height = haze_height,
+        draw_aircraft = draw_aircraft,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -128,43 +135,6 @@ CLIP_RATE = 60
 # the air flies at the page's own speed for a start in the air.
 CLIP_ROLL = 20
 
-# The values of --//gallery:own_aircraft: see `own_aircraft_flag`.
-OWN_AIRCRAFT = ["drawn", "hidden"]
-
-OwnAircraftInfo = provider(
-    doc = "What --//gallery:own_aircraft says.",
-    fields = {
-        "hidden": "whether the scenes seen from the cockpit are drawn without the aircraft",
-        "suffix": "what a clip's file names carry for it, so that the clips of both stay side by side: '' or '.no-aircraft'",
-    },
-)
-
-def _own_aircraft_impl(ctx):
-    value = ctx.build_setting_value
-    if value not in OWN_AIRCRAFT:
-        fail("--//gallery:own_aircraft=%s: one of %s" % (value, ", ".join(OWN_AIRCRAFT)))
-    hidden = value == "hidden"
-    return OwnAircraftInfo(hidden = hidden, suffix = ".no-aircraft" if hidden else "")
-
-own_aircraft_flag = rule(
-    implementation = _own_aircraft_impl,
-    build_setting = config.string(flag = True),
-    doc = """The build setting --//gallery:own_aircraft (--own_aircraft).
-
-    `drawn`, the default, draws every scene as the page shows it.
-    `hidden` draws the scenes seen from the cockpit without the aircraft
-    flown (the page's `hide-aircraft`): no nose and propeller across the
-    thing the scene is about, and no shadow of them. A scene seen from
-    the chase camera keeps its aircraft, which is its subject. The
-    references, the tests and `:accept` are for `drawn` only.""",
-)
-
-def _in_mode(query, own_aircraft):
-    """A scene's query as --//gallery:own_aircraft has it drawn."""
-    if own_aircraft.hidden and "camera=cockpit" in query.split("&"):
-        return query + "&hide-aircraft"
-    return query
-
 _SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height"]
 
 def _place(s):
@@ -174,6 +144,8 @@ def _place(s):
         value = getattr(s, key)
         if value != None:
             query += "&%s=%s" % (key.replace("_", "-"), value)
+    if not s.draw_aircraft:
+        query += "&hide-aircraft"
     return query
 
 def _clip_query(s):
@@ -192,12 +164,7 @@ def _clip_query(s):
 
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
-    query = "?paused&bare&still&overdraw&camera=" + s.camera
-    for key in ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height"]:
-        value = getattr(s, key)
-        if value != None:
-            query += "&%s=%s" % (key.replace("_", "-"), value)
-    return query
+    return "?paused&bare&still&overdraw" + _place(s)
 
 def _picture_impl(ctx):
     png, counts = ctx.outputs.png, ctx.outputs.counts
@@ -205,7 +172,7 @@ def _picture_impl(ctx):
     renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
-    args.add("--query", _in_mode(ctx.attr.query, ctx.attr._own_aircraft[OwnAircraftInfo]))
+    args.add("--query", ctx.attr.query)
     args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
@@ -232,9 +199,9 @@ def _picture_impl(ctx):
     )
     return [DefaultInfo(files = depset([png, counts]))]
 
-# What is held to the references: the gpu renderer, with the aircraft drawn.
+# What is held to the references: the gpu renderer.
 _REFERENCES_ONLY = select({
-    "//gallery:references_kept": [],
+    "//gallery:renderer_gpu": [],
     "//conditions:default": ["@platforms//:incompatible"],
 })
 
@@ -249,7 +216,6 @@ _picture = rule(
         "counts": attr.output(mandatory = True),
         "query": attr.string(mandatory = True),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
-        "_own_aircraft": attr.label(default = "//gallery:own_aircraft"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
         # terrain in packs: a hundred input files rather than 56,000.
@@ -273,15 +239,14 @@ CLIP_QUANTIZER = 0
 CLIP_LATENCY = "realtime"
 
 def _clip_impl(ctx):
-    own_aircraft = ctx.attr._own_aircraft[OwnAircraftInfo]
-    stem = "%s%s.clip" % (ctx.attr.scene, own_aircraft.suffix)
+    stem = ctx.attr.scene + ".clip"
     video = ctx.actions.declare_file(stem + ".webm")
     record = ctx.actions.declare_file(stem + ".json")
     server = ctx.attr._server[DefaultInfo].files_to_run
     renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
-    args.add("--query", _in_mode(ctx.attr.query, own_aircraft))
+    args.add("--query", ctx.attr.query)
     args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
@@ -313,8 +278,6 @@ _clip = rule(
     implementation = _clip_impl,
     doc = """Films a scene in motion: its clip, `<scene>.clip.webm`, and the record of how much it changes from frame to frame, `<scene>.clip.json` (`gallery::Temporal`).
 
-    Under --//gallery:own_aircraft=hidden both are `<scene>.no-aircraft.clip.*`.
-
     One action, the same kind as a still's. The page that draws the
     frames encodes them and makes the file: no frame leaves the browser
     and there is no other encoder.""",
@@ -322,7 +285,6 @@ _clip = rule(
         "scene": attr.string(mandatory = True),
         "query": attr.string(mandatory = True),
         "_film": attr.label(default = "//gallery:film", executable = True, cfg = "exec"),
-        "_own_aircraft": attr.label(default = "//gallery:own_aircraft"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         "_server": attr.label(default = "//server:packed", executable = True, cfg = "target"),
     },
@@ -488,8 +450,6 @@ def gallery(name, scenes, budget):
             # so under `software` the comparison is left out of `//...`,
             # as a `manual` test would be. A tag cannot depend on a flag;
             # an incompatible target is what Bazel has for that.
-            # Likewise under --//gallery:own_aircraft=hidden, whose
-            # pictures are of other scenes than the references.
             target_compatible_with = _REFERENCES_ONLY,
             deps = [
                 ":gallery",
@@ -527,10 +487,7 @@ def gallery(name, scenes, budget):
     rust_binary(
         name = "clips",
         srcs = ["src/clips.rs"],
-        args = by_renderer(lambda renderer: ["--renderer", renderer]) + select({
-            "//gallery:own_aircraft_" + value: ["--own-aircraft", value]
-            for value in OWN_AIRCRAFT
-        }) + ["--all", "//gallery:%s_clips" % name] + ["--scene=" + s.name for s in scenes],
+        args = by_renderer(lambda renderer: ["--renderer", renderer]) + ["--all", "//gallery:%s_clips" % name] + ["--scene=" + s.name for s in scenes],
         edition = "2024",
         deps = [
             ":gallery",
@@ -562,13 +519,6 @@ def gallery(name, scenes, budget):
         args = by_renderer(lambda renderer: ["--renderer", renderer, "$(rootpaths :%s_pictures)" % name]),
         data = [":%s_pictures" % name],
         edition = "2024",
-        # The references are of the scenes with the aircraft drawn, and
-        # so are the counts in their records: neither is accepted from
-        # --//gallery:own_aircraft=hidden.
-        target_compatible_with = select({
-            "//gallery:own_aircraft_drawn": [],
-            "//conditions:default": ["@platforms//:incompatible"],
-        }),
         deps = [
             ":gallery",
             "@crates//:clap",

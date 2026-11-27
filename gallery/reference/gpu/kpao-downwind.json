@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1220772,
-  "draw_calls": 252,
-  "memory_mib": 372,
+  "triangles": 1182900,
+  "draw_calls": 250,
+  "memory_mib": 371,
   "bytes_written": 120997892,
-  "overdraw": 1.835,
-  "fragment_operations": 5724277993,
+  "overdraw": 1.813,
+  "fragment_operations": 5711808745,
   "shadow_triangles": 16208,
   "shadow_draw_calls": 12,
   "passes": [
@@ -42,8 +42,8 @@
     },
     {
       "name": "aircraft shadow",
-      "draw_calls": 1,
-      "triangles": 18936,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 262144,
       "samples": 1,
       "bytes_written": 1048576
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 234,
-      "triangles": 1185623,
+      "draw_calls": 233,
+      "triangles": 1166687,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 51609600
@@ -224,7 +224,7 @@
       "pass": "scene",
       "operations": 615,
       "texture_reads": 16,
-      "coverage": 0.022
+      "coverage": 0.0
     },
     {
       "name": "sky",

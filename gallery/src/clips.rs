@@ -4,8 +4,7 @@
 //! A clip is a scene in motion, for judging by eye what a still cannot
 //! show: shimmer, crawling edges, detail that swims or pops. Clips are
 //! not built by `//...` and no test looks at them, so this builds what
-//! is asked for, with the Bazel that ran it and the same renderer and
-//! `--//gallery:own_aircraft`.
+//! is asked for, with the Bazel that ran it and the same renderer.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -20,10 +19,6 @@ struct Cli {
     /// The renderer that draws the frames. The build gives it.
     #[arg(long, hide = true)]
     renderer: String,
-
-    /// `--//gallery:own_aircraft`. The build gives it.
-    #[arg(long, hide = true)]
-    own_aircraft: String,
 
     /// The target that is every scene's clip. The build gives it.
     #[arg(long, hide = true)]
@@ -71,7 +66,6 @@ fn main() -> io::Result<()> {
         .env_remove("BAZELISK_SKIP_WRAPPER")
         .arg("build")
         .arg(format!("--//gallery:renderer={}", cli.renderer))
-        .arg(format!("--//gallery:own_aircraft={}", cli.own_aircraft))
         .args(&targets)
         .status()?;
     if !built.success() {
@@ -90,10 +84,9 @@ fn main() -> io::Result<()> {
         }
         None => bin.clone(),
     };
-    let suffix = if cli.own_aircraft == "hidden" { ".no-aircraft" } else { "" };
     let mut clips = Vec::new();
     for scene in scenes {
-        let stem = format!("{scene}{suffix}.clip");
+        let stem = format!("{scene}.clip");
         let file = |extension: &str| -> io::Result<PathBuf> {
             let name = format!("{stem}.{extension}");
             if out != bin {

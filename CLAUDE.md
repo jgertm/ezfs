@@ -83,10 +83,11 @@ types, including supersonic ones. Design for that.
   named) films scenes in motion, three seconds each, and prints the
   paths: for judging shimmer, crawling and popping by eye. Clips are
   `manual`, in no test, and take about 15 s of the worker each, most
-  of it loading the scene; filming waits for no clock.
-  `--own_aircraft=hidden` draws stills and clips without the nose and
-  propeller in view; references, tests and `:accept` are for the
-  default only. README, "Clips" and "Without the aircraft".
+  of it loading the scene; filming waits for no clock. README, "Clips".
+- Gallery scenes are drawn without the aircraft flown, everywhere:
+  stills, references, tests, `:accept`, `:compare` and clips. Only a
+  scene about the aircraft itself says `draw_aircraft = True`
+  (`kpao-runway`, `pc21-runway`). README, "Without the aircraft".
 - Cost is budgeted here, not timed: each scene's record of counts
   (`gallery/reference/<scene>.json`) is held to the budget in
   `gallery/BUILD.bazel` by its test. Real timings come from a device

@@ -38,10 +38,6 @@ common --@rules_python//python/config_settings:bootstrap_impl=script
 common --//gallery:renderer=gpu
 common --flag_alias=renderer=//gallery:renderer
 
-# Whether the gallery draws the scenes seen from the cockpit with the
-# aircraft flown, `drawn`, or without it, `hidden` (gallery/defs.bzl).
-common --flag_alias=own_aircraft=//gallery:own_aircraft
-
 # The GPU worker. tools/bazel adds --config=gpu_worker to every build,
 # test, run and coverage under the gpu renderer, once the keeper is
 # listening on this port (tools/keeper/). Only what draws with Chrome is

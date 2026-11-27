@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.312 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-580.95.5.0)",
-    "driver": "NVIDIA 580.95.5.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
+    "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2095814,
-  "draw_calls": 250,
-  "memory_mib": 385,
+  "triangles": 2057942,
+  "draw_calls": 248,
+  "memory_mib": 387,
   "bytes_written": 120997892,
-  "overdraw": 1.061,
-  "fragment_operations": 2013468495,
+  "overdraw": 1.046,
+  "fragment_operations": 2002010243,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -42,8 +42,8 @@
     },
     {
       "name": "aircraft shadow",
-      "draw_calls": 1,
-      "triangles": 18936,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 262144,
       "samples": 1,
       "bytes_written": 1048576
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 244,
-      "triangles": 2076873,
+      "draw_calls": 243,
+      "triangles": 2057937,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 51609600
@@ -224,14 +224,14 @@
       "pass": "scene",
       "operations": 615,
       "texture_reads": 16,
-      "coverage": 0.022
+      "coverage": 0.0
     },
     {
       "name": "sky",
       "pass": "scene",
       "operations": 181,
       "texture_reads": 2,
-      "coverage": 0.505
+      "coverage": 0.511
     },
     {
       "name": "landmark",
@@ -245,7 +245,7 @@
       "pass": "scene",
       "operations": 11,
       "texture_reads": 0,
-      "coverage": 0.019
+      "coverage": 0.02
     },
     {
       "name": "meter",

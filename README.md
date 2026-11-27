@@ -395,36 +395,31 @@ is over 8 levels, `worst_frame` where the picture as a whole jumped
 most, and `identical` counts frames not drawn anew, which there should
 be none of. It ranks clips and says where to look first. It is not a
 test: a camera flying low over sharp waves flickers honestly, and so
-does a propeller, which alone makes 4 % of a cockpit scene's pixels
-flicker.
+does a propeller, which alone made 4 % of a cockpit scene's pixels
+flicker when the scenes were filmed with the aircraft (Without the
+aircraft, below).
 
 Under `--renderer=software` the same targets film with SwiftShader
 here, a frame in several seconds. It works and is not meant to be used.
 
 ### Without the aircraft
 
-Most scenes are seen from the cockpit, with the nose and the propeller
-across the middle of the thing the scene is about.
-`--//gallery:own_aircraft=hidden` (`--own_aircraft=hidden` for short;
-the default is `drawn`) draws stills and clips without them:
+The gallery is for judging the world, and the aircraft flown would be
+in the way of it: the nose and propeller across the middle of every
+scene seen from the cockpit, the whole aircraft in front of the chase
+camera. So a scene is drawn without it unless it says otherwise, in
+its still, its reference, its test, `:accept`, `:compare` and its clip
+alike. Its address carries `hide-aircraft`: the aircraft is then not
+drawn, and casts no shadow, because the picture is of the world without
+it and a shadow with nothing to cast it would be a fault in that
+picture. Its counts are of a frame without the aircraft's draws.
 
-    bazelisk build //gallery:dumbarton-far --own_aircraft=hidden        # the still, bazel-bin/gallery/dumbarton-far.png
-    bazelisk run --own_aircraft=hidden //gallery:clips -- dumbarton-far # dumbarton-far.no-aircraft.clip.webm
-
-It adds `hide-aircraft` to the address of every scene seen from the
-cockpit: the aircraft flown is then not drawn, and casts no shadow,
-because the picture is of the world without it and a shadow with
-nothing to cast it would be a fault in that picture. A scene seen from
-the chase camera keeps its aircraft, which is its subject. The mode
-is a different action with its own cache entry. The references, the
-tests and `//gallery:accept` are for `drawn` only: under `hidden` the
-comparison tests and `:accept` are incompatible targets, as the
-comparison tests are under `software`, so `bazelisk test //...` skips
-them and neither a picture nor its counts (which are of a frame with one
-draw fewer) can be accepted from it. A clip's files carry the mode in
-their names, `<scene>.no-aircraft.clip.*`, so the clips of both stay
-side by side; a still does not, and replaces the other mode's in
-`bazel-bin` until it is built again.
+A scene that is about the aircraft itself says `draw_aircraft = True`
+(`scene` in `gallery/defs.bzl`) and is drawn as the page shows it:
+today `kpao-runway` and `pc21-runway`, the default start in the 172
+and in the PC-21 from the chase camera, the scenes that show what the
+aircraft and its shadow look like. There is no flag to draw the others
+with the aircraft; a scene that needs it is a scene of its own.
 
 `//browser:capture` takes a picture of any page by hand:
 
