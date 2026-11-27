@@ -23,7 +23,21 @@ _BLENDER_ATTRS = {
     ),
 }
 
-def _run_blender(ctx, script, arguments, inputs, outputs, mnemonic, progress_message):
+# Threads for each render, and the CPUs its action declares, so that
+# Bazel's scheduler counts a render as what it uses: left to itself,
+# Cycles starts a thread per core for every render, and a build running
+# nine of them on a 40-core machine had nearly 800 threads on it. Measured on
+# the 172's `_preview` (five views, 1280 by 800, 24 samples), wall time
+# and CPU time: 4 threads 140 s and 530 s, 8 threads 77 s and 560 s,
+# 16 threads 46 s and 610 s. Eight keeps nearly all of the work of four
+# and halves the wait. The pictures are the same, byte for byte,
+# whatever the count (render_model.py).
+RENDER_THREADS = 8
+
+def _render_resources(_os, _inputs_size):
+    return {"cpu": RENDER_THREADS}
+
+def _run_blender(ctx, script, arguments, inputs, outputs, mnemonic, progress_message, resource_set = None):
     """Runs `script` inside Blender with `arguments` after the `--`."""
     blender = ctx.file._blender
     root = blender.path[:-len(BLENDER_EXECUTABLE)]
@@ -58,6 +72,7 @@ def _run_blender(ctx, script, arguments, inputs, outputs, mnemonic, progress_mes
         env = env,
         mnemonic = mnemonic,
         progress_message = progress_message,
+        resource_set = resource_set,
     )
 
 def _blender_model_impl(ctx):
@@ -109,6 +124,7 @@ def _blender_render_impl(ctx):
     arguments.add("--samples", ctx.attr.samples)
     arguments.add("--format", ctx.attr.format)
     arguments.add("--quality", ctx.attr.quality)
+    arguments.add("--threads", RENDER_THREADS)
     arguments.add_all(ctx.attr.focus, before_each = "--focus")
     for name, value in ctx.attr.pose.items():
         arguments.add("--pose", "{}={}".format(name, value))
@@ -122,6 +138,7 @@ def _blender_render_impl(ctx):
         outputs = list(outs.values()) + sheet,
         mnemonic = "BlenderRender",
         progress_message = "Rendering %{label}",
+        resource_set = _render_resources,
     )
     return [DefaultInfo(files = depset(sheet or outs.values()))]
 

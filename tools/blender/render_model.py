@@ -56,6 +56,8 @@ def parse_args(argv):
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=800)
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--threads", type=int, required=True,
+                        help="CPU threads Cycles renders with; the Bazel rule declares as many CPUs for the action")
     parser.add_argument("--format", choices=["png", "webp"], default="png",
                         help="how to write the views: PNG, lossless, or WebP, lossy, for pictures a page shows")
     parser.add_argument("--quality", type=int, default=80, help="WebP's quality, 0 to 100")
@@ -147,6 +149,16 @@ def setup_scene(args, ground_z):
     scene.cycles.samples = args.samples
     scene.cycles.use_denoising = True
     scene.cycles.seed = 0
+    # A fixed count, not one per core: Bazel runs several renders at once
+    # and accounts for each by the CPUs its action declares.
+    scene.render.threads_mode = "FIXED"
+    scene.render.threads = args.threads
+    # No metadata: Blender would write the date and the render time into
+    # every picture, and the same render would never give the same file.
+    # Cycles adds its own timings regardless; drop_png_text removes those.
+    for name in dir(scene.render):
+        if name.startswith("use_stamp"):
+            setattr(scene.render, name, False)
     scene.render.resolution_x, scene.render.resolution_y = args.width, args.height
     if args.format == "webp":
         scene.render.image_settings.file_format = "WEBP"
@@ -202,6 +214,31 @@ def stand(roots):
     return record["ground_y"] * math.cos(pitch)
 
 
+def drop_png_text(path):
+    """Rewrite the PNG at `path` without its text chunks.
+
+    Cycles writes its render and synchronisation times into every PNG it
+    saves (`cycles.ViewLayer.render_time` and so on), whatever the stamp
+    settings say. Each chunk carries its own CRC, so the others are kept
+    byte for byte; the pixels are untouched. PNG's chunk layout:
+    https://www.w3.org/TR/png-3/#5Chunk-layout
+    """
+    with open(path, "rb") as f:
+        data = f.read()
+    signature = b"\x89PNG\r\n\x1a\n"
+    if not data.startswith(signature):
+        raise SystemExit("{}: not a PNG".format(path))
+    kept, i = [signature], len(signature)
+    while i < len(data):
+        length = int.from_bytes(data[i:i + 4], "big")
+        end = i + 12 + length
+        if data[i + 4:i + 8] not in (b"tEXt", b"zTXt", b"iTXt"):
+            kept.append(data[i:end])
+        i = end
+    with open(path, "wb") as f:
+        f.write(b"".join(kept))
+
+
 def write_sheet(paths, out):
     """The pictures at `paths`, two to a row, as one PNG."""
     import numpy as np
@@ -222,6 +259,7 @@ def write_sheet(paths, out):
     sheet.filepath_raw = os.path.abspath(out)
     sheet.file_format = "PNG"
     sheet.save()
+    drop_png_text(out)
 
 
 def main(argv):
@@ -240,6 +278,8 @@ def main(argv):
         place_camera(camera, view, low, high, args.width / args.height)
         scene.render.filepath = os.path.abspath(path)
         bpy.ops.render.render(write_still=True)
+        if args.format == "png":
+            drop_png_text(path)
     if args.sheet:
         write_sheet([path for _, path in args.view], args.sheet)
 

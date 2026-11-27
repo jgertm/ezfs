@@ -23,6 +23,14 @@ Only `linux-x86_64` is pinned so far. To add a platform, add its archive
 to `BLENDER_ARCHIVES`; to move to another release, change the version and
 hashes. Rendering uses Cycles on the CPU, so no GPU is needed.
 
+Each render runs on a fixed number of threads, `RENDER_THREADS` in
+`defs.bzl`, and its action declares as many CPUs, so that Bazel runs
+only as many renders at once as the machine has room for. The count
+does not change the picture: Cycles' samples are seeded per pixel, and
+the files are the same byte for byte at any count, because
+`render_model.py` turns off Blender's metadata stamps and drops the
+render timings Cycles writes into every PNG.
+
 ## Rules
 
 `defs.bzl` has two rules; `//assets:aircraft/aircraft.bzl` wraps them in
