@@ -436,7 +436,18 @@ limits:
   builds may draw on the same GPU, each in a Chrome of its own; a pass
   the GPU sets aside for another's work is timed with that work in it.
   A clip filmed alone, `bazelisk run //gallery:clips -- <scene>`, is
-  timed on a GPU with nothing else to do but encode its frames.
+  timed on a GPU with nothing else of its own build to do, though other
+  builds may still share it. It matters: `bay-moonlight` took 24.1 ms a
+  frame (median) filmed with all the others and 16.6 ms alone,
+  `dumbarton-winter-noon` 22.9 and 16.4, `dumbarton-low` 5.3 and 5.1.
+  To compare two versions of a scene, film each alone, and twice: the
+  95th percentile and the longest frame move by several ms from one run
+  to the next.
+- The GPU waits between frames for the encoder, which is what paces
+  filming, so it is not drawing frame after frame as it would in
+  flight. The first frame after the wait for the terrain takes four or
+  five times as long as the rest, hence the warm-up; how much of the
+  later spread comes from the waits between frames is not known.
 - A frame drawn while four others' times are still on their way back
   is not timed (`TIMED_AT_ONCE` in `render/src/gpu.rs`); the record
   says how many were.
