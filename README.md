@@ -3101,9 +3101,15 @@ edge:
 | 12 | service roads, tracks, sidings | 9.5 m | 1,745 | 3.2 kB | 29 kB | 51 kB | 12.0 MB |
 | 13 | driveways, car parks' aisles, cycleways, pavements, paths | 4.8 m | 6,727 | 1.3 kB | 16 kB | 51 kB | 24.6 MB |
 
-9,084 files and 43.7 MB in all, beside the terrain's 230 MB; a terrain
-tile is 19 kB on average. `//assets/roads:roads_test` holds every tile
-to 128 kB and the set to 50 MB. Looking south-west from 800 ft over
+9,084 files and 43.7 MB in all for the lines, areas and marks (the
+table's sizes above), beside the terrain's 230 MB; a terrain tile is
+19 kB on average. Each tile also carries the table of cells the shader
+reads, worked out when the tile is written: with it the set is 283 MB,
+half the finest tiles are under 11 kB and the largest is 504 kB. The
+page worked the table out itself before, a third of a second a tile:
+five seconds of a scene's loading, and a hitch in flight whenever a
+tile came in. `//assets/roads:roads_test` holds every tile to 600 kB
+and the set to 300 MB. Looking south-west from 800 ft over
 Palo Alto's airport the page fetches 56 files of roads, 1.2 MB, for a
 picture; on the GPU the tables of a scene come to about 20 MiB.
 

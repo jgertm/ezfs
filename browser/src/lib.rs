@@ -516,6 +516,11 @@ impl Chrome {
         self.call("Input.insertText", json!({"text": text})).map(|_| ())
     }
 
+    /// A DevTools command by name, for what has no method here: its result.
+    pub fn devtools(&mut self, method: &str, params: Value) -> io::Result<Value> {
+        self.call(method, params)
+    }
+
     /// Runs `script` in every page loaded from now on, before the page's
     /// own scripts.
     pub fn before_every_page(&mut self, script: &str) -> io::Result<()> {

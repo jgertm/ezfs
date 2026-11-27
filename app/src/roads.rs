@@ -176,12 +176,13 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), JsValue> {
     let bytes = assets::load_bytes(&address).await?;
     match fetch.item {
         Item::Tile(id) => {
-            let tile = RoadTile::decode(&bytes).map_err(|e| error(&e))?;
-            if tile.id != id {
+            // The table the shader reads was worked out when the tile
+            // was written: nothing to do here but take it.
+            let (held, words) = RoadTile::cells(&bytes).map_err(|e| error(&e))?;
+            if held != id {
                 return Err(error(&"holds another tile"));
             }
-            let table = road::grid::build(&tile);
-            roads.borrow_mut().arrived.push((id, table.words));
+            roads.borrow_mut().arrived.push((id, words));
         }
         Item::Page(root) => {
             let page = Page::decode(&bytes).map_err(|e| error(&e))?;

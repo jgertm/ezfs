@@ -31,6 +31,19 @@ done
 command=${args[i]:-}
 rest=("${args[@]:i+1}")
 
+# Every build, test and run leaves its profile, Bazel's JSON trace, in
+# ~/.local/state/flightsim/profiles/, named for the time, the checkout and
+# the command: `tools/agents/slow_actions.py` lists the actions in them
+# that took over half a minute. Profiles over a week old go.
+case $command in
+  build | test | run | coverage)
+    profiles=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/profiles
+    mkdir -p "$profiles"
+    find "$profiles" -name '*.profile.gz' -mtime +7 -delete 2>/dev/null || true
+    rest=("--profile=$profiles/$(date -u +%Y%m%dT%H%M%S)-$(basename "$workspace")-$command-$$.profile.gz" "${rest[@]}")
+    ;;
+esac
+
 gpu=0
 case $command in
   build | test | run | coverage) gpu=1 ;;

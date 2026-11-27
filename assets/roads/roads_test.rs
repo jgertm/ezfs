@@ -364,21 +364,24 @@ fn roads_stay_put_from_level_to_level() {
     assert!(checked > 20_000, "{checked}");
 }
 
-/// What a browser downloads and what the GPU holds: no tile over 128
-/// kB, half of the finest under 2 kB, the whole set under 50 MB; and
+/// What a browser downloads and what the GPU holds: no tile over 600
+/// kB, half of the finest under 12 kB, the whole set under 300 MB; and
 /// no tile's table for the shader leaves a segment out or is over
-/// 2 MiB.
+/// 2 MiB. A tile carries that table, which is most of its size (the
+/// set was 44 MB without): working it out in the browser took a third
+/// of a second a tile, five seconds of a scene's loading and a hitch
+/// in flight whenever a tile came in.
 #[test]
 fn tiles_are_held_to_their_budget() {
     let report: serde_json::Value = serde_json::from_str(&fs::read_to_string("assets/roads/roads.report.json").unwrap()).unwrap();
     let mut total = 0;
     for (level, count) in report["levels"].as_object().unwrap() {
         let number = |key: &str| count[key].as_u64().unwrap();
-        assert!(number("largest") <= 128_000, "level {level}: a tile of {} bytes", number("largest"));
+        assert!(number("largest") <= 600_000, "level {level}: a tile of {} bytes", number("largest"));
         total += number("bytes");
     }
-    assert!(report["levels"]["13"]["median"].as_u64().unwrap() <= 2_000);
-    assert!(total <= 50_000_000, "{total} bytes");
+    assert!(report["levels"]["13"]["median"].as_u64().unwrap() <= 12_000);
+    assert!(total <= 300_000_000, "{total} bytes");
     // The report is of the files: the index has as many tiles, and the
     // largest is as large as it says.
     let ids: Vec<TileId> = index().tiles().map(|(id, _)| id).collect();

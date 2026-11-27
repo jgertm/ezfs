@@ -30,7 +30,18 @@
 //! | 4     | x, little endian                         |
 //! | 4     | y, little endian                         |
 //! | 4     | length of the body, inflated             |
-//! | rest  | the body, deflated                       |
+//! | 4     | length of the body, deflated             |
+//! | 4     | words of the table of cells              |
+//! | 4     | length of the table of cells, deflated   |
+//! | ..    | the body, deflated                       |
+//! | rest  | the table of cells, deflated             |
+//!
+//! The table of cells is what the shader reads (`grid`): a function of
+//! the body alone, worked out when the tile is written, because it
+//! takes a browser a third of a second a tile to work out, and a scene
+//! has a dozen tiles. Before deflating, the words' first bytes come
+//! first, then their second, third and fourth: little endian, taken
+//! apart by place. `RoadTile::cells` reads it without the body.
 //!
 //! The body is two lists; whole numbers are LEB128 varints, signed
 //! ones zigzagged first. First the number of descriptions and each
@@ -102,8 +113,8 @@ use crate::class::{Class, Surface};
 use crate::rules::Style;
 
 const MAGIC: &[u8; 4] = b"FSRD";
-const VERSION: u8 = 2;
-const HEADER: usize = 20;
+const VERSION: u8 = 3;
+const HEADER: usize = 32;
 
 /// Lattice steps along a tile's side.
 pub const UNITS: i32 = 16384;
@@ -431,11 +442,23 @@ impl RoadTile {
         file.extend(self.id.x.to_le_bytes());
         file.extend(self.id.y.to_le_bytes());
         file.extend((body.len() as u32).to_le_bytes());
-        file.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
+        let deflated = miniz_oxide::deflate::compress_to_vec(&body, 9);
+        let words = crate::grid::build(self).words;
+        file.extend((deflated.len() as u32).to_le_bytes());
+        file.extend((words.len() as u32).to_le_bytes());
+        // The words' first bytes, then their second, and so on: bytes of
+        // one place are alike and deflate far better side by side.
+        let bytes: Vec<u8> = (0..4).flat_map(|place| words.iter().map(move |word| word.to_le_bytes()[place])).collect();
+        let cells = miniz_oxide::deflate::compress_to_vec(&bytes, 9);
+        file.extend((cells.len() as u32).to_le_bytes());
+        file.extend(deflated);
+        file.extend(cells);
         file
     }
 
-    pub fn decode(file: &[u8]) -> Result<RoadTile, String> {
+    /// The header's fields: the tile, the body's length inflated and
+    /// deflated, and the words of the table of cells.
+    fn header(file: &[u8]) -> Result<(TileId, usize, usize, usize), String> {
         if file.len() < HEADER || &file[..4] != MAGIC {
             return Err("not a tile of roads".into());
         }
@@ -444,8 +467,30 @@ impl RoadTile {
         }
         let word = |at: usize| u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
         let id = TileId { level: file[5], x: word(8), y: word(12) };
-        let length = word(16) as usize;
-        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER..], length).map_err(|e| format!("inflating: {e}"))?;
+        let (length, deflated, words) = (word(16) as usize, word(20) as usize, word(24) as usize);
+        if file.len() != HEADER + deflated + word(28) as usize {
+            return Err("corrupt: not as long as the header says".into());
+        }
+        Ok((id, length, deflated, words))
+    }
+
+    /// The tile's table of cells, as the shader reads it, without the
+    /// rest of the tile: what `grid::build` makes of the tile.
+    pub fn cells(file: &[u8]) -> Result<(TileId, Vec<u32>), String> {
+        let (id, _, deflated, words) = RoadTile::header(file)?;
+        let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER + deflated..], words * 4)
+            .map_err(|e| format!("inflating the cells: {e}"))?;
+        if bytes.len() != words * 4 {
+            return Err("corrupt: the table of cells is not as long as the header says".into());
+        }
+        let place = |n: usize| &bytes[n * words..(n + 1) * words];
+        Ok((id, (0..words).map(|i| u32::from_le_bytes([place(0)[i], place(1)[i], place(2)[i], place(3)[i]])).collect()))
+    }
+
+    pub fn decode(file: &[u8]) -> Result<RoadTile, String> {
+        let (id, length, deflated, _) = RoadTile::header(file)?;
+        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER..HEADER + deflated], length)
+            .map_err(|e| format!("inflating: {e}"))?;
         if body.len() != length {
             return Err("corrupt: the body is not as long as the header says".into());
         }
@@ -689,6 +734,15 @@ pub(crate) mod tests {
         file[4] = 9;
         assert!(RoadTile::decode(&file).is_err());
         assert!(RoadTile::decode(&whole[..whole.len() - 3]).is_err());
+        assert!(RoadTile::cells(&whole[..whole.len() - 3]).is_err());
+    }
+
+    #[test]
+    fn a_tile_carries_the_table_the_shader_reads() {
+        let tile = tile(vec![line(Class::Street, 10.0, &[[0, 0], [100, 100]])]);
+        let (id, words) = RoadTile::cells(&tile.encode()).unwrap();
+        assert_eq!(id, tile.id);
+        assert_eq!(words, crate::grid::build(&tile).words);
     }
 
     #[test]

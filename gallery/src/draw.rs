@@ -45,6 +45,17 @@ struct Cli {
     /// `gallery::Drawn` as JSON.
     #[arg(long)]
     counts: Option<PathBuf>,
+
+    /// Load the scene a second time under Chrome's sampling profiler and
+    /// print the functions the page's CPU time went to: for finding
+    /// what makes a scene slow to load.
+    #[arg(long)]
+    profile: bool,
+}
+
+/// Whether every pixel of a PNG is the same colour.
+fn flat(png: &[u8]) -> bool {
+    gallery::pixels(png).is_ok_and(|(_, pixels)| pixels.windows(2).all(|pair| pair[0] == pair[1]))
 }
 
 fn main() -> io::Result<()> {
@@ -59,6 +70,41 @@ fn main() -> io::Result<()> {
     let (mut chrome, gpu) = gallery::launch(cli.width, cli.height, renderer)?;
     let launched = start.elapsed().as_secs_f64() - served;
     let picture = gallery::draw(&mut chrome, &server, &cli.query)?;
+    // A picture of one colour is no picture, and must not become an
+    // output: it fails here, with what Chrome and the page said.
+    if flat(&picture.png) {
+        let said: Vec<&String> = gallery::problems(&chrome);
+        return Err(io::Error::other(format!(
+            "the picture is all of one colour. The page reported: {said:#?}\nphases: {:?}\ncounts: {:?}",
+            picture.phases, picture.counts
+        )));
+    }
+    if cli.profile {
+        // A second load in the same Chrome, with its pipelines compiled,
+        // under the sampling profiler: where a load's CPU time goes.
+        chrome.devtools("Profiler.enable", serde_json::json!({}))?;
+        chrome.devtools("Profiler.setSamplingInterval", serde_json::json!({"interval": 1000}))?;
+        chrome.devtools("Profiler.start", serde_json::json!({}))?;
+        let again = gallery::draw(&mut chrome, &server, &cli.query)?;
+        let profile = chrome.devtools("Profiler.stop", serde_json::json!({}))?;
+        eprintln!("a second load: {:?}", again.phases);
+        let mut by_name: std::collections::BTreeMap<String, u64> = Default::default();
+        let mut total = 0;
+        for node in profile["profile"]["nodes"].as_array().into_iter().flatten() {
+            let frame = &node["callFrame"];
+            let url = frame["url"].as_str().unwrap_or("");
+            let name = format!("{} [{}]", frame["functionName"].as_str().unwrap_or(""), url.rsplit('/').next().unwrap_or(""));
+            let hits = node["hitCount"].as_u64().unwrap_or(0);
+            *by_name.entry(name).or_default() += hits;
+            total += hits;
+        }
+        let mut top: Vec<_> = by_name.into_iter().collect();
+        top.sort_by_key(|(_, hits)| std::cmp::Reverse(*hits));
+        eprintln!("{total} ms sampled");
+        for (name, hits) in top.iter().take(30) {
+            eprintln!("  {hits:>6} ms {}", name.chars().take(110).collect::<String>());
+        }
+    }
     let problems = gallery::problems(&chrome);
     if !problems.is_empty() {
         return Err(io::Error::other(format!("the page reported: {problems:#?}")));
