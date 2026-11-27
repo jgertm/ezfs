@@ -80,31 +80,16 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     assert_eq!(
         speeds(chrome, "pc21")?,
         serde_json::json!([
-            ["Vr", "Rotate", "92 KIAS report"],
-            ["Vy", "Best climb", "187 KEAS model"],
-            ["", "Approach", "110 KIAS report"],
+            ["Vr", "Rotate", "92 KIAS"],
+            ["Vy", "Best climb", "187 KEAS"],
+            ["", "Approach", "110 KIAS"],
             ["", "Cruise", "335 KTAS at 10,000 ft"],
             ["Vmo / Mmo", "Never exceed", "370 KEAS · M 0.72"],
         ])
     );
-    // Where each comes from, for whoever points at it.
-    let source = chrome.evaluate("document.querySelector('#menu button[data-id=c172sp] tr[data-kind=never_exceed]').title")?;
-    assert!(source.as_str().unwrap_or("").contains("poh:2-4"), "{source}");
-    let provenance = chrome.evaluate(
-        "[...document.querySelectorAll('#menu button[data-id=pc21] tr')].map(r => [r.dataset.kind, r.dataset.provenance, r.title.split(':')[0]])",
-    )?;
-    assert_eq!(
-        provenance,
-        serde_json::json!([
-            ["rotation", "reported", "From a pilot report"],
-            ["best_climb", "model", "From the flight model"],
-            ["approach", "reported", "From a pilot report"],
-            ["cruise", "published", "Published"],
-            ["never_exceed", "published", "Published"],
-        ])
-    );
-    let rotation = chrome.evaluate("document.querySelector('#menu button[data-id=pc21] tr[data-kind=rotation]').title")?;
-    assert!(rotation.as_str().unwrap_or("").contains("flight_test"), "{rotation}");
+    // Where each comes from is in the aircraft's data, not on the page.
+    let marks = chrome.evaluate("document.querySelectorAll('#menu .mark, #menu tr[title]').length")?;
+    assert_eq!(marks, 0);
 
     click(chrome, "#menu button[data-id=c172sp]")?;
     chrome.wait_for("document.body.dataset.menu === undefined", Duration::from_secs(300))?;

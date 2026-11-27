@@ -155,7 +155,9 @@ pub struct Entry {
 
 /// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,
 /// `approach`, `cruise` or `never_exceed`; `unit` is `KIAS`, `KCAS`,
-/// `KEAS` or `KTAS`; `low` and `high` are equal but for a range.
+/// `KEAS` or `KTAS`; `low` and `high` are equal but for a range. Where
+/// each comes from is in the aircraft's `airframe.toml` and the manifest,
+/// which the page does not read.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Speed {
     pub kind: String,
@@ -163,13 +165,6 @@ pub struct Speed {
     pub unit: String,
     pub low: f64,
     pub high: f64,
-    /// Where it comes from: `published` by the maker or the type
-    /// certificate, `reported` by a pilot report, worked out by `rule`
-    /// from published figures, or from the flight `model`. `source`
-    /// names the document, the publication, the rule or the model.
-    pub provenance: String,
-    pub source: String,
-    pub note: String,
     /// The limit as a Mach number too.
     pub mach: Option<f64>,
     /// The pressure altitude a cruise is for, ft.
