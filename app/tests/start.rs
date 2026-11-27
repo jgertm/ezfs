@@ -282,3 +282,49 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
     Ok(())
 }
 
+/// Every file the page has asked for since its record was cleared, with
+/// what the server answered, that was not answered with success.
+fn failed_requests(chrome: &mut Chrome) -> io::Result<Value> {
+    chrome.evaluate(
+        "performance.getEntriesByType('resource')
+           .filter(e => !(e.responseStatus >= 200 && e.responseStatus < 400))
+           .map(e => [e.name, e.responseStatus])",
+    )
+}
+
+/// Switching aircraft on the dev server, as a pilot does from the
+/// chooser: the 172, the PC-21 and the 172 again. Every file the page
+/// asks for on the way is served, its pictures are the small ones the
+/// build makes, and each aircraft flies, on the runway.
+#[test]
+fn switching_aircraft_and_back() -> io::Result<()> {
+    let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let _server = gallery::serve(Path::new(&server), &[])?;
+    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
+    chrome.open(&format!("http://localhost:{}/", _server.port))?;
+    settled(chrome)?;
+    assert_eq!(failed_requests(chrome)?, serde_json::json!([]), "loading the page");
+    chrome.evaluate("performance.clearResourceTimings(); performance.setResourceTimingBufferSize(100000); true")?;
+
+    for (id, name) in [("pc21", "Pilatus PC-21"), ("c172sp", "Cessna 172S Skyhawk SP")] {
+        press(chrome, "KeyL")?;
+        chrome.wait_for(
+            "[...document.querySelectorAll('#menu img')].every(i => i.complete && i.naturalWidth > 0)",
+            Duration::from_secs(60),
+        )?;
+        let pictures = chrome.evaluate("[...document.querySelectorAll('#menu img')].map(i => [i.naturalWidth, i.naturalHeight])")?;
+        assert_eq!(pictures, serde_json::json!([[240, 144], [240, 144]]));
+        click(chrome, &format!("#menu button[data-id={id}]"))?;
+        chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).aircraft === '{name}'"), Duration::from_secs(300))?;
+        run_for(chrome, 2.0)?;
+        assert_at_the_start(chrome, &format!("switched to {id}"))?;
+        assert_eq!(failed_requests(chrome)?, serde_json::json!([]), "switching to {id}");
+    }
+    let asked = chrome.evaluate("performance.getEntriesByType('resource').map(e => new URL(e.name).pathname)")?;
+    for path in ["/assets/aircraft/pc21/flight.json", "/assets/aircraft/pc21/pc21.glb", "/assets/aircraft/c172sp/flight.json"] {
+        assert!(asked.as_array().is_some_and(|a| a.iter().any(|p| p == path)), "{path} was not fetched: {asked}");
+    }
+    let problems = gallery::problems(chrome);
+    assert!(problems.is_empty(), "the page reported: {problems:#?}");
+    Ok(())
+}
