@@ -295,6 +295,10 @@ impl Chrome {
                 Renderer::Software => SOFTWARE_WEBGPU,
                 Renderer::Gpu => GPU_WEBGPU,
             })
+            // No sandbox for the `gpu` renderer, deliberately: that Chrome runs
+            // only in the rented worker's container, as root, on our own page
+            // and data, and the container cannot make the namespaces the
+            // sandbox needs. Chrome on this machine (`software`) keeps it.
             .args(if renderer == Renderer::Gpu { &["--no-sandbox"][..] } else { &[] })
             .arg("--remote-debugging-port=0")
             .arg(format!("--window-size={width},{height}"))

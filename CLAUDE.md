@@ -57,6 +57,9 @@ types, including supersonic ones. Design for that.
   same Chrome films and encodes) and `browser_test`s go to the worker:
   never send anything else there, it is a stranger's machine. A new test that drives Chrome is a
   `browser_test` (`gallery/renderer.bzl`).
+  Chrome on the worker runs with `--no-sandbox`, deliberately
+  (`browser/src/lib.rs`): it is in the worker's container, on our own
+  page. Chrome on this machine never does.
 - `tools/ibazel run //server` is the dev server with hot reload, on port
   8765. Under ibazel the server process survives rebuilds, so restart it
   by hand after changing the server itself.
