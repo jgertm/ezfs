@@ -2,7 +2,11 @@
 # Run by the keeper over SSH once src/onstart.sh is done: starts
 # NativeLink on the loopback interface, with the configuration below.
 # Its last line is what the keeper logs. It fails, and the keeper turns
-# the host down, if the container cannot run two actions at once.
+# the host down, if the container cannot run MIN_INFLIGHT actions at once
+# (two for the shared pool, one for the bench pool); MAX_INFLIGHT, if not
+# 0, is the most it runs at once (one for the bench pool).
+MIN_INFLIGHT=@MIN_INFLIGHT@
+MAX_INFLIGHT=@MAX_INFLIGHT@
 set -eu
 mkdir -p /etc/flightsim /root/nativelink
 
@@ -24,10 +28,13 @@ if [ "${quota%% *}" != max ] && [ "${quota%% *}" != -1 ]; then
   cpus=$(( cpus < cores ? cpus : cores ))
 fi
 # Chrome on the GPU is mostly waiting, but loads the CPU while it
-# compiles the page's wasm and decodes terrain: an action for every two
-# CPUs, at least two, at most eight.
-inflight=$(( cpus / 2 ))
-inflight=$(( inflight < 2 ? 2 : inflight > 8 ? 8 : inflight ))
+# compiles the page's wasm and decodes terrain: an action for every CPU,
+# at least two, at most twelve. Measured 2026-11-27 on 14 CPUs, the 55
+# scenes of the gallery: 3 at a time drew 8.1 a minute, each in 22 s;
+# 6, 15.2 a minute in 23 s; 12, 21.9 a minute in 30 s. (Until then it
+# was an action for every two CPUs, at most eight.)
+inflight=$cpus
+inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
 
 # The container counts threads against a limit (pids.max), and every
 # thread and process in it counts. An action is a test or a scene, its
@@ -45,11 +52,17 @@ RESERVED=$(( @RESERVED@ + 512 + cpus ))
 allowed=$(cat /sys/fs/cgroup/pids.max 2>/dev/null || cat /sys/fs/cgroup/pids/pids.max 2>/dev/null || echo max)
 if [ "$allowed" != max ]; then
   fits=$(( (allowed - RESERVED) / ACTION ))
-  if [ "$fits" -lt 2 ]; then
-    echo "$allowed threads allowed leave room for $fits actions of $ACTION threads beside $RESERVED; two are needed" >&2
+  if [ "$fits" -lt "$MIN_INFLIGHT" ]; then
+    echo "$allowed threads allowed leave room for $fits actions of $ACTION threads beside $RESERVED; $MIN_INFLIGHT are needed" >&2
     exit 3
   fi
   inflight=$(( fits < inflight ? fits : inflight ))
+fi
+# Set, MAX_INFLIGHT is the number, whatever the CPUs: only the threads
+# bound it.
+if [ "$MAX_INFLIGHT" -gt 0 ]; then
+  inflight=$MAX_INFLIGHT
+  [ -n "${fits:-}" ] && [ "$fits" -lt "$inflight" ] && inflight=$fits
 fi
 sed "s/@INFLIGHT@/$inflight/" >/etc/flightsim/nativelink.json5 <<'CONFIG'
 @CONFIG@

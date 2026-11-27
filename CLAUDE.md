@@ -53,6 +53,18 @@ types, including supersonic ones. Design for that.
   is `~/.config/flightsim/vast_api_key`; the keeper's log, journal and
   state are in `~/.local/state/flightsim/keeper/`. Without a key, offline,
   or to draw here, add `--renderer=software`. README, "The GPU worker".
+- When the worker seems stuck (Bazel shows actions waiting, none
+  running), do nothing to it: the keeper replaces a stalled worker
+  itself, and `keeper status` and its log say what it is doing. Never
+  run `keeper down` or stop the keeper while other agents build: every
+  checkout's remote actions fail with it. README, "The GPU worker".
+- Timing runs go to a worker of their own, one at a time: a
+  `browser_test` with `pool = "bench"` (`//gallery:gpu_time`), built
+  with `--config=bench`. Nothing else goes there. README, "Timing runs".
+- A change to `tools/keeper/` that should replace the running keeper
+  raises `GENERATION` in `tools/keeper/src/main.rs`; without that, the
+  keeper running stays. Merge one only when no agent is mid-run: the
+  running keeper finishes what it has, but its successor rents anew.
 - Only `GallerySceneGpu` actions (the stills, and the clips, which the
   same Chrome films and encodes) and `browser_test`s go to the worker:
   never send anything else there, it is a stranger's machine. A new test that drives Chrome is a

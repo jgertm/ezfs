@@ -2,11 +2,15 @@
 //! TLS, on the loopback interface.
 //!
 //! `GetCapabilities` is answered here (`capabilities.rs`). Every other
-//! call is real remote work: the keeper rents a worker if it has none,
-//! and passes the call through the tunnel to NativeLink unchanged,
-//! request and response streamed, trailers and all. If no worker can be
-//! had, the call fails with `UNAVAILABLE` and a message saying why and
-//! what to do instead.
+//! call is real remote work, for the pool its `x-flightsim-pool` header
+//! names (`pool.rs`), `shared` without one: the keeper rents that pool's
+//! worker if it has none, and passes the call through the tunnel to its
+//! NativeLink unchanged, request and response streamed, trailers and
+//! all. It reads the operations that come back on `Execute` and
+//! `WaitExecution` to follow each action. If no worker can be had, the
+//! call fails with `UNAVAILABLE` and a message saying why and what to do
+//! instead; if the worker goes away during a call, the call ends with
+//! `UNAVAILABLE` too, and Bazel tries again, on the next worker.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -21,12 +25,17 @@ use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::Keeper;
 use crate::capabilities;
+use crate::pool::{self, Kind, Watched};
+use crate::track;
+use crate::Keeper;
 
 type Body = BoxBody<Bytes, hyper::Error>;
 
 const GET_CAPABILITIES: &str = "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities";
+/// The calls whose responses are the operations of an action.
+const EXECUTE: [&str; 2] =
+    ["/build.bazel.remote.execution.v2.Execution/Execute", "/build.bazel.remote.execution.v2.Execution/WaitExecution"];
 
 /// HTTP/2 flow-control windows. The defaults, 64 KiB, would hold an
 /// upload through the tunnel to a window per round trip.
@@ -35,10 +44,10 @@ const CONNECTION_WINDOW: u32 = 32 << 20;
 
 /// gRPC's status codes: https://grpc.github.io/grpc/core/md_doc_statuscodes.html
 pub const UNAVAILABLE: u16 = 14;
+pub const INVALID_ARGUMENT: u16 = 3;
 
-/// A response that is only a gRPC status, as "Trailers-Only".
-fn status(code: u16, message: &str) -> Response<Body> {
-    // grpc-message is percent-encoded UTF-8.
+/// `grpc-message` is percent-encoded UTF-8.
+pub fn grpc_message(message: &str) -> HeaderValue {
     let encoded: String = message
         .bytes()
         .map(|b| match b {
@@ -46,11 +55,16 @@ fn status(code: u16, message: &str) -> Response<Body> {
             _ => format!("%{b:02X}"),
         })
         .collect();
+    HeaderValue::from_str(&encoded).unwrap_or(HeaderValue::from_static(""))
+}
+
+/// A response that is only a gRPC status, as "Trailers-Only".
+fn status(code: u16, message: &str) -> Response<Body> {
     let mut response = Response::new(Empty::new().map_err(|never| match never {}).boxed());
     let headers = response.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
     headers.insert("grpc-status", HeaderValue::from(code));
-    headers.insert("grpc-message", HeaderValue::from_str(&encoded).unwrap_or(HeaderValue::from_static("")));
+    headers.insert("grpc-message", grpc_message(message));
     response
 }
 
@@ -76,22 +90,31 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
     if method == GET_CAPABILITIES {
         return Ok(capabilities());
     }
+    let named = request.headers().get(pool::HEADER).map(|value| value.to_str().unwrap_or("?").to_string());
+    let kind = match named.as_deref().map(Kind::named) {
+        None => Kind::Shared,
+        Some(Some(kind)) => kind,
+        Some(None) => {
+            return Ok(status(
+                INVALID_ARGUMENT,
+                &format!("flightsim keeper: no pool is called {:?}: shared or bench", named.unwrap_or_default()),
+            ));
+        }
+    };
+    let pool = keeper.pool(kind).clone();
     // Held until the response has been sent in full: the worker is busy.
-    let busy = keeper.busy();
-    let connections = match keeper.worker().await {
+    let busy = pool.busy();
+    let connections = match pool.worker().await {
         Ok(connections) => connections,
         Err(why) => return Ok(status(UNAVAILABLE, &why)),
     };
+    let tracked = EXECUTE.contains(&method.as_str()).then(|| {
+        pool.begin(&track::metadata(request.headers().get(track::METADATA_HEADER).map(|value| value.as_bytes())))
+    });
     match forward(&connections, request).await {
-        Ok(response) => Ok(response.map(|body| {
-            body.map_frame(move |frame| {
-                let _ = &busy;
-                frame
-            })
-            .boxed()
-        })),
+        Ok(response) => Ok(response.map(|body| Watched::new(body, busy, tracked).boxed())),
         Err(e) => {
-            keeper.lost(&e);
+            pool.lost(&e);
             Ok(status(UNAVAILABLE, &format!("flightsim keeper: the GPU worker did not answer: {e}")))
         }
     }
@@ -173,20 +196,34 @@ pub async fn answers(port: u16) -> bool {
     matches!(tokio::time::timeout(std::time::Duration::from_secs(10), call).await, Ok(Some(true)))
 }
 
-/// Serves Bazel on `listener` for ever.
-pub async fn serve(listener: TcpListener, keeper: Arc<Keeper>) {
+/// Serves Bazel on `listener` until the task is aborted. Once `drain`
+/// turns true, every connection is told to go away (HTTP/2 GOAWAY):
+/// the calls on it finish, and Bazel makes new ones on a new connection,
+/// to the next keeper.
+pub async fn serve(listener: TcpListener, keeper: Arc<Keeper>, drain: tokio::sync::watch::Receiver<bool>) {
     loop {
         let Ok((stream, _)) = listener.accept().await else { continue };
         let _ = stream.set_nodelay(true);
         let keeper = keeper.clone();
+        let mut drain = drain.clone();
         tokio::spawn(async move {
             let service = hyper::service::service_fn(move |request| handle(keeper.clone(), request));
-            let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+            let connection = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
                 .initial_stream_window_size(STREAM_WINDOW)
                 .initial_connection_window_size(CONNECTION_WINDOW)
                 .max_concurrent_streams(1000)
-                .serve_connection(TokioIo::new(stream), service)
-                .await;
+                .serve_connection(TokioIo::new(stream), service);
+            tokio::pin!(connection);
+            let mut draining = false;
+            loop {
+                tokio::select! {
+                    _ = connection.as_mut() => break,
+                    _ = drain.wait_for(|drain| *drain), if !draining => {
+                        draining = true;
+                        connection.as_mut().graceful_shutdown();
+                    }
+                }
+            }
         });
     }
 }

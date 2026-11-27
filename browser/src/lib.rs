@@ -66,8 +66,36 @@ const GPU_WEBGPU: &[&str] = &[
 const WORKER_CPUS: usize = 8;
 
 /// Set in the environment of every action on the GPU worker by its
-/// configuration (`tools/keeper/src/worker.json5`), and nowhere else.
+/// configuration (`tools/keeper/src/nativelink.json5`), and nowhere else.
 pub const WORKER_MARK: &str = "FLIGHTSIM_GPU_WORKER";
+
+/// The pool of the GPU worker an action runs on, set beside
+/// `WORKER_MARK`: `shared` or `bench` (`tools/keeper/src/pool.rs`).
+pub const POOL: &str = "FLIGHTSIM_POOL";
+
+/// The pool a test is for, which `browser_test(pool = ...)` sets:
+/// `bench` for timing runs, which run alone on a worker of their own;
+/// `shared`, when not set, for everything else.
+pub const POOL_WANTED: &str = "FLIGHTSIM_POOL_WANTED";
+
+/// Whether an action on the GPU worker is on the pool it is for, from
+/// the two variables: a timing run on the shared worker would time other
+/// checkouts' work as well, and anything else on the bench worker would
+/// spoil a timing run's.
+pub fn check_pool(on: Option<&str>, wanted: Option<&str>) -> io::Result<()> {
+    let on = on.unwrap_or("shared");
+    match wanted.unwrap_or("shared") {
+        wanted if wanted == on => Ok(()),
+        "bench" => Err(other(
+            "this test times the GPU, and runs only on the bench worker, alone: add --config=bench \
+             (README, \"The GPU worker\", Timing runs)",
+        )),
+        _ => Err(other(format!(
+            "only timing runs go to the bench worker, and this is not one (it runs on the {on} pool): \
+             build it without --config=bench"
+        ))),
+    }
+}
 
 /// What draws the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -245,6 +273,9 @@ impl Chrome {
                  Build through bazelisk, which starts the keeper (tools/bazel), or draw on this \
                  machine with --//gallery:renderer=software"
             )));
+        }
+        if on_worker {
+            check_pool(env::var(POOL).ok().as_deref(), env::var(POOL_WANTED).ok().as_deref())?;
         }
         let runfiles = runfiles::Runfiles::create().map_err(io::Error::other)?;
         let find = |path: &str| {
@@ -587,5 +618,23 @@ impl Drop for Chrome {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.scratch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_pool;
+
+    #[test]
+    fn each_action_runs_only_on_its_pool() {
+        // What the variables are unset: before pools, and for anything
+        // not a timing run.
+        assert!(check_pool(None, None).is_ok());
+        assert!(check_pool(Some("shared"), None).is_ok());
+        assert!(check_pool(Some("bench"), Some("bench")).is_ok());
+        let on_shared = check_pool(Some("shared"), Some("bench")).unwrap_err().to_string();
+        assert!(on_shared.contains("--config=bench"), "{on_shared}");
+        let on_bench = check_pool(Some("bench"), None).unwrap_err().to_string();
+        assert!(on_bench.contains("without --config=bench"), "{on_bench}");
     }
 }

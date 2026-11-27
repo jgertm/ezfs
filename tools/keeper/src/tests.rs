@@ -1,0 +1,356 @@
+//! The keeper from end to end against fake workers: a fake NativeLink
+//! on the loopback interface for each "rented" worker, and Bazel's calls
+//! made by hand. What vast.ai and SSH would do is the fake backend's.
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use clap::Parser;
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Body, Frame};
+use hyper::header::{CONTENT_TYPE, HeaderValue};
+use hyper::{Request, Response};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use crate::capabilities::frame;
+use crate::pool::{Backend, BoxFuture, Journal, Kind, Lease, Probe, Settings};
+use crate::track::tests::encode_operation;
+use crate::track::{self, Outcome, Stage};
+use crate::{Cli, Keeper};
+
+/// What a fake worker does with an `Execute`.
+#[derive(Clone, Copy, Debug)]
+enum Behaviour {
+    /// Says the action is queued, and nothing more: the stall seen on
+    /// 2026-11-27, 40 actions queued and none running for half an hour.
+    Stall,
+    /// Queues it, runs it for this long, and says it exited 0.
+    Work(Duration),
+}
+
+/// A response body fed from a channel.
+struct Channel(mpsc::UnboundedReceiver<Frame<Bytes>>);
+
+impl Body for Channel {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        self.0.poll_recv(cx).map(|frame| frame.map(Ok))
+    }
+}
+
+struct FakeWorker {
+    name: String,
+    port: u16,
+    tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    running: Arc<AtomicUsize>,
+    destroyed: Arc<AtomicUsize>,
+    since: Instant,
+    gone: bool,
+}
+
+async fn fake_worker(name: String, behaviour: Behaviour, destroyed: Arc<AtomicUsize>) -> FakeWorker {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    let tasks: Arc<Mutex<Vec<JoinHandle<()>>>> = Default::default();
+    let running = Arc::new(AtomicUsize::new(0));
+    let accept = {
+        let (tasks, running, name) = (tasks.clone(), running.clone(), name.clone());
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else { continue };
+                let (running, name) = (running.clone(), name.clone());
+                let service = hyper::service::service_fn(move |request: Request<hyper::body::Incoming>| {
+                    let (running, name) = (running.clone(), name.clone());
+                    async move {
+                        let (tx, rx) = mpsc::unbounded_channel();
+                        let operation = |stage, done| Frame::data(Bytes::from(frame(&encode_operation(stage, "a1b2c3d4e5f6a7b8", done))));
+                        let path = request.uri().path().to_string();
+                        if path.ends_with("/Execute") {
+                            let _ = tx.send(operation(2, None));
+                            if let Behaviour::Work(delay) = behaviour {
+                                tokio::spawn(async move {
+                                    running.fetch_add(1, Ordering::SeqCst);
+                                    let _ = tx.send(operation(3, None));
+                                    tokio::time::sleep(delay).await;
+                                    let _ = tx.send(operation(4, Some(Outcome::Exit(0))));
+                                    let mut trailers = hyper::HeaderMap::new();
+                                    trailers.insert("grpc-status", HeaderValue::from_static("0"));
+                                    let _ = tx.send(Frame::trailers(trailers));
+                                    running.fetch_sub(1, Ordering::SeqCst);
+                                });
+                            } else {
+                                // Held open, saying nothing more.
+                                std::mem::forget(tx);
+                            }
+                        }
+                        let mut response = Response::new(Channel(rx));
+                        response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/grpc"));
+                        response.headers_mut().insert("x-fake-worker", HeaderValue::from_str(&name).expect("a name"));
+                        Ok::<_, Infallible>(response)
+                    }
+                });
+                tasks.lock().expect("not poisoned").push(tokio::spawn(async move {
+                    let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+                        .serve_connection(TokioIo::new(stream), service)
+                        .await;
+                }));
+            }
+        })
+    };
+    tasks.lock().expect("not poisoned").push(accept);
+    FakeWorker { name, port, tasks, running, destroyed, since: Instant::now(), gone: false }
+}
+
+impl Lease for FakeWorker {
+    fn instance(&self) -> u64 {
+        0
+    }
+
+    fn price(&self) -> f64 {
+        0.1
+    }
+
+    fn describe(&self) -> String {
+        self.name.clone()
+    }
+
+    fn since(&self) -> Instant {
+        self.since
+    }
+
+    fn ports(&self) -> Vec<u16> {
+        vec![self.port]
+    }
+
+    fn alive(&mut self) -> bool {
+        !self.gone
+    }
+
+    fn probe(&self) -> BoxFuture<'_, std::io::Result<Probe>> {
+        let running = self.running.load(Ordering::SeqCst);
+        Box::pin(async move { Ok(Probe { running, nativelink: true, said: String::new() }) })
+    }
+
+    fn destroy<'a>(&'a mut self, _reject: Option<&'a str>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            // The machine and every connection to it go.
+            for task in self.tasks.lock().expect("not poisoned").drain(..) {
+                task.abort();
+            }
+            self.gone = true;
+            self.destroyed.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+}
+
+#[derive(Default)]
+struct FakeBackend {
+    /// What each worker rented, in turn, does; then `Work` of a moment.
+    script: Mutex<VecDeque<Behaviour>>,
+    rented: Mutex<Vec<String>>,
+    destroyed: Arc<AtomicUsize>,
+}
+
+impl Backend for FakeBackend {
+    fn rent<'a>(&'a self, settings: &'a Settings) -> BoxFuture<'a, Result<Box<dyn Lease>, String>> {
+        Box::pin(async move {
+            let behaviour = self.script.lock().expect("not poisoned").pop_front().unwrap_or(Behaviour::Work(Duration::from_millis(50)));
+            let name = {
+                let mut rented = self.rented.lock().expect("not poisoned");
+                let name = format!("{}-{}", settings.kind.name(), rented.len() + 1);
+                rented.push(name.clone());
+                name
+            };
+            Ok(Box::new(fake_worker(name, behaviour, self.destroyed.clone()).await) as Box<dyn Lease>)
+        })
+    }
+}
+
+struct Running {
+    keeper: Arc<Keeper>,
+    backend: Arc<FakeBackend>,
+    port: u16,
+    journal: std::path::PathBuf,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    done: JoinHandle<()>,
+}
+
+/// A keeper on a port of its own, with fake workers doing `script` and
+/// patience of `floor` for a stall.
+async fn keeper(script: Vec<Behaviour>, floor: Duration) -> Running {
+    let state = std::env::temp_dir().join(format!("keeper-test-{}", rand_suffix()));
+    std::fs::create_dir_all(&state).expect("a directory");
+    let floor = format!("{}", floor.as_secs_f64() / 60.0);
+    let state_text = state.to_str().expect("a path").to_string();
+    let cli = Cli::parse_from(["keeper", "--state", &state_text, "--stall-floor-minutes", &floor, "--tick-seconds", "0.1", "status"]);
+    let backend = Arc::new(FakeBackend { script: Mutex::new(script.into()), ..Default::default() });
+    let journal = state.join("journal");
+    let keeper = Keeper::new(cli.config, backend.clone(), Arc::new(Journal::open(&journal)));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let done = tokio::spawn(crate::run(
+        keeper.clone(),
+        listener,
+        async move {
+            let _ = stopped.await;
+        },
+        std::future::pending(),
+        Duration::from_secs(30),
+    ));
+    Running { keeper, backend, port, journal, stop: Some(stop), done }
+}
+
+fn rand_suffix() -> String {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst))
+}
+
+/// What came back from an `Execute`: the worker that answered, the
+/// stages in order, and the gRPC status.
+#[derive(Debug)]
+struct Answer {
+    worker: String,
+    stages: Vec<Stage>,
+    outcome: Option<Outcome>,
+    status: String,
+}
+
+async fn execute(port: u16, pool: Option<&str>) -> Answer {
+    let stream = TcpStream::connect(("127.0.0.1", port)).await.expect("the keeper");
+    let (mut sender, connection) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream)).await.expect("HTTP/2");
+    tokio::spawn(connection);
+    let mut request = Request::post(format!("http://127.0.0.1:{port}/build.bazel.remote.execution.v2.Execution/Execute"))
+        .header(CONTENT_TYPE, "application/grpc")
+        .header("te", "trailers");
+    if let Some(pool) = pool {
+        request = request.header(crate::pool::HEADER, pool);
+    }
+    let request = request.body(Full::new(Bytes::from(frame(&[])))).expect("a request");
+    let response = sender.send_request(request).await.expect("an answer");
+    let worker = response.headers().get("x-fake-worker").map_or("", |v| v.to_str().unwrap_or("")).to_string();
+    let in_headers = response.headers().get("grpc-status").map(|v| v.to_str().unwrap_or("").to_string());
+    let collected = tokio::time::timeout(Duration::from_secs(20), response.into_body().collect())
+        .await
+        .expect("the call to end")
+        .expect("a body");
+    let status = in_headers
+        .or_else(|| collected.trailers().and_then(|t| t.get("grpc-status")).map(|v| v.to_str().unwrap_or("").to_string()))
+        .unwrap_or_default();
+    let mut frames = track::Frames::default();
+    let updates: Vec<track::Update> = frames.push(&collected.to_bytes()).iter().map(|m| track::operation(m)).collect();
+    Answer {
+        worker,
+        stages: updates.iter().map(|u| u.stage).collect(),
+        outcome: updates.into_iter().find_map(|u| u.outcome),
+        status,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_runs_nothing_is_replaced_and_the_action_runs_on_the_next() {
+    let running = keeper(vec![Behaviour::Stall, Behaviour::Work(Duration::from_millis(100))], Duration::from_secs(1)).await;
+    let began = Instant::now();
+    let first = execute(running.port, None).await;
+    // The stalled worker took the action and never ran it; the keeper
+    // gave it up, and the call ended in a way Bazel tries again.
+    assert_eq!(first.worker, "shared-1");
+    assert_eq!(first.stages, vec![Stage::Queued]);
+    assert_eq!(first.status, "14", "{first:?}");
+    assert!(began.elapsed() < Duration::from_secs(10), "replaced after {:?}", began.elapsed());
+    assert_eq!(running.keeper.pool(Kind::Shared).stalls.load(Ordering::SeqCst), 1);
+    assert_eq!(running.backend.destroyed.load(Ordering::SeqCst), 1);
+    // Bazel's retry goes to a new worker, which runs it.
+    let second = execute(running.port, None).await;
+    assert_eq!(second.worker, "shared-2");
+    assert_eq!(second.stages, vec![Stage::Queued, Stage::Executing, Stage::Completed]);
+    assert_eq!(second.outcome, Some(Outcome::Exit(0)));
+    assert_eq!(second.status, "0");
+    let journal = std::fs::read_to_string(&running.journal).expect("the journal");
+    for line in ["action shared queued", "action shared lost", "action shared started", "action shared finished a1b2c3d4e5f6 exit 0"] {
+        assert!(journal.contains(line), "{line:?} not in\n{journal}");
+    }
+    let status = running.keeper.pool(Kind::Shared).status();
+    assert!(status.contains("0 queued, 0 running") && status.contains("1 finished"), "{status}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_action_is_not_a_stall() {
+    let running = keeper(vec![Behaviour::Work(Duration::from_secs(3))], Duration::from_millis(500)).await;
+    let answer = execute(running.port, None).await;
+    assert_eq!(answer.outcome, Some(Outcome::Exit(0)));
+    assert_eq!(running.keeper.pool(Kind::Shared).stalls.load(Ordering::SeqCst), 0);
+    assert_eq!(*running.backend.rented.lock().unwrap(), ["shared-1"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn timing_runs_go_to_a_worker_of_their_own() {
+    let running = keeper(vec![], Duration::from_secs(60)).await;
+    assert_eq!(execute(running.port, None).await.worker, "shared-1");
+    assert_eq!(execute(running.port, Some("bench")).await.worker, "bench-2");
+    assert_eq!(execute(running.port, None).await.worker, "shared-1");
+    assert_eq!(execute(running.port, Some("nonesuch")).await.status, "3");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn told_to_stop_the_keeper_finishes_what_it_has_and_takes_nothing_new() {
+    let mut running = keeper(vec![Behaviour::Work(Duration::from_secs(2))], Duration::from_secs(60)).await;
+    let port = running.port;
+    let call = tokio::spawn(async move { execute(port, None).await });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    running.stop.take().expect("not yet").send(()).expect("running");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The port is free for the next keeper while this one finishes.
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err(), "still listening");
+    assert_eq!(running.backend.destroyed.load(Ordering::SeqCst), 0, "gave the worker back under an action");
+    let answer = call.await.expect("the call");
+    assert_eq!(answer.outcome, Some(Outcome::Exit(0)), "{answer:?}");
+    tokio::time::timeout(Duration::from_secs(10), running.done).await.expect("stopped").expect("cleanly");
+    assert_eq!(running.backend.destroyed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
+    use crate::vast::Offer;
+    let offer = |id, driver: &str| Offer {
+        id,
+        machine: id,
+        price: 0.1,
+        reliability: 0.99,
+        cpus: 8.0,
+        driver: driver.into(),
+        place: String::new(),
+        ip: String::new(),
+        rtt_ms: None,
+    };
+    let offers = || vec![offer(1, "595.84"), offer(2, "580.82.09"), offer(3, "5800.1"), offer(4, "580")];
+    let ids = |offers: Vec<Offer>| offers.iter().map(|o| o.id).collect::<Vec<_>>();
+    let cli = Cli::parse_from(["keeper", "status"]);
+    // The default: the branch the references were drawn with, and only it.
+    let settings = cli.config.settings(Kind::Shared);
+    assert_eq!(settings.driver.as_deref(), Some(crate::DRIVER));
+    assert!(settings.require_driver);
+    let mut settings = Settings { driver: Some("580".into()), ..settings };
+    assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [2, 4]);
+    settings.require_driver = false;
+    assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [2, 4, 1, 3]);
+    settings.driver = None;
+    assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [1, 2, 3, 4]);
+    let any = Cli::parse_from(["keeper", "--driver", "any", "status"]).config;
+    assert_eq!(any.settings(Kind::Bench).driver, None);
+    let bench = Cli::parse_from(["keeper", "--bench-driver", "595", "status"]).config;
+    assert_eq!(bench.settings(Kind::Bench).driver.as_deref(), Some("595"));
+    assert_eq!(bench.settings(Kind::Bench).max_inflight, 1);
+}

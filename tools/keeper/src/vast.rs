@@ -41,6 +41,9 @@ pub struct Offer {
     pub machine: u64,
     pub price: f64,
     pub reliability: f64,
+    /// The CPUs the instance gets (`cpu_cores_effective`): a share of
+    /// the machine's, which is what its CPU quota will be.
+    pub cpus: f64,
     pub driver: String,
     pub place: String,
     /// The machine's public address.
@@ -67,6 +70,10 @@ pub struct Instance {
     pub status: String,
     pub message: String,
     pub ssh: Option<Ssh>,
+    /// Dollars an hour, storage included (`dph_total`).
+    pub price: f64,
+    /// When it was rented, Unix time (`start_date`); 0 if not said.
+    pub started: f64,
 }
 
 impl Vast {
@@ -159,6 +166,7 @@ impl Vast {
                 machine: offer["machine_id"].as_u64().unwrap_or(0),
                 price: number(offer, "dph_total"),
                 reliability: number(offer, "reliability2"),
+                cpus: number(offer, "cpu_cores_effective"),
                 driver: offer["driver_version"].as_str().unwrap_or("?").to_string(),
                 place: offer["geolocation"].as_str().unwrap_or("?").to_string(),
                 ip: offer["public_ipaddr"].as_str().unwrap_or("").trim().to_string(),
@@ -212,6 +220,8 @@ impl Vast {
             status: text("actual_status"),
             message: text("status_msg"),
             ssh: direct,
+            price: value["dph_total"].as_f64().unwrap_or(0.0),
+            started: value["start_date"].as_f64().unwrap_or(0.0),
         }
     }
 

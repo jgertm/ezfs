@@ -56,3 +56,11 @@ build:gpu_worker --noremote_upload_local_results
 build:gpu_worker --remote_download_outputs=all
 # Renting a worker can take minutes, and every call waits for it.
 build:gpu_worker --remote_timeout=1800
+
+# Timing runs: --config=bench sends this build's remote work to the bench
+# worker, a machine of its own that runs one action at a time, so that
+# what is timed is the GPU alone (tools/keeper/src/pool.rs). The keeper
+# routes by this header. Only `browser_test(pool = "bench")` targets may
+# run there; anything else fails at once, and so does a timing run
+# without this.
+build:bench --remote_header=x-flightsim-pool=bench

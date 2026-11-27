@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
 
 use crate::Config;
+use crate::pool::{self, Backend, BoxFuture, Kind, Lease, Probe, Settings};
 use crate::vast::{Instance, Offer, Ssh, Vast, Wanted};
 
 /// NativeLink, pinned: https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0
@@ -128,11 +129,79 @@ const ACTION_THREADS: u32 = 220;
 /// shells (about 20), measured.
 const RESERVED_THREADS: u32 = 40;
 
-fn setup() -> String {
+fn setup(settings: &Settings) -> String {
+    let config = include_str!("nativelink.json5")
+        .replace("@MAX_ACTION_TIMEOUT@", &settings.max_action.as_secs().to_string())
+        .replace("@POOL@", settings.kind.name());
     include_str!("setup.sh")
-        .replace("@CONFIG@", include_str!("nativelink.json5"))
+        .replace("@CONFIG@", &config)
         .replace("@ACTION@", &ACTION_THREADS.to_string())
         .replace("@RESERVED@", &RESERVED_THREADS.to_string())
+        .replace("@MIN_INFLIGHT@", &settings.min_inflight.to_string())
+        .replace("@MAX_INFLIGHT@", &settings.max_inflight.to_string())
+}
+
+/// The label of this keeper's instances in a pool: the keeper's label,
+/// the pool and the keeper's process, so that a keeper starting while
+/// another finishes its work leaves the other's instances alone.
+pub fn label(config: &Config, kind: Kind) -> String {
+    format!("{}:{}:{}", config.label, kind.name(), std::process::id())
+}
+
+/// Whose an instance is, by its label: `None` if not a keeper's,
+/// `Some(None)` if a keeper's from before labels named their keeper,
+/// else the keeper's process.
+pub fn owner(config: &Config, label: &str) -> Option<Option<u32>> {
+    if label == config.label {
+        return Some(None);
+    }
+    let rest = label.strip_prefix(&config.label)?.strip_prefix(':')?;
+    let (_pool, pid) = rest.split_once(':')?;
+    Some(pid.parse().ok())
+}
+
+/// Whether `pid` is a keeper serving.
+fn keeper_alive(pid: u32) -> bool {
+    std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|line| {
+        let line = String::from_utf8_lossy(&line);
+        line.contains("keeper") && line.contains("serve")
+    })
+}
+
+/// Which instances `clean` destroys.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Clean {
+    /// Every keeper's: `keeper down`.
+    All,
+    /// Those whose keeper is gone: at start.
+    Stale,
+    /// This keeper's: when it stops.
+    Mine,
+}
+
+/// Destroys the keeper's instances `which` says. Failing is logged: the
+/// instances' own switches are the next line.
+pub fn clean(config: &Config, vast: &Vast, which: Clean) {
+    let found = match blocking(|| vast.instances()) {
+        Ok(found) => found,
+        Err(e) => return crate::log(&format!("could not list instances: {e}")),
+    };
+    let me = std::process::id();
+    for instance in found {
+        let Some(owner) = owner(config, &instance.label) else { continue };
+        let destroy = match which {
+            Clean::All => true,
+            Clean::Mine => owner == Some(me),
+            Clean::Stale => owner.is_none_or(|pid| pid != me && !keeper_alive(pid)),
+        };
+        if !destroy {
+            continue;
+        }
+        crate::log(&format!("destroying instance {} {} ({})", instance.id, instance.label, instance.status));
+        if let Err(e) = blocking(|| vast.destroy(instance.id)) {
+            crate::log(&format!("could not destroy instance {}: {e}", instance.id));
+        }
+    }
 }
 
 /// What the worker's container says of its threads: the limit, how many
@@ -231,7 +300,7 @@ async fn wait(deadline: Instant, what: &str) -> io::Result<()> {
 }
 
 /// Brings one rented instance up to a worker, by `deadline`.
-async fn start(config: &Config, vast: &Vast, instance: u64, offer: &Offer, deadline: Instant) -> io::Result<Worker> {
+async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64, offer: &Offer, deadline: Instant) -> io::Result<Worker> {
     let (key, public) = ssh_key(&config.state_dir())?;
     let started = Instant::now();
     blocking(|| vast.attach_key(instance, &public))?;
@@ -267,7 +336,7 @@ async fn start(config: &Config, vast: &Vast, instance: u64, offer: &Offer, deadl
             config.min_upload_mb_per_s
         )));
     }
-    let said = run(config, &key, &ssh, &setup()).await?;
+    let said = run(config, &key, &ssh, &setup(settings)).await?;
     crate::log(&format!("  {}", said.trim()));
     let (mut tunnels, mut ports) = (Vec::new(), Vec::new());
     for _ in 0..TUNNELS {
@@ -324,7 +393,8 @@ fn round_trip(ip: &str) -> Option<f64> {
 /// Measures the round trip to every offer, all at once, and puts them in
 /// the order to try: cheapest first among those within `max_rtt_ms`,
 /// then the ones that could not be measured, cheapest first; those
-/// measured further away are dropped. Where a machine is matters more
+/// measured further away are dropped; by price for each action it can
+/// run at once rather than by price. Where a machine is matters more
 /// than vast.ai says: the first upload is 1.5 GB in 56,000 files, and
 /// each connection carries a window per round trip. (Its country labels
 /// are not to be trusted either: "China" answered in 12 ms from the US.)
@@ -337,8 +407,40 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64) -> Vec<Offer> {
         handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
     });
     offers.retain(|offer| offer.rtt_ms.is_none_or(|rtt| rtt <= max_rtt_ms));
-    offers.sort_by(|a, b| (a.rtt_ms.is_none(), a.price).partial_cmp(&(b.rtt_ms.is_none(), b.price)).expect("prices are numbers"));
+    // Cheapest for what it can run at once: setup.sh runs an action for
+    // every CPU, two to twelve. (Its thread limit, which may allow
+    // fewer, is not known before renting.)
+    let per_slot = |offer: &Offer| offer.price / offer.cpus.floor().clamp(2.0, 12.0);
+    offers.sort_by(|a, b| (a.rtt_ms.is_none(), per_slot(a)).partial_cmp(&(b.rtt_ms.is_none(), per_slot(b))).expect("prices are numbers"));
     offers
+}
+
+/// Applies a pool's driver branch to offers in the order to try: with
+/// `require_driver`, only offers of the branch are left; otherwise they
+/// go first, in the same order among themselves.
+pub fn by_driver(mut offers: Vec<Offer>, settings: &Settings) -> Vec<Offer> {
+    if let Some(branch) = &settings.driver {
+        if settings.require_driver {
+            offers.retain(|offer| pool::of_branch(&offer.driver, branch));
+        } else {
+            offers.sort_by_key(|offer| !pool::of_branch(&offer.driver, branch));
+        }
+    }
+    offers
+}
+
+pub fn wanted<'a>(config: &'a Config, settings: &'a Settings) -> Wanted<'a> {
+    Wanted {
+        gpu: &settings.gpu,
+        min_reliability: config.min_reliability,
+        verified: config.verified,
+        on_demand: config.on_demand,
+        max_price: config.max_price,
+        disk_gb: config.disk_gb,
+        min_cpus: config.min_cpus,
+        min_ram_gb: config.min_ram_gb,
+        avoid: &config.avoid_countries,
+    }
 }
 
 /// How long a machine that was turned down stays turned down.
@@ -379,54 +481,63 @@ pub fn blocking<T>(work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
 /// Rents a worker: the cheapest acceptable offer, and the next one if a
 /// host does not come up in time, `config.attempts` times. Every
 /// instance that does not become the worker is destroyed.
-pub async fn rent(config: &Config, vast: &Vast) -> Result<Worker, String> {
-    let wanted = Wanted {
-        gpu: &config.gpu,
-        min_reliability: config.min_reliability,
-        verified: config.verified,
-        on_demand: config.on_demand,
-        max_price: config.max_price,
-        disk_gb: config.disk_gb,
-        min_cpus: config.min_cpus,
-        min_ram_gb: config.min_ram_gb,
-        avoid: &config.avoid_countries,
-    };
+pub async fn rent(config: &Config, settings: &Settings, vast: &Vast) -> Result<Worker, String> {
+    let wanted = wanted(config, settings);
+    let label = label(config, settings.kind);
     let mut tried = rejected(config);
     let mut why = Vec::new();
     for attempt in 1..=config.attempts {
         let offers = blocking(|| vast.offers(&wanted)).map_err(|e| format!("looking for offers: {e}"))?;
         let offers = blocking(|| Ok(measure(offers, config.max_rtt_ms))).expect("measuring does not fail");
+        let offers = by_driver(offers, settings);
         let Some(offer) = offers.into_iter().find(|offer| !tried.contains(&offer.machine)) else {
             why.push(format!(
-                "no {} offer is left that is verified, at most ${:.3}/h, at least {} reliable and at most {} ms away",
-                config.gpu, config.max_price, config.min_reliability, config.max_rtt_ms
+                "no {} offer is left that is verified, at most ${:.3}/h, at least {} reliable and at most {} ms away{}",
+                settings.gpu,
+                config.max_price,
+                config.min_reliability,
+                config.max_rtt_ms,
+                match (&settings.driver, settings.require_driver) {
+                    (Some(branch), true) => format!(", with driver {branch}"),
+                    _ => String::new(),
+                }
             ));
             break;
         };
         tried.push(offer.machine);
+        if crate::stopping() {
+            return Err("the keeper is stopping".into());
+        }
         crate::log(&format!(
-            "renting {} on machine {} in {} ({}), {}, ${:.3}/h, reliability {:.3}, driver {} (attempt {attempt})",
-            config.gpu,
+            "{}: renting {} on machine {} in {} ({}), {}, ${:.3}/h, {:.0} CPUs, reliability {:.3}, driver {} (attempt {attempt})",
+            settings.kind.name(),
+            settings.gpu,
             offer.machine,
             offer.place,
             offer.ip,
             offer.rtt_ms.map_or("round trip unknown".to_string(), |rtt| format!("{rtt:.0} ms away")),
             offer.price,
+            offer.cpus,
             offer.reliability,
             offer.driver
         ));
         let bid = (!config.on_demand).then_some(config.max_price);
         let onstart = onstart(config);
-        let instance = match blocking(|| vast.create(&offer, IMAGE, &config.label, config.disk_gb, &onstart, bid)) {
+        let instance = match blocking(|| vast.create(&offer, IMAGE, &label, config.disk_gb, &onstart, bid)) {
             Ok(instance) => instance,
             Err(e) => {
                 why.push(format!("offer {}: {e}", offer.id));
                 continue;
             }
         };
-        crate::status(config, &format!("starting instance {instance}"));
+        // Stopping began while it was being rented: the keeper's last
+        // clean may already have run.
+        if crate::stopping() {
+            let _ = blocking(|| vast.destroy(instance));
+            return Err("the keeper is stopping".into());
+        }
         let deadline = Instant::now() + Duration::from_secs(config.start_deadline);
-        match start(config, vast, instance, &offer, deadline).await {
+        match start(config, settings, vast, instance, &offer, deadline).await {
             Ok(worker) => return Ok(worker),
             Err(e) => {
                 crate::log(&format!("  instance {instance} on machine {}: {e}; destroying it", offer.machine));
@@ -439,4 +550,116 @@ pub async fn rent(config: &Config, vast: &Vast) -> Result<Worker, String> {
         }
     }
     Err(why.join("; "))
+}
+
+/// Workers from vast.ai.
+pub struct VastBackend {
+    config: Config,
+    /// Whether instances of keepers that are gone have been destroyed:
+    /// the first rental waits for that.
+    cleaned: tokio::sync::Mutex<bool>,
+}
+
+impl VastBackend {
+    pub fn new(config: Config) -> VastBackend {
+        VastBackend { config, cleaned: tokio::sync::Mutex::new(false) }
+    }
+
+    /// Destroys the instances of keepers that are gone, once.
+    pub async fn clean_once(&self) {
+        let mut cleaned = self.cleaned.lock().await;
+        if !*cleaned {
+            if let Ok(vast) = Vast::new(&self.config.key_file()) {
+                clean(&self.config, &vast, Clean::Stale);
+            }
+            *cleaned = true;
+        }
+    }
+}
+
+impl Backend for VastBackend {
+    fn rent<'a>(&'a self, settings: &'a Settings) -> BoxFuture<'a, Result<Box<dyn Lease>, String>> {
+        Box::pin(async move {
+            let vast = Vast::new(&self.config.key_file()).map_err(|e| e.to_string())?;
+            self.clean_once().await;
+            let worker = rent(&self.config, settings, &vast).await?;
+            Ok(Box::new(VastLease { worker, config: self.config.clone() }) as Box<dyn Lease>)
+        })
+    }
+}
+
+struct VastLease {
+    worker: Worker,
+    config: Config,
+}
+
+impl Lease for VastLease {
+    fn instance(&self) -> u64 {
+        self.worker.instance
+    }
+
+    fn price(&self) -> f64 {
+        self.worker.offer.price
+    }
+
+    fn describe(&self) -> String {
+        let worker = &self.worker;
+        format!(
+            "instance {} on machine {} in {}, ${:.3}/h, driver {}, SSH at {}:{}",
+            worker.instance, worker.offer.machine, worker.offer.place, worker.offer.price, worker.offer.driver, worker.ssh.host, worker.ssh.port
+        )
+    }
+
+    fn since(&self) -> Instant {
+        self.worker.since
+    }
+
+    fn ports(&self) -> Vec<u16> {
+        self.worker.ports.clone()
+    }
+
+    fn alive(&mut self) -> bool {
+        self.worker.alive()
+    }
+
+    fn probe(&self) -> BoxFuture<'_, io::Result<Probe>> {
+        Box::pin(async move {
+            let (key, _) = ssh_key(&self.config.state_dir())?;
+            // NativeLink runs each action in a directory of its own under
+            // its work directory, and removes it when the action is done.
+            let said = run(
+                &self.config,
+                &key,
+                &self.worker.ssh,
+                "ls /root/nativelink/work 2>/dev/null | wc -l; pgrep -x nativelink >/dev/null && echo up || echo down; \
+                 tail -n 3 /var/log/nativelink.log 2>/dev/null | tr '\\n' ' ' | cut -c1-600",
+            )
+            .await?;
+            let mut lines = said.lines();
+            let running = lines.next().and_then(|line| line.trim().parse().ok()).ok_or_else(|| io::Error::other(format!("the worker said {said:?}")))?;
+            let nativelink = lines.next() == Some("up");
+            Ok(Probe { running, nativelink, said: lines.next().unwrap_or("").trim().to_string() })
+        })
+    }
+
+    fn destroy<'a>(&'a mut self, why: Option<&'a str>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let instance = self.worker.instance;
+            match threads(&self.config, &self.worker).await {
+                Ok(said) => crate::log(&format!("  {said}")),
+                Err(e) => crate::log(&format!("  threads: could not ask: {e}")),
+            }
+            if let Some(why) = why {
+                reject(&self.config, self.worker.offer.machine, why);
+            }
+            match blocking(|| Vast::new(&self.config.key_file()).and_then(|vast| vast.destroy(instance))) {
+                Ok(()) => crate::log(&format!("destroyed instance {instance}")),
+                Err(e) => crate::log(&format!("could not destroy instance {instance}: {e}")),
+            }
+            // The tunnels go with the worker.
+            for tunnel in &mut self.worker.tunnels {
+                let _ = tunnel.start_kill();
+            }
+        })
+    }
 }

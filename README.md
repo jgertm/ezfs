@@ -580,6 +580,39 @@ run or coverage under `gpu`, it makes sure the keeper is running
 kept in `~/.cache/flightsim/keeper/`) and adds `--config=gpu_worker`
 (`.bazelrc`), which makes the keeper, on 127.0.0.1:47811, Bazel's remote
 executor. Under `--renderer=software` it adds nothing and starts nothing.
+
+- **One keeper for every checkout, outliving them.** `tools/bazel`
+  starts the keeper as a systemd user service of its own, a transient
+  unit `flightsim-keeper-<version>-<pid>` (`systemd-run --user`), not as
+  a child of the build. Until 2026-11-27 it was a child, in the cgroup
+  of whatever started it, and when that was an agent's session the
+  keeper stopped with it: when the session ended (06:32 that day) and
+  when a NixOS rebuild restarted T3 Code (09:52 and 10:03), each time
+  destroying the worker under every checkout's build. A transient unit
+  needs no unit file installed and starts the keeper of the checkout
+  that found none running; the user manager lingers, so it outlives
+  logins too. Where there is no user manager it falls back to a process
+  of its own session, as before. `systemctl --user list-units
+  'flightsim-keeper-*'` shows it.
+- **Replaced only by a later generation.** The keeper's generation is
+  `GENERATION` in `tools/keeper/src/main.rs`; `tools/bazel` reads it, and
+  the running keeper's from `serving` in the state directory, and
+  replaces the running keeper only with one of a later generation.
+  Checkouts whose keepers differ otherwise share the one running, and
+  say so; one behind never replaces one ahead. **Raise `GENERATION` with
+  a change to the keeper that should replace the one running.**
+- **Replacing drains.** A keeper told to stop (SIGTERM: `tools/bazel`
+  replacing it, or `systemctl --user stop`) lets go of the port at once,
+  so the next keeper starts at once and takes every new call; it tells
+  Bazel's connections to go away (HTTP/2 GOAWAY), lets the calls in
+  flight finish, for as long as a timing run may take (`--drain-minutes`),
+  and only then gives its workers back. A second SIGTERM stops it at
+  once. Each instance's label names its pool and its keeper's process
+  (`flightsim-gpu-worker:shared:<pid>`), so a keeper starting leaves a
+  draining one's instances alone, and destroys only those of keepers
+  that are gone. (Keepers before generation 1 destroyed every instance
+  at once when told to stop, and checkouts whose keeper sources differed
+  replaced each other's keeper, back and forth.)
 What it adds to a command, measured: about 35 ms under `gpu`, where it
 hashes the keeper's sources and checks that the keeper answers, and
 about 13 ms otherwise.
@@ -598,8 +631,9 @@ about 13 ms otherwise.
   action is looked up in the worker's cache or stored to it from here.
   The disk cache works as before.
 - The first call that needs the worker makes the keeper rent one: the
-  cheapest offer of the GPU model (an RTX 3060: pictures differ between
-  models and drivers, so there is one model, and its references) that is
+  cheapest offer, for the actions it can run at once, of the GPU model
+  and driver branch (an RTX 3060 with driver 595: pictures differ between
+  models and drivers, so there is one of each, and its references) that is
   verified, on demand, at least 98% reliable and at most $0.15 an hour,
   among those whose round trip from here is at most 80 ms, or that do not
   answer a ping. The instance is the stock `ubuntu:24.04` image with an
@@ -622,8 +656,18 @@ about 13 ms otherwise.
   fails, it says `GPU process isn't usable. Goodbye.` and is killed by
   SIGTRAP, and the test sees its DevTools connection reset. So
   `tools/keeper/src/setup.sh` runs as many actions at once as the limit
-  has room for, and no more than one for every two CPUs the container's
-  CPU quota gives it (a host of 48 cores gave one 7.7). An action, a
+  has room for, and no more than one for every CPU the container's
+  CPU quota gives it, two to twelve (a host of 48 cores gave one 7.7),
+  or `--max-inflight`. Measured on 2026-11-27 on a host of 14 CPUs and
+  3328 threads, the gallery's 55 scenes: 3 at a time drew 8.1 a minute,
+  each in 22 s (median); 6, 15.2 a minute in 23 s; 12, 21.9 a minute in
+  30 s. The GPU is not what limits it: a scene holds about 500 MiB of
+  its 12 GB and draws for 0.3 s of its 15 or more; loading the page and
+  the terrain is CPU. (Until then it was one for every two CPUs, which
+  most hosts held to 3.) Offers are tried by price for each action they
+  can run at once, by their CPUs, not by price alone; the thread limit,
+  which on many hosts allows only 3 (1280 threads), is known only once
+  rented. An action, a
   test with two Chromes at most and its server, was measured at 190
   threads, with each Chrome on the worker given at most 8 CPUs, which is
   what its thread pools grow with (`WORKER_CPUS` in `browser/src/lib.rs`;
@@ -650,6 +694,38 @@ about 13 ms otherwise.
   `UNAVAILABLE` and a message that says why, and that
   `--//gallery:renderer=software` draws on this machine. That stands for
   two minutes before the keeper tries again.
+- **Following each action.** The keeper reads the operations NativeLink
+  streams back on `Execute` (`tools/keeper/src/track.rs`) and writes each
+  action's course to the journal, with its pool, its digest and its
+  target: `action shared queued`, `started ... after 4.2 s queued`,
+  `finished ... exit 0 queued 4.2 s ran 11.0 s`, or `lost` when the call
+  ended without an outcome. `keeper status` gives for each pool the
+  actions queued and running, and over the last 30 minutes
+  (`--window-minutes`) how many finished and their median wait and run.
+- **A worker that stalls is replaced.** On 2026-11-27 a worker sat for
+  half an hour with 40 actions queued and none running, until an agent
+  destroyed every instance by hand, and every checkout's actions with
+  it. Now the keeper looks at each pool every 10 s. When actions are
+  queued or running and none has started or finished for three times the
+  longest run of the last 30 minutes, and at least 3 minutes
+  (`--stall-factor`, `--stall-floor-minutes`), it asks the worker over
+  SSH whether NativeLink runs any (each running action has a directory
+  of its own in NativeLink's work directory). One that runs none, or
+  cannot be asked, has stalled; so has one where nothing has finished
+  for longer than an action may run. The keeper logs `has stalled` and
+  why, with the end of NativeLink's log, turns the host down for a week,
+  and destroys it. The calls in flight end with `UNAVAILABLE`, which
+  Bazel retries, and the retries wait for the next worker: the build
+  goes on. A worker that runs an action longer than usual is asked
+  again every minute, and left alone.
+- **When the worker seems stuck, do nothing to it.** `keeper status`
+  and the log say what it is doing; a stall is the keeper's to see and
+  to mend. Do not destroy the instances or stop the keeper while
+  others build: every checkout's remote actions fail with them.
+  `keeper down` refuses while a keeper is serving, and says what it is
+  doing; `--force` destroys every instance anyway. A keeper or tunnel
+  that dies in a build is replaced at the next call, by `tools/bazel`'s
+  next start or the next rental.
 
 **The key.** The keeper reads the vast.ai API key from
 `~/.config/flightsim/vast_api_key` (mode 0600; `--key-file` for another),
@@ -657,22 +733,78 @@ and keeps its SSH key, log, journal and state in
 `~/.local/state/flightsim/keeper/`, never in the repository. The key goes
 to `curl` on its standard input, not its command line.
 
+**Timing runs.** A timing run needs the GPU to itself, and the shared
+worker runs several checkouts' scenes and tests at once, three or more
+at a time: on 2026-11-27 a benchmark found it shared 70 to 99% of its
+time, and its times were not clean. So there is a second pool, `bench`
+(`tools/keeper/src/pool.rs`): a worker of its own, the same GPU model,
+rented when the first timing run comes and destroyed after 10 idle
+minutes (`--bench-idle-minutes`), that runs one action at a time.
+`--config=bench` sends a build's remote work there: `.bazelrc` makes
+every remote call carry the header `x-flightsim-pool: bench`, which the
+keeper routes by. Only timing runs may go there, `browser_test`s that
+say `pool = "bench"`, today `//gallery:gpu_time`; one without the flag
+fails at once on the shared worker and says to add it, and anything
+else under the flag fails at once on the bench worker
+(`browser::check_pool`, from `FLIGHTSIM_POOL`, which each worker's
+NativeLink sets, and `FLIGHTSIM_POOL_WANTED`, which the test's build
+sets). The pool is the build's and not the action's because Bazel sends
+all of a build's remote work to one executor and shows it an action's
+execution properties only inside the action itself, uploaded to the
+pool's own store before it is run. The same rules hold there as for the
+shared worker: only `GallerySceneGpu` actions and `browser_test`s leave
+this machine.
+
+NativeLink kills an action that runs longer than its limit, and holds
+an action that asks for more (Bazel asks for a test's timeout) to it.
+Its default, which the shared worker had unset until 2026-11-27, is 20
+minutes (`max_action_timeout`, `nativelink-worker/src/local_worker.rs`
+of v1.9.0), and it killed a 45-minute benchmark that day. The shared
+worker keeps 20 minutes (`--max-action-minutes`), so that a hung Chrome
+dies soon; the bench worker allows 180 (`--bench-max-action-minutes`).
+A long timing run needs a test timeout to match: `--test_timeout=`.
+
+**Drivers.** The driver comes with the host, and changes a picture's
+last bits. On 2026-11-27 three workers in a day had 615.71, 595.84 and
+580.82. So the keeper rents only hosts of one branch, 595 (`DRIVER` in
+`tools/keeper/src/main.rs`, the default of `--driver`; `--driver any`
+takes every driver, `--driver-policy prefer` tries the branch first and
+then the rest; `--bench-driver` and `--bench-driver-policy` for the bench
+pool, which follows the shared pool's otherwise). It was the branch with
+the most RTX 3060 offers within the keeper's other limits over eleven
+listings in half an hour that day: 595 a mean of 2.5 offers (1 to 4, on
+10 machines), 615 2.3 (7), 580 2.2 (8), 570 and 610 1.2, others less, of
+8 to 13 offers in all. And every reference picture on main was drawn by
+595.84. What it costs: of about 11 offers, 2 or 3 are left, and
+hosts turned down are not tried for a week; when none is left, renting
+fails, and says the driver was the reason. `keeper offers` counts the
+offers by branch (`--pool bench` for the bench pool's). Changing the
+branch means redrawing every reference.
+
 **Settings.** Put keeper flags in `$FLIGHTSIM_KEEPER_FLAGS`, for example
 `--idle-minutes 5` or `--gpu "RTX 3060" --max-price 0.10`; `keeper --help`
-lists them. A different GPU model needs its own references.
+lists them. A different GPU model needs its own references. Settings
+reach a keeper when it starts: one already serving keeps its own.
 
-    ~/.cache/flightsim/keeper/keeper-* status   # the instances and the credit left
-    ~/.cache/flightsim/keeper/keeper-* offers   # what it would rent, nearest and cheapest first
-    ~/.cache/flightsim/keeper/keeper-* down     # destroy every instance now
+    ~/.cache/flightsim/keeper/keeper-* status   # each pool's worker and actions, the instances, what they cost, the credit
+    ~/.cache/flightsim/keeper/keeper-* offers   # what it would rent, in order, and the driver branches
+    ~/.cache/flightsim/keeper/keeper-* down     # refused while a keeper serves; --force destroys every instance
     tail -f ~/.local/state/flightsim/keeper/log
 
 `~/.local/state/flightsim/keeper/journal` lists every call Bazel made to
-the keeper: a build that draws nothing shows only `GetCapabilities`.
+the keeper, and every action's course: a build that draws nothing shows
+only `GetCapabilities`.
 
-**What it costs.** An RTX 3060 costs about $0.06 an hour, storage
-included; a worker lives for its 15 idle minutes after the last action,
-so a test run costs about 2 cents. Uploads are billed by some hosts at a
-few dollars a terabyte: the first upload to a worker is 1.5 GB.
+**What it costs.** An RTX 3060 costs about $0.06 to $0.11 an hour,
+storage included; a worker lives for its 15 idle minutes after the last
+action, so a test run costs about 2 cents. A timing run rents a second
+one, the bench worker, for the run and its 10 idle minutes after: about
+2 cents for a run of a few minutes, 30 for three hours, and a cold
+worker's 1.5 GB upload and a minute or more of renting before it.
+Uploads are billed by some hosts at a few dollars a terabyte: the first
+upload to a worker is 1.5 GB. `keeper status` gives what each instance
+has cost so far, and each pool what it has given back since the keeper
+started.
 
 **How long**, measured. Renting takes about 1 minute when the first
 offer is good, 4 or more when hosts are turned down; the first upload,
@@ -800,16 +932,17 @@ the model has never been checked against a real GPU, because no
 benchmark has been committed.
 
 **Timing a change on the worker.** `//gallery:gpu_time`, a manual
-browser test, runs the benchmark page on the renderer's GPU, the
+browser test, runs the benchmark page on the renderer's GPU, the bench
 worker's RTX 3060 under `gpu`, and prints each scene's GPU time; it
 keeps nothing (`gallery/gpu_time_test.rs` has the settings):
 
-    bazelisk test //gallery:gpu_time --test_output=streamed --test_arg=--nocapture \
+    bazelisk test //gallery:gpu_time --config=bench --test_output=streamed --test_arg=--nocapture \
         --test_env=SCENES=kpao-runway,roads-101-pattern --test_env=FRAMES=300
 
-The worker is shared with whatever else is running, and its times
-wander by a millisecond or more from one run to the next: compare two
-builds by turns, and by the least of several runs' medians.
+The bench worker runs it alone (The GPU worker, Timing runs), but a
+rented machine's times still wander by a millisecond or more from one
+run to the next, and from one machine to another: compare two builds
+by turns on the same worker, and by the least of several runs' medians.
 
 `browser/` drives Chrome over the DevTools protocol: load a page, evaluate
 JavaScript, read the console, take a screenshot. To update Chrome, change

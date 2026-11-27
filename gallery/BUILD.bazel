@@ -97,15 +97,17 @@ browser_test(
     ],
 )
 
-# Times scenes on the renderer's GPU, the worker's RTX 3060 under `gpu`,
-# and prints the GPU time of their frames: gpu_time_test.rs says how to
-# choose them. In no suite: it is for measuring a change by hand.
+# Times scenes on the renderer's GPU, the RTX 3060 of the bench worker
+# under `gpu`, alone (--config=bench), and prints the GPU time of their
+# frames: gpu_time_test.rs says how to choose them. In no suite: it is
+# for measuring a change by hand.
 browser_test(
     name = "gpu_time",
     srcs = ["gpu_time_test.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
+    pool = "bench",
     tags = [
         "cpu:4",
         "manual",

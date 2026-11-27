@@ -1,0 +1,331 @@
+//! What the keeper reads of the calls it passes on, to follow each action
+//! from queued to finished: the `Operation`s NativeLink streams back on
+//! `Execute` and `WaitExecution`, and the `RequestMetadata` Bazel sends
+//! with every call. Everything else passes through unread.
+//!
+//! The messages are those of the Remote Execution API and of Google's
+//! long-running operations, decoded here by hand, as `capabilities.rs`
+//! encodes its one message: the keeper needs a handful of fields.
+//! https://github.com/bazelbuild/remote-apis/blob/main/build/bazel/remote/execution/v2/remote_execution.proto
+//! https://github.com/googleapis/googleapis/blob/master/google/longrunning/operations.proto
+
+/// A field of a protobuf message: its number and its value, for the
+/// wire types the keeper reads.
+#[derive(Debug, PartialEq)]
+pub enum Value<'a> {
+    Varint(u64),
+    Bytes(&'a [u8]),
+    /// Wire types 1 and 5, fixed 64 and 32 bits: skipped.
+    Fixed,
+}
+
+fn varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let byte = *bytes.get(*at)?;
+        *at += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// The fields of `message`, in order, as far as it can be read.
+pub fn fields(message: &[u8]) -> Vec<(u64, Value<'_>)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < message.len() {
+        let Some(key) = varint(message, &mut at) else { break };
+        let value = match key & 7 {
+            0 => match varint(message, &mut at) {
+                Some(value) => Value::Varint(value),
+                None => break,
+            },
+            2 => {
+                let Some(len) = varint(message, &mut at) else { break };
+                let Some(end) = at.checked_add(len as usize).filter(|&end| end <= message.len()) else { break };
+                let value = Value::Bytes(&message[at..end]);
+                at = end;
+                value
+            }
+            1 => {
+                at += 8;
+                Value::Fixed
+            }
+            5 => {
+                at += 4;
+                Value::Fixed
+            }
+            _ => break,
+        };
+        out.push((key >> 3, value));
+    }
+    out
+}
+
+fn bytes_of<'a>(message: &'a [u8], field: u64) -> Option<&'a [u8]> {
+    fields(message).into_iter().rev().find_map(|(number, value)| match value {
+        Value::Bytes(bytes) if number == field => Some(bytes),
+        _ => None,
+    })
+}
+
+fn varint_of(message: &[u8], field: u64) -> Option<u64> {
+    fields(message).into_iter().rev().find_map(|(number, value)| match value {
+        Value::Varint(value) if number == field => Some(value),
+        _ => None,
+    })
+}
+
+fn text_of(message: &[u8], field: u64) -> Option<String> {
+    bytes_of(message, field).map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// `ExecutionStage.Value`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stage {
+    Unknown,
+    CacheCheck,
+    Queued,
+    Executing,
+    Completed,
+}
+
+impl Stage {
+    fn of(value: u64) -> Stage {
+        match value {
+            1 => Stage::CacheCheck,
+            2 => Stage::Queued,
+            3 => Stage::Executing,
+            4 => Stage::Completed,
+            _ => Stage::Unknown,
+        }
+    }
+}
+
+/// How an action ended, as its last `Operation` says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// It ran, and its command exited with this code.
+    Exit(i32),
+    /// It did not run to an exit: a gRPC status code other than OK, in
+    /// the `ExecuteResponse` or the operation's `error`.
+    Status(u32),
+}
+
+impl std::fmt::Display for Outcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Outcome::Exit(code) => write!(f, "exit {code}"),
+            Outcome::Status(code) => write!(f, "status {code}"),
+        }
+    }
+}
+
+/// What one `google.longrunning.Operation` from `Execute` says.
+#[derive(Debug, PartialEq)]
+pub struct Update {
+    pub stage: Stage,
+    /// The action's digest, from `ExecuteOperationMetadata.action_digest`.
+    pub action: Option<String>,
+    /// Set when the operation is `done`.
+    pub outcome: Option<Outcome>,
+}
+
+/// Reads an `Operation`: `metadata` (2) is an `Any` holding
+/// `ExecuteOperationMetadata` (`stage` 1, `action_digest` 2), `done` (3),
+/// `error` (4) a `google.rpc.Status` (`code` 1), `response` (5) an `Any`
+/// holding `ExecuteResponse` (`result` 1, an `ActionResult` with
+/// `exit_code` 4; `status` 3).
+pub fn operation(message: &[u8]) -> Update {
+    let metadata = bytes_of(message, 2).and_then(|any| bytes_of(any, 2)).unwrap_or_default();
+    let stage = varint_of(metadata, 1).map_or(Stage::Unknown, Stage::of);
+    let action = bytes_of(metadata, 2).and_then(|digest| text_of(digest, 1));
+    let done = varint_of(message, 3) == Some(1);
+    let outcome = done.then(|| {
+        if let Some(code) = bytes_of(message, 4).and_then(|status| varint_of(status, 1)).filter(|&code| code != 0) {
+            return Outcome::Status(code as u32);
+        }
+        let response = bytes_of(message, 5).and_then(|any| bytes_of(any, 2)).unwrap_or_default();
+        if let Some(code) = bytes_of(response, 3).and_then(|status| varint_of(status, 1)).filter(|&code| code != 0) {
+            return Outcome::Status(code as u32);
+        }
+        // int32 is sign-extended to 64 bits on the wire.
+        let exit = bytes_of(response, 1).and_then(|result| varint_of(result, 4)).unwrap_or(0);
+        Outcome::Exit(exit as i64 as i32)
+    });
+    Update { stage, action, outcome }
+}
+
+/// Splits a stream of gRPC messages, as they arrive in pieces, into the
+/// messages: each is a flag byte (1 for compressed), its length as four
+/// bytes big-endian, and the message.
+#[derive(Default)]
+pub struct Frames {
+    pending: Vec<u8>,
+}
+
+impl Frames {
+    /// The messages `chunk` completes. Compressed ones are left out:
+    /// neither Bazel nor NativeLink compresses unless asked to.
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<Vec<u8>> {
+        self.pending.extend_from_slice(chunk);
+        let mut out = Vec::new();
+        loop {
+            if self.pending.len() < 5 {
+                return out;
+            }
+            let len = u32::from_be_bytes(self.pending[1..5].try_into().expect("four bytes")) as usize;
+            if self.pending.len() < 5 + len {
+                return out;
+            }
+            let message: Vec<u8> = self.pending.drain(..5 + len).collect();
+            if message[0] == 0 {
+                out.push(message[5..].to_vec());
+            }
+        }
+    }
+}
+
+/// What Bazel says of the action a call is for, in the header
+/// `build.bazel.remote.execution.v2.requestmetadata-bin`: a
+/// `RequestMetadata`, base64-encoded as gRPC sends binary headers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Metadata {
+    /// `action_id` (2): the action's digest.
+    pub action: String,
+    /// `action_mnemonic` (5).
+    pub mnemonic: String,
+    /// `target_id` (6): the label.
+    pub target: String,
+}
+
+pub const METADATA_HEADER: &str = "build.bazel.remote.execution.v2.requestmetadata-bin";
+
+pub fn metadata(header: Option<&[u8]>) -> Metadata {
+    let Some(message) = header.and_then(base64) else { return Metadata::default() };
+    Metadata {
+        action: text_of(&message, 2).unwrap_or_default(),
+        mnemonic: text_of(&message, 5).unwrap_or_default(),
+        target: text_of(&message, 6).unwrap_or_default(),
+    }
+}
+
+/// Standard base64, padded or not, as gRPC's binary headers are.
+fn base64(text: &[u8]) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let text: Vec<u8> = text.iter().copied().filter(|&c| c != b'=').collect();
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    for chunk in text.chunks(4) {
+        let mut word = 0u32;
+        for (i, &c) in chunk.iter().enumerate() {
+            word |= value(c)? << (18 - 6 * i);
+        }
+        let bytes = word.to_be_bytes();
+        out.extend_from_slice(&bytes[1..chunk.len()]);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::capabilities::{bytes, number};
+
+    /// An `Operation` as NativeLink sends it: its stage, and when done,
+    /// an `ExecuteResponse` with the exit code or a status.
+    pub fn encode_operation(stage: u64, action: &str, done: Option<Outcome>) -> Vec<u8> {
+        let mut digest = Vec::new();
+        bytes(1, action.as_bytes(), &mut digest);
+        number(2, 100, &mut digest);
+        let mut metadata = Vec::new();
+        number(1, stage, &mut metadata);
+        bytes(2, &digest, &mut metadata);
+        let mut any = Vec::new();
+        bytes(1, b"type.googleapis.com/build.bazel.remote.execution.v2.ExecuteOperationMetadata", &mut any);
+        bytes(2, &metadata, &mut any);
+        let mut out = Vec::new();
+        bytes(1, b"operations/1", &mut out);
+        bytes(2, &any, &mut out);
+        if let Some(outcome) = done {
+            number(3, 1, &mut out);
+            let mut response = Vec::new();
+            match outcome {
+                Outcome::Exit(code) => {
+                    let mut result = Vec::new();
+                    number(4, code as i64 as u64, &mut result);
+                    bytes(1, &result, &mut response);
+                }
+                Outcome::Status(code) => {
+                    let mut status = Vec::new();
+                    number(1, u64::from(code), &mut status);
+                    bytes(3, &status, &mut response);
+                }
+            }
+            let mut any = Vec::new();
+            bytes(1, b"type.googleapis.com/build.bazel.remote.execution.v2.ExecuteResponse", &mut any);
+            bytes(2, &response, &mut any);
+            bytes(5, &any, &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn operations_say_their_stage_and_how_they_ended() {
+        assert_eq!(
+            operation(&encode_operation(2, "abc", None)),
+            Update { stage: Stage::Queued, action: Some("abc".into()), outcome: None }
+        );
+        assert_eq!(operation(&encode_operation(4, "abc", Some(Outcome::Exit(3)))).outcome, Some(Outcome::Exit(3)));
+        assert_eq!(operation(&encode_operation(4, "abc", Some(Outcome::Exit(-1)))).outcome, Some(Outcome::Exit(-1)));
+        assert_eq!(operation(&encode_operation(4, "abc", Some(Outcome::Status(4)))).outcome, Some(Outcome::Status(4)));
+        // Garbage reads as nothing rather than failing.
+        assert_eq!(operation(&[0xff, 0xff, 0xff]).stage, Stage::Unknown);
+    }
+
+    #[test]
+    fn frames_are_found_across_chunks() {
+        let mut frames = Frames::default();
+        let one = crate::capabilities::frame(b"hello");
+        let two = crate::capabilities::frame(b"");
+        let all: Vec<u8> = [one.clone(), two.clone()].concat();
+        assert!(frames.push(&all[..3]).is_empty());
+        assert_eq!(frames.push(&all[3..]), vec![b"hello".to_vec(), Vec::new()]);
+    }
+
+    #[test]
+    fn metadata_comes_from_its_header() {
+        let mut message = Vec::new();
+        bytes(2, b"d1g35t", &mut message);
+        bytes(5, b"TestRunner", &mut message);
+        bytes(6, b"//gallery:gpu_time", &mut message);
+        // Base64 by the table, without padding, as grpc-java sends it.
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut text = Vec::new();
+        for chunk in message.chunks(3) {
+            let mut word = 0u32;
+            for (i, &b) in chunk.iter().enumerate() {
+                word |= u32::from(b) << (16 - 8 * i);
+            }
+            for i in 0..=chunk.len() {
+                text.push(TABLE[((word >> (18 - 6 * i)) & 63) as usize]);
+            }
+        }
+        assert_eq!(
+            metadata(Some(&text)),
+            Metadata { action: "d1g35t".into(), mnemonic: "TestRunner".into(), target: "//gallery:gpu_time".into() }
+        );
+        assert_eq!(metadata(None), Metadata::default());
+    }
+}

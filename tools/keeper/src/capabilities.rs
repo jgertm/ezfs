@@ -29,13 +29,13 @@ fn varint(mut value: u64, out: &mut Vec<u8>) {
 }
 
 /// A field of wire type 0, a varint.
-fn number(field: u64, value: u64, out: &mut Vec<u8>) {
+pub fn number(field: u64, value: u64, out: &mut Vec<u8>) {
     varint(field << 3, out);
     varint(value, out);
 }
 
 /// A field of wire type 2: a nested message or packed numbers.
-fn bytes(field: u64, value: &[u8], out: &mut Vec<u8>) {
+pub fn bytes(field: u64, value: &[u8], out: &mut Vec<u8>) {
     varint((field << 3) | 2, out);
     varint(value.len() as u64, out);
     out.extend_from_slice(value);

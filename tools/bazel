@@ -8,9 +8,12 @@
 # goes to Bazel unchanged: no keeper, no network.
 #
 # The keeper is built by Bazel, once for each version of its sources, and
-# kept in ~/.cache/flightsim/keeper/. Settings for it, such as the GPU
-# model or the idle time, go in $FLIGHTSIM_KEEPER_FLAGS: see
-# `keeper --help`, or README, "The GPU worker".
+# kept in ~/.cache/flightsim/keeper/. It runs as a systemd user service of
+# its own (a transient unit, flightsim-keeper-*), so that it outlives the
+# session that started it: started from an agent's shell it would be in
+# that agent's cgroup, and stop when the agent's session does. Settings
+# for it, such as the GPU model or the idle time, go in
+# $FLIGHTSIM_KEEPER_FLAGS: see `keeper --help`, or README, "The GPU worker".
 set -euo pipefail
 
 real=${BAZEL_REAL:?"tools/bazel: run this through bazelisk"}
@@ -47,12 +50,15 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/keeper
 state=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/keeper
 mkdir -p "$cache" "$state"
 
-# Two hashes. The build's: everything the keeper is built from, which names
-# the binary in the cache. The keeper's own: its sources alone, which is its
-# version. Checkouts whose Cargo.lock or MODULE.bazel differ for other reasons
-# (worktrees adding a crate or a source) build their own binary but share one
-# running keeper and its rented worker; only a change to the keeper itself
-# replaces the one that is running.
+# Two hashes and a number. The build's hash: everything the keeper is built
+# from, which names the binary in the cache. The keeper's own: its sources
+# alone, which is its version, for the log. And its generation, GENERATION in
+# tools/keeper/src/main.rs: a running keeper is replaced only by one of a
+# later generation. Checkouts whose keepers differ otherwise, a branch
+# changing it and another not, share the one that is running, whichever
+# started it, and one behind never replaces one ahead.
+generation=$(sed -n 's/^pub const GENERATION: u32 = \([0-9][0-9]*\);.*/\1/p' "$workspace/tools/keeper/src/main.rs")
+[[ -n $generation ]] || { echo "tools/bazel: no GENERATION in tools/keeper/src/main.rs" >&2; exit 1; }
 version=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* |
   sha256sum | cut -c1-16)
@@ -74,16 +80,53 @@ find "$cache" -name 'keeper-*' -mtime +7 -delete
 
 answers() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
 
-read -r running pid 2>/dev/null <"$state/running" || running=
-if answers && [[ $running != "$version" ]] && [[ -n ${pid:-} ]]; then
-  echo "tools/bazel: replacing keeper $running with $version" >&2
-  kill "$pid" 2>/dev/null || true
-  for _ in $(seq 100); do answers || break; sleep 0.1; done
+# The keeper serving: `serving` says `version=... generation=... pid=...`.
+# Keepers before generation 1 wrote `running`, `<version> <pid>`.
+r_version= r_generation= r_pid=
+if [[ -r $state/serving ]]; then
+  read -r line <"$state/serving" || true
+  for word in ${line:-}; do
+    case $word in
+      version=*) r_version=${word#version=} ;;
+      generation=*) r_generation=${word#generation=} ;;
+      pid=*) r_pid=${word#pid=} ;;
+    esac
+  done
+elif [[ -r $state/running ]]; then
+  read -r r_version r_pid <"$state/running" || true
+  r_generation=0
+fi
+if [[ -n $r_pid ]] && answers; then
+  if (( ${r_generation:-0} < generation )); then
+    # It takes no new calls from now, finishes those in flight, and then
+    # gives its workers back; new calls come to the one started below.
+    # Before generation 1 a keeper destroyed its worker at once.
+    echo "tools/bazel: keeper $r_version (generation ${r_generation:-0}) gives way to $version (generation $generation)" >&2
+    kill "$r_pid" 2>/dev/null || true
+    # A keeper of generation 1 or later lets go of the port at once; one
+    # before destroys its instances first, which takes seconds.
+    for _ in $(seq 600); do answers || break; sleep 0.1; done
+  elif [[ $r_version != "$version" ]] && (( r_generation == generation )); then
+    echo "tools/bazel: keeper $r_version is serving; this checkout's keeper ($version) differs but is of the same generation, $generation, so it stays. To replace it, raise GENERATION in tools/keeper/src/main.rs" >&2
+  fi
 fi
 if ! answers; then
   # shellcheck disable=SC2086 # the flags are words
-  setsid nohup "$keeper" serve --version "$version" --port "$port" --state "$state" ${FLIGHTSIM_KEEPER_FLAGS:-} \
-    >>"$state/log" 2>&1 </dev/null &
+  serve=("$keeper" serve --version "$version" --port "$port" --state "$state" ${FLIGHTSIM_KEEPER_FLAGS:-})
+  # A transient user service: its own cgroup, outside the session's. Only
+  # the keeper is told to stop (KillMode=mixed), so its SSH tunnels stay
+  # up while it finishes the calls in flight; systemd waits 30 minutes for
+  # that before it kills it. Where there is no user manager, a process of
+  # its own session, as before.
+  if ! command -v systemd-run >/dev/null 2>&1 ||
+    ! systemd-run --user --quiet --collect --unit="flightsim-keeper-$version-$$" \
+      --description="flightsim keeper $version (generation $generation)" \
+      --setenv=PATH="$PATH" --setenv=HOME="$HOME" \
+      -p KillMode=mixed -p TimeoutStopSec=30min \
+      -p StandardOutput=append:"$state/log" -p StandardError=append:"$state/log" \
+      -- "${serve[@]}" 2>/dev/null; then
+    setsid nohup "${serve[@]}" >>"$state/log" 2>&1 </dev/null &
+  fi
   for _ in $(seq 100); do answers && break; sleep 0.05; done
   answers || { echo "tools/bazel: the keeper did not start; see $state/log" >&2; exit 1; }
 fi

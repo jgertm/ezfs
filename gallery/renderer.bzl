@@ -100,20 +100,37 @@ _browser_test = rule(
     },
 )
 
-def browser_test(name, env, size = "large", tags = [], **kwargs):
+POOLS = ["shared", "bench"]
+
+def browser_test(name, env, size = "large", tags = [], pool = "shared", **kwargs):
     """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
 
     Under `gpu` it runs on the GPU worker. `kwargs` are those of
     `rust_test`; `env` gains RENDERER, which `browser::Renderer::of_test`
     reads.
 
+    A timing run says `pool = "bench"`: it runs on the bench worker, a
+    machine of its own that runs one action at a time, and only with
+    `--config=bench`, which sends the build's remote work there
+    (tools/keeper/src/pool.rs). Bazel cannot route one action of a build
+    to another executor, nor does it show the keeper an action's
+    execution properties before its inputs are uploaded, so the pool is
+    the build's, and the test holds itself to it: on the shared worker it
+    fails at once and says to add the flag, and anything else on the
+    bench worker fails the same way (`browser::check_pool`).
+
     Args:
       name: the test.
       env: the test's environment.
       size: the test's size.
       tags: the test's tags.
+      pool: "shared", or "bench" for a timing run.
       **kwargs: passed to rust_test.
     """
+    if pool not in POOLS:
+        fail("browser_test %s: pool = %r: the pools are %s" % (name, pool, ", ".join(POOLS)))
+    if pool != "shared":
+        env = dict(env, FLIGHTSIM_POOL_WANTED = pool)
     rust_test(
         name = name + "_binary",
         env = renderer_env(env),

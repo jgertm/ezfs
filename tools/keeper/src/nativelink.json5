@@ -41,11 +41,21 @@
         upload_action_result: { ac_store: "AC" },
         work_directory: "/root/nativelink/work",
         max_inflight_tasks: @INFLIGHT@,
+        // How long one action may run before NativeLink kills it; an
+        // action asking for longer (Bazel asks for a test's timeout) is
+        // held to this. NativeLink's default is 20 minutes
+        // (nativelink-worker/src/local_worker.rs, v1.9.0). The shared
+        // pool keeps that, so that a hung Chrome dies soon; the bench
+        // pool, whose runs are long and alone, allows more (the keeper's
+        // --max-action-minutes and --bench-max-action-minutes).
+        max_action_timeout: @MAX_ACTION_TIMEOUT@,
         // Marks every action as running on the GPU worker: the one
         // place where Chrome may draw on the GPU, without its sandbox
-        // (browser/src/lib.rs, WORKER_MARK).
+        // (browser/src/lib.rs, WORKER_MARK); and names the pool, which
+        // `browser` holds each test to (FLIGHTSIM_POOL_WANTED).
         additional_environment: {
           FLIGHTSIM_GPU_WORKER: { value: "1" },
+          FLIGHTSIM_POOL: { value: "@POOL@" },
         },
         platform_properties: {},
       },

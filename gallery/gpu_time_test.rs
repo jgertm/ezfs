@@ -4,8 +4,12 @@
 //! of the GPU worker, so this is how a change's cost is measured there
 //! without a device of one's own:
 //!
-//!     bazelisk test //gallery:gpu_time --test_output=streamed \
+//!     bazelisk test //gallery:gpu_time --config=bench --test_output=streamed \
 //!         --test_env=SCENES=kpao-runway,roads-101-pattern --test_env=FRAMES=300
+//!
+//! `--config=bench` sends it to the bench worker, which runs it alone:
+//! on the shared worker other checkouts' scenes and tests would be
+//! timed with it (README, "The GPU worker", Timing runs).
 //!
 //! `SCENES` (the default, the start on runway 31 and a road scene),
 //! `FRAMES` (300), and `WIDTH` and `HEIGHT`, the window, which the

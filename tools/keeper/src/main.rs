@@ -1,39 +1,61 @@
-//! The keeper: Bazel's remote executor on this machine, which rents a
-//! GPU worker from vast.ai when there is remote work and gives it back
+//! The keeper: Bazel's remote executor on this machine, which rents GPU
+//! workers from vast.ai when there is remote work and gives them back
 //! when there has been none for a while.
 //!
-//! `tools/bazel` starts it before every build under the `gpu` renderer
-//! and points Bazel at it (`.bazelrc`, `--config=gpu_worker`). It
-//! listens on the loopback interface only. Bazel asks it for its
-//! capabilities at the start of every build, and it answers that itself;
-//! the first real call (a scene to draw, a browser test to run) makes it
-//! rent the cheapest acceptable offer of one GPU model, start NativeLink
-//! there and open an SSH tunnel to it, and every call after that goes
-//! through. After `--idle-minutes` with no call, it destroys the
-//! instance. On start it destroys any instance carrying its label, and
-//! each instance destroys itself if it hears nothing from the keeper for
-//! `--deadman-minutes`. README, "The GPU worker", says more.
+//! `tools/bazel` starts it before every build under the `gpu` renderer,
+//! as a systemd user service of its own where there is one, and points
+//! Bazel at it (`.bazelrc`, `--config=gpu_worker`). It listens on the
+//! loopback interface only. Bazel asks it for its capabilities at the
+//! start of every build, and it answers that itself; the first real call
+//! (a scene to draw, a browser test to run) makes it rent a worker for
+//! the call's pool (`pool.rs`: `shared`, or `bench` for timing runs),
+//! start NativeLink there and open SSH tunnels to it, and every call
+//! after that goes through. It follows every action, replaces a worker
+//! that has stalled, and after a pool's idle minutes destroys its
+//! instance. On start it destroys any instance of a keeper that is gone,
+//! and each instance destroys itself if it hears nothing from the keeper
+//! for `--deadman-minutes`. Told to stop, it takes no new calls, finishes
+//! the ones in flight, then gives its workers back. README, "The GPU
+//! worker", says more.
 
 mod capabilities;
+mod pool;
 mod proxy;
+mod track;
 mod vast;
 mod worker;
 
-use std::io::Write;
+#[cfg(test)]
+mod tests;
+
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use std::{env, fs, io};
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use crate::proxy::Connections;
+use crate::pool::{Backend, Journal, Kind, Pool, Settings};
 use crate::vast::Vast;
-use crate::worker::{Worker, blocking};
+use crate::worker::{Clean, blocking};
+
+/// The keeper's generation. `tools/bazel` replaces a running keeper only
+/// with one of a later generation, so that checkouts whose keepers
+/// differ do not replace each other's, and one that is behind never
+/// replaces one that is ahead. Raise it with a change to the keeper that
+/// should replace the one running; `tools/bazel` reads it from here.
+pub const GENERATION: u32 = 1;
+
+/// The driver branch the keeper rents: the one with the most RTX 3060
+/// offers, over eleven listings in half an hour on 2026-11-27, and the
+/// one every reference on main was drawn with then (595.84) (README, "The
+/// GPU worker", Drivers). Changing it changes the reference pictures'
+/// last bits: redraw them.
+pub const DRIVER: &str = "595";
 
 #[derive(Parser)]
-#[command(about = "Rents a GPU worker for Bazel's remote execution, and gives it back")]
+#[command(about = "Rents GPU workers for Bazel's remote execution, and gives them back")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -47,21 +69,41 @@ enum Commands {
     /// Serve Bazel's remote execution on the loopback interface.
     Serve {
         /// What `tools/bazel` knows this keeper by: the hash of its
-        /// sources. Written to the state directory, beside the pid.
+        /// sources. Written to `serving` in the state directory, with
+        /// the generation and the pid.
         #[arg(long, default_value = "")]
         version: String,
     },
-    /// Show the keeper's instances on vast.ai, and the credit left.
+    /// Show what the keeper is doing, its instances on vast.ai and what
+    /// they cost, and the credit left.
     Status,
-    /// Destroy every instance carrying the keeper's label, now.
-    Down,
-    /// List the offers the keeper would rent, cheapest first.
-    Offers,
+    /// Destroy every instance carrying the keeper's label, now. Refused
+    /// while a keeper is serving, which replaces a stalled worker itself.
+    Down {
+        /// Destroy them even so, and every build's remote actions with them.
+        #[arg(long)]
+        force: bool,
+    },
+    /// List the offers a pool would rent, in the order it would try them,
+    /// and how many are of each driver branch.
+    Offers {
+        #[arg(long, value_enum, default_value_t = Kind::Shared)]
+        pool: Kind,
+    },
+}
+
+/// What to do with `--driver`.
+#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
+pub enum DriverPolicy {
+    /// Try hosts of the branch first, then the rest.
+    Prefer,
+    /// Rent only hosts of the branch.
+    Require,
 }
 
 /// What to rent and how long to keep it. `tools/bazel` passes what is in
 /// `$FLIGHTSIM_KEEPER_FLAGS` on to the keeper.
-#[derive(Args, Clone)]
+#[derive(Args, Clone, Debug)]
 pub struct Config {
     /// The port to serve Bazel on, on the loopback interface. .bazelrc
     /// names the same one.
@@ -83,6 +125,67 @@ pub struct Config {
     /// gallery/reference/gpu/.
     #[arg(long, global = true, default_value = "RTX 3060")]
     gpu: String,
+
+    /// The NVIDIA driver branch to rent, or with --driver-policy prefer
+    /// to try first: "580" takes 580.82.09 and 580.65.06; "any" takes
+    /// every driver. Pictures differ in their last bits between drivers,
+    /// so every worker and every reference is of one branch, the one
+    /// with the most RTX 3060 offers (README, "The GPU worker",
+    /// Drivers). `keeper offers` counts the offers of each branch.
+    #[arg(long, global = true, default_value = DRIVER)]
+    driver: String,
+
+    #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Require)]
+    driver_policy: DriverPolicy,
+
+    /// The most actions the shared worker runs at once; 0 for one for
+    /// every two CPUs of the container, two to eight. Either way no more
+    /// than its thread limit has room for.
+    #[arg(long, global = true, default_value_t = 0)]
+    max_inflight: u32,
+
+    /// Minutes an action on the shared worker may run before NativeLink
+    /// kills it: a hung Chrome dies after this.
+    #[arg(long, global = true, default_value_t = 20)]
+    max_action_minutes: u64,
+
+    /// The GPU model of the bench pool. Default: --gpu.
+    #[arg(long, global = true)]
+    bench_gpu: Option<String>,
+
+    /// The driver branch of the bench pool, or "any". Default: --driver.
+    #[arg(long, global = true)]
+    bench_driver: Option<String>,
+
+    /// Default: --driver-policy.
+    #[arg(long, global = true, value_enum)]
+    bench_driver_policy: Option<DriverPolicy>,
+
+    /// Minutes a timing run on the bench worker may run.
+    #[arg(long, global = true, default_value_t = 180)]
+    bench_max_action_minutes: u64,
+
+    /// Minutes without timing runs after which the bench instance is
+    /// destroyed.
+    #[arg(long, global = true, default_value_t = 10.0)]
+    bench_idle_minutes: f64,
+
+    /// The least time, minutes, that a worker with actions waiting or
+    /// running may go without one starting or finishing before the keeper
+    /// asks it whether it runs any. One that runs none has stalled and is
+    /// replaced.
+    #[arg(long, global = true, default_value_t = 3.0)]
+    stall_floor_minutes: f64,
+
+    /// That time is at least this many times the longest run seen in
+    /// the window.
+    #[arg(long, global = true, default_value_t = 3.0)]
+    stall_factor: f64,
+
+    /// The window, minutes, of the medians in `status` and of the runs
+    /// stall detection looks at.
+    #[arg(long, global = true, default_value_t = 30.0)]
+    window_minutes: f64,
 
     /// The least reliability to accept, of 1.
     #[arg(long, global = true, default_value_t = 0.98)]
@@ -131,7 +234,8 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 20.0)]
     min_upload_mb_per_s: f64,
 
-    /// Minutes without remote work after which the instance is destroyed.
+    /// Minutes without remote work after which the shared instance is
+    /// destroyed.
     #[arg(long, global = true, default_value_t = 15.0)]
     idle_minutes: f64,
 
@@ -150,7 +254,18 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 25)]
     deadman_minutes: u64,
 
-    /// The label of the keeper's instances. Generic: the host sees it.
+    /// Minutes a keeper told to stop waits for the calls in flight to
+    /// finish before it gives its workers back anyway. Default: as long
+    /// as a timing run may take, and ten minutes more.
+    #[arg(long, global = true)]
+    drain_minutes: Option<f64>,
+
+    /// Seconds between the pools' looks at their workers.
+    #[arg(long, global = true, default_value_t = 10.0, hide = true)]
+    tick_seconds: f64,
+
+    /// The label of the keeper's instances, which each gets with its pool
+    /// and the keeper's process after it. Generic: the host sees it.
     #[arg(long, global = true, default_value = "flightsim-gpu-worker")]
     label: String,
 }
@@ -167,237 +282,254 @@ impl Config {
     pub fn state_dir(&self) -> PathBuf {
         self.state.clone().unwrap_or_else(|| Config::home().join(".local/state/flightsim/keeper"))
     }
+
+    /// What each pool rents and how it runs it.
+    pub fn settings(&self, kind: Kind) -> Settings {
+        let minutes = |m: f64| Duration::from_secs_f64(m * 60.0);
+        let common = Settings {
+            kind,
+            gpu: self.gpu.clone(),
+            driver: Some(self.driver.clone()).filter(|branch| branch != "any"),
+            require_driver: self.driver_policy == DriverPolicy::Require,
+            max_inflight: self.max_inflight,
+            min_inflight: 2,
+            max_action: Duration::from_secs(self.max_action_minutes * 60),
+            idle: minutes(self.idle_minutes),
+            stall_floor: minutes(self.stall_floor_minutes),
+            stall_factor: self.stall_factor,
+            window: minutes(self.window_minutes),
+            tick: Duration::from_secs_f64(self.tick_seconds),
+        };
+        match kind {
+            Kind::Shared => common,
+            Kind::Bench => Settings {
+                gpu: self.bench_gpu.clone().unwrap_or(common.gpu.clone()),
+                driver: match &self.bench_driver {
+                    Some(branch) => Some(branch.clone()).filter(|branch| branch != "any"),
+                    None => common.driver.clone(),
+                },
+                require_driver: self.bench_driver_policy.map_or(common.require_driver, |p| p == DriverPolicy::Require),
+                // One at a time: what it times is the GPU alone.
+                max_inflight: 1,
+                min_inflight: 1,
+                max_action: Duration::from_secs(self.bench_max_action_minutes * 60),
+                idle: minutes(self.bench_idle_minutes),
+                ..common
+            },
+        }
+    }
+
+    fn drain(&self) -> Duration {
+        Duration::from_secs_f64(self.drain_minutes.unwrap_or(self.bench_max_action_minutes as f64 + 10.0) * 60.0)
+    }
 }
 
 /// Appends a line to the keeper's log, its standard error.
 pub fn log(line: &str) {
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
-    eprintln!("[{now}] {line}");
+    eprintln!("[{}] {line}", pool::unix());
 }
 
-/// Writes what the keeper is doing to `status` in the state directory.
-pub fn status(config: &Config, line: &str) {
-    let _ = fs::write(config.state_dir().join("status"), format!("{line}\n"));
-}
+static STOPPING: AtomicBool = AtomicBool::new(false);
 
-/// The worker, as far as the keeper knows.
-enum State {
-    None,
-    Up { worker: Worker, connections: Arc<Connections> },
-    /// Renting failed; requests until `until` fail at once with `why`
-    /// rather than each trying again.
-    Failed { why: String, until: Instant },
+/// Whether the keeper serving here has been told to stop: what it is
+/// renting from vast.ai it gives back at once.
+pub fn stopping() -> bool {
+    STOPPING.load(Ordering::SeqCst)
 }
 
 pub struct Keeper {
-    config: Config,
-    state: tokio::sync::Mutex<State>,
-    /// Calls in flight to the worker.
-    busy: Arc<AtomicUsize>,
-    /// When the last call to the worker ended.
-    last: Arc<Mutex<Instant>>,
-    /// Whether instances from before this keeper started are gone: the
-    /// first rental waits for that.
-    cleaned: tokio::sync::Mutex<bool>,
-    journal: Mutex<Option<fs::File>>,
-}
-
-/// Marks the worker busy while held.
-pub struct Busy {
-    busy: Arc<AtomicUsize>,
-    last: Arc<Mutex<Instant>>,
-}
-
-impl Drop for Busy {
-    fn drop(&mut self) {
-        self.busy.fetch_sub(1, Ordering::SeqCst);
-        *self.last.lock().expect("not poisoned") = Instant::now();
-    }
-}
-
-/// How long a failure to rent stands before the next call tries again.
-const FAILURE_STANDS: Duration = Duration::from_secs(120);
-
-fn no_worker(why: &str) -> String {
-    format!(
-        "flightsim keeper: no GPU worker could be had: {why}. The gpu renderer draws only on a rented \
-         GPU worker (README, \"The GPU worker\"; the keeper's log is ~/.local/state/flightsim/keeper/log). \
-         To draw on this machine instead, with the software renderer: add --//gallery:renderer=software"
-    )
+    pub config: Config,
+    pub pools: Vec<Arc<Pool>>,
+    pub journal: Arc<Journal>,
+    /// Set once the keeper has been told to stop: it rents nothing more.
+    pub stopping: Arc<AtomicBool>,
 }
 
 impl Keeper {
+    pub fn new(config: Config, backend: Arc<dyn Backend>, journal: Arc<Journal>) -> Arc<Keeper> {
+        let stopping = Arc::new(AtomicBool::new(false));
+        let pools = Kind::ALL
+            .iter()
+            .map(|&kind| Pool::new(config.settings(kind), backend.clone(), journal.clone(), stopping.clone()))
+            .collect();
+        Arc::new(Keeper { config, pools, journal, stopping })
+    }
+
+    pub fn pool(&self, kind: Kind) -> &Arc<Pool> {
+        self.pools.iter().find(|pool| pool.settings.kind == kind).expect("every kind has a pool")
+    }
+
     /// Records a call's method in the journal: which calls Bazel made,
     /// to check that a build drawing nothing sends nothing.
     pub fn journal(&self, method: &str) {
-        if let Some(file) = self.journal.lock().expect("not poisoned").as_mut() {
-            let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
-            let _ = writeln!(file, "{now} {method}");
-        }
+        self.journal.write(method);
     }
 
-    pub fn busy(&self) -> Busy {
-        self.busy.fetch_add(1, Ordering::SeqCst);
-        *self.last.lock().expect("not poisoned") = Instant::now();
-        Busy { busy: self.busy.clone(), last: self.last.clone() }
+    fn in_flight(&self) -> usize {
+        self.pools.iter().map(|pool| pool.in_flight()).sum()
     }
 
-    /// The worker's connections, renting it first if there is none.
-    pub async fn worker(&self) -> Result<Arc<Connections>, String> {
-        let mut state = self.state.lock().await;
-        if let State::Up { worker, connections } = &mut *state {
-            if worker.alive() {
-                return Ok(connections.clone());
-            }
-            log(&format!("the tunnel to instance {} closed; destroying it", worker.instance));
-            self.destroy(&mut state).await;
+    /// `status` in the state directory: a line for each pool. A keeper
+    /// finishing its calls while the next one serves writes `draining`
+    /// instead, and removes it when it is done.
+    fn write_status(&self, state: &str) {
+        let dir = self.config.state_dir();
+        let path = if self.stopping.load(Ordering::SeqCst) { dir.join("draining") } else { dir.join("status") };
+        if state == "stopped" {
+            let _ = fs::remove_file(dir.join("draining"));
+            return;
         }
-        if let State::Failed { why, until } = &*state {
-            if Instant::now() < *until {
-                return Err(no_worker(why));
-            }
-        }
-        let vast = Vast::new(&self.config.key_file()).map_err(|e| no_worker(&e.to_string()))?;
-        self.clean_once(&vast).await;
-        let started = Instant::now();
-        status(&self.config, "renting");
-        match worker::rent(&self.config, &vast).await {
-            Ok(worker) => {
-                log(&format!(
-                    "instance {} is the worker, after {:.0} s, at ${:.3}/h",
-                    worker.instance,
-                    started.elapsed().as_secs_f64(),
-                    worker.offer.price
-                ));
-                status(&self.config, &format!("up: instance {} at ${:.3}/h, SSH at {}:{}", worker.instance, worker.offer.price, worker.ssh.host, worker.ssh.port));
-                let connections = Arc::new(Connections::new(worker.ports.clone()));
-                *state = State::Up { worker, connections: connections.clone() };
-                Ok(connections)
-            }
-            Err(why) => {
-                log(&format!("no worker: {why}"));
-                status(&self.config, &format!("failed: {why}"));
-                *state = State::Failed { why: why.clone(), until: Instant::now() + FAILURE_STANDS };
-                Err(no_worker(&why))
-            }
-        }
-    }
-
-    async fn clean_once(&self, vast: &Vast) {
-        let mut cleaned = self.cleaned.lock().await;
-        if !*cleaned {
-            clean(&self.config, vast);
-            *cleaned = true;
-        }
-    }
-
-    /// A call through the tunnels failed: the next call checks them.
-    pub fn lost(&self, why: &str) {
-        log(&format!("a call through the tunnel failed: {why}"));
-    }
-
-    async fn destroy(&self, state: &mut State) {
-        if let State::Up { worker, .. } = state {
-            let instance = worker.instance;
-            match worker::threads(&self.config, worker).await {
-                Ok(said) => log(&format!("  {said}")),
-                Err(e) => log(&format!("  threads: could not ask: {e}")),
-            }
-            let cost = worker.since.elapsed().as_secs_f64() / 3600.0 * worker.offer.price;
-            match blocking(|| Vast::new(&self.config.key_file()).and_then(|vast| vast.destroy(instance))) {
-                Ok(()) => log(&format!("destroyed instance {instance}, up {:.0} min, about ${cost:.3}", worker.since.elapsed().as_secs_f64() / 60.0)),
-                Err(e) => log(&format!("could not destroy instance {instance}: {e}")),
-            }
-        }
-        *state = State::None;
-        status(&self.config, "idle: no instance");
-    }
-
-    /// Destroys the worker once it has been idle long enough.
-    async fn watch_idle(self: Arc<Keeper>) {
-        let idle = Duration::from_secs_f64(self.config.idle_minutes * 60.0);
-        loop {
-            tokio::time::sleep(Duration::from_secs(10).min(idle)).await;
-            let quiet = self.busy.load(Ordering::SeqCst) == 0 && self.last.lock().expect("not poisoned").elapsed() >= idle;
-            if !quiet {
-                continue;
-            }
-            // Not while a worker is being rented: that holds the lock.
-            let Ok(mut state) = self.state.try_lock() else { continue };
-            if matches!(*state, State::Up { .. }) && self.busy.load(Ordering::SeqCst) == 0 {
-                log(&format!("no remote work for {} min", self.config.idle_minutes));
-                self.destroy(&mut state).await;
-            }
-        }
+        let lines: Vec<String> = self.pools.iter().map(|pool| pool.status()).collect();
+        let _ = fs::write(path, format!("keeper {state} (pid {})\n{}\n", std::process::id(), lines.join("\n")));
     }
 }
 
-/// Destroys every instance carrying the keeper's label: left by a keeper
-/// that died, or by a host that never came up. Failing that is logged:
-/// the instances' own switches are the next line.
-fn clean(config: &Config, vast: &Vast) {
-    let found = match blocking(|| vast.instances()) {
-        Ok(found) => found,
-        Err(e) => return log(&format!("could not list instances: {e}")),
-    };
-    for instance in found.iter().filter(|instance| instance.label == config.label) {
-        log(&format!("destroying instance {} from before ({})", instance.id, instance.status));
-        if let Err(e) = blocking(|| vast.destroy(instance.id)) {
-            log(&format!("could not destroy instance {}: {e}", instance.id));
-        }
+/// `serving` in the state directory, which `tools/bazel` reads:
+/// `version=<hash> generation=<n> pid=<pid>`.
+fn serving_file(config: &Config) -> PathBuf {
+    config.state_dir().join("serving")
+}
+
+/// Serves Bazel on `listener` until `stop` resolves, then drains: takes
+/// no new calls, lets those in flight finish for at most `drain`, or
+/// until `stop_now` resolves, and gives the workers back.
+pub async fn run(
+    keeper: Arc<Keeper>,
+    listener: tokio::net::TcpListener,
+    stop: impl std::future::Future<Output = ()>,
+    stop_now: impl std::future::Future<Output = ()>,
+    drain: Duration,
+) {
+    for pool in &keeper.pools {
+        tokio::spawn(pool.clone().watch());
     }
+    let writing = {
+        let keeper = keeper.clone();
+        tokio::spawn(async move {
+            loop {
+                keeper.write_status(if keeper.stopping.load(Ordering::SeqCst) { "draining" } else { "serving" });
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        })
+    };
+    let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
+    let accepting = tokio::spawn(proxy::serve(listener, keeper.clone(), drain_rx));
+    stop.await;
+    keeper.stopping.store(true, Ordering::SeqCst);
+    // The port is free for the next keeper at once.
+    accepting.abort();
+    let _ = accepting.await;
+    let _ = drain_tx.send(true);
+    let began = Instant::now();
+    log(&format!(
+        "told to stop: taking no new calls, finishing the {} in flight for at most {:.0} min, then giving the workers back",
+        keeper.in_flight(),
+        drain.as_secs_f64() / 60.0
+    ));
+    let finished = async {
+        while keeper.in_flight() > 0 && began.elapsed() < drain {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::select! {
+        _ = finished => {}
+        _ = stop_now => log("told to stop again: stopping now"),
+    }
+    if keeper.in_flight() > 0 {
+        log(&format!("stopping with {} calls still in flight", keeper.in_flight()));
+    }
+    for pool in &keeper.pools {
+        pool.shut().await;
+    }
+    writing.abort();
+    let _ = writing.await;
+    keeper.write_status("stopped");
 }
 
 async fn serve(config: Config, version: String) -> io::Result<()> {
     let state = config.state_dir();
     fs::create_dir_all(&state)?;
-    // Only one keeper: the second cannot listen.
+    // Only one keeper on the port: the second cannot listen.
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.port))
         .await
         .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on 127.0.0.1:{}: {e}", config.port)))?;
-    fs::write(state.join("running"), format!("{version} {}\n", std::process::id()))?;
-    log(&format!("keeper {version} serving on 127.0.0.1:{}", config.port));
-    status(&config, "idle: no instance");
-    let journal = fs::OpenOptions::new().create(true).append(true).open(state.join("journal")).ok();
-    let keeper = Arc::new(Keeper {
-        config: config.clone(),
-        state: tokio::sync::Mutex::new(State::None),
-        busy: Arc::new(AtomicUsize::new(0)),
-        last: Arc::new(Mutex::new(Instant::now())),
-        cleaned: tokio::sync::Mutex::new(false),
-        journal: Mutex::new(journal),
-    });
-    // Instances a crashed keeper left behind go now, not at the first
-    // remote call.
+    let me = std::process::id();
+    let mine = format!("version={version} generation={GENERATION} pid={me}\n");
+    fs::write(serving_file(&config), &mine)?;
+    // Keepers before generation 1 wrote `running`; older checkouts'
+    // tools/bazel replace the keeper it names, and leave one alone when
+    // there is none.
+    let _ = fs::remove_file(state.join("running"));
+    log(&format!("keeper {version} (generation {GENERATION}) serving on 127.0.0.1:{}, pid {me}", config.port));
+    let backend = Arc::new(worker::VastBackend::new(config.clone()));
+    // Instances a keeper that is gone left behind go now, not at the
+    // first remote call.
     {
-        let keeper = keeper.clone();
-        tokio::spawn(async move {
-            if let Ok(vast) = Vast::new(&keeper.config.key_file()) {
-                keeper.clean_once(&vast).await;
-            }
-        });
+        let backend = backend.clone();
+        tokio::spawn(async move { backend.clean_once().await });
     }
-    tokio::spawn(keeper.clone().watch_idle());
-    tokio::spawn(proxy::serve(listener, keeper.clone()));
+    let keeper = Keeper::new(config.clone(), backend, Arc::new(Journal::open(&state.join("journal"))));
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = terminate.recv() => {}
-    }
-    log("stopping");
-    // Not waiting for the state: a rental in progress holds it, and its
-    // instance must go too. Everything with the label goes.
+    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
+            }
+            if tx.send(()).is_err() {
+                return;
+            }
+        }
+    });
+    let rx = Arc::new(tokio::sync::Mutex::new(rx));
+    let once = |rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<()>>>| async move {
+        rx.lock().await.recv().await;
+    };
+    let release = || {
+        // The next keeper may already have written its own.
+        if fs::read_to_string(serving_file(&config)).is_ok_and(|text| text == mine) {
+            let _ = fs::remove_file(serving_file(&config));
+        }
+    };
+    let stop = {
+        let rx = rx.clone();
+        async move {
+            once(rx).await;
+        }
+    };
+    let stop_now = {
+        let rx = rx.clone();
+        async move {
+            once(rx).await;
+        }
+    };
+    let drain = config.drain();
+    let draining = async {
+        stop.await;
+        STOPPING.store(true, Ordering::SeqCst);
+        release();
+    };
+    run(keeper, listener, draining, stop_now, drain).await;
+    // Anything rented while stopping, whose worker never came up.
     match Vast::new(&config.key_file()) {
-        Ok(vast) => clean(&config, &vast),
+        Ok(vast) => worker::clean(&config, &vast, Clean::Mine),
         Err(e) => log(&format!("could not destroy the instances: {e}")),
     }
-    status(&config, "stopped");
-    let _ = fs::remove_file(state_file(&config));
-    Ok(())
+    release();
+    log("stopped");
+    // Not through the runtime's shutdown: a rental still in progress
+    // would panic in it (it did, 2026-11-27 06:32). Its instance went in
+    // the clean above, or goes in the next keeper's.
+    std::process::exit(0);
 }
 
-fn state_file(config: &Config) -> PathBuf {
-    config.state_dir().join("running")
+/// Whether a keeper is serving, by the pid in `serving`.
+fn serving_pid(config: &Config) -> Option<u32> {
+    let text = fs::read_to_string(serving_file(config)).ok()?;
+    let pid: u32 = text.split_whitespace().find_map(|word| word.strip_prefix("pid="))?.parse().ok()?;
+    fs::metadata(format!("/proc/{pid}")).is_ok().then_some(pid)
 }
 
 #[tokio::main]
@@ -407,47 +539,83 @@ async fn main() -> io::Result<()> {
     match cli.command {
         Commands::Serve { version } => serve(config, version).await,
         Commands::Status => {
+            for file in ["status", "draining"] {
+                if let Ok(text) = fs::read_to_string(config.state_dir().join(file)) {
+                    print!("{text}");
+                }
+            }
             let vast = Vast::new(&config.key_file())?;
-            if let Ok(line) = fs::read_to_string(config.state_dir().join("status")) {
-                println!("keeper: {}", line.trim());
-            }
             let all = blocking(|| vast.instances())?;
-            let ours: Vec<_> = all.iter().filter(|instance| instance.label == config.label).collect();
+            let ours: Vec<_> = all.iter().filter(|instance| worker::owner(&config, &instance.label).is_some()).collect();
             println!("{} instance(s) labelled {}, {} in the account", ours.len(), config.label, all.len());
+            let now = pool::unix() as f64;
+            let mut hourly = 0.0;
             for instance in ours {
-                println!("  {} {} {}", instance.id, instance.status, instance.message);
+                let hours = if instance.started > 0.0 { (now - instance.started).max(0.0) / 3600.0 } else { 0.0 };
+                hourly += instance.price;
+                println!(
+                    "  {} {} {} {}: ${:.3}/h, up {:.0} min, about ${:.3} so far",
+                    instance.id,
+                    instance.label,
+                    instance.status,
+                    instance.message,
+                    instance.price,
+                    hours * 60.0,
+                    hours * instance.price
+                );
             }
+            println!("now: ${hourly:.3}/h");
             println!("credit: ${:.2}", blocking(|| vast.credit())?);
             Ok(())
         }
-        Commands::Down => {
+        Commands::Down { force } => {
+            if let Some(pid) = serving_pid(&config)
+                && !force
+            {
+                let status = fs::read_to_string(config.state_dir().join("status")).unwrap_or_default();
+                eprint!(
+                    "keeper down: a keeper is serving (pid {pid}), and destroying its workers fails every build's remote \
+                     actions. It replaces a worker that has stalled by itself; what it is doing:\n{status}\
+                     To destroy every instance anyway: keeper down --force\n"
+                );
+                std::process::exit(2);
+            }
             let vast = Vast::new(&config.key_file())?;
-            clean(&config, &vast);
+            worker::clean(&config, &vast, Clean::All);
             Ok(())
         }
-        Commands::Offers => {
+        Commands::Offers { pool } => {
             let vast = Vast::new(&config.key_file())?;
-            let wanted = vast::Wanted {
-                gpu: &config.gpu,
-                min_reliability: config.min_reliability,
-                verified: config.verified,
-                on_demand: config.on_demand,
-                max_price: config.max_price,
-                disk_gb: config.disk_gb,
-                min_cpus: config.min_cpus,
-                min_ram_gb: config.min_ram_gb,
-                avoid: &config.avoid_countries,
-            };
-            for offer in worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms) {
+            let settings = config.settings(pool);
+            let wanted = worker::wanted(&config, &settings);
+            let measured = worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms);
+            let mut branches: std::collections::BTreeMap<String, usize> = Default::default();
+            for offer in &measured {
+                *branches.entry(offer.driver.split('.').next().unwrap_or("?").to_string()).or_default() += 1;
+            }
+            let total = measured.len();
+            let offers = worker::by_driver(measured, &settings);
+            for offer in &offers {
                 println!(
-                    "{:>10} machine {:>7} ${:.3}/h reliability {:.3} driver {:<12} {:>8} {}",
+                    "{:>10} machine {:>7} ${:.3}/h {:>4.0} CPUs reliability {:.3} driver {:<12} {:>8} {}",
                     offer.id,
                     offer.machine,
                     offer.price,
+                    offer.cpus,
                     offer.reliability,
                     offer.driver,
                     offer.rtt_ms.map_or("?".to_string(), |rtt| format!("{rtt:.0} ms")),
                     offer.place
+                );
+            }
+            let counts: Vec<String> = branches.iter().rev().map(|(branch, n)| format!("{branch}: {n}")).collect();
+            println!("{total} offers of {} within the limits, by driver branch: {}", settings.gpu, counts.join(", "));
+            if let Some(branch) = &settings.driver {
+                let of = offers.iter().filter(|offer| pool::of_branch(&offer.driver, branch)).count();
+                println!(
+                    "{of} of driver {branch}; the {} pool would {}",
+                    pool.name(),
+                    if settings.require_driver { format!("rent only those, {} offers", offers.len()) } else { "try those first".into() }
                 );
             }
             Ok(())
