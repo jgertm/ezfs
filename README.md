@@ -822,6 +822,47 @@ the browser what changed:
 | an aircraft's `flight.toml`, `airframe.toml` or `.glb` | rebuilt and swapped into the running flight |
 | `render/shaders/*.wgsl` | pipelines rebuilt; errors shown on the page |
 | Rust code, `index.html` | page reloads and the flight resumes where it was |
+| the airport's runways (`kpao.runways.json`) | page reloads and the flight starts afresh on the runway |
+
+The flight is carried across a reload in the tab's session storage, and
+every reload saves it again, so a tab left open carries one flight
+through any number of builds. A snapshot names the airport it was flown
+at, the whole record of its runways, and is restored only at the same
+airport (`session::snapshot`): a flight standing where a runway used to
+be is not carried onto a build that has moved it. Before this, a tab
+open since the runway came from OurAirports went on starting the 172 on
+the grass 30 m beside the FAA's runway 31. 1 starts on the runway in
+any case; `//app:start_test` opens the dev server's page as a pilot does
+and holds the start to the centreline.
+
+### One build at a time
+
+A page runs its code with the files of its own build and no other. Every
+file but the tiles is `no-cache` with an ETag, so a page loaded after a
+rebuild gets the new files. That is not enough. A tab left open across
+a rebuild keeps its code and goes on fetching tiles, indexes and
+aircraft from the new build. If the hot reload's event is missed (the
+server restarted, the connection dropped, a build without hot reload),
+nothing tells it. A page loaded during a rebuild can get one build's
+page and another's wasm. A tab open since before Palo Alto's runway came
+from the FAA's record started the 172 on the grass beside it.
+
+So the build has an id: `//web:index` (`web/stamp.py`) takes a digest of
+the code and of every file of data the page loads, except what it swaps
+in while it runs (shaders, an aircraft's flight model and shape) and the
+tiles, whose digests are in the indexes. It writes the id into the page,
+`<meta name="flightsim-build">`, and beside it as `web/build.txt`.
+
+- The page asks for its code by the build: `app.js?build=<id>`,
+  `app_bg.wasm?build=<id>`. The server answers a request that names
+  another build than its own with 409, and the page reloads.
+- The server names its build in `x-flightsim-build` on every file. The
+  page's code compares it with its own on every file it fetches
+  (`app/src/assets.rs`). On a difference it reloads, carrying the flight
+  across with hot reload (`session::snapshot`), and that fetch fails.
+
+`//app:start_test` makes an old page both ways and sees it reload into
+the build served.
 
 Builds with `-c opt` embed the assets and leave hot reload out.
 

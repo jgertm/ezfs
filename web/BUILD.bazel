@@ -1,5 +1,6 @@
 load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_python//python:defs.bzl", "py_binary")
 
 # Everything the browser loads, at its workspace-relative path.
 filegroup(
@@ -96,11 +97,56 @@ filegroup(
     output_group = "index",
 )
 
+# The page, stamped with the build it belongs to, and the build's id
+# for the server: stamp.py. The build is the code and every file of data
+# the page loads, but for what it swaps in while it runs (shaders, an
+# aircraft's flight model and shape: README, "Hot reload") and the tiles,
+# which the indexes hold the digests of. A page of one build never runs
+# against another's files: README, "One build at a time".
+py_binary(
+    name = "stamp",
+    srcs = ["stamp.py"],
+    legacy_create_init = 0,
+)
+
+filegroup(
+    name = "build_files",
+    srcs = [
+        ":bridges_root",
+        ":roads_index",
+        ":terrain_index",
+        "//app",
+        "//assets:aircraft_manifest",
+        "//assets/aircraft/c172sp:c172sp_preview",
+        "//assets/aircraft/pc21:pc21_preview",
+        "//assets/airports:kpao_runways",
+        "//assets/geoid:egm2008",
+        "//assets/landmarks",
+        "//assets/sky:atmosphere",
+        "//assets/sky:stars",
+        "//credits",
+    ],
+)
+
+genrule(
+    name = "index",
+    srcs = [
+        "page.html",
+        ":build_files",
+    ],
+    outs = [
+        "index.html",
+        "build.txt",
+    ],
+    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) $(execpaths :build_files)",
+    tools = [":stamp"],
+)
+
 filegroup(
     name = "site_without_terrain",
     srcs = [
         "bench.html",
-        "index.html",
+        ":index",
         "//app",
         # The aircraft, and the list of them the page reads.
         "//assets:aircraft_manifest",

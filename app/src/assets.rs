@@ -16,6 +16,29 @@ pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
 pub const AIRPORT: &str = "assets/airports/kpao.runways.json";
 
+thread_local! {
+    /// What to do when the page finds itself of a build the server no
+    /// longer serves: reload, with whatever the page wants kept across.
+    static ON_STALE: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Has `reload` called, instead of a plain reload, when the page finds
+/// that its build has gone: see `fetch`.
+pub fn on_stale(reload: impl Fn() + 'static) {
+    ON_STALE.with(|on| *on.borrow_mut() = Some(Box::new(reload)));
+}
+
+/// The build this page is, as stamped into it (web/stamp.py).
+fn page_build(window: &web_sys::Window) -> Option<String> {
+    let meta = window.document()?.query_selector(r#"meta[name="flightsim-build"]"#).ok()??;
+    meta.get_attribute("content").filter(|b| !b.is_empty())
+}
+
+/// Fetches a file of the site. Each comes with the build the server
+/// serves now (`x-flightsim-build`); one of another build than the
+/// page's means the site has been rebuilt under a page left open, and
+/// this page's code must not go on with its files. The page reloads,
+/// and the fetch fails meanwhile. README, "One build at a time".
 async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
@@ -24,6 +47,16 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&format!("/{path}")))
         .await?
         .dyn_into()?;
+    let served = response.headers().get("x-flightsim-build").ok().flatten();
+    if let (Some(served), Some(page)) = (served, page_build(&window)) {
+        if served != page {
+            let reloaded = ON_STALE.with(|on| on.borrow().as_ref().map(|reload| reload()).is_some());
+            if !reloaded {
+                let _ = window.location().reload();
+            }
+            return Err(format!("{path}: of build {served}, and this page is of build {page}: reloading").into());
+        }
+    }
     if !response.ok() {
         return Err(format!("{path}: HTTP {}", response.status()).into());
     }

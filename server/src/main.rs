@@ -67,6 +67,11 @@ struct Cli {
 const TARS: Option<&str> = option_env!("SITE_TARS");
 
 const INDEX: &str = "web/index.html";
+/// The id of the build the site is, written beside the page by
+/// web/stamp.py: README, "One build at a time".
+const BUILD: &str = "web/build.txt";
+/// The header every file is served with, naming the build it is of.
+const BUILD_HEADER: &str = "x-flightsim-build";
 /// The benchmark page, served at /bench.
 const BENCH: &str = "web/bench.html";
 const BINARY: &str = "application/octet-stream";
@@ -211,8 +216,27 @@ fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
 /// about such a file again. Anything else gets `no-cache` with an ETag,
 /// which makes the browser check every time but skip the download, and
 /// reuse its compiled wasm, when the file is unchanged.
+///
+/// Every file is served with the id of the build the site is now, in
+/// `x-flightsim-build`, read for each request so that it changes the
+/// moment a rebuild writes it. A page compares it with its own and
+/// reloads when they differ (app/src/assets.rs). A request that names a
+/// build (`?build=<id>`, as the page asks for its code) is answered only
+/// if that is the build served: otherwise 409, and the page that asked
+/// reloads rather than run code of one build with files of another.
 async fn file(State(site): State<Site>, uri: Uri, headers: HeaderMap) -> Response {
-    let (response, sent) = answer(&site, &uri, &headers).await;
+    let build = tokio::fs::read_to_string(site.root.join(BUILD)).await.map(|b| b.trim().to_string()).unwrap_or_default();
+    let asked = uri.query().into_iter().flat_map(|q| q.split('&')).find_map(|pair| pair.strip_prefix("build="));
+    let (mut response, sent) = match asked {
+        Some(asked) if asked != build => (
+            (StatusCode::CONFLICT, [(CACHE_CONTROL, "no-store")], format!("build {asked} is not served; build {build} is")).into_response(),
+            0,
+        ),
+        _ => answer(&site, &uri, &headers).await,
+    };
+    if let Ok(value) = build.parse() {
+        response.headers_mut().insert(BUILD_HEADER, value);
+    }
     if site.log_requests {
         println!("{} {sent} {uri}", response.status().as_u16());
     }

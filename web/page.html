@@ -1,6 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head>
+<!-- The build this page belongs to, stamped by web/stamp.py: the page
+     loads its code at addresses that name it, and the code checks every
+     file of data it fetches against it (app/src/assets.rs). -->
+<meta name="flightsim-build" content="{{BUILD}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>flightsim</title>
@@ -178,7 +182,19 @@
 <pre id="pad-raw" class="panel"></pre>
 
 <script type="module">
-  import init from "/app/app/app.js";
+  // The build this page is, and the build the server serves now. A page
+  // of one build never runs another's code: its code is asked for by the
+  // build, and a server with another refuses it (409). A page whose
+  // build has gone reloads, and gets the server's.
+  const build = document.querySelector('meta[name="flightsim-build"]').content;
+  async function served() {
+    try {
+      const response = await fetch("/", { method: "HEAD", cache: "no-store" });
+      return response.headers.get("X-Flightsim-Build");
+    } catch {
+      return null;
+    }
+  }
 
   const loading = document.getElementById("loading");
   const stage = document.getElementById("loading-stage");
@@ -212,7 +228,16 @@
   }
 
   // The app clears the body's loading class once it is ready to draw.
-  init({ module_or_path: download("/app/app/app_bg.wasm") }).catch((error) => {
+  async function start() {
+    const { default: init } = await import(`/app/app/app.js?build=${build}`);
+    await init({ module_or_path: download(`/app/app/app_bg.wasm?build=${build}`) });
+  }
+  start().catch(async (error) => {
+    const now = await served();
+    if (now && now !== build) {
+      location.reload();
+      return;
+    }
     document.body.classList.remove("loading");
     const status = document.getElementById("status");
     status.textContent = String(error);

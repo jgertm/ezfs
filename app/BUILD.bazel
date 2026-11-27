@@ -236,3 +236,30 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# Where the dev server's page starts a flight, opened as a pilot opens
+# it: on the centreline of runway 31 with the parking brake set, after
+# the 1 key and another aircraft too, and not where a flight carried
+# across reloads from a build with another runway was.
+browser_test(
+    name = "start_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/start.rs",
+    ],
+    crate_root = "tests/start.rs",
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/airports:kpao_runways",
+        "//server",
+    ],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//session",
+        "//sim",
+        "@crates//:serde_json",
+    ],
+)

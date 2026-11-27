@@ -1,6 +1,7 @@
 //! A session of flying: where flights start (`airport`), the whole state
 //! of one and how a frame advances it (`flight`), and a pilot who flies
-//! it from the keyboard (`pilot`). Pure functions over plain data, with
+//! it from the keyboard (`pilot`); a flight carried across a reload
+//! of the page (`snapshot`). Pure functions over plain data, with
 //! no browser in them: the page (`app/`) calls `flight::tick` once a
 //! frame, and so do the tests here, which fly whole take-offs on the
 //! build machine in milliseconds.
@@ -8,3 +9,4 @@
 pub mod airport;
 pub mod flight;
 pub mod pilot;
+pub mod snapshot;

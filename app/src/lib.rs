@@ -82,6 +82,8 @@ struct App {
     /// When each loaded tile was last of use, as a frame count.
     last_used: HashMap<TileId, u64>,
     frame: u64,
+    /// The airport flights start at, and the runway they start from.
+    airport: airport::Airport,
     site: Site,
     flight: Flight,
     keys: Keys,
@@ -487,6 +489,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
         "datum_height": (datum_height * 1e4).round() / 1e4,
         "ground_speed": (telemetry.ground_speed * 100.0).round() / 100.0,
+        // Where it is, to a centimetre or so, which way it points, and
+        // whether the parking brake holds it.
+        "lat": (telemetry.lat.to_degrees() * 1e7).round() / 1e7,
+        "lon": (telemetry.lon.to_degrees() * 1e7).round() / 1e7,
+        "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
+        "parking_brake": flight.parking_brake,
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1253,8 +1261,9 @@ fn watch_menu(app: &Shared) {
 #[cfg(feature = "hot_reload")]
 fn on_change(app: &Shared, paths: Vec<String>) {
     let changed = move |suffix: &str| paths.iter().any(|p| p.ends_with(suffix));
-    if changed(".wasm") || changed(".js") || changed(".html") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
-        reload::reload_page(&app.borrow().flight);
+    if changed(".wasm") || changed(".js") || changed(".html") || changed(".runways.json") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
+        let app = app.borrow();
+        reload::reload_page(&app.flight, &app.airport);
         return;
     }
     let app = app.clone();
@@ -1441,14 +1450,14 @@ async fn run() -> Result<(), JsValue> {
     mark(&window, "renderer");
     show_page(&document);
 
+    let airport = airport::Airport::from_json(&airport).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
     #[cfg(feature = "hot_reload")]
-    let restored = reload::take_snapshot();
+    let restored = reload::take_snapshot(&airport);
     #[cfg(not(feature = "hot_reload"))]
     let restored = None;
 
     // The ground under the runway has to be there before an aircraft can
     // be stood on it.
-    let airport = airport::Airport::from_json(&airport).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
     let site = airport.site(start::RUNWAY).ok_or_else(|| error(format!("{}: no runway", assets::AIRPORT)))?;
     let (lat, lon) = start::place(&start, &site);
     tiles::load_at(&terrain, lat, lon).await?;
@@ -1478,6 +1487,7 @@ async fn run() -> Result<(), JsValue> {
         meshes: HashMap::new(),
         last_used: HashMap::new(),
         frame: 0,
+        airport,
         site,
         window,
         canvas,
@@ -1543,6 +1553,22 @@ async fn run() -> Result<(), JsValue> {
     watch_keyboard(&app);
     watch_menu(&app);
     watch_credits(&app);
+    // A page of a build since replaced reloads; with hot reload, its
+    // flight carried across.
+    #[cfg(feature = "hot_reload")]
+    assets::on_stale({
+        let app = Rc::downgrade(&app);
+        move || {
+            if let Some(app) = app.upgrade() {
+                if let Ok(app) = app.try_borrow() {
+                    return reload::reload_page(&app.flight, &app.airport);
+                }
+            }
+            if let Some(window) = web_sys::window() {
+                let _ = window.location().reload();
+            }
+        }
+    });
     #[cfg(feature = "hot_reload")]
     reload::listen({
         let app = app.clone();

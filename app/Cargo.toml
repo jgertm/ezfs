@@ -43,6 +43,7 @@ features = [
   "EventSource",
   "Gamepad",
   "GamepadButton",
+  "Headers",
   "HtmlCanvasElement",
   "History",
   "HtmlElement",
