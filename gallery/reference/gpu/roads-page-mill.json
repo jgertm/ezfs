@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
-    "driver": "NVIDIA 615.71.9.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
+    "driver": "NVIDIA 595.84.0.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 1682587,
   "draw_calls": 238,
-  "memory_mib": 400,
+  "memory_mib": 397,
   "bytes_written": 133900292,
   "overdraw": 2.142,
-  "fragment_operations": 9105121559,
+  "fragment_operations": 10639262999,
   "shadow_triangles": 19146,
   "shadow_draw_calls": 7,
   "passes": [
@@ -258,44 +258,50 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4283,
+      "operations": 4380,
       "texture_reads": 27,
-      "coverage": 1.97
+      "coverage": 1.97,
+      "work": 5128.0
     },
     {
       "name": "aircraft",
       "pass": "scene",
       "operations": 939,
       "texture_reads": 19,
-      "coverage": 0.0
+      "coverage": 0.0,
+      "work": 707.0
     },
     {
       "name": "sky",
       "pass": "scene",
       "operations": 181,
       "texture_reads": 2,
-      "coverage": 0.167
+      "coverage": 0.167,
+      "work": 181.0
     },
     {
       "name": "landmark",
       "pass": "scene",
       "operations": 1314,
       "texture_reads": 12,
-      "coverage": 0.0
+      "coverage": 0.0,
+      "work": 1071.0
     },
     {
       "name": "bridges",
       "pass": "scene",
       "operations": 1317,
       "texture_reads": 12,
-      "coverage": 0.0
+      "coverage": 0.0,
+      "work": 1537.0
     },
     {
       "name": "stars",
       "pass": "scene",
       "operations": 11,
       "texture_reads": 0,
-      "coverage": 0.005
+      "coverage": 0.005,
+      "work": 11.0
     },
     {
       "name": "clouds",
