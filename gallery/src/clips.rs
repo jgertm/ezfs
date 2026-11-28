@@ -5,6 +5,11 @@
 //! show: shimmer, crawling edges, detail that swims or pops. Clips are
 //! not built by `//...` and no test looks at them, so this builds what
 //! is asked for, with the Bazel that ran it and the same renderer.
+//!
+//! With `--frames <count>` or `--at <seconds>,...` it also writes those
+//! frames of each clip as pictures beside it, `<scene>.clip.<n>.png`,
+//! and all of them on one sheet, `<scene>.clip.frames.png`, taken in the
+//! page from what it gave the encoder (`--//gallery:clip_frames`).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -27,6 +32,24 @@ struct Cli {
     /// A scene there is. The build gives each.
     #[arg(long = "scene", hide = true)]
     known: Vec<String>,
+
+    /// How many frames a clip has. The build gives it.
+    #[arg(long, hide = true)]
+    clip_frames: u32,
+
+    /// Frames a second. The build gives it.
+    #[arg(long, hide = true)]
+    rate: u32,
+
+    /// Write this many frames of each clip as pictures, evenly spaced
+    /// from the first to the last, and put them on one sheet.
+    #[arg(long, conflicts_with = "at")]
+    frames: Option<u32>,
+
+    /// Write the frames at these times, seconds from the start of the
+    /// clip, as pictures, and put them on one sheet.
+    #[arg(long, value_delimiter = ',')]
+    at: Vec<f64>,
 
     /// Copy the clips and their records into this directory, created if
     /// need be, and print those paths: they stay when the next build
@@ -58,6 +81,23 @@ fn main() -> io::Result<()> {
     } else {
         scenes.iter().map(|scene| format!("//gallery:{scene}.clip")).collect()
     };
+    let last = cli.clip_frames - 1;
+    let stills: Vec<u32> = match cli.frames {
+        Some(0) => return Err(io::Error::other("--frames: at least one")),
+        Some(1) => vec![0],
+        Some(count) => (0..count).map(|k| ((k as f64 * last as f64 / (count - 1) as f64).round() as u32).min(last)).collect(),
+        None => cli
+            .at
+            .iter()
+            .map(|&t| {
+                let n = (t * cli.rate as f64).round();
+                (0.0..=last as f64).contains(&n).then_some(n as u32).ok_or_else(|| io::Error::other(format!("--at {t}: not within the clip's {} s", cli.clip_frames / cli.rate)))
+            })
+            .collect::<io::Result<_>>()?,
+    };
+    let mut stills = stills;
+    stills.sort();
+    stills.dedup();
     let built = Command::new(&cli.bazel)
         .current_dir(&workspace)
         // Bazelisk tells what it runs not to run tools/bazel again, and
@@ -66,6 +106,11 @@ fn main() -> io::Result<()> {
         .env_remove("BAZELISK_SKIP_WRAPPER")
         .arg("build")
         .arg(format!("--//gallery:renderer={}", cli.renderer))
+        .args(if stills.is_empty() {
+            vec![]
+        } else {
+            vec![format!("--//gallery:clip_frames={}", stills.iter().map(u32::to_string).collect::<Vec<_>>().join(","))]
+        })
         .args(&targets)
         .status()?;
     if !built.success() {
@@ -85,6 +130,7 @@ fn main() -> io::Result<()> {
         None => bin.clone(),
     };
     let mut clips = Vec::new();
+    let mut pictures = Vec::new();
     for scene in scenes {
         let stem = format!("{scene}.clip");
         let file = |extension: &str| -> io::Result<PathBuf> {
@@ -96,6 +142,12 @@ fn main() -> io::Result<()> {
         };
         let (video, record) = (file("webm")?, file("json")?);
         let filmed: gallery::Filmed = serde_json::from_slice(&fs::read(&record)?).map_err(io::Error::other)?;
+        if !stills.is_empty() {
+            for n in &stills {
+                file(&format!("{n:03}.png"))?;
+            }
+            pictures.push((scene, file("frames.png")?));
+        }
         clips.push((filmed, video));
     }
     // What flickers most first: where to look first.
@@ -123,6 +175,16 @@ fn main() -> io::Result<()> {
             video.display(),
             if t.identical > 0 { format!("  ({} frames drawn twice)", t.identical) } else { String::new() },
         );
+    }
+    if !pictures.is_empty() {
+        println!(
+            "frames {} ({} s), left to right and down, each as <scene>.clip.<frame>.png beside its sheet:",
+            stills.iter().map(|n| format!("{n}")).collect::<Vec<_>>().join(", "),
+            stills.iter().map(|&n| format!("{:.2}", n as f64 / cli.rate as f64)).collect::<Vec<_>>().join(", ")
+        );
+        for (scene, sheet) in &pictures {
+            println!("  {scene}: {}", sheet.display());
+        }
     }
     // What the times are of, once: every clip is filmed on one machine.
     if let Some(s) = clips.iter().find_map(|(filmed, _)| filmed.speed.as_ref()) {

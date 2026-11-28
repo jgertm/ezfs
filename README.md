@@ -299,6 +299,8 @@ detail changing. So every scene can also be filmed, to be judged by eye:
     bazelisk run //gallery:clips -- --out /tmp/clips             # copies that stay when Bazel's are replaced
     bazelisk build //gallery:bay-low-noon.clip                   # one, in bazel-bin/gallery/
     bazelisk build //gallery:gallery_clips                       # all
+    bazelisk run //gallery:clips -- --frames 6 kpao-final        # and six of its frames as pictures, on one sheet
+    bazelisk run //gallery:clips -- --at 1.2,1.25,1.3 kpao-final # the frames at those seconds
 
 `//gallery:clips` builds the clips asked for and prints where they are,
 the one that flickers most first. Clips are for looking at: they are
@@ -306,6 +308,20 @@ the one that flickers most first. Clips are for looking at: they are
 builds one, nothing compares them with anything, and they cost nothing
 until asked for. Every scene has one from its definition alone; there
 is nothing to add for a new scene.
+
+**Frames as pictures.** `--frames <n>` (evenly spaced, the first and
+the last among them) or `--at <seconds>,...` also writes those frames
+of each clip as PNG files beside it, `<scene>.clip.<frame>.png`, and all
+of them on one sheet, three to a row, `<scene>.clip.frames.png`; the
+tool prints the sheets' paths and the frames' numbers and times. They
+are taken in the page from the very canvas given to the encoder (a
+copy of the `VideoFrame`, made a PNG in an `OffscreenCanvas` while
+filming goes on, `film.js`), so they are the drawn RGB, not the clip's
+4:2:0 Y'CbCr, and nothing decodes the video. It is a build setting,
+`--//gallery:clip_frames=0,90,179`, which `:clips` sets; a clip filmed
+with frames is a different action from one without, so asking for
+frames films the scene again. The sheet is made here
+(`//gallery:sheet`, `gallery::sheet`), not on the worker.
 
 **What is filmed.** The scene as its still has it, in motion as it would
 be flown: three seconds at 60 frames a second (`CLIP_SECONDS`,

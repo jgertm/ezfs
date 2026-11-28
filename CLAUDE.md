@@ -147,7 +147,9 @@ slow.
   named) films scenes in motion, three seconds each, and prints the
   paths: for judging shimmer, crawling and popping by eye. Clips are
   `manual`, in no test, and take about 15 s of the worker each, most
-  of it loading the scene; filming waits for no clock. README, "Clips".
+  of it loading the scene; filming waits for no clock. `--frames 6` or
+  `--at 1.2,1.3` also writes those frames as PNGs beside each clip and
+  on one sheet, taken in the page before encoding. README, "Clips".
 - Gallery scenes are drawn without the aircraft flown, everywhere:
   stills, references, tests, `:accept`, `:compare` and clips. Only a
   scene about the aircraft itself says `draw_aircraft = True`

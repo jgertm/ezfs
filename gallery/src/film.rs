@@ -90,6 +90,16 @@ struct Cli {
     /// this machine, never for `perf/`.
     #[arg(long)]
     record: PathBuf,
+
+    /// A frame to write as a PNG file too, `<n>=<path>`, frame 0 being
+    /// the first: the canvas as the encoder was given it. Any number.
+    #[arg(long, value_parser = still)]
+    still: Vec<(u32, PathBuf)>,
+}
+
+fn still(given: &str) -> Result<(u32, PathBuf), String> {
+    let (n, path) = given.split_once('=').ok_or("a frame's number, =, and a path")?;
+    Ok((n.parse().map_err(|e| format!("{n}: {e}"))?, PathBuf::from(path)))
 }
 
 fn main() -> io::Result<()> {
@@ -113,7 +123,13 @@ fn main() -> io::Result<()> {
     let browser = chrome.version()?;
     let drawn_on = gallery::DrawnOn::new(renderer, &gpu);
     let started = start.elapsed().as_secs_f64();
-    let clip = gallery::film(&mut chrome, &server, &cli.query, cli.frames, cli.rate, &encoding)?;
+    let mut stills = cli.still.clone();
+    stills.sort();
+    if let Some((n, _)) = stills.iter().find(|(n, _)| *n >= cli.frames) {
+        return Err(io::Error::other(format!("frame {n} is not in a clip of {} frames", cli.frames)));
+    }
+    let numbers: Vec<u32> = stills.iter().map(|(n, _)| *n).collect();
+    let clip = gallery::film(&mut chrome, &server, &cli.query, cli.frames, cli.rate, &encoding, &numbers)?;
     let problems = gallery::problems(&chrome);
     if !problems.is_empty() {
         return Err(io::Error::other(format!("the page reported: {problems:#?}")));
@@ -126,6 +142,9 @@ fn main() -> io::Result<()> {
     let writing = Instant::now();
     fs::write(&cli.video, &clip.video)?;
     fs::write(&cli.record, format!("{}\n", serde_json::to_string_pretty(&filmed)?))?;
+    for ((_, path), (_, png)) in stills.iter().zip(&clip.stills) {
+        fs::write(path, png)?;
+    }
     let written = writing.elapsed().as_secs_f64();
 
     // From the first frame drawn to the file put together.

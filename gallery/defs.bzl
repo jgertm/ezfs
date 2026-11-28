@@ -269,10 +269,28 @@ CLIP_CONTAINER = "V_VP9"
 CLIP_QUANTIZER = 0
 CLIP_LATENCY = "realtime"
 
+# The frames of a clip that are also written as pictures, by number, 0
+# the first: `--//gallery:clip_frames=0,90,179`, which `//gallery:clips
+# -- --frames` and `--at` set. None unless asked for.
+ClipFramesInfo = provider(doc = "Frames of a clip to write as pictures.", fields = ["frames"])
+
+def _clip_frames_impl(ctx):
+    frames = sorted({int(n): None for n in ctx.build_setting_value if n}.keys())
+    for n in frames:
+        if n < 0 or n >= CLIP_SECONDS * CLIP_RATE:
+            fail("frame %d is not in a clip of %d frames" % (n, CLIP_SECONDS * CLIP_RATE))
+    return [ClipFramesInfo(frames = frames)]
+
+clip_frames_flag = rule(
+    implementation = _clip_frames_impl,
+    build_setting = config.string_list(flag = True),
+)
+
 def _clip_impl(ctx):
     stem = ctx.attr.scene + ".clip"
     video = ctx.actions.declare_file(stem + ".webm")
     record = ctx.actions.declare_file(stem + ".json")
+    stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:])) for n in ctx.attr._frames[ClipFramesInfo].frames]
     server = ctx.attr._server[DefaultInfo].files_to_run
     renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
@@ -289,11 +307,13 @@ def _clip_impl(ctx):
     args.add("--latency", CLIP_LATENCY)
     args.add("--video", video)
     args.add("--record", record)
+    for n, still in zip(ctx.attr._frames[ClipFramesInfo].frames, stills):
+        args.add("--still=%d=%s" % (n, still.path))
     ctx.actions.run(
         executable = ctx.executable._film,
         arguments = [args],
         tools = [server],
-        outputs = [video, record],
+        outputs = [video, record] + stills,
         # The mnemonic of the stills, and so their strategy: under the
         # gpu renderer a clip is filmed on the GPU worker, by the page,
         # the server and the Chrome that draw the stills there, and
@@ -303,7 +323,23 @@ def _clip_impl(ctx):
         execution_requirements = {"requires-network": "1"},
         resource_set = _resources if renderer.name == "software" else None,
     )
-    return [DefaultInfo(files = depset([video, record]))]
+    if not stills:
+        return [DefaultInfo(files = depset([video, record]))]
+
+    # The frames on one sheet, to look at together: here, not on the worker.
+    sheet = ctx.actions.declare_file(stem + ".frames.png")
+    args = ctx.actions.args()
+    args.add("--out", sheet)
+    args.add_all(stills)
+    ctx.actions.run(
+        executable = ctx.executable._sheet,
+        arguments = [args],
+        inputs = stills,
+        outputs = [sheet],
+        mnemonic = "ClipSheet",
+        progress_message = "Putting the frames of %{label} on a sheet",
+    )
+    return [DefaultInfo(files = depset([video, record] + stills + [sheet]))]
 
 _clip = rule(
     implementation = _clip_impl,
@@ -316,6 +352,8 @@ _clip = rule(
         "scene": attr.string(mandatory = True),
         "query": attr.string(mandatory = True),
         "_film": attr.label(default = "//gallery:film", executable = True, cfg = "exec"),
+        "_frames": attr.label(default = "//gallery:clip_frames"),
+        "_sheet": attr.label(default = "//gallery:sheet", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         "_server": attr.label(default = "//server:packed", executable = True, cfg = "target"),
     },
@@ -431,7 +469,9 @@ def gallery(name, scenes, budget):
     the scenes for the benchmark page.
 
     `:s.clip` films the scene in motion, to look at (`s.clip.webm`), and
-    measures how much it changes from frame to frame and how fast the GPU drew it (`s.clip.json`);
+    measures how much it changes from frame to frame and how fast the GPU drew it (`s.clip.json`),
+    and with `--//gallery:clip_frames` writes those frames as pictures (`s.clip.<n>.png`) and
+    on one sheet (`s.clip.frames.png`);
     `:<name>_clips` is every scene's, and `:clips` builds those asked
     for and says where they are. None of them is built unless asked for.
 
@@ -535,7 +575,12 @@ def gallery(name, scenes, budget):
     rust_binary(
         name = "clips",
         srcs = ["src/clips.rs"],
-        args = by_renderer(lambda renderer: ["--renderer", renderer]) + ["--all", "//gallery:%s_clips" % name] + ["--scene=" + s.name for s in scenes],
+        args = by_renderer(lambda renderer: ["--renderer", renderer]) + [
+            "--all",
+            "//gallery:%s_clips" % name,
+            "--clip-frames=%d" % (CLIP_SECONDS * CLIP_RATE),
+            "--rate=%d" % CLIP_RATE,
+        ] + ["--scene=" + s.name for s in scenes],
         edition = "2024",
         deps = [
             ":gallery",

@@ -221,6 +221,9 @@ pub struct Clip {
     pub gpu_ms: Option<Vec<(usize, f64)>>,
     /// The canvas the frames were drawn on, pixels.
     pub canvas: (u32, u32),
+    /// The frames asked for as pictures, by number, in order: PNG files
+    /// of the canvas as it was given to the encoder.
+    pub stills: Vec<(u32, Vec<u8>)>,
 }
 
 /// How many bytes of the clip are taken from the page at once: the
@@ -235,8 +238,9 @@ const SLICE: usize = 6_000_000;
 /// else: not how fast the frames were drawn or the terrain came in. And
 /// nothing is paced by the clock. The page encodes the frames itself as
 /// it draws them and makes the file, which is then taken from it in one
-/// piece: `film.js`.
-pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate: u32, encoding: &Encoding) -> io::Result<Clip> {
+/// piece: `film.js`. The frames numbered in `stills` it also makes PNG
+/// files of, from what it gives the encoder.
+pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate: u32, encoding: &Encoding, stills: &[u32]) -> io::Result<Clip> {
     let start = Instant::now();
     chrome.before_every_page(DRIVEN)?;
     chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
@@ -250,6 +254,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         "container": encoding.container,
         "quantizer": encoding.quantizer,
         "latency": encoding.latency,
+        "stills": stills,
     });
     let said = chrome.evaluate(&format!("window.flightsimFilm({options})"))?;
     let filmed = start.elapsed().as_secs_f64() - opened;
@@ -257,15 +262,28 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
 
     let taking = Instant::now();
     let bytes = said["bytes"].as_u64().ok_or_else(|| io::Error::other("the page made no clip"))? as usize;
-    let mut video = Vec::with_capacity(bytes);
-    while video.len() < bytes {
-        let slice = chrome.evaluate(&format!("window.flightsimClip.subarray({}, {}).toBase64()", video.len(), (video.len() + SLICE).min(bytes)))?;
-        let slice = base64::engine::general_purpose::STANDARD.decode(slice.as_str().unwrap_or("")).map_err(io::Error::other)?;
-        if slice.is_empty() {
-            return Err(io::Error::other("the page gave none of its clip"));
+    let mut take = |array: &str, bytes: usize| -> io::Result<Vec<u8>> {
+        let mut taken = Vec::with_capacity(bytes);
+        while taken.len() < bytes {
+            let slice = chrome.evaluate(&format!("{array}.subarray({}, {}).toBase64()", taken.len(), (taken.len() + SLICE).min(bytes)))?;
+            let slice = base64::engine::general_purpose::STANDARD.decode(slice.as_str().unwrap_or("")).map_err(io::Error::other)?;
+            if slice.is_empty() {
+                return Err(io::Error::other(format!("the page gave none of {array}")));
+            }
+            taken.extend(slice);
         }
-        video.extend(slice);
+        Ok(taken)
+    };
+    let video = take("window.flightsimClip", bytes)?;
+    let sizes: Vec<(u32, usize)> = serde_json::from_value(said["stills"].clone()).map_err(io::Error::other)?;
+    if sizes.iter().map(|(n, _)| *n).ne(stills.iter().copied()) {
+        return Err(io::Error::other(format!("asked for frames {stills:?} as pictures, the page made {sizes:?}")));
     }
+    let pictures = sizes
+        .iter()
+        .enumerate()
+        .map(|(k, &(n, bytes))| Ok((n, take(&format!("window.flightsimStills[{k}][1]"), bytes)?)))
+        .collect::<io::Result<Vec<_>>>()?;
     let taken = taking.elapsed().as_secs_f64();
     let encoders = chrome.evaluate(&format!("window.flightsimEncoders(1280, 720, {rate})"))?.as_str().unwrap_or("").to_string();
     let encoders = format!("{encoders}; the clip's colours as its encoder has them: {}, {} key frames", said["colour"], said["key_frames"]);
@@ -313,7 +331,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
     ));
     let gpu_ms = serde_json::from_value(said["gpu_ms"].clone()).map_err(io::Error::other)?;
     let canvas = serde_json::from_value(said["canvas"].clone()).map_err(io::Error::other)?;
-    Ok(Clip { video, record, phases, loading, filming, encoders, gpu_ms, canvas })
+    Ok(Clip { video, record, phases, loading, filming, encoders, gpu_ms, canvas, stills: pictures })
 }
 
 /// How much a clip's picture changes from frame to frame: what
@@ -876,8 +894,37 @@ pub fn difference(a: &[u8], b: &[u8]) -> Result<Difference, String> {
     Ok(Difference { share: differing as f64 / n, shift })
 }
 
-/// The gap between the two pictures of `side_by_side`, pixels.
+/// The gap between the two pictures of `side_by_side`, pixels, and
+/// between those of a `sheet`.
 const GAP: usize = 16;
+
+/// One picture of `pictures` in rows of `columns`, left to right and
+/// then down, each in a cell as large as the largest, on black, as a PNG
+/// file. Each is a PNG file.
+pub fn sheet(pictures: &[Vec<u8>], columns: usize) -> Result<Vec<u8>, String> {
+    let pictures = pictures.iter().map(|file| pixels(file)).collect::<Result<Vec<_>, _>>()?;
+    let columns = columns.clamp(1, pictures.len().max(1));
+    let rows = pictures.len().div_ceil(columns).max(1);
+    let cell_width = pictures.iter().map(|(w, _)| *w).max().unwrap_or(1);
+    let cell_height = pictures.iter().map(|(w, p)| p.len() / w).max().unwrap_or(1);
+    let (width, height) = (columns * cell_width + (columns - 1) * GAP, rows * cell_height + (rows - 1) * GAP);
+    let mut rgb = vec![0u8; width * height * 3];
+    for (k, (picture_width, picture)) in pictures.iter().enumerate() {
+        let (x0, y0) = ((k % columns) * (cell_width + GAP), (k / columns) * (cell_height + GAP));
+        for (y, row) in picture.chunks_exact(*picture_width).enumerate() {
+            let at = ((y0 + y) * width + x0) * 3;
+            rgb[at..at + picture_width * 3].copy_from_slice(row.as_flattened());
+        }
+    }
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgb).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(file)
+}
 
 /// One picture with `left` and `right` next to each other on black, as
 /// a PNG file. Both are PNG files; they need not be the same size.
@@ -1207,5 +1254,11 @@ mod tests {
         let at = |x: usize, y: usize| both[y * width + x][0];
         assert_eq!((at(0, 0), at(2, 1), at(0, 2)), (100, 100, 0));
         assert_eq!((at(3, 0), at(3 + GAP, 0), at(4 + GAP, 2)), (0, 200, 200));
+
+        // Three in rows of two: the third under the first.
+        let (width, all) = pixels(&sheet(&[picture(3, 2, 100), picture(2, 3, 200), picture(3, 2, 50)], 2).unwrap()).unwrap();
+        assert_eq!((width, all.len() / width), (3 + GAP + 3, 3 + GAP + 3));
+        let at = |x: usize, y: usize| all[y * width + x][0];
+        assert_eq!((at(0, 0), at(3 + GAP, 2), at(4 + GAP, 0), at(0, 3 + GAP), at(3 + GAP, 3 + GAP)), (100, 200, 200, 50, 0));
     }
 }

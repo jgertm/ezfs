@@ -25,6 +25,12 @@
 // with the frames before, which also shows that the file decodes and
 // that every frame in it was drawn anew. See `gallery::Temporal`.
 //
+// The frames asked for as pictures (`stills`) are taken from the very
+// frames given to the encoder, before it has them: each is drawn into a
+// canvas of its own and made a PNG there, while filming goes on, and
+// left in `flightsimStills` beside the clip. They are the canvas's RGB,
+// not the clip's Y'CbCr.
+//
 // And the time the GPU took to draw each frame of the clip is gathered
 // as it arrives (`flightsimGpuTimes`): from WebGPU's timestamp queries,
 // the start of the frame's first pass to the end of its last, as
@@ -196,12 +202,22 @@
         return offered.join(', ');
     };
 
+    // A frame as a PNG file.
+    const png = async frame => {
+        const canvas = new OffscreenCanvas(frame.displayWidth, frame.displayHeight);
+        canvas.getContext('2d').drawImage(frame, 0, 0);
+        frame.close();
+        return new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    };
+
     // Films `frames` frames, `rate` to a second, and encodes them as
     // `codec` (a WebCodecs codec string; `container` is its name in
     // Matroska) at the constant `quantizer`, `latency` being the
-    // encoder's `latencyMode`. Leaves the file in `flightsimClip` and
-    // gives, as JSON, the meter's counts and where the time went, ms.
-    window.flightsimFilm = async ({ frames, rate, codec, container, quantizer, latency }) => {
+    // encoder's `latencyMode`. Leaves the file in `flightsimClip`, and
+    // the frames numbered in `stills` as PNG files in `flightsimStills`,
+    // [number, bytes] in that order, and gives, as JSON, the meter's
+    // counts and where the time went, ms.
+    window.flightsimFilm = async ({ frames, rate, codec, container, quantizer, latency, stills = [] }) => {
         const view = document.getElementById('view');
         const spent = {
             settling: 0, settling_frames: 0, settling_calls: 0, first_draw: 0,
@@ -210,6 +226,7 @@
         let failed = null;
         const check = () => { if (failed) throw failed; };
         const chunks = [];
+        const pictures = [];
         let colour = null;
         const measured = meter();
         // Decoded frames are measured one after another, in order.
@@ -275,6 +292,7 @@
             // In the task that drew it: the canvas still holds the frame.
             const framing = performance.now();
             const frame = new VideoFrame(view, { timestamp: Math.round(n * 1e6 / rate), duration: Math.round(1e6 / rate) });
+            if (stills.includes(n)) pictures.push(png(frame.clone()).then(bytes => [n, bytes]));
             // A key frame a second, so that a player can seek.
             encoder.encode(frame, { keyFrame: n % rate === 0, ...(family ? { [family]: { quantizer } } : {}) });
             frame.close();
@@ -304,6 +322,7 @@
         spent.decoding = performance.now() - decoding;
         encoder.close();
         decoder.close();
+        window.flightsimStills = await Promise.all(pictures);
         const muxing = performance.now();
         window.flightsimClip = webm({ chunks, rate, width: view.width, height: view.height, codec: container, colour });
         spent.muxing = performance.now() - muxing;
@@ -314,6 +333,7 @@
             marks, spent, colour,
             gpu_ms: timed, canvas: [view.width, view.height],
             bytes: window.flightsimClip.length,
+            stills: window.flightsimStills.map(([n, bytes]) => [n, bytes.length]),
             key_frames: chunks.filter(chunk => chunk.key).length,
             requests: requests.length,
             fetched: requests.reduce((sum, request) => sum + request.encodedBodySize, 0),

@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "gallery", "scene")
+load(":defs.bzl", "budget", "clip_frames_flag", "gallery", "scene")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -204,6 +204,24 @@ rust_binary(
         "//perf",
         "@crates//:clap",
         "@crates//:serde_json",
+    ],
+)
+
+# The frames of a clip also written as pictures, and the sheet they are
+# put on: none unless asked for. `bazelisk run //gallery:clips --
+# --frames 6 <scene>` sets it.
+clip_frames_flag(
+    name = "clip_frames",
+    build_setting_default = [],
+)
+
+rust_binary(
+    name = "sheet",
+    srcs = ["src/sheet.rs"],
+    edition = "2024",
+    deps = [
+        ":gallery",
+        "@crates//:clap",
     ],
 )
 
