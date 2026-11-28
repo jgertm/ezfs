@@ -105,19 +105,8 @@ fn vs(in: VsIn) -> VsOut {
         position += push * by;
         edges += in.slopes * 2.0 * by;
     }
-    var clip = frame.view_proj * vec4f(position, 1.0);
-    // The window: the depth of a point nearer along the line of sight by
-    // as far as the pixels of height, and the level's own depth below
-    // the finest ground, come to along it.
+    let clip = frame.view_proj * vec4f(position, 1.0);
     let up = up_at(position);
-    let grazing = max(abs(dot(ray, up)), 1e-4);
-    let height = WINDOW_PIXELS * pixel_angle() * distance + chunk.offset.w;
-    let nearer = min(height / grazing, WINDOW_MOST * distance);
-    // Only a point in front of the camera: one behind it is clipped at
-    // the near plane, which its depth must leave it outside of.
-    if clip.w > 0.0 {
-        clip.z = min(clip.z * distance / (distance - nearer), clip.w);
-    }
     let light = lighting_at(position, 0.0, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
@@ -147,8 +136,31 @@ fn inside(distance: f32) -> f32 {
     return clamp(0.5 + distance / across, 0.0, 1.0);
 }
 
+// What a fragment of pavement writes: the scene's, and the depth its
+// test is made with (`window`).
+struct PavementOut {
+    @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+    @builtin(frag_depth) depth: f32,
+}
+
+// The window, fragment by fragment: the depth of the point nearer along
+// the line of sight by as far as the pixels of height, and the level's
+// own depth below the finest ground, come to along it, held to a
+// quarter of the distance. Worked out here, not at the vertices: a
+// triangle under the camera reaches behind it, and a depth interpolated
+// between corners pulled and not hid it behind the terrain.
+fn window(frag_depth: f32, position: vec3f) -> f32 {
+    let distance = max(length(position), 1e-3);
+    let grazing = max(abs(dot(position / distance, up_at(position))), 1e-4);
+    let height = WINDOW_PIXELS * pixel_angle() * distance + chunk.offset.w;
+    let nearer = min(height / grazing, WINDOW_MOST * distance);
+    // Reversed depth is the near plane's distance over the view depth.
+    return min(frag_depth * distance / (distance - nearer), 1.0);
+}
+
 @fragment
-fn fs(in: VsOut) -> FsOut {
+fn fs(in: VsOut) -> PavementOut {
     // Derivatives first, before any branching.
     let s = vec4f(inside(in.edges.x), inside(in.edges.y), inside(in.edges.z), inside(in.edges.w));
     let position_dx = dpdx(in.position);
@@ -223,5 +235,5 @@ fn fs(in: VsOut) -> FsOut {
     out.color = vec4f(out.color.rgb * cover, cover);
     out.distance = vec4f(out.distance.xyz * cover, cover);
 #endif
-    return out;
+    return PavementOut(out.color, out.distance, window(in.clip.z, in.position));
 }
