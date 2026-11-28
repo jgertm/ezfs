@@ -9,6 +9,7 @@ geodesy = { path = "../geodesy" }
 lights = { path = "../lights" }
 glam = { workspace = true }
 miniz_oxide = { workspace = true }
+scene = { path = "../scene" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

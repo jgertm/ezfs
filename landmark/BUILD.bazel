@@ -9,6 +9,7 @@ rust_library(
         "//geodesy",
         "//lights",
         "//road",
+        "//scene",
         "//terrain",
         "@crates//:earcutr",
         "@crates//:glam",

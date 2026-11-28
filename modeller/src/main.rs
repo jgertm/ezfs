@@ -319,7 +319,7 @@ fn run(command: Command) -> Result<(), String> {
                     Ok(Lights { path, bytes: json.len() as u64, digest: index::digest(json.as_bytes()), count: set.lights.len() as u64 })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            write(&out, &Index { format: index::FORMAT, landmarks, lights })
+            write(&out, &Index::new(landmarks, lights))
         }
     }
 }

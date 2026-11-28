@@ -2,8 +2,9 @@
 //! draw, and fetching the meshes. `landmark::index` says who owns a
 //! landmark and how a level is chosen; this does it.
 //!
-//! A landmark is chosen as a terrain tile is: by the same eye, from how
-//! many pixels a metre comes to at the nearest point of its bounds. Its
+//! A landmark is chosen as a terrain tile is, by the scene's traversal
+//! over the index's tree: by the same eye, from how many pixels a metre
+//! comes to at the nearest point of its bounds. Its
 //! levels are fetched as tiles are, each under its digest, so that a
 //! browser keeps it for good. The level wanted is drawn once it has
 //! arrived; until then the nearest level that has, a coarser one first.
@@ -14,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use landmark::index::{Entry, Index};
+use landmark::index::{self, FLAT_ENOUGH, Index};
 use landmark::mesh::{Model, paint};
 use wasm_bindgen::JsValue;
 
@@ -71,22 +72,6 @@ pub struct Selection {
     pub complete: bool,
 }
 
-/// The level of an entry to draw from `eye`, if any of it is large
-/// enough to be drawn from there, and whether it is in sight. A level
-/// follows from the distance alone, so that a landmark that comes into
-/// sight is drawn at the level its shadow was cast from.
-fn wanted(entry: &Entry, eye: &Eye) -> Option<(usize, bool)> {
-    let focal = eye.pixels / (2.0 * (eye.fov_y / 2.0).tan());
-    let distance = entry.distance(eye.position);
-    let per_metre = focal / distance.max(1.0);
-    let seen = eye.sees(entry.centre(), entry.radius);
-    // Out of sight, it matters only for its shadow, which the farthest
-    // cascade holds; and only if what it shades is in the picture, which
-    // is never decided here: the cascades reach all round.
-    let casts = distance <= SHADOW_REACH;
-    (entry.visible(per_metre) && (seen || casts)).then(|| (entry.level(per_metre), seen))
-}
-
 /// How far from the camera a landmark can cast a shadow that is drawn,
 /// m: to the corners of the farthest cascade's cube, and on by the
 /// length of the shadow of a structure 100 m high with the sun 5 degrees
@@ -105,32 +90,46 @@ impl Landmarks {
     }
 
     pub fn select(&self, eye: &Eye) -> Selection {
-        let mut out = Selection { complete: true, ..Selection::default() };
-        for (n, entry) in self.index.landmarks.iter().enumerate() {
-            let Some((level, seen)) = wanted(entry, eye) else { continue };
-            let held = |level: &usize| self.held.contains_key(&(n, *level));
-            // The level wanted, or the nearest there is: a coarser one
-            // rather than a finer.
-            let nearest = (level..entry.levels.len()).find(held).or_else(|| (0..level).rev().find(held));
-            if let Some(drawn) = nearest {
-                if seen {
-                    out.draws.push((n, drawn));
+        let tree = index::Tree {
+            index: &self.index,
+            status: |n: usize, level: usize| {
+                if self.held.contains_key(&(n, level)) {
+                    scene::Status::Ready
+                } else if self.failed.contains(&(n, level)) {
+                    scene::Status::Failed
+                } else {
+                    scene::Status::Missing
                 }
-                out.casters.push((n, drawn));
-            }
-            if nearest != Some(level) {
-                let missing = !self.failed.contains(&(n, level));
-                out.complete &= !missing;
-                if missing {
-                    out.fetch.push((n, level));
-                }
-                let coarsest = (n, entry.levels.len() - 1);
-                if nearest.is_none() && coarsest.1 != level && !self.failed.contains(&coarsest) {
-                    out.fetch.push(coarsest);
-                }
+            },
+        };
+        let view = eye.view();
+        let seen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
+        // Out of sight, a landmark matters only for its shadow, which the
+        // farthest cascade holds; and only if what it shades is in the
+        // picture, which is never decided here: the cascades reach all
+        // round. Its level is the one it is drawn at when in sight.
+        let shadow = scene::View { cull: scene::Cull::Ball { centre: eye.position, reach: SHADOW_REACH }, horizon: None, ..view };
+        let cast = scene::traverse(&tree, &shadow, FLAT_ENOUGH, scene::Limits::default());
+        // In the order of the list.
+        let mut draws = seen.draws;
+        draws.sort_unstable();
+        let mut casters: Vec<Level> = draws.iter().chain(&cast.draws).copied().collect();
+        casters.sort_unstable();
+        casters.dedup();
+        let mut fetch: Vec<Level> = Vec::new();
+        let mut wanted: Vec<scene::Want<index::Item>> = seen.fetch.into_iter().chain(cast.fetch).collect();
+        wanted.sort_by_key(|want| match want.id {
+            index::Item::Landmark(n) => n,
+            index::Item::Cell(_) => u32::MAX,
+        });
+        for want in wanted {
+            if let index::Item::Landmark(n) = want.id
+                && !fetch.contains(&(n as usize, want.level))
+            {
+                fetch.push((n as usize, want.level));
             }
         }
-        out
+        Selection { draws, casters, fetch, complete: seen.complete && cast.complete }
     }
 
     /// Drops every mesh that was not drawn in `frame`: see `prune` in

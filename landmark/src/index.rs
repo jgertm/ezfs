@@ -21,8 +21,35 @@
 //! is filed by its centre at the level its size picks, and never moves
 //! up because it straddles an edge). A camera then looks for landmarks
 //! in the tiles near it at each level, and no tile's list grows with
-//! the world. Today there is one landmark, the list is one file and
-//! `tile` is not yet used to find anything.
+//! the world.
+//!
+//! # The tree
+//!
+//! The list is also a tree, so that a camera finds what is near it
+//! without testing every landmark: `cells`, built with the list. A cell
+//! is a tile of that loose quadtree, with the landmarks filed in it and
+//! the cells under it that hold any; a cell with nothing of its own and
+//! one cell under it is left out. Each has a sphere holding everything
+//! under it and the thickness of the thickest thing there, so a region
+//! with no landmark near, or none large enough to be seen from where the
+//! camera is, is passed over in one test. The page walks it with the
+//! scene's traversal (`Tree`): a cell adds what is filed in it to what
+//! is drawn, and a landmark is a node of several levels of its own.
+//!
+//! # The file
+//!
+//! `landmarks.json`, `FORMAT` 2:
+//!
+//! - `format`: 2.
+//! - `landmarks`: the entries, each as its generator wrote it (`Entry`).
+//! - `cells`: the tree, the root first (`Cell`): `tile`, level, x and y
+//!   (none for the root, which holds both tiles of level 0); `centre`,
+//!   ECEF, m, and `radius`, a sphere holding everything under it;
+//!   `thickness`, m; `cells` and `landmarks`, what is under it, by number
+//!   in their lists. Empty when there are no landmarks.
+//! - `lights`: sets of lights that belong to no landmark.
+//!
+//! Format 1 had no `cells`.
 //!
 //! # Which level is drawn
 //!
@@ -44,15 +71,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use terrain::TileId;
 
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
-/// A level is drawn while its tolerance is no more than this many
-/// pixels: `FLAT_ENOUGH` in `app/src/terrain_view.rs`, for the terrain.
-pub const FLAT_ENOUGH: f64 = 1.0;
-
-/// A part whose thickness comes to less than this share of a pixel is
-/// not drawn. Mirrored in `render/shaders/landmark.wgsl`.
-pub const GONE: f64 = 1.0 / 16.0;
+/// A level is drawn while its tolerance is no more than `FLAT_ENOUGH`
+/// pixels, as the terrain's triangles are thinned; a part whose thickness
+/// comes to less than `GONE` of a pixel is not drawn (mirrored in
+/// `render/shaders/landmark.wgsl`). The scene's, for everything drawn.
+pub use scene::{FLAT_ENOUGH, GONE};
 
 /// The thickest a part may be to be left out of a level of `tolerance`.
 pub fn left_out(tolerance: f64) -> f64 {
@@ -113,12 +138,20 @@ pub struct Entry {
 pub struct Index {
     pub format: u32,
     pub landmarks: Vec<Entry>,
+    /// The tree of the landmarks: `cells`.
+    #[serde(default)]
+    pub cells: Vec<Cell>,
     /// Sets of lights that belong to no landmark: a region's obstacles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lights: Vec<Lights>,
 }
 
 impl Index {
+    /// The index of these landmarks and sets of lights, with its tree.
+    pub fn new(landmarks: Vec<Entry>, lights: Vec<Lights>) -> Index {
+        Index { format: FORMAT, cells: cells(&landmarks), landmarks, lights }
+    }
+
     pub fn from_json(json: &str) -> Result<Index, String> {
         let index: Index = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if index.format != FORMAT {
@@ -188,6 +221,186 @@ impl Entry {
     }
 }
 
+/// A cell of the index's tree: a tile of the loose quadtree the
+/// landmarks are filed in (`owner`), with the landmarks filed there and
+/// the cells under it that hold any. A cell with nothing of its own and
+/// one cell under it is left out, its child standing in its place, so
+/// the tree is no deeper than it has to be. The first cell is the root.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cell {
+    /// The tile: level, x, y. The root, which holds both of level 0's
+    /// tiles, has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile: Option<[u32; 3]>,
+    /// A sphere holding everything under it, ECEF, m.
+    pub centre: [f64; 3],
+    pub radius: f64,
+    /// The thickest thing under it, m: `Entry::thickness`.
+    pub thickness: f64,
+    /// The cells under it, by number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<u32>,
+    /// The landmarks filed in it, by number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landmarks: Vec<u32>,
+}
+
+/// The cells of a list of landmarks, the root first.
+pub fn cells(landmarks: &[Entry]) -> Vec<Cell> {
+    use std::collections::{BTreeMap, BTreeSet};
+    // Each tile on the way down to a landmark's: what is filed in it and
+    // the tiles under it on the way.
+    let mut tiles: BTreeMap<TileId, (BTreeSet<TileId>, Vec<u32>)> = BTreeMap::new();
+    let mut tops = BTreeSet::new();
+    for (n, entry) in landmarks.iter().enumerate() {
+        let [level, x, y] = entry.tile;
+        let id = TileId { level: level as u8, x, y };
+        tiles.entry(id).or_default().1.push(n as u32);
+        for up in (0..id.level).rev() {
+            tiles.entry(id.ancestor(up)).or_default().0.insert(id.ancestor(up + 1));
+        }
+        tops.insert(id.ancestor(0));
+    }
+    struct Built {
+        tile: Option<TileId>,
+        cells: Vec<Built>,
+        landmarks: Vec<u32>,
+    }
+    fn build(tiles: &BTreeMap<TileId, (BTreeSet<TileId>, Vec<u32>)>, tile: Option<TileId>, below: Vec<TileId>, landmarks: Vec<u32>) -> Built {
+        let mut cells: Vec<Built> = below
+            .into_iter()
+            .map(|t| {
+                let (below, landmarks) = &tiles[&t];
+                build(tiles, Some(t), below.iter().copied().collect(), landmarks.clone())
+            })
+            .collect();
+        if landmarks.is_empty() && cells.len() == 1 {
+            return cells.pop().unwrap();
+        }
+        Built { tile, cells, landmarks }
+    }
+    if landmarks.is_empty() {
+        return Vec::new();
+    }
+    let root = build(&tiles, None, tops.into_iter().collect(), Vec::new());
+    // Flattened, each cell before those under it; its sphere and
+    // thickness from what is in it.
+    fn flatten(built: &Built, landmarks: &[Entry], out: &mut Vec<Cell>) -> u32 {
+        let at = out.len();
+        out.push(Cell { tile: None, centre: [0.0; 3], radius: 0.0, thickness: 0.0, cells: Vec::new(), landmarks: built.landmarks.clone() });
+        let cells: Vec<u32> = built.cells.iter().map(|c| flatten(c, landmarks, out)).collect();
+        let members: Vec<(DVec3, f64, f64)> = built
+            .landmarks
+            .iter()
+            .map(|&n| {
+                let e = &landmarks[n as usize];
+                (e.centre(), e.radius, e.thickness)
+            })
+            .chain(cells.iter().map(|&c| {
+                let c = &out[c as usize];
+                (DVec3::from_array(c.centre), c.radius, c.thickness)
+            }))
+            .collect();
+        let (centre, radius) = scene::Volume::union_sphere(members.iter().map(|m| (m.0, m.1)));
+        out[at] = Cell {
+            tile: built.tile.map(|t| [t.level as u32, t.x, t.y]),
+            centre: centre.to_array(),
+            radius,
+            thickness: members.iter().map(|m| m.2).fold(0.0, f64::max),
+            cells,
+            landmarks: built.landmarks.clone(),
+        };
+        at as u32
+    }
+    let mut out = Vec::new();
+    flatten(&root, landmarks, &mut out);
+    out
+}
+
+/// A node of the tree of landmarks, for the scene's traversal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Item {
+    Cell(u32),
+    Landmark(u32),
+}
+
+/// The tree of landmarks as the scene's traversal walks it, with where
+/// each level of each landmark is: `status(landmark, level)`. A cell is
+/// always looked into while it is in view and something in it can still
+/// be seen; a landmark is drawn at the level its distance asks for, or
+/// the nearest there is.
+pub struct Tree<'a, S> {
+    pub index: &'a Index,
+    pub status: S,
+}
+
+impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
+    type Id = Item;
+    /// A landmark and its level.
+    type Draw = (usize, usize);
+
+    fn roots(&self, out: &mut Vec<Item>) {
+        if !self.index.cells.is_empty() {
+            out.push(Item::Cell(0));
+        }
+    }
+
+    fn node(&self, item: Item) -> scene::Node {
+        match item {
+            Item::Cell(n) => {
+                let cell = &self.index.cells[n as usize];
+                scene::Node {
+                    volume: Some(scene::Volume::sphere(DVec3::from_array(cell.centre), cell.radius)),
+                    error: f64::INFINITY,
+                    thickness: cell.thickness,
+                    refine: scene::Refine::Add,
+                    levels: 0,
+                }
+            }
+            Item::Landmark(n) => {
+                let entry = &self.index.landmarks[n as usize];
+                let obb = scene::Obb { centre: entry.centre(), half: entry.half.map(DVec3::from_array) };
+                scene::Node {
+                    volume: Some(scene::Volume::obb(obb, entry.radius)),
+                    error: 0.0,
+                    thickness: entry.thickness,
+                    refine: scene::Refine::Add,
+                    levels: entry.levels.len(),
+                }
+            }
+        }
+    }
+
+    fn children(&self, item: Item, out: &mut Vec<Item>) {
+        if let Item::Cell(n) = item {
+            let cell = &self.index.cells[n as usize];
+            out.extend(cell.landmarks.iter().map(|&n| Item::Landmark(n)));
+            out.extend(cell.cells.iter().map(|&n| Item::Cell(n)));
+        }
+    }
+
+    fn status(&self, item: Item, level: usize) -> scene::Status {
+        match item {
+            Item::Cell(_) => scene::Status::Ready,
+            Item::Landmark(n) => (self.status)(n as usize, level),
+        }
+    }
+
+    fn tolerance(&self, item: Item, level: usize) -> f64 {
+        match item {
+            Item::Cell(_) => f64::INFINITY,
+            Item::Landmark(n) => self.index.landmarks[n as usize].levels[level].tolerance,
+        }
+    }
+
+    fn draw(&self, item: Item, level: usize, _parts: u64) -> Option<(usize, usize)> {
+        match item {
+            Item::Cell(_) => None,
+            Item::Landmark(n) => Some((n as usize, level)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +461,104 @@ mod tests {
         assert_eq!(owner(centre, 25.0).level, 18);
         assert_eq!(owner(centre, 1330.0), TileId::containing(12, 37.507, -122.117));
         assert_eq!(digest(b"abc"), "ba7816bf8f01cfea");
+    }
+
+    /// Landmarks spread over the Bay Area and the world: at the poles,
+    /// on both sides of the antimeridian.
+    fn spread() -> Vec<Entry> {
+        let places = [(37.5, -122.1, 1301.0), (37.4, -122.0, 20.0), (37.41, -122.01, 400.0), (37.8, -122.4, 60.0), (-16.5, 179.99, 30.0), (-16.5, -179.99, 30.0), (89.99, 0.0, 30.0), (-90.0, 0.0, 300.0), (0.0, 0.0, 5.0)];
+        places
+            .iter()
+            .map(|&(lat, lon, radius)| {
+                let mut e = entry();
+                let centre = geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0));
+                e.centre = centre.to_array();
+                e.half = [[radius / 2.0, 0.0, 0.0], [0.0, radius / 2.0, 0.0], [0.0, 0.0, radius / 2.0]];
+                e.radius = radius;
+                let tile = owner(centre, radius);
+                e.tile = [tile.level as u32, tile.x, tile.y];
+                e
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_landmark_is_in_one_cell_and_every_cell_holds_what_is_under_it() {
+        let landmarks = spread();
+        let cells = cells(&landmarks);
+        let mut seen = vec![0; landmarks.len()];
+        fn walk(cells: &[Cell], landmarks: &[Entry], n: u32, seen: &mut [u32]) -> Vec<(DVec3, f64, f64)> {
+            let cell = &cells[n as usize];
+            let mut under: Vec<(DVec3, f64, f64)> = cell.landmarks.iter().map(|&l| {
+                seen[l as usize] += 1;
+                let e = &landmarks[l as usize];
+                (e.centre(), e.radius, e.thickness)
+            }).collect();
+            for &c in &cell.cells {
+                assert!(c > n, "a cell after those over it");
+                under.extend(walk(cells, landmarks, c, seen));
+            }
+            let centre = DVec3::from_array(cell.centre);
+            for (c, r, t) in &under {
+                assert!(centre.distance(*c) + r <= cell.radius, "cell {n} leaves a landmark out");
+                assert!(*t <= cell.thickness);
+            }
+            // Nothing is a chain of empty cells.
+            assert!(!(cell.landmarks.is_empty() && cell.cells.len() == 1));
+            under
+        }
+        walk(&cells, &landmarks, 0, &mut seen);
+        assert_eq!(seen, vec![1; landmarks.len()]);
+        assert!(super::cells(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_region_with_no_landmark_near_is_passed_over_at_once() {
+        use std::cell::Cell as Counter;
+        // A thousand landmarks around the bay, none anywhere else.
+        let landmarks: Vec<Entry> = (0..1000)
+            .map(|n| {
+                let mut e = entry();
+                let (lat, lon) = (37.3 + (n / 40) as f64 * 0.02, -122.5 + (n % 40) as f64 * 0.02);
+                let centre = geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0));
+                e.centre = centre.to_array();
+                e.half = [[10.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 10.0]];
+                e.radius = 17.4;
+                e.thickness = 20.0;
+                let tile = owner(centre, e.radius);
+                e.tile = [tile.level as u32, tile.x, tile.y];
+                e
+            })
+            .collect();
+        let index = Index::new(landmarks, Vec::new());
+        let looked = Counter::new(0);
+        struct Counting<'a, S>(Tree<'a, S>, &'a Counter<usize>);
+        impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Counting<'_, S> {
+            type Id = Item;
+            type Draw = (usize, usize);
+            fn roots(&self, out: &mut Vec<Item>) { self.0.roots(out) }
+            fn node(&self, item: Item) -> scene::Node { self.1.set(self.1.get() + 1); self.0.node(item) }
+            fn children(&self, item: Item, out: &mut Vec<Item>) { self.0.children(item, out) }
+            fn status(&self, item: Item, level: usize) -> scene::Status { self.0.status(item, level) }
+            fn tolerance(&self, item: Item, level: usize) -> f64 { self.0.tolerance(item, level) }
+            fn draw(&self, item: Item, level: usize, parts: u64) -> Option<(usize, usize)> { self.0.draw(item, level, parts) }
+        }
+        let tree = Counting(Tree { index: &index, status: |_, _| scene::Status::Ready }, &looked);
+        // Over the Alps, looking down.
+        let at = geodesy::to_ecef(Geodetic::from_degrees(46.5, 8.0, 3000.0));
+        let rotation = glam::DQuat::from_rotation_arc(DVec3::NEG_Z, -at.normalize());
+        let eye = scene::Eye { position: at, rotation, fov_y: 1.0, aspect: 1.5, pixels: 720.0 };
+        let chosen = scene::traverse(&tree, &eye.view(), FLAT_ENOUGH, scene::Limits::default());
+        assert!(chosen.draws.is_empty());
+        assert_eq!(looked.get(), 1);
+        // Over the bay, looking down from 20 km: a few hundred, looked
+        // for among not many more.
+        let at = geodesy::to_ecef(Geodetic::from_degrees(37.7, -122.1, 20_000.0));
+        let rotation = glam::DQuat::from_rotation_arc(DVec3::NEG_Z, -at.normalize());
+        let eye = scene::Eye { position: at, rotation, fov_y: 1.0, aspect: 1.5, pixels: 720.0 };
+        looked.set(0);
+        let chosen = scene::traverse(&tree, &eye.view(), FLAT_ENOUGH, scene::Limits::default());
+        assert!(chosen.draws.len() > 50 && chosen.draws.len() < 500, "{}", chosen.draws.len());
+        assert!(looked.get() < 4 * chosen.draws.len() + 100, "{} looked at for {}", looked.get(), chosen.draws.len());
     }
 }

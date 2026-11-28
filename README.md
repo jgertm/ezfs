@@ -3475,7 +3475,11 @@ coarsest along with the one wanted when nothing is loaded, and the
 picture is not called complete until the level wanted is drawn. What a
 landmark shares with the tiles is an address: the list files it under
 the deepest tile that holds its centre and is twice its radius across,
-which is where a list that has become a tree will keep it.
+and those tiles make a tree of cells in the list (format 2), each with a
+sphere about everything under it and the thickness of the thickest thing
+there. The page walks it with the scene's traversal (`scene/`), as it
+does the terrain and the bridges, so a region with no landmark near is
+passed over in one test however many landmarks there are.
 
 **On the ground.** Columns, footings and abutments go 4 m below the
 ground or water the survey saw beside the deck, more than the drawn
