@@ -172,6 +172,10 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case 11u: { // White obstruction marking.
             return Surface(vec3f(0.80, 0.80, 0.78), 0.0, 0.6, 0.04);
         }
+        case 12u: { return Surface(vec3f(0.07, 0.12, 0.14), 0.1, 0.12, 0.04); }
+        case 13u: { return Surface(vec3f(0.04, 0.055, 0.08), 0.2, 0.28, 0.04); }
+        case 15u: { return Surface(vec3f(0.035, 0.095, 0.09), 0.0, 0.15, 0.02); }
+        case 14u: { return Surface(vec3f(0.055, 0.135, 0.04) * (1.0 + mottle), 0.0, 0.95, 0.04); }
         case MATERIAL_WINDSOCK: {
             // The orange of a wind cone's fabric (FAA AC 150/5345-27
             // allows orange, yellow or white).

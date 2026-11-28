@@ -2756,6 +2756,14 @@ hidden in the code: the module named says the same.
     the glow near the horizon ends at an edge sharper than a real one
     (`kpao-short-final-night`, `kpao-runway-night`). Only land within
     64 km of the camera counts, at 1.2 km.
+  - *Apple Park* uses circular sections of the measured roofs. Four equal
+    floor heights and 1.8 m deep, 0.3 m thick shading blades approximate
+    the glass facades. Glazing has uniform warm interior luminance
+    (12, 9.5, 7 in the renderer's linear RGB luminance units); room
+    occupancy, individual luminaires and glazing transmission are unresolved.
+    The park has simplified crowns at lidar peaks and an equal-area circle
+    for Duck Pond. Paths use the ordinary map layer. Underground rooms,
+    park pavilions and the individual solar modules are omitted.
   - *The KGO towers* have the taper and orientation measured in lidar.
     The lattice uses regular X-bracing, with leg diameter one twenty-fifth
     of a base side and braces half that diameter. Each concrete pedestal
@@ -3393,6 +3401,25 @@ bands and pedestals. The coarse mesh retains the legs and pedestals.
 South to north, the measured heights above ground are 95.47, 95.39
 and 95.23 m. The gallery scene is `kgo-towers`. The independent site
 description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
+
+### Apple Park
+
+The coastal survey stops before Cupertino. Four April 2020 Santa Clara
+County tiles (357.7 MB) supply both buildings and the trees inside the
+ring. The surveyor reads their NAD83(2011) / UTM 10N positions and
+NAVD88 heights through the existing GEOID18 conversion. Connected
+building returns measure the main ring. The contractor left the theater
+roof unclassified, so the surveyor follows its continuous elevated
+surface from a roof seed. A radial section at two-metre spacing
+measures the main roof. Ground returns give the base elevations.
+[NOAA survey](https://www.fisheries.noaa.gov/inport/item/64802).
+
+The ring measures 474.1 m across, the inner opening 343.6 m, and the
+theater roof 46.1 m. The generator turns a section about a vertical
+axis, selecting the number of chords from each level's tolerance.
+The theater's supporting glazing takes its dimensions from its
+engineers. The daylight gallery view shows both buildings. A separate night render checked the glazing.
+[Theater engineering](https://www.eocengineers.com/projects/steve-jobs-theater-293/).
 
 ### Airports
 
@@ -4235,7 +4262,7 @@ advice.
   record's `changes`. Neither CC licence prescribes words to keep on
   screen, so the menu is enough for them, as we read section 3(a)(2)
   ("in any reasonable manner based on the medium").
-- *No licence stated.* Three sources state none. They are open
+- *No licence stated.* Four sources state none. They are open
   questions, and no data set has been swapped for them:
   - The Bright Star Catalogue (CDS V/50). NASA's HEASARC says that Yale
     University Observatory or the authors may still hold its copyright,
@@ -4252,6 +4279,10 @@ advice.
   - The 2010 USGS lidar of San Francisco, as NOAA carries it. It is a
     USGS 3DEP survey flown by a contractor; its metadata says "Access
     Constraints: None" and nothing more. The build uses it only in tests: nothing of it reaches the page.
+
+  - The 2020 Santa Clara County lidar distributed by NOAA lists no access
+    constraints. Its use constraints describe accuracy and temporal changes.
+    The survey metadata gives no explicit licence.
 
 ## Layout
 

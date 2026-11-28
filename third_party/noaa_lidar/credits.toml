@@ -21,3 +21,13 @@ licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid1
 licence_checked = "2026-11-27"
 url = "https://www.fisheries.noaa.gov/inport/item/50115"
 use = "An independent survey the build's tests hold the first to."
+
+[[source]]
+name = "2020 Lidar: Santa Clara County, CA"
+provider = "Sanborn Map Company, U.S. Geological Survey, from NOAA's Digital Coast"
+licence = "No licence stated"
+licence_statement = "NOAA lists the survey's access constraints as \"None\" and states \"Users should not use this data for critical applications without a full awareness of its limitations.\""
+licence_source = "https://www.fisheries.noaa.gov/inport/item/64802"
+licence_checked = "2026-11-28"
+url = "https://www.fisheries.noaa.gov/inport/item/64802"
+use = "The building and park dimensions at Apple Park in Cupertino."

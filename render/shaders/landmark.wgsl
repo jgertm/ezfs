@@ -164,6 +164,10 @@ fn fs(in: VsOut) -> FsOut {
         luminance += surface.color * (1.0 - surface.metallic) / PI * e * in.cover_light.y * landmark.lamp_info.yzw;
     }
 #endif
+    // Diffuse interior light visible through a glazed office facade.
+    if material == 12u {
+        luminance += vec3f(12.0, 9.5, 7.0);
+    }
     let seen = luminance * in.through + in.added;
 #if COUNT
     return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));

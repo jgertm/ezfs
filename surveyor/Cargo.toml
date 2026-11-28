@@ -16,3 +16,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tiff = { workspace = true }
 mast_description = { path = "../landmark/mast/description" }
+
+[[bin]]
+name = "surveyor_rotundas"
+path = "src/rotundas.rs"

@@ -1232,6 +1232,7 @@ dependencies = [
  "lights",
  "mast_description",
  "mast_model",
+ "rotunda",
  "serde",
  "serde_json",
  "session",

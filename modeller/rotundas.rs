@@ -1,0 +1,187 @@
+//! Writes the indexed mesh levels of a campus of circular buildings.
+use clap::Parser;
+use landmark_format::index::{self, Entry, Level};
+use std::{fs, path::PathBuf};
+
+#[derive(Parser)]
+#[command(about = "Makes circular building meshes from a lidar survey")]
+struct Cli {
+    #[arg(long)]
+    survey: PathBuf,
+    #[arg(long)]
+    entry: PathBuf,
+    #[arg(long, value_delimiter = ',', required = true)]
+    tolerances: Vec<f64>,
+    #[arg(long, value_delimiter = ',', required = true)]
+    out: Vec<PathBuf>,
+    #[arg(long, value_delimiter = ',', required = true)]
+    path: Vec<String>,
+}
+
+fn main() -> Result<(), String> {
+    let Cli {
+        survey,
+        entry,
+        tolerances,
+        out,
+        path,
+    } = Cli::parse();
+    let array: Campus = serde_json::from_slice(&fs::read(&survey).map_err(|e| format!("{}: {e}", survey.display()))?).map_err(|e| e.to_string())?;
+    if tolerances.len() != out.len() || out.len() != path.len() || tolerances[0] <= 0.0 || tolerances.windows(2).any(|w| w[1] <= w[0]) {
+        return Err("building levels need increasing positive tolerances and matching output paths".into());
+    }
+    let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
+        let model = landmark_format::occlusion::bake(&model(&array, tolerance));
+        let bytes = model.encode();
+        fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;
+        let mesh = model.mesh();
+        let level = Level {
+            tolerance,
+            path: path[i].clone(),
+            bytes: bytes.len() as u64,
+            inflated: model.inflated_size() as u64,
+            digest: index::digest(&bytes),
+            triangles: mesh.indices.len() as u64 / 3,
+        };
+        Ok((level, mesh))
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    laps::lap("model and bake circular buildings");
+    let (mut low, mut high) = (glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY));
+    for (_, mesh) in &results {
+        for v in &mesh.vertices {
+            let p = array.plan.of(mesh.origin + v.position.as_dvec3());
+            low = low.min(p);
+            high = high.max(p);
+        }
+    }
+    let centre = array.plan.position((low + high) / 2.0);
+    let extent = (high - low) / 2.0;
+    let radius = extent.length();
+    let tile = index::owner(centre, radius);
+    let thickness = array.roofs.iter().map(|r| r.top - r.ground).fold(0.0, f64::max);
+    let entry_data = Entry {
+        name: array.name,
+        attribution: vec![array.attribution, array.map_credit],
+        centre: centre.to_array(),
+        half: [array.plan.east() * extent.x, array.plan.north() * extent.y, array.plan.up() * extent.z].map(|v| v.to_array()),
+        radius,
+        thickness,
+        tile: [tile.level as u32, tile.x, tile.y],
+        levels: results.into_iter().map(|(level, _)| level).collect(),
+        lights: None,
+    };
+    let mut json = serde_json::to_string_pretty(&entry_data).map_err(|e| e.to_string())?;
+    json.push('\n');
+    fs::write(&entry, json).map_err(|e| format!("{}: {e}", entry.display()))
+}
+
+use glam::{DVec2, DVec3};
+use landmark_format::{
+    mesh::{Model, material},
+    plan::Plan,
+};
+use rotunda::{Edge, revolve};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Roof {
+    xy: DVec2,
+    inner: f64,
+    outer: f64,
+    ground: f64,
+    top: f64,
+    profile: Vec<[f64; 2]>,
+}
+#[derive(Deserialize)]
+struct Campus {
+    name: String,
+    attribution: String,
+    plan: Plan,
+    roofs: Vec<Roof>,
+    trees: Vec<[f64; 5]>,
+    pond: Vec<DVec2>,
+    map_credit: String,
+}
+
+fn model(campus: &Campus, tolerance: f64) -> Model {
+    let mut m = Model {
+        origin: campus.plan.origin(),
+        tolerance: tolerance as f32,
+        lines: vec![],
+        templates: vec![],
+        sweeps: vec![],
+    };
+    let edge = |from, to, material| Edge { from, to, material };
+    for r in &campus.roofs {
+        let h = r.top - r.ground;
+        let mut section = Vec::new();
+        if r.inner > 0. {
+            // Four glazed floors behind pale sunshades. The solar array is represented
+            // on the surveyed roof with its sharply pitched edges exposed (Foster + Partners,
+            // Apple Campus 2, roof-level plan A2-07).
+
+            let outer_height = r.profile.last().unwrap()[1] - r.ground;
+            let inner_height = r.profile.first().unwrap()[1] - r.ground;
+            for (radius, sign, facade_height) in [(r.outer, 1., outer_height), (r.inner, -1., inner_height)] {
+                for floor in 0..4 {
+                    let z = facade_height * floor as f64 / 4.;
+                    let next = facade_height * (floor + 1) as f64 / 4.;
+                    let wall = radius - sign * 1.8;
+                    for (a, b, mat) in [
+                        ([wall, z], [wall, next - 0.3], material::GLAZING),
+                        ([wall, next - 0.3], [radius, next - 0.3], material::PAINTED_METAL),
+                        ([radius, next - 0.3], [radius, next], material::PAINTED_METAL),
+                        ([radius, next], [wall, next], material::PAINTED_METAL),
+                    ] {
+                        section.push(if sign > 0. { edge(a, b, mat) } else { edge(b, a, mat) });
+                    }
+                }
+            }
+            let mut roof = vec![[r.inner, inner_height]];
+            roof.extend(r.profile.iter().map(|p| [p[0], p[1] - r.ground]));
+            roof.push([r.outer, outer_height]);
+            for w in roof.windows(2) {
+                let slope = (w[1][1] - w[0][1]).abs() / (w[1][0] - w[0][0]);
+                let mat = if slope > 0.25 || w[0][0] == r.inner || w[1][0] == r.outer {
+                    material::PAINTED_METAL
+                } else {
+                    material::PHOTOVOLTAIC
+                };
+                section.push(edge(w[1], w[0], mat));
+            }
+            section.push(edge([r.inner, 0.], [0., 0.], material::FILL));
+        } else {
+            // The theater engineers publish the glazing diameter and height:
+            // https://www.eocengineers.com/projects/steve-jobs-theater-293/
+            let wall = 20.5;
+            section.extend([
+                edge([wall, 0.], [wall, 7.], material::GLAZING),
+                edge([wall, 7.], [r.outer, 7.], material::PAINTED_METAL),
+                edge([r.outer, 7.], [0., h], material::PAINTED_METAL),
+            ]);
+        }
+        revolve(&mut m, &campus.plan, r.xy.extend(r.ground), &section);
+    }
+    // Duck Pond is mapped as a nearly circular body of water. Preserve its
+    // mapped centre and area; the terrain supplies its surroundings.
+    let shore = &campus.pond;
+    let area = shore.windows(2).map(|w| w[0].perp_dot(w[1])).sum::<f64>() / 2.;
+    let centre = shore.windows(2).map(|w| (w[0] + w[1]) * w[0].perp_dot(w[1])).sum::<DVec2>() / (6. * area);
+    let radius = (area.abs() / std::f64::consts::PI).sqrt();
+    revolve(
+        &mut m,
+        &campus.plan,
+        centre.extend(campus.roofs[0].ground),
+        &[edge([radius, 0.05], [0., 0.05], material::POND)],
+    );
+    for &[x, y, z, h, r] in &campus.trees {
+        if r < tolerance {
+            continue;
+        }
+        let section = [edge([0., 0.], [r, h / 2.], material::FOLIAGE), edge([r, h / 2.], [0., h], material::FOLIAGE)];
+        revolve(&mut m, &campus.plan, DVec3::new(x, y, z), &section);
+    }
+    m
+}

@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+rotunda = { path = "../landmark/rotunda" }
 clap = { workspace = true }
 geodesy = { path = "../geodesy" }
 glam = { workspace = true }
@@ -19,3 +20,7 @@ mast_model = { path = "../landmark/mast" }
 [[bin]]
 name = "modeller_masts"
 path = "masts.rs"
+
+[[bin]]
+name = "modeller_rotundas"
+path = "rotundas.rs"

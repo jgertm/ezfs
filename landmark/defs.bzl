@@ -628,7 +628,7 @@ mast_survey = rule(
     },
 )
 
-def _lattice_masts_impl(ctx):
+def _surveyed_meshes_impl(ctx):
     name = ctx.label.name
     entry = ctx.actions.declare_file(name + ".landmark.json")
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
@@ -643,7 +643,7 @@ def _lattice_masts_impl(ctx):
         arguments = [args],
         inputs = [ctx.file.survey],
         outputs = [entry] + meshes,
-        mnemonic = "LatticeMasts",
+        mnemonic = ctx.attr._mnemonic,
     )
     return [
         DefaultInfo(files = depset(meshes)),
@@ -652,10 +652,20 @@ def _lattice_masts_impl(ctx):
     ]
 
 lattice_masts = rule(
-    implementation = _lattice_masts_impl,
+    implementation = _surveyed_meshes_impl,
     attrs = {
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.1", "3.2"]),
+        "_mnemonic": attr.string(default = "LatticeMasts"),
         "_modeller": attr.label(default = "//modeller:modeller_masts", executable = True, cfg = "exec"),
+    },
+)
+rotundas = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
+        "_mnemonic": attr.string(default = "Rotundas"),
+        "_modeller": attr.label(default = "//modeller:modeller_rotundas", executable = True, cfg = "exec"),
     },
 )

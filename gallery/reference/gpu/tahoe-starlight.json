@@ -2,8 +2,8 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
-    "driver": "NVIDIA 595.58.3.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
@@ -12,7 +12,7 @@
   "memory_mib": 215,
   "bytes_written": 157861896,
   "overdraw": 1.057,
-  "fragment_operations": 2519379922,
+  "fragment_operations": 2521282104,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -250,10 +250,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 5272,
+      "operations": 5276,
       "texture_reads": 27,
       "coverage": 0.516,
-      "work": 4339.0
+      "work": 4343.0
     },
     {
       "name": "aircraft",
@@ -274,18 +274,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1444,
+      "operations": 1448,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1101.0
+      "work": 1105.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1403,
+      "operations": 1407,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1089.0
+      "work": 1093.0
     },
     {
       "name": "lights",
@@ -321,9 +321,9 @@
   "predicted": [
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
-      "measured": "2026-11-28T07:17:23.234Z",
-      "gpu_ms": 3.41,
-      "screen_gpu_ms": 5.75,
+      "measured": "2026-11-28T08:06:23.337Z",
+      "gpu_ms": 3.37,
+      "screen_gpu_ms": 5.83,
       "screen": [
         1920,
         1080
@@ -332,9 +332,9 @@
     },
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
-      "measured": "2026-11-28T07:35:17.704Z",
-      "gpu_ms": 3.4,
-      "screen_gpu_ms": 5.73,
+      "measured": "2026-11-28T08:34:11.498Z",
+      "gpu_ms": 3.37,
+      "screen_gpu_ms": 5.82,
       "screen": [
         1920,
         1080

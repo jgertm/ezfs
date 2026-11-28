@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 631772,
-  "draw_calls": 41,
+  "triangles": 634500,
+  "draw_calls": 43,
   "memory_mib": 173,
   "bytes_written": 157861896,
   "overdraw": 1.019,
-  "fragment_operations": 5546559442,
-  "shadow_triangles": 34804,
-  "shadow_draw_calls": 12,
+  "fragment_operations": 5550315884,
+  "shadow_triangles": 37532,
+  "shadow_draw_calls": 14,
   "passes": [
     {
       "name": "sky view",
@@ -82,8 +82,8 @@
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 5,
-      "triangles": 7664,
+      "draw_calls": 7,
+      "triangles": 10392,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -250,10 +250,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 5272,
+      "operations": 5276,
       "texture_reads": 27,
       "coverage": 1.006,
-      "work": 5569.0
+      "work": 5573.0
     },
     {
       "name": "aircraft",
@@ -274,18 +274,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1444,
+      "operations": 1448,
       "texture_reads": 12,
       "coverage": 0.013,
-      "work": 1617.0
+      "work": 1621.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1403,
+      "operations": 1407,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1089.0
+      "work": 1093.0
     },
     {
       "name": "lights",
@@ -323,7 +323,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 3.36,
-      "screen_gpu_ms": 5.8,
+      "screen_gpu_ms": 5.81,
       "screen": [
         1920,
         1080
@@ -333,8 +333,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.36,
-      "screen_gpu_ms": 5.8,
+      "gpu_ms": 3.37,
+      "screen_gpu_ms": 5.81,
       "screen": [
         1920,
         1080

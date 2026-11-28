@@ -74,3 +74,19 @@ rust_binary(
         "@crates//:serde_json",
     ],
 )
+rust_binary(
+    name = "modeller_rotundas",
+    srcs = ["rotundas.rs"],
+    crate_root = "rotundas.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//landmark/rotunda",
+        "@crates//:serde",
+        "//laps",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
