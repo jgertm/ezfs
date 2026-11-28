@@ -83,7 +83,7 @@ rust_test(
     ],
 )
 
-osm_extract(name = "golden_gate_map")
+osm_extract(name = "golden_gate_map", visibility = ["//visibility:public"])
 
 genrule(
     name = "golden_gate_profile",

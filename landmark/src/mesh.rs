@@ -120,7 +120,8 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 16;
+    pub const COUNT: u8 = 17;
+    pub const INTERNATIONAL_ORANGE: u8 = 16;
     pub const POND: u8 = 15;
     pub const GLAZING: u8 = 12;
     pub const PHOTOVOLTAIC: u8 = 13;

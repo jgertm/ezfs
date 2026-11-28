@@ -1,0 +1,17 @@
+[package]
+name = "suspension"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "suspension"
+path = "main.rs"
+
+[dependencies]
+clap = { workspace = true }
+geodesy = { path = "../../geodesy" }
+glam = { workspace = true }
+landmark = { path = ".." }
+lights = { path = "../../lights" }
+serde = { workspace = true }
+serde_json = { workspace = true }

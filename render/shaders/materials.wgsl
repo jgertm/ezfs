@@ -174,6 +174,9 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         }
         case 12u: { return Surface(vec3f(0.07, 0.12, 0.14), 0.1, 0.12, 0.04); }
         case 13u: { return Surface(vec3f(0.04, 0.055, 0.08), 0.2, 0.28, 0.04); }
+        // District International Orange, nominal CMYK (0,69,100,6),
+        // converted from device-independent sRGB approximation to linear.
+        case 16u: { return Surface(vec3f(0.869, 0.069, 0.0), 0.0, 0.6, 0.04); }
         case 15u: { return Surface(vec3f(0.035, 0.095, 0.09), 0.0, 0.15, 0.02); }
         case 14u: { return Surface(vec3f(0.055, 0.135, 0.04) * (1.0 + mottle), 0.0, 0.95, 0.04); }
         case MATERIAL_WINDSOCK: {

@@ -603,6 +603,7 @@ def _obstacle_lights_impl(ctx):
     args = ctx.actions.args()
     args.add("obstacles")
     args.add_all(ctx.files.masts, before_each = "--masts")
+    args.add_all(ctx.files.positions, before_each = "--positions")
     args.add_joined("--bounds", ctx.attr.bounds, join_with = ",")
     args.add("--name", ctx.attr.title)
     args.add("--out", out)
@@ -610,7 +611,7 @@ def _obstacle_lights_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
-        inputs = [ctx.file.src] + ctx.files.masts,
+        inputs = [ctx.file.src] + ctx.files.masts + ctx.files.positions,
         outputs = [out],
         mnemonic = "ObstacleLights",
         progress_message = "Lighting the obstacles of %{label}",
@@ -622,6 +623,7 @@ obstacle_lights = rule(
     doc = """The obstruction lights of the obstacles in a box, from a state's file of the
 FAA's Digital Obstacle File: `<name>.lights.json` (surveyor/src/dof.rs).""",
     attrs = {
+        "positions": attr.label_list(allow_files = [".json"], doc = "Surveyed WGS 84 ECEF top positions by FAA obstacle number."),
         "masts": attr.label_list(allow_files = [".json"]),
         "src": attr.label(mandatory = True, allow_single_file = True, doc = "A state's file: `@faa_dof//:california`."),
         "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
@@ -732,5 +734,46 @@ port_terminal = rule(
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "PortTerminal"),
         "_modeller": attr.label(default = "//modeller:modeller_ports", executable = True, cfg = "exec"),
+    },
+)
+
+def _suspension_impl(ctx):
+    name = ctx.label.name
+    entry = ctx.actions.declare_file(name + ".landmark.json")
+    meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+    args = ctx.actions.args()
+    lights = ctx.actions.declare_file(name + ".lights.json")
+    positions = ctx.actions.declare_file(name + ".positions.json")
+    args.add("--positions", positions)
+    args.add("--lights", lights)
+    args.add("--lights-path", lights.short_path)
+    args.add("--profile", ctx.file.profile)
+    args.add("--map", ctx.file.map)
+    args.add("--data", ctx.file.data)
+    args.add("--entry", entry)
+    args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+    args.add_joined("--out", meshes, join_with = ",")
+    args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [ctx.file.map, ctx.file.profile, ctx.file.data],
+        outputs = [entry, lights, positions] + meshes,
+        mnemonic = "SuspensionBridge",
+    )
+    return [
+        DefaultInfo(files = depset(meshes + [lights])),
+        OutputGroupInfo(entry = depset([entry]), positions = depset([positions])),
+        LandmarkInfo(entry = entry, meshes = meshes + [lights]),
+    ]
+
+suspension_bridge = rule(
+    implementation = _suspension_impl,
+    attrs = {
+        "profile": attr.label(allow_single_file = True, mandatory = True),
+        "map": attr.label(allow_single_file = True, mandatory = True),
+        "data": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.1", "0.4", "1.6", "6.4", "25.6"]),
+        "_modeller": attr.label(default = "//landmark/suspension", executable = True, cfg = "exec"),
     },
 )

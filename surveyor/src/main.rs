@@ -166,6 +166,8 @@ enum Command {
     Obstacles {
         #[arg(long)]
         masts: Vec<PathBuf>,
+        #[arg(long)]
+        positions: Vec<PathBuf>,
         /// South, west, north and east edges, degrees.
         #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
         bounds: Vec<f64>,
@@ -456,7 +458,7 @@ fn run(command: Command) -> Result<(), String> {
             write(&out, &bridge)
         }
         #[cfg(tool_obstacles)]
-        Command::Obstacles { bounds, name, out, dof, masts } => {
+        Command::Obstacles { bounds, name, out, dof, masts, positions } => {
             let bounds: [f64; 4] = bounds.try_into().map_err(|_| "--bounds is south, west, north, east")?;
             let bytes = fs::read(&dof).map_err(|e| format!("{}: {e}", dof.display()))?;
             // Latin-1: a byte is a character.
@@ -472,6 +474,16 @@ fn run(command: Command) -> Result<(), String> {
                     }
                 }
             }
+            let mut tops = std::collections::BTreeMap::new();
+            for file in positions {
+                let points: std::collections::BTreeMap<String, [f64; 3]> =
+                    serde_json::from_str(&read(&file)?).map_err(|e| e.to_string())?;
+                for (id, point) in points {
+                    if tops.insert(id.clone(), point).is_some() || surveyed.contains_key(&id) {
+                        return Err(format!("duplicate surveyed obstacle {id}"));
+                    }
+                }
+            }
             for obstacle in &obstacles {
                 let mut levels = dof::lights(obstacle);
                 if let Some((plan, mast)) = surveyed.remove(&obstacle.number) {
@@ -483,7 +495,19 @@ fn run(command: Command) -> Result<(), String> {
                         light.mount = 0.0;
                     }
                 }
+                if let Some(top) = tops.remove(&obstacle.number) {
+                    let g = geodesy::from_ecef(glam::DVec3::from_array(top));
+                    for light in &mut levels {
+                        let height = g.height - obstacle.agl + f64::from(light.mount);
+                        light.at = geodesy::to_ecef(geodesy::Geodetic { height, ..g }).to_array();
+                        light.ground = false;
+                        light.mount = 0.;
+                    }
+                }
                 fixtures.extend(levels);
+            }
+            if !tops.is_empty() {
+                return Err(format!("missing FAA obstacles: {:?}", tops.keys()));
             }
             if !surveyed.is_empty() {
                 return Err(format!("missing FAA obstacle(s): {:?}", surveyed.keys()));

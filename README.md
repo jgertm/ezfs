@@ -2195,6 +2195,19 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Golden Gate Bridge.** Each stepped portal part is a rectangular section
+  around the mapped outline. Each hanger pair is represented by one member.
+  The side cables follow parabolas with a level tangent at the outer tie.
+  The anchorage housings are rectangular, with the southern roof below
+  the roadway. The deck tiles retain their regional approach girders and
+  piers; fine stiffening trusses, the Fort Point arch, reinforcing ribs and
+  safety nets have no separate mesh. The 128 lamps use uniform spacing, an
+  assumed eight-metre mounting height, and the simulator’s roadway fixture.
+  At night the simulator draws a bridge’s roadway lamps and the parts of
+  its landmark they illuminate. The roadway in a regional bridge tile
+  stays dark beneath its own lamps. Decorative floodlighting, sidewalk
+  lamps and marine navigation lights are omitted.
+
 - **Pier 80.** The two similar tall cranes on the south berth use the
   Hyundai/Paceco dimensions. Both north-berth cranes use the Port’s
   Paceco dimensions as a proxy. The survey measures each raised tip
@@ -3502,6 +3515,35 @@ bands and pedestals. The coarse mesh retains the legs and pedestals.
 South to north, the measured heights above ground are 95.47, 95.39
 and 95.23 m. The gallery scene is `kgo-towers`. The independent site
 description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
+
+### Golden Gate Bridge
+
+The two carriageways use one surface measured from the May 2010 Golden
+Gate lidar. Five-metre bins through the roadway give its median height.
+Four bins under tower struts fail the neighbouring roadway grade check.
+The deck interpolates between the adjoining measurements. The surveyor
+converts NSRS2007 horizontal coordinates with NADCON5 and NAVD88 heights
+with GEOID18 before placing the structure in WGS 84.
+
+The regional bridge generator reads the map’s cable-supported deck
+outlines, carriageway tags, mapped supports and the inventory’s design.
+Published side spans delimit the suspended intervals where an outline
+also includes approach viaducts. It places only located supports in
+those intervals. Other structures retain the inventory span count or
+the existing spacing rule. Both carriageways of the Golden Gate use
+the same longitudinal laser profile.
+
+The suspension generator projects the building parts mapped on each
+pylon into the bridge frame. Their widths, setbacks and crossbeam
+elevations give the portal openings. The cable saddle stands 500 ft
+above the surveyed road. Two 36⅜-inch cables pass over the towers;
+the parabolic centre section sags 144 m. Hangers follow the 50-foot
+panels at close range. The offshore levels simplify the cable curves
+to their geometric tolerance and the farthest merges each tower leg.
+The Bridge District lists 128 roadway lamps; the FAA lists both towers
+as red-lit obstacles. [District dimensions](https://www.goldengate.org/bridge/history-research/statistics-data/design-construction-stats/),
+[District lighting and paint](https://www.goldengate.org/bridge/history-research/bridge-features/color-art-deco-styling/)
+and [Caltrans historic resources survey](https://www.goldengate.org/assets/1/6/suicide-deterrent-historic-resources-evaluation-report.pdf).
 
 ### Pier 80
 

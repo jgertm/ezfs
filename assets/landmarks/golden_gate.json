@@ -1,0 +1,19 @@
+{
+ "name":"Golden Gate Bridge",
+ "obstacles":["06-000771","06-000108"], "towers":[1329971884,1330832681],
+ "above_road":152.4, "side_span":[342.9,342.9],
+ "main_sag":144, "cable_spacing":27.432, "cable_diameter":0.923925,
+ "hanger_pitch":15.24, "hanger_diameter":0.0682625,
+ "anchorage":[[106.68,112.776,36.576,18.288],[0,106.68,39.624,33.528]],
+ "anchorage_roof_drop":[31,0.5], "tie_to_block":[177.6984,65.532],
+ "tie_above_road":[9.6,8.1], "roadway_lamps":128, "lamp_height":8,
+ "attribution":["2010 ARRA Golden Gate lidar, USGS and San Francisco State University, via NOAA Digital Coast","Golden Gate Bridge, Highway and Transportation District dimensions"],
+ "sources":[
+ "Deck to tower top, cable and suspender diameters, tower intervals and suspender pitch: https://www.goldengate.org/bridge/history-research/statistics-data/design-construction-stats/",
+ "Centre-span sag, table 3.2: https://www.goldengate.org/assets/1/6/ggb-exhibit-chapter-statistics3.pdf",
+ "Footprints, vertical steps and horizontal portal struts: OpenStreetMap building parts on the two mapped bridge pylons.",
+ "Anchorages, Fort Point arch and roadway width: https://www.goldengate.org/assets/1/6/suicide-deterrent-historic-resources-evaluation-report.pdf",
+ "Tie-down heights relative to deck: 2010 Golden Gate lidar, upper one percent in ten-metre sections at the two ends of the suspended span.",
+ "Roadway lamp count and International Orange: https://www.goldengate.org/bridge/history-research/bridge-features/color-art-deco-styling/"
+ ]
+}

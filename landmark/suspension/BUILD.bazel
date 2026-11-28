@@ -1,0 +1,8 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+rust_binary(
+    name = "suspension",
+    srcs = ["main.rs"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "//lights", "//laps", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
+    visibility = ["//visibility:public"],
+)
