@@ -500,12 +500,22 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         let length = s1 - s0;
         let keep_out: Vec<[f64; 2]> = span.crossings.iter().map(|c| [c.station - c.reach - s0, c.station + c.reach - s0]).collect();
         let (count, source) = span_count([s0, s1]);
-        let piers = piers_for(length, count, &keep_out);
+        let mut piers = piers_for(length, count, &keep_out);
         let mut cuts = vec![0.0];
         cuts.extend(&piers);
         cuts.push(length);
         let longest = cuts.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
         let (depth, material) = depth_of(span, longest);
+        if !span.suspended.is_empty() {
+            piers.retain(|p| !span.suspended.iter().any(|r| r[0] <= s0+*p && s0+*p <= r[1]));
+            piers.extend(span.supports.iter().copied().filter(|p| s0 < *p && *p < s1).map(|p| p-s0));
+            piers.sort_by(f64::total_cmp);
+            cuts.clear();
+            cuts.push(0.);
+            cuts.extend(&piers);
+            cuts.push(length);
+        }
+        let longest = cuts.windows(2).map(|w| w[1]-w[0]).fold(0.,f64::max);
         (piers, cuts, longest, depth, material, source)
     };
     // The girders are as deep as the mapped bridge's spans ask: a deck

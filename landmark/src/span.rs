@@ -146,6 +146,13 @@ pub struct Span {
     /// `bridge:structure` or, where it says more than yes, `bridge`:
     /// `viaduct`, `beam`, `arch`, `suspension`.
     pub structure: Option<String>,
+    /// Stations covered by a cable-supported deck. In these intervals
+    /// only supports actually located by the survey are built.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suspended: Vec<[f64; 2]>,
+    /// Stations of mapped structural supports inside those intervals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supports: Vec<f64>,
     /// Latitude and longitude of each point of the axis, degrees: the
     /// road on the ground the deck's ends run on into, where one does,
     /// as far as `APPROACH` in the surveyor or the first junction, then

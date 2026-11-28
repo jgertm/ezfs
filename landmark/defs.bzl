@@ -362,6 +362,9 @@ def _spans_impl(ctx):
     args.add("--geoid18", ctx.file.geoid18)
     if ctx.files.lidar:
         args.add("--survey", ctx.attr.survey)
+    if ctx.file.cable_spans:
+        args.add("--cable-spans", ctx.file.cable_spans)
+    args.add_all(ctx.files.profiles, before_each = "--profile")
     for landmark in ctx.files.landmarks:
         args.add("--landmark", landmark)
     args.add("--out", out)
@@ -370,7 +373,7 @@ def _spans_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
-        inputs = [ctx.file.src, ctx.file.inventory, ctx.file.geoid18] + ctx.files.terrain + ctx.files.lidar + ctx.files.landmarks,
+        inputs = [ctx.file.src, ctx.file.inventory, ctx.file.geoid18] + ctx.files.terrain + ctx.files.lidar + ctx.files.landmarks + ctx.files.profiles + ctx.files.cable_spans,
         outputs = [out],
         mnemonic = "MeasureSpans",
         progress_message = "Finding and measuring the bridges of %{label}",
@@ -392,6 +395,8 @@ and lidar measure it: `<name>.spans.json` (landmark/src/span.rs).""",
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "lidar": attr.label_list(allow_files = [".laz", ".las"], doc = "Lidar that classifies bridge decks, in NAD 83(2011) with NAVD 88 heights by GEOID18."),
         "survey": attr.string(doc = "The lidar survey's name."),
+        "cable_spans": attr.label(allow_single_file = [".json"], doc = "Published span lengths for mapped outlines that also include approach viaducts."),
+        "profiles": attr.label_list(allow_files = [".json"], doc = "A surveyed surface shared by all its carriageways."),
         "landmarks": attr.label_list(allow_files = [".json"], doc = "Measured bridges (`bridge`) that are landmarks of their own: every deck that carries one of their ways is left to them."),
         "_surveyor": attr.label(default = "//surveyor:surveyor_spans", executable = True, cfg = "exec"),
     },

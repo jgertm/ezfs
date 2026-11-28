@@ -1,0 +1,23 @@
+[
+  {
+    "outlines": [370672707],
+    "pylons": [1329971884, 1330832681],
+    "forward": "north",
+    "end_spans_m": [342.9, 342.9],
+    "source": "Golden Gate Bridge District, 1125-foot side spans, https://www.goldengate.org/bridge/history-research/statistics-data/design-construction-stats/"
+  },
+  {
+    "outlines": [1011568818],
+    "pylons": [432712476, 432712477, 432712478, 432712479],
+    "forward": "east",
+    "end_spans_m": [353.568, 353.568],
+    "source": "OPAC Consulting Engineers, West Bay Crossing seismic retrofit, 1160-foot side spans, https://www.opacengineers.com/features/SFO-WBCseismic"
+  },
+  {
+    "outlines": [1000066963, 1006027483],
+    "pylons": [237735191],
+    "forward": "east",
+    "end_spans_m": [180, 385],
+    "source": "Metropolitan Transportation Commission, San Francisco-Oakland Bay Bridge Self-Anchored Suspension Bridge, https://files.mtc.ca.gov/library/pub/28860.pdf"
+  }
+]

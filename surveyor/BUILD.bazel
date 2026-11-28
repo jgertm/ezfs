@@ -153,3 +153,12 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS,
 )
+
+rust_binary(
+    name = "surveyor_cable_deck",
+    srcs = ["src/cable_deck.rs", "src/axis.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs"],
+    crate_root = "src/cable_deck.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + ["@crates//:tiff"],
+)

@@ -298,6 +298,11 @@ enum Command {
         /// carries any of their ways is theirs.
         #[arg(long)]
         landmark: Vec<PathBuf>,
+        /// Shared measured surfaces, identified by the ways on them.
+        #[arg(long)]
+        profile: Vec<PathBuf>,
+        #[arg(long)]
+        cable_spans: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
         /// An OpenStreetMap file, .osm.pbf.
@@ -584,7 +589,7 @@ fn run(command: Command) -> Result<(), String> {
             pictures::write(&grid, &intensity, &height, &classes)
         }
         #[cfg(tool_spans)]
-        Command::Spans { bounds: edges, jurisdiction, terrain, leaf_level, inventory, year, geoid18, survey, step, landmark, out, osm: map, lidar } => {
+        Command::Spans { bounds: edges, jurisdiction, terrain, leaf_level, inventory, year, geoid18, survey, step, landmark, profile, cable_spans, out, osm: map, lidar } => {
             let taken: Vec<i64> = landmark.iter().map(|path| Ok(Bridge::from_json(&read(path)?)?.sources.osm.ways)).collect::<Result<Vec<_>, String>>()?.concat();
             let region = bounds(&edges)?;
             let ground = landmark::ground::Ground::new(&terrain, leaf_level)?;
@@ -601,6 +606,8 @@ fn run(command: Command) -> Result<(), String> {
                 survey,
                 geoid18: &geoid18,
                 step,
+                profiles: &profile,
+                cable_spans: cable_spans.as_deref(),
                 taken: &taken,
             };
             let (spans, notes) = spans::measure(given)?;

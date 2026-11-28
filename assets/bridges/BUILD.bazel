@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge_tiles", "spans")
+load("//landmark:defs.bzl", "bridge_tiles", "osm_extract", "spans")
 
 # Every bridge of the map over the box of the `bay_area` terrain but the
 # landmarks', as a deck each: what the map, the terrain the page draws,
@@ -24,6 +24,8 @@ spans(
         "@noaa_lidar//:sf_bay_2025_palo_alto",
         "@noaa_lidar//:sf_bay_2025_bridges",
     ],
+    cable_spans = "cable_spans.json",
+    profiles = [":golden_gate_profile"],
     survey = "sf_bay_2025",
     terrain = "//assets/terrain:bay_area",
     year = 2025,
@@ -79,4 +81,16 @@ rust_test(
         "@crates//:glam",
         "@crates//:serde_json",
     ],
+)
+
+osm_extract(name = "golden_gate_map")
+
+genrule(
+    name = "golden_gate_profile",
+    srcs = [":golden_gate_map", "@noaa_lidar//:golden_2010_bridge", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    tools = ["//surveyor:surveyor_cable_deck"],
+    outs = ["golden_gate.profile.json"],
+    cmd = "$(location //surveyor:surveyor_cable_deck) --map $(location :golden_gate_map) --axis 595194543 --ways 595194543,537838948 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:golden_2010_bridge)",
+    tags = ["cpu:8"],
+    visibility = ["//visibility:public"],
 )

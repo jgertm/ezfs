@@ -49,6 +49,8 @@ const KEPT: [&str; 18] = [
 enum Kind {
     /// A way that is drawn, on a bridge or not.
     Road { described: Described, bridge: bool, layer: i8, tags: BTreeMap<String, String> },
+    CableDeck,
+    Support,
     /// A road or railway not drawn because it is under ground.
     Buried,
     /// A waterway that flows in the open: its kind and width, m.
@@ -103,7 +105,11 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
                 let tags: Vec<(&str, &str)> = way.tags().collect();
                 let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
                 let name = tag("name").or(tag("ref")).unwrap_or("").to_string();
-                let kind = if let Some(what) = tag("waterway") {
+                let kind = if tag("man_made") == Some("bridge") && tag("bridge:structure").is_some_and(cable) {
+                    Kind::CableDeck
+                } else if matches!(tag("bridge:support"), Some("pylon" | "pier")) && !tag("min_height").is_some_and(|v| v != "0") {
+                    Kind::Support
+                } else if let Some(what) = tag("waterway") {
                     if !matches!(what, "river" | "stream" | "canal" | "drain" | "ditch") || tag("tunnel").is_some_and(|t| t != "no") {
                         return Vec::new();
                     }
@@ -547,6 +553,44 @@ fn intersect(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<(f64,
     ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some((t, u))
 }
 
+fn cable(kind: &str) -> bool {
+    matches!(kind, "suspension" | "simple-suspension" | "self-anchored_suspension" | "cable-stayed")
+}
+
+/// Intersect each segment with the deck outline. A long segment can
+/// cross the whole outline with both its end nodes outside it.
+fn cable_intervals(span: &Span, outlines: &[&Mapped]) -> Vec<[f64; 2]> {
+    let mut intervals = Vec::new();
+    let mut station = 0.;
+    for pair in span.axis.windows(2) {
+        let [a,b] = [pair[0],pair[1]];
+        let ecef = |[lat,lon]: [f64;2]| geodesy::to_ecef(Geodetic::from_degrees(lat,lon,0.));
+        let length = ecef(a).distance(ecef(b));
+        for outline in outlines {
+            let edges = outline.points.windows(2);
+            let mut cuts = vec![0.,1.];
+            for edge in edges.clone() {
+                if let Some((t,_)) = intersect(a,b,edge[0].into(),edge[1].into()) { cuts.push(t); }
+            }
+            cuts.sort_by(f64::total_cmp);
+            for range in cuts.windows(2) {
+                let t = (range[0]+range[1])/2.;
+                let (lat,lon) = (a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1]));
+                let inside = edges.clone().filter(|e| (e[0].0>lat)!=(e[1].0>lat) && lon < e[0].1+(lat-e[0].0)*(e[1].1-e[0].1)/(e[1].0-e[0].0)).count()%2 == 1;
+                if inside { intervals.push([station+range[0]*length,station+range[1]*length]); }
+            }
+        }
+        station += length;
+    }
+    intervals.sort_by(|a,b| a[0].total_cmp(&b[0]));
+    let mut merged: Vec<[f64;2]> = vec![];
+    for pair in intervals {
+        if let Some(last) = merged.last_mut() && pair[0] <= last[1]+0.01 { last[1]=last[1].max(pair[1]); }
+        else { merged.push(pair); }
+    }
+    merged
+}
+
 /// What the inventory's name for a route and the map's have in common:
 /// the numbers of routes, or the words of a street's name.
 fn agree(facility: &str, names: &[&str]) -> bool {
@@ -594,6 +638,8 @@ pub struct Given<'a> {
     pub geoid18: &'a Path,
     pub step: f64,
     /// Ways that landmarks carry: a deck with any of them is theirs.
+    pub profiles: &'a [PathBuf],
+    pub cable_spans: Option<&'a Path>,
     pub taken: &'a [i64],
 }
 
@@ -634,7 +680,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             }
         }
     }
-    let ground_ways: Vec<usize> = (0..ways.len()).filter(|&n| !ways[n].is_bridge() && !matches!(ways[n].kind, Kind::Buried)).collect();
+    let ground_ways: Vec<usize> = (0..ways.len()).filter(|&n| !ways[n].is_bridge() && matches!(ways[n].kind, Kind::Road { .. } | Kind::Water { .. })).collect();
     let ground_lines: Vec<&[(f64, f64)]> = ground_ways.iter().map(|&n| ways[n].points.as_slice()).collect();
     let on_ground = Segments::new(&ground_lines, &wanted);
     let deck_lines: Vec<&[(f64, f64)]> = decks.iter().map(|d| d.points.as_slice()).collect();
@@ -886,7 +932,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             let (what, width) = match &way.kind {
                 Kind::Road { described, .. } => (described.class.name().to_string(), described.width),
                 Kind::Water { what, width } => (what.clone(), *width),
-                Kind::Buried => continue,
+                Kind::Buried | Kind::Support | Kind::CableDeck => continue,
             };
             if let Some((station, reach, p)) = crossed(&way.points, s as usize, width)
                 && station > 0.5
@@ -941,6 +987,8 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
                         _ => None,
                     }))
             },
+            suspended: vec![],
+            supports: vec![],
             axis: full.iter().map(|&(lat, lon)| [lat, lon]).collect(),
             length,
             mapped,
@@ -1031,6 +1079,108 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         others.push(n);
         let (record, clearance, reference) = &records[r];
         spans[n].inventory = Some(Matched { record: record.clone(), distance, why, under_clearance: *clearance, under_reference: reference.clone() });
+    }
+    #[derive(serde::Deserialize)]
+    struct DeckProfile { ways: Vec<i64>, profile: Vec<[f64;3]> }
+    for path in given.profiles {
+        let measured: DeckProfile = serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e|e.to_string())?;
+        for span in spans.iter_mut().filter(|span|span.ways.iter().any(|w|measured.ways.contains(&w.id))) {
+            let axis = Axis::new(&span.axis.iter().map(|p|Geodetic::from_degrees(p[0],p[1],0.)).collect::<Vec<_>>(),0.);
+            span.surveyed = measured.profile.iter().filter_map(|&[lat,lon,h]| {
+                let (s,_) = axis.locate(lat.to_radians(),lon.to_radians());
+                (span.mapped[0]<=s && s<=span.mapped[1]).then_some([s,h])
+            }).collect();
+            span.surveyed.sort_by(|a,b|a[0].total_cmp(&b[0]));
+        }
+    }
+    // The deck outline often carries the structure tag even when the
+    // road on it does not. Match by footprint so the parallel truss
+    // across the same water keeps its own supports.
+    let outlines: Vec<_> = ways.iter().filter(|w| matches!(w.kind, Kind::CableDeck) && w.nodes.first()==w.nodes.last()).collect();
+    let supports: Vec<_> = ways.iter().filter(|w| matches!(w.kind, Kind::Support)).collect();
+    #[derive(serde::Deserialize)]
+    struct Published {
+        outlines: Vec<i64>,
+        pylons: Vec<i64>,
+        forward: String,
+        end_spans_m: [f64;2],
+    }
+    let published: Vec<Published> = match given.cable_spans {
+        Some(path) => serde_json::from_slice(&std::fs::read(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?,
+        None=>vec![],
+    };
+    let centre = |w: &Mapped| {
+        let points=&w.points[..w.points.len()-1];
+        let n=points.len() as f64;
+        (points.iter().map(|p|p.0).sum::<f64>()/n,points.iter().map(|p|p.1).sum::<f64>()/n)
+    };
+    for (span, deck) in spans.iter_mut().zip(&decks) {
+        let bounds = |points: &[[f64;2]]| points.iter().fold([90f64,180f64,-90f64,-180f64], |b,p| [b[0].min(p[0]),b[1].min(p[1]),b[2].max(p[0]),b[3].max(p[1])]);
+        let b = bounds(&span.axis);
+        let near: Vec<_> = outlines.iter().copied().filter(|w| w.points.iter().any(|&(lat,lon)| lat>=b[0]-0.001 && lat<=b[2]+0.001 && lon>=b[1]-0.001 && lon<=b[3]+0.001)).collect();
+        if !near.is_empty() { span.suspended = cable_intervals(span,&near); }
+        // Discard transverse crossings: a deck must run along the
+        // cable-supported structure, not merely cross its width.
+        span.suspended.retain(|r| r[1]-r[0] > deck.described.width*2.);
+        if span.suspended.is_empty() {
+            span.suspended.extend(span.ways.iter().filter(|w| w.tags.get("bridge:structure").is_some_and(|t| cable(t))).map(|w| w.stations));
+            if span.suspended.is_empty() && let Some(m)=&span.inventory && matches!(m.record.main.design_code.as_str(),"13" | "14") {
+                // Item 48 supplies length but not station. Without a
+                // mapped outline the invented piers are withheld across
+                // the matched structure rather than guessed in a channel.
+                span.suspended.push(span.mapped);
+            }
+        }
+        if span.suspended.is_empty() {continue}
+        let axis = Axis::new(&span.axis.iter().map(|p| Geodetic::from_degrees(p[0],p[1],0.)).collect::<Vec<_>>(),0.);
+        // Use the published side spans when the mapped outline also
+        // includes a skyway. Their station on *this* carriageway is
+        // measured from mapped pylons, for paths and reverse ways too.
+        if let Some(layout)=published.iter().find(|l|near.iter().any(|w|l.outlines.contains(&w.id) && !cable_intervals(span,&[*w]).is_empty())) {
+            let mut stations=Vec::new();
+            for id in &layout.pylons {
+                let w=ways.binary_search_by_key(id,|w|w.id).map_err(|_|format!("missing mapped pylon {id}"))?;
+                let (lat,lon)=centre(&ways[w]);
+                let (station,offset)=axis.locate(lat.to_radians(),lon.to_radians());
+                // A connecting ramp can cross the same footprint on
+                // another alignment. Its axis never reaches a pylon.
+                if offset.abs()<=75. { stations.push(station); }
+            }
+            if stations.len()!=layout.pylons.len() {span.suspended.clear();continue}
+            let first=axis.position(stations[0]-1.,0.);
+            let last=axis.position(stations[0]+1.,0.);
+            let sign=match layout.forward.as_str() {
+                "east"=>(last.lon-first.lon).signum(),
+                "north"=>(last.lat-first.lat).signum(),
+                _=>return Err("unknown bridge station direction".into()),
+            };
+            let a=stations[0]-sign*layout.end_spans_m[0];
+            let b=stations[stations.len()-1]+sign*layout.end_spans_m[1];
+            for r in &mut span.suspended {
+                r[0]=r[0].max(a.min(b));
+                r[1]=r[1].min(a.max(b));
+            }
+            span.suspended.retain(|r|r[1]-r[0]>1.);
+            // Where the tower stands between two carriageways, its
+            // footprint need not intersect either road centreline.
+            span.supports.extend(stations.into_iter().filter(|s|span.suspended.iter().any(|r|r[0]<=*s && *s<=r[1])));
+        }
+        for w in &supports {
+            if !w.points.iter().any(|&(lat,lon)| lat>=b[0]-0.001 && lat<=b[2]+0.001 && lon>=b[1]-0.001 && lon<=b[3]+0.001) { continue; }
+            let projected: Vec<_> = w.points.iter().map(|&(lat,lon)| axis.locate(lat.to_radians(),lon.to_radians())).collect();
+            let extent = projected.iter().fold([f64::INFINITY,f64::INFINITY,f64::NEG_INFINITY,f64::NEG_INFINITY],|b,p|[b[0].min(p.0),b[1].min(p.1),b[2].max(p.0),b[3].max(p.1)]);
+            let station=(extent[0]+extent[2])/2.;
+            if extent[1]<=0. && extent[3]>=0. && span.suspended.iter().any(|r| r[0]<=station && station<=r[1]) {span.supports.push(station);}
+        }
+        span.supports.sort_by(f64::total_cmp);
+        span.supports.dedup_by(|a,b| (*a-*b).abs()<3.);
+        // Where the NBI locates only the crossing, its longest span
+        // cannot fix an unknown tower station. Check a surveyed pair
+        // against item 48 rather than invent a tower at the record point.
+        if let Some(m)=&span.inventory && matches!(m.record.main.design_code.as_str(),"13"|"14") && m.record.max_span>0. {
+            let closest=span.supports.windows(2).map(|p|p[1]-p[0]).min_by(|a,b|(a-m.record.max_span).abs().total_cmp(&(b-m.record.max_span).abs()));
+            if let Some(gap)=closest { notes.push(format!("deck {}: measured supports {gap:.1} m apart; NBI item 48 {:.1} m",span.id,m.record.max_span)); }
+        }
     }
     notes.push(format!("{} decks with a record of the inventory", spans.iter().filter(|s| s.inventory.is_some()).count()));
     notes.push(format!("{} decks with heights from lidar", spans.iter().filter(|s| !s.surveyed.is_empty()).count()));

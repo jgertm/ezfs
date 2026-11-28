@@ -356,3 +356,18 @@ fn a_ramp_is_under_the_deck_it_leaves() {
     }
     assert!(checked > 100, "{checked} ends checked");
 }
+
+/// Golden Gate Bridge District, Design & Construction Stats: 4,200 ft
+/// between towers. NOAA's September 2025 topobathymetry stops offshore;
+/// the 2010 Golden Gate survey measures the road across the channel.
+#[test]
+fn the_golden_gate_has_a_measured_deck_and_an_open_main_span() {
+    let decks:Vec<_>=spans().spans.iter().filter(|s|s.name=="Golden Gate Bridge").collect();
+    assert_eq!(decks.len(),2);
+    for deck in decks {
+        assert!(deck.surveyed.len()>500);
+        let made=&summaries()[&deck.id];
+        assert!(made.piers.windows(2).any(|p|((p[1]-p[0])-4200.*0.3048).abs()<5.));
+        assert!(made.piers.len()>2,"the approaches still have supports");
+    }
+}
