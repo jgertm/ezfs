@@ -56,7 +56,7 @@ fn error(got: [f64; 3], want: [f64; 3]) -> (f64, f64) {
 /// A way of turning the atmosphere into colour.
 struct Method {
     sky: Sky,
-    colour: Box<dyn Fn(&[f64]) -> [f64; 3]>,
+    colour: Box<dyn Fn(&[f64]) -> [f64; 3] + Send + Sync>,
 }
 
 fn full(d: &Data, weather: &Weather) -> Method {
@@ -156,30 +156,62 @@ fn sixteen_wavelengths_are_the_whole_spectrum() {
         ("haze", Weather { aerosol: Aerosol { visibility: 8000.0, scale_height: 1200.0, kind: AerosolKind::Urban }, ..Weather::STANDARD }),
         ("sea haze", Weather { aerosol: Aerosol { visibility: 15000.0, scale_height: 800.0, kind: AerosolKind::MaritimeClean }, ..Weather::STANDARD }),
     ];
+    // Each weather on a thread of its own, and each of its eighteen
+    // suns and heights: a case is the sky's radiance at 471 wavelengths
+    // in eight directions, and one after another they took a minute.
+    // What each found is printed and judged afterwards, in order.
+    type Found = (Vec<String>, (f64, f64), (f64, f64));
+    let found: Vec<Found> = std::thread::scope(|scope| {
+        let d = &d;
+        let judging: Vec<_> = weathers
+            .iter()
+            .map(|(name, weather)| {
+                scope.spawn(move || {
+                    let (f, s, t) = (full(d, weather), sampled(d, weather), three(d, weather));
+                    let suns: Vec<(f64, f64)> =
+                        [0.0, 1000.0].into_iter().flat_map(|height| [10.0, 5.0, 2.0, 1.0, 0.0, -1.0, -2.0, -4.0, -6.0].map(|elevation| (height, elevation))).collect();
+                    let seen: Vec<_> = std::thread::scope(|inner| {
+                        let (f, s, t) = (&f, &s, &t);
+                        let looking: Vec<_> = suns
+                            .iter()
+                            .map(|&(height, elevation)| inner.spawn(move || (cases(f, height, elevation), cases(s, height, elevation), cases(t, height, elevation))))
+                            .collect();
+                        looking.into_iter().map(|thread| thread.join().expect("a sun's cases")).collect()
+                    });
+                    let mut lines = Vec::new();
+                    let mut worst = (0.0f64, 0.0f64);
+                    let mut worst_three = (0.0f64, 0.0f64);
+                    for (&(height, elevation), (cf, cs, ct)) in suns.iter().zip(&seen) {
+                        for ((what, want), ((_, got), (_, old))) in cf.iter().zip(cs.iter().zip(ct)) {
+                            if what.starts_with("sun") && xyz(*want)[1] < 1e-6 * 133_800.0 {
+                                continue;
+                            }
+                            let (dl, duv) = error(*got, *want);
+                            let (ol, ouv) = error(*old, *want);
+                            lines.push(format!(
+                                "{name:8} {height:5.0} m, sun {elevation:+5.1}: {what:30} Y {:.4e}  sixteen {:+.4} {duv:.4}  three {:+.4} {ouv:.4}",
+                                xyz(*want)[1],
+                                dl,
+                                ol,
+                            ));
+                            worst = (worst.0.max(dl.abs()), worst.1.max(duv));
+                            worst_three = (worst_three.0.max(ol.abs()), worst_three.1.max(ouv));
+                        }
+                    }
+                    (lines, worst, worst_three)
+                })
+            })
+            .collect();
+        judging.into_iter().map(|thread| thread.join().expect("a weather's cases")).collect()
+    });
     let mut worst = (0.0f64, 0.0f64);
     let mut worst_three = (0.0f64, 0.0f64);
-    for (name, weather) in &weathers {
-        let (f, s, t) = (full(&d, weather), sampled(&d, weather), three(&d, weather));
-        for height in [0.0, 1000.0] {
-            for elevation in [10.0, 5.0, 2.0, 1.0, 0.0, -1.0, -2.0, -4.0, -6.0] {
-                let (cf, cs, ct) = (cases(&f, height, elevation), cases(&s, height, elevation), cases(&t, height, elevation));
-                for ((what, want), ((_, got), (_, old))) in cf.iter().zip(cs.iter().zip(&ct)) {
-                    if what.starts_with("sun") && xyz(*want)[1] < 1e-6 * 133_800.0 {
-                        continue;
-                    }
-                    let (dl, duv) = error(*got, *want);
-                    let (ol, ouv) = error(*old, *want);
-                    println!(
-                        "{name:8} {height:5.0} m, sun {elevation:+5.1}: {what:30} Y {:.4e}  sixteen {:+.4} {duv:.4}  three {:+.4} {ouv:.4}",
-                        xyz(*want)[1],
-                        dl,
-                        ol,
-                    );
-                    worst = (worst.0.max(dl.abs()), worst.1.max(duv));
-                    worst_three = (worst_three.0.max(ol.abs()), worst_three.1.max(ouv));
-                }
-            }
+    for (lines, sixteen, three) in found {
+        for line in lines {
+            println!("{line}");
         }
+        worst = (worst.0.max(sixteen.0), worst.1.max(sixteen.1));
+        worst_three = (worst_three.0.max(three.0), worst_three.1.max(three.1));
     }
     println!("worst: sixteen wavelengths {:.4} in luminance, {:.4} in u'v'; three {:.4}, {:.4}", worst.0, worst.1, worst_three.0, worst_three.1);
     assert!(worst.0 < LUMINANCE && worst.1 < CHROMATICITY, "{worst:?}");

@@ -155,6 +155,8 @@ rust_test(
 rust_test(
     name = "kpao_pavement_test",
     size = "medium",
+    # Its point checks run on every core.
+    tags = ["cpu:8"],
     srcs = ["kpao_pavement_test.rs"],
     data = [
         ":kpao_pavement",
@@ -164,6 +166,7 @@ rust_test(
     deps = [
         "//assets/roads:built",
         "//landmark",
+        "//laps",
         "//road",
         "//terrain",
         "@crates//:glam",

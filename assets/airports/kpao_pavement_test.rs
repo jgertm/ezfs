@@ -75,10 +75,14 @@ fn the_tiles_hold_the_pavement_the_airport_has() {
         // Points on a grid of 1.3 m all over the airport, in the tile: the
         // table says what the outline does wherever the point is clear of
         // its sides, for pixels of every size.
-        for p in grid_over(&pavement, 1.3) {
+        // Some 400,000 points, each against the outline's every side: on
+        // every core.
+        let points: Vec<DVec2> = grid_over(&pavement, 1.3).collect();
+        let counted = laps::parallel::map(&points, |_, &p| {
+            let (mut checked, mut paved) = (0usize, 0usize);
             let at = units(&tile, &pavement, p);
             if !(0.0..SIDE).contains(&at[0]) || !(0.0..SIDE).contains(&at[1]) {
-                continue;
+                return (checked, paved);
             }
             let point = [at[0] as f64, at[1] as f64];
             for reach in [0.001f32, 0.03, 0.4, 3.0] {
@@ -113,7 +117,10 @@ fn the_tiles_hold_the_pavement_the_airport_has() {
             let want = pavement.paved(p).map(|kind| if kind == kind::CONCRETE { Surface::Concrete } else { Surface::Asphalt });
             let tolerance = grid::tolerance(13, grid::DEEPEST) / tile.metres(37.46)[1] / (UNITS as f64 / SIDE as f64);
             assert!(found == want || near(&versions[0], point, tolerance * 1.5), "{p}: {found:?} for {want:?}");
-        }
+            (checked, paved)
+        });
+        checked += counted.iter().map(|c| c.0).sum::<usize>();
+        paved += counted.iter().map(|c| c.1).sum::<usize>();
     }
     assert!(checked > 300_000 && paved > 50_000, "{checked} {paved}");
 }
@@ -130,7 +137,9 @@ fn the_tiles_hold_the_paint_the_airport_has() {
         // Round every mark, on a grid of a fifth of its narrower side: the
         // uppermost mark there, clear of the edges of marks by more than
         // the lattice moves them, is what the table has.
-        for mark in &pavement.marks {
+        // Each mark by itself, on every core.
+        let counted = laps::parallel::map(&pavement.marks, |_, mark| {
+            let mut painted = 0usize;
             let [west, south, east, north] = bounds(mark);
             let c = mark.corners.map(DVec2::from_array);
             let step = ((c[1] - c[0]).length().min((c[2] - c[1]).length()) / 5.0).max(0.03);
@@ -163,8 +172,10 @@ fn the_tiles_hold_the_paint_the_airport_has() {
                     painted += found.is_some() as usize;
                 }
             }
-            marks += inside_tile as usize;
-        }
+            (painted, inside_tile)
+        });
+        painted += counted.iter().map(|c| c.0).sum::<usize>();
+        marks += counted.iter().filter(|c| c.1).count();
     }
     assert!(marks >= pavement.marks.len() && painted > 10_000, "{marks} marks, {painted} points painted");
 }
@@ -185,13 +196,16 @@ fn coarser_outlines_have_fewer_corners_and_pave_the_same_ground() {
             let finest = rings(&area.versions[0]);
             for version in &area.versions[1..] {
                 let coarse = rings(version);
-                let (mut all, mut differing) = (0, 0);
-                for p in grid_over(&pavement, 3.0) {
+                let points: Vec<DVec2> = grid_over(&pavement, 3.0).collect();
+                let all = points.len();
+                let differing = laps::parallel::map(&points, |_, &p| {
                     let at = units(&tile, &pavement, p);
                     let point = [at[0] as f64, at[1] as f64];
-                    all += 1;
-                    differing += (road::tile::inside(&coarse, point) != road::tile::inside(&finest, point)) as usize;
-                }
+                    road::tile::inside(&coarse, point) != road::tile::inside(&finest, point)
+                })
+                .into_iter()
+                .filter(|differs| *differs)
+                .count();
                 let tolerance = grid::tolerance(level, version.coarsest as usize);
                 let share = differing as f64 / all as f64;
                 assert!(share < 0.004 * tolerance.max(1.0), "level {level}, depth {}: {differing} of {all} points differ from the finest", version.coarsest);

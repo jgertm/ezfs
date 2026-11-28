@@ -92,7 +92,7 @@ rust_test(
         "SUN": "$(rootpath @sky_data//:tsis1_hsrs)",
     },
     rustc_flags = ["-Copt-level=3"],
-    tags = ["cpu:8"],
+    tags = ["cpu:16"],
     deps = [
         ":sky",
         "//sim",
