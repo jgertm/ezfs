@@ -1714,9 +1714,11 @@ they are free to change, and have not been yet.
   - *Who casts.* The page hands the renderer every landmark near enough
     for its shadow to be in a cascade, in sight or not, at the level of
     detail its distance asks for, which is the level it is drawn at when
-    in sight (`app/src/landmarks.rs`), and the renderer draws each into
-    the cascades its sphere can shade. Something towards the sun from a
-    cube is drawn on its face.
+    in sight (`app/src/landmarks.rs`). At upload the renderer groups nearby
+    triangles and bounds their positions and widths. A shadow pass is
+    submitted when a group's shadow can reach the camera frustum inside
+    the cascade and its projected coverage can affect that pass. A caster
+    towards the sun from the cube can still shade a visible receiver.
   - *Not shading oneself.* What is in the maps, the landmarks, is pushed
     back from the sun as it slopes away from it when drawn, and looked
     up a texel out along its normal as far as it slopes from the
@@ -2754,7 +2756,12 @@ hidden in the code: the module named says the same.
     the glow near the horizon ends at an edge sharper than a real one
     (`kpao-short-final-night`, `kpao-runway-night`). Only land within
     64 km of the camera counts, at 1.2 km.
-  - *Obstacles* stand where the FAA's file puts them (20 ft to a mile),
+  - *The KGO towers* have the taper and orientation measured in lidar.
+    The lattice uses regular X-bracing, with leg diameter one twenty-fifth
+    of a base side and braces half that diameter. Each concrete pedestal
+    is as wide as its measured height. Paint colours are approximate.
+    The narrow service embankment uses the ordinary terrain.
+  - *Obstacles* generally stand where the FAA's file puts them (20 ft to a mile),
     their lights at the heights its height above ground gives, on the
     drawn ground; intermediate levels of lights are a rule, Figure A-6
     of AC 70/7460-1N not having been read; flood-lit obstacles have no
@@ -3365,6 +3372,27 @@ the height of the terrain the page draws there at its finest
 (`Plan::ends`, read from the built tiles by `girder_bridge`'s
 `terrain`): the roadway meets the road on the causeway in height as
 well as in plan, where it stood 0.2 to 0.4 m off before.
+
+### KGO towers
+
+At the east approach to the Dumbarton Bridge, three self-supporting
+triangular masts stand in the salt ponds. The existing regional FAA
+obstacle layer already supplied two red lights per mast. The survey
+now places those same fixtures at the measured top and halfway up.
+
+`//assets/landmarks:kgo_survey` uses the three KGO nodes in the bridge's
+OpenStreetMap extract to select tower returns (LAS class 15) in two
+tiles of the 2025 NOAA survey. The surveyor converts the points from
+NAD83(2011) and NAVD88 using GEOID18, measures two triangular sections,
+and takes the highest tower return and median nearby ground return.
+The mast description is shared by the survey and obstruction-light tools. Only
+`//modeller:modeller_masts` links the lattice generator in `//landmark/mast`.
+It uses the standalone mesh format and baker in `//landmark/format`.
+`lattice_masts` builds the legs, cross-bracing, seven alternating paint
+bands and pedestals. The coarse mesh retains the legs and pedestals.
+South to north, the measured heights above ground are 95.47, 95.39
+and 95.23 m. The gallery scene is `kgo-towers`. The independent site
+description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
 
 ### Airports
 

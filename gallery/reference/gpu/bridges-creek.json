@@ -2,19 +2,19 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
-    "driver": "NVIDIA 595.58.3.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1331440,
-  "draw_calls": 225,
+  "triangles": 1317704,
+  "draw_calls": 217,
   "memory_mib": 249,
   "bytes_written": 157861896,
   "overdraw": 1.855,
   "fragment_operations": 9540375711,
-  "shadow_triangles": 32320,
-  "shadow_draw_calls": 11,
+  "shadow_triangles": 18584,
+  "shadow_draw_calls": 3,
   "passes": [
     {
       "name": "sky view",
@@ -74,16 +74,16 @@
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 4,
-      "triangles": 6868,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 4,
-      "triangles": 6868,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -321,9 +321,9 @@
   "predicted": [
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
-      "measured": "2026-11-28T07:17:23.234Z",
-      "gpu_ms": 6.5,
-      "screen_gpu_ms": 10.95,
+      "measured": "2026-11-28T08:06:23.337Z",
+      "gpu_ms": 6.39,
+      "screen_gpu_ms": 11.04,
       "screen": [
         1920,
         1080
@@ -332,9 +332,9 @@
     },
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
-      "measured": "2026-11-28T07:35:17.704Z",
-      "gpu_ms": 6.49,
-      "screen_gpu_ms": 10.94,
+      "measured": "2026-11-28T08:34:11.498Z",
+      "gpu_ms": 6.4,
+      "screen_gpu_ms": 11.04,
       "screen": [
         1920,
         1080

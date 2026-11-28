@@ -36,6 +36,7 @@ TOOLS = {
         "measure.rs",
         "pictures.rs",
     ],
+    "masts": ["datum.rs", "lidar.rs", "masts.rs"],
     # obstacles
     "obstacles": ["dof.rs"],
     # spans
@@ -82,7 +83,7 @@ DEPS = [
         edition = "2024",
         rustc_flags = CHECKED + ["--cfg=tool_" + tool],
         visibility = ["//visibility:public"],
-        deps = DEPS,
+        deps = DEPS + (["//landmark/mast/description"] if tool in ["obstacles", "masts"] else []),
     )
     for tool, files in TOOLS.items()
 ]
@@ -94,7 +95,7 @@ rust_binary(
     edition = "2024",
     rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
     visibility = ["//visibility:public"],
-    deps = DEPS,
+    deps = DEPS + ["//landmark/mast/description"],
 )
 
 rust_test(

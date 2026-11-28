@@ -12,7 +12,7 @@
 mod airport;
 #[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod axis;
-#[cfg(any(tool_bridge, tool_airport, tool_spans))]
+#[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts))]
 mod datum;
 #[cfg(tool_obstacles)]
 mod dof;
@@ -22,7 +22,9 @@ mod faa;
 mod grid;
 #[cfg(tool_airport)]
 mod pictures;
-#[cfg(any(tool_bridge, tool_airport, tool_spans))]
+#[cfg(tool_masts)]
+mod masts;
+#[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts))]
 mod lidar;
 #[cfg(any(tool_bridge, tool_airport))]
 mod measure;
@@ -57,6 +59,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[cfg(tool_masts)]
+    Masts {
+        #[arg(long)]
+        osm: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, value_delimiter = ',')]
+        nodes: Vec<i64>,
+        #[arg(long, value_delimiter = ',')]
+        obstacles: Vec<String>,
+        #[arg(long)]
+        geoid18: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(required = true)]
+        lidar: Vec<PathBuf>,
+    },
     #[cfg(tool_map)]
     /// Cut everything mapped in a box out of an OpenStreetMap file.
     OsmExtract {
@@ -135,6 +154,8 @@ enum Command {
     /// The obstruction lights of a region, from a state's file of the
     /// FAA's Digital Obstacle File: a set of lights (`lights::Set`).
     Obstacles {
+        #[arg(long)]
+        masts: Vec<PathBuf>,
         /// South, west, north and east edges, degrees.
         #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
         bounds: Vec<f64>,
@@ -315,6 +336,11 @@ fn lapped<T>(name: &str, value: T) -> T {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
+        #[cfg(tool_masts)]
+        Command::Masts { osm, name, nodes, obstacles, geoid18, out, lidar } => {
+            let map = Extract::from_json(&read(&osm)?)?;
+            write(&out, &masts::measure(name, &map, &nodes, &obstacles, &lidar, &geoid18)?)
+        }
         #[cfg(tool_map)]
         Command::OsmExtract { bounds: edges, out, osm } => write(&out, &osm::extract(&osm, bounds(&edges)?)?),
         #[cfg(tool_map)]
@@ -393,12 +419,38 @@ fn run(command: Command) -> Result<(), String> {
             write(&out, &bridge)
         }
         #[cfg(tool_obstacles)]
-        Command::Obstacles { bounds, name, out, dof } => {
+        Command::Obstacles { bounds, name, out, dof, masts } => {
             let bounds: [f64; 4] = bounds.try_into().map_err(|_| "--bounds is south, west, north, east")?;
             let bytes = fs::read(&dof).map_err(|e| format!("{}: {e}", dof.display()))?;
             // Latin-1: a byte is a character.
             let text: String = bytes.iter().map(|&b| b as char).collect();
             let obstacles = dof::within(&text, bounds)?;
+            let mut fixtures = Vec::new();
+            let mut surveyed = std::collections::HashMap::new();
+            for file in &masts {
+                let array: mast_description::Array = serde_json::from_str(&read(file)?).map_err(|e| e.to_string())?;
+                for mast in array.masts {
+                    if surveyed.insert(mast.obstacle.clone(), (array.plan, mast)).is_some() {
+                        return Err("duplicate surveyed obstacle".into());
+                    }
+                }
+            }
+            for obstacle in &obstacles {
+                let mut levels = dof::lights(obstacle);
+                if let Some((plan, mast)) = surveyed.remove(&obstacle.number) {
+                    for light in &mut levels {
+                        let z = mast.ground + (mast.top - mast.ground) * f64::from(light.mount) / obstacle.agl;
+                        let centre = mast.legs(z).into_iter().sum::<glam::DVec3>() / 3.0;
+                        light.at = plan.position(centre).to_array();
+                        light.ground = false;
+                        light.mount = 0.0;
+                    }
+                }
+                fixtures.extend(levels);
+            }
+            if !surveyed.is_empty() {
+                return Err(format!("missing FAA obstacle(s): {:?}", surveyed.keys()));
+            }
             let set = lights::Set {
                 format: lights::FORMAT,
                 name,
@@ -408,7 +460,7 @@ fn run(command: Command) -> Result<(), String> {
                     dof.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
                     obstacles.len()
                 )],
-                lights: obstacles.iter().flat_map(dof::lights).collect(),
+                lights: fixtures,
             };
             let mut json = serde_json::to_string(&set).map_err(|e| e.to_string())?;
             json.push('\n');

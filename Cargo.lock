@@ -1134,6 +1134,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "mast_description"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "landmark_format",
+ "serde",
+]
+
+[[package]]
+name = "mast_model"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "landmark_format",
+ "mast_description",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1210,7 +1228,10 @@ dependencies = [
  "geodesy",
  "glam",
  "landmark",
+ "landmark_format",
  "lights",
+ "mast_description",
+ "mast_model",
  "serde",
  "serde_json",
  "session",
@@ -1867,6 +1888,7 @@ dependencies = [
  "landmark",
  "las",
  "lights",
+ "mast_description",
  "osmpbf",
  "serde",
  "serde_json",

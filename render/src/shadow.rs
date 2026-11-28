@@ -126,12 +126,50 @@ pub fn casts_into(cascade: &Cascade, centre: Vec3, radius: f32) -> bool {
     at.x.abs() <= 1.0 + across && at.y.abs() <= 1.0 + across && at.z - across / 2.0 <= 1.0
 }
 
+/// Whether any point downstream of a caster's bounding sphere can
+/// reach both the camera frustum and this cascade's receiver cube.
+/// Clip the shadow ray against each plane expanded by the sphere
+/// radius. Four extra texels cover widening, normal offset and PCF.
+pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
+    let radius = radius + 4.0 * cascade.texel as f32;
+    let eye = camera.conjugate() * centre;
+    let ray = camera.conjugate() * -sun;
+    let tan_x = tan_y * aspect;
+    let mut start = 0.0_f32;
+    // The receiver cube is at most its diagonal radius from the camera,
+    // plus one texel for its snapped origin. Beyond this distance along
+    // the shadow ray even the closest possible receiver is behind it.
+    let mut end = centre.dot(sun) + 3.0_f32.sqrt() * cascade.reach as f32 + radius;
+    for plane in [Vec3::new(1.0, 0.0, -tan_x), Vec3::new(-1.0, 0.0, -tan_x), Vec3::new(0.0, 1.0, -tan_y), Vec3::new(0.0, -1.0, -tan_y)] {
+        let offset = plane.dot(eye) + radius * plane.length();
+        let slope = plane.dot(ray);
+        if slope > 0.0 {
+            start = start.max(-offset / slope);
+        } else if slope < 0.0 {
+            end = end.min(-offset / slope);
+        } else if offset < 0.0 {
+            return false;
+        }
+    }
+    start <= end
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn sun() -> Vec3 {
         Vec3::new(-0.3, -0.75, 0.6).normalize()
+    }
+
+    #[test]
+    fn an_offscreen_caster_is_kept_if_its_shadow_can_enter_the_view() {
+        let sun = Vec3::X;
+        let cascade = cascades(DVec3::ZERO, sun)[2];
+        let visible = |x| shadow_in_view(&cascade, Vec3::new(x, 0.0, -50.0), 2.0, sun, glam::Quat::IDENTITY, 0.5, 1.0);
+        assert!(visible(0.0));
+        assert!(visible(200.0)); // Sunward: its shadow crosses the frustum.
+        assert!(!visible(-200.0));
     }
 
     /// Where a point of the world falls in a cascade's map, texels.

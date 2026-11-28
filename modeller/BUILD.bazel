@@ -55,3 +55,22 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS,
 )
+
+# The mast generator is linked by this binary alone. A mast shape edit
+# cannot change the binaries used to make the region's roads or bridges.
+rust_binary(
+    name = "modeller_masts",
+    srcs = ["masts.rs"],
+    crate_root = "masts.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//landmark/mast",
+        "//landmark/mast/description",
+        "//laps",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)

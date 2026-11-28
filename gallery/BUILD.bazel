@@ -925,6 +925,18 @@ name = "golden-gate-marine",
             # The cockpit in grey is what the scene is about.
             draw_aircraft = True,
         ),
+        scene(
+            name = "kgo-towers",
+            title = "The KGO towers beside the Dumbarton approach",
+            about = "Over the salt ponds looking west across the three marked radio masts, with the east approach on the left.",
+            lat = 37.5256,
+            lon = -122.0987,
+            agl = 151,
+            heading = 283,
+            pitch = -15,
+            time = "17:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

@@ -567,6 +567,7 @@ def _obstacle_lights_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".lights.json")
     args = ctx.actions.args()
     args.add("obstacles")
+    args.add_all(ctx.files.masts, before_each = "--masts")
     args.add_joined("--bounds", ctx.attr.bounds, join_with = ",")
     args.add("--name", ctx.attr.title)
     args.add("--out", out)
@@ -574,7 +575,7 @@ def _obstacle_lights_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
-        inputs = [ctx.file.src],
+        inputs = [ctx.file.src] + ctx.files.masts,
         outputs = [out],
         mnemonic = "ObstacleLights",
         progress_message = "Lighting the obstacles of %{label}",
@@ -586,9 +587,75 @@ obstacle_lights = rule(
     doc = """The obstruction lights of the obstacles in a box, from a state's file of the
 FAA's Digital Obstacle File: `<name>.lights.json` (surveyor/src/dof.rs).""",
     attrs = {
+        "masts": attr.label_list(allow_files = [".json"]),
         "src": attr.label(mandatory = True, allow_single_file = True, doc = "A state's file: `@faa_dof//:california`."),
         "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
         "title": attr.string(mandatory = True, doc = "What the set is called."),
         "_surveyor": attr.label(default = "//surveyor:surveyor_obstacles", executable = True, cfg = "exec"),
+    },
+)
+
+def _mast_survey_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".masts.json")
+    args = ctx.actions.args()
+    args.add("masts")
+    args.add("--osm", ctx.file.osm)
+    args.add("--name", ctx.attr.title)
+    args.add_joined("--nodes", ctx.attr.nodes, join_with = ",")
+    args.add_joined("--obstacles", ctx.attr.obstacles, join_with = ",")
+    args.add("--geoid18", ctx.file.geoid18)
+    args.add("--out", out)
+    args.add_all(ctx.files.lidar)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar,
+        outputs = [out],
+        mnemonic = "MastSurvey",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+mast_survey = rule(
+    implementation = _mast_survey_impl,
+    attrs = {
+        "title": attr.string(mandatory = True),
+        "nodes": attr.string_list(mandatory = True),
+        "obstacles": attr.string_list(mandatory = True),
+        "osm": attr.label(allow_single_file = True, mandatory = True),
+        "geoid18": attr.label(allow_single_file = True, mandatory = True),
+        "lidar": attr.label_list(allow_files = True, mandatory = True),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_masts", executable = True, cfg = "exec"),
+    },
+)
+
+def _lattice_masts_impl(ctx):
+    name = ctx.label.name
+    entry = ctx.actions.declare_file(name + ".landmark.json")
+    meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+    args = ctx.actions.args()
+    args.add("--survey", ctx.file.survey)
+    args.add("--entry", entry)
+    args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+    args.add_joined("--out", meshes, join_with = ",")
+    args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [ctx.file.survey],
+        outputs = [entry] + meshes,
+        mnemonic = "LatticeMasts",
+    )
+    return [
+        DefaultInfo(files = depset(meshes)),
+        OutputGroupInfo(entry = depset([entry])),
+        LandmarkInfo(entry = entry, meshes = meshes),
+    ]
+
+lattice_masts = rule(
+    implementation = _lattice_masts_impl,
+    attrs = {
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.1", "3.2"]),
+        "_modeller": attr.label(default = "//modeller:modeller_masts", executable = True, cfg = "exec"),
     },
 )

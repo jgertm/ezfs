@@ -2578,36 +2578,48 @@ struct Landmark {
     uniform: wgpu::Buffer,
     lines: Vec<crate::landmark::Line>,
     bind_group: wgpu::BindGroup,
-    /// A sphere that holds it, its centre from `origin`, m: which of the
-    /// cascades of the shadow maps it is drawn into.
+    /// Bounds of nearby triangles, for rejecting empty shadow draws.
+    caster_groups: Vec<CasterGroup>,
+}
+
+struct CasterGroup {
     centre: Vec3,
     radius: f32,
-    /// Twice the least reach of any of its cross-sections, m: no part
-    /// is thinner than that from any side, and in a cascade whose texels
-    /// are no larger nothing of it is faint.
     thinnest: f32,
+    widest: f32,
 }
 
-/// A sphere that holds a landmark's vertices, as they are before any is
-/// widened: its centre, from the mesh's origin, and its radius.
-fn landmark_bounds(vertices: &[crate::landmark::Vertex]) -> (Vec3, f32) {
-    let low = vertices.iter().map(|v| Vec3::from(v.position)).fold(Vec3::splat(f32::MAX), Vec3::min);
-    let high = vertices.iter().map(|v| Vec3::from(v.position)).fold(Vec3::splat(f32::MIN), Vec3::max);
-    if vertices.is_empty() {
-        return (Vec3::ZERO, 0.0);
+/// A single sphere around an airfield reaches the innermost shadow map
+/// even when every building misses it. Bin triangles by their centres,
+/// then enclose every vertex of every triangle in its bin. Bin width
+/// changes only how tightly the bounds fit, never what is drawn.
+fn caster_groups(mesh: &crate::landmark::Mesh) -> Vec<CasterGroup> {
+    let mut groups = HashMap::new();
+    for triangle in mesh.indices.chunks_exact(3) {
+        let vertices = [0, 1, 2].map(|i| &mesh.vertices[triangle[i] as usize]);
+        let points = vertices.map(|v| Vec3::from(v.position));
+        let centre = (points[0] + points[1] + points[2]) / 3.0;
+        let cell = (centre / shadow::CASCADE_REACH[0] as f32).floor().as_ivec3();
+        let (low, high, thinnest, widest) = groups.entry(cell).or_insert((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY), f32::INFINITY, 0.0_f32));
+        for (v, p) in vertices.into_iter().zip(points) {
+            *low = low.min(p);
+            *high = high.max(p);
+            let right = Vec3::from(v.reach_right);
+            let up = Vec3::from(v.reach_up);
+            // The thin axis lies in the section's plane. Its projected
+            // half-width is bounded by the diagonals above, and below by
+            // the smaller singular value of the two section axes.
+            let major = right.length().max(up.length());
+            let minor = if major > 0.0 { right.cross(up).length() / (right.length_squared() + up.length_squared()).sqrt() } else { 0.0 };
+            *thinnest = thinnest.min(2.0 * minor.min(v.place[2]));
+            let diameter = if minor == 0.0 { f32::INFINITY } else { 2.0 * (right + up).length().max((right - up).length()) };
+            *widest = widest.max(diameter);
+        }
     }
-    ((low + high) / 2.0, (high - low).length() / 2.0)
-}
-
-/// Twice the least reach of a landmark's cross-sections, m: how thin
-/// its thinnest part is seen from any side, at the least.
-fn landmark_thinnest(vertices: &[crate::landmark::Vertex]) -> f32 {
-    vertices
-        .iter()
-        .flat_map(|v| [Vec3::from(v.reach_right).length(), Vec3::from(v.reach_up).length()])
-        .filter(|&reach| reach > 0.0)
-        .fold(f32::MAX, f32::min)
-        * 2.0
+    groups
+        .into_values()
+        .map(|(low, high, thinnest, widest)| CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, thinnest, widest })
+        .collect()
 }
 
 /// A terrain tile on the GPU.
@@ -3593,9 +3605,7 @@ impl Renderer {
             }),
             uniform,
             lines: mesh.lines.clone(),
-            centre: landmark_bounds(&mesh.vertices).0,
-            radius: landmark_bounds(&mesh.vertices).1,
-            thinnest: landmark_thinnest(&mesh.vertices),
+            caster_groups: caster_groups(mesh),
         };
         self.landmarks.insert(key, landmark);
     }
@@ -4390,8 +4400,25 @@ impl Renderer {
             return drawn;
         };
         for landmark in view.casters.iter().filter_map(|key| self.landmarks.get(key)) {
-            let centre = (landmark.origin - view.camera_pos).as_vec3() + landmark.centre;
-            if !shadow::casts_into(&cascade, centre, landmark.radius) || (faint && landmark.thinnest >= cascade.texel as f32) {
+            let offset = (landmark.origin - view.camera_pos).as_vec3();
+            let texel = cascade.texel as f32;
+            let casts = landmark.caster_groups.iter().any(|group| {
+                let centre = offset + group.centre;
+                // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.
+                let covered = if faint { group.thinnest < texel && group.widest >= texel / 16.0 } else { group.widest >= 0.999 * texel };
+                covered
+                    && shadow::casts_into(&cascade, centre, group.radius + 4.0 * texel)
+                    && shadow::shadow_in_view(
+                        &cascade,
+                        centre,
+                        group.radius,
+                        view.sun.direction,
+                        view.camera_rot,
+                        (view.fov_y * 0.5).tan(),
+                        self.config.width as f32 / self.config.height as f32,
+                    )
+            });
+            if !casts {
                 continue;
             }
             pass.set_bind_group(1, &landmark.bind_group, &[]);

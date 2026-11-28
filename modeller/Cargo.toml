@@ -12,3 +12,10 @@ lights = { path = "../lights" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 session = { path = "../session" }
+landmark_format = { path = "../landmark/format" }
+mast_description = { path = "../landmark/mast/description" }
+mast_model = { path = "../landmark/mast" }
+
+[[bin]]
+name = "modeller_masts"
+path = "masts.rs"

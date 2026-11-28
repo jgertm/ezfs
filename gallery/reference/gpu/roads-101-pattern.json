@@ -2,19 +2,19 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
-    "driver": "NVIDIA 595.58.3.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1220572,
-  "draw_calls": 271,
+  "triangles": 1203838,
+  "draw_calls": 258,
   "memory_mib": 270,
   "bytes_written": 157861896,
   "overdraw": 1.921,
   "fragment_operations": 10713533804,
-  "shadow_triangles": 27584,
-  "shadow_draw_calls": 16,
+  "shadow_triangles": 10850,
+  "shadow_draw_calls": 3,
   "passes": [
     {
       "name": "sky view",
@@ -50,40 +50,40 @@
     },
     {
       "name": "shadow cascade 0",
-      "draw_calls": 2,
-      "triangles": 3104,
+      "draw_calls": 1,
+      "triangles": 2578,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 3,
-      "triangles": 3630,
+      "draw_calls": 1,
+      "triangles": 2578,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 3,
-      "triangles": 6746,
+      "draw_calls": 1,
+      "triangles": 5694,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 4,
-      "triangles": 7052,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 4,
-      "triangles": 7052,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -321,9 +321,9 @@
   "predicted": [
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
-      "measured": "2026-11-28T07:17:23.234Z",
-      "gpu_ms": 6.91,
-      "screen_gpu_ms": 11.65,
+      "measured": "2026-11-28T08:06:23.337Z",
+      "gpu_ms": 6.35,
+      "screen_gpu_ms": 10.98,
       "screen": [
         1920,
         1080
@@ -332,9 +332,9 @@
     },
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
-      "measured": "2026-11-28T07:35:17.704Z",
-      "gpu_ms": 6.9,
-      "screen_gpu_ms": 11.64,
+      "measured": "2026-11-28T08:34:11.498Z",
+      "gpu_ms": 6.36,
+      "screen_gpu_ms": 10.97,
       "screen": [
         1920,
         1080

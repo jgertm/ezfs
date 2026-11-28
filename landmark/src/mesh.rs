@@ -120,7 +120,9 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 10;
+    pub const COUNT: u8 = 12;
+    pub const AVIATION_ORANGE: u8 = 10;
+    pub const AVIATION_WHITE: u8 = 11;
 }
 
 /// The colours of a painted line.
