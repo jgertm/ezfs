@@ -17,6 +17,7 @@ use std::net::TcpStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
@@ -45,6 +46,19 @@ const SOFTWARE_WEBGPU: &[&str] = &[
 /// developer features give timestamp queries as the GPU writes them,
 /// not rounded to 0.1 ms, for the clips' GPU times (`gallery::Speed`);
 /// they change nothing that is drawn.
+///
+/// Dawn is told not to suballocate (its toggle
+/// `disable_resource_suballocation`, in `src/dawn/native/Toggles.cpp`,
+/// given by Chrome's switch `--enable-dawn-features`). Suballocating,
+/// Dawn's Vulkan backend puts each resource of up to 4 MiB in a buddy
+/// heap (`kMaxSizeForSubAllocation`,
+/// `src/dawn/native/vulkan/ResourceMemoryAllocatorVk.cpp`), a block of
+/// a power of two: a terrain tile's 0.65 MiB took 1 MiB. And measured
+/// on the worker, the GPU memory of a page that suballocated only rose,
+/// to its peak, and stayed there; without, each resource is an
+/// allocation of its own, and freed when it is. A batch of the gallery
+/// peaked at 894 MiB with it and at 713 MiB without (2026-11-28). Where
+/// memory is placed changes nothing that is drawn.
 const GPU_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
@@ -53,6 +67,7 @@ const GPU_WEBGPU: &[&str] = &[
     "--ignore-gpu-blocklist",
     "--disable-vulkan-surface",
     "--enable-webgpu-developer-features",
+    "--enable-dawn-features=disable_resource_suballocation",
 ];
 
 /// The most CPUs one Chrome on the GPU worker is given. Chrome sizes its
@@ -210,6 +225,40 @@ pub struct Chrome {
     /// What the page wrote to the console and the exceptions it threw,
     /// oldest first.
     pub console: Vec<String>,
+    /// With `PEAK_MARK` set on the worker, the most GPU memory this
+    /// Chrome's GPU process has held, MiB: see `watch_gpu`.
+    peak: Option<Arc<AtomicU64>>,
+}
+
+/// Set in a test's environment (`--test_env=FLIGHTSIM_GPU_PEAK=1`), each
+/// Chrome on the worker follows its GPU process's memory as it runs and
+/// says the most it held as it ends: what the worker's rule of memory
+/// for an action (tools/keeper/src/setup.sh) is measured by. Off
+/// otherwise: it runs `nvidia-smi` ten times a second.
+pub const PEAK_MARK: &str = "FLIGHTSIM_GPU_PEAK";
+
+/// Follows the GPU memory of process `pid`, as `nvidia-smi` gives it,
+/// from a thread of its own, until the counter returned is dropped.
+fn watch_gpu(pid: u64) -> Arc<AtomicU64> {
+    let peak = Arc::new(AtomicU64::new(0));
+    let most = Arc::downgrade(&peak);
+    thread::spawn(move || {
+        while let Some(most) = most.upgrade() {
+            let said = Command::new("nvidia-smi").args(["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"]).output();
+            let used = said.ok().and_then(|said| {
+                String::from_utf8_lossy(&said.stdout).lines().find_map(|line| {
+                    let (p, mib) = line.split_once(", ")?;
+                    (p.trim() == pid.to_string()).then(|| mib.trim().parse::<u64>().ok()).flatten()
+                })
+            });
+            if let Some(used) = used {
+                most.fetch_max(used, Ordering::Relaxed);
+            }
+            drop(most);
+            thread::sleep(Duration::from_millis(100));
+        }
+    });
+    peak
 }
 
 fn other(message: impl Into<String>) -> io::Error {
@@ -427,6 +476,7 @@ impl Chrome {
             renderer,
             given,
             console: Vec::new(),
+            peak: None,
         };
         let targets = chrome.call("Target.getTargets", json!({}))?;
         let page = targets["targetInfos"]
@@ -444,6 +494,11 @@ impl Chrome {
             .to_string();
         chrome.call("Runtime.enable", json!({}))?;
         chrome.call("Page.enable", json!({}))?;
+        if renderer == Renderer::Gpu && env::var_os(PEAK_MARK).is_some() {
+            let info = chrome.browser_devtools("SystemInfo.getProcessInfo", json!({}))?;
+            let gpu = info["processInfo"].as_array().into_iter().flatten().find(|p| p["type"] == "GPU").and_then(|p| p["id"].as_u64());
+            chrome.peak = Some(watch_gpu(gpu.ok_or_else(|| other(format!("Chrome has no GPU process: {info}")))?));
+        }
         Ok(chrome)
     }
 
@@ -547,6 +602,15 @@ impl Chrome {
     /// A DevTools command by name, for what has no method here: its result.
     pub fn devtools(&mut self, method: &str, params: Value) -> io::Result<Value> {
         self.call(method, params)
+    }
+
+    /// A DevTools command to the browser rather than to the page
+    /// (`SystemInfo`, `Tracing`): its result.
+    pub fn browser_devtools(&mut self, method: &str, params: Value) -> io::Result<Value> {
+        let session = std::mem::take(&mut self.session);
+        let result = self.call(method, params);
+        self.session = session;
+        result
     }
 
     /// Runs `script` in every page loaded from now on, before the page's
@@ -842,6 +906,9 @@ impl Drop for Chrome {
                     Ok(said) => eprintln!("{what}: {}", String::from_utf8_lossy(&said.stdout).trim().replace('\n', "; ")),
                     Err(e) => eprintln!("{what}: nvidia-smi: {e}"),
                 }
+            }
+            if let Some(peak) = self.peak.take() {
+                eprintln!("This Chrome's GPU process held at most {} MiB", peak.load(Ordering::Relaxed));
             }
         }
         // A Chrome that compiled for the GPU what it was not given
