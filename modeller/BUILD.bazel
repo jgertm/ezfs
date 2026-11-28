@@ -111,11 +111,31 @@ rust_binary(
     name = "modeller_halls",
     srcs = ["halls.rs"],
     crate_root = "halls.rs",
+    rustc_flags = ["--check-cfg=cfg(port_terminal)"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
         "//landmark/hall",
+        "@crates//:serde",
+        "//laps",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_binary(
+    name = "modeller_ports",
+    srcs = ["halls.rs"],
+    crate_root = "halls.rs",
+    rustc_flags = ["--cfg=port_terminal", "--check-cfg=cfg(port_terminal)"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//landmark/hall",
+        "//landmark/gantry",
         "@crates//:serde",
         "//laps",
         "@crates//:clap",

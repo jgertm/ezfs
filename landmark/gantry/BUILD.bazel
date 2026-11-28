@@ -1,0 +1,10 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+rust_library(
+    name = "gantry",
+    crate_name = "gantry",
+    srcs = ["lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//landmark/format", "@crates//:glam", "@crates//:serde"],
+)

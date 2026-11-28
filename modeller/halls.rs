@@ -74,6 +74,10 @@ fn main() -> Result<(), String> {
                 part.roof_surface.material(),
             );
         }
+        #[cfg(port_terminal)]
+        for crane in &array.cranes {
+            gantry::build(&mut shell, array.plan, crane);
+        }
         let model = landmark_format::occlusion::bake(&shell);
         let bytes = model.encode();
         fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;
@@ -135,6 +139,8 @@ struct Hall {
     attribution: String,
     map_credit: String,
     parts: Vec<Vault>,
+    #[cfg(port_terminal)]
+    cranes: Vec<gantry::Gantry>,
 }
 
 #[derive(serde::Deserialize)]

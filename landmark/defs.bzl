@@ -719,3 +719,13 @@ halls = rule(
         "_modeller": attr.label(default = "//modeller:modeller_halls", executable = True, cfg = "exec"),
     },
 )
+
+port_terminal = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
+        "_mnemonic": attr.string(default = "PortTerminal"),
+        "_modeller": attr.label(default = "//modeller:modeller_ports", executable = True, cfg = "exec"),
+    },
+)
