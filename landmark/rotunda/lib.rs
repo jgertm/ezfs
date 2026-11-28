@@ -16,6 +16,14 @@ pub struct Edge {
 
 pub fn revolve(model: &mut Model, plan: &Plan, centre: DVec3, section: &[Edge]) {
     let radius = section.iter().flat_map(|e| [e.from[0], e.to[0]]).fold(0., f64::max);
+    // Chord sagitta <= the positional tolerance at this level.
+    let sectors = (std::f64::consts::PI / (1. - (model.tolerance as f64 / radius).min(1.)).acos()).ceil().max(3.) as usize;
+    revolve_faceted(model, plan, centre, section, sectors);
+}
+
+/// A regular polygonal tower (e.g. an octagonal lighthouse).
+pub fn revolve_faceted(model: &mut Model, plan: &Plan, centre: DVec3, section: &[Edge], sectors: usize) {
+    let radius = section.iter().flat_map(|e| [e.from[0], e.to[0]]).fold(0., f64::max);
     let height = section.iter().flat_map(|e| [e.from[1].abs(), e.to[1].abs()]).fold(0., f64::max);
     let mut vertices = Vec::new();
     let mut edges = Vec::new();
@@ -36,8 +44,6 @@ pub fn revolve(model: &mut Model, plan: &Plan, centre: DVec3, section: &[Edge]) 
         }
         edges.push([start + 1, start]);
     }
-    // Chord sagitta <= the positional tolerance at this level.
-    let sectors = (std::f64::consts::PI / (1. - (model.tolerance as f64 / radius).min(1.)).acos()).ceil().max(3.) as usize;
     let rings = (0..=sectors).map(|i| {
         let angle = std::f64::consts::TAU * (i % sectors) as f64 / sectors as f64;
         let (s, c) = angle.sin_cos();

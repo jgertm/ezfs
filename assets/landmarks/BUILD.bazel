@@ -8,6 +8,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "alcatraz_map": "37.824,-122.427,37.830,-122.419",
         "apple_park_map": "37.328,-122.013,37.339,-122.004",
         "bay_bridge_map": "37.782,-122.397,37.826,-122.323",
         "cow_palace_map": "37.704,-122.423,37.710,-122.415",
@@ -114,6 +115,8 @@ landmark_index(
         ":apple_park",
         ":salesforce_tower",
         ":cow_palace",
+        ":alcatraz_cellhouse",
+        ":alcatraz_towers",
         ":pier80",
         ":oakland_frames",
         ":oakland_booms",
@@ -126,7 +129,7 @@ landmark_index(
         "//assets/airports:ksql",
     ],
     # The lights of the region's obstacles.
-    lights = [":obstacles", "//assets/bridges:san_mateo.lights.json"],
+    lights = [":obstacles", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json"],
     visibility = ["//visibility:public"],
 )
 
@@ -445,4 +448,40 @@ rust_test(
     data = [":landmarks", ":oakland.survey.json", ":oakland.pavement.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+osm_extract(name = "alcatraz_map")
+
+genrule(
+    name = "alcatraz_cellhouse_survey",
+    srcs = [":alcatraz_map", "@noaa_lidar//:golden_2010_alcatraz", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["alcatraz_cellhouse.survey.json"],
+    tools = ["//surveyor:surveyor_halls"],
+    cmd = "$(location //surveyor:surveyor_halls) --map $(location :alcatraz_map) --roof-surface roofing --way 128245373 --ruin 27996789 --attribution '2010 Golden Gate lidar, USGS and San Francisco State University via NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:golden_2010_alcatraz)",
+    tags = ["cpu:8"],
+)
+
+halls(name = "alcatraz_cellhouse", survey = ":alcatraz_cellhouse_survey", tags = ["cpu:8"])
+
+
+# USCG Light List vol. VI, 4315, Fl W 5s, nominal 20 nautical miles.
+# https://navcen.uscg.gov/sites/default/files/pdf/lightLists/LightList_V6_2025.pdf
+# Capacity: https://www.nps.gov/alca/learn/historyculture/alcatraz-water-tower.htm
+genrule(
+    name = "alcatraz_tower_survey",
+    srcs = [":alcatraz_map", "@noaa_lidar//:golden_2010_alcatraz", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["alcatraz_towers.survey.json", "alcatraz.lights.json"],
+    tools = ["//surveyor:surveyor_round_towers"],
+    cmd = "$(location //surveyor:surveyor_round_towers) --map $(location :alcatraz_map) --lighthouse 99202294 --tank 660870452 --range-nm 20 --period 5 --capacity-gallons 250000 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $(location alcatraz_towers.survey.json) --lights $(location alcatraz.lights.json) $(locations @noaa_lidar//:golden_2010_alcatraz)",
+)
+
+rotundas(name = "alcatraz_towers", survey = ":alcatraz_towers.survey.json", tolerances = ["0.15", "1.5", "6.4"], tags = ["cpu:8"])
+
+rust_test(
+    name = "alcatraz_test",
+    size = "small",
+    srcs = ["alcatraz_test.rs"],
+    data = [":landmarks", ":alcatraz.lights.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam"],
 )

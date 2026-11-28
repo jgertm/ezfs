@@ -1,7 +1,9 @@
 //! Measure the vertical section of a mapped building in a lidar cloud.
 mod datum;
 mod lidar;
+mod local_cloud;
 mod nadcon;
+mod ruins;
 
 use clap::Parser;
 use geodesy::Geodetic;
@@ -15,6 +17,9 @@ struct Args {
     map: PathBuf,
     #[arg(long)]
     way: i64,
+    /// Add the measured standing walls of a neighbouring roofless building.
+    #[arg(long)]
+    ruin: Option<i64>,
     #[arg(long)]
     geoid18: PathBuf,
     #[arg(long)]
@@ -34,7 +39,7 @@ struct Args {
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(args.map).map_err(|e| e.to_string())?)?;
+    let map = Extract::from_json(&fs::read_to_string(&args.map).map_err(|e| e.to_string())?)?;
     let way = map.way(args.way).ok_or("missing building")?;
     let mut boundary = map.line(way).ok_or("incomplete building")?;
     if boundary.first() != boundary.last() || boundary.len() < 4 {
@@ -61,49 +66,19 @@ fn main() -> Result<(), String> {
         .map(|&p| DVec2::from_array(p).abs())
         .fold(DVec2::ZERO, DVec2::max)
         + DVec2::splat(10.);
-    let survey = lidar::within(
+    let returns = local_cloud::measured(
         &args.lidar,
         &plan,
         [-extent.x, -extent.y, extent.x, extent.y],
         &args.geoid18,
+        &args.nadcon,
     )?;
-    let mut adjustment = nadcon::Adjustment::open(&args.nadcon)?;
-    let geoid = source::load(
-        &args.geoid18,
-        source::Bounds {
-            south: mean.x - 0.1,
-            north: mean.x + 0.1,
-            west: mean.y - 0.1,
-            east: mean.y + 0.1,
-        },
-    )?
-    .ok_or("arena outside GEOID18")?;
     let mut ground = Vec::new();
     let mut building = Vec::new();
-    for r in &survey.returns {
-        let mut g = Geodetic {
-            lat: r.lat,
-            lon: r.lon,
-            height: r.height,
-        };
-        if survey.adjustment == datum::Nad83::Nsrs2007 {
-            // The common reader has provisionally treated these coordinates as
-            // 2011. Recover the survey latitude, longitude and NAVD88 height.
-            let raw = geodesy::wgs84_to_nad83(g);
-            let (lat, lon) = (raw.lat.to_degrees(), raw.lon.to_degrees());
-            let navd88 = raw.height - geoid.at(lat, lon).ok_or("outside GEOID18")?;
-            let (lat, lon) = adjustment.horizontal(lat, lon)?;
-            // GEOID18 gives a 2011 ellipsoid height directly from NAVD88.
-            g = geodesy::nad83_to_wgs84(Geodetic::from_degrees(
-                lat,
-                lon,
-                navd88 + geoid.at(lat, lon).ok_or("outside GEOID18")?,
-            ));
-        }
-        let p = project(g);
-        if r.class == lidar::class::GROUND {
+    for (class, p) in returns {
+        if class == lidar::class::GROUND {
             ground.push(p.z);
-        } else if !matches!(r.class, 7 | 9 | 18) && inside(&polygon, p.truncate()) {
+        } else if !matches!(class, 7 | 9 | 18) && inside(&polygon, p.truncate()) {
             building.push(p);
         }
     }
@@ -205,7 +180,12 @@ fn main() -> Result<(), String> {
         profile.insert(0, [profile[0][0] - 1., profile[0][1]]);
         parts.push(serde_json::json!({"ends":end_positions,"base":base,"section":profile,"roof_surface":args.roof_surface}));
     }
-    let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":[way.id],"osm_relations":[],"map_credit":map.attribution,"attribution":args.attribution,"plan":plan,"parts":parts});
+    let mut ways = vec![way.id];
+    if let Some(id) = args.ruin {
+        parts.extend(ruins::walls(&args, &map, id, &plan)?);
+        ways.push(id);
+    }
+    let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":ways,"osm_relations":[],"map_credit":map.attribution,"attribution":args.attribution,"plan":plan,"parts":parts});
     fs::write(
         args.out,
         serde_json::to_vec(&data).map_err(|e| e.to_string())?,

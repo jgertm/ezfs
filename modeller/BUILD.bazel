@@ -85,6 +85,7 @@ rust_binary(
     deps = [
         "//landmark/format",
         "//landmark/rotunda",
+        "//landmark/gantry",
         "@crates//:serde",
         "//laps",
         "@crates//:clap",

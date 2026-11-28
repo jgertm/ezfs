@@ -136,8 +136,17 @@ rust_binary(
 
 rust_binary(
     name = "surveyor_halls",
-    srcs = ["src/halls.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs"],
+    srcs = ["src/halls.rs", "src/ruins.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
     crate_root = "src/halls.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + ["@crates//:tiff"],
+)
+
+rust_binary(
+    name = "surveyor_round_towers",
+    srcs = ["src/round_towers.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
+    crate_root = "src/round_towers.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = DEPS + ["@crates//:tiff"],

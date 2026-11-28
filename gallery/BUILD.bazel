@@ -1061,6 +1061,18 @@ name = "golden-gate-marine",
             time = "19:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "alcatraz",
+            title = "Alcatraz from the north-east",
+            about = "The water tower, cellhouse and lighthouse along the crest, with San Francisco across the water.",
+            lat = 37.8302,
+            lon = -122.4206,
+            agl = 85,
+            heading = 208,
+            pitch = -9,
+            time = "15:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

@@ -157,6 +157,9 @@ pub enum Fixture {
     /// Measured IES zonal flux, combined over all azimuths: lumens in
     /// 0–30, 30–60, 60–80, 80–90, 90–100 and 100–180 degrees from nadir.
     ZonalRoadway { flux: [f32; 6], kelvin: f32 },
+    /// A white DCB-24 marine beacon. Nominal range is in nautical miles
+    /// at 10 NM meteorological visibility (IALA R0202).
+    Dcb24 { range_nm: f32, flash: Flash },
     /// A fixed bridge's navigation light, 33 CFR 118.65: green all
     /// round under the middle of a channel's span, or red over the half
     /// its axis points into, at a pier or the channel's edge.
@@ -230,7 +233,7 @@ impl Fixture {
     /// `OBSTRUCTION_SWITCH`. A light that is always on never switches.
     pub fn switch(&self) -> [f64; 2] {
         match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon => AIRPORT_SWITCH,
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
             Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
@@ -244,6 +247,7 @@ impl Fixture {
         let all = |f: Flash| [Some(f); 3];
         match *self {
             Fixture::Reil => all(REIL_FLASH),
+            Fixture::Dcb24 { flash, .. } => all(flash),
             // A beam sweeps past twice a turn, white and green: each its
             // own flash, once a turn (`mean` takes both).
             Fixture::Beacon => all(Flash { period: BEACON_TURN, duration: BEACON_FLASH }),
@@ -319,7 +323,7 @@ impl Fixture {
             Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge => 0.06,
             Fixture::Reil => 0.1,
             Fixture::Papi { .. } => 0.2,
-            Fixture::Beacon => 0.3,
+            Fixture::Beacon | Fixture::Dcb24 { .. } => 0.3,
             Fixture::L810 | Fixture::L810Flashing => 0.08,
             Fixture::L864 | Fixture::L865 | Fixture::L864L865 => 0.2,
             Fixture::L856 | Fixture::L856L864 => 0.4,
@@ -398,6 +402,23 @@ impl Fixture {
                 // Green 0.15 of the white (the note under table 1).
                 let green = if (turn - 0.5).rem_euclid(1.0) < width { Colour::AviationGreen.rgb() * (0.15 * drawn) as f32 } else { Vec3::ZERO };
                 Modes::night_only(white + green)
+            }
+            Fixture::Dcb24 { range_nm, flash } => {
+                // IALA R0202, Allard's law: the nighttime threshold is
+                // 0.2 microlux, with 5% transmission over the visibility distance.
+                let miles = f64::from(range_nm);
+                let effective = 2e-7 * (1852. * miles).powi(2) / 0.05_f64.powf(miles / 10.);
+                // USCG Aids to Navigation Manual – Technical, M16500.3A,
+                // table 6-13. Continue the log slope of the measured outer
+                // beam beyond its 15% point. Off-axis light falls rapidly.
+                let elevation = el.abs();
+                let vertical = if elevation <= 2.3 {
+                    0.5_f64.powf((elevation / 2.3).powi(2))
+                } else {
+                    0.5 * 0.3_f64.powf((elevation - 2.3) / 0.6)
+                };
+                let peak = shown(effective * vertical, flash.duration).0;
+                Modes::night_only(INCANDESCENT.rgb() * if flash.showing(utc, phase) { peak as f32 } else { 0. })
             }
             Fixture::L810 => Modes::twilight_and_night(Colour::AviationRed.rgb() * (32.5 * l810_vertical(el)) as f32),
             Fixture::L810Flashing => {

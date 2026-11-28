@@ -2195,6 +2195,19 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Alcatraz.** The cellhouse roof is a measured transverse section repeated
+  along its ridge. The warden’s ruined house has an open courtyard and
+  measured wall crests. Its masonry is represented as 45 cm thick. Window
+  openings, lettering on the water tank and the lighthouse finial are
+  unresolved. Tank braces have representative widths and orientation.
+  The hidden tank bottom is a half-ellipsoid fitted to nominal capacity,
+  assuming water reaches the eaves. The lighthouse uses its listed white
+  flash and nominal range, an assumed half-second pulse and the DCB-24 vertical
+  beam from the Coast Guard’s technical manual (table 6-13). Temporary changes
+  to the aid are outside this fixed scene. Dock buildings use the regional
+  height and roof rules. The regional tile includes Building 64 and the
+  powerhouse. Some footprints are represented by their mapped building parts.
+
 - **Ordinary buildings** (Buildings, below). They are not obstacles: the
   flight model's ground is the terrain alone, and an aircraft flies
   through them. Only four level-10 tiles have them yet, over San
@@ -3741,6 +3754,35 @@ The dimensional test uses the published S57-73 replacement specification
 and a synthetic pedestal. It checks the computed mounting diameter against
 the separately specified base diameter.
 [Exterior dimensions, Annex B](https://buyandsell.gc.ca/cds/public/2022/01/18/0afb1f5e22b745f4a0dd9184055b72d8/radome_buy_sell_fr.pdf#page=30).
+
+### Alcatraz
+
+The 2010 Golden Gate survey covers the crest and both towers in tile 0986.
+NADCON5 converts its NAD 83(NSRS2007) horizontal coordinates to NAD 83(2011).
+GEOID18 converts NAVD 88 heights to ellipsoidal heights before the transformation
+to WGS 84. The hall survey measures the mapped cellhouse and the remaining
+walls of the warden’s house. The buildings layer supplies the dining hall,
+administration block and buildings along the dock, including Building 64 and
+the powerhouse.
+
+The tower survey uses the mapped outlines to find the two caps. The tank
+roof is 8.7 m from its mapped centre. Levels of concentrated lidar returns
+locate the tank walkway, cross ties, roof and the lighthouse gallery and
+lantern. The towers rise 30.8 and 27.7 m respectively above the surrounding
+ground returns. The National Park Service describes the water tower as
+94 feet (28.7 m) tall and the lighthouse as 95 feet (29.0 m). The survey
+measures local ground to cap and does not resolve the foundations or finial.
+The tank holds 250,000 US gallons. The landmark owns the four mapped
+structures through its two build-time ownership files.
+[Water tower](https://www.nps.gov/places/000/alcatraz-water-tower.htm),
+[lighthouse](https://www.nps.gov/places/000/alcatraz-lighthouse.htm),
+[water tank rehabilitation](https://www.nps.gov/alca/learn/historyculture/alcatraz-water-tower.htm).
+
+Alcatraz Light (LLNR 4315) stands between the surveyed gallery and the cap.
+A white flash repeats every five seconds. The lights model converts its
+20-nautical-mile nominal range to effective intensity using Allard’s law.
+[US Coast Guard Light List, volume VI](https://navcen.uscg.gov/sites/default/files/pdf/lightLists/LightList_V6_2025.pdf#page=29),
+[IALA R0202](https://www.iala.int/product/r0202/).
 
 ### Port of Oakland
 

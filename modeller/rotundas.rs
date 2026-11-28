@@ -60,7 +60,7 @@ fn main() -> Result<(), String> {
     let extent = (high - low) / 2.0;
     let radius = extent.length();
     let tile = index::owner(centre, radius);
-    let thickness = array.roofs.iter().map(|r| r.top - r.ground).fold(0.0, f64::max);
+    let thickness = array.roofs.iter().map(|r| r.top - r.ground).chain(array.towers.iter().map(|t| t.height)).fold(0.0, f64::max);
     let entry_data = Entry {
         name: array.name,
         attribution: vec![array.attribution, array.map_credit],
@@ -99,10 +99,25 @@ struct Campus {
     name: String,
     attribution: String,
     plan: Plan,
+    #[serde(default)]
+    towers: Vec<Tower>,
+    #[serde(default)]
     roofs: Vec<Roof>,
+    #[serde(default)]
     trees: Vec<[f64; 5]>,
+    #[serde(default)]
     pond: Vec<DVec2>,
     map_credit: String,
+}
+
+#[derive(Deserialize)]
+struct Tower {
+    base: DVec3,
+    height: f64,
+    facets: Option<usize>,
+    surfaces: Vec<([f64; 2], [f64; 2], u8)>,
+    /// Endpoints, width and the largest tolerance that resolves the member.
+    struts: Vec<(DVec3, DVec3, f64, f64)>,
 }
 
 fn model(campus: &Campus, tolerance: f64) -> Model {
@@ -166,22 +181,40 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
     }
     // Duck Pond is mapped as a nearly circular body of water. Preserve its
     // mapped centre and area; the terrain supplies its surroundings.
-    let shore = &campus.pond;
-    let area = shore.windows(2).map(|w| w[0].perp_dot(w[1])).sum::<f64>() / 2.;
-    let centre = shore.windows(2).map(|w| (w[0] + w[1]) * w[0].perp_dot(w[1])).sum::<DVec2>() / (6. * area);
-    let radius = (area.abs() / std::f64::consts::PI).sqrt();
-    revolve(
-        &mut m,
-        &campus.plan,
-        centre.extend(campus.roofs[0].ground),
-        &[edge([radius, 0.05], [0., 0.05], material::POND)],
-    );
+    if !campus.pond.is_empty() {
+        let shore = &campus.pond;
+        let area = shore.windows(2).map(|w| w[0].perp_dot(w[1])).sum::<f64>() / 2.;
+        let centre = shore.windows(2).map(|w| (w[0] + w[1]) * w[0].perp_dot(w[1])).sum::<DVec2>() / (6. * area);
+        let radius = (area.abs() / std::f64::consts::PI).sqrt();
+        revolve(
+            &mut m,
+            &campus.plan,
+            centre.extend(campus.roofs[0].ground),
+            &[edge([radius, 0.05], [0., 0.05], material::POND)],
+        );
+    }
     for &[x, y, z, h, r] in &campus.trees {
         if r < tolerance {
             continue;
         }
         let section = [edge([0., 0.], [r, h / 2.], material::FOLIAGE), edge([r, h / 2.], [0., h], material::FOLIAGE)];
         revolve(&mut m, &campus.plan, DVec3::new(x, y, z), &section);
+    }
+    for t in &campus.towers {
+        let section: Vec<_> = t.surfaces.iter().map(|&(a, b, mat)| edge(a, b, mat)).collect();
+        if let Some(facets) = t.facets {
+            rotunda::revolve_faceted(&mut m, &campus.plan, t.base, &section, facets);
+        } else {
+            revolve(&mut m, &campus.plan, t.base, &section);
+        }
+        let mut member = gantry::members(&mut m, campus.plan.east(), campus.plan.up(), tolerance, material::PAINTED_METAL);
+        for &(start, end, width, separation) in &t.struts {
+            let a = campus.plan.position(t.base + start);
+            let b = campus.plan.position(t.base + end);
+            if separation >= tolerance && a.distance(b) >= tolerance {
+                member(a, b, width, width);
+            }
+        }
     }
     m
 }
