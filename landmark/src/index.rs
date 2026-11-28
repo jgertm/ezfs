@@ -247,14 +247,34 @@ pub struct Cell {
 
 /// The cells of a list of landmarks, the root first.
 pub fn cells(landmarks: &[Entry]) -> Vec<Cell> {
+    let filed: Vec<Filed> = landmarks
+        .iter()
+        .map(|e| Filed { tile: TileId { level: e.tile[0] as u8, x: e.tile[1], y: e.tile[2] }, centre: e.centre(), radius: e.radius, thickness: e.thickness })
+        .collect();
+    cells_of(&filed)
+}
+
+/// Something filed in a tile of the loose quadtree: a landmark, or a
+/// group of lights.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Filed {
+    pub tile: TileId,
+    pub centre: DVec3,
+    pub radius: f64,
+    pub thickness: f64,
+}
+
+/// The cells of anything filed in the loose quadtree, the root first:
+/// a cell's `landmarks` are then the numbers of the things in `filed`.
+pub fn cells_of(filed: &[Filed]) -> Vec<Cell> {
     use std::collections::{BTreeMap, BTreeSet};
+    let landmarks = filed;
     // Each tile on the way down to a landmark's: what is filed in it and
     // the tiles under it on the way.
     let mut tiles: BTreeMap<TileId, (BTreeSet<TileId>, Vec<u32>)> = BTreeMap::new();
     let mut tops = BTreeSet::new();
     for (n, entry) in landmarks.iter().enumerate() {
-        let [level, x, y] = entry.tile;
-        let id = TileId { level: level as u8, x, y };
+        let id = entry.tile;
         tiles.entry(id).or_default().1.push(n as u32);
         for up in (0..id.level).rev() {
             tiles.entry(id.ancestor(up)).or_default().0.insert(id.ancestor(up + 1));
@@ -285,7 +305,7 @@ pub fn cells(landmarks: &[Entry]) -> Vec<Cell> {
     let root = build(&tiles, None, tops.into_iter().collect(), Vec::new());
     // Flattened, each cell before those under it; its sphere and
     // thickness from what is in it.
-    fn flatten(built: &Built, landmarks: &[Entry], out: &mut Vec<Cell>) -> u32 {
+    fn flatten(built: &Built, landmarks: &[Filed], out: &mut Vec<Cell>) -> u32 {
         let at = out.len();
         out.push(Cell { tile: None, centre: [0.0; 3], radius: 0.0, thickness: 0.0, cells: Vec::new(), landmarks: built.landmarks.clone() });
         let cells: Vec<u32> = built.cells.iter().map(|c| flatten(c, landmarks, out)).collect();
@@ -294,7 +314,7 @@ pub fn cells(landmarks: &[Entry]) -> Vec<Cell> {
             .iter()
             .map(|&n| {
                 let e = &landmarks[n as usize];
-                (e.centre(), e.radius, e.thickness)
+                (e.centre, e.radius, e.thickness)
             })
             .chain(cells.iter().map(|&c| {
                 let c = &out[c as usize];
@@ -397,6 +417,62 @@ impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
         match item {
             Item::Cell(_) => None,
             Item::Landmark(n) => Some((n as usize, level)),
+        }
+    }
+}
+
+/// Things filed in the loose quadtree, and their cells, as the scene's
+/// traversal walks them: each thing a node of its own, drawn whole and
+/// always ready, which the traversal returns by its number in `filed`.
+pub struct Filing<'a> {
+    pub cells: &'a [Cell],
+    pub filed: &'a [Filed],
+}
+
+impl scene::Tree for Filing<'_> {
+    type Id = Item;
+    type Draw = usize;
+
+    fn roots(&self, out: &mut Vec<Item>) {
+        if !self.cells.is_empty() {
+            out.push(Item::Cell(0));
+        }
+    }
+
+    fn node(&self, item: Item) -> scene::Node {
+        let (centre, radius, thickness, levels, error) = match item {
+            Item::Cell(n) => {
+                let c = &self.cells[n as usize];
+                (DVec3::from_array(c.centre), c.radius, c.thickness, 0, f64::INFINITY)
+            }
+            Item::Landmark(n) => {
+                let f = &self.filed[n as usize];
+                (f.centre, f.radius, f.thickness, 1, 0.0)
+            }
+        };
+        scene::Node { volume: Some(scene::Volume::sphere(centre, radius)), error, thickness, refine: scene::Refine::Add, levels }
+    }
+
+    fn children(&self, item: Item, out: &mut Vec<Item>) {
+        if let Item::Cell(n) = item {
+            let cell = &self.cells[n as usize];
+            out.extend(cell.landmarks.iter().map(|&n| Item::Landmark(n)));
+            out.extend(cell.cells.iter().map(|&n| Item::Cell(n)));
+        }
+    }
+
+    fn status(&self, _item: Item, _level: usize) -> scene::Status {
+        scene::Status::Ready
+    }
+
+    fn tolerance(&self, _item: Item, _level: usize) -> f64 {
+        0.0
+    }
+
+    fn draw(&self, item: Item, _level: usize, _parts: u64) -> Option<usize> {
+        match item {
+            Item::Cell(_) => None,
+            Item::Landmark(n) => Some(n as usize),
         }
     }
 }

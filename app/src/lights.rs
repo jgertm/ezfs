@@ -1,7 +1,9 @@
 //! Lights drawn as points, in the browser: the landmarks' and the
 //! region's sets of lights, fetched as the page starts, and the
-//! aircraft's own. Each frame every light near enough to be seen is
-//! asked what it sends towards the camera (`lights::seen`), and the
+//! aircraft's own. Each frame the lights near enough to be seen are
+//! found with the scene's traversal, through groups of them filed in the
+//! loose quadtree the landmarks are (`landmark::index::cells_of`), and
+//! each is asked what it sends towards the camera (`lights::seen`); the
 //! renderer draws it (`render::Lamp`, shaders/lights.wgsl).
 //!
 //! A light that stands on the ground (an airport's) is put on the
@@ -13,7 +15,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::{DQuat, DVec3};
-use landmark::index::Index;
+use landmark::index::{self, Index};
 use render::{Lamp, Spot};
 use sim::geodesy;
 use wasm_bindgen::JsValue;
@@ -38,6 +40,11 @@ struct Placed {
 #[derive(Default)]
 pub struct Lights {
     placed: Vec<Placed>,
+    /// The lights in groups, one to a tile of `GROUP_LEVEL`: what each
+    /// holds of `placed`, and where; and the cells of the groups.
+    groups: Vec<Vec<u32>>,
+    filed: Vec<index::Filed>,
+    cells: Vec<index::Cell>,
     /// Sets on their way.
     in_flight: usize,
     /// The roadway lights of landmarks that have arrived and are not yet
@@ -52,6 +59,14 @@ pub type Shared = Rc<RefCell<Lights>>;
 /// seen across the earth's curve from the heights flown.
 const FARTHEST: f64 = 400_000.0;
 
+/// The level of the tiles lights are grouped in: 0.35 degrees, 39 km
+/// from south to north, a tenth of `FARTHEST`.
+const GROUP_LEVEL: u8 = 9;
+
+/// How far a light on the ground may be from the ellipsoid, m, before it
+/// is put on the ground the page draws: as `terrain_view::RELIEF`.
+const RELIEF: f64 = 9000.0;
+
 /// A light that sends less than this to the eye, lx, is not drawn: a
 /// fortieth of a star of the sixth magnitude, which the renderer could
 /// not show.
@@ -63,6 +78,7 @@ impl Lights {
     }
 
     fn add(&mut self, set: lights::Set) {
+        let first = self.placed.len();
         for light in set.lights {
             let at = DVec3::from_array(light.at);
             let g = geodesy::from_ecef(at);
@@ -77,13 +93,42 @@ impl Lights {
                 phase: light.phase,
             });
         }
+        if self.placed.len() > first {
+            self.group();
+        }
+    }
+
+    /// Files the lights in groups, and the groups in cells.
+    fn group(&mut self) {
+        let mut tiles: std::collections::BTreeMap<terrain::TileId, Vec<u32>> = Default::default();
+        for (n, light) in self.placed.iter().enumerate() {
+            tiles.entry(terrain::TileId::containing(GROUP_LEVEL, light.lat.to_degrees(), light.lon.to_degrees())).or_default().push(n as u32);
+        }
+        self.groups.clear();
+        self.filed.clear();
+        for (tile, lights) in tiles {
+            let (centre, radius) = scene::Volume::union_sphere(lights.iter().map(|&n| {
+                let light = &self.placed[n as usize];
+                (light.at, if light.ground { RELIEF + light.mount } else { 0.0 })
+            }));
+            self.filed.push(index::Filed { tile, centre, radius, thickness: f64::INFINITY });
+            self.groups.push(lights);
+        }
+        self.cells = index::cells_of(&self.filed);
     }
 
     /// The lights in sight from `eye` at `utc`, on the ground `ground`
     /// gives the height of (latitude and longitude, rad, to height
     /// above the ellipsoid, m).
     pub fn lamps(&self, ground: &dyn Fn(f64, f64) -> f64, eye: DVec3, utc: f64, out: &mut Vec<Lamp>) {
-        for light in &self.placed {
+        // The groups that may hold a light near enough, and their lights
+        // in the order they arrived in.
+        let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, eye, focal: 1.0 };
+        let filing = index::Filing { cells: &self.cells, filed: &self.filed };
+        let chosen = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default());
+        let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).collect();
+        near.sort_unstable();
+        for light in near.into_iter().map(|n| &self.placed[n as usize]) {
             if (light.at - eye).length_squared() > FARTHEST * FARTHEST {
                 continue;
             }
