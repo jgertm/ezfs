@@ -71,9 +71,12 @@ filegroup(
 )
 
 # The 2025 survey's returns over the airport as pictures, to look at:
-# half a metre a pixel.
+# half a metre a pixel. Nothing is built from them, so they are made
+# only when asked for by name (`bazelisk build
+# //assets/airports:kpao_lidar`), not by `//...`.
 lidar_pictures(
     name = "kpao_lidar",
+    tags = ["manual"],
     centre = [
         "37.4595",
         "-122.1150",

@@ -93,9 +93,12 @@ bridge_profile(
 )
 
 # What OpenStreetMap has around the bay that could be a landmark: the
-# box of the `bay_area` terrain.
+# box of the `bay_area` terrain. A count to read when choosing what to
+# model; nothing is built from it, so it is made only when asked for by
+# name (`bazelisk build //assets/landmarks:bay_area`), not by `//...`.
 osm_census(
     name = "bay_area",
+    tags = ["manual"],
     src = "@openstreetmap//:norcal",
     bounds = [
         "36.5625",
