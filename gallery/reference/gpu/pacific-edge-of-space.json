@@ -256,6 +256,14 @@
       "work": 6701.0
     },
     {
+      "name": "pavement",
+      "pass": "scene",
+      "operations": 3011,
+      "texture_reads": 12,
+      "coverage": 0.0,
+      "work": 2346.0
+    },
+    {
       "name": "aircraft",
       "pass": "scene",
       "operations": 947,

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1822028,
+  "triangles": 1821824,
   "draw_calls": 230,
-  "memory_mib": 253,
+  "memory_mib": 252,
   "bytes_written": 157861896,
   "overdraw": 1.47,
   "fragment_operations": 5451542482,
-  "shadow_triangles": 4488,
+  "shadow_triangles": 4512,
   "shadow_draw_calls": 9,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 1168,
+      "triangles": 1176,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 1,
-      "triangles": 1168,
+      "triangles": 1176,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 1496,
+      "triangles": 1504,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 216,
-      "triangles": 1817535,
+      "triangles": 1817307,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -256,6 +256,14 @@
       "work": 5188.0
     },
     {
+      "name": "pavement",
+      "pass": "scene",
+      "operations": 3011,
+      "texture_reads": 12,
+      "coverage": 0.0,
+      "work": 2346.0
+    },
+    {
       "name": "aircraft",
       "pass": "scene",
       "operations": 947,
@@ -274,10 +282,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1472,
+      "operations": 1453,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1546.0
+      "work": 1527.0
     },
     {
       "name": "bridges",
