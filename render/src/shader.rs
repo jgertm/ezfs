@@ -84,6 +84,7 @@ pub struct FragmentCost {
 }
 
 /// What one expression costs: operations, and of them texture reads.
+#[cfg(feature = "naga")]
 fn expression_cost(expression: &naga::Expression) -> (u32, u32) {
     use naga::Expression as E;
     match expression {
@@ -99,6 +100,7 @@ fn expression_cost(expression: &naga::Expression) -> (u32, u32) {
     }
 }
 
+#[cfg(feature = "naga")]
 /// The cost of each function of a module: everything once, and what is
 /// outside its loops.
 struct Costs<'a> {
@@ -107,6 +109,7 @@ struct Costs<'a> {
     known: std::collections::HashMap<naga::Handle<naga::Function>, (u32, u32, u32)>,
 }
 
+#[cfg(feature = "naga")]
 impl Costs<'_> {
     fn function(&mut self, handle: naga::Handle<naga::Function>) -> (u32, u32, u32) {
         if let Some(cost) = self.known.get(&handle) {
@@ -166,11 +169,13 @@ impl Costs<'_> {
     }
 }
 
+#[cfg(feature = "naga")]
 fn fragment_entry(module: &naga::Module) -> Option<&naga::EntryPoint> {
     module.entry_points.iter().find(|entry| entry.stage == naga::ShaderStage::Fragment)
 }
 
 /// The size of a module's fragment shader, or None if it has none.
+#[cfg(feature = "naga")]
 pub fn fragment_cost(module: &naga::Module) -> Option<FragmentCost> {
     let entry = fragment_entry(module)?;
     let mut costs = Costs { module, known: Default::default() };
@@ -190,12 +195,23 @@ pub const COUNTER: &str = "count_work";
 /// with `FragmentCost::unlooped` is all it ran. A source that does not
 /// declare `count_work` (`COUNTER`) is given back as it is; what is put
 /// in keeps every line where it was.
+#[cfg(feature = "naga")]
 pub fn instrument(source: &str) -> Result<String, String> {
+    Ok(insert(source, &counters(source)?))
+}
+
+/// Where `instrument` puts its counts in `source`, and what each adds:
+/// a place in the source, bytes from its start, and a trip's cost.
+/// Working this out reads the shader as naga does; putting them in
+/// (`insert`) does not, and a page built without naga is given them
+/// (`Prepared`).
+#[cfg(feature = "naga")]
+pub fn counters(source: &str) -> Result<Vec<(usize, u32)>, String> {
     let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
     // A shader that writes no count, outside the counted pass, is left
     // as it is.
     if !module.global_variables.iter().any(|(_, global)| global.name.as_deref() == Some(COUNTER)) {
-        return Ok(source.to_string());
+        return Ok(Vec::new());
     }
     let mut costs = Costs { module: &module, known: Default::default() };
     let mut inserts: Vec<(usize, u32)> = Vec::new();
@@ -243,20 +259,127 @@ pub fn instrument(source: &str) -> Result<String, String> {
     }
     inserts.sort_unstable();
     inserts.dedup_by_key(|(at, _)| *at);
-    let mut out = String::with_capacity(source.len() + inserts.len() * 32);
+    Ok(inserts)
+}
+
+/// `source` with a count added at each of `counters`' places.
+pub fn insert(source: &str, counters: &[(usize, u32)]) -> String {
+    let mut out = String::with_capacity(source.len() + counters.len() * 32);
     let mut from = 0;
-    for (at, trip) in inserts {
+    for &(at, trip) in counters {
         out.push_str(&source[from..at]);
         out.push_str(&format!(" {COUNTER} += {trip}.0;"));
         from = at;
     }
     out.push_str(&source[from..]);
-    Ok(out)
+    out
+}
+
+/// What the build worked out of the shaders for a page built without
+/// naga (the `naga` feature off: `//render:render_lean`): for each draw,
+/// drawn and counted, how large its fragment shader is and where its
+/// loops' counts go. A page with naga reads all of that from the
+/// shaders itself, each time it starts, and checks them as it does;
+/// that is a megabyte of the page's code and half a second of its
+/// start, and what a page with hot reload needs, to say what is wrong
+/// with a shader just edited. The shaders a page is built with were
+/// checked when it was built (`gpu::tests`).
+///
+/// As text, a line a shader, tabs between: its draw's name, `drawn` or `counted`, a
+/// print of the source it is of (`print`), the three numbers of its
+/// `FragmentCost`, and the counters as `place:cost`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prepared {
+    shaders: std::collections::BTreeMap<(String, bool), PreparedShader>,
+}
+
+/// One shader of `Prepared`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreparedShader {
+    /// `print` of the source before its counts are put in.
+    pub print: u64,
+    pub cost: FragmentCost,
+    pub counters: Vec<(usize, u32)>,
+}
+
+/// A print of a source, to tell that what was prepared is of it: the
+/// 64-bit FNV-1a hash of its bytes.
+pub fn print(source: &str) -> u64 {
+    source.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ byte as u64).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+impl Prepared {
+    pub fn insert(&mut self, draw: &str, counted: bool, shader: PreparedShader) {
+        self.shaders.insert((draw.to_string(), counted), shader);
+    }
+
+    pub fn get(&self, draw: &str, counted: bool) -> Option<&PreparedShader> {
+        self.shaders.get(&(draw.to_string(), counted))
+    }
+
+    pub fn to_text(&self) -> String {
+        let mut text = String::new();
+        for ((draw, counted), shader) in &self.shaders {
+            let counters: Vec<String> = shader.counters.iter().map(|(at, trip)| format!("{at}:{trip}")).collect();
+            text.push_str(&format!(
+                "{draw}\t{}\t{:016x}\t{}\t{}\t{}\t{}\n",
+                if *counted { "counted" } else { "drawn" },
+                shader.print,
+                shader.cost.operations,
+                shader.cost.texture_reads,
+                shader.cost.unlooped,
+                counters.join(","),
+            ));
+        }
+        text
+    }
+
+    pub fn from_text(text: &str) -> Result<Prepared, String> {
+        let mut prepared = Prepared::default();
+        for line in text.lines() {
+            let bad = || format!("not a prepared shader: {line}");
+            let words: Vec<&str> = line.split('\t').collect();
+            let &[draw, which, print, operations, texture_reads, unlooped, counters] = words.as_slice() else {
+                return Err(bad());
+            };
+            let number = |word: &str| word.parse::<u32>().map_err(|_| bad());
+            let counted = match which {
+                "counted" => true,
+                "drawn" => false,
+                _ => return Err(bad()),
+            };
+            let counters = counters
+                .split(',')
+                .filter(|pair| !pair.is_empty())
+                .map(|pair| {
+                    let (at, trip) = pair.split_once(':').ok_or_else(bad)?;
+                    Ok((at.parse::<usize>().map_err(|_| bad())?, number(trip)?))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let shader = PreparedShader {
+                print: u64::from_str_radix(print, 16).map_err(|_| bad())?,
+                cost: FragmentCost { operations: number(operations)?, texture_reads: number(texture_reads)?, unlooped: number(unlooped)? },
+                counters,
+            };
+            prepared.insert(draw, counted, shader);
+        }
+        Ok(prepared)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FragmentCost, fragment_cost, instrument, preprocess};
+    use super::{FragmentCost, Prepared, PreparedShader, fragment_cost, instrument, preprocess};
+
+    #[test]
+    fn what_is_prepared_is_read_back_as_written() {
+        let mut prepared = Prepared::default();
+        let cost = FragmentCost { operations: 120, texture_reads: 3, unlooped: 40 };
+        prepared.insert("terrain", true, PreparedShader { print: super::print("fn f() {}"), cost, counters: vec![(17, 5), (230, 12)] });
+        prepared.insert("sun shadow", false, PreparedShader { print: 7, cost: FragmentCost::default(), counters: Vec::new() });
+        assert_eq!(Prepared::from_text(&prepared.to_text()), Ok(prepared));
+        assert!(Prepared::from_text("terrain\tdrawn").is_err());
+    }
 
     fn cost(source: &str) -> Option<FragmentCost> {
         fragment_cost(&naga::front::wgsl::parse_str(source).expect("valid WGSL"))

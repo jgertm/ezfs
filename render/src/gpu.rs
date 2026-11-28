@@ -18,7 +18,9 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use crate::shader::{FragmentCost, fragment_cost, instrument, preprocess};
+use crate::shader::{FragmentCost, preprocess};
+#[cfg(feature = "naga")]
+use crate::shader::{fragment_cost, instrument};
 use crate::shadow;
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
@@ -961,6 +963,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
 
 /// Checks WGSL before it reaches the GPU, so a bad shader is an error
 /// message instead of a lost device. Returns the shader as naga read it.
+#[cfg(feature = "naga")]
 fn validate(name: &str, source: &str) -> Result<naga::Module, String> {
     let module = naga::front::wgsl::parse_str(source)
         .map_err(|e| format!("{name}: {}", e.emit_to_string(source)))?;
@@ -1193,14 +1196,24 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
     }
 }
 
-/// Assembles, preprocesses, checks and sizes up a draw's shader.
+/// Assembles and preprocesses a draw's shader, and says how large it
+/// is. With naga (the `naga` feature) it is checked and sized up here;
+/// without, its size and where its counts go are what the build
+/// prepared (`Shaders::prepared`), for the very source assembled.
 fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, FragmentCost), String> {
     let name = draw.name();
     let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
     let defines: Vec<&str> = defines.iter().chain(draw.own_defines()).copied().collect();
-    let mut source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
+    let source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
+    let counted = defines.contains(&"COUNT");
+    sized(shaders, draw, source, counted)
+}
+
+#[cfg(feature = "naga")]
+fn sized(_: &Shaders, draw: Draw, mut source: String, counted: bool) -> Result<(String, FragmentCost), String> {
+    let name = draw.name();
     let mut module = validate(name, &source)?;
-    if defines.contains(&"COUNT") {
+    if counted {
         source = instrument(&source).map_err(|e| format!("{name}: counting its loops: {e}"))?;
         module = validate(name, &source)?;
     }
@@ -1211,6 +1224,35 @@ fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, Fr
         None => return Err(format!("{name}: no fragment shader")),
     };
     Ok((source, cost))
+}
+
+#[cfg(not(feature = "naga"))]
+fn sized(shaders: &Shaders, draw: Draw, source: String, counted: bool) -> Result<(String, FragmentCost), String> {
+    let name = draw.name();
+    let prepared = shaders.prepared(name, counted)?;
+    if prepared.print != crate::shader::print(&source) {
+        return Err(format!("{name}: what the build prepared is of another source"));
+    }
+    let source = if counted { crate::shader::insert(&source, &prepared.counters) } else { source };
+    Ok((source, prepared.cost))
+}
+
+/// What a page built without naga needs of the shaders: every draw's,
+/// drawn, and counted where it is in the counted pass.
+#[cfg(feature = "naga")]
+pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
+    let mut prepared = crate::shader::Prepared::default();
+    let every = DRAWS.iter().map(|&draw| (draw, false)).chain(counted_pass().draws.iter().map(|&draw| (draw, true)));
+    for (draw, counted) in every {
+        let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
+        let all = defines(counted);
+        let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
+        let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
+        let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
+        let (_, cost) = source(shaders, draw, &all)?;
+        prepared.insert(draw.name(), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters });
+    }
+    Ok(prepared)
 }
 
 /// What a draw does with its pass's depth target.

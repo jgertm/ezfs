@@ -28,6 +28,8 @@ use std::collections::HashMap;
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
 pub use gpu::{NO_WEBGPU, Renderer, webgpu};
+#[cfg(feature = "naga")]
+pub use gpu::prepare;
 
 /// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
 /// prepended to every shader but `tonemap`, which stands alone, and
@@ -71,9 +73,22 @@ pub const SHADERS: [&str; 30] = [
 #[derive(Clone, Debug, Default)]
 pub struct Shaders {
     sources: HashMap<String, String>,
+    /// What the build prepared of them, for a page built without naga:
+    /// `shader::Prepared`.
+    prepared: shader::Prepared,
 }
 
 impl Shaders {
+    /// Gives the shaders what the build prepared of them.
+    pub fn prepare(&mut self, prepared: shader::Prepared) {
+        self.prepared = prepared;
+    }
+
+    /// What the build prepared of a draw's shader.
+    pub fn prepared(&self, draw: &str, counted: bool) -> Result<&shader::PreparedShader, String> {
+        self.prepared.get(draw, counted).ok_or_else(|| format!("{draw}: the build prepared nothing of this shader"))
+    }
+
     pub fn insert(&mut self, name: &str, source: String) {
         self.sources.insert(name.to_string(), source);
     }

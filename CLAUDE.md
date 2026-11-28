@@ -78,7 +78,11 @@ types, including supersonic ones. Design for that.
   (`browser/src/lib.rs`): it is in the worker's container, on our own
   page. Chrome on this machine never does.
 - `tools/ibazel run //server` is the dev server with hot reload, on port
-  8765. Under ibazel the server process survives rebuilds, so restart it
+  8765. `//server` serves the page built with hot reload (and naga, to
+  check a shader just edited); `//server:packed`, which the gallery and
+  the browser tests start, the page as shipped, without either
+  (`app/reload.bzl`). A new shader goes in `render::SHADERS` and in the
+  list in `app/src/assets.rs`. Under ibazel the server process survives rebuilds, so restart it
   by hand after changing the server itself.
 - The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
   page in a pinned headless Chrome, eight scenes to a cached build

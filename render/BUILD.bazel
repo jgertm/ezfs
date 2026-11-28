@@ -1,9 +1,13 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 
+# The renderer, with naga: it reads its shaders as it starts, checks
+# them, sizes them up and puts the counts in their loops. What the
+# tests, the tools and a page with hot reload are built with.
 rust_library(
     name = "render",
     srcs = glob(["src/**/*.rs"]),
+    crate_features = ["naga"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
@@ -15,6 +19,45 @@ rust_library(
         "@crates//:naga",
         "@crates//:wgpu",
     ],
+)
+
+# The renderer without naga, for the page as it is shipped: what naga
+# would work out of the shaders comes from the build (`:prepared`).
+# naga was 28% of the page's code and 0.6 s of every start.
+rust_library(
+    name = "render_lean",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "render",
+    edition = "2024",
+    visibility = ["//app:__pkg__"],
+    deps = [
+        "//clouds",
+        "//model",
+        "//noise",
+        "@crates//:bytemuck",
+        "@crates//:glam",
+        "@crates//:wgpu",
+    ],
+)
+
+# Works out of the shaders what `render_lean` cannot: `shader::Prepared`.
+rust_binary(
+    name = "prepare",
+    srcs = ["prepare.rs"],
+    edition = "2024",
+    deps = [
+        ":render",
+        "@crates//:clap",
+    ],
+)
+
+genrule(
+    name = "prepared",
+    srcs = [":shaders"],
+    outs = ["shaders.prepared.txt"],
+    cmd = "$(execpath :prepare) --out $@ $(execpaths :shaders)",
+    tools = [":prepare"],
+    visibility = ["//app:__pkg__"],
 )
 
 filegroup(
@@ -31,6 +74,7 @@ rust_test(
     # The shaders are compiled into the test, which checks them.
     compile_data = [":shaders"],
     crate = ":render",
+    crate_features = ["naga"],
     edition = "2024",
     deps = ["//geodesy"],
 )

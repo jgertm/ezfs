@@ -2,25 +2,44 @@ load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 load("//gallery:renderer.bzl", "browser_test")
+load(":reload.bzl", "hot_reload_flag")
+
+# Whether the page is built with hot reload: reload.bzl. Off unless
+# asked for; `//server`, the dev server, asks for it.
+hot_reload_flag(
+    name = "hot_reload",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
 
 config_setting(
-    name = "opt",
-    values = {"compilation_mode": "opt"},
+    name = "reloading",
+    flag_values = {":hot_reload": "True"},
 )
 
 rust_shared_library(
     name = "app_wasm",
     srcs = glob(["src/**/*.rs"]),
-    # Embedded in optimised builds; fetched at runtime otherwise.
+    # Compiled in, with what the build prepared of them; with hot
+    # reload, fetched as the page runs.
     compile_data = select({
-        ":opt": [
+        ":reloading": [],
+        "//conditions:default": [
+            "//render:prepared",
             "//render:shaders",
         ],
-        "//conditions:default": [],
     }),
     crate_features = select({
-        ":opt": [],
-        "//conditions:default": ["hot_reload"],
+        ":reloading": ["hot_reload"],
+        "//conditions:default": [],
+    }),
+    rustc_env = select({
+        ":reloading": {},
+        "//conditions:default": {
+            "PREPARED_SHADERS": "$(execpath //render:prepared)",
+            # Where the shaders are, for `include_str!`.
+            "SHADERS": "$${pwd}/render/shaders",
+        },
     }),
     crate_name = "app",
     # The credits list the crates this links: //credits:credits.
@@ -34,7 +53,6 @@ rust_shared_library(
         "//landmark",
         "//model",
         "//perf",
-        "//render",
         "//road",
         "//session",
         "//sim",
@@ -50,7 +68,11 @@ rust_shared_library(
         "@crates//:wasm-bindgen-futures",
         "@crates//:web-sys",
         "@crates//:wgpu",
-    ],
+    ] + select({
+        # With naga, to check a shader just edited; without, as shipped.
+        ":reloading": ["//render"],
+        "//conditions:default": ["//render:render_lean"],
+    }),
 )
 
 rust_wasm_bindgen(

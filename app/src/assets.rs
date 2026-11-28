@@ -93,15 +93,20 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
     macro_rules! shaders {
         ($($name:literal),*) => {
             match path {
-                $(concat!("render/shaders/", $name, ".wgsl") => Ok(include_str!(concat!("../../render/shaders/", $name, ".wgsl"))),)*
+                $(concat!("render/shaders/", $name, ".wgsl") => Ok(include_str!(concat!(env!("SHADERS"), "/", $name, ".wgsl"))),)*
                 _ => Err(format!("{path}: unknown asset")),
             }
         };
     }
+    // Every one of `render::SHADERS`: `shaders` below asks for each, and
+    // a name left out here fails the page's start, which every test of
+    // the page and every scene of the gallery would show.
     shaders!(
-        "common", "atmosphere", "lut", "noise", "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky",
-        "water_reflectance", "sky_view",
-        "aerial_perspective", "sun_shadow", "aircraft_shadow", "world", "roads", "terrain", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "stars", "meter", "tonemap"
+        "common", "clouds", "cloud_noise", "cloud_march", "composite", "atmosphere", "lut", "noise",
+        "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky",
+        "water_reflectance", "sky_view", "aerial_perspective", "sun_shadow", "aircraft_shadow", "world",
+        "roads", "terrain", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "stars",
+        "meter", "tonemap"
     )
     .map(String::from)
     .map_err(JsValue::from)
@@ -113,6 +118,10 @@ pub async fn shaders() -> Result<render::Shaders, JsValue> {
     for (name, source) in render::SHADERS.iter().zip(sources) {
         shaders.insert(name, source);
     }
+    // Without naga (and so without hot reload) the page is given what
+    // the build worked out of the shaders it was built with.
+    #[cfg(not(feature = "hot_reload"))]
+    shaders.prepare(render::shader::Prepared::from_text(include_str!(env!("PREPARED_SHADERS"))).map_err(JsValue::from)?);
     Ok(shaders)
 }
 

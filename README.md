@@ -1118,7 +1118,22 @@ tiles, whose digests are in the indexes. It writes the id into the page,
 `//app:start_test` makes an old page both ways and sees it reload into
 the build served.
 
-Builds with `-c opt` embed the assets and leave hot reload out.
+The page is built two ways (`app/reload.bzl`). With hot reload, for
+the dev server: `//server` is built so whatever the command line says.
+And without, as it is shipped and as the gallery and the browser tests
+load it (`//server:packed`): the shaders compiled in, and no naga,
+which was 28% of the page's code (5.2 MB of wasm became 3.6 MB) and
+0.6 s of every start. What naga worked out of the shaders as the page
+started, how large each fragment shader is and where the counts of its
+loops go, the build works out instead (`//render:prepared`,
+`render::shader::Prepared`), and the page checks that it is of the
+very source it assembled. The shaders themselves are checked when they
+are built (`//render:render_test`). `//app:start_test` and
+`//app:pc21_test` open the dev server's page, with hot reload; every
+other test and every scene the page as shipped. Before this the tests
+and the gallery ran the hot-reload build alone, and the other, built
+only with `-c opt`, had stopped starting: its list of shaders was three
+short.
 
 ## Rendering
 

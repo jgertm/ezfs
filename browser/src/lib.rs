@@ -620,8 +620,15 @@ impl Chrome {
                 return Ok(value);
             }
             if start.elapsed() > limit {
+                // What the page shows says more than a console with
+                // nothing in it: an error the page caught is on it.
+                let shown = self
+                    .evaluate("(document.body?.innerText ?? '').trim().slice(0, 600)")
+                    .ok()
+                    .and_then(|text| text.as_str().map(str::to_string))
+                    .unwrap_or_default();
                 return Err(other(format!(
-                    "{expression} still not true after {limit:?}. Console:\n{}",
+                    "{expression} still not true after {limit:?}. The page shows:\n{shown}\nConsole:\n{}",
                     self.console.join("\n")
                 )));
             }
