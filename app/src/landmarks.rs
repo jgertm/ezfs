@@ -63,22 +63,14 @@ pub async fn open() -> Result<Shared, JsValue> {
 pub struct Selection {
     pub draws: Vec<Level>,
     /// What casts a shadow into the picture, in sight or not: every
-    /// landmark near enough, at the level it is drawn at when in sight
-    /// (`render::shadow`).
+    /// landmark that can shade a cascade (`casters`), at the level it is
+    /// drawn at when in sight (`render::shadow`).
     pub casters: Vec<Level>,
     /// Levels to fetch, most wanted first.
     pub fetch: Vec<Level>,
     /// Whether every landmark in sight is drawn at the level it should be.
     pub complete: bool,
 }
-
-/// How far from the camera a landmark can cast a shadow that is drawn,
-/// m: to the corners of the farthest cascade's cube, and on by the
-/// length of the shadow of a structure 100 m high with the sun 5 degrees
-/// up, which could fall into the cube from outside it. A landmark
-/// farther than that casts no shadow, though with the sun lower its
-/// shadow could reach the cube.
-const SHADOW_REACH: f64 = render::shadow::CASCADE_REACH[render::shadow::CASCADES - 1] * 1.733 + 1143.0;
 
 /// How many frames a level may go undrawn before its mesh is dropped.
 const KEEP_FRAMES: u64 = 600;
@@ -89,7 +81,9 @@ impl Landmarks {
         self.in_flight.is_empty() && self.arrived.is_empty()
     }
 
-    pub fn select(&self, eye: &Eye) -> Selection {
+    /// What to draw from `eye`, and what casts a shadow into the
+    /// cascades seen from `casting` (`casters::views`).
+    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
         let tree = index::Tree {
             index: &self.index,
             status: |n: usize, level: usize| {
@@ -104,20 +98,19 @@ impl Landmarks {
         };
         let view = eye.view();
         let seen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
-        // Out of sight, a landmark matters only for its shadow, which the
-        // farthest cascade holds; and only if what it shades is in the
-        // picture, which is never decided here: the cascades reach all
-        // round. Its level is the one it is drawn at when in sight.
-        let shadow = scene::View { cull: scene::Cull::Ball { centre: eye.position, reach: SHADOW_REACH }, horizon: None, ..view };
-        let cast = scene::traverse(&tree, &shadow, FLAT_ENOUGH, scene::Limits::default());
+        // Out of sight, a landmark matters only for its shadow: whatever
+        // can shade a cascade. Its level is the one it is drawn at when
+        // in sight.
+        let cast: Vec<_> = casting.iter().map(|view| scene::traverse(&tree, view, FLAT_ENOUGH, scene::Limits::default())).collect();
         // In the order of the list.
         let mut draws = seen.draws;
         draws.sort_unstable();
-        let mut casters: Vec<Level> = draws.iter().chain(&cast.draws).copied().collect();
+        let mut casters: Vec<Level> = draws.iter().chain(cast.iter().flat_map(|c| &c.draws)).copied().collect();
         casters.sort_unstable();
         casters.dedup();
         let mut fetch: Vec<Level> = Vec::new();
-        let mut wanted: Vec<scene::Want<index::Item>> = seen.fetch.into_iter().chain(cast.fetch).collect();
+        let complete = seen.complete && cast.iter().all(|c| c.complete);
+        let mut wanted: Vec<scene::Want<index::Item>> = seen.fetch.into_iter().chain(cast.into_iter().flat_map(|c| c.fetch)).collect();
         wanted.sort_by_key(|want| match want.id {
             index::Item::Landmark(n) => n,
             index::Item::Cell(_) => u32::MAX,
@@ -129,7 +122,7 @@ impl Landmarks {
                 fetch.push((n as usize, want.level));
             }
         }
-        Selection { draws, casters, fetch, complete: seen.complete && cast.complete }
+        Selection { draws, casters, fetch, complete }
     }
 
     /// Drops every mesh that was not drawn in `frame`: see `prune` in

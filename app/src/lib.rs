@@ -7,6 +7,7 @@ mod fetch;
 mod heightfield;
 mod hud;
 mod bridges;
+mod casters;
 mod glowfield;
 mod landmarks;
 mod lights;
@@ -445,7 +446,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The landmarks in sight, each at the level its distance asks for.
     let standing = {
         let mut landmarks = app.landmarks.borrow_mut();
-        let standing = landmarks.select(&eye);
+        let standing = landmarks.select(&eye, &casters::views(&eye, view.sun.direction));
         landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
         standing
     };

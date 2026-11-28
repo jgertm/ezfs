@@ -292,7 +292,7 @@ fn a_shadow_cascade_keeps_a_caster_outside_the_picture() {
     let x = DVec3::Z.cross(sun).normalize();
     let y = sun.cross(x);
     let sweep = Sweep { floor: -50.0, per_metre: 1.0 / elevation.sin() };
-    let cascade = View { cull: Cull::cascade(eye.position, x, y, sun, 900.0, sweep), horizon: None, ..eye.view() };
+    let cascade = View { cull: Cull::cascade(eye.position, x, y, sun, 900.0, Some(sweep)), horizon: None, ..eye.view() };
     assert_eq!(traverse(&t, &cascade, FLAT_ENOUGH, Limits::default()).draws, vec![(tower, 0, u64::MAX)]);
     // Without the sweep, the cube alone: lost.
     let Cull::Planes { planes, .. } = cascade.cull.clone() else { unreachable!() };

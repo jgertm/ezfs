@@ -108,8 +108,9 @@ pub struct Sweep {
 impl Cull {
     /// A shadow cascade's cube, of `reach` m either way from `centre`
     /// along unit axes `x`, `y` and `towards_sun`, swept towards the sun
-    /// by `sweep`: what can cast a shadow into the cube.
-    pub fn cascade(centre: DVec3, x: DVec3, y: DVec3, towards_sun: DVec3, reach: f64, sweep: Sweep) -> Cull {
+    /// by `sweep`, or without end where there is none: what can cast a
+    /// shadow into the cube.
+    pub fn cascade(centre: DVec3, x: DVec3, y: DVec3, towards_sun: DVec3, reach: f64, sweep: Option<Sweep>) -> Cull {
         let slab = |axis: DVec3| {
             let at = axis.dot(centre);
             [Plane { normal: axis, offset: reach - at }, Plane { normal: -axis, offset: reach + at }]
@@ -121,7 +122,11 @@ impl Cull {
         let behind = Plane { normal: towards_sun, offset: reach - at };
         // Towards the sun, as far as the sweep says: last.
         let sunward = Plane { normal: -towards_sun, offset: reach + at };
-        Cull::Planes { planes: vec![west, east, south, north, behind, sunward], sweep: Some(sweep) }
+        let mut planes = vec![west, east, south, north, behind];
+        if sweep.is_some() {
+            planes.push(sunward);
+        }
+        Cull::Planes { planes, sweep }
     }
 }
 
@@ -266,7 +271,7 @@ mod tests {
         let x = DVec3::Z.cross(sun).normalize();
         let y = sun.cross(x);
         let sweep = Sweep { floor: -50.0, per_metre: 1.0 / elevation.sin() };
-        let cull = Cull::cascade(centre, x, y, sun, 1000.0, sweep);
+        let cull = Cull::cascade(centre, x, y, sun, 1000.0, Some(sweep));
         let view = View { cull, horizon: None, eye: centre, focal: 1000.0 };
         let tower = |east_m: f64, north_m: f64, height: f64| {
             // A sphere about a tower `height` tall standing on the ground.
@@ -279,6 +284,15 @@ mod tests {
         assert!(view.sees(&tower(2000.0, 0.0, 300.0)));
         assert!(!view.sees(&tower(2000.0, 0.0, 30.0)));
         assert!(!view.sees(&tower(-2000.0, 0.0, 300.0)));
+        // With the sun too low to follow a shadow to its end, everything
+        // towards the sun is kept.
+        let Cull::Planes { planes, .. } = &view.cull else { unreachable!() };
+        let unswept = Cull::cascade(centre, x, y, sun, 1000.0, None);
+        let Cull::Planes { planes: fewer, .. } = &unswept else { unreachable!() };
+        assert_eq!(fewer.len() + 1, planes.len());
+        let low = View { cull: unswept, ..view.clone() };
+        assert!(low.sees(&tower(2000.0, 0.0, 30.0)) && low.sees(&Volume::sphere(centre + sun * 50_000.0, 1.0)));
+        assert!(!low.sees(&tower(-2000.0, 0.0, 300.0)));
         // Beside the cube, across the sunlight: out.
         assert!(!view.sees(&tower(0.0, 1500.0, 300.0)));
         assert!(view.sees(&tower(0.0, 900.0, 30.0)));
