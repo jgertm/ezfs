@@ -2577,9 +2577,11 @@ hidden in the code: the module named says the same.
   has no collision shape, and an aircraft flies through it.
   - A landmark's shadow reaches 24 km from the camera and no farther,
     fading out from 19 km to 23 km along the cascade's axes: a deck 12 m wide is under a pixel from
-    there. A landmark more than 42.7 km off casts none at all, though
-    with the sun under 5 degrees one 100 m high could shade the farthest
-    cascade from there (`SHADOW_REACH`, `app/src/landmarks.rs`).
+    there. What casts into a cascade is what can shade it, at any
+    distance: its cube swept towards the sun as far as a shadow from a
+    caster's top can reach the lowest ground there is, and with the sun
+    under two degrees without end (`app/src/casters.rs`). The bridges
+    cast into the three finest cascades only.
   - The shadows' edges are as sharp as a cascade's texels and its
     filter make them, three or four texels: 7 cm close by to some 80 m
     at 20 km. The sun's own penumbra, a hundredth of the distance from
@@ -3026,6 +3028,41 @@ percent of real time, and allocates nothing.
 Not there yet: the model has no cabin interior, so the cockpit view shows
 only what is outside the fuselage; the glazing is opaque; the propeller is
 drawn as blades at every speed, not as a disc.
+
+## What is drawn
+
+What stands in the world, the terrain's tiles, the tiles of bridges,
+the landmarks and the night's lights, is chosen by one rule and one
+walk (`scene/`): a tree of nodes, each with a bounding volume (a sphere,
+and an oriented box where it holds the thing closer), a geometric error
+in metres, a thickness for thin things, and children that replace it
+(the terrain, quarter by quarter; the bridges, all at once) or add to it
+(the landmarks, filed in cells of a loose quadtree in their index; the
+lights, likewise). A node is fine enough where its error comes to no
+more than a pixel at its nearest point, and gone where its thickness
+comes to less than a sixteenth of one. The walk returns what to draw at
+which level, what to keep, and what it wanted and did not have, coarsest
+first: the fetch queue.
+
+The camera walks it with its pyramid and its horizon; each cascade of
+the shadow maps with its cube swept towards the sun (Rendering), sizes
+always from the camera's eye, so that a caster comes into sight at the
+level its shadow was drawn at. The horizon is that of a ball as small as
+the WGS 84 ellipsoid is under the line of sight, less the depth of the
+lowest ground there is, the Dead Sea's shore: never in front of what
+can be seen, at any latitude, from the ground to orbit. The ground is
+drawn without refraction, so the horizon is the geometric one.
+
+Positions are ECEF in f64, so a volume is the same anywhere, across the
+antimeridian and about the poles. Ten thousand landmarks cost the walk
+what is in view, not what there is (`scene/src/tests.rs`).
+
+    bazelisk test //gallery:loading_test --test_output=all   # what a few scenes fetch, and when each is complete
+
+Not done yet, and designed for: culling what the terrain hides, which
+would be one more reason a node's volume is out of view, tested against
+a depth pyramid of the frame before; and culling on the GPU, the same
+nodes flattened and walked in a compute pass that writes the draws.
 
 ## Terrain in the simulator
 
