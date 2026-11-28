@@ -214,8 +214,11 @@
   const stage = document.getElementById("loading-stage");
   const bar = document.getElementById("loading-bar");
 
-  // Passes the wasm through unchanged while reporting how much has
-  // arrived, so it can still be compiled as it streams in.
+  // Reports how much of the wasm has arrived, reading a copy of the
+  // answer: the answer itself goes to the compiler as the browser gave
+  // it. Only for such an answer does Chrome keep the compiled code and
+  // use what it kept (its code cache); one made here from a stream
+  // (`new Response(stream)`) is compiled anew on every load.
   async function download(url) {
     const response = await fetch(url);
     // The dev server compresses, so the size comes in its own header.
@@ -226,19 +229,18 @@
       return response;
     }
     let received = 0;
-    const counted = response.body.pipeThrough(new TransformStream({
-      transform(chunk, controller) {
+    response.clone().body.pipeTo(new WritableStream({
+      write(chunk) {
         received += chunk.byteLength;
         bar.style.width = `${Math.min(100, (100 * received) / total)}%`;
-        controller.enqueue(chunk);
       },
-      flush() {
+      close() {
         // Compiling and starting the renderer have no progress to report.
         stage.textContent = "Starting";
         loading.classList.add("busy");
       },
-    }));
-    return new Response(counted, { headers: { "Content-Type": "application/wasm" } });
+    })).catch(() => {});
+    return response;
   }
 
   // The app clears the body's loading class once it is ready to draw.

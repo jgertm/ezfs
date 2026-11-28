@@ -203,6 +203,9 @@ pub struct Chrome {
     session: String,
     sent: u64,
     scratch: PathBuf,
+    /// On the worker, how much of the GPU's caches this Chrome was
+    /// given from the store, bytes: see `kept`.
+    given: Option<u64>,
     /// What the page wrote to the console and the exceptions it threw,
     /// oldest first.
     pub console: Vec<String>,
@@ -291,8 +294,11 @@ impl Chrome {
         let scratch = env::var_os("TEST_TMPDIR")
             .map(PathBuf::from)
             .unwrap_or_else(env::temp_dir)
-            .join(format!("flightsim-chrome-{}", std::process::id()));
+            .join(format!("flightsim-chrome-{}-{}", std::process::id(), LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         fs::create_dir_all(scratch.join("profile"))?;
+        // On the worker a new Chrome starts with what Chromes before it
+        // compiled for the GPU.
+        let given = if renderer == Renderer::Gpu { Some(kept::give(&scratch.join("profile"))) } else { None };
 
         let library_path = env::join_paths(
             [
@@ -408,6 +414,7 @@ impl Chrome {
             session: String::new(),
             sent: 0,
             scratch,
+            given,
             console: Vec::new(),
         };
         let targets = chrome.call("Target.getTargets", json!({}))?;
@@ -642,6 +649,149 @@ impl Chrome {
     }
 }
 
+/// Numbers the Chromes a process starts: each has its own directory.
+static LAUNCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Chrome's caches of what it compiled for the GPU, kept on the worker
+/// from one Chrome to the next.
+///
+/// Every scene and every test starts a Chrome with a new profile, which
+/// then has Dawn (Chrome's WebGPU) translate and compile every shader
+/// and pipeline of the page again: 1.6 to 1.9 s of a load, and a stall
+/// of the page's main thread behind it in half the loads (measured
+/// 2026-11-28, eight loads each way in one run). Chrome keys what it
+/// keeps by what it was compiled from, so a cache changes no picture.
+///
+/// The store is one directory on the worker, outside any action. A
+/// Chrome is given a copy of it when it starts. One that ends with
+/// more than it was given (the page's shaders changed, or the store
+/// was empty) is asked to close, so that it writes its caches out, and
+/// they become the store. Readers and the writer hold a lock on a file
+/// beside it. A store grown past `MOST` is started again.
+mod kept {
+    use std::fs;
+    use std::io;
+    use std::os::fd::AsRawFd;
+    use std::path::Path;
+
+    /// The store, and the lock beside it.
+    const STORE: &str = "/var/cache/flightsim/chrome-gpu";
+    const LOCK: &str = "/var/cache/flightsim/chrome-gpu.lock";
+
+    /// The directories of a profile that hold what was compiled for the
+    /// GPU: Dawn's own cache of translated shaders and pipelines, and
+    /// the compositor's.
+    const KEPT: [&str; 6] = [
+        "Default/DawnWebGPUCache",
+        "Default/DawnGraphiteCache",
+        "Default/GPUCache",
+        "GraphiteDawnCache",
+        "GrShaderCache",
+        "ShaderCache",
+    ];
+
+    /// How much more than it was given a Chrome must have for its
+    /// caches to replace the store, bytes: more than the index files'
+    /// churn.
+    const MORE: u64 = 64 << 10;
+
+    /// The most the store may be, bytes. Past it, it is started again:
+    /// it holds what pages long gone needed.
+    const MOST: u64 = 256 << 20;
+
+    fn size(dir: &Path) -> u64 {
+        let Ok(entries) = fs::read_dir(dir) else { return 0 };
+        entries
+            .flatten()
+            .map(|entry| match entry.metadata() {
+                Ok(data) if data.is_dir() => size(&entry.path()),
+                Ok(data) => data.len(),
+                Err(_) => 0,
+            })
+            .sum()
+    }
+
+    fn copy(from: &Path, to: &Path) -> io::Result<()> {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let target = to.join(entry.file_name());
+            if entry.metadata()?.is_dir() {
+                copy(&entry.path(), &target)?;
+            } else {
+                fs::copy(entry.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The lock, held until the file is closed: shared for readers.
+    fn locked(shared: bool) -> io::Result<fs::File> {
+        if let Some(parent) = Path::new(LOCK).parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(LOCK)?;
+        // SAFETY: the descriptor is the open file's.
+        if unsafe { libc::flock(file.as_raw_fd(), if shared { libc::LOCK_SH } else { libc::LOCK_EX }) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(file)
+    }
+
+    /// How much of the profile's kept directories there is, bytes.
+    fn held(profile: &Path) -> u64 {
+        KEPT.iter().map(|dir| size(&profile.join(dir))).sum()
+    }
+
+    /// Copies the store into a new profile; how much that was, bytes.
+    /// A store that cannot be read gives nothing: the Chrome compiles.
+    pub fn give(profile: &Path) -> u64 {
+        let given = || -> io::Result<u64> {
+            let _lock = locked(true)?;
+            if !Path::new(STORE).is_dir() {
+                return Ok(0);
+            }
+            copy(Path::new(STORE), profile)?;
+            Ok(held(profile))
+        };
+        given().unwrap_or(0)
+    }
+
+    /// Whether the profile has more than the `given` it started with.
+    pub fn grew(profile: &Path, given: u64) -> bool {
+        held(profile) > given + MORE
+    }
+
+    /// Makes the profile's caches the store. Failing to is no failure
+    /// of the test: the next Chrome compiles and tries again.
+    pub fn keep(profile: &Path) {
+        let kept = || -> io::Result<()> {
+            let new = format!("{STORE}.new.{}", std::process::id());
+            let old = format!("{STORE}.old.{}", std::process::id());
+            let _ = fs::remove_dir_all(&new);
+            if held(profile) <= MOST {
+                for dir in KEPT {
+                    if profile.join(dir).is_dir() {
+                        copy(&profile.join(dir), &Path::new(&new).join(dir))?;
+                    }
+                }
+            }
+            let _lock = locked(false)?;
+            let had = fs::rename(STORE, &old).is_ok();
+            if Path::new(&new).is_dir() {
+                fs::rename(&new, STORE)?;
+            }
+            if had {
+                fs::remove_dir_all(&old)?;
+            }
+            Ok(())
+        };
+        if let Err(e) = kept() {
+            eprintln!("Chrome's GPU caches were not kept: {e}");
+        }
+    }
+}
+
 /// Where the NVIDIA driver keeps compiled pipelines on the worker.
 const DRIVER_CACHE: &str = "/var/cache/flightsim/nvidia";
 
@@ -651,8 +801,26 @@ impl Drop for Chrome {
         if thread::panicking() && !self.console.is_empty() {
             eprintln!("The page's console:\n{}", self.console.join("\n"));
         }
+        // A Chrome that compiled for the GPU what it was not given
+        // leaves it for the next: asked to close, so that it writes its
+        // caches out, and its caches kept. Not one whose test failed.
+        let profile = self.scratch.join("profile");
+        let leaves = self.given.is_some_and(|given| !thread::panicking() && kept::grew(&profile, given));
+        if leaves {
+            let session = std::mem::take(&mut self.session);
+            self.sent += 1;
+            let _ = self.socket.send(Message::text(json!({"id": self.sent, "method": "Browser.close", "params": {}}).to_string()));
+            self.session = session;
+            let asked = Instant::now();
+            while asked.elapsed() < Duration::from_secs(3) && matches!(self.child.try_wait(), Ok(None)) {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if leaves {
+            kept::keep(&profile);
+        }
         let _ = fs::remove_dir_all(&self.scratch);
     }
 }

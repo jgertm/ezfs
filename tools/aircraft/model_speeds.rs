@@ -46,7 +46,12 @@ pub fn stall(ac: &sim::Aircraft, flap: f64) -> f64 {
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
     let ac = flightlab::load(cli.flight.to_str().ok_or("a path that is not text")?);
-    let (stall_clean, stall_full) = (stall(&ac, 0.0), stall(&ac, 1.0));
+    // The two stalls at once: each is some forty trims, one after another.
+    let (stall_clean, stall_full) = std::thread::scope(|scope| {
+        let clean = scope.spawn(|| stall(&ac, 0.0));
+        let full = scope.spawn(|| stall(&ac, 1.0));
+        (clean.join().expect("a stall"), full.join().expect("a stall"))
+    });
     let day = Day { elevation: -1000.0, ..Day::STANDARD };
     let (vy, rate) = measure::best_climb(&ac, day, 0.0, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT).ok_or("no climb trims at full throttle")?;
     let speeds = serde_json::json!({

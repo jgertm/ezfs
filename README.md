@@ -676,7 +676,25 @@ about 13 ms otherwise.
   (`browser/src/lib.rs`, `DRIVER_CACHE`), which outlives the action; the
   driver keys them by what they were compiled from, so no picture
   changes. A scene at Palo Alto loaded in 13.0 s without it and 9.0 s
-  with it (2026-11-28). (Until then it was one for every two CPUs, which
+  with it (2026-11-28).
+- **Chrome's own GPU caches.** Dawn, Chrome's WebGPU, translates and
+  compiles every shader and pipeline of the page for each new profile:
+  1.1 to 1.9 s of a load. The caches of a Chrome that compiled something
+  it was not given are kept on the worker, in
+  `/var/cache/flightsim/chrome-gpu`, and copied into each new Chrome's
+  profile (`browser/src/lib.rs`, `kept`). They too are keyed by what
+  was compiled; the gallery's pictures are the same with them. A
+  build action that made the caches would be on every scene's critical
+  path whenever a shader changed, and its output would be one worker's;
+  the store costs nothing then and fills itself on a new worker.
+- **Compiling the wasm** is not worth a build step: 0.13 s to read it
+  in, 0.19 s of first compiles spread over the load, and 1.5 s of
+  optimising on other threads while the page runs; a load with all of
+  that done beforehand was 0.4 to 0.6 s shorter (measured with Chrome's
+  tracing). Chrome keeps compiled wasm for a page only when the
+  compiler is given the fetch's own answer, which `web/page.html` now
+  does: that is for people who open the page twice, not for the tests,
+  whose pages are at a new address each time. (Until then it was one for every two CPUs, which
   most hosts held to 3.) Offers are tried by price for each action they
   can run at once, by their CPUs, not by price alone; the thread limit,
   which on many hosts allows only 3 (1280 threads), is known only once
