@@ -4,8 +4,8 @@
 //! into this page. Nothing here names a source.
 //!
 //! The page shows them in two places. The Credits menu lists every
-//! source with its provider, licence and what it is used for, and the
-//! crates. Beside the control that opens it, at all times, stand the
+//! source with its provider, licence, what it is used for and, where
+//! its licence asks, how the build changed it, and the crates. Beside the control that opens it, at all times, stand the
 //! credits whose licence prescribes their words and wants them seen
 //! without anyone having to look for them (`attribution`):
 //! OpenStreetMap's. README, "Credits".
@@ -36,6 +36,8 @@ pub struct Source {
     /// What the simulator uses it for.
     #[serde(rename = "use")]
     pub used_for: String,
+    /// How the build changes it, where its licence asks that be said.
+    pub changes: Option<String>,
     /// The credit its licence prescribes, and where that must link.
     pub attribution: Option<String>,
     pub attribution_url: Option<String>,
@@ -74,8 +76,9 @@ pub fn menu(credits: &Credits) -> String {
                 None => escape(&s.licence),
             };
             let prescribed = prescribed(s).map(|credit| format!(r#"<div class="credit">{credit}</div>"#)).unwrap_or_default();
+            let changes = s.changes.as_ref().map(|c| format!(r#"<div class="dim">{}</div>"#, escape(c))).unwrap_or_default();
             format!(
-                r#"<li data-module="{}"><b>{}</b>{prescribed}<div>{}</div><div class="dim">{} · {licence}</div><div class="dim">{}</div></li>"#,
+                r#"<li data-module="{}"><b>{}</b>{prescribed}<div>{}</div>{changes}<div class="dim">{} · {licence}</div><div class="dim">{}</div></li>"#,
                 escape(&s.module),
                 link(&s.url, &s.name),
                 escape(&s.used_for),

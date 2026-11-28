@@ -1,7 +1,14 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "3D Elevation Program, 1/3 arc-second DEM"
 provider = "U.S. Geological Survey"
-licence = "Public domain"
+licence = "Public domain (U.S. Government work)"
+licence_statement = "The tiles' metadata names no licence; its originator is \"U.S. Geological Survey\", and 17 U.S.C. § 105(a) puts works of the U.S. Government out of copyright. Its use constraints: \"Acknowledgement of the originating agencies would be appreciated in products derived from these data. Any user who modifies the data is obligated to describe the types of modifications they perform. User specifically agrees not to misrepresent the data, nor to imply that changes made were approved or endorsed by the USGS.\""
+licence_source = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/n37w122/USGS_13_n37w122_20250826.xml"
+licence_checked = "2026-11-27"
 url = "https://www.usgs.gov/3d-elevation-program"
 use = "The height of the ground in the Bay Area."
+changes = "The build moves the positions from NAD 83(2011) to WGS 84 and the heights from NAVD 88 to the WGS 84 ellipsoid (with GEOID18), and cuts them into its own terrain tiles. Nothing changed is approved or endorsed by the USGS."

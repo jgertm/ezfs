@@ -3478,13 +3478,16 @@ which the page fetches as it starts (`app/src/credits.rs`):
 
 - **Sources.** Each module under `third_party/` has a credit record,
   `credits.toml`, beside its pins: a `[[source]]` for each thing it
-  downloads, with `name`, `provider`, `licence`, `url` and `use`, and
-  optionally `licence_url`, and `attribution` with `attribution_url`
-  where the licence prescribes the credit's words: those are what the
-  page keeps on screen. A module nothing of which reaches the page
-  (Chrome, which draws the tests) says so instead, `not_in_page =
-  "why"`. `credits/gather.py` documents the format and refuses a record
-  with a field missing or unknown.
+  downloads, with `name`, `provider`, `licence`, `url` and `use`; the
+  licence's own words, `licence_statement`, quoted from where they were
+  read, `licence_source`, on the day, `licence_checked`; `licence_url`
+  where the licence has a text; `changes`, how the build alters it,
+  where the licence asks that be said; and `attribution` with
+  `attribution_url` where the licence prescribes the credit's words:
+  those are what the page keeps on screen. A module nothing of which
+  reaches the page (Chrome, which draws the tests) says so instead,
+  `not_in_page = "why"`. `credits/gather.py` documents the format and
+  refuses a record with a field missing or unknown.
 - **Crates.** An aspect walks what the page's wasm links, as it is
   built for wasm32, and reads each crate's name, version and licence
   from its own `Cargo.toml`. Procedural macros and build scripts are not
@@ -3496,16 +3499,57 @@ which the page fetches as it starts (`app/src/credits.rs`):
 it from the module's `BUILD.bazel` (`exports_files(["credits.toml"])`),
 and list `@<module>//:credits.toml` in `//credits:credits`.
 `//credits:credits_test` fails for any module the root `MODULE.bazel`
-takes from `third_party/` whose record is not gathered, and says this;
-`//app:credits_test` opens the menu in the page and finds OpenStreetMap
-and the elevation data in it.
+takes from `third_party/` whose record is not gathered, and says this.
+It also holds every source's licence to the list in `credits/check.py`,
+`LICENCES`, each with the address of its text and whether it requires
+that changes be indicated: a licence nobody read, a placeholder, a
+statement that quotes nothing of the source, cannot pass
+(`//credits:check_test`). `//app:credits_test` opens the menu in the
+page and finds OpenStreetMap and the elevation data in it.
 
 Not in the credits: published work the code cites (papers, standards,
 handbooks), which is cited where it is used; the aircraft's figures,
 which are entered from their handbooks and downloaded from nowhere
 (`assets/aircraft/README.md`); and tools that only run during the build
-(Blender, Chrome, the toolchains). Where a source states no licence, the
-record says "None stated" rather than guess one.
+(Blender, Chrome, the toolchains).
+
+**Licences, as read on 2026-11-27.** Each record quotes its source. What
+follows is how this repository's authors read them; it is not legal
+advice.
+
+- *Share-alike.* The CIE colour-matching functions are under CC BY-SA
+  4.0 (the data set's own metadata). The build does not ship the table:
+  it integrates it into the atmosphere's colour weights
+  (`assets/sky/atmosphere.json`) and the stars' colours
+  (`assets/sky/stars.bin`). Our reading is that numbers computed from it
+  are not an adaptation of the table, so the share-alike condition does
+  not reach those files, nor the terrain, which the CIE data does not
+  touch. If they were adaptations, those two files would have to be
+  offered under CC BY-SA 4.0 too. OpenStreetMap's share-alike is
+  covered under "OpenStreetMap's licence".
+- *Indicating changes.* CC BY 4.0 (TSIS-1) and CC BY-SA 4.0 (CIE) ask
+  that modifications be indicated, and the USGS's metadata obliges
+  anyone who modifies 3DEP data to describe how. The menu shows each
+  record's `changes`. Neither CC licence prescribes words to keep on
+  screen, so the menu is enough for them, as we read section 3(a)(2)
+  ("in any reasonable manner based on the medium").
+- *No licence stated.* Three sources state none. They are open
+  questions, and no data set has been swapped for them:
+  - The Bright Star Catalogue (CDS V/50). NASA's HEASARC says that Yale
+    University Observatory or the authors may still hold its copyright,
+    and that it can say nothing on use beyond research. Facts such as
+    positions and magnitudes are not protected by copyright in the US,
+    but a selection and arrangement can be, and the EU protects
+    databases in their own right. Gaia DR3 (ESA, "open and free to use,
+    provided credit is given to 'ESA/Gaia/DPAC'") is the clearly
+    licensed alternative to look at, though ESA's archive terms name CC
+    BY-NC 3.0 IGO for hosted data, and that needs settling first.
+  - The ozone cross-sections of Serdyuchenko and Gorshelev (University
+    of Bremen). Measurements, published with the papers of Atmos. Meas.
+    Tech. 7 (2014). Written permission from the group would settle it.
+  - The 2010 USGS lidar of San Francisco, as NOAA carries it. It is a
+    USGS 3DEP survey flown by a contractor; its metadata says "Access
+    Constraints: None" and nothing more. The build uses it only in tests: nothing of it reaches the page.
 
 ## Layout
 

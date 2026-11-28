@@ -1,7 +1,13 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "Natural Earth, 1:10 million lakes"
 provider = "Natural Earth"
 licence = "Public domain"
+licence_statement = "Natural Earth's terms of use: \"All versions of Natural Earth raster + vector map data found on this website are in the public domain. You may use the maps in any manner, including modifying the content and design, electronic dissemination, and offset printing. [...] No permission is needed to use Natural Earth. Crediting the authors is unnecessary.\""
+licence_source = "https://www.naturalearthdata.com/about/terms-of-use/"
+licence_checked = "2026-11-27"
 url = "https://www.naturalearthdata.com"
 use = "Which of the world's water is lake and inland sea."

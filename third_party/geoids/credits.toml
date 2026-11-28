@@ -1,8 +1,14 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "EGM2008"
 provider = "U.S. National Geospatial-Intelligence Agency, as packaged by the PROJ project"
 licence = "Public domain"
+licence_statement = "PROJ-data, us_nga_README.txt, \"Vertical grid: EGM2008 geoid model\": \"*Source*: [NGA](http://earth-info.nga.mil/GandG/wgs84/gravitymod/egm2008/egm08_wgs84.html) *Format*: GeoTIFF converted from GTX *License*: Public Domain\". It is a work of the U.S. Government: 17 U.S.C. § 105(a)."
+licence_source = "https://raw.githubusercontent.com/OSGeo/PROJ-data/master/us_nga/us_nga_README.txt"
+licence_checked = "2026-11-27"
 url = "https://earth-info.nga.mil/"
 use = "Sea level: the geoid's height above the WGS 84 ellipsoid, world-wide."
 
@@ -10,5 +16,8 @@ use = "Sea level: the geoid's height above the WGS 84 ellipsoid, world-wide."
 name = "GEOID18"
 provider = "U.S. National Geodetic Survey (NOAA), as packaged by the PROJ project"
 licence = "Public domain"
+licence_statement = "PROJ-data, us_noaa_README.txt, \"USA GEOID18 model: NAVD88/PRVD02 height to NAD83(2011)\": \"*Source*: converted from [NOAA NGS .bin grids](https://www.ngs.noaa.gov/GEOID/GEOID18/) [...] *License*: Public Domain\". It is a work of the U.S. Government: 17 U.S.C. § 105(a)."
+licence_source = "https://raw.githubusercontent.com/OSGeo/PROJ-data/master/us_noaa/us_noaa_README.txt"
+licence_checked = "2026-11-27"
 url = "https://geodesy.noaa.gov/GEOID/GEOID18/"
 use = "Takes US elevation data from NAVD 88 heights to heights above the ellipsoid, during the build."

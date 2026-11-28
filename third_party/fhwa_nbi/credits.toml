@@ -1,7 +1,14 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "National Bridge Inventory"
-provider = "U.S. Federal Highway Administration"
-licence = "Public domain"
+provider = "U.S. Federal Highway Administration, from the states' inspections"
+licence = "Public domain (CC0 1.0 Universal)"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_statement = "The data.gov record of the National Bridge Inventory, published by \"Federal Highway Administration (FHWA)\": \"Access & Use License https://creativecommons.org/publicdomain/zero/1.0/\". FHWA's own NBI pages state no licence."
+licence_source = "https://catalog.data.gov/dataset/national-bridge-inventory"
+licence_checked = "2026-11-27"
 url = "https://www.fhwa.dot.gov/bridge/nbi/ascii.cfm"
 use = "What cannot be seen of a bridge: its spans, clearances, materials and lanes."

@@ -1,7 +1,14 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "ETOPO 2022, 30 arc-second ice-surface grid"
 provider = "NOAA National Centers for Environmental Information"
-licence = "Public domain"
+licence = "Public domain (CC0 1.0 Universal)"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_statement = "The data set's metadata: \"These data were produced by NOAA and are not subject to copyright protection in the United States. NOAA waives any potential copyright and related rights in these data worldwide through the Creative Commons Zero 1.0 Universal Public Domain Dedication (CC0-1.0).\" It asks to be cited as \"NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global Relief Model. NOAA National Centers for Environmental Information. https://doi.org/10.25921/fd45-gt74 . Accessed [date].\""
+licence_source = "https://data.noaa.gov/waf/NOAA/NESDIS/NGDC/MGG/DEM/iso/xml/etopo_2022.xml"
+licence_checked = "2026-11-27"
 url = "https://doi.org/10.25921/fd45-gt74"
 use = "The height of the ground and the depth of the sea, world-wide."

@@ -1,14 +1,23 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "2025 Lidar: San Francisco Bay - Delta Estuary, CA"
-provider = "San Francisco Estuary Institute, flown by NV5 Geospatial; from NOAA's Digital Coast"
-licence = "Public domain (copyright waived by the U.S. Government)"
-url = "https://coast.noaa.gov/digitalcoast/data/coastallidar.html"
+provider = "San Francisco Estuary Institute, California Department of Water Resources and Delta Stewardship Council; flown by NV5 Geospatial; from NOAA's Digital Coast"
+licence = "Public domain"
+licence_statement = "The survey's metadata on NOAA's Digital Coast, under its licence: \"To the extent possible under law, the U.S. Government has waived all copyright and related or neighboring rights to this dataset.\" Its credit: \"Lidar collected with funding support from the Wetlands Regional Monitoring Program (awarded by the San Francisco Bay Restoration Authority), the Delta Stewardship Council, the California Department of Water Resources, the South Bay Salt Pond Restoration Project, and Valley Water (Santa Clara County). The project was jointly managed by the San Francisco Estuary Institute, California Department of Water Resources, and the Delta Stewardship Council.\""
+licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/14673/metadata_ca2025_sanfran_bay.xml"
+licence_checked = "2026-11-27"
+url = "https://www.fisheries.noaa.gov/inport/item/80225"
 use = "The shape of landmarks: the Dumbarton Bridge is measured in it."
 
 [[source]]
 name = "2010 USGS Lidar: San Francisco (CA)"
-provider = "U.S. Geological Survey 3D Elevation Program; from NOAA's Digital Coast"
-licence = "Public domain"
-url = "https://coast.noaa.gov/digitalcoast/data/coastallidar.html"
+provider = "U.S. Geological Survey 3D Elevation Program, flown by Terrapoint; from NOAA's Digital Coast"
+licence = "No licence stated"
+licence_statement = "Neither NOAA's metadata for the survey nor the USGS metadata it carries names a licence. They say \"Access Constraints: None\" and \"Cite As: OCM Partners, [Date of Access]: 2010 U.S. Geological Survey (USGS) Topographic LiDAR: San Francisco Bay, California [Data Date Range], https://www.fisheries.noaa.gov/inport/item/50115.\""
+licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/1406/metadata_2010_usgs_SanFranBay.xml, https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/1406/2010_usgs_SanFranBay_metadata.xml"
+licence_checked = "2026-11-27"
+url = "https://www.fisheries.noaa.gov/inport/item/50115"
 use = "An independent survey the build's tests hold the first to."

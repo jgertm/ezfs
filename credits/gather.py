@@ -9,12 +9,24 @@ each:
     [[source]]
     name = "OpenStreetMap"                # what it is
     provider = "OpenStreetMap contributors"   # who made it, and who serves it
-    licence = "Open Database License 1.0"     # or "Public domain", or "None stated"
-    licence_url = "https://..."           # optional: the licence's text
+    licence = "Open Database License 1.0"     # one of check.py's LICENCES
+    licence_url = "https://..."           # the licence's text, where it has one
+    licence_statement = "OpenStreetMap is open data, licensed under ..."
+    licence_source = "https://www.openstreetmap.org/copyright"
+    licence_checked = "2026-11-27"        # the day it was read there
     url = "https://www.openstreetmap.org" # where it comes from
     use = "Where landmarks are ..."       # what the simulator uses it for
+    changes = "The build ..."             # optional: see below
     attribution = "© OpenStreetMap contributors"   # optional: see below
     attribution_url = "https://www.openstreetmap.org/copyright"
+
+`licence_statement` quotes the source's own terms, or says in its own
+words that it states none, as read at `licence_source` (one address or
+several, comma-separated) on `licence_checked`. The licence is named
+from it, never guessed: a source that states none is "No licence
+stated". `changes` says how the build alters what it downloads, which
+the CC BY licences require and some publishers ask for; the page shows
+it.
 
 `attribution` is for a licence that prescribes the words of the credit
 and wants them seen: the page shows them at all times beside the control
@@ -40,8 +52,8 @@ import json
 import sys
 import tomllib
 
-REQUIRED = {"name", "provider", "licence", "url", "use"}
-OPTIONAL = {"licence_url", "attribution", "attribution_url"}
+REQUIRED = {"name", "provider", "licence", "licence_statement", "licence_source", "licence_checked", "url", "use"}
+OPTIONAL = {"licence_url", "changes", "attribution", "attribution_url"}
 
 
 def parse_args(argv):

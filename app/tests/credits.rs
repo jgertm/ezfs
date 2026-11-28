@@ -2,7 +2,8 @@
 //! credit OpenStreetMap's licence prescribes stands on the page with its
 //! link before anything is touched; the Credits control opens the menu
 //! with every source the build gathered, OpenStreetMap and the elevation
-//! data among them, and the crates of the page; its button and Escape
+//! data among them, the changes a licence asks to be shown, and the
+//! crates of the page; its button and Escape
 //! close it; and the flight keys work before and after, and not while it
 //! is open.
 //!
@@ -58,6 +59,13 @@ fn the_credits_open_and_close() -> io::Result<()> {
         let entry = string(chrome, &format!("document.querySelector('#menu li[data-module={module}]')?.textContent"))?;
         assert!(entry.contains(name) && entry.contains("Public domain"), "{module}: {entry:?}");
     }
+    // A licence that asks for changes to be indicated has them shown: the
+    // CIE's colour-matching functions, under CC BY-SA 4.0.
+    let cie = string(
+        chrome,
+        "[...document.querySelectorAll('#menu li[data-module=sky_data]')].map(li => li.textContent).find(t => t.includes('CIE 1931'))",
+    )?;
+    assert!(cie.contains("Creative Commons Attribution-ShareAlike 4.0 International") && cie.contains("Not shipped as published"), "{cie:?}");
     let crates = string(chrome, "[...document.querySelectorAll('#menu ul.crates li')].map(li => li.textContent).join('\\n')")?;
     assert!(crates.lines().count() > 20 && crates.lines().any(|line| line.starts_with("wgpu ")), "{crates}");
     if let Ok(outputs) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {

@@ -2,11 +2,16 @@
 # `attribution` is the credit the licence prescribes and `attribution_url`
 # where it must link: the page shows them beside the Credits control at
 # all times, not only in the popup. README, "OpenStreetMap's licence".
+# `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
 [[source]]
 name = "OpenStreetMap"
 provider = "OpenStreetMap contributors; extract by Geofabrik"
 licence = "Open Database License 1.0"
 licence_url = "https://opendatacommons.org/licenses/odbl/1-0/"
+licence_statement = "OpenStreetMap's copyright page: \"OpenStreetMap is open data, licensed under the Open Data Commons Open Database License (ODbL) by the OpenStreetMap Foundation (OSMF). In summary: You are free to copy, distribute, transmit and adapt our data, as long as you credit OpenStreetMap and its contributors. If you alter or build upon our data, you may distribute the result only under the same license.\""
+licence_source = "https://www.openstreetmap.org/copyright"
+licence_checked = "2026-11-27"
 url = "https://www.openstreetmap.org"
 attribution = "© OpenStreetMap contributors"
 attribution_url = "https://www.openstreetmap.org/copyright"

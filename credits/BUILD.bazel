@@ -46,3 +46,15 @@ py_test(
     legacy_create_init = 0,
     main = "check.py",
 )
+
+# The licence rules refuse placeholders: check_test.py.
+py_test(
+    name = "check_test",
+    srcs = [
+        "check.py",
+        "check_test.py",
+    ],
+    legacy_create_init = 0,
+    imports = ["."],
+    main = "check_test.py",
+)

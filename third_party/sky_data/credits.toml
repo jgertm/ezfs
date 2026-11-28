@@ -1,28 +1,49 @@
 # Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
 [[source]]
 name = "Bright Star Catalogue, 5th revised edition"
-provider = "D. Hoffleit and W. H. Warren Jr., Yale University Observatory (1991); from the Centre de Données astronomiques de Strasbourg, catalogue V/50"
-licence = "None stated"
+provider = "D. Hoffleit and W. H. Warren Jr., Yale University Observatory (1991); CDS/VizieR, catalogue V/50"
+licence = "No licence stated"
+licence_statement = "Neither the catalogue's ReadMe nor CDS states a licence for V/50; CDS's terms say \"All Users must comply with the User licence specific to each Dataset. The Data Sets must be cited in any work or product that uses them by including - if available - the DOI (Digital Object Identifier), as well as the source by mentioning the CDS service that supplied them [...] and at least: \"CDS/SIMBAD\", \"CDS/VizieR\", \"CDS/Aladin\".\" NASA's HEASARC, which carries the same catalogue, says: \"The HEASARC does not own the copyright and, therefore, does not control the licensing for commercial usage [...] The last printed version of the Yale Bright Star Catalog was the 4th edition, and it is copyright by Yale University Observatory. [...] It is possible that Yale University Observatory and/or the authors listed in the References section still retain the copyright and intellectual property rights on this 5th edition.\""
+licence_source = "https://heasarc.gsfc.nasa.gov/W3Browse/catalog/bsc5p.html, https://cds.unistra.fr/legals/, https://vizier.cfa.harvard.edu/ftp/cats/V/50/ReadMe"
+licence_checked = "2026-11-27"
 url = "https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50"
 use = "The stars: their places, motions, brightness and colours."
+changes = "The build keeps each star's position, proper motion and V magnitude, and works out its colour from its B-V index."
 
 [[source]]
 name = "CIE 1931 colour-matching functions, 2 degree observer"
-provider = "International Commission on Illumination (CIE)"
-licence = "None stated"
+provider = "CIE 2019, Colour-matching functions of CIE 1931 standard colorimetric observer, International Commission on Illumination (CIE), Vienna, AT, DOI: 10.25039/CIE.DS.xvudnb9b"
+licence = "Creative Commons Attribution-ShareAlike 4.0 International"
+licence_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+licence_statement = "The data set's metadata, CIE_xyz_1931_2deg.csv_metadata.json: \"rightsList\": [{\"rights\": \"Creative Commons Attribution-ShareAlike 4.0 International\", \"rightsURI\": \"https://creativecommons.org/licenses/by-sa/4.0/\", \"rightsIdentifier\": \"CC BY-SA 4.0\"}]. Its page asks it be cited as \"CIE 2019, Colour-matching functions of CIE 1931 standard colorimetric observer, International Commission on Illumination (CIE), Vienna, AT, DOI: 10.25039/CIE.DS.xvudnb9b\"."
+licence_source = "https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv_metadata.json, https://doi.org/10.25039/CIE.DS.xvudnb9b"
+licence_checked = "2026-11-27"
 url = "https://doi.org/10.25039/CIE.DS.xvudnb9b"
 use = "Turns spectra into the colours of the sky, the sun and the stars, during the build."
+changes = "Not shipped as published: the build integrates the tables against spectra into colour weights and star colours."
 
 [[source]]
 name = "TSIS-1 Hybrid Solar Reference Spectrum, version 2"
-provider = "O. Coddington et al., Laboratory for Atmospheric and Space Physics, University of Colorado"
-licence = "None stated"
-url = "https://lasp.colorado.edu/lisird/data/tsis1_hsrs"
+provider = "O. Coddington et al. 2023 (https://doi.org/10.1029/2022EA002637), Laboratory for Atmospheric and Space Physics, University of Colorado; via the LASP Interactive Solar Irradiance Datacenter (LISIRD)"
+licence = "Creative Commons Attribution 4.0 International"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_statement = "LISIRD's page for the data set, under Acknowledgments: \"These data are shared under the Creative Commons - Attribution 4.0 International license. Publications making use of these data should include an acknowledgment statement such as the following: The results presented in this document rely on data from the TSIS-1 Hybrid Solar Reference Spectrum (HSRS) model described in Coddington et al. 2023 (https://doi.org/10.1029/2022EA002637). These data were accessed via the LASP Interactive Solar Irradiance Datacenter (LISIRD) (https://lasp.colorado.edu/lisird/).\" The page says the data are available at several resolutions; the build takes the 1 nm one."
+licence_source = "https://lasp.colorado.edu/lisird/data/tsis1_hsrs_p1nm"
+licence_checked = "2026-11-27"
+url = "https://lasp.colorado.edu/lisird/data/tsis1_hsrs_p1nm"
 use = "The sun's light, by wavelength, before the atmosphere."
+changes = "Not shipped as published: the build folds the spectrum, at 1 nm, into the renderer's sixteen wavelengths and the sun's colour."
 
 [[source]]
 name = "Ozone absorption cross-sections"
-provider = "A. Serdyuchenko, V. Gorshelev et al., Institute of Environmental Physics, University of Bremen (2014)"
-licence = "None stated"
+provider = "A. Serdyuchenko, V. Gorshelev et al., Institute of Environmental Physics, University of Bremen (Atmos. Meas. Tech. 7, 2014)"
+licence = "No licence stated"
+licence_statement = "Neither the data page nor the file states a licence or terms of use. The page gives the data's source as \"Source: IUP, MolSpec Lab, Serdyuchenko A., Gorshelev V, Weber M., Chehade W., Burrows JP.\" and the file's header \"Source: IUP, MolSpec Lab, Serdyuchenko A., Gorshelev V, Weber M.\""
+licence_source = "https://www.iup.uni-bremen.de/gruppen/molspec/databases/referencespectra/o3spectra2011/, https://www.iup.uni-bremen.de/gruppen/molspec/downloads/serdyuchenkogorshelev5digits.dat"
+licence_checked = "2026-11-27"
 url = "https://www.iup.uni-bremen.de/gruppen/molspec/databases/referencespectra/o3spectra2011/"
 use = "What the ozone layer takes out of sunlight: the blue of twilight."
+changes = "Not shipped as published: the build takes the 293 K cross-sections at the renderer's sixteen wavelengths and into its colour weights."
