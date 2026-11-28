@@ -8,6 +8,7 @@ filegroup(
     srcs = [
         ":site_without_terrain",
         "//assets/bridges",
+        "//assets/buildings:bay_area",
         "//assets/roads",
         "//assets/terrain",
     ],
@@ -22,6 +23,7 @@ filegroup(
     name = "packed_site",
     srcs = [
         ":bridges_root",
+        ":buildings_root",
         ":roads_index",
         ":site_without_terrain",
         ":terrain_index",
@@ -68,6 +70,25 @@ pkg_tar(
     strip_prefix = strip_prefix.from_root(),
 )
 
+# The buildings' tiles likewise.
+filegroup(
+    name = "buildings_tiles",
+    srcs = ["//assets/buildings:bay_area"],
+    output_group = "tiles",
+)
+
+pkg_tar(
+    name = "buildings",
+    srcs = [":buildings_tiles"],
+    strip_prefix = strip_prefix.from_root(),
+)
+
+filegroup(
+    name = "buildings_root",
+    srcs = ["//assets/buildings:bay_area"],
+    output_group = "root",
+)
+
 filegroup(
     name = "bridges_root",
     srcs = ["//assets/bridges"],
@@ -84,6 +105,7 @@ filegroup(
     name = "terrain_tars",
     srcs = [
         ":bridges",
+        ":buildings",
         ":roads",
         ":terrain_bay_area",
         ":terrain_world",
@@ -113,6 +135,7 @@ filegroup(
     name = "build_files",
     srcs = [
         ":bridges_root",
+        ":buildings_root",
         ":roads_index",
         ":terrain_index",
         "//app",

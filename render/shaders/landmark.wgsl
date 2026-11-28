@@ -30,6 +30,70 @@ fn landmark_shape(gamma: f32) -> f32 {
 // that a widened part is brought forward for: 1.1 degrees.
 const GRAZING = 0.02;
 
+#if BATCH
+// Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
+// walls and roofs of the albedo their part carries, by kind and look
+// (`building::rules::albedo`), with windows in bands on the walls.
+const BUILDING_WALL = 200u;
+// Windows' spacing along a wall, m: a choice.
+const BUILDING_BAY = 3.0;
+// The share of a building's windows lit at night: a choice. The light
+// a lit window sends out is the part's `window`, worked out with it.
+const BUILDING_LIT = 0.35;
+// A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
+// street lights' is), linear sRGB of luminance 1.
+const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
+// How much of a storey and of a bay is window, by kind (`building::Kind`:
+// house, flats, commercial, industrial, civic, shed, other): choices.
+const BUILDING_ACROSS = array<f32, 7>(0.35, 0.45, 0.65, 0.25, 0.5, 0.0, 0.4);
+const BUILDING_ALONG = array<f32, 7>(0.45, 0.5, 0.6, 0.25, 0.5, 0.0, 0.45);
+
+struct BuildingLook {
+    surface: Surface,
+    // What its lit windows send out at night, cd/m², averaged over the
+    // pixel.
+    glow: vec3f,
+}
+
+// `roof`: whether the face is turned up rather than out.
+fn building_look(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, at: NoiseAt3) -> BuildingLook {
+    let part = bridge_parts[tag];
+    let packed = part.lines.w;
+    let kind = min(max(packed & 15u, 1u) - 1u, 6u);
+    let walls = f32((packed >> 4u) & 255u) / 255.0;
+    let roof = f32((packed >> 12u) & 255u) / 255.0;
+    let storey = max(f32(packed >> 20u) / 10.0, 2.5);
+    let look = part.fade.z;
+    let grain = sqrt(footprint.x * footprint.y);
+    let mottle = 0.5 * (material_noise(at, 11u) - 0.5) * material_visible(2.0, grain);
+    // Homes warm, stucco and wood; the rest grey; `look` between.
+    let warm = vec3f(1.06, 0.99, 0.88);
+    let grey = vec3f(0.98, 1.0, 1.03);
+    let homes = select(look, 0.15 * look, kind <= 1u);
+    let tint = mix(warm, grey, select(homes, 0.85 + 0.15 * look, kind >= 2u && kind <= 4u));
+    if roof_face {
+        return BuildingLook(Surface(roof * tint * (1.0 + 0.6 * mottle), 0.0, 0.9, 0.04), vec3f(0.0));
+    }
+    let wall = Surface(walls * tint * (1.0 + 0.3 * mottle), 0.0, 0.85, 0.04);
+    // Windows: a box-filtered grid of panes, the storeys' from the foot
+    // up and the bays' round the walls.
+    let across = BUILDING_ACROSS[kind];
+    let along = BUILDING_ALONG[kind];
+    let u = material_cover_repeating(texture.y - 0.5 * (1.0 - across) * BUILDING_BAY, across * BUILDING_BAY, BUILDING_BAY, footprint.y);
+    let v = material_cover_repeating(texture.x - 0.5 * (1.0 - along) * storey, along * storey, storey, footprint.x);
+    let pane = select(u * v, 0.0, texture.x < 0.0);
+    let glass = Surface(vec3f(0.02), 0.0, 0.1, 0.04);
+    let surface = Surface(mix(wall.color, glass.color, pane), 0.0, mix(wall.roughness, glass.roughness, pane), 0.04);
+    // Which panes are lit: by `noise` of the building's look, the storey
+    // and the bay; where a pixel spans several, their share.
+    let cell = vec2u(vec2i(floor(vec2f(texture.x / storey, texture.y / BUILDING_BAY))) + vec2i(1 << 20));
+    let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(u32(look * 16777216.0), cell)) >> 8u) / 16777216.0 < BUILDING_LIT;
+    let many = smoothstep(0.3, 1.0, max(footprint.x / storey, footprint.y / BUILDING_BAY));
+    let share = mix(select(0.0, 1.0, lit), BUILDING_LIT, many);
+    return BuildingLook(surface, BUILDING_WARM * part.fade.w * pane * share);
+}
+#endif
+
 struct VsOut {
     @builtin(position) clip: vec4f,
     // Relative to the camera.
@@ -118,7 +182,16 @@ fn vs(in: VsIn) -> VsOut {
 fn fs(in: VsOut) -> FsOut {
     let footprint = fwidth(in.texture);
     let up = landmark_up(in.position);
-    let normal = normalize(in.normal);
+    var normal = normalize(in.normal);
+#if BATCH
+    // A building's faces share their corners: each face's normal is
+    // worked out from how its position changes across the picture,
+    // turned towards the camera, the side drawn.
+    let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
+    if (in.material & 255u) == BUILDING_WALL {
+        normal = select(faced, -faced, dot(faced, in.position) > 0.0);
+    }
+#endif
     let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
     // The point of sea level under the fragment, for what runs down.
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
@@ -130,7 +203,15 @@ fn fs(in: VsOut) -> FsOut {
         let count = landmark_lines(in.material >> 8u, &lines);
         paint = material_lines(&lines, count, in.texture, footprint);
     }
-    let surface = material_surface(material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+    var surface = material_surface(material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+#if BATCH
+    var glow = vec3f(0.0);
+    if material == BUILDING_WALL {
+        let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, in.texture, footprint, at);
+        surface = b.surface;
+        glow = b.glow;
+    }
+#endif
 
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.
@@ -141,7 +222,11 @@ fn fs(in: VsOut) -> FsOut {
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
     var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit) + spot_light(surface, normal, normalize(-in.position), in.position);
 #if BATCH
-    // The map's bridges, all in one draw, have no lights of their own.
+    // The map's bridges, all in one draw, have no lights of their own;
+    // buildings their lit windows, on below their photocells' switch as
+    // a landmark's lights are.
+    let dark = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+    luminance += glow * dark;
 #else
     // Its own roadway lights, on below their photocells' switch: each a
     // full cutoff head (`lights::fixture::roadway`, roads.wgsl's

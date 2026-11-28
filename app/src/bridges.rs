@@ -271,8 +271,11 @@ fn mesh(tile: &Tile) -> render::bridges::Mesh {
                     })
                     .collect(),
                 fade: part.fade,
+                building: Default::default(),
             })
             .collect(),
+        tallest: render::bridges::TALLEST,
+        casts: true,
     }
 }
 

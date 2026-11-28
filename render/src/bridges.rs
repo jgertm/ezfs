@@ -34,6 +34,12 @@ pub struct Mesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub parts: Vec<Part>,
+    /// The height of its tallest thing above the ground, m: how far its
+    /// shadow is followed beyond a cascade's cube (`TALLEST` for decks).
+    pub tallest: f32,
+    /// Whether it casts shadows: a tile of coarse blocks of buildings,
+    /// drawn only from further than shadows are followed, does not.
+    pub casts: bool,
 }
 
 /// A deck: its lines, at most `landmark::MAX_LINES`, and the pixel
@@ -42,6 +48,36 @@ pub struct Mesh {
 pub struct Part {
     pub lines: Vec<Line>,
     pub fade: [f32; 2],
+    /// A building's (`building`): its look and its kind packed as
+    /// `Building::packed`; zeros for a deck.
+    pub building: Building,
+}
+
+/// What the shader knows of a building, beside its fade: none for a deck.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Building {
+    /// Its walls' and roof's albedo, each in 255ths, its kind's code
+    /// and its storey's height in decimetres: `packed`.
+    pub albedo: [f32; 2],
+    pub kind: u32,
+    pub storey: f32,
+    /// From 0 to 1, by `noise` of its place: which windows are lit.
+    pub look: f32,
+    /// The luminance of a lit window at night, cd/m².
+    pub window: f32,
+}
+
+impl Building {
+    /// One word for the shader: the kind plus one in the low four bits
+    /// (0 for a deck), the walls' albedo in the next eight, the roof's
+    /// in the eight after, the storey in decimetres in the last twelve.
+    pub fn packed(&self) -> u32 {
+        if self.storey <= 0.0 {
+            return 0;
+        }
+        let byte = |a: f32| (a.clamp(0.0, 1.0) * 255.0).round() as u32;
+        (self.kind + 1).min(15) | byte(self.albedo[0]) << 4 | byte(self.albedo[1]) << 12 | ((self.storey * 10.0).round() as u32).min(4095) << 20
+    }
 }
 
 /// Mirrors `BridgePart` in landmark_batch.wgsl.
@@ -132,6 +168,9 @@ pub(crate) struct Held {
     pub parts: (u32, u32),
     pub lines: (u32, u32),
     pub tile: u32,
+    /// `Mesh::tallest`, `Mesh::casts`.
+    pub tallest: f32,
+    pub casts: bool,
 }
 
 /// The cascades of the shadow maps the bridges cast into: the three

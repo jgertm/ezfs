@@ -7,6 +7,7 @@ mod fetch;
 mod heightfield;
 mod hud;
 mod bridges;
+mod buildings;
 mod casters;
 mod glowfield;
 mod landmarks;
@@ -78,6 +79,8 @@ struct App {
     landmarks: landmarks::Shared,
     /// The map's bridges: the tree of tiles, and those in the renderer.
     bridges: bridges::Shared,
+    /// The ordinary buildings, likewise.
+    buildings: buildings::Shared,
     /// The lights drawn as points: the landmarks' and the region's.
     lights: lights::Shared,
     /// The roads: their index, and the tables in the renderer.
@@ -464,6 +467,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
+    // The buildings in sight, likewise.
+    let built = {
+        let mut buildings = app.buildings.borrow_mut();
+        let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        buildings.settle(&mut app.renderer, &built, app.frame);
+        built
+    };
     // The tiles of roads the glow field is made from, all of them about
     // the camera however far the field may reach: the heightfield's
     // plane's half diagonal, and as far as the camera may move from its
@@ -483,6 +493,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.landmarks.borrow().is_idle()
         && spanning.complete
         && app.bridges.borrow().is_idle()
+        && built.complete
+        && app.buildings.borrow().is_idle()
         && paved.complete
         && app.roads.borrow().is_idle()
         && glowing.1
@@ -521,9 +533,11 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.roads.borrow_mut().prune(&mut app.renderer, app.frame);
         app.landmarks.borrow_mut().prune(&mut app.renderer, app.frame);
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
+        app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
     }
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
+    buildings::request(&app.buildings, built.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
     roads::request_known(&app.roads, glowing.0.iter().copied());
     if !complete && !app.exposure_held {
@@ -665,6 +679,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     &standing.draws,
                     &standing.casters,
                     &spanning.draws,
+                    &built.draws,
                     clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
                 )
             ),
@@ -708,8 +723,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
-            bridges: spanning.draws.iter().map(|&id| bridges::key(id)).collect(),
-            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).collect(),
+            bridges: spanning.draws.iter().map(|&id| bridges::key(id)).chain(built.draws.iter().map(|&id| buildings::key(id))).collect(),
+            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
             clouds,
@@ -1650,7 +1665,7 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, (geoid, cloud_noise), terrain), (atmosphere, stars, (landmarks, roads, bridges), credits, airport)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, (geoid, cloud_noise), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, airport)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
@@ -1660,7 +1675,7 @@ async fn run() -> Result<(), JsValue> {
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join3(landmarks::open(), roads::open(), bridges::open()),
+            futures_util::future::try_join4(landmarks::open(), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
             assets::load_text(assets::AIRPORT),
         ),
@@ -1729,6 +1744,7 @@ async fn run() -> Result<(), JsValue> {
         lights,
         landmarks,
         bridges,
+        buildings,
         roads,
         meshes: HashMap::new(),
         last_used: HashMap::new(),

@@ -3699,7 +3699,7 @@ impl Renderer {
         };
         self.drop_landmark(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2] }]);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true);
         self.landmarks.insert(key, landmark);
     }
 
@@ -3708,12 +3708,12 @@ impl Renderer {
     pub fn upload_bridges(&mut self, key: u64, mesh: &crate::bridges::Mesh) {
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part]) {
+        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
@@ -3739,7 +3739,10 @@ impl Renderer {
             .map(|part| {
                 let first = starts[LINES] + lines.len() as u32;
                 lines.extend(part.lines.iter().take(crate::landmark::MAX_LINES).map(crate::bridges::line_uniform));
-                crate::bridges::PartUniform { lines: [first, part.lines.len().min(crate::landmark::MAX_LINES) as u32, starts[TILES], 0], fade: [part.fade[0], part.fade[1], 0.0, 0.0] }
+                crate::bridges::PartUniform {
+                    lines: [first, part.lines.len().min(crate::landmark::MAX_LINES) as u32, starts[TILES], part.building.packed()],
+                    fade: [part.fade[0], part.fade[1], part.building.look, part.building.window],
+                }
             })
             .collect();
         let write = |buffer: &wgpu::Buffer, which: usize, bytes: &[u8]| {
@@ -3762,6 +3765,8 @@ impl Renderer {
                 tile: starts[TILES],
                 centre,
                 radius,
+                tallest,
+                casts,
             },
         );
     }
@@ -3857,7 +3862,9 @@ impl Renderer {
             let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
-        keys.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
+        // Those that cast shadows first, so that every cascade's draw is
+        // a run from the beginning of them (`draw_bridge_casters`).
+        keys.sort_by(|a, b| held[b].casts.cmp(&held[a].casts).then(gap(a).total_cmp(&gap(b))));
         let total: u32 = keys.iter().map(|k| held[k].indices.1).sum();
         if (total as u64 * 4) > run.buffer.size() {
             destroy(&run.buffer);
@@ -4670,13 +4677,19 @@ impl Renderer {
             return Drawn::default();
         }
         // A deck casts into the cascade if it is within the cascade's
-        // cube, or near enough for its shadow to reach it: as far as
-        // `TALLEST` throws a shadow at this sun, which the cube's
+        // cube, or near enough for its shadow to reach it: as far as its
+        // tile's tallest thing (`Mesh::tallest`: `TALLEST` for decks, a
+        // tile of buildings its tallest's) throws a shadow at this sun,
+        // which the cube's
         // looking along the sunlight would otherwise take for every deck
         // between it and the horizon.
-        let reach = (cascade.reach * 3f64.sqrt()) as f32 + crate::bridges::TALLEST / elevation.tan().max(0.02);
+        let reach = (cascade.reach * 3f64.sqrt()) as f32;
         let last = run.keys.iter().rposition(|key| {
             let held = &b.held[key];
+            let reach = reach + held.tallest / elevation.tan().max(0.02);
+            if !held.casts {
+                return false;
+            }
             let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
             centre.length() - held.radius <= reach && shadow::casts_into(&cascade, centre, held.radius)
         });

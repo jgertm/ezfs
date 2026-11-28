@@ -1,0 +1,271 @@
+//! The ordinary buildings in the browser: the tree of tiles
+//! (`building::tile`), which tiles of it to draw, and fetching them.
+//!
+//! The tree is walked as the bridges' is (`bridges`): a tile is drawn
+//! where its tolerance is no more than `FLAT_ENOUGH` pixels at the
+//! nearest point of its box, and where it is not, its children, once
+//! every one of them in sight has arrived. Its tiles go into the
+//! renderer's arenas of bridges under keys of their own, and are drawn
+//! in the same draw: a building is a landmark's part, its look and its
+//! windows the part's (`render::bridges::Building`).
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use building::lod;
+use building::tile::{Root, Tile};
+use glam::DVec3;
+use landmark::bridges::Node;
+use scene::FLAT_ENOUGH;
+use terrain::TileId;
+use wasm_bindgen::JsValue;
+
+use crate::assets;
+use crate::terrain_view::Eye;
+
+/// The root of the tree.
+pub const ROOT: &str = "assets/buildings/buildings.json";
+
+/// A tile's key in the renderer: a bridge's (`bridges::key`) with the
+/// top bit set, which no bridge's has.
+pub fn key(id: TileId) -> u64 {
+    1 << 63 | crate::bridges::key(id)
+}
+
+pub struct Buildings {
+    pub root: Root,
+    children: HashMap<TileId, Vec<Node>>,
+    /// As `bridges::Bridges` keeps them.
+    meshes: HashMap<TileId, (Rc<render::bridges::Mesh>, u64)>,
+    on_gpu: HashMap<TileId, u64>,
+    in_flight: HashSet<TileId>,
+    failed: HashSet<TileId>,
+}
+
+pub type Shared = Rc<RefCell<Buildings>>;
+
+pub async fn open() -> Result<Shared, JsValue> {
+    let json = assets::load_text(ROOT).await?;
+    let root = Root::from_json(&json).map_err(|e| JsValue::from_str(&format!("{ROOT}: {e}")))?;
+    Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
+}
+
+pub use crate::bridges::Selection;
+
+struct Tree<'a> {
+    buildings: &'a Buildings,
+}
+
+impl<'a> scene::Tree for Tree<'a> {
+    type Id = &'a Node;
+    type Draw = &'a Node;
+
+    fn roots(&self, out: &mut Vec<&'a Node>) {
+        out.extend(self.buildings.root.roots.iter().rev());
+    }
+
+    fn node(&self, node: &'a Node) -> scene::Node {
+        let id = node.id();
+        let obb = scene::Obb { centre: node.centre(), half: node.half.map(DVec3::from_array) };
+        scene::Node {
+            volume: Some(scene::Volume::obb(obb, node.radius())),
+            error: if id.level >= self.buildings.root.leaf_level { 0.0 } else { lod::tolerance(id.level) },
+            thickness: node.fade * scene::GONE,
+            refine: scene::Refine::Replace,
+            levels: 1,
+        }
+    }
+
+    fn children(&self, node: &'a Node, out: &mut Vec<&'a Node>) {
+        if let Some(children) = self.buildings.children.get(&node.id()) {
+            out.extend(children.iter().rev());
+        }
+    }
+
+    fn status(&self, node: &'a Node, _level: usize) -> scene::Status {
+        let id = node.id();
+        if self.buildings.meshes.contains_key(&id) && self.buildings.children.contains_key(&id) {
+            scene::Status::Ready
+        } else if self.buildings.failed.contains(&id) {
+            scene::Status::Failed
+        } else {
+            scene::Status::Missing
+        }
+    }
+
+    fn draw(&self, node: &'a Node, _level: usize, _parts: u64) -> Option<&'a Node> {
+        Some(node)
+    }
+}
+
+const KEEP_FRAMES: u64 = 600;
+const KEEP_ON_GPU: u64 = 60;
+
+impl Buildings {
+    pub fn is_idle(&self) -> bool {
+        self.in_flight.is_empty()
+    }
+
+    /// What to draw from `eye`, and what casts a shadow into the cascades
+    /// seen from `casting`, as `bridges::Bridges::select`.
+    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
+        let camera = eye.view();
+        let view = scene::View {
+            cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
+            horizon: None,
+            ..camera.clone()
+        };
+        let tree = Tree { buildings: self };
+        let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
+        let (mut draws, mut casters) = (Vec::new(), Vec::new());
+        for node in chosen.draws {
+            let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
+            if camera.sees(&volume) {
+                draws.push(node.id());
+            } else if node.id().level >= lod::CASTS && casting.iter().any(|view| view.sees(&volume)) {
+                casters.push(node.id());
+            }
+        }
+        Selection {
+            draws,
+            casters,
+            used: chosen.kept.iter().map(|node| node.id()).collect(),
+            fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
+            complete: chosen.complete,
+        }
+    }
+
+    /// Lets go of every tile that was not used in `frame`.
+    pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
+        self.on_gpu.retain(|&id, last| {
+            let keep = *last == frame;
+            if !keep {
+                renderer.drop_bridges(key(id));
+            }
+            keep
+        });
+        let children = &mut self.children;
+        self.meshes.retain(|&id, (_, last)| {
+            let keep = *last == frame;
+            if !keep {
+                children.remove(&id);
+            }
+            keep
+        });
+    }
+
+    /// Hands the renderer the tiles to draw that it has not, notes what
+    /// was used in `frame`, and lets go of what has not been for a while.
+    pub fn settle(&mut self, renderer: &mut render::Renderer, selection: &Selection, frame: u64) {
+        for id in &selection.used {
+            if let Some(entry) = self.meshes.get_mut(id) {
+                entry.1 = frame;
+            }
+        }
+        for id in selection.draws.iter().chain(&selection.casters) {
+            if !self.on_gpu.contains_key(id)
+                && let Some((mesh, _)) = self.meshes.get(id)
+            {
+                renderer.upload_bridges(key(*id), mesh);
+            }
+            self.on_gpu.insert(*id, frame);
+        }
+        self.on_gpu.retain(|&id, last| {
+            let keep = frame.saturating_sub(*last) <= KEEP_ON_GPU;
+            if !keep {
+                renderer.drop_bridges(key(id));
+            }
+            keep
+        });
+        let children = &mut self.children;
+        self.meshes.retain(|&id, (_, last)| {
+            let keep = frame.saturating_sub(*last) <= KEEP_FRAMES;
+            if !keep {
+                children.remove(&id);
+            }
+            keep
+        });
+    }
+}
+
+/// A tile as the renderer takes it: each vertex's building in the bits
+/// of its material above the eighth.
+pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let mut parts = Vec::with_capacity(tile.parts.len());
+    let mut tallest = 0.0f32;
+    for (n, part) in tile.parts.iter().enumerate() {
+        let made = building::mesh::mesh(part, tile.origin);
+        let first = vertices.len() as u32;
+        vertices.extend(made.vertices.iter().map(|v| {
+            render::landmark::Vertex::new(
+                v.position.to_array(),
+                v.reach_right.to_array(),
+                v.reach_up.to_array(),
+                [v.uv[0], v.uv[1], v.reach],
+                v.normal.to_array(),
+                1.0,
+                v.texture,
+                v.material as u32 | (n as u32) << 8,
+            )
+        }));
+        indices.extend(made.indices.iter().map(|i| i + first));
+        tallest = tallest.max(part.height + part.rise);
+        parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part) });
+    }
+    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS }
+}
+
+/// What the shader knows of a building: its albedos as its kind's varied
+/// by its look (`building::rules::albedo`, `ALBEDO_SPREAD`), its storey,
+/// and its lit windows' luminance.
+pub fn look(part: &building::tile::Part) -> render::bridges::Building {
+    let [walls, roof] = building::rules::albedo(part.kind);
+    let vary = 1.0 + building::rules::ALBEDO_SPREAD * (2.0 * part.look - 1.0);
+    render::bridges::Building {
+        albedo: [walls * vary, roof * vary],
+        kind: part.kind.code() as u32,
+        storey: building::rules::storey(part.kind) as f32,
+        look: part.look,
+        window: building::rules::window_luminance(part),
+    }
+}
+
+async fn fetch(buildings: &Shared, node: Node) -> Result<(), JsValue> {
+    let address = {
+        let b = buildings.borrow();
+        format!("{}?v={}", b.root.path(node.id()), node.digest)
+    };
+    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let bytes = assets::load_bytes(&address).await?;
+    let tile = Tile::decode(&bytes).map_err(|e| error(&e))?;
+    if tile.id != node.id() {
+        return Err(error(&"not the tile its node names"));
+    }
+    let made = mesh(&tile);
+    let mut b = buildings.borrow_mut();
+    b.children.insert(tile.id, tile.children);
+    b.meshes.insert(tile.id, (Rc::new(made), u64::MAX / 2));
+    Ok(())
+}
+
+/// Starts fetching the tiles `wanted` that are not on their way.
+pub fn request(buildings: &Shared, wanted: impl IntoIterator<Item = Node>) {
+    for node in wanted {
+        let id = node.id();
+        if !buildings.borrow_mut().in_flight.insert(id) {
+            continue;
+        }
+        let buildings = buildings.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let result = fetch(&buildings, node).await;
+            let mut b = buildings.borrow_mut();
+            b.in_flight.remove(&id);
+            if result.is_err() {
+                b.failed.insert(id);
+            }
+        });
+    }
+}
