@@ -4522,6 +4522,7 @@ advice.
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's pavement and paint and the list of landmarks |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
+| `scene/` | What is drawn, at what level of detail, what casts a shadow and what is fetched: one kind of node, a bounding volume and an error, and one traversal for the camera and each shadow cascade; no GPU, no browser |
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
 | `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |

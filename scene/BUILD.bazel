@@ -1,0 +1,22 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# What is drawn, at what level of detail, what casts shadows and what is
+# fetched: one kind of node and one traversal, for everything that stands
+# in the world. No GPU and no browser: tested here.
+rust_library(
+    name = "scene",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:glam",
+    ],
+)
+
+rust_test(
+    name = "scene_test",
+    size = "small",
+    crate = ":scene",
+    edition = "2024",
+)
