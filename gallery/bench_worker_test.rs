@@ -96,6 +96,26 @@ fn benchmarks_the_worker() {
     let width: u32 = setting("WIDTH", "1920").parse().expect("WIDTH is a number");
     let height: u32 = setting("HEIGHT", "1080").parse().expect("HEIGHT is a number");
     let scenes = env::var("SCENES").ok().filter(|scenes| !scenes.is_empty());
+    // A shard times its part of `SCENES`, which a sharded run must name:
+    // the k-th of as many parts of nearly equal length as there are
+    // shards. A part with none passes and saves nothing.
+    let shards: usize = setting("TEST_TOTAL_SHARDS", "1").parse().expect("a number of shards");
+    let shard: usize = setting("TEST_SHARD_INDEX", "0").parse().expect("a shard");
+    if let Ok(status) = env::var("TEST_SHARD_STATUS_FILE") {
+        fs::write(status, "").expect("the shard status file");
+    }
+    let scenes = if shards > 1 {
+        let all: Vec<&str> = scenes.as_deref().expect("SCENES: the scenes a sharded run divides").split(',').collect();
+        let per = all.len().div_ceil(shards);
+        let part = all.chunks(per).nth(shard).map(|part| part.join(","));
+        let Some(part) = part else {
+            println!("shard {shard} of {shards}: no scene left to it");
+            return;
+        };
+        Some(part)
+    } else {
+        scenes
+    };
     // The page's build: the build's own, or -c opt from //server:packed_opt.
     let build = input("BUILD");
 

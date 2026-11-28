@@ -113,7 +113,10 @@ browser_test(
         "SERVER": "$(rootpath //server:packed)",
     },
     pool = "bench",
-    # A few scenes at a time (bench_worker.rs): about 5 minutes alone.
+    # Each shard a few scenes (`SCENES`, which bench_worker.rs gives
+    # all at once): one Bazel run, one action at a time on the bench
+    # worker, each about 3 minutes, within a large test's 15.
+    shard_count = 20,
     size = "large",
     tags = [
         "cpu:4",
@@ -138,7 +141,10 @@ browser_test(
         "SERVER": "$(rootpath //server:opt)",
     },
     pool = "bench",
-    # A few scenes at a time (bench_worker.rs): about 5 minutes alone.
+    # Each shard a few scenes (`SCENES`, which bench_worker.rs gives
+    # all at once): one Bazel run, one action at a time on the bench
+    # worker, each about 3 minutes, within a large test's 15.
+    shard_count = 20,
     size = "large",
     tags = [
         "cpu:4",

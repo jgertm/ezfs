@@ -5,8 +5,9 @@
 //! where the dev server saves what the page posts, as it saves any
 //! device's: the bench worker, which runs one action at a time
 //! (`--config=bench`). Every scene three times takes about an hour, so
-//! this runs the test for a few scenes at a time, one run after
-//! another, each a short action. It keeps each run's report, as the
+//! the test is sharded, a few scenes to an action, and this runs it once
+//! for every scene still to time, which holds the machine's queue of
+//! builds once. It keeps each run's report, as the
 //! server wrote it, in a directory of parts, and times only the scenes
 //! that no part there has: a run that stops goes on where it stopped.
 //! Once every scene is timed it joins the parts into one report
@@ -48,12 +49,6 @@ struct Cli {
     /// this build has it.
     #[arg(long)]
     opt: bool,
-
-    /// Scenes to time in one action on the worker: three, each at both
-    /// sizes three times, take about 5 minutes, within the 15 a large
-    /// test may take.
-    #[arg(long, default_value_t = 3)]
-    per_action: usize,
 
     /// Where the parts are kept, one report each. By default a
     /// directory of ~/.local/state/flightsim/bench_worker/ for the build
@@ -106,6 +101,60 @@ fn kept_parts(dir: &Path) -> io::Result<Vec<(PathBuf, perf::Report)>> {
     files.into_iter().map(|file| Ok((file.clone(), read_report(&file)?))).collect()
 }
 
+/// Whether a report is of the run asked for: the page's build, the
+/// frames, the rounds and the window's size.
+fn of_this_run(report: &perf::Report, cli: &Cli) -> bool {
+    let opt = report.build.compilation_mode == "opt";
+    report.host.is_some()
+        && opt == cli.opt
+        && report.runs.iter().all(|run| {
+            let r = &run.result;
+            let screen = run.size != perf::Size::Screen || (r.counts.width, r.counts.height) == (cli.width, cli.height);
+            r.frames == cli.frames && r.rounds.len() == cli.rounds as usize && screen
+        })
+}
+
+/// Copies into `parts` every report a shard of `test` left in Bazel's
+/// test logs that is of this run and of scenes no part has yet. Says how
+/// many it kept.
+fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli) -> io::Result<usize> {
+    let logs = workspace.join(format!("bazel-testlogs/gallery/{test}"));
+    let Ok(entries) = fs::read_dir(&logs) else { return Ok(0) };
+    let mut kept = 0;
+    for entry in entries {
+        let outputs = entry?.path().join("test.outputs/perf");
+        let Ok(files) = fs::read_dir(&outputs) else { continue };
+        for file in files {
+            let file = file?.path();
+            // Logs of runs before this format, or of other settings.
+            let report = match read_report(&file) {
+                Ok(report) => report,
+                Err(e) => {
+                    println!("passed over, not a report of this format: {e}");
+                    continue;
+                }
+            };
+            if file.file_name().is_none_or(|n| n.to_string_lossy() != format!("{}.json", perf::slug(&report))) {
+                return Err(io::Error::other(format!("{}: not named as the server names a report", file.display())));
+            }
+            if !of_this_run(&report, cli) {
+                continue;
+            }
+            let timed: BTreeSet<String> = kept_parts(parts)?
+                .iter()
+                .flat_map(|(_, part)| part.runs.iter().map(|run| run.scene.clone()))
+                .collect();
+            if report.runs.iter().any(|run| timed.contains(&run.scene)) {
+                continue;
+            }
+            let Some(first) = report.runs.first() else { continue };
+            fs::copy(&file, parts.join(format!("{}.json", first.scene)))?;
+            kept += 1;
+        }
+    }
+    Ok(kept)
+}
+
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
     let workspace = env::var_os("BUILD_WORKSPACE_DIRECTORY")
@@ -136,54 +185,74 @@ fn main() -> io::Result<()> {
     }
     fs::create_dir_all(&parts)?;
 
-    loop {
-        let timed: BTreeSet<String> = kept_parts(&parts)?
-            .iter()
-            .flat_map(|(_, report)| report.runs.iter().map(|run| run.scene.clone()))
-            .collect();
-        let left: Vec<&String> = wanted.iter().filter(|scene| !timed.contains(*scene)).collect();
-        if left.is_empty() {
-            break;
+    // What an earlier run's shards timed before it stopped.
+    let found = collect(&workspace, test, &parts, &cli)?;
+    if found > 0 {
+        println!("{found} parts kept from the test logs of a run that stopped");
+    }
+    let timed: BTreeSet<String> = kept_parts(&parts)?
+        .iter()
+        .flat_map(|(_, report)| report.runs.iter().map(|run| run.scene.clone()))
+        .collect();
+    let left: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| !timed.contains(*scene)).collect();
+    if !left.is_empty() {
+        let target = format!("//gallery:{test}");
+        let flags = ["--//gallery:renderer=gpu", "--config=bench"];
+        // Bazelisk tells what it runs not to run tools/bazel again, and
+        // this program was run by what it ran. These are builds of their
+        // own, which need tools/bazel for the GPU worker.
+        let bazel = || {
+            let mut command = Command::new(&cli.bazel);
+            command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER");
+            command
+        };
+        // Everything the test needs, built here first, in the machine's
+        // queue of builds like any build.
+        let built = bazel().arg("build").args(flags).arg(&target).status()?;
+        if !built.success() {
+            return Err(io::Error::other(format!("{} build {target}: {built}", cli.bazel)));
         }
-        let group: Vec<&str> = left.iter().take(cli.per_action.max(1)).map(|s| s.as_str()).collect();
-        println!("{} scenes left; timing {} on the worker", left.len(), group.join(", "));
-        let tested = Command::new(&cli.bazel)
-            .current_dir(&workspace)
-            // Bazelisk tells what it runs not to run tools/bazel again,
-            // and this program was run by what it ran. This is a test of
-            // its own, which needs tools/bazel for the GPU worker.
-            .env_remove("BAZELISK_SKIP_WRAPPER")
-            .args(["test", "--//gallery:renderer=gpu", "--nocache_test_results", "--test_output=all"])
-            // The bench worker, which runs one action at a time: the GPU
-            // to itself (README, "The GPU worker", Timing runs).
-            .arg("--config=bench")
-            // The outputs as files, not a zip: the report is one of them.
+        println!("{} scenes left; timing them on the bench worker, a few to a shard", left.len());
+        // Then the timing: one Bazel run for all of them, out of the
+        // queue (FLIGHTSIM_NO_QUEUE), which a --config=bench test whose
+        // targets are built and whose every action goes to the bench
+        // worker may be: it would hold the queue for an hour with
+        // nothing to do on this machine. Its shards run one at a time
+        // on the bench worker, each its part of SCENES.
+        let tested = bazel()
+            .env("FLIGHTSIM_NO_QUEUE", "1")
+            .arg("test")
+            .args(flags)
+            .args(["--nocache_test_results", "--test_output=all"])
+            // Every shard, whatever another did.
+            .arg("--keep_going")
+            // The outputs as files, not a zip: the reports are of them.
             .arg("--nozip_undeclared_test_outputs")
-            .arg(format!("--test_env=SCENES={}", group.join(",")))
+            .arg(format!("--test_env=SCENES={}", left.join(",")))
             .arg(format!("--test_env=FRAMES={}", cli.frames))
             .arg(format!("--test_env=ROUNDS={}", cli.rounds))
             .arg(format!("--test_env=WIDTH={}", cli.width))
             .arg(format!("--test_env=HEIGHT={}", cli.height))
             .arg("--test_arg=--nocapture")
-            .arg(format!("//gallery:{test}"))
+            .arg(&target)
             .status()?;
+        // What every shard that finished saved, whatever the rest did.
+        let kept = collect(&workspace, test, &parts, &cli)?;
+        println!("{kept} parts kept in {}", parts.display());
         if !tested.success() {
             return Err(io::Error::other(format!(
-                "{} test //gallery:{test}: {tested}. The parts timed so far are kept in {}: run this again to go on.",
+                "{} test {target}: {tested}. The parts timed are kept in {}: run this again to go on.",
                 cli.bazel,
                 parts.display()
             )));
         }
-        let outputs = workspace.join(format!("bazel-testlogs/gallery/{test}/test.outputs/perf")).canonicalize()?;
-        let files: Vec<PathBuf> = fs::read_dir(&outputs)?.map(|entry| entry.map(|e| e.path())).collect::<io::Result<_>>()?;
-        let [file] = files.as_slice() else {
-            return Err(io::Error::other(format!("{}: one report expected, found {files:?}", outputs.display())));
-        };
-        let report = read_report(file)?;
-        if report.host.is_none() || file.file_name().is_none_or(|n| n.to_string_lossy() != format!("{}.json", perf::slug(&report))) {
-            return Err(io::Error::other(format!("{}: not the worker's report", file.display())));
-        }
-        fs::copy(file, parts.join(format!("{}.json", group[0])))?;
+    }
+    let timed: BTreeSet<String> = kept_parts(&parts)?
+        .iter()
+        .flat_map(|(_, report)| report.runs.iter().map(|run| run.scene.clone()))
+        .collect();
+    if let Some(missing) = wanted.iter().find(|scene| !timed.contains(*scene)) {
+        return Err(io::Error::other(format!("{missing} was not timed, though every shard passed")));
     }
 
     let kept = kept_parts(&parts)?;

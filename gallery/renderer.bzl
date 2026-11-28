@@ -102,7 +102,7 @@ _browser_test = rule(
 
 POOLS = ["shared", "bench"]
 
-def browser_test(name, env, size = "medium", tags = [], pool = "shared", **kwargs):
+def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, **kwargs):
     """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
 
     Under `gpu` it runs on the GPU worker. `kwargs` are those of
@@ -125,6 +125,7 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", **kwarg
       size: the test's size.
       tags: the test's tags.
       pool: "shared", or "bench" for a timing run.
+      shard_count: how many actions the test is run in, if more than one.
       **kwargs: passed to rust_test.
     """
     if pool not in POOLS:
@@ -143,4 +144,5 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", **kwarg
         test = ":" + name + "_binary",
         size = size,
         tags = tags,
+        shard_count = shard_count,
     )

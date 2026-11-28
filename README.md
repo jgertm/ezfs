@@ -1009,6 +1009,28 @@ terrain again under another output path. The opt-levels are
 `opt_level` in `MODULE.bazel`; until 2026-11-28 a flag in `.bazelrc`
 held `-c opt` at opt-level 1 too.
 
+**What the build changes**, measured on the bench worker alone
+(2026-11-28, `perf/rented-gpu-worker-…-fastbuild.json` and `…-opt.json`:
+12 scenes, at 1280 by 720 and 1920 by 1080, 300 frames, three rounds,
+the page as shipped at opt-level 1 against the same at opt-level 3):
+
+| | as shipped, opt-level 1 | `-c opt`, opt-level 3 | opt over shipped, geometric mean |
+|---|---|---|---|
+| GPU ms, median of a scene | 3.8 to 21.6 | the same | 1.00 at both sizes; no scene off by more than 2% |
+| page ms, median of a scene | 1.0 to 1.8 | 1.0 to 1.6 | 0.89 at 1280 by 720, 0.93 at 1920 by 1080 |
+| throughput ms, median of a scene | 4.7 to 21.7 | the same | 1.00 |
+
+So the GPU's work does not depend on the build, as it should not: the
+shaders are the same. The page's own work for a frame is a tenth less
+with `-c opt`, which is 0.1 to 0.4 ms, near the 0.1 ms that
+`performance.now()` is rounded to. Every scene is held up by the GPU
+and not by the page, so what is drawn in a second is the same. The dev
+server's page, with hot reload, was not timed; it is the shipped page
+at the same opt-level with naga besides, which is used when a shader
+is loaded and not in a frame. A device whose frame is slow at the dev
+server's page, a MacBook at 32 frames a second with 29.9 ms of GPU
+time, is slow on its GPU, and no build of the page changes that.
+
 **On a MacBook**, or any device: the dev server runs on the machine with
 the checkout, here called `<server>`, and the Mac opens it over the
 network.
@@ -1039,14 +1061,17 @@ network.
    the port, `ssh -N -L 8765:localhost:8765 <server>`, and open
    `http://localhost:8765/bench?opt` with the first two flags only.)
 3. Leave the window in front and the Mac alone until the table shows:
-   about 20 minutes for the 42 scenes at both sizes. If the page is
+   about half an hour for the 55 scenes at both sizes, once each. If the page is
    hidden, the benchmark waits, and times again a scene it was hidden
    for. Above the table it says whether the timestamps were exact; with
    the flag they should be.
 4. The server prints where it saved the report, and so does the page:
    `perf/apple-…-opt.json`. On `<server>`, `git add perf/*.json`, commit
-   and push. Then, for the page as the dev server has it, the same with
-   `/bench` in place of `/bench?opt`: another file, `…-fastbuild.json`.
+   and push. One run is enough: the build of the page does not change
+   the GPU's time (above).
+5. The Mac against the worker, on the scenes both timed at 1280 by 720:
+
+       bazelisk run //perf:ratio -- perf/rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt.json perf/apple-…-opt.json
 
 **Predictions.** Once a `perf/*.json` is in the repository, the build
 fits a model to it,
@@ -1091,11 +1116,13 @@ builds with `--config=bench`, and each test looks twice a second for a
 Chrome on the worker that is not its own and prints how much of its run
 it shared the GPU with one, which there should be none of. Every scene
 three times by default, and the median kept: about an hour and a half
-for both builds. The tool runs the test for three scenes at a time, one
-after another, keeps each report the server wrote as a part
-(`~/.local/state/flightsim/bench_worker/`), times only the scenes no
-part has yet, so that a run that stops goes on where it stopped, and
-joins the parts into one (`perf::join`; `--fresh` starts again). A
+for both builds. The test is sharded, 20 shards of a few scenes each,
+one action each, about 3 minutes; the tool runs it once, one Bazel run
+that waits in the machine's queue of builds once, with every scene
+still to time, keeps each shard's report as the server wrote it as a
+part (`~/.local/state/flightsim/bench_worker/`), so that a run that
+stops goes on where it stopped, and joins the parts into one
+(`perf::join`; `--fresh` starts again). A
 rented machine's times still wander by a millisecond or more from one
 machine to another: compare two builds by turns on the same worker.
 
