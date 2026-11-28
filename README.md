@@ -2190,6 +2190,13 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Pier 80.** The two similar tall cranes on the south berth use the
+  Hyundai/Paceco dimensions. Both north-berth cranes use the Port’s
+  Paceco dimensions as a proxy. The survey measures each raised tip
+  independently and does not identify individual makes or serial numbers.
+  The frame omits wheels, cables, spreaders and lattice diagonals. Ships
+  and vehicles move between visits and are omitted. The apron uses one
+  asphalt material and the existing regional night lighting.
 - **Cow Palace.** Each hall has a constant cross-section along the
   ridge. The model omits the separate box office, roof ribs, entrance
   lettering and event lighting. The pale painted-metal material
@@ -3490,6 +3497,25 @@ bands and pedestals. The coarse mesh retains the legs and pedestals.
 South to north, the measured heights above ground are 95.47, 95.39
 and 95.23 m. The gallery scene is `kgo-towers`. The independent site
 description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
+
+### Pier 80
+
+Four tiles from the 31 August 2025 Bay–Delta lidar cover the terminal on
+Islais Creek. OpenStreetMap supplies the transit-shed and staging-yard
+footprints and the quay edges. The paver carries the apron onto the
+terrain with the same polygon tables as airport paving. The hall
+generator extrudes the two-metre median roof sections of sheds A and D.
+
+Four raised jibs are visible in the survey, two along each long berth.
+The Coast Pilot also lists four travelling container cranes. The Port
+publishes a 130-foot outreach and 102-foot clear lift for the pair of
+Hyundai/Pacecos, and a 115-foot outreach and 92-foot clear lift for a
+Paceco. The port surveyor samples each crane separately in a frame along
+the quay, measuring its portal, jib tip, machinery deck and backreach
+from the returns. The gantry crate uses the published reach to place
+the jib hinge and keeps a single jib, portal and runway at its far level.
+[Port specifications](https://www.sfport.com/maritime/cargo-shipping)
+and [NOAA Coast Pilot 7, chapter 7](https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C07_WEB.pdf).
 
 ### Cow Palace
 

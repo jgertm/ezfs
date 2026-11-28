@@ -24,7 +24,7 @@ road_tiles(
     spans = "//assets/bridges:bay_area",
     summaries = "//assets/bridges:summaries",
     # The airports' runways, taxiways, aprons and paint.
-    pavements = ["//assets/airports:kpao_pavement", "//assets/airports:ksql_pavement"],
+    pavements = ["//assets/airports:kpao_pavement", "//assets/airports:ksql_pavement", "//assets/landmarks:pier80.pavement.json"],
     root_level = 7,
     roots = [
         "%d,%d" % (x, y)

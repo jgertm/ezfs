@@ -1,0 +1,13 @@
+{
+  "name": "Pier 80",
+  "attribution": "2025 San Francisco Bay–Delta Estuary lidar, SFEI and NOAA Digital Coast",
+  "apron": 831443748,
+  "apron_boundary": [263523166, 8059162668, 268148494, 1899547100, 268148493, 10003057058, 268148492, 12438267623, 12438267624, 7762876999, 10003057053, 7762876998, 7762877003, 12438267625, 12438267615, 263523169],
+  "sheds": [24311406, 288651147],
+  "cranes": [
+    {"lat": 37.7487555, "lon": -122.3790329, "inland_sign": 1, "outreach_ft": 130, "clear_lift_ft": 102, "pale": true},
+    {"lat": 37.7487894, "lon": -122.3786353, "inland_sign": 1, "outreach_ft": 130, "clear_lift_ft": 102, "pale": true},
+    {"lat": 37.7519387, "lon": -122.3793355, "inland_sign": -1, "outreach_ft": 115, "clear_lift_ft": 92, "pale": false},
+    {"lat": 37.7519699, "lon": -122.3784158, "inland_sign": -1, "outreach_ft": 115, "clear_lift_ft": 92, "pale": false}
+  ]
+}

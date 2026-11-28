@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1974351,
-  "draw_calls": 215,
+  "triangles": 1974511,
+  "draw_calls": 216,
   "memory_mib": 285,
   "bytes_written": 157861896,
   "overdraw": 1.252,
-  "fragment_operations": 7786450181,
+  "fragment_operations": 7787109125,
   "shadow_triangles": 1504,
   "shadow_draw_calls": 2,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 208,
-      "triangles": 1972842,
+      "draw_calls": 209,
+      "triangles": 1973002,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -253,7 +253,7 @@
       "operations": 5276,
       "texture_reads": 27,
       "coverage": 0.715,
-      "work": 11111.0
+      "work": 11112.0
     },
     {
       "name": "aircraft",
@@ -277,7 +277,7 @@
       "operations": 1448,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1653.0
+      "work": 1643.0
     },
     {
       "name": "bridges",

@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -12,6 +12,7 @@ regional_maps(
         "dumbarton_map": "37.480,-122.160,37.530,-122.080",
         "kpao_map": "37.452,-122.124,37.469,-122.105",
         "ksql_map": "37.505,-122.257,37.520,-122.243",
+        "pier80_map": "37.7475,-122.385,37.753,-122.375",
         "palo_alto_map": "37.435,-122.135,37.470,-122.100",
         "salesforce_map": "37.7886,-122.3982,37.7911,-122.3955",
     },
@@ -108,6 +109,7 @@ landmark_index(
         ":apple_park",
         ":salesforce_tower",
         ":cow_palace",
+        ":pier80",
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
         "//assets/airports:ksql",
@@ -279,4 +281,32 @@ rust_test(
     data = [":landmarks"],
     edition = "2024",
     deps = ["//geodesy", "//landmark"],
+)
+
+# Terminal dimensions in pier80.json: Port of San Francisco, Cargo & Shipping,
+# Pier 80 Break-Bulk Terminal, Paceco and Hyundai/Paceco crane specifications.
+# https://www.sfport.com/maritime/cargo-shipping
+# The four seeds select raised jibs in the August 2025 survey. They do
+# not set their heights, angles or widths.
+osm_extract(name = "pier80_map")
+
+genrule(
+    name = "pier80_survey",
+    srcs = [":pier80_map", "pier80.json", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_pier80"],
+    outs = ["pier80.survey.json", "pier80.pavement.json"],
+    tools = ["//surveyor:surveyor_ports"],
+    cmd = "$(location //surveyor:surveyor_ports) --map $(location :pier80_map) --terminal $(location pier80.json) --geoid18 $(location @geoids//:geoid18) --out $(location pier80.survey.json) --pavement $(location pier80.pavement.json) $(locations @noaa_lidar//:sf_bay_2025_pier80)",
+    tags = ["cpu:8"],
+    visibility = ["//visibility:public"],
+)
+
+port_terminal(name = "pier80", survey = ":pier80.survey.json", tags = ["cpu:8"])
+
+rust_test(
+    name = "pier80_test",
+    size = "small",
+    srcs = ["pier80_test.rs"],
+    data = [":landmarks", ":pier80.survey.json", ":pier80.pavement.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
