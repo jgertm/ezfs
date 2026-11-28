@@ -201,17 +201,20 @@ fn main() -> Result<(), String> {
             lantern_r,
         ));
     }
+    // US Lighthouse Service, Alcatraz Light Station (1915), colour of tower:
+    // white. The current NPS photo shows its pale concrete and dark cap.
+    // https://uslhs.org/gr/inventory/light_station_report.php?id=8
     let lantern = tower(
         &lamp,
         Some(8),
         vec![
-            ([lamp.radius, 0.], [lantern_r, gallery], material::CONCRETE),
+            ([lamp.radius, 0.], [lantern_r, gallery], material::PALE_MASONRY),
             (
                 [lantern_r, gallery],
                 [gallery_r, gallery],
-                material::CONCRETE,
+                material::PALE_MASONRY,
             ),
-            ([gallery_r, gallery], [0., gallery], material::CONCRETE),
+            ([gallery_r, gallery], [0., gallery], material::PALE_MASONRY),
             (
                 [lantern_r, lantern_roof],
                 [0., lamp.height],

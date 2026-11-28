@@ -2216,6 +2216,8 @@ hidden in the code: the module named says the same.
   to the aid are outside this fixed scene. Dock buildings use the regional
   height and roof rules. The regional tile includes Building 64 and the
   powerhouse. Some footprints are represented by their mapped building parts.
+  The roughly 10 m terrain grid rounds the cliffs where rock meets the water.
+  Its shared grassy ground material also covers Alcatraz’s exposed rock.
 
 - **Ordinary buildings** (Buildings, below). They are not obstacles: the
   flight model's ground is the terrain alone, and an aircraft flies

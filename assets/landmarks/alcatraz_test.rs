@@ -60,6 +60,11 @@ fn the_light_flashes_in_its_lantern_above_the_crest() {
         let model = Model::decode(&fs::read(&level.path).unwrap()).unwrap();
         // The shaft is one closed sweep round the eight faces in the Light List.
         assert_eq!(model.sweeps[0].rings.len(), 9);
+        let shaft = &model.templates[model.sweeps[0].template as usize];
+        assert_eq!(
+            shaft.vertices[0].material,
+            landmark::mesh::material::PALE_MASONRY
+        );
         let mesh = model.mesh();
         let positions: Vec<_> = mesh
             .vertices
