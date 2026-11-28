@@ -2241,6 +2241,28 @@ hidden in the code: the module named says the same.
   stays dark beneath its own lamps. Decorative floodlighting, sidewalk
   lamps and marine navigation lights are omitted.
 
+- **Port of Oakland.** The crane stations and boom attitudes are a snapshot
+  of the August 31, 2025 lidar. Rail-mounted machines move, and the Port
+  commissioned two new electric cranes at TraPac in July 2026. The survey
+  resolves the portal legs, trolley runways, masts, backstays and lowered or
+  raised booms. The different manufacturers share the fleet's median frame
+  proportions. Where lidar does not resolve both bogies at the ground,
+  the model uses the Outer Harbor drawing’s 100-foot rail gauge. This
+  applies to all 33 cranes in the 2025 cloud. Individual ropes, machinery
+  cabins, ships and changing container stacks are omitted. The apron follows
+  the water's edge from the quay to the landside rail. Inland, 3.21 km² of terminal yards still
+  show the terrain material. Their three joined outlines are available as
+  `oakland.pavement.json`. Carrying them in the road grid exceeded one
+  tile’s 2 MiB budget. Ordinary sheds and warehouses belong to
+  the regional buildings. At night the roads and industrial land contribute
+  their regional lighting. The FAA crane records include regularly spaced
+  positions along the rails and maximum operating heights. The regional
+  lights include 22 red crane records and one synchronized-red record in the
+  extract. The FAA marks one unlit and two unknown. Cranes can move along
+  the tracks between the recorded beacon positions. The yards' individual
+  high-mast luminaires and their pools of light are missing. [Port inventory](https://www.portofoakland.com/wp-content/uploads/2025/07/FY-2026-Port-of-Oakland-Budget-Summary-Secured.pdf),
+  [TraPac commissioning](https://www.portofoakland.com/port-of-oakland-and-trapac-celebrate-new-electric-cranes),
+  [SSA yard lighting](https://www.awlighting.com/projects/ssa-marine).
 - **Pier 80.** The two similar tall cranes on the south berth use the
   Hyundai/Paceco dimensions. Both north-berth cranes use the Port’s
   Paceco dimensions as a proxy. The survey measures each raised tip
@@ -3679,6 +3701,23 @@ The Bridge District lists 128 roadway lamps; the FAA lists both towers
 as red-lit obstacles. [District dimensions](https://www.goldengate.org/bridge/history-research/statistics-data/design-construction-stats/),
 [District lighting and paint](https://www.goldengate.org/bridge/history-research/bridge-features/color-art-deco-styling/)
 and [Caltrans historic resources survey](https://www.goldengate.org/assets/1/6/suicide-deterrent-historic-resources-evaluation-report.pdf).
+
+### Port of Oakland
+
+The lidar of the Bay–Delta Estuary places the ship-to-shore cranes on six
+straight quay faces mapped in OpenStreetMap. The 35 mapped crane nodes
+record earlier positions. The surveyor reads 23 checksum-pinned NOAA tiles
+along both harbours. It converts the NAVD 88 heights with GEOID18 and the
+NAD 83(2011) coordinates to WGS 84. Ground returns give the working height
+of each wharf. Above it, 1.5 m cells of class 15 follow the steel. Clusters
+along the rails identify portals, including adjacent machines parked
+together. Horizontal and vertical sections through the steel give the
+runway height, rail spacing, back reach and boom tip. The Port's published
+100-foot rail gauge sets the search width. One shared frame and one shared
+box section make the fleet. Each level carries the placement transforms in
+its own compressed mesh. The scene tree culls the group by the bounds of
+all its placements. The wharves have their own concrete surface down to
+EGM2008 mean sea level. [Port drawings and berth photographs, figures 5 and 8](https://www.portofoakland.com/wp-content/uploads/2024/12/Narrative_PortOakland_PIDP_20240510.pdf).
 
 ### Pier 80
 

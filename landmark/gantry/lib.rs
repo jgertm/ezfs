@@ -35,84 +35,18 @@ pub fn build(model: &mut Model, plan: Plan, c: &Gantry) {
     let point = |x: f64, y: f64, z: f64| {
         plan.position((centre + x * across + y * inland).extend(c.ground + z))
     };
-    let template = model.templates.len() as u16;
-    let mut vertices = Vec::new();
-    let mut edges = Vec::new();
-    for (a, b, n) in [
-        ([-1., -1.], [1., -1.], [0., -1., 0.]),
-        ([1., -1.], [1., 1.], [1., 0., 0.]),
-        ([1., 1.], [-1., 1.], [0., 1., 0.]),
-        ([-1., 1.], [-1., -1.], [-1., 0., 0.]),
-    ] {
-        let i = vertices.len() as u16;
-        for [u, v] in [a, b] {
-            vertices.push(TemplateVertex {
-                u,
-                v,
-                normal: n,
-                material: if c.pale {
-                    material::PAINTED_METAL
-                } else {
-                    material::PAINTED_STEEL
-                },
-                light: 1.,
-                across: u,
-            });
-        }
-        edges.push([i + 1, i]);
-    }
-    let mut cap_vertices = vertices.clone();
-    for v in &mut cap_vertices {
-        v.normal = [0., 0., 1.];
-    }
-    model.templates.push(Template {
-        vertices,
-        edges: edges.clone(),
-    });
-    model.templates.push(Template {
-        vertices: cap_vertices,
-        edges,
-    });
-
     let tolerance = model.tolerance as f64;
-    let mut beam = |a: DVec3, b: DVec3, width: f64, depth: f64| {
-        let axis = (b - a).normalize();
-        let horizontal = plan.east() * across.x + plan.north() * across.y;
-        let right = if axis.dot(horizontal).abs() < 0.95 {
-            (horizontal - axis * axis.dot(horizontal)).normalize()
+    let mut beam = members(
+        model,
+        plan.east() * across.x + plan.north() * across.y,
+        plan.up(),
+        c.leg_width,
+        if c.pale {
+            material::PAINTED_METAL
         } else {
-            plan.up()
-        };
-        let up = right.cross(axis).normalize();
-        let rings: Vec<Ring> = [a, b]
-            .into_iter()
-            .map(|p| Ring {
-                anchor: (p - model.origin).as_vec3(),
-                right: right.as_vec3(),
-                up: up.as_vec3(),
-                half: [(width / 2.) as f32, (depth / 2.) as f32],
-                along: (p - a).length() as f32,
-                light: 1.,
-                shape: vec![],
-                sky: vec![],
-            })
-            .collect();
-        if width > c.leg_width && depth > c.leg_width {
-            let rim = rings[1].clone();
-            let mut middle = rim.clone();
-            middle.half = [0., 0.];
-            model.sweeps.push(Sweep {
-                template: template + 1,
-                reach: 0.,
-                rings: vec![rim, middle],
-            });
-        }
-        model.sweeps.push(Sweep {
-            template,
-            reach: ((b - a).length() / 2.) as f32,
-            rings,
-        });
-    };
+            material::PAINTED_STEEL
+        },
+    );
     // Once neither side of the raised jib can be resolved, retain
     // just the portal, trolley runway and a single raised member.
     if tolerance >= c.boom_width {
@@ -207,3 +141,86 @@ pub fn build(model: &mut Model, plan: Plan, c: &Gantry) {
         b[1] - a[1],
     );
 }
+
+/// Emit the painted box sections of a crane or the solid concrete at a wharf.
+pub fn members(
+    model: &mut Model,
+    horizontal: DVec3,
+    vertical: DVec3,
+    cap_threshold: f64,
+    surface: u8,
+) -> impl FnMut(DVec3, DVec3, f64, f64) + '_ {
+    let template = model.templates.len() as u16;
+    let mut vertices = Vec::new();
+    let mut edges = Vec::new();
+    for (a, b, n) in [
+        ([-1., -1.], [1., -1.], [0., -1., 0.]),
+        ([1., -1.], [1., 1.], [1., 0., 0.]),
+        ([1., 1.], [-1., 1.], [0., 1., 0.]),
+        ([-1., 1.], [-1., -1.], [-1., 0., 0.]),
+    ] {
+        let i = vertices.len() as u16;
+        for [u, v] in [a, b] {
+            vertices.push(TemplateVertex {
+                u,
+                v,
+                normal: n,
+                material: surface,
+                light: 1.,
+                across: u,
+            });
+        }
+        edges.push([i + 1, i]);
+    }
+    let mut cap_vertices = vertices.clone();
+    for v in &mut cap_vertices {
+        v.normal = [0., 0., 1.];
+    }
+    model.templates.push(Template {
+        vertices,
+        edges: edges.clone(),
+    });
+    model.templates.push(Template {
+        vertices: cap_vertices,
+        edges,
+    });
+
+    move |a: DVec3, b: DVec3, width: f64, depth: f64| {
+        let axis = (b - a).normalize();
+        let right = if axis.dot(horizontal).abs() < 0.95 {
+            (horizontal - axis * axis.dot(horizontal)).normalize()
+        } else {
+            vertical
+        };
+        let up = right.cross(axis).normalize();
+        let rings: Vec<Ring> = [a, b]
+            .into_iter()
+            .map(|p| Ring {
+                anchor: (p - model.origin).as_vec3(),
+                right: right.as_vec3(),
+                up: up.as_vec3(),
+                half: [(width / 2.) as f32, (depth / 2.) as f32],
+                along: (p - a).length() as f32,
+                light: 1.,
+                shape: vec![],
+                sky: vec![],
+            })
+            .collect();
+        if width > cap_threshold && depth > cap_threshold {
+            let rim = rings[1].clone();
+            let mut middle = rim.clone();
+            middle.half = [0., 0.];
+            model.sweeps.push(Sweep {
+                template: template + 1,
+                reach: 0.,
+                rings: vec![rim, middle],
+            });
+        }
+        model.sweeps.push(Sweep {
+            template,
+            reach: ((b - a).length() / 2.) as f32,
+            rings,
+        });
+    }
+}
+pub mod container;

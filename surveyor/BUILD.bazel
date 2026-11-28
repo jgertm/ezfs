@@ -171,3 +171,12 @@ rust_binary(
     edition = "2024",
     deps = DEPS,
 )
+
+rust_binary(
+    name = "surveyor_quays",
+    srcs = ["src/quays.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/quays.rs",
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = DEPS,
+)

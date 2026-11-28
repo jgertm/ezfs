@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "suspension_bridge")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -15,6 +15,7 @@ regional_maps(
         "golden_gate_map": "37.806,-122.484,37.834,-122.472",
         "kpao_map": "37.452,-122.124,37.469,-122.105",
         "ksql_map": "37.505,-122.257,37.520,-122.243",
+        "oakland_port_map": "37.782,-122.350,37.830,-122.275",
         "pier80_map": "37.7475,-122.385,37.753,-122.375",
         "palo_alto_map": "37.435,-122.135,37.470,-122.100",
         "san_mateo_map": "37.565,-122.27,37.625,-122.145",
@@ -114,6 +115,9 @@ landmark_index(
         ":salesforce_tower",
         ":cow_palace",
         ":pier80",
+        ":oakland_frames",
+        ":oakland_booms",
+        ":oakland_wharves",
         ":golden_gate",
         ":bay_west",
         ":bay_east",
@@ -301,6 +305,7 @@ rust_test(
 # The four seeds select raised jibs in the August 2025 survey. They do
 # not set their heights, angles or widths.
 osm_extract(name = "pier80_map")
+osm_extract(name = "oakland_port_map")
 
 genrule(
     name = "pier80_survey",
@@ -410,4 +415,34 @@ py_test(
     srcs = ["ownership_test.py"],
     legacy_create_init = 0,
     data = [":ownership", ":airport_plans_for_ownership_test"],
+)
+
+genrule(
+    name = "oakland_quay_survey",
+    srcs = [":oakland_port_map", "oakland_quays.json", "//assets/geoid:egm2008", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_oakland"],
+    outs = ["oakland.survey.json", "oakland.pavement.json"],
+    tools = ["//surveyor:surveyor_quays"],
+    cmd = "$(location //surveyor:surveyor_quays) --map $(location :oakland_port_map) --berths $(location oakland_quays.json) --sea $(location //assets/geoid:egm2008) --geoid18 $(location @geoids//:geoid18) --out $(location oakland.survey.json) --pavement $(location oakland.pavement.json) $(locations @noaa_lidar//:sf_bay_2025_oakland)",
+    tags = ["cpu:8"],
+    visibility = ["//assets/roads:__pkg__"],
+)
+
+[
+    quay_group(
+        name = "oakland_" + kind,
+        kind = kind,
+        survey = ":oakland.survey.json",
+        tolerances = ["0.5"] if kind == "wharves" else ["0.5", "12.8"],
+        tags = ["cpu:8"],
+    )
+    for kind in ["frames", "booms", "wharves"]
+]
+
+rust_test(
+    name = "oakland_test",
+    size = "small",
+    srcs = ["oakland_test.rs"],
+    data = [":landmarks", ":oakland.survey.json", ":oakland.pavement.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

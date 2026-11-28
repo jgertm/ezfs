@@ -143,3 +143,12 @@ rust_binary(
         "@crates//:serde_json",
     ],
 )
+
+rust_binary(
+    name = "modeller_quays",
+    crate_root = "quays.rs",
+    srcs = ["quays.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//geodesy", "//landmark/gantry", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)

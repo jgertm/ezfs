@@ -1,0 +1,16 @@
+{
+  "name": "Port of Oakland",
+  "source": "2025 San Francisco Bay–Delta Estuary lidar, SFEI and NOAA Digital Coast",
+  "rail_gauge": 30.48,
+  "portal_clearance": 19.812,
+  "rail_gauge_source": "Port of Oakland, 2024 Outer Harbor Terminal PIDP narrative, figure 8 (100-foot gauge and 65-foot portal clearance). https://www.portofoakland.com/wp-content/uploads/2024/12/Narrative_PortOakland_PIDP_20240510.pdf",
+  "yards": [27234325, 27234534, 27234567, 27234584, 27234604, 27234629, 27234638, 27234676, 27234770, 27234791, 27234812],
+  "faces": [
+    ["Nutter", 31856322, 255821091, -1],
+    ["Outer west", 31840749, 9307982941, -1],
+    ["Outer east", 298896890, 31804146, -1],
+    ["Oakland International Container Terminal", 31861060, 31801952, 1],
+    ["Matson", 31801952, 31824631, 1],
+    ["Howard", 31868727, 31847797, 1]
+  ]
+}

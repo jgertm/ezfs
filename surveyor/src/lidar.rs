@@ -312,6 +312,19 @@ pub fn of_class(
     region: Bounds,
     wanted: &(dyn Fn(Bounds) -> bool + Sync),
 ) -> Result<(Survey, Vec<Bounds>), String> {
+    selected(paths, geoid18, region, wanted, &|c, _, _| c == class)
+}
+
+/// As `of_class`, selecting returns in their native projected grid before
+/// transforming them. A survey can measure sparse ground and all steel in
+/// the same read of each compressed chunk.
+pub fn selected(
+    paths: &[PathBuf],
+    geoid18: &Path,
+    region: Bounds,
+    wanted: &(dyn Fn(Bounds) -> bool + Sync),
+    accept: &(dyn Fn(u8, f64, f64) -> bool + Sync),
+) -> Result<(Survey, Vec<Bounds>), String> {
     let geoid18 = &source::load(geoid18, region.grown(0.1))?.ok_or(format!("{}: does not reach the region", geoid18.display()))?;
     let read = |path: &Path| -> Result<(String, Nad83, Vec<Return>, Bounds), String> {
         let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -342,7 +355,7 @@ pub fn of_class(
         };
         let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
             for (((((x, y), z), c), intensity), count) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()).zip(points.number_of_returns()) {
-                if c != class {
+                if !accept(c, x, y) {
                     continue;
                 }
                 let (lat, lon) = crs_ref.projection.inverse(x, y);

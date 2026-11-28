@@ -699,6 +699,8 @@ def _surveyed_meshes_impl(ctx):
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
     args = ctx.actions.args()
     args.add("--survey", ctx.file.survey)
+    if hasattr(ctx.attr, "kind"):
+        args.add("--kind", ctx.attr.kind)
     args.add("--entry", entry)
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
@@ -773,6 +775,19 @@ port_terminal = rule(
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "PortTerminal"),
         "_modeller": attr.label(default = "//modeller:modeller_ports", executable = True, cfg = "exec"),
+    },
+)
+
+quay_group = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
+        "kind": attr.string(mandatory = True, values = ["frames", "booms", "wharves"]),
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
+        "_mnemonic": attr.string(default = "QuayGroup"),
+        "_modeller": attr.label(default = "//modeller:modeller_quays", executable = True, cfg = "exec"),
     },
 )
 
