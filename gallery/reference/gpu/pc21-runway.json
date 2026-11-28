@@ -11,8 +11,8 @@
   "draw_calls": 296,
   "memory_mib": 316,
   "bytes_written": 157861896,
-  "overdraw": 1.615,
-  "fragment_operations": 7127426924,
+  "overdraw": 1.614,
+  "fragment_operations": 7126462930,
   "shadow_triangles": 41160,
   "shadow_draw_calls": 10,
   "passes": [
@@ -260,7 +260,7 @@
       "pass": "scene",
       "operations": 947,
       "texture_reads": 19,
-      "coverage": 0.06,
+      "coverage": 0.059,
       "work": 1046.0
     },
     {

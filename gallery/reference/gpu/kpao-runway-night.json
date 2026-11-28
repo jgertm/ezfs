@@ -11,8 +11,8 @@
   "draw_calls": 294,
   "memory_mib": 316,
   "bytes_written": 157861896,
-  "overdraw": 2.175,
-  "fragment_operations": 7322503839,
+  "overdraw": 2.176,
+  "fragment_operations": 7319495736,
   "shadow_triangles": 17202,
   "shadow_draw_calls": 8,
   "passes": [
@@ -253,14 +253,14 @@
       "operations": 5276,
       "texture_reads": 27,
       "coverage": 1.322,
-      "work": 5600.0
+      "work": 5599.0
     },
     {
       "name": "aircraft",
       "pass": "scene",
       "operations": 947,
       "texture_reads": 19,
-      "coverage": 0.059,
+      "coverage": 0.057,
       "work": 1046.0
     },
     {
@@ -292,7 +292,7 @@
       "pass": "scene",
       "operations": 50,
       "texture_reads": 0,
-      "coverage": 0.554,
+      "coverage": 0.557,
       "work": 50.0
     },
     {
