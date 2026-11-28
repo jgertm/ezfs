@@ -11,6 +11,8 @@ use wasm_bindgen::JsValue;
 pub const MANIFEST: &str = "assets/aircraft.json";
 pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
+/// The clouds' noise textures: `clouds::tables`.
+pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
@@ -102,7 +104,7 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
     // a name left out here fails the page's start, which every test of
     // the page and every scene of the gallery would show.
     shaders!(
-        "common", "clouds", "cloud_noise", "cloud_march", "composite", "atmosphere", "lut", "noise",
+        "common", "clouds", "cloud_weather", "cloud_march", "cloud_resolve", "composite", "atmosphere", "lut", "noise",
         "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky",
         "water_reflectance", "sky_view", "aerial_perspective", "sun_shadow", "aircraft_shadow", "world",
         "roads", "terrain", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "stars",

@@ -3,110 +3,117 @@
 //!
 //! The same function is `cloud_extinction` in render/shaders/clouds.wgsl,
 //! from the same `Setup`, and `//clouds:wgsl_test` holds the two
-//! together. A shader cannot afford the hashes a field of several
-//! octaves takes at every step of a march, so the shapes come from a
-//! table of noise made once, `texel`; here they are worked out from the
-//! same lattice, as the table holds them.
+//! together. Both read the clouds' noise textures (`tables`), and both
+//! read the map of cover from the same grid of texels (`WeatherGrid`):
+//! the GPU draws the grid every frame, this works its texels out as
+//! they are wanted.
 //!
-//! **A layer** (`Layer`) is cloud where three things agree:
+//! The shapes are Schneider's Nubis's (Schneider and Vos, "The Real-time
+//! Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015;
+//! Schneider, "Nubis: Authoring Real-Time Volumetric Cloudscapes with the
+//! Decima Engine", SIGGRAPH 2017; "Nubis, Evolved", SIGGRAPH 2022), held
+//! to what a METAR says:
 //!
-//! - *The map* says how much of the sky is covered there: the layer's
-//!   cover, made more in some places and less in others by value noise
-//!   over cells of kilometres (stream `CLOUD_COVER`), so that a
-//!   scattered layer has clear patches and crowded ones.
-//! - *The shape* says where within it the cloud is: a fractal of value
-//!   noise on a lattice fixed to the earth (stream `CLOUD_SHAPE`),
-//!   higher than the cover's threshold where there is cloud, shaped in
-//!   height by the kind (`profile`), and eaten into at its edges by a
-//!   finer fractal, the detail.
-//! - *The water* sets how much light the cloud takes out, by height
+//! - **The weather map** says how much of the sky each layer covers at a
+//!   place: the layer's cover, made more in some places and less in
+//!   others by value noise over cells of kilometres (stream
+//!   `CLOUD_COVER`), so that a scattered layer has clear patches and
+//!   crowded ones. The kind and the heights of a layer are the METAR
+//!   group's own, the same everywhere.
+//! - **The columns** are where the Perlin-Worley noise (`tables`, red)
+//!   at the layer's base, straight below a place, is above the threshold
+//!   at which that much of the sky is covered (`threshold`): a cell above
+//!   it is a cloud. A cumulus rises from its base, the condensation level
+//!   and so flat across the layer, to a dome as high as its column is
+//!   far above the threshold; a sheet fills its column from base to top.
+//! - **The billows**, Worley noise in sums of three octaves (`tables`,
+//!   green, blue, alpha), push the surface out and in: the round lumps of
+//!   cumulus, the rolls of stratocumulus.
+//! - **The erosion**, finer Worley noise again, eats into the edges, in
+//!   wisps near the base and in billows higher up, as Nubis's height
+//!   gradient has it. Only the GPU has it: this field is the low
+//!   frequencies, the GPU's at the cloud's inside, where the erosion
+//!   leaves the cloud as it is (`cumulus`), so that the visibility and
+//!   ceiling reported at the aircraft are the drawn cloud's; at the
+//!   edges the drawn cloud is a little less.
+//! - **The water** sets how much light the cloud takes out, by height
 //!   above the base (`optics`).
 //!
-//! **Time.** Both fields move with the wind and change as they go, in
-//! the two patterns of the README's "Randomness": each is, for each of
-//! the two epochs at the time, that epoch's field carried by the wind
-//! for the time since, and the two are mixed by the epochs' weights. A
-//! cloud lives about as long as an epoch of the shapes,
-//! `SHAPE_PERIOD`; the pattern of cover changes over `MAP_PERIOD`. The
-//! two epochs' noise is mixed so as to keep its variance, so that a
+//! **Time.** The textures are fixed to the earth's lattice and carried by
+//! the wind: a value of the field is the textures' at the place the wind
+//! has carried it from since `SHAPE_SINCE`. The columns also change as
+//! they go, in the two epochs of the README's "Randomness": each epoch's
+//! columns are the texture seen from a place of its own, and the two are
+//! mixed by the epochs' weights, so that a cloud lives about as long as
+//! an epoch, `SHAPE_PERIOD`. The map of cover changes over `MAP_PERIOD`.
+//! The two epochs' noise is mixed so as to keep its variance, so that a
 //! layer is no thinner between epochs than at one.
 //!
-//! **The shapes' table** is periodic: a fractal on a lattice of
-//! `PERIOD` texels to a side that wraps around, each octave's cells a
-//! whole fraction of it (`BASE_CELLS`, `DETAIL_CELLS`), and each corner
-//! hashed by its place within the period. A field of it repeats every
-//! `PERIOD` texels, 5 km for cumulus; each layer and each epoch sees the
-//! table from a place of its own, offset by a hash of the epoch, and the
-//! map, which does not repeat, decides where cloud is. A value of the
-//! shapes is still a pure function of the stream, the place and the
-//! time: of the place within the period.
-//!
 //! **The marine layer** (`marine`) has no map: it is wherever the
-//! terrain lets the sea's air go, and its shapes are those of
-//! stratocumulus, lumping its top.
+//! terrain lets the sea's air go, and its top is lumped by the columns'
+//! noise, as stratocumulus's.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use glam::DVec3;
 use noise::{CLOUD_COVER, CLOUD_SHAPE, Key, Point, fractal, value, volume, xxh32};
 
 use crate::marine::{MarineMap, MarineSample};
 use crate::optics;
+use crate::tables::{self, HIGH, LOW};
 use crate::{Clouds, Kind, Layer, MAX_LAYERS, Marine};
 
-/// Texels along a side of the table of shapes.
-pub const PERIOD: u32 = 128;
-
-/// The cells along a period of each octave of the shapes' fractal, and
-/// of the detail's. Each octave is twice as fine as the one before and
-/// half as strong.
-pub const BASE_CELLS: [u32; 3] = [8, 16, 32];
-pub const DETAIL_CELLS: [u32; 2] = [32, 64];
-
-/// How long a cloud's shape lives, s: an epoch of the shapes. Fair
+/// How long a cloud's column lives, s: an epoch of the columns. Fair
 /// weather cumulus live for some tens of minutes.
 pub const SHAPE_PERIOD: f64 = 1200.0;
 
 /// How long a pattern of cover lasts, s.
 pub const MAP_PERIOD: f64 = 3600.0;
 
-/// How far from its mean the shapes' fractal is stretched before it is
-/// held to the cover, so that a layer covers about as much of the sky as
-/// its oktas say (`tests::a_layer_covers_what_its_oktas_say`).
-pub const SHAPE_STRETCH: f64 = 2.6;
+/// The instant the wind has carried the textures from, UTC, s:
+/// 2024-01-01T00:00Z. Any instant would do; a recent one keeps the
+/// distances carried small.
+pub const SHAPE_SINCE: f64 = 1_704_067_200.0;
 
 /// How far from its mean the map's noise is stretched before it moves
 /// the cover.
 pub const MAP_STRETCH: f64 = 2.6;
 
 /// How much the map moves a layer's cover about its mean, at a cover of
-/// a half.
-pub const MAP_SPREAD: f64 = 1.5;
-
+/// a half: by up to a third of the sky, mostly less.
+pub const MAP_SPREAD: f64 = 0.6;
 
 /// What a kind of cloud is made from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scales {
-    /// The size of a texel of the shapes, m: an octave of the base's
-    /// cells is `PERIOD / BASE_CELLS` texels.
+    /// The size of a texel of the shapes as the columns read them, m: the
+    /// gradient noise's coarsest cells are 32 of them.
     pub texel: f64,
-    /// The size of a texel of the detail, m.
+    /// The size of a texel of the shapes as the billows read them, m:
+    /// the coarsest Worley cells are 32 of them.
+    pub billow: f64,
+    /// The size of a texel of the detail, m: its coarsest cells are 16.
     pub detail: f64,
     /// The size of a cell of the map of cover, m.
     pub map_cell: f64,
-    /// How much the detail eats into the shapes' edges, 0 to 1.
+    /// How far the billows push the surface out and in, of the layer's
+    /// depth.
+    pub billows: f64,
+    /// How much the detail eats into the edges, 0 to 1.
     pub erosion: f64,
 }
 
 /// The scales of each kind, chosen by eye: cumulus a kilometre or so
-/// across in fields of some kilometres, stratocumulus a little larger,
-/// stratus and cirrus broad and even.
+/// across in fields of some kilometres with lumps of a few hundred
+/// metres, stratocumulus a little larger and flatter, stratus and cirrus
+/// broad and even.
 pub fn scales(kind: Kind) -> Scales {
     match kind {
-        Kind::Cumulus => Scales { texel: 80.0, detail: 15.0, map_cell: 8000.0, erosion: 0.35 },
-        Kind::Stratocumulus => Scales { texel: 50.0, detail: 12.5, map_cell: 10_000.0, erosion: 0.3 },
-        Kind::Stratus => Scales { texel: 80.0, detail: 20.0, map_cell: 20_000.0, erosion: 0.15 },
-        Kind::Cirrus => Scales { texel: 150.0, detail: 40.0, map_cell: 30_000.0, erosion: 0.45 },
+        Kind::Cumulus => Scales { texel: 40.0, billow: 12.0, detail: 3.0, map_cell: 8000.0, billows: 0.3, erosion: 0.45 },
+        Kind::Stratocumulus => Scales { texel: 40.0, billow: 20.0, detail: 4.0, map_cell: 10_000.0, billows: 0.5, erosion: 0.4 },
+        Kind::Stratus => Scales { texel: 80.0, billow: 40.0, detail: 6.0, map_cell: 20_000.0, billows: 0.3, erosion: 0.15 },
+        Kind::Cirrus => Scales { texel: 150.0, billow: 60.0, detail: 12.0, map_cell: 30_000.0, billows: 0.5, erosion: 0.5 },
     }
 }
 
@@ -120,15 +127,13 @@ pub fn kind_index(kind: Kind) -> u32 {
     }
 }
 
-/// One of the two epochs of a layer's shapes, as the camera sees it:
-/// its weight, and where the camera is in the table of shapes and of
-/// detail, texels from 0 to `PERIOD`, for that epoch's field carried by
-/// the wind.
+/// One of the two epochs of a layer's columns, as the camera sees it:
+/// its weight, and where the camera is in the shapes' texture for that
+/// epoch, texels from 0 to `LOW`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeEpoch {
     pub weight: f64,
-    pub base: [f64; 3],
-    pub detail: [f64; 3],
+    pub column: [f64; 3],
 }
 
 /// One of the two epochs of a layer's map: its weight, its key, and the
@@ -146,6 +151,10 @@ pub struct LayerSetup {
     pub layer: Layer,
     pub scales: Scales,
     pub shape: [ShapeEpoch; 2],
+    /// Where the camera is in the shapes' texture as the billows read it,
+    /// and in the detail's, texels.
+    pub billow: [f64; 3],
+    pub detail: [f64; 3],
     pub map: [MapEpoch; 2],
 }
 
@@ -159,6 +168,104 @@ pub struct MarineSetup {
     /// Its shapes, as a layer of stratocumulus's.
     pub scales: Scales,
     pub shape: [ShapeEpoch; 2],
+    pub detail: [f64; 3],
+}
+
+/// Texels along a side of the weather map.
+pub const WEATHER_SIZE: u32 = 512;
+
+/// The size of a texel of the weather map, m: the map is 300 km across,
+/// as far as cloud is seen from any height it is drawn at; beyond, a
+/// layer covers its mean.
+pub const WEATHER_SPACING: f64 = 586.0;
+
+/// How far the weather map's grid is held still while the camera moves,
+/// m: it is moved by this much at once, so that its texels stay where
+/// they are in between.
+pub const WEATHER_SNAP: f64 = 20_000.0;
+
+/// The weather map's grid: texel (i, j) has its middle at `origin` +
+/// `east` (i + 1/2 - `WEATHER_SIZE`/2) `WEATHER_SPACING` + `north` the
+/// same of j, on the plane at `origin` level with the ellipsoid there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeatherGrid {
+    pub origin: DVec3,
+    pub east: DVec3,
+    pub north: DVec3,
+}
+
+impl WeatherGrid {
+    /// The grid about a camera: its origin on the ellipsoid under the
+    /// camera's place rounded to `WEATHER_SNAP` on each of the
+    /// earth-fixed axes, which every camera nearby rounds to alike.
+    pub fn about(camera: DVec3) -> WeatherGrid {
+        let snapped = (camera / WEATHER_SNAP).round() * WEATHER_SNAP;
+        let g = geodesy::Geodetic { height: 0.0, ..geodesy::from_ecef(snapped) };
+        let frame = geodesy::ned_frame(g.lat, g.lon);
+        WeatherGrid { origin: geodesy::to_ecef(g), east: frame * DVec3::Y, north: frame * DVec3::X }
+    }
+
+    /// Up from the grid's plane.
+    pub fn up(&self) -> DVec3 {
+        self.east.cross(self.north)
+    }
+
+    /// Where a place is on the grid, texels from its corner.
+    pub fn texel_of(&self, place: DVec3) -> [f64; 2] {
+        let rel = place - self.origin;
+        let half = WEATHER_SIZE as f64 / 2.0;
+        [rel.dot(self.east) / WEATHER_SPACING + half, rel.dot(self.north) / WEATHER_SPACING + half]
+    }
+
+    /// The middle of texel (i, j).
+    pub fn middle(&self, i: u32, j: u32) -> DVec3 {
+        let half = WEATHER_SIZE as f64 / 2.0;
+        self.origin + self.east * ((i as f64 + 0.5 - half) * WEATHER_SPACING) + self.north * ((j as f64 + 0.5 - half) * WEATHER_SPACING)
+    }
+}
+
+/// How the shapes' red is spread: its threshold for each 32nd of the
+/// sky covered, `QUANTILES[k]` the value it exceeds over `k / 32` of the
+/// sky... read through `threshold`; and the billows' mean.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeStats {
+    /// The value of the red below which `k / 32` of it lies, k from 0 to
+    /// 32, as 32-bit floats as the GPU has them.
+    pub quantiles: [f32; 33],
+    /// The billows' mean.
+    pub billow_mean: f32,
+    /// The red's mean, which two epochs' columns are mixed about.
+    pub red_mean: f32,
+}
+
+impl ShapeStats {
+    /// The statistics of the installed textures.
+    pub fn of_tables() -> ShapeStats {
+        let t = tables::installed();
+        let cdf = tables::red_distribution(&t.low);
+        let quantiles = std::array::from_fn(|k| {
+            let share = k as f64 / 32.0;
+            // The first value whose share at or below reaches `share`,
+            // between it and the one before as the shares go.
+            let v = cdf.iter().position(|&c| c >= share).unwrap_or(255);
+            let below = if v == 0 { 0.0 } else { cdf[v - 1] };
+            let within = if cdf[v] > below { ((share - below) / (cdf[v] - below)).clamp(0.0, 1.0) } else { 1.0 };
+            ((v as f64 - 1.0 + within).max(0.0) / 255.0) as f32
+        });
+        let n = t.low.len() as f64;
+        let mean: f64 = t.low.iter().map(|x| billows([x[1] as f64 / 255.0, x[2] as f64 / 255.0, x[3] as f64 / 255.0])).sum::<f64>() / n;
+        let red: f64 = t.low.iter().map(|x| x[0] as f64 / 255.0).sum::<f64>() / n;
+        ShapeStats { quantiles, billow_mean: mean as f32, red_mean: red as f32 }
+    }
+}
+
+thread_local! {
+    static STATS: ShapeStats = ShapeStats::of_tables();
+}
+
+/// The installed textures' statistics.
+pub fn stats() -> ShapeStats {
+    STATS.with(|s| *s)
 }
 
 /// Everything the field needs from the weather, the time and the
@@ -170,6 +277,10 @@ pub struct Setup {
     pub up: DVec3,
     pub layers: [Option<LayerSetup>; MAX_LAYERS],
     pub marine: Option<MarineSetup>,
+    pub grid: WeatherGrid,
+    pub stats: ShapeStats,
+    /// The wind that carries the clouds, ECEF axes, m/s.
+    pub wind: DVec3,
 }
 
 /// The fractional part of `x / period`, times `period`: from 0 up to
@@ -179,25 +290,39 @@ fn wrap(x: f64, period: f64) -> f64 {
     if w >= period { 0.0 } else { w }
 }
 
-/// Where an epoch's field sees the table from: a place within the
-/// period from the epoch's key, texels.
-fn offset(key: Key) -> [f64; 3] {
-    [0u32, 1, 2].map(|axis| (xxh32(key.0, &[axis]) >> 8) as f64 / 16_777_216.0 * PERIOD as f64)
+/// Where a key's field sees a texture from: a place within the period
+/// `size` from the key, texels.
+fn offset(key: Key, size: u32) -> [f64; 3] {
+    [0u32, 1, 2].map(|axis| (xxh32(key.0, &[axis]) >> 8) as f64 / 16_777_216.0 * size as f64)
 }
 
-/// The two epochs of a layer's shapes: the layer's slot keeps layers
+/// A place carried by the wind, in a texture `size` texels to a side of
+/// `texel` m each, seen from `origin`: texels, wrapped.
+fn in_texture(carried: DVec3, texel: f64, origin: [f64; 3], size: u32) -> [f64; 3] {
+    let c = carried / texel;
+    let n = size as f64;
+    [wrap(c.x + origin[0], n), wrap(c.y + origin[1], n), wrap(c.z + origin[2], n)]
+}
+
+/// The two epochs of a layer's columns: the layer's slot keeps layers
 /// from seeing the same clouds.
 fn shape_epochs(slot: u32, scales: Scales, camera: DVec3, wind: DVec3, utc: f64) -> [ShapeEpoch; 2] {
+    let carried = noise::advected(camera, wind, utc - SHAPE_SINCE);
     noise::epochs(utc, SHAPE_PERIOD).map(|epoch| {
         let key = CLOUD_SHAPE.key().epoch(epoch.index).octave(slot);
-        let o = offset(key);
-        let carried = noise::advected(camera, wind, epoch.elapsed);
-        let at = |texel: f64| {
-            let c = carried / texel;
-            [wrap(c.x + o[0], PERIOD as f64), wrap(c.y + o[1], PERIOD as f64), wrap(c.z + o[2], PERIOD as f64)]
-        };
-        ShapeEpoch { weight: epoch.weight, base: at(scales.texel), detail: at(scales.detail) }
+        ShapeEpoch { weight: epoch.weight, column: in_texture(carried, scales.texel, offset(key, LOW), LOW) }
     })
+}
+
+/// Where the camera is in the billows' and the detail's textures for a
+/// layer's slot.
+fn carried_in(slot: u32, scales: Scales, camera: DVec3, wind: DVec3, utc: f64) -> ([f64; 3], [f64; 3]) {
+    let carried = noise::advected(camera, wind, utc - SHAPE_SINCE);
+    let key = CLOUD_SHAPE.key().octave(100 + slot);
+    (
+        in_texture(carried, scales.billow, offset(key, LOW), LOW),
+        in_texture(carried, scales.detail, offset(key.octave(1), HIGH), HIGH),
+    )
 }
 
 impl Setup {
@@ -215,163 +340,50 @@ impl Setup {
                 let carried = noise::advected(camera, wind_ecef, epoch.elapsed);
                 MapEpoch { weight: epoch.weight, key: key.0, at: Point::new(volume(carried, scales.map_cell)) }
             });
-            layers[slot] = Some(LayerSetup { layer: *layer, scales, shape: shape_epochs(slot as u32, scales, camera, wind_ecef, utc), map });
+            let (billow, detail) = carried_in(slot as u32, scales, camera, wind_ecef, utc);
+            layers[slot] = Some(LayerSetup {
+                layer: *layer,
+                scales,
+                shape: shape_epochs(slot as u32, scales, camera, wind_ecef, utc),
+                billow,
+                detail,
+                map,
+            });
         }
         let marine = clouds.marine.map(|marine| {
             let scales = scales(Kind::Stratocumulus);
+            let slot = MAX_LAYERS as u32;
             MarineSetup {
                 marine,
                 rise: crate::marine::base_rise(&marine, wind.truncate().length(), sun_elevation),
                 scales,
-                shape: shape_epochs(MAX_LAYERS as u32, scales, camera, wind_ecef, utc),
+                shape: shape_epochs(slot, scales, camera, wind_ecef, utc),
+                detail: carried_in(slot, scales, camera, wind_ecef, utc).1,
             }
         });
-        Setup { camera, up: geodesy::ned_frame(g.lat, g.lon) * DVec3::NEG_Z, layers, marine }
-    }
-}
-
-fn fade(t: f64) -> f64 {
-    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-}
-
-/// Periodic value noise of `cells` cells along a period, at a texel of
-/// the table: `noise::value` on a lattice whose corners are hashed by
-/// their place within the period.
-fn periodic_value(key: Key, cells: u32, texel: [u32; 3]) -> f64 {
-    let size = (PERIOD / cells) as f64;
-    let mut cell = [0u32; 3];
-    let mut frac = [0.0; 3];
-    for axis in 0..3 {
-        let x = texel[axis] as f64 / size;
-        cell[axis] = x.floor() as u32;
-        frac[axis] = x - x.floor();
-    }
-    let mut sum = 0.0;
-    for corner in 0..8usize {
-        let mut words = [0u32; 3];
-        let mut weight = 1.0;
-        for axis in 0..3 {
-            let further = (corner >> axis & 1) as u32;
-            words[axis] = (cell[axis] + further) % cells;
-            let towards = fade(frac[axis]);
-            weight *= if further == 1 { towards } else { 1.0 - towards };
-        }
-        sum += weight * (xxh32(key.0, &words) >> 8) as f64 / 16_777_216.0;
-    }
-    sum
-}
-
-/// What a texel of the table of shapes holds: the base's fractal and
-/// the detail's, each 0 to 1. `render/shaders/cloud_noise.wgsl` makes
-/// the table the same way.
-pub fn texel(at: [u32; 3]) -> [f64; 2] {
-    let key = CLOUD_SHAPE.key();
-    let sum = |cells: &[u32], first: u32| {
-        let (mut sum, mut total, mut amplitude) = (0.0, 0.0, 1.0);
-        for (i, &c) in cells.iter().enumerate() {
-            sum += amplitude * periodic_value(key.octave(first + i as u32), c, at);
-            total += amplitude;
-            amplitude *= 0.5;
-        }
-        sum / total
-    };
-    [sum(&BASE_CELLS, 0), sum(&DETAIL_CELLS, BASE_CELLS.len() as u32)]
-}
-
-thread_local! {
-    /// The table as worked out so far, texel by texel as it is wanted:
-    /// a cache of `stored`, which a value's being a pure function of the
-    /// texel makes safe. NaN for a texel not yet worked out.
-    static TABLE: RefCell<Vec<[f32; 2]>> = const { RefCell::new(Vec::new()) };
-}
-
-/// The nearest IEEE binary16 to `x`, as the GPU's table of 16-bit
-/// floats holds it, for the values from 0 to 1 the table has.
-fn half(x: f64) -> f32 {
-    let x = x as f32;
-    let bits = x.to_bits();
-    let e = ((bits >> 23) & 0xff) as i32 - 127;
-    if x == 0.0 || e < -14 {
-        // Below the smallest normal: in steps of 2^-24.
-        return (x * 16_777_216.0).round() / 16_777_216.0;
-    }
-    let step = 2f32.powi(e - 10);
-    (x / step).round_ties_even() * step
-}
-
-/// A texel of the table as the GPU's 16-bit floats hold it.
-pub fn stored(at: [u32; 3]) -> [f64; 2] {
-    let n = PERIOD as usize;
-    let k = (at[2] as usize * n + at[1] as usize) * n + at[0] as usize;
-    TABLE.with(|table| {
-        let mut table = table.borrow_mut();
-        if table.is_empty() {
-            table.resize(n * n * n, [f32::NAN; 2]);
-        }
-        if table[k][0].is_nan() {
-            let t = texel(at);
-            table[k] = [half(t[0]), half(t[1])];
-        }
-        table[k].map(|v| v as f64)
-    })
-}
-
-/// The table between its texels, as a GPU filters it: the texel
-/// values at whole numbers of `c`, texels, mixed linearly, wrapping
-/// around the period. `channel` 0 is the base, 1 the detail.
-pub fn sample(c: [f64; 3], channel: usize) -> f64 {
-    let base = c.map(|x| x.floor());
-    let f: Vec<f64> = (0..3).map(|a| c[a] - base[a]).collect();
-    let mut sum = 0.0;
-    for corner in 0..8usize {
-        let mut at = [0u32; 3];
-        let mut weight = 1.0;
-        for axis in 0..3 {
-            let further = (corner >> axis & 1) as f64;
-            at[axis] = (base[axis] + further).rem_euclid(PERIOD as f64) as u32;
-            weight *= if further == 1.0 { f[axis] } else { 1.0 - f[axis] };
-        }
-        if weight > 0.0 {
-            sum += weight * stored(at)[channel];
+        Setup {
+            camera,
+            up: geodesy::ned_frame(g.lat, g.lon) * DVec3::NEG_Z,
+            layers,
+            marine,
+            grid: WeatherGrid::about(camera),
+            stats: stats(),
+            wind: wind_ecef,
         }
     }
-    sum
-}
-
-/// The uniform cubic B-spline's weights for the four texels around a
-/// place `t` of the way from the second to the third.
-fn bspline(t: f64) -> [f64; 4] {
-    let (t2, t3) = (t * t, t * t * t);
-    [(1.0 - t).powi(3) / 6.0, (3.0 * t3 - 6.0 * t2 + 4.0) / 6.0, (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) / 6.0, t3 / 6.0]
-}
-
-/// The table between its texels smoothly: a tricubic B-spline over the
-/// 64 texels around `c`, which has continuous slopes and curvature
-/// where linear filtering has a crease at every texel, and the crease a
-/// ridge of light on a cloud's flank. The shader has it from eight
-/// filtered reads (Sigg and Hadwiger, "Fast Third-Order Texture
-/// Filtering", GPU Gems 2, chapter 20, 2005); the same weights.
-pub fn smooth(c: [f64; 3], channel: usize) -> f64 {
-    let base = c.map(|x| x.floor());
-    let w: Vec<[f64; 4]> = (0..3).map(|a| bspline(c[a] - base[a])).collect();
-    let mut sum = 0.0;
-    for k in 0..4 {
-        for j in 0..4 {
-            for i in 0..4 {
-                let at = [i, j, k].map(|o| o as f64 - 1.0);
-                let texel: [u32; 3] = std::array::from_fn(|a| (base[a] + at[a]).rem_euclid(PERIOD as f64) as u32);
-                sum += w[0][i] * w[1][j] * w[2][k] * stored(texel)[channel];
-            }
-        }
-    }
-    sum
 }
 
 /// Two epochs' values of a field of mean a half, mixed by their weights
 /// so as to keep the variance of either.
 pub fn blend(weights: [f64; 2], values: [f64; 2]) -> f64 {
+    blend_about(weights, values, 0.5)
+}
+
+/// The same for a field of mean `mean`: mixed about any other, the mix
+/// would move away from it between epochs.
+pub fn blend_about(weights: [f64; 2], values: [f64; 2], mean: f64) -> f64 {
     let norm = (weights[0] * weights[0] + weights[1] * weights[1]).sqrt().max(1e-6);
-    0.5 + (weights[0] * (values[0] - 0.5) + weights[1] * (values[1] - 0.5)) / norm
+    mean + (weights[0] * (values[0] - mean) + weights[1] * (values[1] - mean)) / norm
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -379,11 +391,22 @@ fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How a layer's shapes are held in height, at `y` of the way from its
-/// base to its top: the shapes are multiplied by it, so that where it is
-/// small only the strongest reach the cover's threshold. Sheets are
-/// even, with soft tops and bases. Cumulus are not shaped so: see
-/// `cumulus`.
+/// The nearest IEEE binary16 to `x`, as a GPU's 16-bit float texel holds
+/// it, for the values from 0 to 1 the weather map has.
+fn half(x: f64) -> f64 {
+    let x = x as f32;
+    let bits = x.to_bits();
+    let e = ((bits >> 23) & 0xff) as i32 - 127;
+    if x == 0.0 || e < -14 {
+        return ((x * 16_777_216.0).round() / 16_777_216.0) as f64;
+    }
+    let step = 2f32.powi(e - 10);
+    ((x / step).round_ties_even() * step) as f64
+}
+
+/// How sheets are held in height, at `y` of the way from a layer's base
+/// to its top: the shapes are multiplied by it. Sheets are even, with
+/// soft tops and bases. Cumulus are not shaped so: see `cumulus`.
 pub fn profile(kind: Kind, y: f64) -> f64 {
     match kind {
         Kind::Cumulus => 1.0,
@@ -399,126 +422,245 @@ pub fn local_cover(cover: f64, map: f64) -> f64 {
     (cover + (stretched - 0.5) * MAP_SPREAD * (cover * (1.0 - cover)).sqrt()).clamp(0.0, 1.0)
 }
 
-/// The shapes of two epochs at `offset` from the camera: the base, and
-/// the detail.
-fn shapes(scales: &Scales, epochs: &[ShapeEpoch; 2], offset: DVec3) -> (f64, f64) {
-    let at = |origin: [f64; 3], size: f64| [origin[0] + offset.x / size, origin[1] + offset.y / size, origin[2] + offset.z / size];
-    let weights = [epochs[0].weight, epochs[1].weight];
-    let base = blend(weights, [0, 1].map(|e| smooth(at(epochs[e].base, scales.texel), 0)));
-    let detail = blend(weights, [0, 1].map(|e| smooth(at(epochs[e].detail, scales.detail), 1)));
-    (base, detail)
-}
-
-/// How a column's strength sets the height of its tower, as a fraction
-/// of the layer's depth: 1 - (1 - strength)^TOWER, so that the
-/// strongest cells reach the top, the weakest barely rise from the
-/// base, and every cell is a dome, steep at its edge and rounded over
-/// its middle.
-pub const TOWER: f64 = 2.0;
-/// How deep the rounding of a tower's top is, of the layer's depth.
-pub const ROUNDING: f64 = 0.12;
-/// How far billows push a tower's surface in and out, of the layer's
-/// depth.
-pub const BILLOWS: f64 = 0.35;
-/// How soft a cumulus's base is, of the layer's depth.
-pub const BASE_SOFTNESS: f64 = 0.02;
-
-/// How much of a cumulus layer's full extinction there is, 0 to 1, at
-/// `y` of the way from its base to its top, where the column through
-/// the place has `column` of the shapes, the place itself `billow` of
-/// them (both 0 to 1, the shapes at the layer's base straight below
-/// and at the place), the detail `detail`, and the layer `cover` of the
-/// sky.
-///
-/// A cumulus is a column of rising air, its base the condensation level
-/// and so flat across the layer, its top as high as the column is
-/// strong: a cell of the shapes above the cover's threshold is a tower,
-/// as tall as it is far above it. Seen from straight above, the towers
-/// cover the sky as the oktas say; between them is clear air down to
-/// the ground.
-pub fn cumulus(column: f64, billow: f64, detail: f64, y: f64, cover: f64, erosion: f64) -> f64 {
-    let strength = strength(column, cover);
-    if strength <= 0.0 {
-        return 0.0;
-    }
-    let top = 1.0 - (1.0 - strength.min(1.0)).powf(TOWER);
-    let reach = top - y + BILLOWS * (billow - 0.5) * smoothstep(0.0, 0.1, y);
-    let d0 = smoothstep(0.0, ROUNDING, reach) * smoothstep(0.0, BASE_SOFTNESS, y);
-    let e = detail * erosion;
-    ((d0 - e) / (1.0 - e)).clamp(0.0, 1.0)
-}
-
-/// The billows on a tower at `offset`: the base's table, smoothly, at
-/// twice its scale, of two epochs.
-pub fn billow(scales: &Scales, epochs: &[ShapeEpoch; 2], offset: DVec3) -> f64 {
-    let size = scales.texel * 0.5;
-    let at = |origin: [f64; 3]| [origin[0] * 2.0 + offset.x / size, origin[1] * 2.0 + offset.y / size, origin[2] * 2.0 + offset.z / size];
-    blend([epochs[0].weight, epochs[1].weight], [0, 1].map(|e| smooth(at(epochs[e].base), 0)))
-}
-
-/// How far above the cover's threshold a column's shapes are, of the
-/// way from the threshold to the strongest: above 0 there is cloud in
-/// the column. An overcast layer has no gaps.
-pub fn strength(column: f64, cover: f64) -> f64 {
-    if cover >= 1.0 {
-        return 1.0;
-    }
-    let s = 0.5 + (column - 0.5) * SHAPE_STRETCH;
-    (s - (1.0 - cover)) / cover.max(1e-6)
-}
-
-/// How soft the edge of a sheet's cell is, in strength, and how far
-/// its lumps push its top and base, of its depth.
-fn sheet_shape(kind: Kind) -> (f64, f64) {
-    match kind {
-        Kind::Stratocumulus => (0.25, 0.3),
-        Kind::Cirrus => (0.4, 0.3),
-        _ => (0.1, 0.15),
-    }
-}
-
-/// How much of a sheet's full extinction there is, 0 to 1: as
-/// `cumulus`, a column has cloud if its shapes are above the cover's
-/// threshold, and then from the sheet's base to its top as `profile`
-/// has them, lumped by the billows.
-pub fn sheet(kind: Kind, column: f64, billow: f64, detail: f64, y: f64, cover: f64, erosion: f64) -> f64 {
-    let strength = strength(column, cover);
-    if strength <= 0.0 {
-        return 0.0;
-    }
-    let (edge, lumps) = sheet_shape(kind);
-    let d0 = smoothstep(0.0, edge, strength) * profile(kind, y + lumps * (billow - 0.5));
-    let e = detail * erosion;
-    ((d0 - e) / (1.0 - e)).clamp(0.0, 1.0)
-}
-
-/// The extinction coefficient of one layer at `offset` from the camera
-/// (ECEF axes, m), `height` m above mean sea level, per m, with `up`
-/// the setup's.
-pub fn layer_extinction(l: &LayerSetup, up: DVec3, offset: DVec3, height: f64) -> f64 {
-    let layer = &l.layer;
-    let y = (height - layer.base) / (layer.top - layer.base);
-    if !(0.0..=1.0).contains(&y) {
-        return 0.0;
-    }
-    let map = blend(
+/// The map's value for a layer at `offset` from the camera: two epochs
+/// of two octaves of value noise.
+fn map_value(l: &LayerSetup, offset: DVec3) -> f64 {
+    blend(
         [l.map[0].weight, l.map[1].weight],
         [0, 1].map(|e| {
             let at = l.map[e].at.offset((offset / l.scales.map_cell).to_array());
             fractal(value, Key(l.map[e].key), at, 2, 0.5)
         }),
-    );
-    let cover = local_cover(layer.cover(), map);
+    )
+}
+
+/// What texel (i, j) of the weather map holds for a layer: its local
+/// cover at the texel's middle, at the layer's base above the grid's
+/// plane, as the GPU's 16-bit float holds it.
+pub fn weather_texel(setup: &Setup, l: &LayerSetup, i: u32, j: u32) -> f64 {
+    let offset = setup.grid.middle(i, j) + setup.grid.up() * l.layer.base - setup.camera;
+    half(local_cover(l.layer.cover(), map_value(l, offset)))
+}
+
+thread_local! {
+    /// Texels of the weather map worked out so far, by the layer's map
+    /// and the texel: a cache, which their being pure functions of these
+    /// makes safe. Emptied when it grows large.
+    static WEATHER: RefCell<HashMap<(u64, u32, u32), f64>> = RefCell::new(HashMap::new());
+}
+
+/// A number for everything a layer's weather texels depend on.
+fn weather_key(setup: &Setup, l: &LayerSetup) -> u64 {
+    let mut words = vec![l.layer.cover().to_bits(), l.scales.map_cell.to_bits()];
+    for e in &l.map {
+        words.extend([e.weight.to_bits(), e.key as u64]);
+        words.extend(e.at.cell.iter().map(|c| *c as u64));
+        words.extend(e.at.frac.iter().map(|f| f.to_bits()));
+    }
+    words.extend([setup.camera.x, setup.camera.y, setup.camera.z, setup.grid.origin.x, setup.grid.origin.y, setup.grid.origin.z].map(f64::to_bits));
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for w in words {
+        h = (h ^ w).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// How much of the sky layer `l` covers at `offset` from the camera: the
+/// weather map there, filtered between its texels as the GPU filters it;
+/// beyond the map, the layer's mean, which the map fades to over its
+/// last twentieth.
+pub fn cover_at(setup: &Setup, l: &LayerSetup, offset: DVec3) -> f64 {
+    let mean = l.layer.cover();
+    if mean <= 0.0 || mean >= 1.0 {
+        return mean;
+    }
+    let [x, y] = setup.grid.texel_of(setup.camera + offset);
+    let n = WEATHER_SIZE as f64;
+    let inside = ((x / n - 0.5).abs()).max((y / n - 0.5).abs());
+    let reach = 1.0 - smoothstep(0.45, 0.495, inside);
+    if reach <= 0.0 {
+        return mean;
+    }
+    let (cx, cy) = ((x - 0.5).clamp(0.0, n - 1.0), (y - 0.5).clamp(0.0, n - 1.0));
+    let (i, j) = (cx.floor().min(n - 2.0) as u32, cy.floor().min(n - 2.0) as u32);
+    let (fx, fy) = (cx - i as f64, cy - j as f64);
+    let key = weather_key(setup, l);
+    let texel = |i: u32, j: u32| {
+        WEATHER.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.len() > 1 << 20 {
+                cache.clear();
+            }
+            *cache.entry((key, i, j)).or_insert_with(|| weather_texel(setup, l, i, j))
+        })
+    };
+    let mapped = (1.0 - fy) * ((1.0 - fx) * texel(i, j) + fx * texel(i + 1, j)) + fy * ((1.0 - fx) * texel(i, j + 1) + fx * texel(i + 1, j + 1));
+    mean + (mapped - mean) * reach
+}
+
+/// The value the shapes' red exceeds over `cover` of the sky: the
+/// quantiles' piecewise line.
+pub fn threshold(stats: &ShapeStats, cover: f64) -> f64 {
+    let x = ((1.0 - cover) * 32.0).clamp(0.0, 32.0);
+    let k = (x.floor() as usize).min(31);
+    let f = x - k as f64;
+    stats.quantiles[k] as f64 * (1.0 - f) + stats.quantiles[k + 1] as f64 * f
+}
+
+/// The share of the sky covered whose threshold a column must clear for
+/// its tower to reach the layer's top: the strongest hundredth.
+pub const TOP_SHARE: f64 = 0.01;
+
+/// The least crown where the layer covers the whole sky, of the depth:
+/// there every column has cloud, and a weak one is a low dome in the
+/// deck the towers rise from.
+pub const LEAST_RISE: f64 = 0.2;
+
+/// How strong a column of `column` is where its layer covers `cover`:
+/// how far above the threshold, of the way to the top's (`TOP_SHARE`).
+/// Above 0 there is cloud in the column. An overcast layer has no gaps.
+pub fn strength(stats: &ShapeStats, column: f64, cover: f64) -> f64 {
+    let t = threshold(stats, cover);
+    let top = threshold(stats, TOP_SHARE);
+    let s = (column - t) / (top - t).max(1e-6);
+    if cover >= 1.0 { s.max(LEAST_RISE * LEAST_RISE) } else { s }
+}
+
+/// The billows of a texel's three Worley sums: `tables::WORLEY_WEIGHTS`
+/// again over the three, each twice as fine.
+pub fn billows(gba: [f64; 3]) -> f64 {
+    0.625 * gba[0] + 0.25 * gba[1] + 0.125 * gba[2]
+}
+
+/// How a cumulus's crown rises with its column's strength: as this power
+/// of it, of the layer's depth. Below 1 its sides are steeper than its
+/// top, a dome; at a half, the square root, they would be walls.
+pub const CROWN: f64 = 0.65;
+/// How deep the rounding of a cumulus's top is, of the layer's depth.
+pub const ROUNDING: f64 = 0.08;
+/// How soft a cloud's edge is across its column, in strength.
+pub const EDGE: f64 = 0.03;
+/// How far the billows push a cumulus's sides out and in, in strength,
+/// for each unit of the billows from their mean.
+pub const BULGES: f64 = 0.15;
+/// How soft a cumulus's base is, of the layer's depth.
+pub const BASE_SOFTNESS: f64 = 0.02;
+
+/// Nubis's erosion: how much the detail `detail` (0 to 1) eats into a
+/// cloud of `d0` of its full extinction, `y` of the way up its layer,
+/// with `erosion` its strength: wisps of the inverted detail near the
+/// base, billows of it higher up, and a remap that takes off the edges
+/// and leaves the inside, where `d0` is 1, as it was.
+pub fn eroded(d0: f64, detail: f64, y: f64, erosion: f64) -> f64 {
+    if erosion <= 0.0 {
+        return d0;
+    }
+    let shaped = detail + (1.0 - 2.0 * detail) * smoothstep(0.15, 0.6, y);
+    let e = shaped * erosion;
+    ((d0 - e) / (1.0 - e)).clamp(0.0, 1.0)
+}
+
+/// How much of a cumulus layer's full extinction there is, 0 to 1, at
+/// `y` of the way from its base to its top, where the column through
+/// the place has `column` of the shapes' red and the place itself
+/// `billow` of the billows, the layer `cover` of the sky, its edges
+/// no sharper across than `soft[0]` in strength and up than `soft[1]`
+/// of the depth: 0 here, and in the shader as soft as a sample sees.
+///
+/// A cumulus is a column of rising air, its base the condensation level
+/// and so flat across the layer, its top as high as the column is
+/// strong: its crown rises to its strength to the power `CROWN` of the
+/// depth, steep at its edge and round over its middle, a dome; only the
+/// strongest reach the top. The billows push its surface out and in,
+/// more higher up and on a higher crown. Seen from straight above, the towers cover the sky as
+/// the oktas say; between them is clear air down to the ground.
+pub fn cumulus(stats: &ShapeStats, column: f64, billow: f64, y: f64, cover: f64, billows_depth: f64, soft: [f64; 2]) -> f64 {
+    let lump = billow - stats.billow_mean as f64;
+    // The billows push its sides out and in above the base, which is the
+    // column's.
+    let s = strength(stats, column, cover) + BULGES * lump * smoothstep(0.0, 0.2, y);
+    if s <= 0.0 {
+        return 0.0;
+    }
+    let crown = s.min(1.0).powf(CROWN);
+    // And its top, as far as the crown is high, and not at all at the
+    // column's edge, which they would otherwise make a wall.
+    let reach = crown - y + billows_depth * crown * lump * smoothstep(0.0, 0.25, y);
+    smoothstep(0.0, ROUNDING.max(soft[1]), reach) * smoothstep(0.0, BASE_SOFTNESS, y) * smoothstep(0.0, EDGE.max(soft[0]), s)
+}
+
+/// How soft the edge of a sheet's cell is, in strength.
+fn sheet_edge(kind: Kind) -> f64 {
+    match kind {
+        Kind::Stratocumulus => 0.25,
+        Kind::Cirrus => 0.4,
+        _ => 0.1,
+    }
+}
+
+/// How much of a sheet's full extinction there is, 0 to 1: as
+/// `cumulus`, a column has cloud if it clears the threshold, and then
+/// from the sheet's base to its top as `profile` has them, lumped by the
+/// billows.
+pub fn sheet(stats: &ShapeStats, kind: Kind, column: f64, billow: f64, y: f64, cover: f64, billows_depth: f64) -> f64 {
+    // A sheet that covers the sky is full everywhere: its column is not
+    // wanted.
+    let s = if cover >= 1.0 { 1.0 } else { strength(stats, column, cover) };
+    if s <= 0.0 {
+        return 0.0;
+    }
+    smoothstep(0.0, sheet_edge(kind), s) * profile(kind, y + billows_depth * (billow - stats.billow_mean as f64))
+}
+
+/// The columns' red at `offset` from the camera, of two epochs mixed
+/// about the red's mean, by the spline (`tables::sample_spline`).
+pub fn column_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset: DVec3) -> f64 {
+    let t = tables::installed();
+    let values = [0, 1].map(|e| {
+        let o = shape[e].column;
+        tables::sample_spline(&t.low, LOW, [o[0] + offset.x / texel, o[1] + offset.y / texel, o[2] + offset.z / texel])[0]
+    });
+    blend_about([shape[0].weight, shape[1].weight], values, stats.red_mean as f64)
+}
+
+/// The billows at `offset` from the camera.
+pub fn billow_at(origin: [f64; 3], texel: f64, offset: DVec3) -> f64 {
+    let t = tables::installed();
+    let s = tables::sample_smooth(&t.low, LOW, [origin[0] + offset.x / texel, origin[1] + offset.y / texel, origin[2] + offset.z / texel]);
+    billows([s[1], s[2], s[3]])
+}
+
+/// The detail at `offset` from the camera: its three sums as the
+/// billows are summed.
+pub fn detail_at(origin: [f64; 3], texel: f64, offset: DVec3) -> f64 {
+    let t = tables::installed();
+    let s = tables::sample(&t.high, HIGH, [origin[0] + offset.x / texel, origin[1] + offset.y / texel, origin[2] + offset.z / texel]);
+    billows([s[0], s[1], s[2]])
+}
+
+/// The extinction coefficient of one layer at `offset` from the camera
+/// (ECEF axes, m), `height` m above mean sea level, per m.
+pub fn layer_extinction(setup: &Setup, l: &LayerSetup, offset: DVec3, height: f64) -> f64 {
+    let layer = &l.layer;
+    let y = (height - layer.base) / (layer.top - layer.base);
+    if !(0.0..=1.0).contains(&y) {
+        return 0.0;
+    }
+    let cover = cover_at(setup, l, offset);
     if cover <= 0.0 {
         return 0.0;
     }
-    // The column through the place, at the layer's base below it.
-    let (column, _) = shapes(&l.scales, &l.shape, offset - up * (height - layer.base));
-    let (_, detail) = shapes(&l.scales, &l.shape, offset);
-    let billow = billow(&l.scales, &l.shape, offset);
+    // The column through the place, at the layer's base below it; none
+    // for a sheet that covers the sky.
+    let column = if layer.kind != Kind::Cumulus && cover >= 1.0 {
+        0.0
+    } else {
+        column_at(&setup.stats, &l.shape, l.scales.texel, offset - setup.up * (height - layer.base))
+    };
+    let billow = billow_at(l.billow, l.scales.billow, offset);
     let d = match layer.kind {
-        Kind::Cumulus => cumulus(column, billow, detail, y, cover, l.scales.erosion),
-        kind => sheet(kind, column, billow, detail, y, cover, l.scales.erosion),
+        Kind::Cumulus => cumulus(&setup.stats, column, billow, y, cover, l.scales.billows, [0.0, 0.0]),
+        kind => sheet(&setup.stats, kind, column, billow, y, cover, l.scales.billows),
     };
     d * optics::extinction(layer.kind, height - layer.base)
 }
@@ -540,37 +682,52 @@ pub fn marine_deck(m: &MarineSetup, at: MarineSample, lumps: f64) -> Option<(f64
     (base < top).then_some((base, top))
 }
 
+/// The marine layer's lumps at a place, 0 to 1, from the shapes' red
+/// there.
+pub fn marine_lumps(stats: &ShapeStats, m: &MarineSetup, offset: DVec3) -> f64 {
+    let red = column_at(stats, &m.shape, m.scales.texel, offset);
+    ((red - 0.5) * 2.5 + 0.5).clamp(0.0, 1.0)
+}
+
 /// The marine layer's extinction coefficient at `offset` from
 /// `camera`, `height` m above mean sea level, per m, with its reach
 /// from `map`.
-pub fn marine_extinction(m: &MarineSetup, camera: DVec3, map: &MarineMap, offset: DVec3, height: f64) -> f64 {
+pub fn marine_extinction(stats: &ShapeStats, m: &MarineSetup, camera: DVec3, map: &MarineMap, offset: DVec3, height: f64) -> f64 {
     let Some(at) = map.sample(camera + offset) else {
         return 0.0;
     };
-    let (base, detail) = shapes(&m.scales, &m.shape, offset);
-    let lumps = (0.5 + (base - 0.5) * SHAPE_STRETCH).clamp(0.0, 1.0);
-    let Some((bottom, top)) = marine_deck(m, at, lumps) else {
+    let Some((bottom, top)) = marine_deck(m, at, marine_lumps(stats, m, offset)) else {
         return 0.0;
     };
     if height <= bottom || height >= top {
         return 0.0;
     }
-    // A soft top, and the detail at its edges; all of it fades out at
-    // the edge of the map.
-    let d = smoothstep(top, top - crate::marine::SOFT_TOP, height) * (1.0 - m.scales.erosion * detail);
+    // A soft top; it fades out at the edge of the map.
+    let d = smoothstep(top, top - crate::marine::SOFT_TOP, height);
     d * at.reach * optics::extinction(Kind::Stratus, height - bottom)
 }
 
 /// The extinction coefficient of all the cloud at `offset` from the
 /// camera (ECEF axes, m), `height` m above mean sea level, per m: what
-/// the renderer draws there.
+/// the renderer draws there, but for the detail's erosion at the edges.
 pub fn extinction(setup: &Setup, marine: Option<&MarineMap>, offset: DVec3, height: f64) -> f64 {
-    let layers: f64 = setup.layers.iter().flatten().map(|l| layer_extinction(l, setup.up, offset, height)).sum();
+    let layers: f64 = setup.layers.iter().flatten().map(|l| layer_extinction(setup, l, offset, height)).sum();
     let sea = match (&setup.marine, marine) {
-        (Some(m), Some(map)) => marine_extinction(m, setup.camera, map, offset, height),
+        (Some(m), Some(map)) => marine_extinction(&setup.stats, m, setup.camera, map, offset, height),
         _ => 0.0,
     };
     layers + sea
+}
+
+#[cfg(test)]
+pub(crate) fn install_for_tests() {
+    // The build's file, where the test is given it; made here otherwise.
+    if let Ok(path) = std::env::var("CLOUD_NOISE") {
+        let path = std::env::var("TEST_SRCDIR").map(|root| format!("{root}/_main/{path}")).unwrap_or(path);
+        if let Ok(bytes) = std::fs::read(&path) {
+            tables::install(&bytes).expect("the build's noise");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -581,27 +738,19 @@ mod tests {
         geodesy::to_ecef(geodesy::Geodetic::from_degrees(37.46, -122.11, 0.0))
     }
 
-    #[test]
-    fn the_table_wraps_around() {
-        for at in [[0, 5, 17], [127, 0, 64], [3, 127, 127]] {
-            let wrapped = sample([at[0] as f64 + 128.0, at[1] as f64 - 128.0, at[2] as f64 + 256.0], 0);
-            assert!((wrapped - stored(at)[0]).abs() < 1e-12);
-        }
-        // Between texels, a straight line.
-        let (a, b) = (stored([10, 20, 30])[1], stored([11, 20, 30])[1]);
-        assert!((sample([10.25, 20.0, 30.0], 1) - (0.75 * a + 0.25 * b)).abs() < 1e-12);
-        // Continuous across the period's end.
-        let (end, start) = (sample([127.999, 3.0, 3.0], 0), sample([0.0, 3.0, 3.0], 0));
-        assert!((end - start).abs() < 1e-2, "{end} {start}");
-    }
-
     /// A layer of one kind and amount seen from a setup at the camera,
     /// with its axes there.
     fn layer(kind: Kind, oktas: u8) -> (Setup, DVec3, DVec3, DVec3, f64) {
+        layer_at(kind, oktas, 1.8e9)
+    }
+
+    /// The same at `utc`.
+    fn layer_at(kind: Kind, oktas: u8, utc: f64) -> (Setup, DVec3, DVec3, DVec3, f64) {
+        install_for_tests();
         let depth = kind.default_depth();
         let layer = Layer { kind, oktas, base: 1000.0, top: 1000.0 + depth };
         let clouds = Clouds { layers: [Some(layer), None, None, None], marine: None };
-        let setup = Setup::new(&clouds, DVec3::ZERO, 1.8e9, camera(), 0.5);
+        let setup = Setup::new(&clouds, DVec3::ZERO, utc, camera(), 0.5);
         let g = geodesy::from_ecef(camera());
         let frame = geodesy::ned_frame(g.lat, g.lon);
         (setup, frame * DVec3::Y, frame * DVec3::X, frame * DVec3::NEG_Z, depth)
@@ -620,7 +769,7 @@ mod tests {
             let p = start + along * (k as f64 * 10.0);
             let height = 1000.0 + p.dot(up) - start.dot(up) + if rise < 0.0 { depth } else { 0.0 };
             let p = p - up * p.dot(up) + up * height;
-            (layer_extinction(&l, setup.up, p, height) > 0.0).then_some(height - 1000.0)
+            (layer_extinction(setup, &l, p, height) > 0.0).then_some(height - 1000.0)
         })
     }
 
@@ -629,7 +778,12 @@ mod tests {
     /// below level towards the east; and for those straight down, the
     /// heights above the base where they meet it.
     fn seen(kind: Kind, oktas: u8, elevation: f64) -> (f64, Vec<f64>) {
-        let (setup, east, north, up, depth) = layer(kind, oktas);
+        seen_at(kind, oktas, elevation, 1.8e9)
+    }
+
+    /// The same at `utc`.
+    fn seen_at(kind: Kind, oktas: u8, elevation: f64, utc: f64) -> (f64, Vec<f64>) {
+        let (setup, east, north, up, depth) = layer_at(kind, oktas, utc);
         let along = (east * elevation.cos() - up * elevation.sin()).normalize();
         let hits = over_the_grid(|start| meets(&setup, up, start(east, north), along, depth));
         let met: Vec<f64> = hits.iter().flatten().copied().collect();
@@ -664,11 +818,30 @@ mod tests {
     }
 
     #[test]
+    fn the_thresholds_cover_what_they_say() {
+        install_for_tests();
+        let stats = stats();
+        // Over the shapes' texels, the share above each threshold is the
+        // cover it is for, to the bytes' resolution.
+        let t = tables::installed();
+        for cover in [0.125, 0.25, 0.5, 0.75, 0.875] {
+            let th = threshold(&stats, cover);
+            let above = t.low.iter().filter(|x| x[0] as f64 / 255.0 > th).count() as f64 / t.low.len() as f64;
+            assert!((above - cover).abs() < 0.02, "{cover}: {above} above {th}");
+        }
+        assert!(stats.billow_mean > 0.2 && stats.billow_mean < 0.8, "{}", stats.billow_mean);
+    }
+
+    #[test]
     fn from_straight_above_a_layer_covers_what_its_oktas_say() {
-        for kind in [Kind::Cumulus, Kind::Stratocumulus, Kind::Stratus] {
-            for oktas in [2u8, 4, 6, 8] {
-                let (got, _) = seen(kind, oktas, std::f64::consts::FRAC_PI_2);
-                assert!((got - oktas as f64 / 8.0).abs() < 0.1, "{kind:?} {oktas}: {got} from above");
+        // At an epoch of the columns, and half-way between two, where the
+        // two are mixed.
+        for utc in [1.8e9, 1.8e9 + SHAPE_PERIOD / 2.0] {
+            for kind in [Kind::Cumulus, Kind::Stratocumulus, Kind::Stratus] {
+                for oktas in [2u8, 4, 6, 8] {
+                    let (got, _) = seen_at(kind, oktas, std::f64::consts::FRAC_PI_2, utc);
+                    assert!((got - oktas as f64 / 8.0).abs() < 0.1, "{kind:?} {oktas} at {utc}: {got} from above");
+                }
             }
         }
     }
@@ -700,27 +873,58 @@ mod tests {
 
     #[test]
     fn the_field_moves_with_the_wind() {
+        install_for_tests();
         let layer = Layer { kind: Kind::Cumulus, oktas: 5, base: 1000.0, top: 2500.0 };
         let clouds = Clouds { layers: [Some(layer), None, None, None], marine: None };
         let wind = DVec3::new(0.0, 10.0, 0.0);
         let utc = 1.8e9 + 100.0;
         let a = Setup::new(&clouds, wind, utc, camera(), 0.5);
-        let b = Setup::new(&clouds, wind, utc + 30.0, camera(), 0.5);
+        let mut b = Setup::new(&clouds, wind, utc + 30.0, camera(), 0.5);
+        // The same weather map's grid, as a camera that has not moved
+        // far has.
+        b.grid = a.grid;
         let g = geodesy::from_ecef(camera());
         let east = geodesy::ned_frame(g.lat, g.lon) * DVec3::Y;
         let up = geodesy::ned_frame(g.lat, g.lon) * DVec3::NEG_Z;
-        // Thirty seconds later, the same cloud 300 m downwind: within
-        // what the epochs' weights change in that time.
-        let mut differ = 0.0f64;
+        // Thirty seconds later, the same cloud 300 m downwind: but for a
+        // few places at the edge of a cloud, which the columns' slow
+        // change over their epoch moves across.
+        let n = 400;
+        let mut differ = 0;
         let mut seen = 0.0f64;
-        for k in 0..200 {
+        for k in 0..n {
             let p = east * (k as f64 * 37.0) + up * 1200.0;
-            let now = layer_extinction(&a.layers[0].unwrap(), a.up, p, 1200.0);
-            let later = layer_extinction(&b.layers[0].unwrap(), b.up, p + east * 300.0, 1200.0);
-            differ = differ.max((now - later).abs());
+            let now = layer_extinction(&a, &a.layers[0].unwrap(), p, 1200.0);
+            let later = layer_extinction(&b, &b.layers[0].unwrap(), p + east * 300.0, 1200.0);
+            differ += ((now - later).abs() > 0.25 * now.max(later)) as usize;
             seen = seen.max(now);
         }
         assert!(seen > 0.0, "no cloud along the line");
-        assert!(differ < 0.25 * seen, "{differ} of {seen}");
+        assert!(differ * 20 <= n, "{differ} of {n} places changed");
+    }
+
+    #[test]
+    fn the_weather_map_is_its_texels_between_them() {
+        install_for_tests();
+        let (setup, east, north, _, _) = layer(Kind::Cumulus, 5);
+        let l = setup.layers[0].unwrap();
+        // At a texel's middle, the texel; between, a straight line.
+        let middle = setup.grid.middle(300, 200) - setup.camera;
+        assert!((cover_at(&setup, &l, middle) - weather_texel(&setup, &l, 300, 200)).abs() < 1e-12);
+        let next = setup.grid.middle(301, 200) - setup.camera;
+        let halfway = cover_at(&setup, &l, (middle + next) * 0.5);
+        let want = 0.5 * (weather_texel(&setup, &l, 300, 200) + weather_texel(&setup, &l, 301, 200));
+        assert!((halfway - want).abs() < 1e-9, "{halfway} {want}");
+        // And the texels follow the map's noise: within a texel's worth
+        // of it, the cover the noise gives on the grid's plane.
+        let _ = (east, north);
+        for (i, j) in [(256, 256), (100, 400), (480, 30)] {
+            let p = setup.grid.middle(i, j) + setup.grid.east * 210.0 + setup.grid.north * 140.0 - setup.camera;
+            let direct = local_cover(l.layer.cover(), map_value(&l, p + setup.grid.up() * l.layer.base));
+            assert!((cover_at(&setup, &l, p) - direct).abs() < 0.01, "{} {direct}", cover_at(&setup, &l, p));
+        }
     }
 }
+
+
+

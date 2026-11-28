@@ -16,6 +16,7 @@
 //! | `still` | present: nothing is drawn until the terrain is complete | absent |
 //! | `stepped` | present: the flight moves only when asked, a tenth of a second for each step counted in the body's `data-steps`: for tests that fly the page. As `stepped=60`, a step is that fraction of a second, a sixtieth | absent |
 //! | `carried` | present: the aircraft is not flown but carried straight on at `speed`, at its height and in its attitude (`session::flight::carry`); on the ground it rolls at `speed`. For the gallery's clips | absent |
+//! | `turn` | carried, it turns at this many degrees a second to the right, about the vertical, its view with it: for a clip of the camera turning | 0 |
 //! | `hold-exposure` | present: the exposure stays where it first settles, however the picture changes after: frames of a clip are then each a matter of where the aircraft is and nothing before | absent |
 //! | `driven` | present: the page draws no frame of its own accord. Each call of `window.flightsimFrame()` is one frame, drawn before the call returns and on the canvas for the caller to take (`animate` in lib.rs); the page fires `flightsim-driven` on the document once they are there. For tools that film the page as fast as it draws, at no pace of the browser's (the gallery's clips) | absent |
 //! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
@@ -31,7 +32,7 @@
 //! | `aerosol` | what the haze is, an OPAC type: `continental-clean`, `continental-average`, `continental-polluted`, `urban`, `desert`, `maritime-clean`, `maritime-polluted`, `maritime-tropical`, `arctic`, `antarctic` | `continental-average` |
 //! | `haze-height` | the haze's scale height, m | 1200 |
 //! | `clouds` | layers of cloud as a METAR's groups, heights in hundreds of feet above mean sea level, `+` or `,` between them: `SCT035CU+BKN080SC/095` (`clouds::Clouds::parse_layers`) | none |
-//! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), or its inversion and thickness, m, as `427,300` | none |
+//! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), its inversion and thickness, m, as `427,300`, or `none` | none |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //!
@@ -66,6 +67,8 @@ pub struct Start {
     pub stepped: Option<f64>,
     /// The aircraft is carried, not flown: `session::flight::carry`.
     pub carried: bool,
+    /// How fast it turns, carried, degrees a second to the right.
+    pub turn: f64,
     /// The exposure stays where it first settles.
     pub hold_exposure: bool,
     /// Frames are drawn when asked for, and not otherwise.
@@ -113,6 +116,7 @@ impl Default for Start {
             still: false,
             stepped: None,
             carried: false,
+            turn: 0.0,
             hold_exposure: false,
             driven: false,
             hide_aircraft: false,
@@ -219,6 +223,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.stepped = Some(1.0 / rate.ok_or_else(|| format!("stepped={value}: steps a second, {MIN_STEP_RATE} to {MAX_STEP_RATE}"))? as f64);
             }
             "carried" => start.carried = true,
+            "turn" => start.turn = number(key, value)?,
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
@@ -247,6 +252,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.aerosol.kind = AerosolKind::from_id(value).ok_or_else(|| format!("aerosol={value}: an OPAC type, as continental-average"))?
             }
             "clouds" => start.clouds.layers = clouds::Clouds::parse_layers(value).map_err(|e| format!("clouds={value}: {e}"))?,
+            "marine" if value == "none" => start.clouds.marine = None,
             "marine" => start.clouds.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: summer, or the inversion and thickness, m, as 427,300"))?),
             "haze-height" => start.aerosol.scale_height = number(key, value)?.clamp(MIN_HAZE_HEIGHT, MAX_HAZE_HEIGHT),
             "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
@@ -367,6 +373,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         camera: start.camera,
         paused: start.paused,
         carried: start.carried,
+        turn: start.turn.to_radians(),
         weather: weather(start),
         utc,
         chase_heading: heading,

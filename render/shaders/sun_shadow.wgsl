@@ -15,9 +15,11 @@
 // The second channel is how much of the sun the clouds let through to
 // the ground there: the optical depth of the cloud along the sun's ray
 // from the ground up through every layer, marched in CLOUD_SHADOW_STEPS
-// steps, without the detail. `cloud_shadow` in common.wgsl reads it.
+// steps, of the clouds' columns without their billows or detail, their
+// edges as soft as a step is long (`cloud_extinction_shape`). `cloud_shadow` in common.wgsl
+// reads it.
 
-const CLOUD_SHADOW_STEPS = 24u;
+const CLOUD_SHADOW_STEPS = 6u;
 
 // The clouds' transmittance to the sun from a point `p` from the
 // camera, `z` m above sea level, the sun `sin_e` above its horizon.
@@ -37,7 +39,7 @@ fn clouds_to_sun(p: vec3f, z: f32, sin_e: f32) -> f32 {
     var tau = 0.0;
     for (var k = 0u; k < CLOUD_SHADOW_STEPS; k++) {
         let q = p + sun * (a + (f32(k) + 0.5) * dt);
-        tau += cloud_extinction(q, cloud_height_of(q), 0.0) * dt;
+        tau += cloud_extinction_shape(q, cloud_height_of(q), cloud_weather(q), dt, 0.0, CLOUD_SHADOW) * dt;
     }
     return exp(-tau);
 }

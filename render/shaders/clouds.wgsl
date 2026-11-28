@@ -1,14 +1,17 @@
 // The clouds: where their water is, and what they do to the light
 // below and around them. Every draw but the tone curve's has this; the
-// march that draws them is cloud_march.wgsl.
+// passes that draw them are cloud_weather.wgsl, which draws the weather
+// map, cloud_march.wgsl, which marches them, and cloud_resolve.wgsl,
+// which keeps them from frame to frame.
 //
-// `cloud_extinction` is the field of the `clouds` crate
-// (clouds/src/field.rs) function for function, from the same setup,
-// which render/src/clouds.rs packs into `Clouds`; `//clouds:wgsl_test`
-// holds the two together. Its shapes come from the table of noise
-// that cloud_noise.wgsl makes once, `cloud_noise`, a period of the
-// crate's periodic fractal 128 texels to a side, wrapping around; its
-// map of cover is `noise` at each sample.
+// The field is the `clouds` crate's (clouds/src/field.rs) function for
+// function, from the same setup, which render/src/clouds.rs packs into
+// `Clouds`; `//clouds:wgsl_test` holds the two together. It reads the
+// noise textures the build makes (`clouds::tables`): the shapes, 128
+// texels to a side, red Perlin-Worley and three Worley sums; the
+// detail, 32, three Worley sums; and the weather map this frame's
+// cloud_weather.wgsl drew. The crate's field is the shapes alone; the
+// detail's erosion of the edges is the march's (`cloud_eroded`).
 //
 // Heights are above mean sea level; positions relative to the camera,
 // in ECEF axes.
@@ -19,18 +22,21 @@ struct CloudLayer {
     // x, y: base and top, m above mean sea level; z: cover, 0 to 1;
     // w: kind, `clouds::field::kind_index`.
     heights: vec4f,
-    // The size of a texel of the shapes and of the detail, m, the size
-    // of a cell of the map, m, and how much the detail erodes.
+    // The size of a texel of the shapes for the columns and for the
+    // billows, of the detail, m; the size of a cell of the map, m.
     scales: vec4f,
     // x: the layer's optical depth straight through, were it all cloud;
-    // y, z: the two epochs' weights of the shapes; w: unused.
+    // y, z: the two epochs' weights of the columns; w: how far the
+    // billows push the surface, of the depth.
     optics: vec4f,
-    // Where the camera is in the table of shapes and of detail for each
-    // epoch, texels from 0 to 128.
-    base0: vec4f,
-    base1: vec4f,
-    detail0: vec4f,
-    detail1: vec4f,
+    // Where the camera is in the shapes for each epoch's columns, texels
+    // from 0 to 128; w of the first: how much the detail erodes.
+    column0: vec4f,
+    column1: vec4f,
+    // Where the camera is in the shapes for the billows, and in the
+    // detail, texels.
+    billow: vec4f,
+    detail: vec4f,
     // The map's two epochs: their weights, then their keys.
     map_weights: vec4f,
     map_keys: vec4u,
@@ -42,38 +48,69 @@ struct CloudLayer {
 }
 
 struct Clouds {
-    // x: how many layers; y: 1 if there is a marine layer.
+    // x: how many layers; y: 1 if there is a marine layer; z: the
+    // frame's number since the clouds began to be kept, for the march's
+    // place in its block of 4 by 4 pixels and within that pixel; w: 1 if
+    // the frame before's clouds can be reprojected, 2 if they are to be
+    // kept as they are.
     count: vec4u,
     // The marine layer: x, its inversion, m above mean sea level; y,
     // its deck's base over the open sea; z, how far the base rises for
     // each km the air has come over land, m; w: unused.
     marine: vec4f,
     // x: how much of the sun reaches the aircraft through the clouds,
-    // which the CPU marches once a frame (`clouds::report`); the rest
+    // which the CPU marches once a frame (`clouds::report`); y: the
+    // billows' mean, z the shapes' red's (`field::ShapeStats`); w:
     // unused.
     aircraft: vec4f,
+    // The weather map's grid (`field::WeatherGrid`): its origin from the
+    // camera, and its axes; w of the first, the size of a texel, m; of
+    // the second, texels along a side.
+    grid_origin: vec4f,
+    grid_east: vec4f,
+    grid_north: vec4f,
+    // The value of the shapes' red below which k/32 of it lies, k from
+    // 0 to 32, four to a vector (`field::ShapeStats::quantiles`).
+    quantiles: array<vec4f, 9>,
+    // The camera's axes in the frame before, as `frame.cam_right`, `up`
+    // and `forward` are; w of the last, that frame's exposure.
+    previous_right: vec4f,
+    previous_up: vec4f,
+    previous_forward: vec4f,
+    // How far the camera has moved since the frame before, less how far
+    // the wind has carried the clouds, ECEF axes, m: what a place in the
+    // clouds now is from the camera then, less what it is from the
+    // camera now.
+    moved: vec4f,
     layers: array<CloudLayer, 4>,
     marine_layer: CloudLayer,
 }
 
 @group(0) @binding(22) var<uniform> clouds: Clouds;
-// A period of the shapes' fractal: red the base, green the detail.
-@group(0) @binding(23) var cloud_noise: texture_3d<f32>;
 // The marine layer's reach over the coarse level of the heightfield:
 // the height the sea would have to rise to, the ground, both m above
 // mean sea level, and how far the air has come, km
 // (`clouds::marine::build`).
 @group(0) @binding(24) var marine_map: texture_2d<f32>;
+// Wraps around, for the noise.
 @group(0) @binding(25) var cloud_sampler: sampler;
+// The noise and the weather map, which only the passes that draw the
+// clouds have: in their second group.
+@group(1) @binding(8) var cloud_low: texture_3d<f32>;
+@group(1) @binding(9) var cloud_high: texture_3d<f32>;
+@group(1) @binding(10) var cloud_weather_map: texture_2d<f32>;
 
-// Mirrored from clouds/src: field.rs and marine.rs.
-const CLOUD_PERIOD = 128.0;
-const CLOUD_SHAPE_STRETCH = 2.6;
-const CLOUD_MAP_SPREAD = 1.5;
+// Mirrored from clouds/src: field.rs, tables.rs and marine.rs.
+const CLOUD_LOW = 128.0;
+const CLOUD_HIGH = 32.0;
+const CLOUD_MAP_SPREAD = 0.6;
 const CLOUD_MAP_STRETCH = 2.6;
-const CUMULUS_TOWER = 2.0;
-const CUMULUS_ROUNDING = 0.12;
-const CUMULUS_BILLOWS = 0.35;
+const CLOUD_TOP_SHARE = 0.01;
+const CLOUD_LEAST_RISE = 0.2;
+const CUMULUS_CROWN = 0.65;
+const CUMULUS_ROUNDING = 0.08;
+const CLOUD_EDGE = 0.03;
+const CUMULUS_BULGES = 0.15;
 const CUMULUS_BASE_SOFTNESS = 0.02;
 const MARINE_LUMPS = 40.0;
 const MARINE_SOFT_TOP = 30.0;
@@ -85,6 +122,7 @@ const CLOUD_EXTINCTION_PER_WATER = 150.0; // 1.5 / (1000 kg/m³ × 10 µm)
 const CIRRUS_EXTINCTION = 0.75 / 1800.0;
 const KIND_CUMULUS = 0.0;
 const KIND_STRATOCUMULUS = 1.0;
+const KIND_STRATUS = 2.0;
 const KIND_CIRRUS = 3.0;
 
 // The height above sea level of a point relative to the camera, on the
@@ -107,31 +145,71 @@ fn cloud_extent() -> vec2f {
     return extent;
 }
 
+// Which pixel of its block of 4 by 4 the frame's ray goes through: the
+// one whose number in the 4 by 4 Bayer matrix is the frame's, modulo
+// 16: cloud_march.wgsl's rays, which cloud_resolve.wgsl keeps.
+// Where within its pixel the ray of a pixel's `turn`th turn goes, from
+// its middle, of a pixel: the R2 sequence (Roberts, "The Unreasonable
+// Effectiveness of Quasirandom Sequences", 2018), whose points cover the
+// pixel evenly however many are taken. Not random: the same turn has
+// the same place.
+fn cloud_jitter(turn: u32) -> vec2f {
+    return fract(vec2f(0.5) + f32(turn % 4096u) * vec2f(0.7548776662, 0.5698402910)) - 0.5;
+}
+
+fn cloud_turn(frame_number: u32) -> vec2i {
+    var order = array<vec2i, 16>(
+        vec2i(0, 0), vec2i(2, 2), vec2i(2, 0), vec2i(0, 2),
+        vec2i(1, 1), vec2i(3, 3), vec2i(3, 1), vec2i(1, 3),
+        vec2i(1, 0), vec2i(3, 2), vec2i(3, 0), vec2i(1, 2),
+        vec2i(0, 1), vec2i(2, 3), vec2i(2, 1), vec2i(0, 3),
+    );
+    return order[frame_number % 16u];
+}
+
 fn cloud_any() -> bool {
     return clouds.count.x > 0u || clouds.count.y > 0u;
 }
 
-// The table of shapes at `c`, texels, wrapping around: filtered as the
-// crate's `field::sample` mixes texels.
-fn cloud_table(c: vec3f) -> vec2f {
-    return textureSampleLevel(cloud_noise, cloud_sampler, (c + 0.5) / CLOUD_PERIOD, 0.0).rg;
+// The shapes' texture at `c`, texels, at level of detail `lod`,
+// wrapping around: filtered as the crate's `tables::sample` mixes
+// texels.
+fn cloud_low_at(c: vec3f, lod: f32) -> vec4f {
+    return textureSampleLevel(cloud_low, cloud_sampler, c / CLOUD_LOW, lod);
 }
 
-// The table's base smoothly between its texels, `field::smooth`: the
-// tricubic B-spline over the 64 texels around `c`, from eight filtered
-// reads placed between pairs of texels so that the filter's weights are
-// the spline's (Sigg and Hadwiger, "Fast Third-Order Texture
-// Filtering", GPU Gems 2, chapter 20, 2005). A linear filter has a
-// crease at every texel, which a cloud's flank shows as a ridge of
-// light; the spline has none.
-fn cloud_smooth(c: vec3f) -> f32 {
-    return cloud_smooth_both(c).r;
+// The shapes' texture at `c` smoothly between its texels, as the
+// crate's `tables::sample_smooth` has it: at each of the two levels the
+// level of detail falls between, one linear read placed within the
+// texel so that the filter's weights are the cubic's; the two mixed.
+fn cloud_smooth_at(c: vec3f, lod: f32) -> vec4f {
+    let level = floor(lod);
+    let a = cloud_smooth_level(c, level);
+    let f = lod - level;
+    if f < 1e-3 {
+        return a;
+    }
+    return mix(a, cloud_smooth_level(c, level + 1.0), f);
 }
 
-// Both channels of the table so.
-fn cloud_smooth_both(c: vec3f) -> vec2f {
-    let i = floor(c);
-    let t = c - i;
+fn cloud_smooth_level(c: vec3f, level: f32) -> vec4f {
+    let scale = exp2(level);
+    let x = c / scale - 0.5;
+    let i = floor(x);
+    let t = x - i;
+    return cloud_low_at((i + t * t * (3.0 - 2.0 * t) + 0.5) * scale, level);
+}
+
+// The shapes' texture at `c` between its texels by the tricubic
+// B-spline over the 64 texels around: eight linear reads placed between
+// pairs of texels so that the filter's weights are the spline's (Sigg
+// and Hadwiger, "Fast Third-Order Texture Filtering", GPU Gems 2,
+// chapter 20, 2005), at level `level`.
+fn cloud_spline_at(c: vec3f, level: f32) -> vec4f {
+    let scale = exp2(level);
+    let x = c / scale - 0.5;
+    let i = floor(x);
+    let t = x - i;
     let t2 = t * t;
     let t3 = t2 * t;
     let w0 = (1.0 - t) * (1.0 - t) * (1.0 - t) / 6.0;
@@ -140,17 +218,32 @@ fn cloud_smooth_both(c: vec3f) -> vec2f {
     let w3 = t3 / 6.0;
     let g0 = w0 + w1;
     let g1 = w2 + w3;
-    // Where to read, between texels i - 1 and i, and i + 1 and i + 2.
-    let h0 = i - 1.0 + w1 / g0;
-    let h1 = i + 1.0 + w3 / g1;
-    var sum = vec2f(0.0);
+    let h0 = i - 1.0 + w1 / g0 + 0.5;
+    let h1 = i + 1.0 + w3 / g1 + 0.5;
+    var sum = vec4f(0.0);
     for (var k = 0u; k < 8u; k++) {
         let o = vec3<bool>((k & 1u) != 0u, (k & 2u) != 0u, (k & 4u) != 0u);
-        let at = select(h0, h1, o);
         let g = select(g0, g1, o);
-        sum += g.x * g.y * g.z * cloud_table(at);
+        sum += g.x * g.y * g.z * cloud_low_at(select(h0, h1, o) * scale, level);
     }
     return sum;
+}
+
+// The detail's.
+fn cloud_high_at(c: vec3f, lod: f32) -> vec4f {
+    return textureSampleLevel(cloud_high, cloud_sampler, c / CLOUD_HIGH, lod);
+}
+
+// The weather map at `uv`, between its texels' middles.
+fn cloud_weather_texels(uv: vec2f) -> vec4f {
+    return textureSampleLevel(cloud_weather_map, cloud_sampler, uv, 0.0);
+}
+
+// The level of detail at which a texture of `texel` m texels is read
+// by a sample that sees `footprint` m: the finest level whose texels
+// are no smaller.
+fn cloud_lod(footprint: f32, texel: f32) -> f32 {
+    return max(log2(max(footprint, 1e-3) / texel), 0.0);
 }
 
 // `field::blend`: two epochs' values of a field of mean a half.
@@ -184,69 +277,10 @@ fn cloud_water_extinction(kind: f32, above: f32) -> f32 {
     return CLOUD_EXTINCTION_PER_WATER * min(CLOUD_WATER_GRADIENT * max(above, 0.0), CLOUD_MAX_WATER);
 }
 
-// The base and the detail of two epochs at `p`: `field::shapes`. With
-// `detailed` false the detail is not read, and is a half.
-fn cloud_shapes(l: CloudLayer, p: vec3f, detailed: bool) -> vec2f {
-    let w = l.optics.yz;
-    let b = vec2f(cloud_smooth(l.base0.xyz + p / l.scales.x), cloud_smooth(l.base1.xyz + p / l.scales.x));
-    var d = 0.5;
-    if detailed {
-        let dv = vec2f(cloud_smooth_both(l.detail0.xyz + p / l.scales.y).g, cloud_smooth_both(l.detail1.xyz + p / l.scales.y).g);
-        d = cloud_blend(w, dv);
-    }
-    return vec2f(cloud_blend(w, b), d);
-}
-
-
-// `field::billow`: the base's table at twice its scale, smoothly.
-fn cloud_billow(l: CloudLayer, p: vec3f) -> f32 {
-    let size = l.scales.x * 0.5;
-    let b = vec2f(cloud_smooth(l.base0.xyz * 2.0 + p / size), cloud_smooth(l.base1.xyz * 2.0 + p / size));
-    return cloud_blend(l.optics.yz, b);
-}
-
-// `field::strength`.
-fn cloud_strength(column: f32, cover: f32) -> f32 {
-    if cover >= 1.0 {
-        return 1.0;
-    }
-    let s = 0.5 + (column - 0.5) * CLOUD_SHAPE_STRETCH;
-    return (s - (1.0 - cover)) / max(cover, 1e-6);
-}
-
-// `field::cumulus`, its rounding `soft` times as soft.
-fn cloud_cumulus(column: f32, billow: f32, detail: f32, y: f32, cover: f32, erosion: f32, soft: f32) -> f32 {
-    let strength = cloud_strength(column, cover);
-    if strength <= 0.0 {
-        return 0.0;
-    }
-    let top = 1.0 - pow(1.0 - min(strength, 1.0), CUMULUS_TOWER);
-    let reach = top - y + CUMULUS_BILLOWS * (billow - 0.5) * smoothstep(0.0, 0.1, y);
-    let d0 = smoothstep(0.0, CUMULUS_ROUNDING * soft, reach) * smoothstep(0.0, CUMULUS_BASE_SOFTNESS, y);
-    let e = detail * erosion;
-    return clamp((d0 - e) / (1.0 - e), 0.0, 1.0);
-}
-
-// `field::sheet`, its edge `soft` times as soft.
-fn cloud_sheet(kind: f32, column: f32, billow: f32, detail: f32, y: f32, cover: f32, erosion: f32, soft: f32) -> f32 {
-    let strength = cloud_strength(column, cover);
-    if strength <= 0.0 {
-        return 0.0;
-    }
-    var shape = vec2f(0.1, 0.15);
-    if kind == KIND_STRATOCUMULUS {
-        shape = vec2f(0.25, 0.3);
-    } else if kind == KIND_CIRRUS {
-        shape = vec2f(0.4, 0.3);
-    }
-    let d0 = smoothstep(0.0, shape.x * soft, strength) * cloud_profile(kind, y + shape.y * (billow - 0.5));
-    let e = detail * erosion;
-    return clamp((d0 - e) / (1.0 - e), 0.0, 1.0);
-}
-
-// The map of cover of a layer at `p`.
+// The map of cover of a layer at `p`: two epochs of two octaves of
+// value noise (`field::map_value`).
 fn cloud_map(l: CloudLayer, p: vec3f) -> f32 {
-    let o = p / l.scales.z;
+    let o = p / l.scales.w;
     let a0 = noise_at3(l.map_cell0.xyz, l.map_frac0.xyz, o);
     let a1 = noise_at3(l.map_cell1.xyz, l.map_frac1.xyz, o);
     let m = vec2f(
@@ -256,54 +290,207 @@ fn cloud_map(l: CloudLayer, p: vec3f) -> f32 {
     return cloud_blend(l.map_weights.xy, m);
 }
 
-// The extinction of layer `i` at `p`, `z` m above mean sea level, per
-// m: `field::layer_extinction`. `erode` scales the detail's erosion: 1
-// as the crate has it, less where a march's steps are too long for the
-// detail to be seen, and with 0 the detail is not read.
-fn cloud_layer_extinction(i: u32, p: vec3f, z: f32, erode: f32, soft: f32) -> f32 {
-    let l = clouds.layers[i];
-    let y = (z - l.heights.x) / (l.heights.y - l.heights.x);
-    if y < 0.0 || y > 1.0 {
-        return 0.0;
+// How much of the sky each layer covers at `p`: the weather map there,
+// faded to each layer's mean over its last twentieth and beyond it
+// (`field::cover_at`).
+fn cloud_weather(p: vec3f) -> vec4f {
+    var means = vec4f(0.0);
+    for (var i = 0u; i < clouds.count.x; i++) {
+        means[i] = clouds.layers[i].heights.z;
     }
-    return cloud_layer_extinction_in(i, p, z, erode, soft, cloud_local_cover(l.heights.z, cloud_map(l, p)));
+    let rel = p - clouds.grid_origin.xyz;
+    let n = clouds.grid_east.w;
+    let xy = vec2f(dot(rel, clouds.grid_east.xyz), dot(rel, clouds.grid_north.xyz)) / clouds.grid_origin.w + 0.5 * n;
+    let inside = max(abs(xy.x / n - 0.5), abs(xy.y / n - 0.5));
+    let reach = 1.0 - smoothstep(0.45, 0.495, inside);
+    if reach <= 0.0 {
+        return means;
+    }
+    let mapped = cloud_weather_texels(clamp(xy, vec2f(0.5), vec2f(n - 0.5)) / n);
+    // An overcast or clear layer is its mean everywhere.
+    let fixed = (means <= vec4f(0.0)) | (means >= vec4f(1.0));
+    return select(means + (mapped - means) * reach, means, fixed);
 }
 
-// The same where the layer covers `cover` of the sky: the map's work
-// done once for the short march towards the light from a sample, over
-// which the map, kilometres across, hardly changes.
+// `field::threshold`: the shapes' red exceeds it over `cover` of the
+// sky.
+fn cloud_threshold(cover: f32) -> f32 {
+    let x = clamp((1.0 - cover) * 32.0, 0.0, 32.0);
+    let k = min(u32(floor(x)), 31u);
+    let f = x - f32(k);
+    let a = clouds.quantiles[k / 4u][k % 4u];
+    let b = clouds.quantiles[(k + 1u) / 4u][(k + 1u) % 4u];
+    return a * (1.0 - f) + b * f;
+}
+
+// `field::strength`.
+fn cloud_strength(column: f32, cover: f32) -> f32 {
+    let t = cloud_threshold(cover);
+    let top = cloud_threshold(CLOUD_TOP_SHARE);
+    let s = (column - t) / max(top - t, 1e-6);
+    if cover >= 1.0 {
+        return max(s, CLOUD_LEAST_RISE * CLOUD_LEAST_RISE);
+    }
+    return s;
+}
+
+// `field::billows`.
+fn cloud_billows(gba: vec3f) -> f32 {
+    return dot(gba, vec3f(0.625, 0.25, 0.125));
+}
+
+// `field::cumulus`: how much of its full extinction there is `y` of the
+// way up a layer of cumulus, its edges as soft as `soft`.
+fn cloud_cumulus(column: f32, billow: f32, y: f32, cover: f32, billows: f32, soft: vec2f) -> f32 {
+    let lump = billow - clouds.aircraft.y;
+    let s = cloud_strength(column, cover) + CUMULUS_BULGES * lump * smoothstep(0.0, 0.2, y);
+    if s <= 0.0 {
+        return 0.0;
+    }
+    let crown = pow(min(s, 1.0), CUMULUS_CROWN);
+    let reach = crown - y + billows * crown * lump * smoothstep(0.0, 0.25, y);
+    return smoothstep(0.0, max(CUMULUS_ROUNDING, soft.y), reach) * smoothstep(0.0, CUMULUS_BASE_SOFTNESS, y) * smoothstep(0.0, max(CLOUD_EDGE, soft.x), s);
+}
+
+// `field::sheet`.
+fn cloud_sheet(kind: f32, column: f32, billow: f32, y: f32, cover: f32, billows: f32) -> f32 {
+    let s = select(cloud_strength(column, cover), 1.0, cover >= 1.0);
+    if s <= 0.0 {
+        return 0.0;
+    }
+    var edge = 0.1;
+    if kind == KIND_STRATOCUMULUS {
+        edge = 0.25;
+    } else if kind == KIND_CIRRUS {
+        edge = 0.4;
+    }
+    return smoothstep(0.0, edge, s) * cloud_profile(kind, y + billows * (billow - clouds.aircraft.y));
+}
+
+// `field::eroded`: the detail eating into the edges, in wisps near the
+// base and billows higher up; the inside, where `d0` is 1, is left.
+fn cloud_eroded(d0: f32, detail: f32, y: f32, erosion: f32) -> f32 {
+    if erosion <= 0.0 {
+        return d0;
+    }
+    let shaped = detail + (1.0 - 2.0 * detail) * smoothstep(0.15, 0.6, y);
+    let e = shaped * erosion;
+    return clamp((d0 - e) / (1.0 - e), 0.0, 1.0);
+}
+
+// How finely a sample sees the clouds' shapes (`cloud_layer_shape`):
+// the eye's, the columns by the spline and the billows; the light's,
+// the columns linearly, which it sees as soft as its samples are far
+// apart, and the billows; the shadows', the columns alone, linearly.
+const CLOUD_SEEN = 2u;
+const CLOUD_LIT = 1u;
+const CLOUD_SHADOW = 0u;
+
+// How far the spline's columns are at most from the linear filter's,
+// of the red: a little more than the 0.008 the texture has.
+const CLOUD_SPLINE_MARGIN = 0.01;
+
+// The columns' red at `p`, of two epochs mixed about the red's mean
+// (`field::column_at`): by the spline where `fine`, which is what the
+// eye sees; linearly for the light and the shadows.
+fn cloud_column(l: CloudLayer, p: vec3f, fine: bool) -> f32 {
+    var a = 0.0;
+    var b = 0.0;
+    if fine {
+        a = cloud_spline_at(l.column0.xyz + p / l.scales.x, 0.0).r;
+        b = cloud_spline_at(l.column1.xyz + p / l.scales.x, 0.0).r;
+    } else {
+        a = cloud_low_at(l.column0.xyz + p / l.scales.x, 0.0).r;
+        b = cloud_low_at(l.column1.xyz + p / l.scales.x, 0.0).r;
+    }
+    let mean = clouds.aircraft.z;
+    let norm = max(length(l.optics.yz), 1e-6);
+    return mean + dot(l.optics.yz, vec2f(a, b) - mean) / norm;
+}
+
+// The billows at `p` (`field::billow_at`).
+fn cloud_billow_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
+    return cloud_billows(cloud_smooth_at(l.billow.xyz + p / l.scales.y, lod).gba);
+}
+
+// The detail at `p` (`field::detail_at`).
+fn cloud_detail_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
+    return cloud_billows(cloud_high_at(l.detail.xyz + p / l.scales.z, lod).rgb);
+}
+
+// How much of a layer's full extinction there is where its column has
+// `column` of the shapes' red: `cloud_cumulus` or `cloud_sheet`.
+fn cloud_layer_density(l: CloudLayer, column: f32, billow: f32, y: f32, cover: f32, soft: vec2f) -> f32 {
+    if l.heights.w == KIND_CUMULUS {
+        return cloud_cumulus(column, billow, y, cover, l.optics.w, soft);
+    }
+    return cloud_sheet(l.heights.w, column, billow, y, cover, l.optics.w);
+}
+
+// How much of layer `i`'s full extinction there is at `p`, `z` m above
+// mean sea level, where it covers `cover` of the sky, seen by a sample
+// `footprint` m across, which reads the noise as finely as `read` m:
+// the crate's field, without the erosion. x, and y the way up the
+// layer. The column through the place is read at the layer's base
+// straight below it, along the camera's up.
 //
-// The column through the place is read at the layer's base straight
-// below it, along the camera's up (`field::layer_extinction`).
-fn cloud_layer_extinction_in(i: u32, p: vec3f, z: f32, erode: f32, soft: f32, cover: f32) -> f32 {
+// The march towards the light reads the noise finely however wide its
+// cone, and has the cone's width only in how soft the edges are: read
+// at a coarse level, the noise's texels, a few hundred metres there,
+// would draw their outline in the light on every cloud.
+fn cloud_layer_shape(i: u32, p: vec3f, z: f32, cover: f32, footprint: f32, read: f32, seen: u32) -> vec2f {
+    return cloud_layer_near(i, p, z, cover, footprint, read, seen).xy;
+}
+
+// The same, and z: how near a column of cloud is, the strength of the
+// one there as the linear filter has it, at least -1; 1 within a sheet
+// that covers the sky. The march takes short steps where it is near
+// (cloud_march.wgsl).
+fn cloud_layer_near(i: u32, p: vec3f, z: f32, cover: f32, footprint: f32, read: f32, seen: u32) -> vec3f {
     let l = clouds.layers[i];
     let y = (z - l.heights.x) / (l.heights.y - l.heights.x);
     if y < 0.0 || y > 1.0 || cover <= 0.0 {
-        return 0.0;
+        return vec3f(0.0, y, -1.0);
     }
     let below = p - frame.up.xyz * (z - l.heights.x);
-    // Smoothly even for the light: a linear filter's creases in the
-    // light the march finds show as lines on a cloud as plainly as in
-    // its surface.
-    let column = cloud_shapes(l, below, false).x;
-    var detail = 0.5;
-    if erode > 0.0 {
-        detail = cloud_shapes_detail(l, p);
+    // None for a sheet that covers the sky (`field::sheet`).
+    let full_sheet = l.heights.w != KIND_CUMULUS && cover >= 1.0;
+    var column = 0.0;
+    var near = 1.0;
+    if !full_sheet {
+        // Linearly first: a column that does not clear the threshold by
+        // more than the billows can push has no cloud, by either
+        // filter, and neither the spline nor the billows are read.
+        column = cloud_column(l, below, false);
+        near = max(cloud_strength(column + CLOUD_SPLINE_MARGIN, cover), -1.0);
+        if near <= -0.6 * CUMULUS_BULGES {
+            return vec3f(0.0, y, near);
+        }
     }
-    let billow = cloud_billow(l, p);
-    var d = 0.0;
-    if l.heights.w == KIND_CUMULUS {
-        d = cloud_cumulus(column, billow, detail, y, cover, l.scales.w * erode, soft);
-    } else {
-        d = cloud_sheet(l.heights.w, column, billow, detail, y, cover, l.scales.w * erode, soft);
+    var billow = clouds.aircraft.y;
+    if seen != CLOUD_SHADOW {
+        billow = cloud_billow_at(l, p, cloud_lod(read, l.scales.y));
     }
-    return d * cloud_water_extinction(l.heights.w, z - l.heights.x);
-}
-
-// The detail of two epochs at `p`.
-fn cloud_shapes_detail(l: CloudLayer, p: vec3f) -> f32 {
-    let dv = vec2f(cloud_smooth_both(l.detail0.xyz + p / l.scales.y).g, cloud_smooth_both(l.detail1.xyz + p / l.scales.y).g);
-    return cloud_blend(l.optics.yz, dv);
+    // Edges as soft as the sample sees: across, a column's strength
+    // rises by about one in the 16 texels from its edge to its middle;
+    // up, of the depth.
+    let soft = footprint * vec2f(1.0 / (16.0 * l.scales.x), 1.0 / (l.heights.y - l.heights.x));
+    if seen == CLOUD_SEEN && !full_sheet {
+        // The field rises with the column. Where the linear filter's
+        // column, less and more what the spline can differ from it by,
+        // gives the same, so does the spline's: inside a cloud, which is
+        // most of the samples there, its sixteen reads are not wanted.
+        let lower = cloud_layer_density(l, column - CLOUD_SPLINE_MARGIN, billow, y, cover, soft);
+        let upper = cloud_layer_density(l, column + CLOUD_SPLINE_MARGIN, billow, y, cover, soft);
+        if lower == upper {
+            return vec3f(lower, y, near);
+        }
+        column = cloud_column(l, below, true);
+        if cloud_strength(column, cover) <= -0.6 * CUMULUS_BULGES {
+            return vec3f(0.0, y, near);
+        }
+    }
+    return vec3f(cloud_layer_density(l, column, billow, y, cover, soft), y, near);
 }
 
 // The marine map at `p`: spill, ground and distance (m), and how far
@@ -331,69 +518,43 @@ fn marine_deck(at: vec4f, lumps: f32) -> vec2f {
     return vec2f(base, top);
 }
 
-// `field::marine_extinction`.
-fn marine_extinction(p: vec3f, z: f32, erode: f32) -> f32 {
+// The marine layer at `p`, `z` m above mean sea level: x how much of
+// its full extinction there is (`field::marine_extinction` over its
+// water), y the way up its deck, z its extinction were it all cloud.
+fn marine_shape(p: vec3f, z: f32, read: f32, seen: u32) -> vec3f {
     if z >= clouds.marine.x {
-        return 0.0;
+        return vec3f(0.0);
     }
     let at = marine_at(p);
     if at.w <= 0.0 || at.x >= clouds.marine.x {
-        return 0.0;
+        return vec3f(0.0);
     }
     let l = clouds.marine_layer;
-    let s = cloud_shapes(l, p, erode > 0.0);
-    let lumps = clamp(0.5 + (s.x - 0.5) * CLOUD_SHAPE_STRETCH, 0.0, 1.0);
+    let red = cloud_column(l, p, seen == CLOUD_SEEN);
+    let lumps = clamp((red - 0.5) * 2.5 + 0.5, 0.0, 1.0);
     let deck = marine_deck(at, lumps);
     if z <= deck.x || z >= deck.y {
-        return 0.0;
+        return vec3f(0.0);
     }
-    let d = smoothstep(deck.y, deck.y - MARINE_SOFT_TOP, z) * (1.0 - l.scales.w * erode * s.y);
-    return d * at.w * cloud_water_extinction(2.0, z - deck.x);
+    let d = smoothstep(deck.y, deck.y - MARINE_SOFT_TOP, z) * at.w;
+    return vec3f(d, (z - deck.x) / max(deck.y - deck.x, 1.0), cloud_water_extinction(KIND_STRATUS, z - deck.x));
 }
 
-// What each layer covers of the sky at `p`, by the map.
-fn cloud_covers(p: vec3f) -> vec4f {
-    var covers = vec4f(0.0);
-    for (var i = 0u; i < clouds.count.x; i++) {
-        covers[i] = cloud_local_cover(clouds.layers[i].heights.z, cloud_map(clouds.layers[i], p));
-    }
-    return covers;
-}
-
-// How much softer a cloud's edges are to the march towards the light
-// than to the eye: its few samples, each in cloud or out of it at a
-// sharp edge, would light a cloud's flank in bands that follow its
-// surface.
-const CLOUD_LIGHT_SOFTNESS = 4.0;
-
-// All the cloud at `p` where the layers cover `covers`, without the
-// detail and with soft edges: for marching towards the light.
-fn cloud_extinction_in(p: vec3f, z: f32, covers: vec4f) -> f32 {
+// All the cloud at `p`, `z` m above mean sea level, per m, where the
+// layers cover `covers` of the sky (`cloud_weather`), seen by a sample
+// `footprint` m across reading the noise as finely as `read` m
+// (`cloud_layer_shape`): the crate's `field::extinction`, the shapes
+// without the detail. For the march towards the light, the shadows on
+// the ground, and the test.
+fn cloud_extinction_shape(p: vec3f, z: f32, covers: vec4f, footprint: f32, read: f32, seen: u32) -> f32 {
     var sigma = 0.0;
     for (var i = 0u; i < clouds.count.x; i++) {
-        sigma += cloud_layer_extinction_in(i, p, z, 0.0, CLOUD_LIGHT_SOFTNESS, covers[i]);
+        let l = clouds.layers[i];
+        sigma += cloud_layer_shape(i, p, z, covers[i], footprint, read, seen).x * cloud_water_extinction(l.heights.w, z - l.heights.x);
     }
     if clouds.count.y > 0u {
-        sigma += marine_extinction(p, z, 0.0);
-    }
-    return sigma;
-}
-
-// All the cloud at `p`, `z` m above mean sea level, per m: the crate's
-// `field::extinction`, with the detail's erosion scaled by `erode`.
-fn cloud_extinction(p: vec3f, z: f32, erode: f32) -> f32 {
-    return cloud_extinction_soft(p, z, erode, 1.0);
-}
-
-// The same with the layers' edges `soft` times as soft (`cloud_cumulus`,
-// `cloud_sheet`).
-fn cloud_extinction_soft(p: vec3f, z: f32, erode: f32, soft: f32) -> f32 {
-    var sigma = 0.0;
-    for (var i = 0u; i < clouds.count.x; i++) {
-        sigma += cloud_layer_extinction(i, p, z, erode, soft);
-    }
-    if clouds.count.y > 0u {
-        sigma += marine_extinction(p, z, erode);
+        let m = marine_shape(p, z, read, seen);
+        sigma += m.x * m.z;
     }
     return sigma;
 }

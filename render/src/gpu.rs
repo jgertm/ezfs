@@ -103,16 +103,20 @@ enum Target {
     /// m: its samples, and averaged.
     SceneDistance,
     SceneDistanceResolved,
-    /// A period of the clouds' shapes, made once and copied into the 3D
-    /// table the clouds are marched through: cloud_noise.wgsl.
-    CloudNoise,
+    /// The weather map: how much of the sky each cloud layer covers
+    /// around the camera (cloud_weather.wgsl).
+    CloudWeather,
     /// The coarse level's maps, uploaded with the heightfield: where the
     /// marine layer reaches, and how far the wind has blown over water.
     Coarse,
-    /// The clouds, at half the picture's size: their light and
-    /// transmittance, and the distance they were marched to with the
-    /// samples taken, packed.
+    /// The clouds marched this frame, a ray for each block of 4 by 4
+    /// pixels: their light and transmittance, their distance and the
+    /// scene's, and the samples taken, packed (cloud_march.wgsl).
+    CloudMarch,
+    /// The clouds at the picture's size, kept from frame to frame
+    /// (cloud_resolve.wgsl), and the frame before's, copied.
     Clouds,
+    CloudHistory,
     /// The scene's log-average luminance, in one pixel.
     Meter,
     /// The canvas. The browser owns it, so it is not among `TARGETS`.
@@ -194,13 +198,21 @@ const CASCADE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 const CASCADE_COVER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 const CASCADE_TEXELS: (u32, u32) = (shadow::CASCADE_SIZE, shadow::CASCADE_SIZE);
 
-/// The table of the clouds' shapes: `clouds::field::PERIOD` texels to a
-/// side, drawn as that many slices sixteen across.
-const CLOUD_NOISE_SIZE: u32 = clouds::field::PERIOD;
-const CLOUD_NOISE_ACROSS: u32 = 16;
-const CLOUD_NOISE_ATLAS: (u32, u32) = (CLOUD_NOISE_SIZE * CLOUD_NOISE_ACROSS, CLOUD_NOISE_SIZE * CLOUD_NOISE_SIZE / CLOUD_NOISE_ACROSS);
+/// The clouds' noise textures (`clouds::tables`), texels to a side: the
+/// shapes and the detail, each with its mipmaps down to one texel.
+const CLOUD_LOW: u32 = clouds::tables::LOW;
+const CLOUD_HIGH: u32 = clouds::tables::HIGH;
+const CLOUD_NOISE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-const TARGETS: [TargetDesc; 21] = [
+/// The weather map, texels to a side (`clouds::field::WeatherGrid`).
+const CLOUD_WEATHER_SIZE: u32 = clouds::field::WEATHER_SIZE;
+
+/// The levels of a texture of `size` texels to a side down to one.
+const fn mip_levels(size: u32) -> u32 {
+    32 - size.leading_zeros()
+}
+
+const TARGETS: [TargetDesc; 23] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -302,25 +314,27 @@ const TARGETS: [TargetDesc; 21] = [
         divisor: 1,
         read: true,
     },
-    TargetDesc {
-        target: Target::CloudNoise,
-        label: "cloud noise",
-        format: wgpu::TextureFormat::Rg16Float,
-        samples: 1,
-        size: Some(CLOUD_NOISE_ATLAS),
-        layers: 1,
-        divisor: 1,
-        read: true,
-    },
+    // Each layer's cover, 0 to 1, in 16-bit floats: to a thousandth.
+    table(Target::CloudWeather, "cloud weather", (CLOUD_WEATHER_SIZE, CLOUD_WEATHER_SIZE)),
     // The marine layer's reach and the fetch, over the coarse level:
     // `Renderer::set_coarse`. In 16-bit floats: heights to a metre or
     // two, kilometres to a metre at one and to 2 km at the 2,000 the
     // fetch is counted to.
     table(Target::Coarse, "coarse level", (HEIGHTFIELD_SIZE as u32, HEIGHTFIELD_SIZE as u32)),
-    // The clouds' light, transmittance, the distance marched and the
-    // samples taken, in pairs of 16-bit floats packed into whole numbers
-    // (cloud_march.wgsl): one texture to read, where two would take a
-    // stage past WebGPU's default of 16.
+    // The clouds' light, transmittance, their distance and the scene's,
+    // and the samples taken, in pairs of 16-bit floats packed into whole
+    // numbers (cloud_march.wgsl, cloud_resolve.wgsl): one texture to
+    // read, where two would take a stage past WebGPU's default of 16.
+    TargetDesc {
+        target: Target::CloudMarch,
+        label: "cloud march",
+        format: CLOUDS_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 4,
+        read: true,
+    },
     TargetDesc {
         target: Target::Clouds,
         label: "clouds",
@@ -328,7 +342,17 @@ const TARGETS: [TargetDesc; 21] = [
         samples: 1,
         size: None,
         layers: 1,
-        divisor: 2,
+        divisor: 1,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::CloudHistory,
+        label: "cloud history",
+        format: CLOUDS_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
         read: true,
     },
     // Bytes. Chosen when WebGL2, since removed, had to read it back too;
@@ -404,13 +428,15 @@ enum Draw {
     Meter,
     /// The scene, through the tone curve.
     Tonemap,
-    /// The table of the clouds' shapes, made once.
-    CloudNoise,
+    /// The weather map.
+    CloudWeather,
     /// The clouds, marched.
     Clouds,
+    /// The clouds, kept from frame to frame.
+    CloudResolve,
 }
 
-const DRAWS: [Draw; 22] = [
+const DRAWS: [Draw; 23] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -431,8 +457,9 @@ const DRAWS: [Draw; 22] = [
     Draw::Stars,
     Draw::Meter,
     Draw::Tonemap,
-    Draw::CloudNoise,
+    Draw::CloudWeather,
     Draw::Clouds,
+    Draw::CloudResolve,
 ];
 
 impl Draw {
@@ -458,8 +485,9 @@ impl Draw {
             Draw::Stars => "stars",
             Draw::Meter => "meter",
             Draw::Tonemap => "tonemap",
-            Draw::CloudNoise => "cloud noise",
+            Draw::CloudWeather => "cloud weather",
             Draw::Clouds => "clouds",
+            Draw::CloudResolve => "cloud resolve",
         }
     }
 
@@ -486,8 +514,9 @@ impl Draw {
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
             Draw::Tonemap => &["composite", "tonemap"],
-            Draw::CloudNoise => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_noise"],
+            Draw::CloudWeather => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_weather"],
             Draw::Clouds => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_march"],
+            Draw::CloudResolve => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_resolve"],
         }
     }
 
@@ -636,7 +665,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 19] = [
+const PASSES: [Pass; 20] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -645,8 +674,6 @@ const PASSES: [Pass; 19] = [
     // The water's, which depend on that and on nothing else.
     table_pass("water sky", &[Target::WaterSky], &[Draw::WaterSky], When::Once),
     table_pass("water reflectance", &[Target::WaterReflectance], &[Draw::WaterReflectance], When::Once),
-    // The clouds' shapes, which depend on nothing at all.
-    table_pass("cloud noise", &[Target::CloudNoise], &[Draw::CloudNoise], When::Once),
     // The sky and the haze, from where the camera is.
     table_pass("sky view", &[Target::SkyView], &[Draw::SkyView], When::Always),
     table_pass(
@@ -655,7 +682,9 @@ const PASSES: [Pass; 19] = [
         &[Draw::Aerial],
         When::Always,
     ),
-    // The shadows of the hills and of the aircraft.
+    // The weather map, which the clouds' shadows and the clouds read.
+    table_pass("cloud weather", &[Target::CloudWeather], &[Draw::CloudWeather], When::Always),
+    // The shadows of the hills, the clouds and the aircraft.
     table_pass("sun shadow", &[Target::SunShadow], &[Draw::SunShadow], When::Always),
     Pass {
         name: "aircraft shadow",
@@ -685,8 +714,11 @@ const PASSES: [Pass; 19] = [
         when: When::Always,
         layer: None,
     },
-    // The clouds in front of what the scene drew, at half its size.
-    table_pass("clouds", &[Target::Clouds], &[Draw::Clouds], When::Always),
+    // The clouds in front of what the scene drew: a ray for each block
+    // of 4 by 4 pixels, then every pixel, from the frames before where
+    // it was not its turn; then kept for the next frame (`render`).
+    table_pass("clouds", &[Target::CloudMarch], &[Draw::Clouds], When::Always),
+    table_pass("cloud resolve", &[Target::Clouds], &[Draw::CloudResolve], When::Always),
     // How much light falls where the camera is, for the exposure of the
     // frames to come.
     table_pass("meter", &[Target::Meter], &[Draw::Meter], When::Always),
@@ -1013,9 +1045,18 @@ struct Layouts {
     /// The frame's group and the scene as the tonemap pass reads it.
     meter: wgpu::PipelineLayout,
     meter_group: wgpu::BindGroupLayout,
-    /// The frame's group and the scene's distance, for the clouds.
+    /// The clouds' frame group, and the scene's distance and the noise
+    /// for their march.
     clouds: wgpu::PipelineLayout,
     clouds_group: wgpu::BindGroupLayout,
+    cloud_frame_group: wgpu::BindGroupLayout,
+    /// The clouds' frame group, and the march and the clouds kept, for
+    /// keeping them.
+    cloud_resolve: wgpu::PipelineLayout,
+    cloud_resolve_group: wgpu::BindGroupLayout,
+    /// The frame's group and the noise, for the clouds' shadows.
+    sun_shadow: wgpu::PipelineLayout,
+    cloud_shadow_group: wgpu::BindGroupLayout,
     /// An empty group, for the tone curve's first.
     empty: wgpu::BindGroup,
 }
@@ -1031,7 +1072,9 @@ impl Layouts {
             [Group::Frame, Group::Bridges] => &self.bridges,
             [Group::Empty, Group::Tonemap] => &self.tonemap,
             [Group::Frame, Group::Meter] => &self.meter,
-            [Group::Frame, Group::Clouds] => &self.clouds,
+            [Group::CloudFrame, Group::Clouds] => &self.clouds,
+            [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
+            [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
             [Group::Frame] => &self.frame,
             groups => unreachable!("no layout of {groups:?}"),
         }
@@ -1050,12 +1093,18 @@ enum Group {
     /// The bridges' tables: each deck, the lines on them, each tile's
     /// origin (`bridges`).
     Bridges,
-    /// The scene, the clouds and the scene's distance for the tone
-    /// curve; the scene and the clouds for the meter; the scene's
-    /// distance for the clouds' march.
+    /// The scene and the clouds for the tone curve; the scene and the
+    /// clouds for the meter; the scene's distance and the noise for the
+    /// clouds' march; the march, the clouds kept and the scene's
+    /// distance for keeping them; the noise for the clouds' shadows.
     Tonemap,
     Meter,
     Clouds,
+    CloudResolve,
+    CloudShadow,
+    /// The frame's uniforms and the tables the clouds read, which leaves
+    /// room for their own textures within the 16 a stage may have.
+    CloudFrame,
     /// Nothing: a place-holder for a group a pipeline does not use.
     Empty,
 }
@@ -1071,6 +1120,9 @@ impl Group {
             Group::Tonemap => "tonemap",
             Group::Meter => "meter",
             Group::Clouds => "clouds",
+            Group::CloudResolve => "cloud resolve",
+            Group::CloudShadow => "cloud shadow",
+            Group::CloudFrame => "cloud frame",
             Group::Empty => "empty",
         }
     }
@@ -1085,7 +1137,9 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::Meter => &[Group::Frame, Group::Meter],
-        Draw::Clouds => &[Group::Frame, Group::Clouds],
+        Draw::Clouds => &[Group::CloudFrame, Group::Clouds],
+        Draw::CloudResolve => &[Group::CloudFrame, Group::CloudResolve],
+        Draw::SunShadow => &[Group::Frame, Group::CloudShadow],
         _ => &[Group::Frame],
     }
 }
@@ -1106,6 +1160,26 @@ fn buffer_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BufferBi
 fn sampler_entry(binding: u32, ty: wgpu::SamplerBindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty: wgpu::BindingType::Sampler(ty), count: None }
 }
+
+/// A texture of `dimension` filtered by the fragment shader.
+fn filtered_entry(binding: u32, dimension: wgpu::TextureViewDimension) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: dimension, multisampled: false },
+        count: None,
+    }
+}
+
+/// The tables of the frame's group the clouds' frame group has: the
+/// atmosphere's, the haze and the marine layer's map.
+const CLOUD_FRAME_TABLES: [u32; 6] = [3, 4, 5, 6, 7, 24];
+
+/// The noise and the weather map in the second group of the passes that
+/// draw clouds: clouds.wgsl's bindings.
+const CLOUD_LOW_BINDING: u32 = 8;
+const CLOUD_HIGH_BINDING: u32 = 9;
+const CLOUD_WEATHER_BINDING: u32 = 10;
 
 /// A texture read texel for texel by the fragment shader.
 fn unfiltered_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
@@ -1129,7 +1203,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // Its uniforms, the atmosphere's and the others the scene
         // shares, the samplers, and the tables, which the stars read in
         // their vertex shader.
-        Group::Frame => {
+        Group::Frame | Group::CloudFrame => {
             let mut entries = vec![
                 uniform_entry(0, both),
                 uniform_entry(1, both),
@@ -1140,18 +1214,9 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
                 sampler_entry(TABLE_SAMPLER, wgpu::SamplerBindingType::Filtering),
                 sampler_entry(SHADOW_SAMPLER, wgpu::SamplerBindingType::Comparison),
                 sampler_entry(CLOUD_SAMPLER, wgpu::SamplerBindingType::Filtering),
-                wgpu::BindGroupLayoutEntry {
-                    binding: CLOUD_NOISE,
-                    visibility: both,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
             ];
-            for (binding, _, _, read) in TABLE_BINDINGS {
+            let tables = TABLE_BINDINGS.into_iter().filter(|(binding, ..)| group == Group::Frame || CLOUD_FRAME_TABLES.contains(binding));
+            for (binding, _, _, read) in tables {
                 let sample_type = if read.is_depth() {
                     wgpu::TextureSampleType::Depth
                 } else {
@@ -1184,14 +1249,23 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // The scene and the clouds, read texel for texel, and the
         // exposure the scene was stored with; the clouds packed in whole
         // numbers (cloud_march.wgsl).
-        Group::Tonemap => vec![
-            unfiltered_entry(0, float),
-            uniform_entry(1, fragment),
-            unfiltered_entry(2, wgpu::TextureSampleType::Uint),
-            unfiltered_entry(4, float),
-        ],
+        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint)],
         Group::Meter => vec![unfiltered_entry(0, float), unfiltered_entry(2, wgpu::TextureSampleType::Uint)],
-        Group::Clouds => vec![unfiltered_entry(0, float)],
+        Group::Clouds => vec![
+            unfiltered_entry(0, float),
+            filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
+            filtered_entry(CLOUD_HIGH_BINDING, wgpu::TextureViewDimension::D3),
+            filtered_entry(CLOUD_WEATHER_BINDING, wgpu::TextureViewDimension::D2),
+        ],
+        Group::CloudResolve => vec![
+            unfiltered_entry(0, wgpu::TextureSampleType::Uint),
+            unfiltered_entry(1, wgpu::TextureSampleType::Uint),
+            unfiltered_entry(2, float),
+        ],
+        Group::CloudShadow => vec![
+            filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
+            filtered_entry(CLOUD_WEATHER_BINDING, wgpu::TextureViewDimension::D2),
+        ],
         Group::Empty => vec![],
     }
 }
@@ -1519,14 +1593,19 @@ struct Targets {
     held: Vec<Held>,
     /// The scene and the clouds as the tonemap pass reads them.
     tonemap_group: wgpu::BindGroup,
-    /// The scene's distance as the clouds' march reads it.
+    /// The scene's distance and the noise as the clouds' march reads
+    /// them.
     clouds_group: wgpu::BindGroup,
+    /// The march, the clouds kept and the scene's distance, for keeping
+    /// them.
+    resolve_group: wgpu::BindGroup,
     /// The scene and the clouds as the meter reads them.
     meter_group: wgpu::BindGroup,
 }
 
-fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer) -> Targets {
+fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer, tables: &Tables) -> Targets {
     let held = create_targets(device, config.width, config.height, |desc| desc.size.is_none());
+    let weather = &tables.held.iter().find(|h| h.target == Target::CloudWeather).expect("the weather map").view;
     let view = |target: Target| &held.iter().find(|h| h.target == target).expect("a target").view;
     let scene = view(Target::Scene);
     let texture = |binding, target| wgpu::BindGroupEntry {
@@ -1537,7 +1616,17 @@ fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfi
         clouds_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("clouds"),
             layout: &layouts.clouds_group,
-            entries: &[texture(0, Target::SceneDistanceResolved)],
+            entries: &[
+                texture(0, Target::SceneDistanceResolved),
+                wgpu::BindGroupEntry { binding: CLOUD_LOW_BINDING, resource: wgpu::BindingResource::TextureView(&tables.cloud_low_view) },
+                wgpu::BindGroupEntry { binding: CLOUD_HIGH_BINDING, resource: wgpu::BindingResource::TextureView(&tables.cloud_high_view) },
+                wgpu::BindGroupEntry { binding: CLOUD_WEATHER_BINDING, resource: wgpu::BindingResource::TextureView(weather) },
+            ],
+        }),
+        resolve_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud resolve"),
+            layout: &layouts.cloud_resolve_group,
+            entries: &[texture(0, Target::CloudMarch), texture(1, Target::CloudHistory), texture(2, Target::SceneDistanceResolved)],
         }),
         tonemap_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tonemap"),
@@ -1552,7 +1641,6 @@ fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfi
                     resource: tone.as_entire_binding(),
                 },
                 texture(2, Target::Clouds),
-                texture(4, Target::SceneDistanceResolved),
             ],
         }),
         meter_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1570,10 +1658,17 @@ struct Tables {
     held: Vec<Held>,
     /// Textures that stand in for a table not yet made, one of each kind.
     _stand_in: Vec<wgpu::Texture>,
-    /// The table of the clouds' shapes, in three dimensions: copied from
-    /// `Target::CloudNoise` once it is drawn.
-    cloud_noise: wgpu::Texture,
+    /// The clouds' noise textures, uploaded (`Renderer::set_cloud_noise`):
+    /// the shapes and the detail.
+    cloud_low: wgpu::Texture,
+    cloud_high: wgpu::Texture,
+    cloud_low_view: wgpu::TextureView,
+    cloud_high_view: wgpu::TextureView,
     groups: Vec<(Stage, wgpu::BindGroup)>,
+    /// The clouds' frame group, every table in it made.
+    cloud_frame: wgpu::BindGroup,
+    /// The noise and the weather map for the clouds' shadows.
+    cloud_shadow: wgpu::BindGroup,
 }
 
 impl Tables {
@@ -1646,11 +1741,10 @@ struct CascadeUniform {
     texel: [f32; 4],
 }
 
-/// The clouds' uniform, `clouds::Uniform`, clouds.wgsl's `Clouds`; the
-/// 3D table of their shapes; and the sampler that wraps around it. The
-/// marine layer's map is among `TABLE_BINDINGS`, at 24.
+/// The clouds' uniform, `clouds::Uniform`, clouds.wgsl's `Clouds`, and
+/// the sampler that wraps around their noise. The marine layer's map is
+/// among `TABLE_BINDINGS`, at 24.
 const CLOUDS_UNIFORM: u32 = 22;
-const CLOUD_NOISE: u32 = 23;
 const CLOUD_SAMPLER: u32 = 25;
 
 /// The waves' uniform: `waves::Uniform`, water.wgsl's `Waves`.
@@ -1675,22 +1769,24 @@ fn tables(
     clouds: &wgpu::Buffer,
 ) -> Tables {
     let held = create_targets(device, 1, 1, |desc| desc.size.is_some());
-    let cloud_noise = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("cloud noise 3d"),
-        size: wgpu::Extent3d {
-            width: CLOUD_NOISE_SIZE,
-            height: CLOUD_NOISE_SIZE,
-            depth_or_array_layers: CLOUD_NOISE_SIZE,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D3,
-        format: wgpu::TextureFormat::Rg16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let cloud_noise_view = cloud_noise.create_view(&Default::default());
-    // The table of shapes wraps around on every axis.
+    let noise = |label, size| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: size },
+            mip_level_count: mip_levels(size),
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: CLOUD_NOISE_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    };
+    let cloud_low = noise("cloud shapes", CLOUD_LOW);
+    let cloud_high = noise("cloud detail", CLOUD_HIGH);
+    let cloud_low_view = cloud_low.create_view(&Default::default());
+    let cloud_high_view = cloud_high.create_view(&Default::default());
+    // The noise wraps around on every axis, and is read from its levels
+    // as finely as a sample sees it, between levels too.
     let cloud_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("cloud noise"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -1698,6 +1794,7 @@ fn tables(
         address_mode_w: wgpu::AddressMode::Repeat,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
         ..Default::default()
     });
     let stand_in_of = |label, format, usage| {
@@ -1756,9 +1853,7 @@ fn tables(
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..Default::default()
     });
-    let groups = STAGES
-        .iter()
-        .map(|&stage| {
+    let frame_entries = |stage: Stage, which: &dyn Fn(u32) -> bool| {
             let mut entries = vec![
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -1793,15 +1888,11 @@ fn tables(
                     resource: clouds.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
-                    binding: CLOUD_NOISE,
-                    resource: wgpu::BindingResource::TextureView(&cloud_noise_view),
-                },
-                wgpu::BindGroupEntry {
                     binding: CLOUD_SAMPLER,
                     resource: wgpu::BindingResource::Sampler(&cloud_sampler),
                 },
             ];
-            for (binding, target, made_by, read) in TABLE_BINDINGS {
+            for (binding, target, made_by, read) in TABLE_BINDINGS.into_iter().filter(|(binding, ..)| which(*binding)) {
                 let view = if made_by < stage {
                     &held.iter().find(|h| h.target == target).expect("a table").view
                 } else {
@@ -1817,19 +1908,43 @@ fn tables(
                     resource: wgpu::BindingResource::TextureView(view),
                 });
             }
+            entries
+    };
+    let groups = STAGES
+        .iter()
+        .map(|&stage| {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("frame"),
                 layout: &layouts.frame_group,
-                entries: &entries,
+                entries: &frame_entries(stage, &|_| true),
             });
             (stage, group)
         })
         .collect();
+    let cloud_frame = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("cloud frame"),
+        layout: &layouts.cloud_frame_group,
+        entries: &frame_entries(Stage::Scene, &|binding| CLOUD_FRAME_TABLES.contains(&binding)),
+    });
+    let weather = &held.iter().find(|h| h.target == Target::CloudWeather).expect("the weather map").view;
+    let cloud_shadow = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("cloud shadow"),
+        layout: &layouts.cloud_shadow_group,
+        entries: &[
+            wgpu::BindGroupEntry { binding: CLOUD_LOW_BINDING, resource: wgpu::BindingResource::TextureView(&cloud_low_view) },
+            wgpu::BindGroupEntry { binding: CLOUD_WEATHER_BINDING, resource: wgpu::BindingResource::TextureView(weather) },
+        ],
+    });
     Tables {
         held,
         _stand_in: vec![stand_in, stand_in_depth, stand_in_cover, stand_in_cascades],
-        cloud_noise,
+        cloud_low,
+        cloud_high,
+        cloud_low_view,
+        cloud_high_view,
         groups,
+        cloud_frame,
+        cloud_shadow,
     }
 }
 
@@ -2158,16 +2273,16 @@ fn unpack_halves(word: u32) -> [f32; 2] {
     [half(word as u16), half((word >> 16) as u16)]
 }
 
-/// The means of the clouds' target, `width` by `height` texels in rows
-/// of `march_row_bytes`: the distance marched (log2), the samples along
+/// The means of the clouds' march, `width` by `height` texels in rows
+/// of `march_row_bytes`: the scene's distance (log2), the samples along
 /// the ray and towards the light, and 0, as `mean_counts` gives four.
 fn mean_march(picture: &[u8], width: u32, height: u32) -> [f64; 4] {
     let mut sums = [0.0; 4];
     for row in picture.chunks(march_row_bytes(width) as usize).take(height as usize) {
         for texel in row.chunks_exact(16).take(width as usize) {
             let word = |i: usize| u32::from_le_bytes(texel[4 * i..4 * i + 4].try_into().expect("four bytes"));
-            let [depth, steps] = unpack_halves(word(2));
-            let [light, _] = unpack_halves(word(3));
+            let [_, depth] = unpack_halves(word(2));
+            let [steps, light] = unpack_halves(word(3));
             for (sum, value) in sums.iter_mut().zip([depth, steps, light, 0.0]) {
                 *sum += value as f64;
             }
@@ -2178,49 +2293,56 @@ fn mean_march(picture: &[u8], width: u32, height: u32) -> [f64; 4] {
 
 /// The rows a probed pixel takes in the buffer it is read into: see
 /// `Renderer::copy_probe`.
-const PROBE_ROWS: u64 = 6;
-
-/// The four texels of the clouds' target, `cw` by `ch`, around the
-/// pixel (x, y) of the picture, and each one's weight as a bilinear
-/// filter would give it: as `clouds_around` in composite.wgsl.
-fn cloud_texels(x: u32, y: u32, cw: u32, ch: u32) -> ([(u32, u32); 4], [f32; 4]) {
-    let at = [(x as f32 + 0.5) * 0.5 - 0.5, (y as f32 + 0.5) * 0.5 - 0.5];
-    let corner = at.map(|a| a.floor());
-    let f = [at[0] - corner[0], at[1] - corner[1]];
-    let mut texels = [(0, 0); 4];
-    let mut weights = [0.0; 4];
-    for k in 0..4 {
-        let (ox, oy) = (k & 1, k >> 1);
-        let q = |c: f32, o: usize, size: u32| (c as i32 + o as i32).clamp(0, size as i32 - 1) as u32;
-        texels[k] = (q(corner[0], ox, cw), q(corner[1], oy, ch));
-        let wx = if ox == 1 { f[0] } else { 1.0 - f[0] };
-        let wy = if oy == 1 { f[1] } else { 1.0 - f[1] };
-        weights[k] = wx * wy;
-    }
-    (texels, weights)
-}
+const PROBE_ROWS: u64 = 2;
 
 /// The scene's light at a pixel, exposed, from what its target holds,
 /// with the clouds over it: `composited` in composite.wgsl, from the
-/// scene's texel, log2 of its distance, and the clouds' four texels
-/// around it as `cloud_march.wgsl` packs them, with their bilinear
-/// weights.
-fn composite(stored: Vec3, own: f32, texels: &[[u32; 4]; 4], bilinear: [f32; 4]) -> Vec3 {
-    const DEPTH_SHARPNESS: f32 = 4.0;
-    let mut sum = [0.0f32; 4];
-    let mut total = 0.0;
-    for (texel, b) in texels.iter().zip(bilinear) {
-        let [r, g] = unpack_halves(texel[0]);
-        let [bl, a] = unpack_halves(texel[1]);
-        let [depth, _] = unpack_halves(texel[2]);
-        let w = b.max(1e-3) * (-DEPTH_SHARPNESS * (depth - own).abs()).exp2();
-        for (s, v) in sum.iter_mut().zip([r, g, bl, a]) {
-            *s += w * v;
-        }
-        total += w;
+/// scene's texel and the clouds' as cloud_resolve.wgsl packs it.
+fn composite(stored: Vec3, texel: [u32; 4]) -> Vec3 {
+    let [r, g] = unpack_halves(texel[0]);
+    let [b, a] = unpack_halves(texel[1]);
+    decoded(stored) * a + Vec3::new(r, g, b)
+}
+
+/// The frame before's camera and clouds, as far as keeping its clouds
+/// needs them (cloud_resolve.wgsl).
+struct KeptClouds {
+    camera: glam::DVec3,
+    /// The camera's axes as the frame's uniform has them.
+    right: [f32; 4],
+    up: [f32; 4],
+    forward: [f32; 4],
+    exposure: f32,
+    size: (u32, u32),
+    utc: f64,
+    /// The weather's layers and marine layer, none for no clouds.
+    weather: Option<([Option<clouds::Layer>; clouds::MAX_LAYERS], Option<clouds::Marine>)>,
+}
+
+/// How many frames the clouds take to settle: `Renderer::clouds_settled`.
+const CLOUDS_SETTLE: u32 = 16 * 8;
+
+/// How far the camera may move from one frame to the next, m, and the
+/// clock run, s, for the frame before's clouds to be kept: beyond, it
+/// has jumped.
+const KEPT_REACH: f64 = 2000.0;
+const KEPT_TIME: f64 = 2.0;
+
+impl KeptClouds {
+    /// Whether `now` sees exactly what this one did: the same camera, the
+    /// same exposure, the same time.
+    fn same_view(&self, now: &KeptClouds) -> bool {
+        self.camera == now.camera && self.right == now.right && self.up == now.up && self.forward == now.forward && self.exposure == now.exposure && self.utc == now.utc
     }
-    let c = if total > 0.0 { sum.map(|v| v / total) } else { [0.0, 0.0, 0.0, 1.0] };
-    decoded(stored) * c[3] + Vec3::new(c[0], c[1], c[2])
+
+    /// Whether a frame drawn now as `now` goes on from this one.
+    fn continues(&self, now: &KeptClouds) -> bool {
+        self.size == now.size
+            && (now.camera - self.camera).length() <= KEPT_REACH
+            && (now.utc - self.utc).abs() <= KEPT_TIME
+            && self.weather == now.weather
+            && self.exposure > 0.0
+    }
 }
 
 /// Exposed light from what the scene's target holds: the inverse of the
@@ -2512,6 +2634,10 @@ pub struct Renderer {
     metering: Option<(Readback, f32, u64)>,
     /// The number of the next frame drawn.
     frame: u64,
+    /// The frame before's camera and clouds, for keeping the clouds
+    /// from it, and how many frames they have been kept for.
+    clouds_kept: Option<KeptClouds>,
+    clouds_kept_for: u32,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -2662,6 +2788,9 @@ impl Renderer {
         let tonemap_group = group(Group::Tonemap);
         let meter_group = group(Group::Meter);
         let clouds_group = group(Group::Clouds);
+        let cloud_frame_group = group(Group::CloudFrame);
+        let cloud_resolve_group = group(Group::CloudResolve);
+        let cloud_shadow_group = group(Group::CloudShadow);
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
@@ -2687,9 +2816,14 @@ impl Renderer {
             // is the second, as the meter's is, after an empty one.
             tonemap: layout("tonemap", &[Some(&empty_group), Some(&tonemap_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&meter_group)]),
-            clouds: layout("clouds", &[Some(&frame_group), Some(&clouds_group)]),
+            clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
+            cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
+            sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
             empty: device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("empty"), layout: &empty_group, entries: &[] }),
             clouds_group,
+            cloud_frame_group,
+            cloud_resolve_group,
+            cloud_shadow_group,
             meter_group,
             frame_group,
             tile_group,
@@ -2714,7 +2848,6 @@ impl Renderer {
             .collect();
 
         let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false)?;
-        let targets = targets(&device, &layouts, &config, &tone_buffer);
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -2739,10 +2872,11 @@ impl Renderer {
         // The clouds' uniform, written every frame.
         let clouds_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("clouds"),
-            contents: bytemuck::bytes_of(&crate::clouds::uniform(None, 1.0)),
+            contents: bytemuck::bytes_of(&crate::clouds::uniform(None, 1.0, 0, None)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer);
+        let targets = targets(&device, &layouts, &config, &tone_buffer, &tables);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let bridges = bridges(&device, &layouts.bridges_group);
         let renderer = Renderer {
@@ -2774,6 +2908,8 @@ impl Renderer {
             waves: (0.0, Box::new(waves)),
             metering: None,
             frame: 0,
+            clouds_kept: None,
+            clouds_kept_for: 0,
             probe_asked: None,
             probing: None,
             pipelines,
@@ -2805,34 +2941,6 @@ impl Renderer {
                 self.draw(&mut pass, &self.pipelines, draw, view, desc.layer);
             }
         }
-        // The clouds' shapes, slice by slice from the atlas they were
-        // drawn in into the 3D table.
-        let atlas = &self.tables.held.iter().find(|h| h.target == Target::CloudNoise).expect("the cloud noise").texture;
-        for slice in 0..CLOUD_NOISE_SIZE {
-            encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: atlas,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: slice % CLOUD_NOISE_ACROSS * CLOUD_NOISE_SIZE,
-                        y: slice / CLOUD_NOISE_ACROSS * CLOUD_NOISE_SIZE,
-                        z: 0,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.tables.cloud_noise,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x: 0, y: 0, z: slice },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::Extent3d {
-                    width: CLOUD_NOISE_SIZE,
-                    height: CLOUD_NOISE_SIZE,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
         self.queue.submit([encoder.finish()]);
     }
 
@@ -2852,7 +2960,47 @@ impl Renderer {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        self.targets = targets(&self.device, &self.layouts, &self.config, &self.tone_buffer);
+        self.targets = targets(&self.device, &self.layouts, &self.config, &self.tone_buffer, &self.tables);
+        // Nothing of the clouds is kept at another size.
+        self.clouds_kept = None;
+    }
+
+    /// Gives the clouds their noise textures: the file `clouds::tables`
+    /// describes, every level of each.
+    pub fn set_cloud_noise(&mut self, bytes: &[u8]) -> Result<(), String> {
+        clouds::tables::Tables::decode(bytes)?;
+        let mut at = 8;
+        for (texture, size) in [(&self.tables.cloud_low, CLOUD_LOW), (&self.tables.cloud_high, CLOUD_HIGH)] {
+            for level in 0..mip_levels(size) {
+                let side = size >> level;
+                let length = (side * side * side * 4) as usize;
+                self.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo { texture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                    &bytes[at..at + length],
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
+                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: side },
+                );
+                at += length;
+            }
+        }
+        self.clouds_kept = None;
+        Ok(())
+    }
+
+    /// Forgets the clouds kept from the frames before: after a cut, a
+    /// new scene or start, the next frame's clouds are its own.
+    pub fn drop_kept_clouds(&mut self) {
+        self.clouds_kept = None;
+        self.clouds_kept_for = 0;
+    }
+
+    /// Whether the clouds drawn are as fine as they get: every pixel's
+    /// own rays have been marched eight times since the camera last
+    /// jumped or the weather last changed (cloud_resolve.wgsl), which
+    /// takes 128 frames, and what the first was is a twenty-fifth of
+    /// what is kept. At once without clouds.
+    pub fn clouds_settled(&self) -> bool {
+        self.clouds_kept_for >= CLOUDS_SETTLE || self.clouds_kept.as_ref().is_some_and(|k| k.weather.is_none())
     }
 
     /// Swaps in new shaders. On error the current ones stay in use.
@@ -3027,7 +3175,6 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let texture = |target: Target| &self.targets.held.iter().find(|h| h.target == target).expect("a target").texture;
-        let (cw, ch) = target_size(Target::Clouds, self.config.width, self.config.height);
         let mut copy = |target: Target, x: u32, y: u32, slot: u64| {
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
@@ -3048,10 +3195,7 @@ impl Renderer {
             let y = y.min(self.config.height - 1);
             let first = PROBE_ROWS * i as u64;
             copy(Target::Scene, x, y, first);
-            copy(Target::SceneDistanceResolved, x, y, first + 1);
-            for (k, (cx, cy)) in cloud_texels(x, y, cw, ch).0.into_iter().enumerate() {
-                copy(Target::Clouds, cx, cy, first + 2 + k as u64);
-            }
+            copy(Target::Clouds, x, y, first + 1);
         }
         buffer
     }
@@ -3076,24 +3220,18 @@ impl Renderer {
     fn probed(&mut self) -> Option<Vec<Vec3>> {
         let (read, pixels, exposure) = self.probing.as_ref()?;
         let exposure = *exposure;
-        let (width, height) = (self.config.width, self.config.height);
-        let cloud_size = target_size(Target::Clouds, width, height);
         let pixels = match read.poll() {
             Read::Waiting => return None,
             Read::Done(bytes) => Some(
                 pixels
                     .iter()
                     .enumerate()
-                    .map(|(i, &(x, y))| {
+                    .map(|(i, _)| {
                         let row = |k: u64| &bytes[((PROBE_ROWS * i as u64 + k) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64) as usize..];
                         let halves = |r: &[u8], c: usize| half(u16::from_le_bytes([r[2 * c], r[2 * c + 1]]));
                         let scene = Vec3::new(halves(row(0), 0), halves(row(0), 1), halves(row(0), 2));
-                        let own = halves(row(1), 0);
                         let words = |r: &[u8]| -> [u32; 4] { std::array::from_fn(|w| u32::from_le_bytes(r[4 * w..4 * w + 4].try_into().expect("four bytes"))) };
-                        let texels: [[u32; 4]; 4] = std::array::from_fn(|k| words(row(2 + k as u64)));
-                        let (x, y) = (x.min(width - 1), y.min(height - 1));
-                        let (_, weights) = cloud_texels(x, y, cloud_size.0, cloud_size.1);
-                        composite(scene, own, &texels, weights) / exposure
+                        composite(scene, words(row(1))) / exposure
                     })
                     .collect(),
             ),
@@ -3486,7 +3624,39 @@ impl Renderer {
             self.waves = (speed, Box::new(crate::waves::uniform(speed)));
         }
         crate::waves::at_time(&mut self.waves.1, view.utc);
-        let clouds = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light);
+        let kept = KeptClouds {
+            camera: view.camera_pos,
+            right: uniform.cam_right,
+            up: uniform.cam_up,
+            forward: uniform.cam_forward,
+            exposure: uniform.exposure[0],
+            size: (self.config.width, self.config.height),
+            utc: view.utc,
+            weather: view.clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
+        };
+        // The clouds of the frame before are kept unless the camera has
+        // jumped, the picture's size or the weather has changed, or the
+        // clock has jumped.
+        // A place in the clouds now was, in the frame before, where the
+        // wind has carried it from since.
+        let carried = view.clouds.as_ref().map_or(glam::DVec3::ZERO, |s| s.wind);
+        let settled = self.clouds_settled();
+        let previous = self.clouds_kept.as_ref().filter(|was| was.continues(&kept)).map(|was| crate::clouds::Previous {
+            right: was.right,
+            up: was.up,
+            forward: was.forward,
+            exposure: was.exposure,
+            moved: (kept.camera - was.camera - carried * (kept.utc - was.utc)).as_vec3().to_array(),
+            // Settled, with nothing changed since, the clouds kept are
+            // kept as they are: a still is the same picture however many
+            // frames it is drawn for.
+            frozen: settled && was.same_view(&kept),
+        });
+        // The march's turns count from when the clouds began to be kept,
+        // so that a still has the same rays whenever it began.
+        self.clouds_kept_for = if previous.is_some() { self.clouds_kept_for.saturating_add(1) } else { 0 };
+        self.clouds_kept = Some(kept);
+        let clouds = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light, self.clouds_kept_for as u64, previous);
         self.queue.write_buffer(&self.clouds_buffer, 0, bytemuck::bytes_of(&clouds));
         self.queue.write_buffer(&self.waves_buffer, 0, bytemuck::bytes_of(self.waves.1.as_ref()));
         stats.metered = self.metered();
@@ -3569,6 +3739,16 @@ impl Renderer {
                 });
             }
             stats.passes.push(drawn);
+            drop(pass);
+            // The clouds kept, for the next frame's to start from.
+            if desc.draws.contains(&Draw::CloudResolve) {
+                let texture = |target: Target| &self.targets.held.iter().find(|h| h.target == target).expect("a target").texture;
+                encoder.copy_texture_to_texture(
+                    texture(Target::Clouds).as_image_copy(),
+                    texture(Target::CloudHistory).as_image_copy(),
+                    wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
+                );
+            }
         }
         // The meter's pixel, unless the last is still on its way.
         // The samples the clouds' march took, read with the counts.
@@ -3812,11 +3992,11 @@ impl Renderer {
         (!failed).then_some(counts)
     }
 
-    /// Copies the clouds' target, which holds the samples their march
-    /// took, into a new buffer to be read with the counts.
+    /// Copies the clouds' march, which holds the samples it took, into
+    /// a new buffer to be read with the counts.
     fn copy_march(&self, encoder: &mut wgpu::CommandEncoder) -> (wgpu::Buffer, u32, u32) {
-        let (width, height) = target_size(Target::Clouds, self.config.width, self.config.height);
-        let texture = &self.targets.held.iter().find(|h| h.target == Target::Clouds).expect("a target").texture;
+        let (width, height) = target_size(Target::CloudMarch, self.config.width, self.config.height);
+        let texture = &self.targets.held.iter().find(|h| h.target == Target::CloudMarch).expect("a target").texture;
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("march"),
             size: march_row_bytes(width) as u64 * height as u64,
@@ -3866,7 +4046,17 @@ impl Renderer {
                 self.draw_triangle(pass)
             }
             Draw::Clouds => {
+                pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
                 pass.set_bind_group(1, &self.targets.clouds_group, &[]);
+                self.draw_triangle(pass)
+            }
+            Draw::CloudResolve => {
+                pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
+                pass.set_bind_group(1, &self.targets.resolve_group, &[]);
+                self.draw_triangle(pass)
+            }
+            Draw::SunShadow => {
+                pass.set_bind_group(1, &self.tables.cloud_shadow, &[]);
                 self.draw_triangle(pass)
             }
             _ => self.draw_triangle(pass),
@@ -4024,11 +4214,12 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 30] = [
+        let files: [(&str, &str); 31] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
-            ("cloud_noise", include_str!("../shaders/cloud_noise.wgsl")),
+            ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
             ("cloud_march", include_str!("../shaders/cloud_march.wgsl")),
+            ("cloud_resolve", include_str!("../shaders/cloud_resolve.wgsl")),
             ("composite", include_str!("../shaders/composite.wgsl")),
             ("atmosphere", include_str!("../shaders/atmosphere.wgsl")),
             ("lut", include_str!("../shaders/lut.wgsl")),
@@ -4147,7 +4338,7 @@ mod tests {
             assert!(w.max(h) <= limits.max_texture_dimension_2d, "{}: {w}x{h}", desc.label);
             assert!(desc.layers <= limits.max_texture_array_layers);
         }
-        assert!(CLOUD_NOISE_SIZE <= limits.max_texture_dimension_3d);
+        assert!(CLOUD_LOW.max(CLOUD_HIGH) <= limits.max_texture_dimension_3d);
         // The uniforms.
         for (name, size) in [
             ("frame", size_of::<FrameUniform>()),
@@ -4208,6 +4399,7 @@ mod tests {
             [
                 "sky view",
                 "aerial perspective",
+                "cloud weather",
                 "sun shadow",
                 "aircraft shadow",
                 "shadow cascade 0",
@@ -4217,6 +4409,7 @@ mod tests {
                 "shadow cascade 4",
                 "scene",
                 "clouds",
+                "cloud resolve",
                 "meter",
                 "tonemap"
             ]
@@ -4227,23 +4420,27 @@ mod tests {
         assert_eq!(stats[1].bytes_written, 2 * 1024 * 32 * 8);
         // Four samples of 16-bit float colour and of 32-bit depth, and
         // the colour resolved to one.
+        // The weather map: four 16-bit floats.
+        assert_eq!(stats[2].bytes_written, 512 * 512 * 8);
         // The two levels of the heightfield's shadows; the aircraft's
         // shadow map, depth alone.
-        assert_eq!(stats[2].bytes_written, 256 * 512 * 8);
-        assert_eq!((stats[3].pixels, stats[3].bytes_written), (512 * 512, 512 * 512 * 4));
+        assert_eq!(stats[3].bytes_written, 256 * 512 * 8);
+        assert_eq!((stats[4].pixels, stats[4].bytes_written), (512 * 512, 512 * 512 * 4));
         // Each cascade one layer of 2048 by 2048: 16-bit depth and the
         // cover's byte.
-        for cascade in &stats[4..9] {
+        for cascade in &stats[5..10] {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
-        assert_eq!((stats[9].name, stats[9].pixels, stats[9].samples), ("scene", pixels, 4));
+        assert_eq!((stats[10].name, stats[10].pixels, stats[10].samples), ("scene", pixels, 4));
         // And four samples of the distance in 16-bit floats, resolved.
-        assert_eq!(stats[9].bytes_written, pixels * (4 * 8 + 4 * 4 + 8 + 4 * 2 + 2));
-        // The clouds at half the size: their light and their depth.
-        assert_eq!((stats[10].pixels, stats[10].bytes_written), (pixels / 4, pixels / 4 * 16));
-        assert_eq!((stats[11].pixels, stats[11].bytes_written), (1, 4));
-        assert_eq!((stats[12].pixels, stats[12].samples), (pixels, 1));
-        assert_eq!(stats[12].bytes_written, pixels * 4);
+        assert_eq!(stats[10].bytes_written, pixels * (4 * 8 + 4 * 4 + 8 + 4 * 2 + 2));
+        // The clouds marched at a quarter of the size each way, then kept
+        // at the full size: their light and their depth.
+        assert_eq!((stats[11].pixels, stats[11].bytes_written), (pixels / 16, pixels / 16 * 16));
+        assert_eq!((stats[12].pixels, stats[12].bytes_written), (pixels, pixels * 16));
+        assert_eq!((stats[13].pixels, stats[13].bytes_written), (1, 4));
+        assert_eq!((stats[14].pixels, stats[14].samples), (pixels, 1));
+        assert_eq!(stats[14].bytes_written, pixels * 4);
     }
 
     #[test]

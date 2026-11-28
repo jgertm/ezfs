@@ -903,7 +903,7 @@ holds what drawing it asks of the GPU:
 | `draws[].work` | what a fragment of that draw ran on average, in the same operations, every trip of every loop counted: for the scene's pass |
 | `overdraw` | the same for the scene's pass as a whole: 1 is every sample shaded once |
 | `shadow_triangles`, `shadow_draw_calls` | of the frame's, those drawing the landmarks' shadow maps, the passes `shadow cascade *` |
-| `draws[].march_steps`, `light_steps` | for the clouds' march, how many samples a texel of its target took along its ray and towards the light, on average |
+| `draws[].march_steps`, `light_steps` | for the clouds' march, how many samples a ray took along it and towards the light, on average over the rays of a frame, one for each block of 4 by 4 pixels |
 | `fragment_operations` | shader operations run per frame: coverage times pixels times `work`, or the shader's size where there is no `work`, summed; the shadow maps' draws, whose shading is not counted, left out |
 | `predicted` | GPU time on each benchmarked device; see below |
 
@@ -1003,6 +1003,41 @@ The bench worker runs it alone (The GPU worker, Timing runs), but a
 rented machine's times still wander by a millisecond or more from one
 run to the next, and from one machine to another: compare two builds
 by turns on the same worker, and by the least of several runs' medians.
+
+`--test_env=SIZES=picture` times the gallery's size alone, and
+`--test_env=EXTRA=...` adds settings to every scene's own:
+`EXTRA=clouds=&marine=none` times the scenes without their clouds, so
+that what the clouds cost is the difference.
+
+**The clouds' cost.** Budgeted at about 3 ms on the worker's RTX 3060 at
+1280 by 720 for a sky of cumulus, everything the clouds add counted:
+the weather map, their shadows, the march, keeping them, and what they
+add to the scene's shading. Measured with `//gallery:gpu_time`, three
+runs with the clouds and three without, the median of each run's
+median, alone on the worker:
+
+| scene | with clouds, ms | without, ms | the clouds, ms | `main` before, ms |
+|---|---|---|---|---|
+| south-bay-cumulus | 17.37 | 14.42 | 2.95 | 25.7 |
+| south-bay-cumulus-below | 11.10 | 8.00 | 3.10 | |
+| south-bay-cumulus-far | 13.58 | 11.30 | 2.28 | |
+| south-bay-cumulus-turn | 12.61 | 9.17 | 3.44 | |
+| golden-gate-marine | 10.60 | 9.29 | 1.31 | 10.7 |
+| kpao-overcast | 11.39 | 9.59 | 1.80 | 47.1 |
+| kpao-in-cloud | 11.44 | 10.55 | 0.89 | 17 to 28 |
+| kpao-final | 8.85 | 8.86 | 0.0 | 0.0 |
+
+Of a cumulus sky's 3 ms, about 2 is the march (`clouds`), 0.3 their
+shadows on the ground (`sun shadow`), 0.2 keeping them (`cloud
+resolve`), 0.2 the sky and haze tables' light through the layers, and
+0.2 what the scene's shading adds. Under the bases (`-turn`) the march
+is longer, and the whole is 3.4 ms. The worker these were measured on
+was some 15% slower than another the same day (kpao-final 8.85 ms
+against 7.65), and `main` before was measured on that other one, its
+clouds' cost the same way. kpao-final has no clouds, and they cost it
+nothing: the 9.5 and 27 ms its clips once showed were the clips' times
+on a worker filming three at once, `//gallery:gpu_time` alone gives
+7.65 for `main` and 8.85 here, with clouds and without.
 
 `browser/` drives Chrome over the DevTools protocol: load a page, evaluate
 JavaScript, read the console, take a screenshot. To update Chrome, change
@@ -1163,14 +1198,15 @@ change; the rest every frame:
 | irradiance | once | the light the sky sheds on level ground, by height and sun angle, at sixteen wavelengths and as colour | 5 × 64×16 |
 | water sky | once | the sky seen from water at each height, for a light at each angle, by direction | 1024×384 |
 | water reflectance | once | the share of an even sky a rough sea reflects, by view and slope | 64×32 |
-| cloud noise | once | a period of the clouds' shapes, 128 slices of 128×128, then copied slice by slice into a 3D table | 2048×1024, and 128³ |
 | sky view | every frame | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
 | aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and, beside it, light let through | 2048×32 |
+| cloud weather | every frame | how much of the sky each cloud layer covers, on a grid 300 km across about the camera | 512×512 |
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera, and how much of the sun the clouds let through to the ground there | 256×512 |
 | aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
 | shadow cascade 0 to 4 | every frame | the landmarks from the sun, one cascade each: the parts drawn whole into the depth, then the faint ones into the share of the light let through | a layer each of 5 × 2048×2048, 16-bit depth and a byte |
 | scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, then the stars; and how far in front of the camera each is | 4x multisampled 16-bit float colour, 32-bit float depth and 16-bit float distance, colour and distance resolved |
-| clouds | every frame | the clouds in front of what the scene drew: the light they add and how much they let through, and the distance marched with the samples taken, as pairs of 16-bit floats in whole numbers | half the picture's size, 4 × 32-bit |
+| clouds | every frame | the clouds in front of what the scene drew, a ray for each block of 4 by 4 pixels: the light they add and how much they let through, their distance and the scene's, and the samples taken, as pairs of 16-bit floats in whole numbers | a quarter of the picture's size each way, 4 × 32-bit |
+| cloud resolve | every frame | the clouds at every pixel, from the frames before reprojected and this frame's rays; then copied for the next frame | the picture's size, 4 × 32-bit |
 | meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
 | tonemap | every frame | the scene with the clouds laid over it, through night vision and the tone curve | the canvas |
 
@@ -1304,60 +1340,126 @@ they are free to change, and have not been yet.
     et al. (2001) have it.
   - `//app:water_test` holds the drawn sea to the drawn sky it mirrors,
     integrated over the slopes by brute force, in a calm and in 20 kt.
-- **Clouds** (`render/shaders/clouds.wgsl`, `cloud_march.wgsl`,
-  `composite.wgsl`; World, "Clouds"). The clouds are a field of cloud
-  water, the `clouds` crate's, marched through every frame at half the
-  picture's size and laid over the scene where it is tone-mapped.
+- **Clouds** (`render/shaders/clouds.wgsl`, `cloud_weather.wgsl`,
+  `cloud_march.wgsl`, `cloud_resolve.wgsl`, `composite.wgsl`; World,
+  "Clouds"). The clouds are a field of cloud water, the `clouds`
+  crate's, in the manner of Schneider's Nubis (Schneider and Vos, "The
+  Real-time Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015
+  course "Advances in Real-Time Rendering"; Schneider, "Real-Time
+  Volumetric Cloudscapes", GPU Pro 7, 2016; "Nubis: Authoring Real-Time
+  Volumetric Cloudscapes with the Decima Engine", SIGGRAPH 2017; "Nubis,
+  Evolved", SIGGRAPH 2022) and lit as Hillaire's (2016, 2020): marched
+  at a quarter of the picture's size each way, a ray for each block of
+  4 by 4 pixels a frame, kept from frame to frame at the full size, and
+  laid over the scene where it is tone-mapped.
+  - *The noise* is two periodic 3D textures the build makes from
+    `noise` (`clouds::tables`, `//assets/clouds:noise`, pinned by its
+    SHA-256 in `//assets/clouds:noise_test`), loaded by the page with
+    their mipmaps: the shapes, 128 texels to a side, red Perlin-Worley
+    and green to alpha sums of inverted Worley noise each twice as fine;
+    and the detail, 32 to a side, three such sums finer still. They
+    repeat; each layer sees them from a place of its own, and the
+    weather map, which does not repeat, decides where cloud is.
+  - *The weather map* (`cloud_weather.wgsl`), drawn every frame, is each
+    layer's cover on a grid 512 texels and 300 km across about the
+    camera (`clouds::field::WeatherGrid`); the kind and the heights are
+    the METAR group's. The march reads it between texels, and so does
+    the crate, from the same texels.
   - *The field* is `clouds::field` function for function, from the same
     setup packed into a uniform (`render/src/clouds.rs`), and
-    `//clouds:wgsl_test` holds the shader to the crate on the GPU: what
-    the instruments report is what is drawn. Its shapes come from a
-    table made once (`cloud_noise.wgsl`), a period of a periodic fractal
-    128 texels to a side in a 3D texture that wraps around, read through
-    a tricubic B-spline in eight filtered reads (Sigg and Hadwiger, "Fast
-    Third-Order Texture Filtering", GPU Gems 2, 2005): a linear filter
-    creases the field at every texel, and a cloud's flank shows each
-    crease as a line. The map of cover is `noise` at each sample, the
-    marine layer's reach a map uploaded with the heightfield.
+    `//clouds:wgsl_test` holds the shader to the crate on the GPU,
+    weather map and all: what the instruments report is what is drawn.
+    A column is where the shapes' red at the layer's base clears the
+    threshold the cover sets; a cumulus's crown rises as its strength,
+    a dome with a flat base; the billows push its top and its sides out
+    and in; the detail erodes its edges, in wisps low down and billows
+    high up (Nubis's height gradient), on the GPU only. The columns are
+    read through a tricubic B-spline in eight filtered reads (Sigg and
+    Hadwiger, "Fast Third-Order Texture Filtering", GPU Gems 2, 2005):
+    a tower's outline is a contour of its column, and a linear filter's
+    crease at each texel, or a smoothed filter's flat, is a terrace on
+    every flank. What the eye sees has the spline; the light and the
+    shadows, which see clouds as softly as their samples are apart, read
+    the columns linearly, and the shadows leave out the billows.
   - *The march* (`cloud_march.wgsl`) follows each ray through the spans
-    of it within a layer, up to the nearest of the scene's pixels under
-    the texel: long steps through clear air, short ones in cloud, both
-    a share of the distance; a long step that finds cloud is not taken
-    but made again in short ones from the last sample that found none,
-    and where a short step first finds cloud its surface is found by
-    halving three times; beyond, the extinction between samples is taken
-    as a straight line. So a cloud's surface is where it is, not at a
-    sample, and its flank shows no terraces. At most 128 samples a ray,
-    three more where it comes into a cloud, and six towards the light
-    from each in cloud, with the cloud's edges softer to the light than
-    to the eye so that the light on a flank is not banded; the samples
-    taken are counted for the budget (Performance).
-    The steps are where they are for a ray from a camera, not jittered,
-    so there is no noise to crawl and nothing carried over from frame to
-    frame to ghost: there is no temporal reprojection. Where a step is
-    too long for the detail to show it is faded out rather than sampled,
-    and a cloud's edge is made no sharper than the texel's footprint, so
-    that a small cloud far away fades as it shrinks below a pixel
-    instead of twinkling.
-  - *The light* is Hillaire's (2016, section 5): the sun and the moon
-    through the clear air to each sample, dimmed by the cloud towards
-    them, marched in steps that double; light scattered many times as
-    Wrenninge, Kulla and Lundqvist's octaves, each with half the
-    extinction, scattering and asymmetry of the one before; a phase
-    function of two Henyey-Greenstein lobes, the forward one making the
-    silver lining of a thin edge before the sun; light from everywhere
-    else taken as even, from above the light the cloud above lets through
-    diffusely, from below what the cloud below reflects and the ground;
-    Hillaire's energy-conserving integral over each step.
+    of it within a layer, up to the scene's pixel it goes through: long
+    steps through clear air, shorter ones near a column (the linear
+    filter's strength says how near) and short ones in cloud, all a share
+    of the distance; a long step that finds cloud is made again in short
+    ones from the last sample that found none, the surface found by
+    halving three times, and the samples into the cloud go on from it.
+    Each span begins a share of its first step in that changes from
+    pixel to pixel and turn to turn (interleaved gradient noise moved on
+    by the golden ratio, Jimenez 2014: a fixed sequence, not
+    randomness), so that where the steps fall on a thin edge is averaged
+    by keeping the clouds, not a contour that stays. In cloud, a short
+    step grows up to three times as less of what is behind still shows.
+    Inside a cloud,
+    where the column is far enough past the threshold for the linear
+    filter's to give the same, the spline is not read.
+    At most 128 samples a ray, four more where it comes into a cloud,
+    and the cloud's noise read at the level of detail a sample sees.
+  - *The light*: the sun and the moon through the clear air to each
+    sample, dimmed by the cloud towards them: four samples in a cone
+    that widens away from the sample, each softer than the one before,
+    and one far along it for the shadow of other clouds (Schneider
+    2016); two and the far one where less than 0.7 of what is behind
+    still shows. A ray ends where less than 0.03 does.
+    Light scattered many times as Wrenninge, Kulla and Lundqvist's
+    octaves ("Oz: The Great and Volumetric", SIGGRAPH 2013), each with
+    half the extinction, scattering and asymmetry of the one before; a
+    phase function of two Henyey-Greenstein lobes, the forward one
+    making the silver lining of a thin edge before the sun; Beer-Powder
+    (Schneider 2015): a sample's light times twice the share of it its
+    own density keeps, 1 - exp(-2 σ 40 m), which darkens edges and
+    creases seen with the sun behind, let go of towards the sun. Light
+    from everywhere else is taken as even: from above, what the cloud
+    above lets through diffusely; from below, what the cloud below
+    reflects and the ground. Hillaire's energy-conserving integral over
+    each step.
+  - *Kept from frame to frame* (`cloud_resolve.wgsl`). Each frame each
+    block of 4 by 4 pixels has one ray, through the pixel whose turn it
+    is in a 4 by 4 Bayer matrix, and through a place within that pixel
+    of its own each turn (the R2 sequence). Every pixel is what the
+    frames before found there, reprojected: the pixel's ray to the
+    clouds' distance there in the frame before is a place, and where
+    the frame before's camera saw the cloud now there, which the wind
+    has carried since, is where it is read, through a Catmull-Rom filter
+    held within the four nearest texels (Karis, "High Quality Temporal
+    Supersampling", SIGGRAPH 2014), which neither blurs what it moves
+    nor lets its overshoots grow. A texel of the frame before is taken
+    only where the scene behind it is at the distance the pixel's is
+    now, or was and is behind the clouds it holds: what comes out from
+    behind something nearer, or moves in front, is not ghosted. On its
+    turn a pixel's own ray joins the mean of its rays, of all of them
+    while the camera is still and of the last seven or so while it
+    moves; its distance is its own ray's. While the camera moves, how
+    much cloud is kept is held within 0.3 of what this frame's nine rays
+    around found, and its light with it: the light itself is not held
+    to them, which are 4 pixels apart and would make every cloud blocks
+    that blink. Moving more than a pixel a frame, as in a fast turn,
+    this frame's rays spread over the pixel take a share of it, 5% for
+    each pixel more, at most 30%: the clouds are then soft, not
+    streaked. Where nothing can be taken, this frame's rays around are
+    spread over the pixel, weighed as a bilinear filter would and by how
+    near the distance each stopped at is to the pixel's own, which keeps
+    an edge against something nearer sharp. The picture settles in 128
+    frames, eight rays a pixel (`Renderer::clouds_settled`), which a
+    still waits for; settled, while the camera, the exposure and the
+    time stay exactly as they were, the clouds kept are kept as they
+    are, and the march's turns count from when keeping began, so that a
+    still is the same picture whenever it is taken. With the camera or
+    the weather jumping, the clouds kept are dropped, and on every cut
+    the page makes (`repicture`, and another scene in the loaded page,
+    `rescene`): the gallery's scenes follow each other in one page, and
+    two of the same weather and place would otherwise carry one's
+    clouds into the other. A still that has rested is redrawn when the
+    weather's clouds change (`resting`'s print has them).
   - *Aerial perspective*: the haze between the camera and a cloud is
     the haze volume's at the cloud's distance, weighted by what it hides.
-  - *Over the scene.* The scene writes beside its colour how far each
-    pixel is in front of the camera. The tone curve's pass and the meter
-    take for each pixel the four texels of the clouds around it,
-    weighted as a bilinear filter would and by how near each texel's
-    distance is to the pixel's own, so that the clear air before the
-    aircraft's nose does not spread over the cloud beside it, and lay
-    them over the scene's light. With no cloud nothing at all changes.
+  - *Over the scene.* The tone curve's pass and the meter take each
+    pixel's texel of the clouds and lay it over the scene's light. With
+    no cloud nothing at all changes.
   - *What clouds do to the rest.* The sky's light on everything is what
     the layers above let through, with the sunlight they spread
     (`cloud_light`): the two-stream transmission of a conservative
@@ -1367,15 +1469,19 @@ they are free to change, and have not been yet.
     each covers. The sun's own light on the ground, the water and the
     landmarks is dimmed by the clouds' shadow, marched from the
     heightfield's ground towards the sun every frame in the sun-shadow
-    pass; on the aircraft by the same march on the CPU, once a frame. The
-    haze volume and the sky are lit through the layers above each point
-    on average: the direct light dimmed as the layers dim it, and the
-    light they spread added as even light, so that under an overcast the
-    haze is the deck's grey and far land fades into it. The ground the
-    sky's table draws beyond the terrain is lit the same way. A mirror, the sea's and a surface's, sees the clouds'
-    base as much as they cover the sky. The light meter reads the clouds
-    over the scene and the sun through them at the camera, so the
-    exposure follows a flight into cloud and out.
+    pass, six steps of the columns; on the aircraft by the CPU's march,
+    once a frame. The haze volume and the sky are lit through the layers
+    above each point on average: the direct light dimmed as the layers
+    dim it, and the light they spread added as even light, so that under
+    an overcast the haze is the deck's grey and far land fades into it.
+    The ground the sky's table draws beyond the terrain is lit the same
+    way. A mirror, the sea's and a surface's, sees the clouds' base as
+    much as they cover the sky. The light meter reads the clouds over
+    the scene and the sun through them at the camera, so the exposure
+    follows a flight into cloud and out.
+  - *What they cost* (`//gallery:gpu_time`, the worker's RTX 3060, 1280
+    by 720, each scene with its clouds and without): see Performance,
+    "The clouds' cost".
 - **Haze.** Terrain and aircraft are seen through the aerial-perspective
   volume: what the air scatters into the line of sight is added and what
   it scatters out taken away, per channel. The haze itself is weather
@@ -1682,24 +1788,30 @@ goes where the terrain lets the sea's air go. The page's `clouds=` and
   cirrus (CI); without a kind it is stratocumulus below 6 km and cirrus
   above, and without a top a typical depth for the kind
   (`Kind::default_depth`). A layer is cloud in columns: where the
-  shapes, a fractal on the earth-fixed lattice, at the layer's base
-  straight below a place, are past the threshold that the layer's cover
-  sets there, and the map of cover, value noise over cells of
-  kilometres, moves about it (`clouds::field`). A column of cumulus is
-  a tower over the condensation level, so its base is flat across the
-  layer, and as tall as its shapes are far past the threshold: a dome,
-  steep at its edge and rounded over its middle, the strongest reaching
-  the layer's top, the weakest barely rising, its surface pushed in and
-  out by billows, a finer fractal at the place itself. A sheet,
-  stratocumulus, stratus or cirrus, fills its column from base to top,
-  lumped by the billows. A finer fractal still, the detail, eats into
-  the edges. All of it is carried by the wind and changes as it goes,
-  in the two patterns of Randomness, below: a cloud's shape lives about
-  20 minutes, a pattern of cover an hour. Seen from straight above, a
-  layer covers what its oktas say to within a tenth of the sky; seen at
-  30 degrees, scattered and broken cumulus cover more, their sides
-  showing, and leave gaps; cumulus bases are within 40 m of the layer's
-  base; and their tops spread over its depth (`field::tests`).
+  shapes' Perlin-Worley noise (`clouds::tables`), on the earth-fixed
+  lattice at the layer's base straight below a place, clears the
+  threshold that the layer's cover there sets, and the cover is the
+  weather map's: value noise over cells of kilometres moves it by up to
+  a third of the sky about the layer's (`clouds::field`). The threshold
+  is the noise's own quantile, so that a cover of c leaves c of the
+  noise above it. A column of cumulus is a tower over the condensation
+  level, so its base is flat across the layer, and as tall as its
+  column is far past the threshold, to the power 0.65: a dome, steep at
+  its edge and rounded over its middle, the strongest hundredth reaching
+  the layer's top. Worley billows push its top and its sides out and in,
+  more on a higher crown and not at all at its base; a finer Worley
+  detail erodes its edges in the renderer. A sheet, stratocumulus,
+  stratus or cirrus, fills its column from base to top, lumped by the
+  billows, and a sheet that covers the sky is full everywhere. All of it
+  is carried by the wind: the noise at a place is the noise at where
+  the wind has carried it from since 2024. The columns change as they go
+  in the two epochs of Randomness, below, mixed about the noise's mean:
+  a cloud lives about 20 minutes, a pattern of cover an hour. Seen from
+  straight above, a layer covers what its oktas say to within a tenth of
+  the sky, at an epoch and between two; seen at 30 degrees, scattered
+  and broken cumulus cover more, their sides showing, and leave gaps;
+  cumulus bases are within 40 m of the layer's base; and their tops
+  spread over its depth (`field::tests`).
 - **Water and light.** Cloud is grey, and takes out σ = 3 W / (2 ρ_w r_e)
   of a beam a metre for W of liquid water in droplets of effective
   radius r_e (Stephens, J. Atmos. Sci. 35, 2123, 1978). The water grows
@@ -1950,15 +2062,24 @@ hidden in the code: the module named says the same.
     noise held to its kind by a profile in height, not the outcome of
     convection: cumulus do not grow, rain or die by their own physics,
     only by the epochs of the noise.
-  - The shapes are a periodic fractal, repeating every 128 texels (10
-    km for cumulus); each layer and epoch sees it from elsewhere, and the
-    map of cover, which does not repeat, decides where cloud is. A
-    cumulus's tower stands along the camera's vertical, not each place's:
-    12 m of lean at the top of a 1.5 km tower 50 km away.
-  - The light is approximated: the march towards the light is six steps
-    over about a kilometre and sees nothing beyond; the moon's light is
-    marched along the sun's path; the light from around a sample is
-    taken as even, from the layers above and below on average and not
+  - The noise textures repeat, every 128 texels (5 km of columns for
+    cumulus, 1.5 km of billows, 96 m of detail); each layer and epoch
+    sees them from elsewhere, and the weather map, which does not repeat,
+    decides where cloud is. A cumulus's tower stands along the camera's
+    vertical, not each place's: 12 m of lean at the top of a 1.5 km tower
+    50 km away. The weather map is 300 km across; beyond it a layer is
+    its mean cover everywhere.
+  - The CPU's field, which the visibility, the ceiling and the sun at
+    the aircraft come from, has no erosion: the drawn cloud is less at
+    its edges than the reported one, the same inside it. And the CPU's
+    sun at the aircraft is marched through the whole field, the GPU's
+    light through the columns read linearly: the two differ at an edge.
+  - The light is approximated: the march towards the light is four
+    samples over 240 m and one at 1.5 km standing for a kilometre (two
+    and that one where less than 0.7 of what is behind still shows), and
+    sees nothing else; the moon's light is marched along the sun's path;
+    the light from around a sample is worked out again only every 30 m
+    of height or 300 m of the ray, and taken as even, from the layers above and below on average and not
     from the clouds there; and there is no light from one cloud onto
     another but through those averages. A layer does not shadow another
     except through the sun-shadow table where it falls on the ground.
@@ -1978,15 +2099,26 @@ hidden in the code: the module named says the same.
     land it has none. The heating that burns it off is one figure for
     every land and every coast, the bay's water counts a fifth of land,
     and its inversion and thickness are one day's, not a forecast.
-  - The march is at half the picture's size: a cloud's edge in front of
-    the aircraft or a landmark is matched to the scene's distance, four
-    texels at most, so the edge of a thin landmark against cloud is a
-    texel wide.
-  - The table the shapes are read from is 16-bit floats; the CPU's
-    field rounds its values as they are, but a GPU's filter weighs texels
-    to its own precision, a part in a few hundred of a texel: the
-    instruments' visibility at a cloud's edge may differ from what is
-    drawn by a few percent.
+  - The clouds are kept from frame to frame (`cloud_resolve.wgsl`): a
+    pixel's own ray comes every 16 frames, and in between it is what
+    the frames before saw there, moved with the camera and the wind but
+    not as the clouds change: a cloud changing faster than in a quarter
+    of a second lags. Where the camera has just come to see past
+    something nearer, or turned to see what it has not seen, the clouds
+    are this frame's quarter-size rays spread over the pixels until each
+    pixel's own ray comes, up to 16 frames: in a fast turn a band at the
+    side it turns to is softer. A thin cloud before another is moved by
+    one distance for both, and lags a little as the camera passes it.
+    Where something near moves across the clouds, a propeller, what it
+    uncovers is this frame's rays around until the pixel's own ray
+    comes: faint lighter blades trail it.
+  - The march's steps begin a share of a step in that changes from
+    pixel to pixel and turn to turn, which the accumulation averages
+    out; on a still the thin edges of near clouds keep a faint grain.
+  - The noise is bytes and a GPU's filter weighs texels to its own
+    precision, a part in a few hundred of a texel; the CPU's field
+    filters the same bytes exactly: the instruments' visibility at a
+    cloud's edge may differ from what is drawn by a few percent.
 - **Water** (`render/src/water.rs`, `render/shaders/water.wgsl`):
   - Waves are normals on a flat surface, not displaced geometry: the
     horizon is a straight line however high the sea, a crest does not
@@ -3766,12 +3898,15 @@ there, `NOISE_<NAME>`. The renderer sends the camera's place on the
 lattice in cells of 4096 m in every frame's uniform
 (`Frame::noise_cell` and `noise_frac` in `common.wgsl`); finer lattices
 are its octaves. The clouds use `CLOUD_COVER` for their map of cover and
-`CLOUD_SHAPE` for their shapes (`clouds/src/field.rs`): the shapes are a
-fractal periodic over 128 texels, each corner hashed by its place within
-the period, made once into a table the shader reads, and each epoch and
-layer sees the table from a place of its own hashed from its key; they
-are still a pure function of the stream, the place and the time, of the
-place within the period. The waves on water are the first user (stream
+`CLOUD_SHAPE` (version 2) for their shapes (`clouds/src/tables.rs`):
+Perlin-Worley and Worley noise periodic over 128 and 32 texels, each
+lattice cell hashed by its place within the period, made in the build
+into textures the shader and the crate read, and each epoch and layer
+sees them from a place of its own hashed from its key; they are still a
+pure function of the stream, the place and the time, of the place within
+the period. Where within a pixel the clouds' ray goes on a turn
+(`cloud_jitter`, clouds.wgsl) is not randomness but a fixed sequence of
+places (R2), the same on every run. The waves on water are the first user (stream
 `WAVE_PHASE`, `render/src/waves.rs`); the weathering of landmarks'
 materials the second (`WEATHERING`, `render/shaders/materials.wgsl`).
 

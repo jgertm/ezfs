@@ -12,8 +12,11 @@
 //! timed with it (README, "The GPU worker", Timing runs).
 //!
 //! `SCENES` (the default, the start on runway 31 and a road scene),
-//! `FRAMES` (300), and `WIDTH` and `HEIGHT`, the window, which the
-//! scenes are drawn at as well as at the gallery's size (640 by 480).
+//! `FRAMES` (300), `WIDTH` and `HEIGHT`, the window, which the scenes
+//! are drawn at as well as at the gallery's size (`SIZES`, `screen` and
+//! `picture`, either or both), and `EXTRA`, settings added to every
+//! scene's own: `clouds=&marine=none` times the scenes without their
+//! clouds, so that what the clouds cost is the difference.
 //! What is measured is printed and nothing is kept: a report for
 //! `perf/` comes from a device one flies on (README, Performance).
 //! Under `software` the times are of a CPU and mean nothing.
@@ -36,12 +39,17 @@ fn times_the_scenes() {
     let frames: u32 = setting("FRAMES", "300").parse().expect("FRAMES is a number");
     let width: u32 = setting("WIDTH", "640").parse().expect("WIDTH is a number");
     let height: u32 = setting("HEIGHT", "480").parse().expect("HEIGHT is a number");
+    let sizes = setting("SIZES", "screen,picture");
+    let extra: String = setting("EXTRA", "").bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect();
     let saved = PathBuf::from(input("TEST_TMPDIR")).join("perf");
     let server = gallery::serve(Path::new(&input("SERVER")), &["--perf-dir", saved.to_str().expect("a path")])
         .expect("the server");
     let mut chrome = browser::Chrome::launch(width, height, browser::Renderer::of_test().expect("a renderer")).expect("Chrome");
     chrome
-        .open(&format!("http://localhost:{}/bench?frames={frames}&scenes={scenes}&sizes=screen,picture", server.port))
+        .open(&format!("http://localhost:{}/bench?frames={frames}&scenes={scenes}&sizes={sizes}&extra={extra}", server.port))
         .expect("the page");
     let outcome = chrome
         .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(3000))

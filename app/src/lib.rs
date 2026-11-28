@@ -507,7 +507,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     marine(app);
     let (clouds, cloud_light) = clouds_at(app, &view, &flight, &telemetry);
-    let settled = complete && app.exposure.settled;
+    // Settled once every pixel's own ray through the clouds has been
+    // marched too (cloud_resolve.wgsl), which the frames drawn while
+    // complete see to.
+    let settled = complete && app.exposure.settled && app.renderer.clouds_settled();
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;
@@ -575,7 +578,19 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.hide_aircraft,
             app.renderer.size(),
             clouds.is_some(),
-            &format!("{:?}", (&selection.draws, &standing.draws, &standing.casters, &spanning.draws)),
+            // The weather's clouds, which change the picture with nothing
+            // else changed; the clouds kept settle before the page does
+            // (`Renderer::clouds_settled`), and are frozen then.
+            &format!(
+                "{:?}",
+                (
+                    &selection.draws,
+                    &standing.draws,
+                    &standing.casters,
+                    &spanning.draws,
+                    clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
+                )
+            ),
         )
     });
     let measuring = !app.measuring.published
@@ -771,6 +786,8 @@ fn unsettle(app: &mut App) {
 /// takes the frames in between, at the old exposure, for the new picture.
 fn repicture(app: &mut App) {
     app.picture_from = app.renderer.frame();
+    // Nor are the clouds kept from frames before it.
+    app.renderer.drop_kept_clouds();
     app.exposure_held = false;
     app.exposure = render::metering::Exposure {
         metered: false,
@@ -1532,11 +1549,11 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, geoid, terrain), (atmosphere, stars, (landmarks, roads, bridges), credits, airport)) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, (geoid, cloud_noise), terrain), (atmosphere, stars, (landmarks, roads, bridges), credits, airport)) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
-            assets::load_bytes(assets::GEOID),
+            futures_util::future::try_join(assets::load_bytes(assets::GEOID), assets::load_bytes(assets::CLOUD_NOISE)),
             tiles::open(),
         ),
         futures_util::future::try_join5(
@@ -1568,6 +1585,10 @@ async fn run() -> Result<(), JsValue> {
     .map_err(error)?;
     let mut renderer = renderer;
     renderer.set_road_styles(&roads::styles());
+    // The clouds' noise, for the field the instruments read and for the
+    // renderer.
+    clouds::tables::install(&cloud_noise).map_err(|e| error(format!("{}: {e}", assets::CLOUD_NOISE)))?;
+    renderer.set_cloud_noise(&cloud_noise).map_err(error)?;
 
     mark(&window, "renderer");
     show_page(&document);
@@ -1767,6 +1788,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.exposure = render::metering::Exposure::default();
     app.exposure_held = false;
     app.picture_from = app.renderer.frame();
+    app.renderer.drop_kept_clouds();
     app.measuring = Measuring {
         overdraw: start.overdraw,
         frames: start.bench,

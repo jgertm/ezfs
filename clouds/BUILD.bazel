@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 
 # Clouds: the weather's layers and marine layer, the field of cloud water
@@ -18,13 +18,29 @@ rust_library(
     ],
 )
 
+# Writes the clouds' noise textures: //assets/clouds:noise.
+rust_binary(
+    name = "tables",
+    srcs = ["bin/tables.rs"],
+    edition = "2024",
+    visibility = ["//assets/clouds:__pkg__"],
+    deps = [
+        ":clouds",
+        "@crates//:clap",
+    ],
+)
+
+# With the build's textures, which the field reads: made here, they
+# would take a minute unoptimised.
 rust_test(
     name = "clouds_test",
     size = "small",
     # field.rs marches its grids of lines on eight threads.
     tags = ["cpu:8"],
     crate = ":clouds",
+    data = ["//assets/clouds:noise"],
     edition = "2024",
+    env = {"CLOUD_NOISE": "$(rootpath //assets/clouds:noise)"},
 )
 
 # render/shaders/clouds.wgsl against the crate: a compute pass in the
@@ -33,9 +49,15 @@ browser_test(
     name = "wgsl_test",
     srcs = ["tests/wgsl.rs"],
     compile_data = ["//render:shaders"],
-    data = ["//server:packed"],
+    data = [
+        "//assets/clouds:noise",
+        "//server:packed",
+    ],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {
+        "CLOUD_NOISE": "$(rootpath //assets/clouds:noise)",
+        "SERVER": "$(rootpath //server:packed)",
+    },
     deps = [
         ":clouds",
         "//browser",

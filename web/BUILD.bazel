@@ -163,6 +163,7 @@ filegroup(
         "//assets/landmarks",
         "//assets/sky:atmosphere",
         "//assets/sky:stars",
+        "//assets/clouds:noise",
         # Whose work it is all made from: the Credits menu.
         "//credits",
         # The scenes the benchmark page goes through: gallery/scenes.json.

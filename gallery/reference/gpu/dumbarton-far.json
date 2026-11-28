@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1626296,
-  "draw_calls": 251,
-  "memory_mib": 268,
-  "bytes_written": 133900292,
+  "triangles": 1626298,
+  "draw_calls": 253,
+  "memory_mib": 287,
+  "bytes_written": 147978244,
   "overdraw": 1.529,
-  "fragment_operations": 11346249086,
+  "fragment_operations": 11024687195,
   "shadow_triangles": 2102,
   "shadow_draw_calls": 4,
   "passes": [
@@ -31,6 +31,14 @@
       "pixels": 65536,
       "samples": 1,
       "bytes_written": 524288
+    },
+    {
+      "name": "cloud weather",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 262144,
+      "samples": 1,
+      "bytes_written": 2097152
     },
     {
       "name": "sun shadow",
@@ -100,9 +108,17 @@
       "name": "clouds",
       "draw_calls": 1,
       "triangles": 1,
-      "pixels": 230400,
+      "pixels": 57600,
       "samples": 1,
-      "bytes_written": 3686400
+      "bytes_written": 921600
+    },
+    {
+      "name": "cloud resolve",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 921600,
+      "samples": 1,
+      "bytes_written": 14745600
     },
     {
       "name": "meter",
@@ -137,10 +153,17 @@
       "coverage": 1.0
     },
     {
+      "name": "cloud weather",
+      "pass": "cloud weather",
+      "operations": 265,
+      "texture_reads": 0,
+      "coverage": 1.0
+    },
+    {
       "name": "sun shadow",
       "pass": "sun shadow",
-      "operations": 1172,
-      "texture_reads": 15,
+      "operations": 1144,
+      "texture_reads": 18,
       "coverage": 1.0
     },
     {
@@ -306,24 +329,31 @@
     {
       "name": "clouds",
       "pass": "clouds",
-      "operations": 4021,
-      "texture_reads": 51,
+      "operations": 4015,
+      "texture_reads": 60,
       "coverage": 1.0,
       "march_steps": 0.0,
       "light_steps": 0.0
     },
     {
+      "name": "cloud resolve",
+      "pass": "cloud resolve",
+      "operations": 370,
+      "texture_reads": 7,
+      "coverage": 1.0
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 484,
+      "operations": 449,
       "texture_reads": 8,
       "coverage": 1.0
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 94,
-      "texture_reads": 3,
+      "operations": 58,
+      "texture_reads": 2,
       "coverage": 1.0
     }
   ],

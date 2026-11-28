@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -117,6 +117,9 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         "SCT035CU+BKN080SC/095". None without it.
       marine: the marine layer: "summer", or its inversion and the
         thickness of its deck, m, as "427,300". None without it.
+      turn: how fast the clip turns, degrees a second to the right,
+        about the vertical, the view with it: for a clip of the camera
+        turning. Straight on without it. The still does not turn.
     """
     return struct(
         name = name,
@@ -138,6 +141,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         draw_aircraft = draw_aircraft,
         clouds = clouds,
         marine = marine,
+        turn = turn,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -177,12 +181,14 @@ def _clip_query(s):
     The scene as its still has it, but in motion: carried straight on
     from where the still stands, at the still's attitude, a sixtieth of
     a second to a frame, with the exposure the first frame settles at.
-    Nothing here is per scene: what stands on the ground rolls, what is
-    in the air flies.
+    What stands on the ground rolls, what is in the air flies, and a
+    scene with a turn turns.
     """
     query = "?bare&still&driven&carried&hold-exposure&stepped=%d" % CLIP_RATE + _place(s)
     if not s.agl:
         query += "&speed=%d" % CLIP_ROLL
+    if s.turn:
+        query += "&turn=%s" % s.turn
     return query
 
 def _query(s):

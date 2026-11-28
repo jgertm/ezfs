@@ -35,7 +35,7 @@ fn fs() -> @location(0) vec4f {
     for (var j = 0u; j < rows; j++) {
         for (var i = 0u; i < columns; i++) {
             let at = vec2i((vec2f(f32(i), f32(j)) + 0.5) / vec2f(f32(columns), f32(rows)) * size);
-            let c = composited_unmatched(at);
+            let c = composited(at);
             sum += log2(max(dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-12));
         }
     }

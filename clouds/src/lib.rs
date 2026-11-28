@@ -26,6 +26,7 @@ pub mod field;
 pub mod marine;
 pub mod optics;
 pub mod report;
+pub mod tables;
 
 use serde::{Deserialize, Serialize};
 

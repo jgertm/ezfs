@@ -19,6 +19,8 @@
     scenes=a,b            only these scenes, by name
     sizes=picture,screen  the gallery's picture size, the window's, or both
     timeout=600           seconds a scene may take before it is given up
+    extra=clouds%3D       more settings for every scene, after its own: with
+                          clouds=&marine=none, the scenes without their clouds
 -->
 <style>
   html, body { margin: 0; min-height: 100%; background: #0b1622; }
@@ -82,6 +84,7 @@
   const wanted = params.get("scenes")?.split(",");
   const sizes = (params.get("sizes") ?? "picture,screen").split(",");
   const timeout = Number(params.get("timeout") ?? 600) * 1000;
+  const extra = params.get("extra") ? `&${params.get("extra")}` : "";
 
   // The frame a scene is loaded in. Each scene gets a new one: see `time`.
   let view = document.getElementById("scene");
@@ -116,7 +119,7 @@
   // it. The result is a `perf::Measured`.
   async function time(scene, size, gallery) {
     const pixels = size === "picture" ? `&pixels=${gallery.width}x${gallery.height}` : "";
-    const address = new URL(`/${scene.query}&bench=${frames}${pixels}`, location.href);
+    const address = new URL(`/${scene.query}${extra}&bench=${frames}${pixels}`, location.href);
     // A new frame for every scene. A frame that is given a new address
     // keeps showing the scene before until the new page arrives, and
     // that scene's finished result would be taken for this one's: every

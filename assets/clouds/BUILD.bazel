@@ -1,0 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+# The clouds' noise textures, made from `noise` when the simulator is
+# built: clouds/src/tables.rs says how, and what the file holds.
+genrule(
+    name = "noise",
+    outs = ["noise.bin"],
+    cmd = "$(execpath //clouds:tables) --out $@",
+    tools = ["//clouds:tables"],
+    visibility = ["//visibility:public"],
+)
+
+# The file is pinned by what it is: a change to the noise, or to how it
+# is made, changes this number, and is then a change to look at and
+# accept by writing the new number into the test.
+rust_test(
+    name = "noise_test",
+    size = "small",
+    srcs = ["noise_test.rs"],
+    data = [":noise"],
+    edition = "2024",
+    env = {"CLOUD_NOISE": "$(rootpath :noise)"},
+    deps = [
+        "//clouds",
+        "@crates//:sha2",
+    ],
+)

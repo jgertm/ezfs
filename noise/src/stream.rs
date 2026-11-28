@@ -56,8 +56,9 @@ macro_rules! streams {
 streams! {
     /// How much of the sky clouds cover.
     CLOUD_COVER = 1, version 1;
-    /// The shapes of clouds.
-    CLOUD_SHAPE = 2, version 1;
+    /// The shapes of clouds. Version 2: the Perlin-Worley and Worley
+    /// textures of `clouds::tables`, where version 1 was value noise.
+    CLOUD_SHAPE = 2, version 2;
     /// Gusts: the air's velocity about the mean wind.
     TURBULENCE = 3, version 1;
     /// The phases of the waves on water.

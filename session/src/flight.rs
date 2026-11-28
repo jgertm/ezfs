@@ -45,6 +45,10 @@ pub struct Flight {
     /// Carried, not flown: see `carry`.
     #[serde(default)]
     pub carried: bool,
+    /// How fast a carried flight turns, rad/s, to the right seen from
+    /// above, about the vertical: see `carry`.
+    #[serde(default)]
+    pub turn: f64,
     /// Whether the parking brake is set: the wheel brakes are held on
     /// whatever the pilot's feet do. A flight that starts on a runway
     /// starts with it set, as an aircraft lined up is held, because a
@@ -73,6 +77,7 @@ impl Flight {
             weather: Weather::STANDARD,
             loads: None,
             carried: false,
+            turn: 0.0,
             parking_brake: true,
         }
     }
@@ -228,7 +233,10 @@ pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
     let state = &flight.state;
     let here = sim::geodesy::local(state.pos);
     let from_local = here.frame.conjugate();
-    let velocity = from_local * state.vel;
+    // Turned about the local vertical, down in north, east and down:
+    // its way, and its attitude with it.
+    let yaw = glam::DQuat::from_rotation_z(flight.turn * dt);
+    let velocity = yaw * (from_local * state.vel);
     let level = glam::DVec3::new(velocity.x, velocity.y, 0.0);
     let there = sim::geodesy::Geodetic {
         height: here.geodetic.height,
@@ -237,7 +245,7 @@ pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
     let frame = sim::geodesy::ned_frame(there.lat, there.lon);
     let airborne = sim::State {
         pos: sim::geodesy::to_ecef(there),
-        att: frame * (from_local * state.att),
+        att: frame * (yaw * (from_local * state.att)),
         vel: frame * level,
         time: state.time + dt,
         ..*state

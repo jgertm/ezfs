@@ -1,25 +1,26 @@
 //! render/shaders/clouds.wgsl against the crate, on the GPU: a compute
-//! pass in the pinned headless Chrome works out `cloud_extinction` at a
-//! few thousand places for layers of cumulus, stratocumulus and cirrus
-//! and a marine layer, from the uniform the renderer packs
-//! (`render::clouds::uniform`) and a marine map; each is held to
-//! `clouds::field::extinction`. What the instruments report is then what
-//! is drawn.
+//! pass in the pinned headless Chrome works out `cloud_extinction_shape`
+//! at a few thousand places for layers of cumulus, stratocumulus and
+//! cirrus and a marine layer, from the uniform the renderer packs
+//! (`render::clouds::uniform`), the noise the build makes and a marine
+//! map; each is held to `clouds::field::extinction`. What the
+//! instruments report is then what is drawn, but for the detail's
+//! erosion at the edges, which only the GPU has.
 //!
-//! The renderer reads the shapes from a table made once by
-//! render/shaders/cloud_noise.wgsl and filtered by the GPU. Here the
-//! shader's read of the table is replaced by the same filter worked out
-//! from cloud_noise.wgsl's own texels, so that the table's make, the
-//! field and the shader are all tested; what is left out is the GPU's
-//! filtering, a few parts in ten thousand. The spline that smooths the
-//! shapes between texels (`field::smooth`, `cloud_smooth`) is tested
-//! with the rest, its eight reads through the same replaced read.
+//! The renderer reads the noise and the weather map from textures
+//! filtered by the GPU. Here the shader's reads of them are replaced by
+//! the same filters worked out from their texels, the noise's from the
+//! build's file and the weather map's from the crate's
+//! `field::weather_texel`, so that the field and the shader are tested;
+//! what is left out is the GPU's filtering, a few parts in ten thousand.
+//! The weather map's texels as render/shaders/cloud_weather.wgsl draws
+//! them are held to the crate's too.
 
 use std::io;
 use std::path::Path;
 
 use browser::Chrome;
-use clouds::field::{Setup, extinction};
+use clouds::field::{Setup, WEATHER_SIZE, extinction, weather_texel};
 use clouds::marine::{MarineMap, build};
 use clouds::{Clouds, Kind, Layer, Marine};
 use glam::DVec3;
@@ -52,50 +53,62 @@ fn camera_radius() -> f32 {
 }
 ";
 
-/// The table's texels, filtered: what the GPU does with the 3D table.
+/// The textures' texels, filtered: what the GPU does with them.
 const TABLE: &str = "
-fn half_round(x: f32) -> f32 {
-    if x == 0.0 {
-        return 0.0;
-    }
-    let step = exp2(max(floor(log2(abs(x))), -14.0) - 10.0);
-    return round(x / step) * step;
-}
+@group(1) @binding(0) var<storage, read> cloud_in: array<vec4f>;
+@group(1) @binding(1) var<storage, read_write> cloud_out: array<f32>;
+// The shapes' first level, a texel to a word, red in the low byte.
+@group(1) @binding(2) var<storage, read> low_texels: array<u32>;
+// The weather map's texels, as the crate has them.
+@group(1) @binding(3) var<storage, read> weather_texels: array<vec4f>;
+// Texels of the weather map to draw, and what they come to.
+@group(1) @binding(4) var<storage, read> weather_in: array<vec2f>;
+@group(1) @binding(5) var<storage, read_write> weather_out: array<vec4f>;
 
-fn cloud_table_computed(c: vec3f) -> vec2f {
-    let b = floor(c);
-    let f = c - b;
-    var sum = vec2f(0.0);
+fn cloud_low_computed(c: vec3f) -> vec4f {
+    let at = c - 0.5;
+    let b = floor(at);
+    let f = at - b;
+    var sum = vec4f(0.0);
     for (var corner = 0u; corner < 8u; corner++) {
         let o = vec3f(f32(corner & 1u), f32((corner >> 1u) & 1u), f32((corner >> 2u) & 1u));
         let w = select(1.0 - f, f, o == vec3f(1.0));
         let t = vec3i(b + o);
         let texel = vec3u((t % 128 + 128) % 128);
-        // As the table's 16-bit floats hold it, rounded as the crate
-        // rounds them (`field::stored`): to nearest, ties to even.
-        let v = cloud_noise_texel(texel);
-        sum += w.x * w.y * w.z * vec2f(half_round(v.x), half_round(v.y));
+        sum += w.x * w.y * w.z * unpack4x8unorm(low_texels[(texel.z * 128u + texel.y) * 128u + texel.x]);
     }
     return sum;
 }
 
-@group(1) @binding(0) var<storage, read> cloud_in: array<vec4f>;
-@group(1) @binding(1) var<storage, read_write> cloud_out: array<f32>;
+fn cloud_weather_computed(uv: vec2f) -> vec4f {
+    let n = clouds.grid_east.w;
+    let at = uv * n - 0.5;
+    let i = min(vec2u(floor(at)), vec2u(u32(n) - 2u));
+    let f = at - vec2f(i);
+    let row = u32(n);
+    let k = i.y * row + i.x;
+    let below = mix(weather_texels[k], weather_texels[k + 1u], f.x);
+    let above = mix(weather_texels[k + row], weather_texels[k + row + 1u], f.x);
+    return mix(below, above, f.y);
+}
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < arrayLength(&weather_in) {
+        weather_out[id.x] = cloud_weather_texel(weather_in[id.x]);
+    }
     if id.x >= arrayLength(&cloud_in) {
         return;
     }
     let q = cloud_in[id.x];
-    cloud_out[id.x] = cloud_extinction(q.xyz, q.w, 1.0);
+    cloud_out[id.x] = cloud_extinction_shape(q.xyz, q.w, cloud_weather(q.xyz), 0.0, 0.0, CLOUD_SEEN);
 }
 ";
 
 const RUN: &str = "
 (async () => {
     const adapter = await navigator.gpu.requestAdapter();
-    const device = await adapter.requestDevice();
+    const device = await adapter.requestDevice({requiredLimits: {maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize}});
     device.pushErrorScope('validation');
     const module = device.createShaderModule({code: __CODE__});
     const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
@@ -107,15 +120,23 @@ const RUN: &str = "
         device.queue.writeBuffer(buffer, 0, data);
         return buffer;
     };
+    const storage = (data) => {
+        const buffer = device.createBuffer({size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC});
+        device.queue.writeBuffer(buffer, 0, data);
+        return buffer;
+    };
+    const base64 = (text) => Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer;
     const map = device.createTexture({size: [256, 256], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
     device.queue.writeTexture({texture: map}, new Uint16Array(__MAP__), {bytesPerRow: 256 * 8}, [256, 256]);
     const sampler = device.createSampler({magFilter: 'linear', minFilter: 'linear'});
     const input = new Float32Array(__INPUT__);
-    const inBuffer = device.createBuffer({size: input.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
-    device.queue.writeBuffer(inBuffer, 0, input);
-    const size = input.length;
-    const outBuffer = device.createBuffer({size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
-    const read = device.createBuffer({size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    const inBuffer = storage(input);
+    const outBuffer = storage(new Float32Array(input.length / 4));
+    const weatherIn = new Float32Array(__WEATHER_IN__);
+    const weatherInBuffer = storage(weatherIn);
+    const weatherOutBuffer = storage(new Float32Array(weatherIn.length * 2));
+    const low = storage(new Uint32Array(base64(__LOW__)));
+    const weather = storage(new Float32Array(base64(__WEATHER__)));
     const frame = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [
         {binding: 0, resource: {buffer: uniform(__FRAME__)}},
         {binding: 2, resource: sampler},
@@ -125,20 +146,31 @@ const RUN: &str = "
     const io = device.createBindGroup({layout: pipeline.getBindGroupLayout(1), entries: [
         {binding: 0, resource: {buffer: inBuffer}},
         {binding: 1, resource: {buffer: outBuffer}},
+        {binding: 2, resource: {buffer: low}},
+        {binding: 3, resource: {buffer: weather}},
+        {binding: 4, resource: {buffer: weatherInBuffer}},
+        {binding: 5, resource: {buffer: weatherOutBuffer}},
     ]});
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, frame);
     pass.setBindGroup(1, io);
-    pass.dispatchWorkgroups(Math.ceil(input.length / 4 / 64));
+    pass.dispatchWorkgroups(Math.ceil(Math.max(input.length / 4, weatherIn.length / 2) / 64));
     pass.end();
-    encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
+    const read = (from) => {
+        const buffer = device.createBuffer({size: from.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+        encoder.copyBufferToBuffer(from, 0, buffer, 0, from.size);
+        return buffer;
+    };
+    const out = read(outBuffer);
+    const weatherOut = read(weatherOutBuffer);
     device.queue.submit([encoder.finish()]);
-    await read.mapAsync(GPUMapMode.READ);
+    await out.mapAsync(GPUMapMode.READ);
+    await weatherOut.mapAsync(GPUMapMode.READ);
     const error = await device.popErrorScope();
     if (error) throw new Error(error.message);
-    return Array.from(new Float32Array(read.getMappedRange()));
+    return [Array.from(new Float32Array(out.getMappedRange())), Array.from(new Float32Array(weatherOut.getMappedRange()))];
 })()
 ";
 
@@ -166,6 +198,25 @@ fn from_half(h: u16) -> f32 {
     if e == 0 { sign * m * 2f32.powi(-14) } else { sign * (1.0 + m) * 2f32.powi(e - 15) }
 }
 
+/// Bytes as base 64, for the page: the noise is too much for a list of
+/// numbers.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len() * 4 / 3 + 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for k in 0..4 {
+            if k <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// A coast with a ridge and a gap in it, as the map is built over.
 fn terrain(n: usize) -> (Vec<f32>, Vec<bool>) {
     let mut ground = vec![0.0f32; n * n];
@@ -191,6 +242,10 @@ fn terrain(n: usize) -> (Vec<f32>, Vec<bool>) {
 
 #[test]
 fn the_shader_is_the_crate() -> io::Result<()> {
+    let noise = std::fs::read(std::env::var("CLOUD_NOISE").expect("CLOUD_NOISE is set by the build"))?;
+    clouds::tables::install(&noise).map_err(io::Error::other)?;
+    let tables = clouds::tables::installed();
+
     let camera = geodesy::to_ecef(geodesy::Geodetic::from_degrees(37.75, -122.45, 600.0));
     let g = geodesy::from_ecef(camera);
     let frame = geodesy::ned_frame(g.lat, g.lon);
@@ -202,8 +257,8 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     };
     let setup = Setup::new(&clouds, DVec3::new(-3.0, 7.0, 0.0), 1_784_000_123.5, camera, 0.6);
 
-    // The map, centred 5 km east of the camera, in the GPU's 16-bit
-    // floats; the crate reads the same values.
+    // The marine map, centred 5 km east of the camera, in the GPU's
+    // 16-bit floats; the crate reads the same values.
     let n = 256;
     let (ground, water) = terrain(n);
     let points = build(n, 480.0, &ground, &water, &water, Marine::SUMMER.inversion);
@@ -212,18 +267,32 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     let origin = geodesy::to_ecef(geodesy::Geodetic { height: 0.0, ..g }) + east * 5000.0;
     let map = MarineMap { origin, east, north, size: n, spacing: 480.0, points: rounded };
 
+    // The weather map's texels, as the crate has them, each layer a
+    // channel; and some to have the GPU draw.
+    let size = WEATHER_SIZE as usize;
+    let mut weather = vec![0.0f32; size * size * 4];
+    for (slot, l) in setup.layers.iter().flatten().enumerate() {
+        for j in 0..size {
+            for i in 0..size {
+                weather[(j * size + i) * 4 + slot] = weather_texel(&setup, l, i as u32, j as u32) as f32;
+            }
+        }
+    }
+    let unit = |k: u32, n: u32| (xxh32(0xc10d, &[k, n]) >> 8) as f64 / 16_777_216.0;
+    let drawn: Vec<[u32; 2]> = (0..512u32).map(|k| [(unit(k, 7) * size as f64) as u32, (unit(k, 8) * size as f64) as u32]).collect();
+    let weather_in: Vec<f32> = drawn.iter().flat_map(|t| [t[0] as f32, t[1] as f32]).collect();
+
     let f4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
     let frame_words: Vec<u32> = [f4(origin - camera, 0.0), f4(east, 0.0), f4(north, 0.0), f4(up, 0.0), [0.0, 0.0, camera.length() as f32, 600.0]]
         .concat()
         .iter()
         .map(|f| f.to_bits())
         .collect();
-    let uniform = render::clouds::uniform(Some(&setup), 1.0);
+    let uniform = render::clouds::uniform(Some(&setup), 1.0, 0, None);
     let cloud_words: Vec<u32> = bytemuck::cast_slice::<_, u32>(bytemuck::bytes_of(&uniform)).to_vec();
 
     // Places all over the map and through every layer, from the hash of
     // their number.
-    let unit = |k: u32, n: u32| (xxh32(0xc10d, &[k, n]) >> 8) as f64 / 16_777_216.0;
     let places: Vec<(DVec3, f64)> = (0..PLACES as u32)
         .map(|k| {
             let height = match k % 4 {
@@ -246,28 +315,52 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     let served = chrome.evaluate("fetch(location.href).then(r => r.text())")?;
     let shader = include_str!("../../render/shaders/clouds.wgsl");
     assert_eq!(served.as_str(), Some(shader));
-    let read = "return textureSampleLevel(cloud_noise, cloud_sampler, (c + 0.5) / CLOUD_PERIOD, 0.0).rg;";
-    assert!(shader.contains(read), "clouds.wgsl reads its table as this test expects");
+    let reads = [
+        ("return textureSampleLevel(cloud_low, cloud_sampler, c / CLOUD_LOW, lod);", "return cloud_low_computed(c);"),
+        ("return textureSampleLevel(cloud_weather_map, cloud_sampler, uv, 0.0);", "return cloud_weather_computed(uv);"),
+    ];
+    let mut replaced = shader.to_string();
+    for (read, computed) in reads {
+        assert!(shader.contains(read), "clouds.wgsl reads its textures as this test expects: {read}");
+        replaced = replaced.replace(read, computed);
+    }
     let code = [
         include_str!("../../render/shaders/noise.wgsl"),
-        include_str!("../../render/shaders/cloud_noise.wgsl"),
         PRELUDE,
-        &shader.replace(read, "return cloud_table_computed(c);"),
+        &replaced,
+        include_str!("../../render/shaders/cloud_weather.wgsl"),
         TABLE,
     ]
     .join("\n");
+    let low_bytes: Vec<u8> = tables.low.iter().flatten().copied().collect();
+    let weather_bytes: Vec<u8> = bytemuck::cast_slice(&weather).to_vec();
     let script = RUN
         .replace("__FRAME__", &serde_json::to_string(&frame_words).unwrap())
         .replace("__CLOUDS__", &serde_json::to_string(&cloud_words).unwrap())
         .replace("__MAP__", &serde_json::to_string(&halves).unwrap())
         .replace("__INPUT__", &serde_json::to_string(&input).unwrap())
+        .replace("__WEATHER_IN__", &serde_json::to_string(&weather_in).unwrap())
+        .replace("__LOW__", &serde_json::to_string(&base64(&low_bytes)).unwrap())
+        .replace("__WEATHER__", &serde_json::to_string(&base64(&weather_bytes)).unwrap())
         .replace("__CODE__", &serde_json::to_string(&code).unwrap());
     let output = chrome.evaluate(&script)?;
-    let output: Vec<f64> = output.as_array().expect("an array").iter().map(|v| v.as_f64().expect("a number")).collect();
-    assert_eq!(output.len(), PLACES);
+    let output = output.as_array().expect("two arrays");
+    let numbers = |v: &serde_json::Value| -> Vec<f64> { v.as_array().expect("an array").iter().map(|v| v.as_f64().expect("a number")).collect() };
+    let (sigmas, covers) = (numbers(&output[0]), numbers(&output[1]));
+    assert_eq!(sigmas.len(), PLACES);
+
+    // The weather map as the GPU draws it: the crate's texels, to the
+    // 16-bit float's half step the crate rounds them to.
+    for (k, t) in drawn.iter().enumerate() {
+        for (slot, l) in setup.layers.iter().flatten().enumerate() {
+            let want = weather_texel(&setup, l, t[0], t[1]);
+            let got = covers[4 * k + slot];
+            assert!((got - want).abs() <= 1e-3, "weather texel {t:?}, layer {slot}: drawn {got}, the crate {want}");
+        }
+    }
 
     let (mut worst, mut cloudy, mut marine) = (0.0f64, 0, 0);
-    for ((offset, height), drawn) in places.iter().zip(&output) {
+    for ((offset, height), drawn) in places.iter().zip(&sigmas) {
         let want = extinction(&setup, Some(&map), *offset, *height);
         worst = worst.max((drawn - want).abs());
         cloudy += (want > 0.0) as usize;
@@ -276,6 +369,6 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     }
     // The places found cloud, in the layers and the marine deck both.
     assert!(cloudy > PLACES / 8 && marine > 20, "{cloudy} places in cloud, {marine} in the marine layer");
-    println!("cloud_extinction: within {worst:.2e} per m of the crate on {}", chrome.gpu()?.device);
+    println!("cloud_extinction_shape: within {worst:.2e} per m of the crate on {}", chrome.gpu()?.device);
     Ok(())
 }

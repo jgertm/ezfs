@@ -1,8 +1,9 @@
 //! The clouds' uniform: `clouds::field::Setup` as render/shaders/clouds.wgsl
-//! reads it, `Clouds`.
+//! reads it, `Clouds`, and what the frame before's camera was, for
+//! keeping the clouds from frame to frame (cloud_resolve.wgsl).
 
 use bytemuck::{Pod, Zeroable};
-use clouds::field::{LayerSetup, MapEpoch, Scales, Setup, ShapeEpoch, kind_index};
+use clouds::field::{LayerSetup, MapEpoch, Scales, Setup, ShapeEpoch, WEATHER_SIZE, WEATHER_SPACING, kind_index};
 use clouds::{Kind, MAX_LAYERS, optics};
 
 /// Mirrors `CloudLayer` in clouds.wgsl.
@@ -12,10 +13,10 @@ pub struct LayerUniform {
     pub heights: [f32; 4],
     pub scales: [f32; 4],
     pub optics: [f32; 4],
-    pub base0: [f32; 4],
-    pub base1: [f32; 4],
-    pub detail0: [f32; 4],
-    pub detail1: [f32; 4],
+    pub column0: [f32; 4],
+    pub column1: [f32; 4],
+    pub billow: [f32; 4],
+    pub detail: [f32; 4],
     pub map_weights: [f32; 4],
     pub map_keys: [u32; 4],
     pub map_cell0: [i32; 4],
@@ -31,6 +32,14 @@ pub struct Uniform {
     pub count: [u32; 4],
     pub marine: [f32; 4],
     pub aircraft: [f32; 4],
+    pub grid_origin: [f32; 4],
+    pub grid_east: [f32; 4],
+    pub grid_north: [f32; 4],
+    pub quantiles: [[f32; 4]; 9],
+    pub previous_right: [f32; 4],
+    pub previous_up: [f32; 4],
+    pub previous_forward: [f32; 4],
+    pub moved: [f32; 4],
     pub layers: [LayerUniform; MAX_LAYERS],
     pub marine_layer: LayerUniform,
 }
@@ -39,14 +48,15 @@ fn v3(a: [f64; 3]) -> [f32; 4] {
     [a[0] as f32, a[1] as f32, a[2] as f32, 0.0]
 }
 
-fn shapes(u: &mut LayerUniform, scales: &Scales, shape: &[ShapeEpoch; 2]) {
-    u.scales = [scales.texel as f32, scales.detail as f32, scales.map_cell as f32, scales.erosion as f32];
+fn shapes(u: &mut LayerUniform, scales: &Scales, shape: &[ShapeEpoch; 2], detail: [f64; 3]) {
+    u.scales = [scales.texel as f32, scales.billow as f32, scales.detail as f32, scales.map_cell as f32];
     u.optics[1] = shape[0].weight as f32;
     u.optics[2] = shape[1].weight as f32;
-    u.base0 = v3(shape[0].base);
-    u.base1 = v3(shape[1].base);
-    u.detail0 = v3(shape[0].detail);
-    u.detail1 = v3(shape[1].detail);
+    u.optics[3] = scales.billows as f32;
+    u.column0 = v3(shape[0].column);
+    u.column0[3] = scales.erosion as f32;
+    u.column1 = v3(shape[1].column);
+    u.detail = v3(detail);
 }
 
 fn map(u: &mut LayerUniform, map: &[MapEpoch; 2]) {
@@ -65,24 +75,67 @@ fn layer(l: &LayerSetup) -> LayerUniform {
         optics: [optics::optical_depth(l.layer.kind, l.layer.top - l.layer.base) as f32, 0.0, 0.0, 0.0],
         ..LayerUniform::default()
     };
-    shapes(&mut u, &l.scales, &l.shape);
+    shapes(&mut u, &l.scales, &l.shape, l.detail);
+    u.billow = v3(l.billow);
     map(&mut u, &l.map);
     u
 }
 
+/// What the frame before's camera was, for the clouds kept from it:
+/// see `Uniform`'s fields of the same names. None for no frame before
+/// to keep the clouds of.
+#[derive(Clone, Copy, Debug)]
+pub struct Previous {
+    pub right: [f32; 4],
+    pub up: [f32; 4],
+    pub forward: [f32; 4],
+    pub exposure: f32,
+    /// The camera now less the camera then, less how far the wind has
+    /// carried the clouds between, ECEF axes, m.
+    pub moved: [f32; 3],
+    /// Whether the clouds kept are to be kept as they are: settled, and
+    /// nothing changed since (cloud_resolve.wgsl).
+    pub frozen: bool,
+}
+
 /// The uniform for a frame's clouds, `setup` none for no clouds, with
-/// `aircraft` of the sun's light reaching the aircraft through them.
-pub fn uniform(setup: Option<&Setup>, aircraft: f32) -> Uniform {
+/// `aircraft` of the sun's light reaching the aircraft through them,
+/// the frame's number since the clouds began to be kept, and the frame
+/// before's camera.
+pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Option<Previous>) -> Uniform {
     let mut u = Uniform {
-        count: [0; 4],
+        count: [0, 0, frame as u32, previous.map_or(0, |p| if p.frozen { 2 } else { 1 })],
         marine: [0.0; 4],
-        aircraft: [aircraft, 0.0, 0.0, 0.0],
+        aircraft: [aircraft, 0.5, 0.0, 0.0],
+        grid_origin: [0.0, 0.0, 0.0, WEATHER_SPACING as f32],
+        grid_east: [1.0, 0.0, 0.0, WEATHER_SIZE as f32],
+        grid_north: [0.0, 1.0, 0.0, 0.0],
+        quantiles: [[0.0; 4]; 9],
+        previous_right: [0.0; 4],
+        previous_up: [0.0; 4],
+        previous_forward: [0.0; 4],
+        moved: [0.0; 4],
         layers: [LayerUniform::default(); MAX_LAYERS],
         marine_layer: LayerUniform::default(),
     };
+    if let Some(p) = previous {
+        u.previous_right = p.right;
+        u.previous_up = p.up;
+        u.previous_forward = [p.forward[0], p.forward[1], p.forward[2], p.exposure];
+        u.moved = [p.moved[0], p.moved[1], p.moved[2], 0.0];
+    }
     let Some(setup) = setup else {
         return u;
     };
+    u.aircraft[1] = setup.stats.billow_mean;
+    u.aircraft[2] = setup.stats.red_mean;
+    for k in 0..33 {
+        u.quantiles[k / 4][k % 4] = setup.stats.quantiles[k];
+    }
+    let origin = setup.grid.origin - setup.camera;
+    u.grid_origin = [origin.x as f32, origin.y as f32, origin.z as f32, WEATHER_SPACING as f32];
+    u.grid_east = [setup.grid.east.x as f32, setup.grid.east.y as f32, setup.grid.east.z as f32, WEATHER_SIZE as f32];
+    u.grid_north = [setup.grid.north.x as f32, setup.grid.north.y as f32, setup.grid.north.z as f32, 0.0];
     for l in setup.layers.iter().flatten() {
         u.layers[u.count[0] as usize] = layer(l);
         u.count[0] += 1;
@@ -95,7 +148,7 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32) -> Uniform {
             optics: [optics::optical_depth(Kind::Stratus, m.marine.thickness) as f32, 0.0, 0.0, 0.0],
             ..LayerUniform::default()
         };
-        shapes(&mut l, &m.scales, &m.shape);
+        shapes(&mut l, &m.scales, &m.shape, m.detail);
         u.marine_layer = l;
     }
     u

@@ -22,7 +22,7 @@
 // The streams' keys, from the table in noise/src/stream.rs:
 // `noise::wgsl()` writes these lines and a test holds them to it.
 const NOISE_CLOUD_COVER: u32 = 0xb1cd5d95u; // stream 1, version 1
-const NOISE_CLOUD_SHAPE: u32 = 0x10f9359cu; // stream 2, version 1
+const NOISE_CLOUD_SHAPE: u32 = 0x0dab11d5u; // stream 2, version 2
 const NOISE_TURBULENCE: u32 = 0x60518486u; // stream 3, version 1
 const NOISE_WAVE_PHASE: u32 = 0x88b85efbu; // stream 4, version 1
 const NOISE_GROUND_DETAIL: u32 = 0xf8e6b316u; // stream 5, version 1
