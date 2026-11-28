@@ -228,7 +228,7 @@ fn run(cli: Cli) -> Result<(), String> {
     }
 
     laps::lap("the files and pages written");
-    let report = report::Report::new(jurisdiction, osm::snapshot(&cli.osm)?, counts, &ways, &all, &files, &tables);
+    let report = report::Report::new(jurisdiction, mapfile::snapshot(&cli.osm)?, counts, &ways, &all, &files, &tables);
     let mut json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     json.push('\n');
     write(&cli.report, json.as_bytes())

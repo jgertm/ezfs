@@ -4,21 +4,53 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 # or an airport's plan, its mesh at each level of detail, an airport's
 # sheet of pavement and paint, and the entry in the list of landmarks. Run by the rules in //landmark:defs.bzl, not by hand. The
 # generator itself is in //landmark, where the tests can call it.
+#
+# One source, two tools, as //surveyor has it: `modeller_landmarks`
+# (girder-bridge, airport, index) and `modeller_spans` (spans, every
+# bridge of the region: most of a minute on every core, which a change
+# to the other commands must not start).
+TOOLS = {
+    "landmarks": [],
+    "spans": ["spans.rs"],
+}
+
+CHECKED = [
+    "--check-cfg=cfg(test)",
+    "--check-cfg=cfg({})".format(", ".join(["tool_" + tool for tool in TOOLS])),
+]
+
+DEPS = [
+    "//geodesy",
+    "//landmark",
+    "//laps",
+    "//road",
+    "//session",
+    "//terrain",
+    "@crates//:clap",
+    "@crates//:glam",
+    "@crates//:serde",
+    "@crates//:serde_json",
+]
+
+[
+    rust_binary(
+        name = "modeller_" + tool,
+        srcs = ["src/main.rs"] + ["src/" + file for file in files],
+        crate_root = "src/main.rs",
+        edition = "2024",
+        rustc_flags = CHECKED + ["--cfg=tool_" + tool],
+        visibility = ["//visibility:public"],
+        deps = DEPS,
+    )
+    for tool, files in TOOLS.items()
+]
+
+# Every command in one, to run by hand.
 rust_binary(
     name = "modeller",
     srcs = glob(["src/**/*.rs"]),
     edition = "2024",
+    rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
     visibility = ["//visibility:public"],
-    deps = [
-        "//geodesy",
-        "//landmark",
-        "//laps",
-        "//road",
-        "//session",
-        "//terrain",
-        "@crates//:clap",
-        "@crates//:glam",
-        "@crates//:serde",
-        "@crates//:serde_json",
-    ],
+    deps = DEPS,
 )

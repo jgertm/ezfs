@@ -674,7 +674,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             (low.0..=high.0).any(|i| (low.1..=high.1).any(|j| cells.contains(&(i, j))))
         };
         let (survey, covered) = lidar::of_class(given.lidar, lidar::class::BRIDGE_DECK, given.geoid18, given.region, &near)?;
-        notes.push(format!("{} returns classified as bridge deck near decks, in {} files", survey.returns.len(), covered.len()));
+        notes.push(format!("{} returns classified as bridge deck near decks in {} files", survey.returns.len(), covered.len()));
 
         (survey.returns, covered)
     };

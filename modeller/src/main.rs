@@ -1,7 +1,15 @@
+// One source for two tools (`BUILD.bazel`): each is built with the
+// `tool_*` setting of the commands it has, and holds nothing of the
+// other's, so that a change to how a landmark is modelled does not have
+// every bridge of the region made again. What a tool leaves out is not
+// dead code.
+#![cfg_attr(not(all(tool_landmarks, tool_spans)), allow(dead_code, unused_imports))]
+
 //! Makes landmarks' shapes from their descriptions. See
 //! `landmark/defs.bzl` for the rules that run it, and `landmark::girder`,
 //! `landmark::mesh` and `landmark::index` for what it writes.
 
+#[cfg(tool_spans)]
 mod spans;
 
 use std::fs;
@@ -23,6 +31,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[cfg(tool_landmarks)]
     /// A girder bridge: its plan, its shape at each tolerance, and its
     /// entry for the list of landmarks.
     GirderBridge {
@@ -53,6 +62,7 @@ enum Command {
         #[arg(long, requires = "terrain")]
         leaf_level: Option<u8>,
     },
+    #[cfg(tool_landmarks)]
     /// An airport: its plan, its pavement and the paint on it, the
     /// shape of what stands on it at each tolerance, where flights
     /// start, and its entry for the list of landmarks.
@@ -77,6 +87,7 @@ enum Command {
         #[arg(long, value_delimiter = ',', required = true)]
         path: Vec<String>,
     },
+    #[cfg(tool_spans)]
     /// Every deck of the map: planned, made at each level of the tree
     /// the page draws them from, and filed into it.
     Spans {
@@ -99,6 +110,7 @@ enum Command {
         #[arg(long)]
         report: PathBuf,
     },
+    #[cfg(tool_landmarks)]
     /// The list of landmarks, from their entries.
     Index {
         #[arg(long)]
@@ -120,6 +132,7 @@ fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
+        #[cfg(tool_landmarks)]
         Command::GirderBridge { bridge, plan, entry, tolerances, out, path, terrain, leaf_level } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
@@ -182,6 +195,7 @@ fn run(command: Command) -> Result<(), String> {
                 },
             )
         }
+        #[cfg(tool_landmarks)]
         Command::Airport { airport, plan, entry, pavement, runways, tolerances, out, path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
@@ -243,11 +257,13 @@ fn run(command: Command) -> Result<(), String> {
                 },
             )
         }
+        #[cfg(tool_spans)]
         Command::Spans { spans: path, out, dir, root, summaries, report } => {
             let made = spans::run(&path, &out, &root, &summaries, &dir)?;
             eprintln!("modeller spans: {} decks, {} planned, {} refused, {} pieces", made.decks, made.planned, made.refused.len(), made.pieces);
             write(&report, &made)
         }
+        #[cfg(tool_landmarks)]
         Command::Index { out, entries } => {
             let landmarks = entries
                 .iter()

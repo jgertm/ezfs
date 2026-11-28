@@ -3,15 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use osmpbf::{BlobDecode, BlobReader, Element};
+use osmpbf::Element;
 use road::Jurisdiction;
 use road::rules::{self, Described, Omitted};
 
 use crate::network::Region;
-
-fn describe(path: &Path, e: impl std::fmt::Display) -> String {
-    format!("{}: {e}", path.display())
-}
 
 /// A way that is drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,18 +43,6 @@ struct Raw {
     described: Result<Described, Omitted>,
     /// A bridge as it would be on the ground.
     span: Option<Described>,
-}
-
-/// When the file was cut, as its header says: seconds since 1970.
-pub fn snapshot(path: &Path) -> Result<i64, String> {
-    let blobs = BlobReader::from_path(path).map_err(|e| describe(path, e))?;
-    for blob in blobs {
-        let blob = blob.map_err(|e| describe(path, e))?;
-        if let BlobDecode::OsmHeader(header) = blob.decode().map_err(|e| describe(path, e))? {
-            return header.osmosis_replication_timestamp().ok_or_else(|| describe(path, "its header has no timestamp"));
-        }
-    }
-    Err(describe(path, "no header"))
 }
 
 /// Metres along a line of latitudes and longitudes, on the ellipsoid.

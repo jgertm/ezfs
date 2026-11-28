@@ -997,6 +997,20 @@ What is slow in a build or a test run is found, not guessed at.
   files: compare the hand-run output with the built one (`cmp`, `diff
   -rq`) before and after.
 
+**What is made again.** Bazel runs an asset's action again when the
+tool that makes it came out different, byte for byte, or its inputs
+did. A change to a crate that a tool does not use leaves the tool the
+same, and nothing is made again (checked: a function added to `road`
+recompiled three tools and reran no action). So the tools are cut by
+what they do: `//surveyor` is five tools from one source
+(`surveyor_map`, `_records`, `_bridge`, `_airport`, `_spans`) and
+`//modeller` two (`modeller_landmarks`, `modeller_spans`), each built
+from the files of its own commands (`surveyor/BUILD.bazel`). A change
+to how bridges are found compiles `surveyor_spans` (4 s) and finds
+them again (18 s); with one tool for every command it also cut three
+maps out of OpenStreetMap, counted the landmarks, and measured the
+Dumbarton, the airport and its lidar pictures again.
+
 What the tools share for their own speed is in `laps/` (phase timings,
 `parallel::map` over the cores in the items' order, maps keyed by a
 map's ids) and `mapfile/` (passes over an OpenStreetMap file, block by

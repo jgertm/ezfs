@@ -35,7 +35,7 @@ a database derived from OpenStreetMap, under its Open Database License.""",
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".pbf"]),
         "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_map", executable = True, cfg = "exec"),
     },
 )
 
@@ -63,7 +63,7 @@ osm_census = rule(
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".pbf"]),
         "bounds": attr.string_list(doc = "South, west, north and east edges, degrees."),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_map", executable = True, cfg = "exec"),
     },
 )
 
@@ -92,7 +92,7 @@ nbi_record = rule(
         "src": attr.label(mandatory = True, allow_single_file = [".txt"], doc = "A state's delimited file."),
         "year": attr.int(mandatory = True, doc = "The year of the inventory `src` is."),
         "structure": attr.string(mandatory = True, doc = "The structure number, item 8; blanks do not count."),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_records", executable = True, cfg = "exec"),
     },
 )
 
@@ -150,7 +150,7 @@ classify bridge decks.""",
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "step": attr.string(default = "5", doc = "Metres between sections."),
         "approach": attr.string(default = "50", doc = "Metres of road described before and after the deck."),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_bridge", executable = True, cfg = "exec"),
     },
 )
 
@@ -181,7 +181,7 @@ bridge_profile = rule(
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
         "survey": attr.string(mandatory = True),
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_bridge", executable = True, cfg = "exec"),
     },
 )
 
@@ -211,7 +211,7 @@ faa_airport = rule(
     attrs = {
         "src": attr.label(mandatory = True, allow_files = [".csv"], doc = "The tables of one cycle: APT_BASE.csv, APT_RWY.csv and APT_RWY_END.csv."),
         "ident": attr.string(mandatory = True, doc = "The FAA's identifier for the airport: PAO."),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_records", executable = True, cfg = "exec"),
     },
 )
 
@@ -249,7 +249,7 @@ heights by GEOID18.""",
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
         "survey": attr.string(mandatory = True, doc = "The lidar survey's name."),
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_airport", executable = True, cfg = "exec"),
     },
 )
 
@@ -280,7 +280,7 @@ airport_heights = rule(
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
         "survey": attr.string(mandatory = True),
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_airport", executable = True, cfg = "exec"),
     },
 )
 
@@ -315,7 +315,7 @@ lidar_pictures = rule(
         "cell": attr.string(default = "0.5", doc = "A pixel's side, m."),
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_airport", executable = True, cfg = "exec"),
     },
 )
 
@@ -363,7 +363,7 @@ and lidar measure it: `<name>.spans.json` (landmark/src/span.rs).""",
         "lidar": attr.label_list(allow_files = [".laz", ".las"], doc = "Lidar that classifies bridge decks, in NAD 83(2011) with NAVD 88 heights by GEOID18."),
         "survey": attr.string(doc = "The lidar survey's name."),
         "landmarks": attr.label_list(allow_files = [".json"], doc = "Measured bridges (`bridge`) that are landmarks of their own: every deck that carries one of their ways is left to them."),
-        "_surveyor": attr.label(default = "//surveyor", executable = True, cfg = "exec"),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_spans", executable = True, cfg = "exec"),
     },
 )
 
@@ -406,7 +406,7 @@ has the rules.""",
     attrs = {
         "spans": attr.label(mandatory = True, allow_single_file = [".json"], doc = "A `spans`."),
         "root": attr.string(default = "bridges.json"),
-        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_spans", executable = True, cfg = "exec"),
     },
 )
 
@@ -468,7 +468,7 @@ with what it rests on; and `entry`, `<name>.landmark.json`, for
         ),
         "terrain": attr.label(doc = "The terrain set (`terrain_tiles`) the page draws around it: the deck's ends are eased to the road on its ground."),
         "leaf_level": attr.int(doc = "The terrain set's finest level."),
-        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
     },
 )
 
@@ -521,7 +521,7 @@ which `road_tiles` cuts into the tiles of roads, where the terrain's shader draw
             default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
             doc = "How far each level of detail may be from the finest, m, finest first.",
         ),
-        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
     },
 )
 
@@ -549,6 +549,6 @@ landmark_index = rule(
     attrs = {
         "landmarks": attr.label_list(mandatory = True, providers = [LandmarkInfo]),
         "out": attr.string(default = "landmarks.json"),
-        "_modeller": attr.label(default = "//modeller", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
     },
 )

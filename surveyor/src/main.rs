@@ -1,16 +1,34 @@
+// One source for several tools (`BUILD.bazel`): each is built with the
+// `tool_*` settings of the commands it has, and holds nothing of the
+// others, so that a change to one command's code changes one tool and
+// only what that tool makes is made again. What a tool leaves out is
+// not dead code.
+#![cfg_attr(not(all(tool_map, tool_records, tool_bridge, tool_airport, tool_spans)), allow(dead_code, unused_imports))]
+
 //! Measures landmarks from source data. See `landmark/defs.bzl` for the
 //! rules that run it, and `landmark` for what it writes.
 
+#[cfg(tool_airport)]
 mod airport;
+#[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod axis;
+#[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod datum;
+#[cfg(tool_records)]
 mod faa;
+#[cfg(tool_airport)]
 mod grid;
+#[cfg(tool_airport)]
 mod pictures;
+#[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod lidar;
+#[cfg(any(tool_bridge, tool_airport))]
 mod measure;
+#[cfg(any(tool_records, tool_spans))]
 mod nbi;
+#[cfg(tool_map)]
 mod osm;
+#[cfg(tool_spans)]
 mod spans;
 
 use std::fs;
@@ -23,7 +41,9 @@ use landmark::osm::{Bounds, Extract};
 use landmark::profile::{MIN_RETURNS, Profile, Sample};
 use serde::Serialize;
 
+#[cfg(any(tool_bridge, tool_airport, tool_spans))]
 use axis::Axis;
+#[cfg(any(tool_bridge, tool_airport, tool_spans))]
 use datum::Nad83;
 
 #[derive(Parser)]
@@ -35,6 +55,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[cfg(tool_map)]
     /// Cut everything mapped in a box out of an OpenStreetMap file.
     OsmExtract {
         /// South, west, north and east edges, degrees: --bounds=37,-123,38,-122.
@@ -45,6 +66,7 @@ enum Command {
         /// An OpenStreetMap file, .osm.pbf.
         osm: PathBuf,
     },
+    #[cfg(tool_map)]
     /// Count what a region has mapped that could be a landmark.
     OsmCensus {
         /// South, west, north and east edges, degrees; the whole file without.
@@ -54,6 +76,7 @@ enum Command {
         out: PathBuf,
         osm: PathBuf,
     },
+    #[cfg(tool_records)]
     /// Find a bridge's record in a state's file of the National Bridge Inventory.
     NbiRecord {
         /// The inventory's year.
@@ -67,6 +90,7 @@ enum Command {
         /// A state's delimited file.
         inventory: PathBuf,
     },
+    #[cfg(tool_bridge)]
     /// Measure a girder bridge.
     Bridge {
         #[arg(long)]
@@ -105,6 +129,7 @@ enum Command {
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
     },
+    #[cfg(tool_records)]
     /// Find an airport's record in the FAA's airport data.
     FaaAirport {
         /// The FAA's identifier for it: PAO.
@@ -120,6 +145,7 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    #[cfg(tool_airport)]
     /// Measure an airport.
     Airport {
         /// The airport's record, from faa-airport.
@@ -140,6 +166,7 @@ enum Command {
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
     },
+    #[cfg(tool_airport)]
     /// The heights of a measured airport's runways in another survey.
     AirportHeights {
         /// The airport, from the airport command.
@@ -154,6 +181,7 @@ enum Command {
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
     },
+    #[cfg(tool_airport)]
     /// Pictures of what a lidar survey has of a place, to look at: how
     /// strongly the ground sends the pulse back, what stands on it and
     /// how each cell's returns are classified.
@@ -179,6 +207,7 @@ enum Command {
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
     },
+    #[cfg(tool_spans)]
     /// Every bridge deck of a region, as the map has it and as the
     /// terrain, the inventory and lidar measure it.
     Spans {
@@ -219,6 +248,7 @@ enum Command {
         /// The survey's files, LAS or LAZ: they must classify bridge decks.
         lidar: Vec<PathBuf>,
     },
+    #[cfg(tool_bridge)]
     /// The height of a measured bridge's deck in another survey.
     Profile {
         /// The bridge, from the bridge command.
@@ -268,12 +298,16 @@ fn lapped<T>(name: &str, value: T) -> T {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
+        #[cfg(tool_map)]
         Command::OsmExtract { bounds: edges, out, osm } => write(&out, &osm::extract(&osm, bounds(&edges)?)?),
+        #[cfg(tool_map)]
         Command::OsmCensus { bounds: edges, out, osm } => {
             let bounds = edges.as_deref().map(bounds).transpose()?;
             write(&out, &osm::census(&osm, bounds)?)
         }
+        #[cfg(tool_records)]
         Command::NbiRecord { year, structure, out, inventory } => write(&out, &nbi::record(&inventory, year, &structure)?),
+        #[cfg(tool_bridge)]
         Command::Bridge {
             name,
             osm,
@@ -341,7 +375,9 @@ fn run(command: Command) -> Result<(), String> {
             };
             write(&out, &bridge)
         }
+        #[cfg(tool_records)]
         Command::FaaAirport { ident, base, runways, ends, out } => write(&out, &faa::facility(&base, &runways, &ends, &ident)?),
+        #[cfg(tool_airport)]
         Command::Airport { record, osm, geoid18, survey, out, lidar } => {
             let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
             let extract = Extract::from_json(&read(&osm)?)?;
@@ -362,6 +398,7 @@ fn run(command: Command) -> Result<(), String> {
             laps::lap("measuring");
             write(&out, &measured)
         }
+        #[cfg(tool_airport)]
         Command::AirportHeights { airport, geoid18, survey, out, lidar } => {
             use landmark::airport::{Airport, Heights, RunwayHeights};
             let airport = Airport::from_json(&read(&airport)?)?;
@@ -392,6 +429,7 @@ fn run(command: Command) -> Result<(), String> {
                 .collect::<Result<Vec<_>, String>>()?;
             write(&out, &Heights { survey, crs, runways })
         }
+        #[cfg(tool_airport)]
         Command::LidarPictures { centre, reach, cell, geoid18, intensity, height, classes, lidar } => {
             let (&[lat, lon], &[east, north]) = (&centre[..], &reach[..]) else {
                 return Err("--centre is a latitude and a longitude, --reach metres east and north".into());
@@ -401,13 +439,14 @@ fn run(command: Command) -> Result<(), String> {
             let grid = grid::Grid::new(plan, [-east, -north, east, north], cell, &survey.returns);
             pictures::write(&grid, &intensity, &height, &classes)
         }
+        #[cfg(tool_spans)]
         Command::Spans { bounds: edges, jurisdiction, terrain, leaf_level, inventory, year, geoid18, survey, step, landmark, out, osm: map, lidar } => {
             let taken: Vec<i64> = landmark.iter().map(|path| Ok(Bridge::from_json(&read(path)?)?.sources.osm.ways)).collect::<Result<Vec<_>, String>>()?.concat();
             let region = bounds(&edges)?;
             let ground = landmark::ground::Ground::new(&terrain, leaf_level)?;
             let given = spans::Given {
                 osm: &map,
-                snapshot: osm::snapshot(&map)?,
+                snapshot: mapfile::snapshot_date(&map)?,
                 attribution: landmark::osm::ATTRIBUTION.to_string(),
                 jurisdiction: road::Jurisdiction::named(&jurisdiction)?,
                 region: source::Bounds { south: region.south, west: region.west, north: region.north, east: region.east },
@@ -426,6 +465,7 @@ fn run(command: Command) -> Result<(), String> {
             }
             write(&out, &spans)
         }
+        #[cfg(tool_bridge)]
         Command::Profile { bridge, geoid18, survey: survey_name, out, lidar } => {
             let bridge = Bridge::from_json(&read(&bridge)?)?;
             let points: Vec<Geodetic> = bridge.sections.iter().map(|s| geodesy::from_ecef(s.position())).collect();

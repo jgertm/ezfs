@@ -6,12 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use landmark::osm::{ATTRIBUTION, Bounds, Extract, Kind, Member, Node, Relation, Tags, Way};
-use osmpbf::{BlobDecode, BlobReader, Element, RelMemberType};
+use osmpbf::{Element, RelMemberType};
 use serde::Serialize;
-
-fn describe(path: &Path, e: impl std::fmt::Display) -> String {
-    format!("{}: {e}", path.display())
-}
 
 fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
     a.append(&mut b);
@@ -20,44 +16,6 @@ fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
 
 fn tags<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Tags {
     tags.map(|(k, v)| (k.to_string(), v.to_string())).collect()
-}
-
-/// When the file was cut, as its header says: seconds since 1970, as
-/// `2026-01-01T21:21:13Z`.
-pub fn snapshot(path: &Path) -> Result<String, String> {
-    let blobs = BlobReader::from_path(path).map_err(|e| describe(path, e))?;
-    for blob in blobs {
-        let blob = blob.map_err(|e| describe(path, e))?;
-        if let BlobDecode::OsmHeader(header) = blob.decode().map_err(|e| describe(path, e))? {
-            let seconds = header
-                .osmosis_replication_timestamp()
-                .ok_or_else(|| describe(path, "its header has no timestamp"))?;
-            return Ok(iso8601(seconds));
-        }
-    }
-    Err(describe(path, "no header"))
-}
-
-/// Seconds since 1970 as a date and time, UTC. The civil-from-days
-/// algorithm of Howard Hinnant, "chrono-Compatible Low-Level Date
-/// Algorithms", <https://howardhinnant.github.io/date_algorithms.html>.
-fn iso8601(seconds: i64) -> String {
-    let (days, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z.rem_euclid(146_097);
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let mp = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        second / 3600,
-        second / 60 % 60,
-        second % 60
-    )
 }
 
 /// Everything mapped in `bounds`: `landmark::osm` says what that is.
@@ -134,7 +92,7 @@ pub fn extract(path: &Path, bounds: Bounds) -> Result<Extract, String> {
 
     Ok(Extract {
         attribution: ATTRIBUTION.to_string(),
-        snapshot: snapshot(path)?,
+        snapshot: mapfile::snapshot_date(path)?,
         bounds,
         nodes,
         ways,
@@ -285,7 +243,7 @@ pub fn census(path: &Path, bounds: Option<Bounds>) -> Result<Census, String> {
         .collect();
     Ok(Census {
         attribution: ATTRIBUTION.to_string(),
-        snapshot: snapshot(path)?,
+        snapshot: mapfile::snapshot_date(path)?,
         bounds,
         tags: tags.into_iter().filter(|(key, _)| common.contains(key)).collect(),
     })
@@ -294,14 +252,6 @@ pub fn census(path: &Path, bounds: Option<Bounds>) -> Result<Census, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn seconds_become_dates() {
-        assert_eq!(iso8601(0), "1970-01-01T00:00:00Z");
-        assert_eq!(iso8601(951_782_400), "2000-02-29T00:00:00Z");
-        assert_eq!(iso8601(1_767_302_473), "2026-01-01T21:21:13Z");
-        assert_eq!(iso8601(-1), "1969-12-31T23:59:59Z");
-    }
 
     #[test]
     fn a_tower_with_a_height_is_counted_under_its_kind_and_under_all() {
