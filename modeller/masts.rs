@@ -18,15 +18,26 @@ struct Cli {
     path: Vec<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct Survey {
+    #[serde(flatten)]
+    array: mast_description::Array,
+    tripod: Option<mast_model::Tripod>,
+}
+
 fn main() -> Result<(), String> {
     let Cli { survey, entry, tolerances, out, path } = Cli::parse();
-    let array: mast_description::Array =
-        serde_json::from_slice(&fs::read(&survey).map_err(|e| format!("{}: {e}", survey.display()))?).map_err(|e| e.to_string())?;
+    let source = fs::read(&survey).map_err(|e| format!("{}: {e}", survey.display()))?;
+    let Survey { array, tripod } = serde_json::from_slice(&source).map_err(|e| e.to_string())?;
     if tolerances.len() != out.len() || out.len() != path.len() || tolerances[0] <= 0.0 || tolerances.windows(2).any(|w| w[1] <= w[0]) {
         return Err("mast levels need increasing positive tolerances and matching output paths".into());
     }
     let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
-        let model = landmark_format::occlusion::bake(&mast_model::model(&array, tolerance));
+        let mut geometry = mast_model::model(&array, tolerance);
+        if let Some(tower) = &tripod {
+            tower.add(&mut geometry, array.plan);
+        }
+        let model = landmark_format::occlusion::bake(&geometry);
         let bytes = model.encode();
         fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;
         let mesh = model.mesh();
@@ -55,7 +66,8 @@ fn main() -> Result<(), String> {
     let extent = (high - low) / 2.0;
     let radius = extent.length();
     let tile = index::owner(centre, radius);
-    let thickness = array.masts.iter().map(|m| m.foot - m.ground).fold(0.0, f64::max);
+    let tripod_width = tripod.as_ref().map_or(0.0, mast_model::Tripod::thickness);
+    let thickness = array.masts.iter().map(|m| m.foot - m.ground).fold(tripod_width, f64::max);
     let entry_data = Entry {
         name: array.name,
         attribution: vec![array.attribution],

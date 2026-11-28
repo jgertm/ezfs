@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2386620,
+  "triangles": 2386650,
   "draw_calls": 257,
   "memory_mib": 320,
   "bytes_written": 157861896,
-  "overdraw": 1.424,
-  "fragment_operations": 5114960338,
+  "overdraw": 1.425,
+  "fragment_operations": 5115006418,
   "shadow_triangles": 24308,
   "shadow_draw_calls": 8,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 244,
-      "triangles": 2362307,
+      "triangles": 2362337,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -292,7 +292,7 @@
       "pass": "scene",
       "operations": 50,
       "texture_reads": 0,
-      "coverage": 0.126,
+      "coverage": 0.127,
       "work": 50.0
     },
     {

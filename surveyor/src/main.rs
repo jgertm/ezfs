@@ -558,6 +558,7 @@ fn run(command: Command) -> Result<(), String> {
             #[serde(untagged)]
             enum Position {
                 Tower([f64; 3]),
+                Installed { lighting: char, fixtures: Vec<(lights::Fixture, [f64; 3])> },
                 Cable { on_cable: [f64; 3] },
                 Retired { retired: String },
             }
@@ -584,6 +585,17 @@ fn run(command: Command) -> Result<(), String> {
                 }
                 if let Some(position) = tops.remove(&obstacle.number) {
                     let top = match position {
+                        Position::Installed { lighting, fixtures: installed } => {
+                            if lighting != obstacle.lighting || installed.is_empty() {
+                                return Err(format!("installation does not match FAA lighting of {}", obstacle.number));
+                            }
+                            let phase = levels.first().ok_or("installation on unlit obstacle")?.phase;
+                            fixtures.extend(installed.into_iter().map(|(fixture, at)| lights::Light {
+                                what: format!("obstruction, {} {}", obstacle.number, obstacle.kind),
+                                at, ground: false, mount: 0., facing: 0., phase, fixture,
+                            }));
+                            continue;
+                        }
                         Position::Tower(point) => point,
                         Position::Cable { on_cable } => {
                             levels.truncate(1);

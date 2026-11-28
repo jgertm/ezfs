@@ -1,0 +1,8 @@
+{
+  "name": "Sutro Tower",
+  "platforms": 5,
+  "paint": ["#bf4e3b", "#e9e9df"],
+  "obstacle": "06-000120",
+  "leg_lights_ft": [262, 569, 769],
+  "outrigger_lights_ft": 750
+}

@@ -8,6 +8,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "sutro_map": "37.7544,-122.4535,37.7564,-122.4515",
         "alcatraz_map": "37.824,-122.427,37.830,-122.419",
         "palace_map": "37.8001,-122.4514,37.8054,-122.4452",
         "apple_park_map": "37.328,-122.013,37.339,-122.004",
@@ -115,6 +116,7 @@ landmark_index(
     landmarks = [
         ":dumbarton",
         ":kgo",
+        ":sutro",
         ":apple_park",
         ":salesforce_tower",
         ":transamerica_pyramid",
@@ -147,7 +149,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
+    positions = [":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
     bounds = [
         "36.5625",
         "-123.046875",
@@ -562,6 +564,36 @@ rust_test(
     srcs = ["palace_test.rs"],
     data = [":landmarks", ":palace.survey.json", "//assets/terrain:bay_area"],
     deps = ["//geodesy", "//landmark", "//terrain", "@crates//:serde_json"],
+    edition = "2024",
+    size = "small",
+)
+
+osm_extract(name = "sutro_map")
+
+# Exterior shape from the mapped tower and the 2010 Golden Gate scan.
+# The operator's Winter 2021 newsletter specifies the upgraded lights.
+# https://www.sutrotower.com/s/Winter-2021-Sutro-Tower-newsletter.pdf
+genrule(
+    name = "sutro_survey",
+    srcs = [":sutro_map", "sutro.json", "@noaa_lidar//:golden_2010_sutro", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["sutro.survey.json", "sutro.positions.json"],
+    tools = ["//surveyor:surveyor_tripods"],
+    cmd = "$(location //surveyor:surveyor_tripods) --map $(location :sutro_map) --site $(location sutro.json) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $(location sutro.survey.json) --positions $(location sutro.positions.json) $(locations @noaa_lidar//:golden_2010_sutro)",
+    tags = ["cpu:8"],
+)
+
+lattice_masts(
+    name = "sutro",
+    survey = ":sutro.survey.json",
+    tolerances = ["0.4", "5.0", "12.0"],
+    tags = ["cpu:8"],
+)
+
+rust_test(
+    name = "sutro_test",
+    srcs = ["sutro_test.rs"],
+    data = [":landmarks", ":obstacles", "//assets/geoid:egm2008"],
+    deps = ["//geodesy", "//landmark", "//lights", "//terrain", "@crates//:glam"],
     edition = "2024",
     size = "small",
 )

@@ -26,3 +26,7 @@ path = "src/rotundas.rs"
 [[bin]]
 name = "surveyor_arcades"
 path = "src/arcades.rs"
+
+[[bin]]
+name = "surveyor_tripods"
+path = "src/tripods.rs"

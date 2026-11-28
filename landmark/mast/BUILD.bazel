@@ -3,12 +3,14 @@ load("@rules_rust//rust:defs.bzl", "rust_library")
 rust_library(
     name = "mast",
     crate_name = "mast_model",
-    srcs = ["lib.rs"],
+    srcs = ["lib.rs", "tripod.rs"],
+    crate_root = "lib.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
         "//landmark/mast/description",
         "@crates//:glam",
+        "@crates//:serde",
     ],
 )

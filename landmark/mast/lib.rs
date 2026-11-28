@@ -1,4 +1,6 @@
 //! Builds the marked legs and bracing of a surveyed triangular mast.
+mod tripod;
+pub use tripod::Tripod;
 use glam::DVec3;
 use landmark_format::{
     index,

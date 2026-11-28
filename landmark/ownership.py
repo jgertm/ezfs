@@ -19,8 +19,9 @@ def main():
     elif args.kind == "bridge":
         ways = [way["id"] for way in survey["ways"]]
     elif args.kind == "masts":
-        # Each mast is mapped as a node.
-        ways = []
+        # KGO stands for three nodes. Other masts have mapped footprints and parts.
+        ways = survey.get("osm_ways", [])
+        relations = survey.get("osm_relations", [])
     else:
         ways = survey["osm_ways"]
         relations = survey["osm_relations"]

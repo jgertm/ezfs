@@ -2195,6 +2195,13 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Sutro Tower.** The three antenna silhouettes and the legs and platforms
+  follow the June 2010 scan. It predates the antenna replacements. The model
+  uses regular lattice panels where the scan cannot resolve individual members.
+  It omits the small dishes and antenna stays. The leg paint follows mapped
+  bands. Paint on the three antennas follows the FAA alternating-band rule.
+  The lights follow the installation approved in 2020.
+
 - **Palace of Fine Arts.** The rotunda has its eight open arches and the
   colonnades follow their mapped lintels. Fluting, capitals, sculptures,
   and trees are unresolved. The shaft widths and planter corner offsets are
@@ -2238,8 +2245,8 @@ hidden in the code: the module named says the same.
   gabled, hipped and pyramidal are drawn flat; a pitched roof is drawn on
   outlines of four nearly square corners only; `min_height`, the height
   a part of a building begins above the ground, is not read, so a part
-  stands from the ground. Towers and masts mapped as buildings (Sutro
-  Tower) are left out until a landmark draws them. Buildings the terrain
+  stands from the ground. Landmarks supply mapped towers and masts such as
+  Sutro Tower. Buildings the terrain
   has over water, on piers and houseboats, are left out. Walls see the
   whole sky: no light is baked between them, so a street canyon is too
   bright. Lit windows are a fixed share all night. A building's light at
@@ -3658,6 +3665,26 @@ the height of the terrain the page draws there at its finest
 (`Plan::ends`, read from the built tiles by `girder_bridge`'s
 `terrain`): the roadway meets the road on the causeway in height as
 well as in plan, where it stood 0.2 to 0.4 m off before.
+
+### Sutro Tower
+
+The 2010 Golden Gate lidar covers this hill beyond the 2025 Bay–Delta scan.
+The surveyor reads one 65 MB tile, converts its NAD83(NSRS2007) horizontal
+coordinates with NADCON5 and its NAVD88 elevations with GEOID18, then fits
+the exterior in a WGS 84 tangent plane. Three separate clusters of high
+returns locate the antenna tips. The five concentrations of returns across the
+legs locate the platforms 56.6, 116.6, 169.6, 198.6 and 232.6 m above the
+mean foot. The highest tip is 297.71 m above the feet. The owner gives
+977 ft (297.79 m). The relation for the tower, its outline and its parts
+supply the ownership file and the mapped leg colours. [Owner's dimensions
+and photographs](https://www.sutrotower.com/about).
+
+The regional obstacle set places the 18 installed lights for FAA record
+06-000120. Three medium-intensity lights at the tips and nine high-intensity
+lights on the legs flash white by day and red at night. Six steady red lights
+mark the upper platform extensions at night. The installation uses the
+regional layer's day and night photometry and clock.
+[Operator's Winter 2021 report](https://www.sutrotower.com/s/Winter-2021-Sutro-Tower-newsletter.pdf).
 
 ### KGO towers
 

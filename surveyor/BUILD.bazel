@@ -215,3 +215,12 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS,
 )
+
+rust_binary(
+    name = "surveyor_tripods",
+    srcs = ["src/tripods.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
+    crate_root = "src/tripods.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + ["@crates//:tiff"],
+)

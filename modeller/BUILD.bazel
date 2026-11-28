@@ -73,6 +73,7 @@ rust_binary(
         "//laps",
         "@crates//:clap",
         "@crates//:glam",
+        "@crates//:serde",
         "@crates//:serde_json",
     ],
 )

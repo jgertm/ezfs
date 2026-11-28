@@ -1195,6 +1195,7 @@ dependencies = [
  "glam",
  "landmark_format",
  "mast_description",
+ "serde",
 ]
 
 [[package]]

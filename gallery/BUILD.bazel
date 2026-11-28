@@ -1109,6 +1109,18 @@ name = "golden-gate-marine",
             time = "15:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "sutro-tower",
+            title = "Sutro Tower above the Castro",
+            about = "The three striped legs, upper platforms and separate antennas seen from the northwest.",
+            lat = 37.7594,
+            lon = -122.4565,
+            agl = 260,
+            heading = 145,
+            pitch = -4,
+            time = "20:00:00.23",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

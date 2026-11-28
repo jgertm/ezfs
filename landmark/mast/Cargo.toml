@@ -10,3 +10,4 @@ path = "lib.rs"
 glam = { workspace = true }
 landmark_format = { path = "../format" }
 mast_description = { path = "description" }
+serde = { workspace = true }
