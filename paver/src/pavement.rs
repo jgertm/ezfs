@@ -20,7 +20,7 @@
 //! sample spacing is at most twice its size (the square root of its
 //! area), and fades as a road does before the level above it would be
 //! drawn instead (`road::rules`); a mark is in the levels whose spacing
-//! is at most sixteen times its longer side, the share of a pixel that
+//! is at most sixteen times the square root of its area, the share of a pixel that
 //! level's smallest pixels can show. Both are in the finest level
 //! whatever their size.
 
@@ -160,7 +160,10 @@ pub fn cut(pavement: &Pavement, level: u8, leaf: u8, region: &Region) -> HashMap
     }
     for mark in &pavement.marks {
         let longer = mark.longer();
-        let min_level = first_level(16.0 * longer, region.root_level, leaf).min(leaf);
+        // Thin taxiway stripes can be many pixels long while covering only a
+        // fraction of one pixel in total. Bound their projected coverage.
+        let size = (landmark::pavement::twice_area(&mark.corners) / 2.0).sqrt();
+        let min_level = first_level(16.0 * size, region.root_level, leaf).min(leaf);
         let Some(coarsest) = (0..=deepest).find(|&depth| grid::tolerance(level, depth) <= longer) else {
             continue;
         };

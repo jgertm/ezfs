@@ -35,7 +35,8 @@
 //!
 //! The record and the lidar are in the public domain; whatever comes
 //! from OpenStreetMap makes the file a database under its Open Database
-//! License (`attribution`). `runways`, `pavement`, `elevation` and
+//! License (`attribution`). Mapped aprons and taxiways can contribute to pavement.
+//! `runways`, `elevation` and
 //! `reference` hold nothing of OpenStreetMap's but `runways[].mapped`.
 
 use glam::{DVec2, DVec3};

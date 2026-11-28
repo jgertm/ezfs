@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2032429,
+  "triangles": 2033097,
   "draw_calls": 240,
   "memory_mib": 269,
   "bytes_written": 157861896,
-  "overdraw": 1.483,
-  "fragment_operations": 9324427320,
+  "overdraw": 1.482,
+  "fragment_operations": 9324381240,
   "shadow_triangles": 33294,
   "shadow_draw_calls": 6,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 229,
-      "triangles": 1999130,
+      "triangles": 1999798,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -292,7 +292,7 @@
       "pass": "scene",
       "operations": 50,
       "texture_reads": 0,
-      "coverage": 0.004,
+      "coverage": 0.003,
       "work": 50.0
     },
     {
@@ -322,7 +322,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.44,
+      "gpu_ms": 8.45,
       "screen_gpu_ms": 14.59,
       "screen": [
         1920,

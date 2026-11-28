@@ -14,7 +14,7 @@ mod airport;
 mod axis;
 #[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts))]
 mod datum;
-#[cfg(tool_obstacles)]
+#[cfg(any(tool_obstacles, tool_airport))]
 mod dof;
 #[cfg(tool_records)]
 mod faa;
@@ -200,6 +200,13 @@ enum Command {
         survey: String,
         #[arg(long)]
         out: PathBuf,
+        /// Published width used with mapped taxiway centrelines and apron outlines.
+        #[arg(long)]
+        taxiway_width_ft: Option<f64>,
+        #[arg(long, requires = "beacon_obstacle")]
+        obstacles: Option<PathBuf>,
+        #[arg(long, requires = "obstacles")]
+        beacon_obstacle: Option<String>,
         /// The survey's files, LAS or LAZ.
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
@@ -469,7 +476,7 @@ fn run(command: Command) -> Result<(), String> {
         #[cfg(tool_records)]
         Command::FaaAirport { ident, base, runways, ends, out } => write(&out, &faa::facility(&base, &runways, &ends, &ident)?),
         #[cfg(tool_airport)]
-        Command::Airport { record, osm, geoid18, survey, out, lidar } => {
+        Command::Airport { record, osm, geoid18, survey, out, lidar, taxiway_width_ft, obstacles, beacon_obstacle } => {
             let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
             let extract = Extract::from_json(&read(&osm)?)?;
             let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
@@ -484,7 +491,25 @@ fn run(command: Command) -> Result<(), String> {
             }
             let grid = grid::Grid::new(plan, bounds, airport::CELL, &returns.returns);
             laps::lap("the grid");
-            let given = airport::Given { facility, extract: &extract, geoid18: &geoid, survey };
+            let beacon = if let (Some(file), Some(id)) = (obstacles, beacon_obstacle) {
+                let text = read(&file)?;
+                let line = text.lines().find(|line| line.starts_with(&id)).ok_or(format!("missing beacon obstacle {id}"))?;
+                Some(
+                    dof::parse(line)?
+                        .filter(|o| o.verified && o.number == id)
+                        .ok_or(format!("unverified beacon obstacle {id}"))?,
+                )
+            } else {
+                None
+            };
+            let given = airport::Given {
+                facility,
+                extract: &extract,
+                geoid18: &geoid,
+                survey,
+                taxiway_width: taxiway_width_ft.map(|ft| ft * 0.3048),
+                beacon,
+            };
             let measured = airport::measure(given, plan, reference, &grid, returns.crs, returns.returns.len() as u64)?;
             laps::lap("measuring");
             write(&out, &measured)

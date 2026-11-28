@@ -29,6 +29,7 @@ TOOLS = {
     # airport, airport-heights, lidar-pictures
     "airport": [
         "airport.rs",
+        "dof.rs",
         "axis.rs",
         "datum.rs",
         "grid.rs",

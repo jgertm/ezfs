@@ -223,12 +223,17 @@ def _airport_impl(ctx):
     args.add("--osm", ctx.file.osm)
     args.add("--geoid18", ctx.file.geoid18)
     args.add("--survey", ctx.attr.survey)
+    if ctx.attr.taxiway_width_ft:
+        args.add("--taxiway-width-ft", ctx.attr.taxiway_width_ft)
+    if ctx.file.obstacles:
+        args.add("--obstacles", ctx.file.obstacles)
+        args.add("--beacon-obstacle", ctx.attr.beacon_obstacle)
     args.add("--out", out)
     args.add_all(ctx.files.lidar)
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
-        inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar,
+        inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar + ctx.files.obstacles,
         outputs = [out],
         mnemonic = "MeasureAirport",
         progress_message = "Measuring %{label}",
@@ -244,6 +249,9 @@ and how tall the buildings are, the map where the taxiways, buildings
 and fixed objects are. The lidar must be in NAD 83(2011) with NAVD 88
 heights by GEOID18.""",
     attrs = {
+        "taxiway_width_ft": attr.string(),
+        "beacon_obstacle": attr.string(),
+        "obstacles": attr.label(allow_single_file = True),
         "record": attr.label(mandatory = True, allow_single_file = [".json"], doc = "The airport's `faa_airport`."),
         "osm": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `osm_extract` with the airport in it."),
         "lidar": attr.label_list(mandatory = True, allow_files = [".laz", ".las"]),

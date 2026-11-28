@@ -838,12 +838,29 @@ fn standing(grid: &Grid, p: DVec2) -> (Option<f64>, Option<f64>) {
     (median(ground), top)
 }
 
+/// Fill cells inside a mapped apron or published taxiway strip. Visit
+/// only its bounding rectangle and keep classified buildings clear.
+fn fill(grid: &Grid, mask: &mut Mask, points: &[DVec2], margin: f64, contains: impl Fn(DVec2) -> bool) {
+    let lo = points.iter().copied().fold(DVec2::splat(f64::INFINITY), DVec2::min) - DVec2::splat(margin);
+    let hi = points.iter().copied().fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max) + DVec2::splat(margin);
+    for r in ((lo.y - grid.south) / grid.cell).floor() as usize..(((hi.y - grid.south) / grid.cell).ceil() as usize).min(grid.rows) {
+        for c in ((lo.x - grid.west) / grid.cell).floor() as usize..(((hi.x - grid.west) / grid.cell).ceil() as usize).min(grid.columns) {
+            let i = r * grid.columns + c;
+            if grid.cells[i].building == 0 && contains(DVec2::from(grid.middle(c, r))) {
+                mask.cells[i] = true;
+            }
+        }
+    }
+}
+
 /// What the measuring is given.
 pub struct Given<'a> {
     pub facility: Facility,
     pub extract: &'a Extract,
     pub geoid18: &'a Source,
     pub survey: String,
+    pub taxiway_width: Option<f64>,
+    pub beacon: Option<crate::dof::Obstacle>,
 }
 
 /// The plan of an airport and the rectangle of it to measure: the
@@ -872,7 +889,7 @@ fn aerodrome<'a>(extract: &'a Extract, facility: &Facility) -> Option<&'a Way> {
 }
 
 pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: String, returns: u64) -> Result<Airport, String> {
-    let Given { facility, extract, geoid18, survey: survey_name } = given;
+    let Given { facility, extract, geoid18, survey: survey_name, taxiway_width, beacon } = given;
     let height = reference.height;
     let boundary = aerodrome(extract, &facility).map(|way| way_line(extract, &plan, way, height)).transpose()?.and_then(outline);
     let mut runways = runways(&facility, &plan, geoid18)?;
@@ -899,7 +916,37 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     }
     let within = |p: DVec2| boundary.as_ref().map_or(grid.index(p.x, p.y).is_some(), |outline| airport::inside(outline, p));
 
-    let taxiways = taxiways(extract, &plan, height, grid, &paved.mask)?;
+    let aprons: Vec<_> = extract
+        .ways
+        .iter()
+        .filter(|way| way.tags.get("aeroway").is_some_and(|v| v == "apron"))
+        .filter_map(|way| outline(way_line(extract, &plan, way, height).ok()?))
+        .collect();
+    let mut taxiways = taxiways(extract, &plan, height, grid, &paved.mask)?;
+    if let Some(width) = taxiway_width {
+        if !width.is_finite() || width <= 0. {
+            return Err("expected a positive published taxiway width".into());
+        }
+        for apron in &aprons {
+            let points: Vec<_> = apron.iter().copied().map(DVec2::from_array).collect();
+            fill(grid, &mut paved.mask, &points, 0., |p| airport::inside(apron, p));
+        }
+        for taxi in taxiways.iter_mut().filter(|t| t.kind == TaxiwayKind::Taxiway) {
+            let width = *taxi.width.get_or_insert(width);
+            for segment in taxi.line.windows(2) {
+                let a = DVec2::from_array(segment[0]);
+                let b = DVec2::from_array(segment[1]);
+                let d = b - a;
+                if d.length_squared() == 0. {
+                    continue;
+                }
+                fill(grid, &mut paved.mask, &[a, b], width / 2., |p| {
+                    let nearest = a + d * ((p - a).dot(d) / d.length_squared()).clamp(0., 1.);
+                    nearest.distance_squared(p) <= (width / 2.).powi(2)
+                });
+            }
+        }
+    }
     let node_xy = |lat: f64, lon: f64| mapped(&plan, lat, lon, height);
     let tagged = |key: &'static str, value: &'static str| extract.nodes.iter().filter(move |n| n.tags.get(key).is_some_and(|v| v == value));
     let nearest_line = |p: DVec2, lines: &mut dyn Iterator<Item = Vec<DVec2>>| -> Option<usize> {
@@ -964,6 +1011,25 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     let unplaced = |kind: &str| Object { kind: kind.into(), xy: None, ground: None, top: None, source: record.clone() };
     if facility.wind_indicator.is_some() && !objects.iter().any(|o| o.kind == "windsock") {
         objects.push(unplaced("windsock"));
+    }
+    if let Some(obstacle) = beacon {
+        let xy = node_xy(obstacle.lat, obstacle.lon);
+        let (ground, top) = standing(grid, xy);
+        let ground = ground.ok_or("no ground returns at the published beacon position")?;
+        // The obstacle's height is above local ground, independent of a
+        // vertical datum. A narrow pole can fall between lidar pulses.
+        let top = top.filter(|z| (z - ground - obstacle.agl).abs() < 3.).unwrap_or(ground + obstacle.agl);
+        objects.retain(|o| o.kind != "beacon");
+        objects.push(Object {
+            kind: "beacon".into(),
+            xy: Some(xy.to_array()),
+            ground: Some(ground),
+            top: Some(top),
+            source: format!(
+                "FAA Digital Obstacle File {}, verified tower supporting the charted airport beacon",
+                obstacle.number
+            ),
+        });
     }
     if facility.beacon.is_some() && !objects.iter().any(|o| o.kind == "beacon") {
         objects.push(unplaced("beacon"));
@@ -1042,12 +1108,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         pavement_tolerance: TOLERANCE,
         runways,
         taxiways,
-        aprons: extract
-            .ways
-            .iter()
-            .filter(|way| way.tags.get("aeroway").is_some_and(|v| v == "apron"))
-            .filter_map(|way| outline(way_line(extract, &plan, way, height).ok()?))
-            .collect(),
+        aprons,
         holding_positions,
         parking_positions: tagged("aeroway", "parking_position").map(|n| node_xy(n.lat, n.lon)).filter(|p| within(*p)).map(|p| p.to_array()).collect(),
         buildings,

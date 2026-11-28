@@ -536,6 +536,36 @@ const EDGE_MOUNT: f64 = 0.35;
 const PAPI_MOUNT: f64 = 0.6;
 const REIL_MOUNT: f64 = 0.8;
 
+// FAA AC 150/5340-30J figure A-16, radius and maximum arc in feet.
+fn taxi_light_spacing(radius: f64) -> f64 {
+    let table = [
+        (15., 20.),
+        (25., 27.),
+        (50., 35.),
+        (75., 40.),
+        (100., 50.),
+        (150., 55.),
+        (200., 60.),
+        (250., 70.),
+        (300., 80.),
+        (400., 95.),
+        (500., 110.),
+        (600., 130.),
+        (700., 145.),
+        (800., 165.),
+        (900., 185.),
+        (1000., 200.),
+    ];
+    let radius = radius / FOOT;
+    for pair in table.windows(2) {
+        let [(a, x), (b, y)] = [pair[0], pair[1]];
+        if radius <= b {
+            return FOOT * (x + (y - x) * ((radius - a) / (b - a)).max(0.));
+        }
+    }
+    200. * FOOT
+}
+
 fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
     let mut out = Vec::new();
     let mut light = |kind: &str, runway: Option<&str>, xy: DVec2, facing: f64, mount: f64, fixture: lights::Fixture, colour: &str, source: String| {
@@ -597,6 +627,27 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
                 }
             }
             if let (Some(code), Some(angle), Some(height)) = (&end.glide_slope_indicator, end.glide_angle, end.threshold_crossing_height) {
+                // FAA JO 6850.2C, appendix E, figures E-1 and E-3 and
+                // paragraphs 5, 7 and 8: the VASI bars are along the
+                // runway. The crossing height locates their midpoint.
+                if matches!(code.as_str(), "V2L" | "V2R") {
+                    let middle = threshold + height / angle.to_radians().tan();
+                    let side = if code.ends_with('R') { 1. } else { -1. };
+                    for (distance, aim) in [(-350. * FOOT, angle - 0.5), (350. * FOOT, angle)] {
+                        let xy = from_end.at(middle + distance, side * (half + 50. * FOOT));
+                        light(
+                            "glide_slope_indicator",
+                            Some(&end.id),
+                            xy,
+                            azimuth(-from_end.along),
+                            PAPI_MOUNT,
+                            lights::Fixture::Papi { aim: aim as f32 },
+                            "white above the path, red below",
+                            "two-bar VASI, FAA JO 6850.2C appendix E; angles and midpoint from NASR".into(),
+                        );
+                    }
+                    continue;
+                }
                 let boxes = code.chars().find_map(|c| c.to_digit(10)).unwrap_or(2) as usize;
                 // Aims from the box nearest the runway, minutes of arc
                 // about the glide path, and which is the lowest
@@ -621,29 +672,65 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             station > -60.0 && station < r.line().length + 60.0 && offset.abs() < plan.width.value / 2.0 + 15.0
         })
     };
+    let mut blue_positions = Vec::<DVec2>::new();
     for taxiway in airport.taxiways.iter().filter(|t| t.kind == crate::airport::TaxiwayKind::Taxiway) {
-        let (Some(width), offset) = (taxiway.width, taxiway.offset.unwrap_or(0.0)) else { continue };
+        let (Some(width), offset) = (taxiway.width, taxiway.offset.unwrap_or(0.0)) else {
+            continue;
+        };
         let edge = width / 2.0 + 2.0 * FOOT;
-        for piece in taxiway.line.windows(2) {
-            let (a, b) = (DVec2::from_array(piece[0]), DVec2::from_array(piece[1]));
-            let length = a.distance(b);
-            if length < 1.0 {
+        let points: Vec<_> = taxiway.line.iter().copied().map(DVec2::from_array).collect();
+        // Space by distance travelled, independent of how densely OSM
+        // samples a curve. The tangent turns through ds/r radians; use
+        // the table's tighter spacing on a bend than on a straight.
+        let mut lengths = vec![0.0; points.len()];
+        let mut intervals = vec![0.0; points.len()];
+        for (i, w) in points.windows(2).enumerate() {
+            let d = w[1] - w[0];
+            let length = d.length();
+            let radius = if i == 0 || length == 0.0 {
+                f64::INFINITY
+            } else {
+                let previous = w[0] - points[i - 1];
+                (length + previous.length()) / (2.0 * previous.angle_to(d).abs())
+            };
+            let spacing = taxi_light_spacing((radius - edge).max(0.0));
+            intervals[i + 1] = intervals[i] + length / spacing;
+            lengths[i + 1] = lengths[i] + length;
+        }
+        let Some(&total) = intervals.last() else { continue };
+        if total <= 0.0 {
+            continue;
+        }
+        let way_length = *lengths.last().unwrap();
+        let straight_min = if way_length > 50. * FOOT && way_length <= 200. * FOOT { 2 } else { 1 };
+        let count = (total.ceil() as usize).max(straight_min);
+        for n in 0..=count {
+            let position = total * n as f64 / count as f64;
+            let i = intervals.partition_point(|&s| s <= position).saturating_sub(1).min(points.len() - 2);
+            let length = lengths[i + 1] - lengths[i];
+            if length <= 0.0 {
                 continue;
             }
-            let along = (b - a) / length;
+            let along = (points[i + 1] - points[i]) / length;
             let right = DVec2::new(along.y, -along.x);
-            let count = (length / (200.0 * FOOT)).ceil().max(1.0) as usize + 1;
-            for n in 0..count {
-                let at = a + along * (length * n as f64 / (count - 1) as f64) + right * offset;
-                for side in [-1.0, 1.0] {
-                    let xy = at + right * side * edge;
-                    // Not where the pavement goes on: at a junction, by
-                    // an apron, on or beside a runway.
-                    if paved(xy) || on_runway(xy) {
-                        continue;
-                    }
-                    light("taxiway_edge", None, xy, azimuth(along), EDGE_MOUNT, lights::Fixture::TaxiwayEdge, "blue", format!("{LIGHTING} 2.5 and table 2-1, along OpenStreetMap way {}: rule", taxiway.way));
+            let at = points[i].lerp(points[i + 1], (position - intervals[i]) / (intervals[i + 1] - intervals[i])) + right * offset;
+            for side in [-1.0, 1.0] {
+                let xy = at + right * side * edge;
+                // Adjoining map ways can share an end. One fixture there.
+                if paved(xy) || on_runway(xy) || blue_positions.iter().any(|p| p.distance_squared(xy) < 1.0) {
+                    continue;
                 }
+                blue_positions.push(xy);
+                light(
+                    "taxiway_edge",
+                    None,
+                    xy,
+                    azimuth(along),
+                    EDGE_MOUNT,
+                    lights::Fixture::TaxiwayEdge,
+                    "blue",
+                    format!("{LIGHTING} 2.5 and table 2-1, along OpenStreetMap way {}: rule", taxiway.way),
+                );
             }
         }
     }
@@ -659,7 +746,7 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             height: object.top,
             fixture: lights::Fixture::Beacon,
             colour: "white and green, alternating".into(),
-            source: format!("{source}; at the top the lidar saw: measured"),
+            source: format!("{source}; at the surveyed top"),
         });
     }
     out
@@ -670,12 +757,9 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         .runways
         .iter()
         .map(|runway| {
-            // The published width, unless the lidar's pavement is
-            // narrower: markings are laid out on what is there.
-            let width = match &runway.surveyed {
-                Some(s) if s.width < runway.width - 0.5 => measured(s.width, "the pavement's width in the lidar"),
-                _ => inventory(runway.width, "the record's width"),
-            };
+            // Intensity distinguishes the dark strip at San Carlos, while
+            // the published operational width includes its pale margins.
+            let width = inventory(runway.width, "the FAA runway record's width");
             let ends = [end_plan(runway, 0, width.value)?, end_plan(runway, 1, width.value)?];
             let length = runway.line().length;
             let precision = ends.iter().any(|e| e.category.value == "precision");

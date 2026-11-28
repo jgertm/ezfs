@@ -1,73 +1,28 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "aerodrome", "airport", "airport_heights", "faa_airport", "lidar_pictures", "osm_extract")
+load("//landmark:defs.bzl", "airport_heights", "lidar_pictures")
 
-# Palo Alto Airport (KPAO), where every flight starts: the second kind
-# of landmark, and the case the airport pipeline was made on.
+load(":defs.bzl", "airport_landmark")
 
-# Everything mapped on and around it.
-osm_extract(
-    name = "kpao_map",
-    src = "@openstreetmap//:norcal",
-    bounds = [
-        "37.452",
-        "-122.124",
-        "37.469",
-        "-122.105",
-    ],
-)
-
-# Its record in the FAA's airport data.
-faa_airport(
-    name = "kpao_record",
-    src = "@faa_nasr//:apt",
-    ident = "PAO",
-)
-
-# The airport as measured.
-airport(
-    name = "kpao_airport",
-    geoid18 = "@geoids//:geoid18",
-    lidar = ["@noaa_lidar//:sf_bay_2025_palo_alto"],
-    osm = ":kpao_map",
-    record = ":kpao_record",
-    survey = "sf_bay_2025",
-    visibility = ["//visibility:public"],
-)
-
-# What is drawn of it, and where flights start: landmark/src/aerodrome.rs.
-aerodrome(
+airport_landmark(
     name = "kpao",
-    airport = ":kpao_airport",
-    visibility = ["//visibility:public"],
+    ident = "PAO",
+    bounds = ["37.452", "-122.124", "37.469", "-122.105"],
+    lidar = "@noaa_lidar//:sf_bay_2025_palo_alto",
+    survey = "sf_bay_2025",
 )
 
-# The description with what it leaves open filled by rules.
-filegroup(
-    name = "kpao_plan",
-    srcs = [":kpao"],
-    output_group = "plan",
-)
-
-# Its pavement and the paint on it, which the roads' tiles carry.
-filegroup(
-    name = "kpao_pavement",
-    srcs = [":kpao"],
-    output_group = "pavement",
-    visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "kpao_entry",
-    srcs = [":kpao"],
-    output_group = "entry",
-)
-
-# The runways flights start from, as the page fetches them.
-filegroup(
-    name = "kpao_runways",
-    srcs = [":kpao"],
-    output_group = "runways",
-    visibility = ["//visibility:public"],
+airport_landmark(
+    name = "ksql",
+    ident = "SQL",
+    # Existing taxiway width in the county airport layout plan, sheet 2:
+    # https://ccag.ca.gov/wp-content/uploads/2026/01/SQL_FinalALUCP_Oct15_with-amendments.pdf
+    taxiway_width_ft = "30",
+    # The beacon star northeast of the terminal on FAA diagram 09219AD
+    # coincides with this verified tower in the Digital Obstacle File.
+    beacon_obstacle = "06-028454",
+    bounds = ["37.505", "-122.257", "37.520", "-122.243"],
+    lidar = "@noaa_lidar//:sf_bay_2025_san_carlos",
+    survey = "sf_bay_2025",
 )
 
 # The 2025 survey's returns over the airport as pictures, to look at:
@@ -174,4 +129,13 @@ rust_test(
         "//terrain",
         "@crates//:glam",
     ],
+)
+
+rust_test(
+    name = "ksql_test",
+    size = "small",
+    srcs = ["ksql_test.rs"],
+    data = [":ksql_airport", ":ksql_plan", ":ksql_pavement", "//assets/landmarks", "//assets/roads"],
+    edition = "2024",
+    deps = ["//assets/roads:built", "//geodesy", "//landmark", "//lights", "//road", "//terrain", "@crates//:glam"],
 )

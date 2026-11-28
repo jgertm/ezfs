@@ -23,8 +23,8 @@ road_tiles(
     # each begins and run on where it ends.
     spans = "//assets/bridges:bay_area",
     summaries = "//assets/bridges:summaries",
-    # Palo Alto's airport: its runway, taxiways and apron, and their paint.
-    pavements = ["//assets/airports:kpao_pavement"],
+    # The airports' runways, taxiways, aprons and paint.
+    pavements = ["//assets/airports:kpao_pavement", "//assets/airports:ksql_pavement"],
     root_level = 7,
     roots = [
         "%d,%d" % (x, y)

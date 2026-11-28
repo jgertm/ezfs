@@ -2632,7 +2632,7 @@ hidden in the code: the module named says the same.
     only as far as the ground is dry.
   - **At night** roads are lit by rule (Night, below); paint has no
     retroreflection, and there are no cars' lights.
-  - **Airports** (Landmarks, "Airports"). One is drawn, by day.
+  - **Airports** (Landmarks, "Airports"). Palo Alto and San Carlos have surveyed buildings and pavement.
     - Its lights are drawn at night (Night, below), their places by
       rule; the fixtures' bodies are not drawn: edge lights, the boxes
       of the glide slope indicators.
@@ -3608,8 +3608,26 @@ what the shader draws, all the way.
 **Lights.** Every light the sources name is in the description with
 its source (`lights`), and the plan places it by the FAA's circular
 (Night, below): 28 edge lights, 14 threshold and end lights, two end
-identifier lights and a two-box PAPI at each end, 56 blue taxiway edge
+identifier lights and a two-box PAPI at each end, 26 blue taxiway edge
 lights, the beacon. `kpao.lights.json` is what the page draws of them.
+
+**San Carlos (KSQL).** Runway 12/30 measures 2,621 by 75 feet in the
+FAA record. Nine tiles of NOAA's 2025 survey (347 MB) supply the
+ground and roof heights. The map supplies eight apron outlines and
+126 taxiway and taxilane ways. Where pale pavement and adjacent
+ground have similar lidar intensity, the surveyor fills the mapped
+aprons and taxiways using the county airport layout plan's 30-foot
+taxiway width. Individual fillets and local changes of width are
+approximations. The tower roof is 12.72 m above local ground.
+[San Carlos Airport Land Use Compatibility Plan, airport layout drawing](https://ccag.ca.gov/wp-content/uploads/2026/01/SQL_FinalALUCP_Oct15_with-amendments.pdf).
+
+The airport diagram places the rotating beacon beside the terminal.
+The FAA obstacle record 06-028454 supplies its position and lidar
+supplies its mounting height. Both approaches have a two-bar VASI,
+represented by two light sources with the existing red/white optic.
+The survey locates the runway, while FAA placement rules determine
+the VASI bars, runway edge lights and runway end identifier lights.
+[FAA airport diagram](https://aeronav.faa.gov/d-tpp/2612/09219ad.pdf).
 
 **OpenStreetMap's licence.** OpenStreetMap is © OpenStreetMap
 contributors and comes under the Open Database License 1.0. What that
