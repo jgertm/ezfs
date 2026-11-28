@@ -86,7 +86,9 @@
 //! the ground's normal, 3 × i8 / 127 and a byte unused; `push`, the
 //! direction of its push in ECEF, 3 × i8 / 63.5 and a byte unused;
 //! `slopes`, 4 × i8 / 63.5; the four distances, 4 × f16; and `kind`,
-//! `fade`, `cap` and nothing, 4 × f16.
+//! `fade`, `cap` and whether the pavement is inside either pair of
+//! lines rather than both (at a corner where the outline turns in,
+//! 1 or 0), 4 × f16.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -125,6 +127,9 @@ pub struct Vertex {
     pub kind: u8,
     pub fade: f32,
     pub cap: f32,
+    /// Whether the pavement is where it is inside either pair of lines,
+    /// not both: at a corner where the outline turns in.
+    pub union: bool,
 }
 
 impl Vertex {
@@ -140,7 +145,7 @@ impl Vertex {
         out.extend(self.push.map(|v| byte(v, 63.5)));
         out.push(0);
         out.extend(self.slopes.map(|v| byte(v, 63.5)));
-        for v in self.edges.iter().chain(&[self.kind as f32, self.fade, self.cap, 0.0]) {
+        for v in self.edges.iter().chain(&[self.kind as f32, self.fade, self.cap, if self.union { 1.0 } else { 0.0 }]) {
             out.extend(f16_bits(*v).to_le_bytes());
         }
     }
@@ -160,6 +165,7 @@ impl Vertex {
             kind: h(4) as u8,
             fade: h(5),
             cap: h(6),
+            union: h(7) > 0.5,
         }
     }
 
@@ -433,6 +439,11 @@ impl Normals {
     }
 }
 
+/// How many pieces of pavement the lines near them would leave bare
+/// somewhere, drawn whole instead: their edges unblurred. Said by
+/// `pave`.
+static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// What a vertex of a piece is on: where it is pushed from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum On {
@@ -620,12 +631,17 @@ impl Sides {
     /// How far from `from` along `dir` the first other side is, up to
     /// `REACH * 4`.
     fn ray(&self, from: DVec2, dir: DVec2, own: usize) -> Option<f64> {
+        self.hit(from, dir, own).map(|(d, _)| d)
+    }
+
+    /// How far along `dir` the first other side is, and which.
+    fn hit(&self, from: DVec2, dir: DVec2, own: usize) -> Option<(f64, usize)> {
         let reach = REACH * 4.0;
         let step = self.bucket / 2.0;
-        let mut best: Option<f64> = None;
+        let mut best: Option<(f64, usize)> = None;
         let mut seen = (i64::MIN, i64::MIN);
         let mut d = 0.0;
-        while d <= reach && best.is_none_or(|b| b > d - self.bucket) {
+        while d <= reach && best.is_none_or(|(b, _)| b > d - self.bucket) {
             let (c, r) = self.bucket_of(from + dir * d);
             if (c, r) != seen {
                 seen = (c, r);
@@ -641,8 +657,8 @@ impl Sides {
                     }
                     let t = (s.a - from).perp_dot(e) / denominator;
                     let u = (s.a - from).perp_dot(dir) / denominator;
-                    if t > 1e-6 && (0.0..=1.0).contains(&u) && best.is_none_or(|b| t < b) {
-                        best = Some(t);
+                    if t > 1e-6 && (0.0..=1.0).contains(&u) && best.is_none_or(|(b, _)| t < b) {
+                        best = Some((t, n as usize));
                     }
                 }
             }
@@ -682,6 +698,13 @@ impl Sides {
         let e = s.b - s.a;
         let t = ((p - s.a).dot(e) / e.length_squared().max(1e-18)).clamp(0.0, 1.0);
         p.distance(s.a + e * t)
+    }
+
+    /// The sides before and after side `n` in its ring.
+    fn around(&self, n: usize) -> (usize, usize) {
+        let (first, count) = *self.rings.iter().find(|(first, count)| (*first..first + count).contains(&n)).expect("a side of a ring");
+        let k = n - first;
+        (first + (k + count - 1) % count, first + (k + 1) % count)
     }
 
     /// The side from corner `i` of ring `r` to the next.
@@ -940,7 +963,8 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             let plan_of = to_plan;
             let centroid = piece.points.iter().map(|p| plan_of(p.uv)).sum::<DVec2>() / piece.points.len() as f64;
             // The lines its distances are to.
-            let lines: [Option<(DVec2, DVec2, f64)>; 2] = match piece.of {
+            let mut turned_in = false;
+            let lines: [Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2] = match piece.of {
                 Source::Mark(_) => [None, None],
                 Source::Area => {
                     let mut candidates: Vec<usize> = Vec::new();
@@ -956,9 +980,67 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                     candidates.sort_unstable();
                     candidates.dedup();
                     candidates.sort_by(|&a, &b| sides.distance(a, centroid).total_cmp(&sides.distance(b, centroid)));
-                    let first = candidates.first().copied().or_else(|| sides.nearest(centroid));
-                    let second = first.and_then(|f| candidates.iter().copied().find(|&c| c != f && sides.sides[c].inward.dot(sides.sides[f].inward).abs() < 0.9));
-                    [first, second].map(|n| n.map(|n| (sides.sides[n].a, sides.sides[n].inward, sides.sides[n].across)))
+                    // A piece that touches no outline is blurred by the
+                    // nearest side only where that side's line has the
+                    // whole piece inside it, and the side is nearest
+                    // along its length, not at an end.
+                    let plans: Vec<DVec2> = piece.points.iter().map(|p| plan_of(p.uv)).collect();
+                    let clear = |n: usize| {
+                        let side = &sides.sides[n];
+                        let e = side.b - side.a;
+                        let t = (centroid - side.a).dot(e) / e.length_squared().max(1e-18);
+                        (0.0..=1.0).contains(&t) && plans.iter().all(|p| (*p - side.a).dot(side.inward) >= 0.0)
+                    };
+                    let first = candidates.first().copied().or_else(|| sides.nearest(centroid).filter(|&n| clear(n)));
+                    let distance = |n: usize, p: DVec2| (p - sides.sides[n].a).dot(sides.sides[n].inward);
+                    let cuts = |n: usize| plans.iter().any(|p| distance(n, *p) < -1e-6);
+                    // A second side where it meets the first at a corner
+                    // of the piece's, or, where the first's line runs
+                    // through the piece, its neighbour there: the corner
+                    // turns in, and the pavement is inside either.
+                    let second = first.and_then(|f| {
+                        let (before, after) = sides.around(f);
+                        if cuts(f) {
+                            [before, after].into_iter().min_by(|&x, &y| sides.distance(x, centroid).total_cmp(&sides.distance(y, centroid)))
+                        } else {
+                            candidates.iter().copied().find(|&c| (c == before || c == after) && c != f && sides.sides[c].inward.dot(sides.sides[f].inward).abs() < 0.9)
+                        }
+                    });
+                    turned_in = match (first, second) {
+                        (Some(f), Some(c)) => {
+                            let (into, out) = if sides.around(f).1 == c { (f, c) } else { (c, f) };
+                            let (a, b) = (&sides.sides[into], &sides.sides[out]);
+                            (a.b - a.a).perp_dot(b.b - b.a) < 0.0
+                        }
+                        _ => false,
+                    };
+                    // Each with the side that faces it across the
+                    // pavement where the piece is, unless that side's line
+                    // runs through the piece: its own line, so that the
+                    // strip between is exact however the two lie.
+                    let lines = [first, second].map(|n| {
+                        n.map(|n| {
+                            let side = &sides.sides[n];
+                            let e = side.b - side.a;
+                            let foot = side.a + e * ((centroid - side.a).dot(e) / e.length_squared().max(1e-18)).clamp(0.0, 1.0);
+                            let facing = sides.hit(foot, side.inward, n).map(|(_, f)| f).filter(|&f| !cuts(f));
+                            (n, facing)
+                        })
+                    });
+                    // What the shader makes of the middle where a pixel
+                    // is a point: if it is not covered, the piece is
+                    // drawn whole, unblurred.
+                    let inside = |line: &Option<(usize, Option<usize>)>, p: DVec2| line.is_none_or(|(n, f)| distance(n, p) >= -0.01 && f.is_none_or(|f| distance(f, p) >= -0.01));
+                    let covered = if turned_in { plans.iter().all(|&p| inside(&lines[0], p)) || plans.iter().all(|&p| inside(&lines[1], p)) } else { plans.iter().all(|&p| inside(&lines[0], p) && inside(&lines[1], p)) };
+                    if !covered {
+                        WHOLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    if !covered {
+                        turned_in = false;
+                        [None, None]
+                    } else {
+                        lines.map(|l| l.map(|(n, f)| (sides.sides[n].a, sides.sides[n].inward, f.map(|f| (sides.sides[f].a, sides.sides[f].inward)))))
+                    }
                 }
             };
             piece
@@ -1008,12 +1090,13 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                             let mut edges = [FAR; 4];
                             let mut slopes = [0.0f32; 4];
                             for (slot, line) in lines.iter().enumerate() {
-                                if let Some((a, inward, across)) = line {
-                                    let e = (at - *a).dot(*inward);
-                                    edges[slot] = (e as f32).min(FAR);
-                                    edges[slot + 2] = ((across - e) as f32).min(FAR);
+                                if let Some((a, inward, facing)) = line {
+                                    edges[slot] = ((at - *a).dot(*inward) as f32).min(FAR);
                                     slopes[slot] = inward.dot(push) as f32;
-                                    slopes[slot + 2] = -slopes[slot];
+                                    if let Some((b, across)) = facing {
+                                        edges[slot + 2] = ((at - *b).dot(*across) as f32).min(FAR);
+                                        slopes[slot + 2] = across.dot(push) as f32;
+                                    }
                                 }
                             }
                             (edges, slopes)
@@ -1031,6 +1114,7 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                         kind: piece.kind,
                         fade: piece.fade,
                         cap: cap.min(FAR as f64) as f32,
+                        union: turned_in,
                     }
                     .with_position(ecef)
                 })
@@ -1077,6 +1161,10 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             })
             .collect();
         laps::lap("paving: vertices");
+        let whole = WHOLE.swap(0, std::sync::atomic::Ordering::Relaxed);
+        if whole > 0 {
+            eprintln!("pavement at {tolerance} m: {whole} of {} pieces drawn whole, their edges unblurred: the lines near them would leave some of them bare", pieces.len());
+        }
         out.push(Paving { tolerance, error, chunks });
     }
     Ok(out)
@@ -1469,6 +1557,7 @@ mod tests {
             kind: kind::YELLOW,
             fade: 1.6,
             cap: 4096.0,
+            union: true,
         };
         let paving = Paving {
             tolerance: 0.5,

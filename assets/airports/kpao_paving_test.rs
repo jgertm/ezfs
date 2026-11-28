@@ -256,3 +256,27 @@ fn the_terrain_drawn_under_the_pavement_is_within_the_window() {
         assert!(pixels <= 1.0, "level {level}: {pixels} pixels");
     }
 }
+
+#[test]
+fn every_triangle_of_pavement_covers_its_middle() {
+    // What the shader makes of a triangle's distances where a pixel is a
+    // point: inside every line of a pair, or of either pair at a corner
+    // where the outline turns in (`pavement.wgsl`).
+    for (n, level) in levels().iter().enumerate() {
+        let mut bare = 0;
+        let mut total = 0;
+        for chunk in &level.chunks {
+            for t in chunk.indices[..chunk.paint as usize].chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| chunk.vertices[i as usize]);
+                let e: [f32; 4] = std::array::from_fn(|k| (v[0].edges[k] + v[1].edges[k] + v[2].edges[k]) / 3.0);
+                let (first, second) = (e[0] >= 0.0 && e[2] >= 0.0, e[1] >= 0.0 && e[3] >= 0.0);
+                let covered = if v[0].union { first || second } else { first && second };
+                total += 1;
+                if !covered {
+                    bare += 1;
+                }
+            }
+        }
+        assert_eq!(bare, 0, "level {n}: {bare} of {total} triangles of pavement leave their middle bare");
+    }
+}

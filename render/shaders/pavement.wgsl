@@ -58,7 +58,8 @@ struct VsIn {
     @location(4) slopes: vec4f,
     @location(5) edges: vec4f,
     // x: what it is (`landmark::pavement::kind`), y: the footprint at
-    // which it is gone, 0 for never, z: how far it may be pushed, m.
+    // which it is gone, 0 for never, z: how far it may be pushed, m,
+    // w: 1 where the pavement is inside either pair of lines.
     @location(6) extra: vec4f,
 }
 
@@ -76,6 +77,7 @@ struct VsOut {
     @location(9) edges: vec4f,
     @location(10) @interpolate(flat) kind: u32,
     @location(11) fade: f32,
+    @location(12) @interpolate(flat) either: f32,
 }
 
 fn up_at(position: vec3f) -> vec3f {
@@ -111,7 +113,11 @@ fn vs(in: VsIn) -> VsOut {
     let grazing = max(abs(dot(ray, up)), 1e-4);
     let height = WINDOW_PIXELS * pixel_angle() * distance + chunk.offset.w;
     let nearer = min(height / grazing, WINDOW_MOST * distance);
-    clip.z = min(clip.z * distance / (distance - nearer), clip.w);
+    // Only a point in front of the camera: one behind it is clipped at
+    // the near plane, which its depth must leave it outside of.
+    if clip.w > 0.0 {
+        clip.z = min(clip.z * distance / (distance - nearer), clip.w);
+    }
     let light = lighting_at(position, 0.0, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
@@ -130,6 +136,7 @@ fn vs(in: VsIn) -> VsOut {
         edges,
         u32(in.extra.x + 0.5),
         in.extra.y,
+        in.extra.w,
     );
 }
 
@@ -153,7 +160,13 @@ fn fs(in: VsOut) -> FsOut {
 
     // The share of the pixel covered: across the two pairs of lines,
     // each pair exact across a strip narrower than the pixel.
-    var cover = max(s.x + s.z - 1.0, 0.0) * max(s.y + s.w - 1.0, 0.0);
+    let across_first = max(s.x + s.z - 1.0, 0.0);
+    let across_second = max(s.y + s.w - 1.0, 0.0);
+    var cover = across_first * across_second;
+    // At a corner where the outline turns in, inside either.
+    if in.either > 0.5 {
+        cover = across_first + across_second - across_first * across_second;
+    }
     // What the next level leaves out fades as the pixel grows to it.
     if in.fade > 0.0 {
         cover *= 1.0 - smoothstep(0.5 * in.fade, in.fade, footprint);
