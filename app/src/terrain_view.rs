@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use glam::{DQuat, DVec3};
+use glam::DVec3;
 use render::terrain::{GRID, STRIDES, TerrainVertex, VERTICES, grid_vertex, skirt_vertex};
 use render::{TileDraw, TileMesh};
 use sim::geodesy::{self, Geodetic, WGS84};
@@ -177,77 +177,30 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
     )
 }
 
-/// What a camera sees, for deciding what to draw.
-pub struct Eye {
-    pub position: DVec3,
-    pub rotation: DQuat,
-    /// Vertical field of view, rad.
-    pub fov_y: f64,
-    pub aspect: f64,
-    /// Height of the picture, pixels.
-    pub pixels: f64,
-}
+pub use scene::Eye;
 
-impl Eye {
-    /// Whether any of a sphere could be in the picture: in front of each
-    /// side of the view's pyramid, and not hidden by the curve of the
-    /// earth.
-    pub fn sees(&self, centre: DVec3, radius: f64) -> bool {
-        let to_centre = self.rotation.conjugate() * (centre - self.position);
-        let half_y = self.fov_y / 2.0;
-        let half_x = (half_y.tan() * self.aspect).atan();
-        // Inward normals of the left, right, bottom and top sides, in
-        // camera axes: x right, y up, looking down -z.
-        let sides = [
-            DVec3::new(half_x.cos(), 0.0, -half_x.sin()),
-            DVec3::new(-half_x.cos(), 0.0, -half_x.sin()),
-            DVec3::new(0.0, half_y.cos(), -half_y.sin()),
-            DVec3::new(0.0, -half_y.cos(), -half_y.sin()),
-        ];
-        if sides.iter().any(|side| side.dot(to_centre) < -radius) {
-            return false;
-        }
-        // Over the horizon: farther than the eye's horizon plus the
-        // distance from which the top of the sphere could peek over it.
-        // The earth is taken at its smallest radius, to err on the side
-        // of drawing.
-        let earth = WGS84.a * (1.0 - WGS84.f);
-        let reach = |from_centre: f64| (from_centre * from_centre - earth * earth).max(0.0).sqrt();
-        let top = centre.length() + radius;
-        to_centre.length() - radius <= reach(self.position.length()) + reach(top)
+/// The stride to draw a quadrant at, or 0 if none of it can be seen:
+/// the coarsest that neither spreads samples too far apart on screen nor
+/// is needed to hold the shape of the ground.
+fn stride(view: &scene::View, id: TileId, quadrant: &Quadrant) -> usize {
+    let sphere = scene::Volume::sphere(quadrant.centre, quadrant.radius);
+    if !view.sees(&sphere) {
+        return 0;
     }
-
-    /// How many pixels a metre covers at the nearest point of a sphere.
-    fn pixels_per_metre(&self, centre: DVec3, radius: f64) -> f64 {
-        let distance = (centre.distance(self.position) - radius).max(1.0);
-        let focal = self.pixels / (2.0 * (self.fov_y / 2.0).tan());
-        focal / distance
-    }
-
-    /// The stride to draw a quadrant at, or 0 if none of it can be seen:
-    /// the coarsest that neither spreads samples too far apart on screen
-    /// nor is needed to hold the shape of the ground.
-    fn stride(&self, id: TileId, quadrant: &Quadrant) -> usize {
-        if !self.sees(quadrant.centre, quadrant.radius) {
-            return 0;
-        }
-        let scale = self.pixels_per_metre(quadrant.centre, quadrant.radius);
-        let coarsest = |fits: &dyn Fn(usize) -> bool| {
-            (0..STRIDES.len()).rev().find(|&n| fits(n)).map_or(1, |n| STRIDES[n])
-        };
-        let by_spacing = coarsest(&|n| spacing(id) * STRIDES[n] as f64 * scale <= SHARP_ENOUGH);
-        let by_shape = coarsest(&|n| quadrant.errors[n] as f64 * scale <= FLAT_ENOUGH);
-        by_spacing.max(by_shape)
-    }
+    let scale = view.pixels_per_metre(&sphere);
+    let coarsest = |fits: &dyn Fn(usize) -> bool| (0..STRIDES.len()).rev().find(|&n| fits(n)).map_or(1, |n| STRIDES[n]);
+    let by_spacing = coarsest(&|n| spacing(id) * STRIDES[n] as f64 * scale <= SHARP_ENOUGH);
+    let by_shape = coarsest(&|n| quadrant.errors[n] as f64 * scale <= FLAT_ENOUGH);
+    by_spacing.max(by_shape)
 }
 
 /// Samples closer together on screen than this, in pixels, are detail
 /// enough; a tile coarser than that is replaced by its children.
 const SHARP_ENOUGH: f64 = 4.0;
 
-/// A surface drawn within this many pixels of where its samples put it
-/// is close enough; a quadrant is thinned as far as that allows.
-const FLAT_ENOUGH: f64 = 1.0;
+// A surface drawn within `FLAT_ENOUGH` pixels of where its samples put
+// it is close enough; a quadrant is thinned as far as that allows.
+use scene::FLAT_ENOUGH;
 
 /// The most tiles to ask for ahead of the ones above them arriving.
 const MOST_AHEAD: usize = 256;
@@ -290,121 +243,84 @@ pub struct Selection {
     pub mesh: Vec<TileId>,
 }
 
-struct Selecting<'a> {
+/// The quadtree as the scene's traversal walks it: a tile's children
+/// replace it quarter by quarter, and it is refined while its samples
+/// are more than `SHARP_ENOUGH` pixels apart, which is an error of a
+/// quarter of their spacing at the `FLAT_ENOUGH` of a pixel everything
+/// else is held to (a power of two, so the comparison is the same to the
+/// last bit). Until a tile is meshed its bounds are not known, and it is
+/// wanted wherever its parent is drawn; its whereabouts are known from
+/// its address, which is what tiles below it are asked for ahead by.
+struct Quadtree<'a> {
     tiles: &'a Tiles,
     bounds: &'a HashMap<TileId, Bounds>,
-    eye: &'a Eye,
-    out: Selection,
+    view: &'a scene::View,
 }
 
-impl Selecting<'_> {
-    /// Whether a tile can be drawn: loaded, and meshed.
-    fn ready(&self, id: TileId) -> bool {
-        self.bounds.contains_key(&id)
+impl scene::Tree for Quadtree<'_> {
+    type Id = TileId;
+    type Draw = TileDraw;
+
+    fn roots(&self, out: &mut Vec<TileId>) {
+        out.extend(self.tiles.index.entry_tiles());
     }
 
-    /// Notes that a tile is wanted but cannot be drawn yet.
-    fn want(&mut self, id: TileId) {
-        if self.tiles.is_loaded(id) {
-            self.out.mesh.push(id);
+    fn node(&self, id: TileId) -> scene::Node {
+        scene::Node {
+            volume: self.bounds.get(&id).map(|b| scene::Volume::sphere(b.centre, b.radius)),
+            error: spacing(id) * (FLAT_ENOUGH / SHARP_ENOUGH),
+            thickness: f64::INFINITY,
+            refine: scene::Refine::ReplaceEach,
+            levels: 1,
+        }
+    }
+
+    fn children(&self, id: TileId, out: &mut Vec<TileId>) {
+        out.extend(id.children());
+    }
+
+    fn status(&self, id: TileId, _level: usize) -> scene::Status {
+        if self.bounds.contains_key(&id) {
+            scene::Status::Ready
+        } else if self.tiles.index.presence(id) == Presence::Absent {
+            scene::Status::Absent
+        } else if self.tiles.is_loaded(id) {
+            scene::Status::Preparing
         } else {
-            self.out.fetch.push(id);
+            scene::Status::Missing
         }
-        self.ahead(id);
     }
 
-    /// Asks for the tiles below `id` that will be wanted once it can be
-    /// drawn, without waiting for it. Which they are is judged from where
-    /// the tile is, since what is in it is not known yet. Fetching one
-    /// level only after the level above has arrived would cost a round
-    /// trip to the server per level, a dozen from the whole earth down to
-    /// the ground under the aircraft. A tile the index cannot yet say
-    /// exists is asked for all the same: that fetches the pages of the
-    /// index that will say, ahead of need like the tiles.
-    fn ahead(&mut self, id: TileId) {
+    fn presumed(&self, id: TileId) -> Option<scene::Volume> {
         let (centre, radius) = whereabouts(id);
-        if !self.eye.sees(centre, radius)
-            || spacing(id) * self.eye.pixels_per_metre(centre, radius) <= SHARP_ENOUGH
-        {
-            return;
-        }
-        for child in id.children() {
-            if self.tiles.index.presence(child) == Presence::Absent || self.out.fetch.len() >= MOST_AHEAD {
-                continue;
-            }
-            if self.tiles.is_loaded(child) {
-                self.out.used.push(child);
-            } else {
-                self.out.fetch.push(child);
-            }
-            self.ahead(child);
-        }
+        Some(scene::Volume::sphere(centre, radius))
     }
 
-    /// Draws a ready tile, or its children where they are sharper and
-    /// ready too.
-    fn visit(&mut self, id: TileId) {
-        let bounds = self.bounds[&id];
-        self.out.used.push(id);
-        if !self.eye.sees(bounds.centre, bounds.radius) {
-            return;
-        }
-        let pixels = spacing(id) * self.eye.pixels_per_metre(bounds.centre, bounds.radius);
-        let refine = pixels > SHARP_ENOUGH && self.out.draws.len() < MOST_TILES;
-        // A quadrant is drawn here unless a child takes it over.
-        let mut here = [true; 4];
-        if refine {
-            for (quadrant, child) in id.children().into_iter().enumerate() {
-                if self.tiles.index.presence(child) == Presence::Absent {
-                    continue;
-                }
-                if self.ready(child) {
-                    here[quadrant] = false;
-                    self.visit(child);
-                } else {
-                    self.want(child);
-                }
-            }
-        }
-        let strides: [usize; 4] = std::array::from_fn(|quadrant| {
-            if here[quadrant] {
-                self.eye.stride(id, &bounds.quadrants[quadrant])
-            } else {
-                0
-            }
-        });
-        if strides != [0; 4] {
-            self.out.draws.push(TileDraw {
-                key: key(id),
-                strides,
-                // Chosen by the page: roads.rs.
-                roads: None,
-            });
-        }
+    fn draw(&self, id: TileId, _level: usize, parts: u64) -> Option<TileDraw> {
+        let bounds = &self.bounds[&id];
+        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, &bounds.quadrants[quadrant]) } else { 0 });
+        (strides != [0; 4]).then(|| TileDraw {
+            key: key(id),
+            strides,
+            // Chosen by the page: roads.rs.
+            roads: None,
+        })
     }
 }
 
 /// Chooses the tiles to draw: from the top of the quadtree, each tile is
 /// replaced by its children wherever its samples would be too far apart
-/// on screen and the children are ready.
+/// on screen and the children are ready. Coarse tiles are fetched and
+/// meshed first: they cover the most, and finer ones cannot be drawn
+/// without them.
 pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye) -> Selection {
-    let mut selecting = Selecting {
-        tiles,
-        bounds,
-        eye,
-        out: Selection::default(),
-    };
-    for id in tiles.index.entry_tiles() {
-        if selecting.ready(id) {
-            selecting.visit(id);
-        } else {
-            selecting.want(id);
-        }
+    let view = eye.view();
+    let tree = Quadtree { tiles, bounds, view: &view };
+    let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits { draws: MOST_TILES, ahead: MOST_AHEAD });
+    Selection {
+        draws: chosen.draws,
+        used: chosen.kept,
+        fetch: chosen.fetch.into_iter().map(|w| w.id).collect(),
+        mesh: chosen.prepare.into_iter().map(|w| w.id).collect(),
     }
-    // Coarse tiles first: they cover the most, and finer ones cannot be
-    // drawn without them.
-    let mut out = selecting.out;
-    out.fetch.sort_by_key(|id| id.level);
-    out.mesh.sort_by_key(|id| id.level);
-    out
 }

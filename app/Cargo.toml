@@ -23,6 +23,7 @@ model = { path = "../model" }
 perf = { path = "../perf" }
 render = { path = "../render" }
 road = { path = "../road" }
+scene = { path = "../scene" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 session = { path = "../session" }

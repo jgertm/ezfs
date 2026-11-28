@@ -144,10 +144,17 @@ impl View {
     /// over the horizon.
     pub fn sees(&self, volume: &Volume) -> bool {
         let (centre, radius) = (volume.centre, volume.radius);
+        // How far the centre is from the eye whose horizon it is: from
+        // the pyramid's vector where they share an eye, as `sees` always
+        // has, to the last bit.
+        let mut from_eye = None;
         let inside = match &self.cull {
             Cull::All => true,
             Cull::Pyramid { position, inverse, sides } => {
                 let to_centre = *inverse * (centre - *position);
+                if self.horizon == Some(*position) {
+                    from_eye = Some(to_centre.length());
+                }
                 !sides.iter().any(|side| side.dot(to_centre) < -radius)
             }
             Cull::Ball { centre: from, reach } => volume.distance(*from) <= *reach,
@@ -162,7 +169,7 @@ impl View {
                 })
             }
         };
-        inside && self.horizon.is_none_or(|eye| over_the_horizon_from(eye, volume))
+        inside && self.horizon.is_none_or(|eye| this_side_of_the_horizon(eye, from_eye.unwrap_or_else(|| (centre - eye).length()), volume))
     }
 
     /// How many pixels a metre covers at the nearest point of a volume.
@@ -177,11 +184,12 @@ impl View {
 /// radius, to err on the side of drawing. Right from the ground to orbit:
 /// below the smallest radius the reach is nothing, and far out it is all
 /// of the earth's near side.
-fn over_the_horizon_from(eye: DVec3, volume: &Volume) -> bool {
+/// `distance` is from the eye to the volume's centre.
+fn this_side_of_the_horizon(eye: DVec3, distance: f64, volume: &Volume) -> bool {
     let earth = WGS84.a * (1.0 - WGS84.f);
     let reach = |from_centre: f64| (from_centre * from_centre - earth * earth).max(0.0).sqrt();
     let top = volume.centre.length() + volume.radius;
-    (volume.centre - eye).length() - volume.radius <= reach(eye.length()) + reach(top)
+    distance - volume.radius <= reach(eye.length()) + reach(top)
 }
 
 #[cfg(test)]

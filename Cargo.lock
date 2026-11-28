@@ -100,6 +100,7 @@ dependencies = [
  "perf",
  "render",
  "road",
+ "scene",
  "serde",
  "serde_json",
  "session",
