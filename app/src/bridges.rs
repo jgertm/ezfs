@@ -1,12 +1,12 @@
 //! The map's bridges in the browser: the tree of tiles
 //! (`landmark::bridges`), which tiles of it to draw, and fetching them.
 //!
-//! Tiles are chosen as terrain tiles are, from the root down: a tile is
-//! drawn where its tolerance is no more than `FLAT_ENOUGH` pixels at the
-//! nearest point of its box, and where it is not, its children are, once
-//! every one of them in sight has arrived; until then the tile itself.
-//! A tile is looked into only if it is in sight and something under it
-//! can still be seen there (`Node::fade`). Each is fetched under its
+//! Tiles are chosen by the scene's traversal, as terrain tiles are, from
+//! the root down: a tile is drawn where its tolerance is no more than
+//! `FLAT_ENOUGH` pixels at the nearest point of its box, and where it is
+//! not, its children are, once every one of them in sight has arrived;
+//! until then the tile itself. A tile is looked into only if it is in
+//! sight and something under it can still be seen there (`Node::fade`). Each is fetched under its
 //! digest and kept for good by the browser; the renderer holds it while
 //! it is drawn and for a while after.
 
@@ -14,8 +14,9 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use glam::DVec3;
 use landmark::bridges::{self, Node, Root, Tile};
-use landmark::index::FLAT_ENOUGH;
+use scene::FLAT_ENOUGH;
 use landmark::mesh::paint;
 use terrain::TileId;
 use wasm_bindgen::JsValue;
@@ -65,6 +66,61 @@ pub struct Selection {
     pub complete: bool,
 }
 
+/// The tree as the scene's traversal walks it: a tile's children replace
+/// it once every one of them in sight has arrived. Its error is its
+/// tolerance, none at the leaves; it is gone where a pixel is larger
+/// than its `fade`, which is a thickness of `GONE` of that.
+struct Tree<'a> {
+    bridges: &'a Bridges,
+}
+
+impl<'a> scene::Tree for Tree<'a> {
+    type Id = &'a Node;
+    type Draw = TileId;
+
+    // Roots and children are walked last first, as the stack this walk
+    // was before took them: the renderer orders the tiles it draws by
+    // how near they are, and among tiles the camera is inside, which are
+    // all as near, by the order they come in, and a cascade's shadows
+    // are drawn from the nearest to the last that reaches into it.
+    fn roots(&self, out: &mut Vec<&'a Node>) {
+        out.extend(self.bridges.root.roots.iter().rev());
+    }
+
+    fn node(&self, node: &'a Node) -> scene::Node {
+        let id = node.id();
+        let obb = scene::Obb { centre: node.centre(), half: node.half.map(DVec3::from_array) };
+        scene::Node {
+            volume: Some(scene::Volume::obb(obb, node.radius())),
+            error: if id.level >= self.bridges.root.leaf_level { 0.0 } else { bridges::tolerance(id.level) },
+            thickness: node.fade * scene::GONE,
+            refine: scene::Refine::Replace,
+            levels: 1,
+        }
+    }
+
+    fn children(&self, node: &'a Node, out: &mut Vec<&'a Node>) {
+        if let Some(children) = self.bridges.children.get(&node.id()) {
+            out.extend(children.iter().rev());
+        }
+    }
+
+    fn status(&self, node: &'a Node, _level: usize) -> scene::Status {
+        let id = node.id();
+        if self.bridges.meshes.contains_key(&id) && self.bridges.children.contains_key(&id) {
+            scene::Status::Ready
+        } else if self.bridges.failed.contains(&id) {
+            scene::Status::Failed
+        } else {
+            scene::Status::Missing
+        }
+    }
+
+    fn draw(&self, node: &'a Node, _level: usize, _parts: u64) -> Option<TileId> {
+        Some(node.id())
+    }
+}
+
 /// How many frames a tile may go unused before its mesh is dropped, and
 /// undrawn before the renderer lets it go.
 const KEEP_FRAMES: u64 = 600;
@@ -76,46 +132,13 @@ impl Bridges {
     }
 
     pub fn select(&self, eye: &Eye) -> Selection {
-        let mut out = Selection { complete: true, ..Selection::default() };
-        let focal = eye.pixels / (2.0 * (eye.fov_y / 2.0).tan());
-        // Whether a node is worth looking at, and the pixels a metre comes
-        // to at its nearest point.
-        let looked = |node: &Node| -> Option<f64> {
-            if !eye.sees(node.centre(), node.radius()) {
-                return None;
-            }
-            let per_metre = focal / node.distance(eye.position).max(1.0);
-            (1.0 / per_metre <= node.fade).then_some(per_metre)
-        };
-        let held = |id: &TileId| self.meshes.contains_key(id) && self.children.contains_key(id);
-        let mut stack: Vec<Node> = self.root.roots.iter().filter(|n| looked(n).is_some()).cloned().collect();
-        while let Some(node) = stack.pop() {
-            let id = node.id();
-            let per_metre = looked(&node).unwrap_or(0.0);
-            if !held(&id) {
-                if !self.failed.contains(&id) {
-                    out.fetch.push(node);
-                    out.complete = false;
-                }
-                continue;
-            }
-            out.used.push(id);
-            let fine_enough = bridges::tolerance(id.level) * per_metre <= FLAT_ENOUGH || id.level >= self.root.leaf_level;
-            let children: Vec<&Node> = self.children[&id].iter().filter(|c| looked(c).is_some()).collect();
-            if fine_enough || children.is_empty() {
-                out.draws.push(id);
-                continue;
-            }
-            let missing: Vec<&&Node> = children.iter().filter(|c| !held(&c.id()) && !self.failed.contains(&c.id())).collect();
-            if missing.is_empty() {
-                stack.extend(children.into_iter().filter(|c| held(&c.id())).cloned());
-            } else {
-                out.draws.push(id);
-                out.complete = false;
-                out.fetch.extend(missing.into_iter().map(|c| (*c).clone()));
-            }
+        let chosen = scene::traverse(&Tree { bridges: self }, &eye.view(), FLAT_ENOUGH, scene::Limits::default());
+        Selection {
+            draws: chosen.draws,
+            used: chosen.kept.iter().map(|node| node.id()).collect(),
+            fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
+            complete: chosen.complete,
         }
-        out
     }
 
     /// Lets go of every tile that was not used in `frame`: see `prune`
