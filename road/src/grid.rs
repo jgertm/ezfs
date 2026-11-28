@@ -911,19 +911,24 @@ pub fn far_lit(words: &[u32], level: usize, column: usize, row: usize) -> [f32; 
     std::array::from_fn(|n| glow_value((words[at] >> (8 * n) & 255) as u8, 0))
 }
 
-/// What a tile's land sends up at night, lm/m², in 8 by 8 cells, rows
-/// from the south: its lit roads' light and the street lights' of the
-/// classes too fine for it, as the ground sends them back
+/// What a tile's land sends up at night, lm/m², in cells `FAR >> level`
+/// a side (`FAR` and `tile::GLOW` are the same), rows from the south:
+/// its lit roads' light and the street lights' of the classes too fine
+/// for it, as the ground sends them back
 /// (`lighting::GROUND_REFLECTANCE`), and its other light. What the sky's
 /// glow is made from (render's glow field).
-pub fn upward(words: &[u32]) -> [f32; 64] {
+pub fn upward(words: &[u32], level: usize) -> Vec<f32> {
+    const { assert!(FAR == GLOW, "the far field and the land's grid are cells alike") };
     let reflect = crate::lighting::GROUND_REFLECTANCE;
-    std::array::from_fn(|n| {
-        let (column, row) = (n % 8, n / 8);
-        let roads = if words[0] > 0 && words[4] > 0 { far_lit(words, 3, column, row).iter().sum::<f32>() } else { 0.0 };
-        let land = glow(words, 3, column, row).unwrap_or([0.0; 2]);
-        reflect * (roads + land[0]) + land[1]
-    })
+    let side = FAR >> level;
+    (0..side * side)
+        .map(|n| {
+            let (column, row) = (n % side, n / side);
+            let roads = if words[0] > 0 && words[4] > 0 { far_lit(words, level, column, row).iter().sum::<f32>() } else { 0.0 };
+            let land = glow(words, level, column, row).unwrap_or([0.0; 2]);
+            reflect * (roads + land[0]) + land[1]
+        })
+        .collect()
 }
 
 /// The land's light of a cell, `level` 0 being `tile::GLOW` cells a
@@ -1173,6 +1178,7 @@ mod tests {
         let table = build(&dark);
         assert_eq!(table.words[0], 0);
         assert!((glow(&table.words, 0, 3, 3).unwrap()[1] - 1.0).abs() < 0.05);
-        assert!(upward(&table.words).iter().all(|&m| (m - (crate::lighting::GROUND_REFLECTANCE * 4.0 + 1.0)).abs() < 0.1));
+        assert!(upward(&table.words, 3).iter().all(|&m| (m - (crate::lighting::GROUND_REFLECTANCE * 4.0 + 1.0)).abs() < 0.1));
+        assert_eq!(upward(&table.words, 0).len(), FAR * FAR);
     }
 }

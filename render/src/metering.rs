@@ -193,8 +193,17 @@ impl Default for Exposure {
 }
 
 /// How far from what the meter asks for an exposure may be and count as
-/// settled, EV.
+/// settled, EV, in flight.
 const SETTLED: f32 = 0.02;
+
+/// The same for a `still` picture: its exposure is the point where the
+/// meter, reading a frame drawn at it, asks for it again, and no point
+/// near it. Within 0.02 a still settled at whichever exposure of the way
+/// there first came within it, which depended on where the way started;
+/// the meter asks for much the same whatever it is drawn at (a stop's
+/// change in the exposure moves what it asks for by about a thousandth
+/// of one), so a step or two more reaches the point itself.
+const FIXED: f32 = 1e-4;
 
 /// The exposure after a reading, `dt` seconds after the last. The first
 /// reading, and every one in a `still` picture, is taken at once, until
@@ -202,7 +211,8 @@ const SETTLED: f32 = 0.02;
 pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exposure {
     let wanted = target(reading);
     // Whether the frame read asks for the exposure it was drawn with.
-    let agrees = (wanted - reading.ev100).abs() < SETTLED;
+    let tolerance = if still { FIXED } else { SETTLED };
+    let agrees = (wanted - reading.ev100).abs() < tolerance;
     let ev100 = if still && exposure.settled && agrees {
         exposure.ev100
     } else if still || !exposure.metered {
@@ -216,7 +226,7 @@ pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exp
         ev100,
         metered: true,
         // And the exposure from now on is that one, near enough.
-        settled: agrees && (ev100 - reading.ev100).abs() < SETTLED,
+        settled: agrees && (ev100 - reading.ev100).abs() < tolerance,
     }
 }
 
@@ -340,6 +350,30 @@ mod tests {
         assert!((target(read(Exposure::default().ev100)) - settled).abs() > 0.5);
         for lag in 1..4 {
             assert_eq!(settle(lag), settled, "{lag} frames late");
+        }
+    }
+
+    /// A still picture settles at the same exposure, to the bit, from
+    /// wherever its way there starts: a meter whose reading moves a
+    /// little with the exposure it is drawn at, as a real one's does
+    /// where its darkest points are lost, has one point where it asks for
+    /// the exposure it was drawn with.
+    #[test]
+    fn a_still_picture_settles_at_one_point_whatever_the_start() {
+        let read = |ev100: f32| Metered { picture: -2.8 + 0.0013 * (ev100 as f64 - 1.0), incident: -0.17, highlight: 1.03, lights: -24.0, ev100, frame: 0 };
+        let settle = |start: f32| {
+            let mut exposure = Exposure { ev100: start, ..Exposure::default() };
+            for _ in 0..100 {
+                exposure = update(exposure, read(exposure.ev100), 0.016, true);
+                if exposure.settled {
+                    return exposure.ev100;
+                }
+            }
+            panic!("not settled: {exposure:?}");
+        };
+        let settled = settle(13.6);
+        for start in [-5.0, 0.0, 1.03, 2.0, 15.0] {
+            assert_eq!(settle(start), settled, "from {start}");
         }
     }
 

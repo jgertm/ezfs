@@ -1619,9 +1619,16 @@ they are free to change, and have not been yet.
     moved since the frame before, has its turns marched back to back,
     sixteen to a frame, each with its own uniform and submit as a frame
     of its own would have them, so that it settles in eight frames
-    rather than 128: the same rays, and the same clouds kept, but for
-    the exposure, which the meter settles on from what it read along
-    the way (`View::clouds_back_to_back`). A clear sky runs none of the
+    rather than 128: the same rays, and the same clouds kept
+    (`View::clouds_back_to_back`). The clouds are kept as exposed light,
+    so a still keeps none of them from before its picture is complete,
+    nor across a change of its exposure: they are gathered again from
+    their first ray at each exposure on the way, the meter reads only
+    frames whose clouds have settled, and the still's clouds hold
+    nothing of the exposures the meter passed through. Kept across them,
+    they carried the old exposures' light, rescaled or, once settled,
+    not even that, and a still's clouds and exposure depended on how
+    many frames the way took. A clear sky runs none of the
     clouds' passes, and their targets are a texel each, in memory and
     in what a frame writes; settled, while the camera, the exposure and the
     time stay exactly as they were, the clouds kept are kept as they
@@ -1820,7 +1827,15 @@ they are free to change, and have not been yet.
   taken goes with the darkening of night, none by day, where the sun
   and its glitter are the highlights the curve's shoulder is for.
   So where a still picture settles follows from the scene alone, not
-  from how many frames late the readings came back. A change that is a
+  from how many frames late the readings came back: it settles where
+  the meter, reading a frame drawn at an exposure, asks for that
+  exposure to within 10⁻⁴ EV, the one such point, and not at the
+  first exposure of the way there within 0.02 of it, which depended
+  on where the way began. Anything that changes what is drawn (the
+  glow field, the heightfield's shadows, the marine layer) unsettles
+  it until a frame drawn since agrees. Every picture and record of the
+  gallery comes out the same, to the byte, drawn again, and drawn in
+  a page of its own as in a batch. A change that is a
   cut rather than something seen to happen (a new time of day,
   temperature or pressure from the weather menu, another aircraft, a
   new start with 1 or 2) starts the picture afresh, paused or not: the
@@ -2730,8 +2745,7 @@ hidden in the code: the module named says the same.
     the low air over the dark marsh beside a lit town stays dark, and
     the glow near the horizon ends at an edge sharper than a real one
     (`kpao-short-final-night`, `kpao-runway-night`). Only land within
-    64 km of the camera counts, and only where tiles of roads have
-    arrived.
+    64 km of the camera counts, at 1.2 km.
   - *Obstacles* stand where the FAA's file puts them (20 ft to a mile),
     their lights at the heights its height above ground gives, on the
     drawn ground; intermediate levels of lights are a rule, Figure A-6
@@ -4074,8 +4088,15 @@ the light is off, and Tucson's share of light that was not its
 streets' was measured before midnight.
 
 **The sky's glow and the eye.** The page makes a glow field around the
-camera from the tiles of roads that have arrived: 128 by 128 cells of
-1 km on the heightfield's plane, and coarser levels each the mean of
+camera from the tiles of roads of one level, 9, whose grids of the
+land's upward light, 64 cells a side, are 1.2 km cells
+(`app/src/roads.rs`, `GLOW_LEVEL`): every one the field may reach is
+fetched, and the picture is not complete without them. Made from
+whichever tiles had arrived, the field, the sky's glow and the
+exposure depended on what the page had fetched before, for this
+scene or one set in the page before it, and a still came out a
+little brighter or darker from one draw to the next. The field is
+128 by 128 cells of 1 km on the heightfield's plane, and coarser levels each the mean of
 four (`app/src/glowfield.rs`), kept in the heightfield's table below
 its heights so that it takes no binding of its own: the meter's
 pipeline is at WebGPU's default sixteen textures with it. The air above the land is lit from

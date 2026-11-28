@@ -453,6 +453,15 @@ fn frame(app: &mut App, now: f64) -> bool {
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
+    // The tiles of roads the glow field is made from, all of them about
+    // the camera however far the field may reach: the heightfield's
+    // plane's half diagonal, and as far as the camera may move from its
+    // origin before it is made again.
+    let glowing = {
+        let at = sim::geodesy::from_ecef(view.camera_pos);
+        let reach = render::GLOW_FIELD_SIZE as f64 / 2.0 * render::GLOW_FIELD_CELL * std::f64::consts::SQRT_2 + heightfield::REACH;
+        app.roads.borrow().glow_needs(at.lat.to_degrees(), at.lon.to_degrees(), reach)
+    };
     // The picture is complete once nothing would make it better, and
     // settled once the exposure has caught up with it too.
     let complete = selection.fetch.is_empty()
@@ -465,6 +474,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.bridges.borrow().is_idle()
         && paved.complete
         && app.roads.borrow().is_idle()
+        && glowing.1
         && app.lights.borrow().is_idle();
     let mut pruning = false;
     if complete && !app.completed {
@@ -499,7 +509,21 @@ fn frame(app: &mut App, now: f64) -> bool {
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
+    roads::request_known(&app.roads, glowing.0.iter().copied());
     if !complete && !app.exposure_held {
+        app.exposure.settled = false;
+        app.picture_from = app.renderer.frame();
+        // A still's clouds are kept from when its picture is complete:
+        // frames drawn before, with less of the world behind them, would
+        // stay in them by as many frames as loading took.
+        if app.still {
+            app.renderer.drop_kept_clouds();
+        }
+    }
+    // Nor does a still's meter read a frame whose clouds are still
+    // gathering (`Renderer::clouds_settled`): its exposure is read from
+    // the clouds as they will be, and so are the steps on the way.
+    if app.still && !app.renderer.clouds_settled() && !app.exposure_held {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
     }
@@ -529,7 +553,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.marine = None;
         app.roads.borrow_mut().upward_changed = true;
         // The shadows change with it.
-        app.picture_from = app.renderer.frame();
+        redrawn(app);
     }
     marine(app);
     let (clouds, cloud_light) = clouds_at(app, &view, &flight, &telemetry);
@@ -541,7 +565,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             let glow = glowfield::build(&app.roads.borrow(), origin, east, north, up, radius);
             app.renderer.set_glow_field(&glow);
             app.roads.borrow_mut().upward_changed = false;
-            app.picture_from = app.renderer.frame();
+            redrawn(app);
         }
     }
     // Settled once every pixel's own ray through the clouds has been
@@ -687,7 +711,14 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.measuring.probe_read = true;
         }
         if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
+            let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
+            // A still's clouds are kept as exposed light: at another
+            // exposure they are gathered again, from their first ray, so
+            // that they hold nothing of the exposures on the way to it.
+            if app.still && app.exposure.ev100 != before {
+                app.renderer.drop_kept_clouds();
+            }
         }
         // Nothing was drawn if the surface was not ready; keep the last counts.
         if !stats.passes.is_empty() {
@@ -722,7 +753,7 @@ fn marine(app: &mut App) {
     app.marine = heightfield::marine(field, &app.terrain.borrow().tiles, &app.geoid, &app.flight.weather);
     app.marine_for = wanted;
     app.renderer.set_marine(app.marine.as_ref().map_or(&[][..], |m| &m.points));
-    app.picture_from = app.renderer.frame();
+    redrawn(app);
 }
 
 /// The clouds as the camera sees them this frame, and how much of the
@@ -824,6 +855,19 @@ fn unsettle(app: &mut App) {
     };
     set_body(&app.window, "data-stats", None);
     set_body(&app.window, "data-probe", None);
+}
+
+/// What is drawn has changed, as the eye would see it change (tiles of
+/// the glow field, the heightfield's shadows, the marine layer): the
+/// meter's readings of frames drawn before are not used, and the
+/// exposure is not settled until one drawn since agrees with it, so that
+/// a still is not taken at an exposure that a picture without the change
+/// asked for.
+fn redrawn(app: &mut App) {
+    app.picture_from = app.renderer.frame();
+    if !app.exposure_held {
+        app.exposure.settled = false;
+    }
 }
 
 /// Starts the picture afresh after a change that is a cut, not something

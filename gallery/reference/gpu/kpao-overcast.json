@@ -340,8 +340,8 @@
       "operations": 4015,
       "texture_reads": 60,
       "coverage": 1.0,
-      "march_steps": 22.86,
-      "light_steps": 80.52
+      "march_steps": 22.98,
+      "light_steps": 80.99
     },
     {
       "name": "cloud resolve",

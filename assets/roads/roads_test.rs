@@ -531,7 +531,7 @@ fn the_land_is_as_bright_from_space_as_viirs_sees_cities() {
     let radiance = |(lat, lon): (f64, f64)| {
         let id = TileId::containing(11, lat, lon);
         let tile = tile(id).expect("a tile of roads there");
-        let up = road::grid::upward(&road::grid::build(&tile).words);
+        let up = road::grid::upward(&road::grid::build(&tile).words, 3);
         let i = (((lon - id.west()) / id.size() * 8.0) as usize).min(7);
         let j = (((lat - id.south()) / id.size() * 8.0) as usize).min(7);
         // Exitance, lm/m², to luminance, cd/m², to the band's radiance,

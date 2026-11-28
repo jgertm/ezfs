@@ -2,8 +2,8 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
-    "driver": "NVIDIA 595.58.3.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
@@ -340,8 +340,8 @@
       "operations": 4015,
       "texture_reads": 60,
       "coverage": 1.0,
-      "march_steps": 19.07,
-      "light_steps": 41.82
+      "march_steps": 19.1,
+      "light_steps": 42.01
     },
     {
       "name": "cloud resolve",

@@ -31,6 +31,16 @@ pub const INDEX: &str = "assets/roads/roads.json";
 /// index together: the terrain has twice as many.
 const MAX_IN_FLIGHT: usize = 12;
 
+/// The level of the tiles of roads the glow field is made from, wherever
+/// the camera is and whatever tiles the view has fetched: the level whose
+/// tiles' grids of upward light (`road::grid::upward` at its finest, 64
+/// cells a side) are nearest the field's cells (`render::GLOW_FIELD_CELL`,
+/// 1 km): 0.70 degrees / 64, 1.2 km north to south. Made from whichever
+/// tiles had arrived, the field, and with it the sky's glow and the
+/// exposure, depended on what the page had fetched before, for this
+/// scene or one set in the page before it.
+pub const GLOW_LEVEL: u8 = 9;
+
 /// How many frames a tile may go undrawn before its table is dropped.
 const KEEP_FRAMES: u64 = 600;
 
@@ -47,10 +57,12 @@ pub struct Roads {
     /// street lights the renderer has: what lights them.
     jurisdiction: Option<road::Jurisdiction>,
     lit_by: Option<road::Jurisdiction>,
-    /// What each tile that has arrived sends up at night, kept when its
-    /// table is dropped: the sky's glow is made from it (`glow_at`).
-    upward: HashMap<TileId, [f32; 64]>,
-    /// Whether tiles have arrived since `upward` was last read.
+    /// What each tile of `GLOW_LEVEL` that has arrived sends up at
+    /// night, kept when its table is dropped: the glow field is made from
+    /// it (`glow_at`).
+    upward: HashMap<TileId, Vec<f32>>,
+    /// Whether tiles of `GLOW_LEVEL` have arrived since `upward` was
+    /// last read.
     pub upward_changed: bool,
 }
 
@@ -123,19 +135,42 @@ pub struct Selection {
 }
 
 impl Roads {
-    /// What the land sends up at a place, lm/m², from the finest tile
-    /// that has arrived there: 0 where none has.
+    /// What the land sends up at a place, lm/m², from its tile of
+    /// `GLOW_LEVEL`: 0 where there is none, or it has not arrived
+    /// (`glow_needs` says when all have).
     pub fn glow_at(&self, lat: f64, lon: f64) -> f32 {
-        let deepest = self.index.deepest();
-        for level in (0..=deepest).rev() {
-            let id = TileId::containing(level, lat, lon);
-            if let Some(cells) = self.upward.get(&id) {
-                let i = (((lon - id.west()) / id.size() * 8.0) as usize).min(7);
-                let j = (((lat - id.south()) / id.size() * 8.0) as usize).min(7);
-                return cells[j * 8 + i];
+        let id = TileId::containing(GLOW_LEVEL, lat, lon);
+        let Some(cells) = self.upward.get(&id) else { return 0.0 };
+        let side = road::grid::FAR;
+        let i = (((lon - id.west()) / id.size() * side as f64) as usize).min(side - 1);
+        let j = (((lat - id.south()) / id.size() * side as f64) as usize).min(side - 1);
+        cells[j * side + i]
+    }
+
+    /// The tiles of `GLOW_LEVEL` the glow field about a place may reach,
+    /// `reach` metres every way, that have not arrived, and whether
+    /// none is left to come: the field is complete only with all of
+    /// them, so that it is the same whatever was fetched before.
+    pub fn glow_needs(&self, lat: f64, lon: f64, reach: f64) -> (Vec<TileId>, bool) {
+        let metres = road::tile::metres_per_degree(lat);
+        let (dlat, dlon) = (reach / metres[1], reach / metres[0].max(1.0));
+        let (sw, ne) = (TileId::containing(GLOW_LEVEL, lat - dlat, lon - dlon), TileId::containing(GLOW_LEVEL, lat + dlat, lon + dlon));
+        let mut fetch = Vec::new();
+        let mut complete = true;
+        for x in sw.x.min(ne.x)..=sw.x.max(ne.x) {
+            for y in sw.y.min(ne.y)..=sw.y.max(ne.y) {
+                let id = TileId { level: GLOW_LEVEL, x, y };
+                if self.upward.contains_key(&id) || matches!(self.index.presence(id), Presence::Absent) {
+                    continue;
+                }
+                if self.index.towards(id).iter().all(|fetch| self.failed.contains(&fetch.address())) {
+                    continue;
+                }
+                complete = false;
+                fetch.push(id);
             }
         }
-        0.0
+        (fetch, complete)
     }
 
     /// Whether nothing is on its way.
@@ -230,8 +265,10 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), JsValue> {
             let jurisdiction = RoadTile::jurisdiction(&bytes).map_err(|e| error(&e))?;
             let mut r = roads.borrow_mut();
             r.jurisdiction = Some(jurisdiction);
-            r.upward.insert(id, road::grid::upward(&words));
-            r.upward_changed = true;
+            if id.level == GLOW_LEVEL {
+                r.upward.insert(id, road::grid::upward(&words, 0));
+                r.upward_changed = true;
+            }
             r.arrived.push((id, words));
         }
         Item::Page(root) => {
@@ -248,6 +285,18 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), JsValue> {
 /// Starts fetching what it takes to come by the `wanted` tiles of
 /// roads, as far as the limit on concurrent fetches allows.
 pub fn request(roads: &Shared, wanted: impl IntoIterator<Item = TileId>) {
+    start(roads, wanted, false);
+}
+
+/// `request`, asking only for what is known to exist: a page further
+/// down only once the page above it says there is one. For the glow
+/// field's tiles, which reach beyond the blocks the roads were made for,
+/// where a page asked for ahead would not be there.
+pub fn request_known(roads: &Shared, wanted: impl IntoIterator<Item = TileId>) {
+    start(roads, wanted, true);
+}
+
+fn start(roads: &Shared, wanted: impl IntoIterator<Item = TileId>, known: bool) {
     let start: Vec<Fetch> = {
         let r = roads.borrow();
         let free = MAX_IN_FLIGHT.saturating_sub(r.in_flight.len());
@@ -255,6 +304,7 @@ pub fn request(roads: &Shared, wanted: impl IntoIterator<Item = TileId>) {
         wanted
             .into_iter()
             .flat_map(|id| r.index.towards(id))
+            .filter(|fetch| fetch.certain || !known)
             .filter(|fetch| seen.insert(fetch.item))
             .filter(|fetch| !r.in_flight.contains(&fetch.item) && !r.failed.contains(&fetch.address()))
             .take(free)
