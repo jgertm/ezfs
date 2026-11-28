@@ -2359,11 +2359,11 @@ hidden in the code: the module named says the same.
   surveyed mounts. The channel lights follow the fixed-bridge convention;
   the red pier lights are placed two metres above mean high water.
 
-- **Airports' pavement as a mesh** (`landmark_paving`). Where no pair
-  of lines near a piece of pavement covers all of it, the piece is
-  drawn whole and its edge is anti-aliased by the four samples of a
-  pixel alone, not by its box filter: 470 of Palo Alto's 18,168 pieces,
-  at the quarter-metre steps of the traced outline. Paint is laid over
+- **Airports' pavement as a mesh** (`landmark_paving`). A side of the
+  outline that runs along a line of the lattice and was cut there can
+  lose its fringe and be anti-aliased by the four samples of a pixel
+  alone: 8 sides of Palo Alto's 37,173 at its finest level, and 12 of
+  683 at its coarsest, drawn from 18 km. Paint is laid over
   asphalt's look whatever the pavement under it is. The pavement lies
   on the terrain's ground, 3DEP's 10 m, which is within half a metre
   of the lidar's runway; the build does not yet carve the surveyed
@@ -4244,7 +4244,8 @@ lays them on the ground:
   levels stand up to 0.97 m above the finest, 0.013 to 0.105 pixels
   where they are drawn. So the pavement is drawn just after the
   terrain, tested against the terrain's depth through a window: its
-  depth is that of a point brought towards the camera, along the line
+  depth, worked out fragment by fragment, is that of a point brought
+  towards the camera, along the line
   of sight, by as far as two pixels of height come to along it, held to
   a quarter of the distance where the line grazes the ground. It writes
   no depth, so the aircraft, the landmarks and the lights, drawn after
@@ -4259,8 +4260,12 @@ lays them on the ground:
   distances to the lines that bound it, the nearest side of an outline
   and the side facing it across the pavement (exact across a strip
   narrower than the pixel), a mark's four sides (exact across a stripe
-  and along it), and vertices on an edge are pushed outwards by a
-  pixel's footprint so that the blur is drawn. Paint is blended over
+  and along it). Each side of the outline has a fringe outside it whose
+  outer corners are pushed out by a pixel's footprint, so that the blur
+  is drawn; the pavement's own triangles are never stretched. Where the
+  outline crosses a line of the lattice, the point is worked out from
+  the side as first given, whichever piece has it, and a corner of one
+  triangle on another's side is mended: the pavement has no seam. Paint is blended over
   the pavement in the order it was laid, worn as one coat where marks
   overlap. Pavement and paint write the scene's distance and its
   metered light blended by their cover, as their colour: the pavement
@@ -4274,8 +4279,10 @@ lays them on the ground:
   pixel; a mark is left out of the levels whose tolerance is longer
   than it. What a level leaves out is faded out in the level before as
   a pixel's footprint grows from half that tolerance to it, a function
-  of the view alone. Palo Alto: 23,001 triangles at 0.1 and 0.4 m
-  (758 kB), 8,295 at 1.6 m, 1,545 at 6.4 m and 596 at 25.6 m; the last
+  of the view alone. A level that only the finest lattice holds to its
+  tolerance is the finer level and shares its file. Palo Alto: 41,426
+  triangles at 0.1 and 0.4 m, one file of 854 kB, 15,093 at 1.6 m,
+  2,401 at 6.4 m and 1,357 at 25.6 m, fringes included; the last
   leaves out the taxiways, a fifth of the pavement. A taxiway is in
   every level whatever the map says of its width: the levels follow the
   surveyed pavement.
