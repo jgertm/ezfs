@@ -115,6 +115,9 @@ struct App {
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
+    /// Whether a scene has just been set in the page (`rescene`) and
+    /// not yet drawn: its first frame lets go of the scene before's.
+    rescened: bool,
     /// The print (`resting`) of the still picture last drawn, and how
     /// many frames in a row have had it.
     rested: Option<(u64, u32)>,
@@ -476,7 +479,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.roads.borrow().is_idle()
         && glowing.1
         && app.lights.borrow().is_idle();
-    let mut pruning = false;
+    // The first frame of a scene set in the page lets go of what the
+    // scene before loaded that this one neither draws nor needs, by the
+    // same rule as below: until 2026-11-28 it was held until this one
+    // was complete, the two scenes' terrain together on the GPU, and a
+    // batch of the gallery's peaked at 1.1 GiB.
+    let mut pruning = std::mem::take(&mut app.rescened) && app.still;
     if complete && !app.completed {
         app.completed = true;
         // A picture is of its own scene's world and nothing else: what
@@ -485,7 +493,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // shadows' heights are taken from the terrain and before
         // anything is measured. A scene then holds the same, and counts
         // the same memory, whichever scenes the page showed before.
-        pruning = app.still;
+        pruning |= app.still;
         mark(&app.window, "complete");
     }
     drop(cache);
@@ -1744,6 +1752,7 @@ async fn run() -> Result<(), JsValue> {
         frames: hud::FrameCounter::default(),
         settled: false,
         completed: false,
+        rescened: false,
         rested: None,
         drawing: None,
         exposure: render::metering::Exposure::default(),
@@ -1866,6 +1875,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.pixels = start.pixels;
     app.pad_readout = start.pad;
     app.completed = false;
+    app.rescened = true;
     app.field = None;
     app.heightfield = None;
     app.marine = None;
