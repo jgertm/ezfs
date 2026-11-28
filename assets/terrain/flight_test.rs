@@ -163,28 +163,34 @@ fn holds_on_a_slope_with_brakes_and_rolls_without() {
         let steepest = |lat: f64, lon: f64| {
             // Measured between where the nose wheel and the main wheels
             // stand, so that it is the slope the aircraft sits on.
-            let rise = |heading: f64| {
+            let rise = |heading: f64, ahead: f64, behind: f64| {
                 let here = geodesy::local(geodesy::to_ecef(Geodetic { lat, lon, height: 0.0 }));
                 let at = |along: f64| {
                     let p = here.offset(glam::DVec3::new(along * heading.cos(), along * heading.sin(), 0.0));
                     (earth.ground)(p.lat, p.lon)
                 };
-                (at(1.3) - at(-0.35)) / 1.65
+                (at(ahead) - at(-behind)) / (ahead + behind)
             };
-            (0..36)
+            let (heading, slope) = (0..36)
                 .map(|n| (n as f64 * 10.0).to_radians())
-                .map(|heading| (heading, rise(heading)))
+                .map(|heading| (heading, rise(heading, 1.3, 0.35)))
                 .max_by(|a, b| a.1.total_cmp(&b.1))
-                .unwrap()
+                .unwrap();
+            // And how far the ground falls over the 10 m behind it, which
+            // the aircraft rolls back over: the ground is drawn as flat
+            // triangles 10 m across, and the slope under the wheels alone
+            // may be one facet's.
+            (heading, slope, rise(heading, 0.0, 10.0))
         };
         // A moderate hillside somewhere in the Diablo foothills.
         let (lat, lon, uphill, slope) = (0..400)
             .map(|n| (37.80f64.to_radians(), (-121.99 + n as f64 * 0.0005).to_radians()))
             .map(|(lat, lon)| {
-                let (uphill, slope) = steepest(lat, lon);
-                (lat, lon, uphill, slope)
+                let (uphill, slope, behind) = steepest(lat, lon);
+                (lat, lon, uphill, slope, behind)
             })
-            .find(|&(_, _, _, slope)| (0.08..0.12).contains(&slope))
+            .find(|&(_, _, _, slope, behind)| (0.08..0.12).contains(&slope) && (0.06..0.12).contains(&behind))
+            .map(|(lat, lon, uphill, slope, _)| (lat, lon, uphill, slope))
             .expect("no moderate slope along the line");
 
         let start = State::parked(&ac, earth, lat, lon, uphill);
