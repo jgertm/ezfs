@@ -152,7 +152,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
         let spare = (b.max.x - b.min.x).hypot(b.max.y - b.min.y) / 2.0;
         distance_squared(grid, (b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0) <= (reach + spare).powi(2)
     };
-    Ok((name, crs.adjustment, taken(path, &header, &near, &take)?))
+    Ok((name, crs.adjustment, taken(path, &header, &near, &take, None)?))
 }
 
 /// What `take` adds for the points of a file, in the file's order.
@@ -164,11 +164,17 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
 /// and put together in the order the chunks are in the file, which is
 /// the order reading the whole file gives them in. Any other LAS or
 /// LAZ file is read whole, on one thread.
+///
+/// With `spacing`, only a COPC file's levels whose points are at least
+/// that far apart, m, are read: the coarser levels hold a thinner but
+/// even sample of the whole (the COPC specification, "spacing", halved
+/// at each level), for a measurement that needs no more.
 fn taken(
     path: &Path,
     header: &las::Header,
     wanted: &(dyn Fn(&las::Bounds) -> bool + Sync),
     take: &(dyn Fn(&las::PointData, &mut Vec<Return>) -> Result<(), String> + Sync),
+    spacing: Option<f64>,
 ) -> Result<Vec<Return>, String> {
     let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let Some(info) = header.copc_info_vlr() else {
@@ -186,7 +192,7 @@ fn taken(
     let mut chunks: Vec<las::copc::Entry> = las::CopcReader::from_path(path)
         .map_err(|e| describe(&e))?
         .hierarchy_entries()
-        .filter(|entry| entry.point_count > 0 && wanted(&entry.key.bounds(&info)))
+        .filter(|entry| entry.point_count > 0 && spacing.is_none_or(|s| info.spacing / 2f64.powi(entry.key.l) >= s) && wanted(&entry.key.bounds(&info)))
         .collect();
     chunks.sort_by_key(|entry| entry.offset);
     let read_chunk = |entry: &las::copc::Entry| -> Result<Vec<Return>, String> {
@@ -315,17 +321,6 @@ pub fn of_class(
     selected(paths, geoid18, region, wanted, &|c, _, _| c == class)
 }
 
-/// `of_class` for several classes in one read of the files.
-pub fn of_classes(
-    paths: &[PathBuf],
-    classes: &[u8],
-    geoid18: &Path,
-    region: Bounds,
-    wanted: &(dyn Fn(Bounds) -> bool + Sync),
-) -> Result<(Survey, Vec<Bounds>), String> {
-    selected(paths, geoid18, region, wanted, &|c, _, _| classes.contains(&c))
-}
-
 /// As `of_class`, selecting returns in their native projected grid before
 /// transforming them. A survey can measure sparse ground and all steel in
 /// the same read of each compressed chunk.
@@ -335,6 +330,31 @@ pub fn selected(
     region: Bounds,
     wanted: &(dyn Fn(Bounds) -> bool + Sync),
     accept: &(dyn Fn(u8, f64, f64) -> bool + Sync),
+) -> Result<(Survey, Vec<Bounds>), String> {
+    selected_to(paths, geoid18, region, wanted, accept, None)
+}
+
+/// The returns of several classes in one read of the files, as
+/// `of_class`, reading only the levels of a COPC file whose points are
+/// at least `spacing` apart, m (`taken`).
+pub fn sparse(
+    paths: &[PathBuf],
+    classes: &[u8],
+    geoid18: &Path,
+    region: Bounds,
+    wanted: &(dyn Fn(Bounds) -> bool + Sync),
+    spacing: f64,
+) -> Result<(Survey, Vec<Bounds>), String> {
+    selected_to(paths, geoid18, region, wanted, &|c, _, _| classes.contains(&c), Some(spacing))
+}
+
+fn selected_to(
+    paths: &[PathBuf],
+    geoid18: &Path,
+    region: Bounds,
+    wanted: &(dyn Fn(Bounds) -> bool + Sync),
+    accept: &(dyn Fn(u8, f64, f64) -> bool + Sync),
+    spacing: Option<f64>,
 ) -> Result<(Survey, Vec<Bounds>), String> {
     let geoid18 = &source::load(geoid18, region.grown(0.1))?.ok_or(format!("{}: does not reach the region", geoid18.display()))?;
     let read = |path: &Path| -> Result<(String, Nad83, Vec<Return>, Bounds), String> {
@@ -380,7 +400,7 @@ pub fn selected(
             }
             Ok(())
         };
-        let returns = taken(path, &header, &near, &take)?;
+        let returns = taken(path, &header, &near, &take, spacing)?;
         Ok((name, crs.adjustment, returns, covers))
     };
     let files: Vec<Result<_, String>> = std::thread::scope(|scope| {

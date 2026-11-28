@@ -349,20 +349,26 @@ fn run(command: Command) -> Result<(), String> {
             let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let list = building::record::decode_buildings(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             laps::lap("buildings: read");
-            // The land's light of a building's footprint (the paver's
-            // rule), shared out within the block by floor area instead,
-            // the block's total kept: a tower's windows are its floors'.
-            let footprint = |b: &building::Building| {
+            // The land's light of the block's buildings (the paver's rule,
+            // by footprint), against what their lit windows send out at
+            // their kinds' luminances: what those luminances are scaled by
+            // so that the block's windows send out what the ground leaves
+            // out for them. README, "Buildings", "At night".
+            let shape = |b: &building::Building| {
                 let plane = building::shape::Plane::new(b.rings[0][0]);
-                building::shape::area(&b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect::<Vec<_>>())
+                let flat: Vec<Vec<[f64; 2]>> = b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
+                let perimeter: f64 = flat.iter().map(|r| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>()).sum();
+                (building::shape::area(&flat), perimeter)
             };
-            let floors = |b: &building::Building| (b.height / building::rules::storey(b.kind)).max(1.0);
-            let weighed = |b: &building::Building| per_weight * building::rules::light_weight(b.kind) as f64 * footprint(b);
-            let total: f64 = list.iter().map(weighed).sum();
-            let by_floors: f64 = list.iter().map(|b| weighed(b) * floors(b)).sum();
-            let scale = if by_floors > 0.0 { total / by_floors } else { 0.0 };
-            let light = |b: &building::Building| (weighed(b) * floors(b) * scale) as f32;
-            let (roots, made) = buildings::run(block, &list, &out, &light)?;
+            let (mut grid, mut windows) = (0.0, 0.0);
+            for b in &list {
+                let (area, perimeter) = shape(b);
+                grid += per_weight * building::rules::light_weight(b.kind) as f64 * area;
+                windows += building::rules::window_lumens(b.kind, perimeter, b.height);
+            }
+            let window_scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
+            eprintln!("modeller buildings: {:.0} lm of the land's light for the block's buildings, {:.0} lm out of their windows at their kinds' luminances: scaled by {window_scale:.3}", grid, windows);
+            let (roots, made) = buildings::run(block, &list, &out, window_scale)?;
             write(&nodes, &roots)?;
             write(&report, &made)
         }

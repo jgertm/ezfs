@@ -38,6 +38,10 @@ pub struct Buildings {
     children: HashMap<TileId, Vec<Node>>,
     /// As `bridges::Bridges` keeps them.
     meshes: HashMap<TileId, (Rc<render::bridges::Mesh>, u64)>,
+    /// Each tile that has arrived, as read: a child's buildings may be its
+    /// parent's (`building::tile`), and the parent is kept while the child
+    /// can still arrive, being on the way to it.
+    read: HashMap<TileId, Rc<Tile>>,
     on_gpu: HashMap<TileId, u64>,
     in_flight: HashSet<TileId>,
     failed: HashSet<TileId>,
@@ -48,7 +52,7 @@ pub type Shared = Rc<RefCell<Buildings>>;
 pub async fn open() -> Result<Shared, JsValue> {
     let json = assets::load_text(ROOT).await?;
     let root = Root::from_json(&json).map_err(|e| JsValue::from_str(&format!("{ROOT}: {e}")))?;
-    Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
+    Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), read: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
 }
 
 pub use crate::bridges::Selection;
@@ -145,11 +149,12 @@ impl Buildings {
             }
             keep
         });
-        let children = &mut self.children;
+        let (children, read) = (&mut self.children, &mut self.read);
         self.meshes.retain(|&id, (_, last)| {
             let keep = *last == frame;
             if !keep {
                 children.remove(&id);
+                read.remove(&id);
             }
             keep
         });
@@ -178,11 +183,12 @@ impl Buildings {
             }
             keep
         });
-        let children = &mut self.children;
+        let (children, read) = (&mut self.children, &mut self.read);
         self.meshes.retain(|&id, (_, last)| {
             let keep = frame.saturating_sub(*last) <= KEEP_FRAMES;
             if !keep {
                 children.remove(&id);
+                read.remove(&id);
             }
             keep
         });
@@ -213,15 +219,16 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
         }));
         indices.extend(made.indices.iter().map(|i| i + first));
         tallest = tallest.max(part.height + part.rise);
-        parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part) });
+        parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part, tile.window_scale) });
     }
     render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS }
 }
 
 /// What the shader knows of a building: its albedos as its kind's varied
 /// by its look (`building::rules::albedo`, `ALBEDO_SPREAD`), its storey,
-/// and its lit windows' luminance.
-pub fn look(part: &building::tile::Part) -> render::bridges::Building {
+/// and its lit windows' luminance, its kind's times its block's scale
+/// (`building::rules::WINDOW_LUMINANCE`, `Tile::window_scale`).
+pub fn look(part: &building::tile::Part, window_scale: f32) -> render::bridges::Building {
     let [walls, roof] = building::rules::albedo(part.kind);
     let vary = 1.0 + building::rules::ALBEDO_SPREAD * (2.0 * part.look - 1.0);
     render::bridges::Building {
@@ -229,7 +236,7 @@ pub fn look(part: &building::tile::Part) -> render::bridges::Building {
         kind: part.kind.code() as u32,
         storey: building::rules::storey(part.kind) as f32,
         look: part.look,
-        window: building::rules::window_luminance(part),
+        window: window_scale * building::rules::WINDOW_LUMINANCE[part.kind.code() as usize],
     }
 }
 
@@ -240,14 +247,19 @@ async fn fetch(buildings: &Shared, node: Node) -> Result<(), JsValue> {
     };
     let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
-    let tile = Tile::decode(&bytes).map_err(|e| error(&e))?;
+    let parent = {
+        let b = buildings.borrow();
+        (node.id().level > b.root.root_level).then(|| b.read.get(&node.id().ancestor(node.id().level - 1)).cloned()).flatten()
+    };
+    let tile = Tile::decode(&bytes, parent.as_deref()).map_err(|e| error(&e))?;
     if tile.id != node.id() {
         return Err(error(&"not the tile its node names"));
     }
     let made = mesh(&tile);
     let mut b = buildings.borrow_mut();
-    b.children.insert(tile.id, tile.children);
+    b.children.insert(tile.id, tile.children.clone());
     b.meshes.insert(tile.id, (Rc::new(made), u64::MAX / 2));
+    b.read.insert(tile.id, Rc::new(tile));
     Ok(())
 }
 

@@ -166,17 +166,34 @@ pub fn light_weight(kind: Kind) -> f32 {
     }
 }
 
-/// The luminance of a lit window of a building, cd/m²: its windows'
-/// lumens (`Part::light`) sent out evenly over the lit share of the
-/// glass of its walls, as a diffuse source (exitance over π).
-pub fn window_luminance(part: &crate::tile::Part) -> f32 {
-    if part.light <= 0.0 {
-        return 0.0;
-    }
-    let k = part.kind.code() as usize;
-    let perimeter: f32 = part.rings.iter().map(|r| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum::<f32>()).sum();
-    let glass = perimeter * part.height * WINDOW_ALONG[k] * WINDOW_ACROSS[k] * LIT;
-    if glass <= 0.0 { 0.0 } else { part.light / (std::f32::consts::PI * glass) }
+/// How bright a lit window is from outside, cd/m², by kind, in the
+/// order of `Kind::ALL`, before a block's light is shared out
+/// (`window_scale`): the room behind the glass as a diffuse surface lit
+/// to its standard's illuminance, `ρ E / π`, through the glass, `τ`.
+/// Illuminances: 500 lx for offices, shops and schools (EN 12464-1:2021,
+/// table 5.26, writing and reading; IES RP-1-20 likewise), 300 lx for
+/// industry's general work (EN 12464-1, table 5.9 and onwards), 100 lx
+/// for a home's living rooms (IES Lighting Handbook, 10th edition, table
+/// 38.4, residential); a mean reflectance of the room of 0.5 (EN
+/// 12464-1, 4.2.2: walls 0.5 to 0.8, floors 0.2 to 0.4, ceilings 0.7 to
+/// 0.9); a visible transmittance of 0.65, double glazing with a low-e
+/// coat. So an office's 52 cd/m², a home's 10. Sheds have no windows.
+pub const WINDOW_LUMINANCE: [f32; 7] = {
+    const T: f32 = 0.65 * 0.5 / std::f32::consts::PI;
+    [100.0 * T, 100.0 * T, 500.0 * T, 300.0 * T, 500.0 * T, 0.0, 100.0 * T]
+};
+
+/// The lit glass of a building, m²: its walls' area times the share of
+/// them that is window and the share of windows lit.
+pub fn lit_glass(kind: Kind, perimeter: f64, height: f64) -> f64 {
+    let k = kind.code() as usize;
+    perimeter * height * (WINDOW_ALONG[k] * WINDOW_ACROSS[k] * LIT) as f64
+}
+
+/// What a building's lit windows send out at night, lm, at its kind's
+/// `WINDOW_LUMINANCE`: each window a diffuse source, `π L A`.
+pub fn window_lumens(kind: Kind, perimeter: f64, height: f64) -> f64 {
+    std::f64::consts::PI * WINDOW_LUMINANCE[kind.code() as usize] as f64 * lit_glass(kind, perimeter, height)
 }
 
 #[cfg(test)]

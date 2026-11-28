@@ -532,6 +532,12 @@ pub struct Report {
 /// horizontally), which most buildings in the file have.
 const OBSTACLE_REACH: f64 = 60.0;
 
+/// How far apart the returns read for a roof are, m: the survey's coarser
+/// levels only, nearly three a square metre where the survey has twelve,
+/// so that a house's roof of 50 m² still has over a hundred; a fifth of
+/// the decoding, which was most of the step's time.
+const LIDAR_SPACING: f64 = 0.7;
+
 /// The least returns of a roof and of the ground beside it for a
 /// measurement: a choice, enough for a percentile to mean something.
 const ROOF_RETURNS: usize = 10;
@@ -910,7 +916,7 @@ fn measure(all: &[(&Footprint, Option<f64>)], asked: &[usize], files: &[PathBuf]
     let wanted = |b: source::Bounds| {
         ((b.south / WANT).floor() as i64..=(b.north / WANT).floor() as i64).any(|i| ((b.west / WANT).floor() as i64..=(b.east / WANT).floor() as i64).any(|j| cells.contains(&(i, j))))
     };
-    let (both, covered) = lidar::of_classes(files, &[roof_class, lidar::class::GROUND], geoid18, region, &wanted)?;
+    let (both, covered) = lidar::sparse(files, &[roof_class, lidar::class::GROUND], geoid18, region, &wanted, LIDAR_SPACING)?;
     let (ground, roofs): (Vec<lidar::Return>, Vec<lidar::Return>) = both.returns.into_iter().partition(|r| r.class == lidar::class::GROUND);
     let (roofs, ground) = (lidar::Survey { crs: both.crs.clone(), adjustment: both.adjustment, returns: roofs }, lidar::Survey { crs: both.crs, adjustment: both.adjustment, returns: ground });
     // Returns in cells of about 10 m.

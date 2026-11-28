@@ -1,6 +1,7 @@
 //! The buildings the page draws: a quadtree of tiles,
-//! `<dir>/<level>/<x>/<y>.bld`, and its root, `buildings.json`, made
-//! by `modeller buildings` from the buildings `lod` makes of each level.
+//! `<dir>/<block>/<level>/<x>/<y>.bld`, and its root, `buildings.json`,
+//! made by `modeller buildings` from the buildings `lod` makes of each
+//! level.
 //!
 //! The tree is the bridges' (`landmark::bridges`): tiles of the terrain's
 //! addresses from `lod::ROOT_LEVEL` to `lod::LEAF_LEVEL`, each holding
@@ -11,32 +12,42 @@
 //!
 //! # The file
 //!
-//! Little-endian, `BLD1`, the length of the body once inflated as a
-//! u32, then the body as raw DEFLATE:
+//! Little-endian, `BLD2`, the length of the body once inflated as a
+//! u32, then the body as raw DEFLATE. The body:
 //!
 //! | Bytes | What |
 //! |---|---|
 //! | 1, 4, 4 | the tile: level, x, y |
 //! | 1 | how many children |
-//! | 125 each | a child, as a tile of bridges has it (`landmark::bridges`) |
+//! | 89 each | a child: level u8, x and y u32, its box's middle 3 × f64 and half extents 9 × f32, fade f32, digest 8 bytes, bytes and triangles u32 |
 //! | 24 | the origin, ECEF, 3 × f64 |
+//! | 4, 4 | the level's tolerance, and the block's window scale (`window_scale`), f32 |
 //! | 4 | how many buildings, u32 |
-//! | each | a building (`Part`), below |
+//! | | the buildings' fields, a column each, below |
 //!
-//! A building: a byte of its kind (low four bits), roof (the next two)
-//! and whether its roof's triangles follow (the next); `anchor` 3 × f32;
-//! `height` and `rise` as u16 decimetres; `light` f32; how many rings
-//! u8, and for each its count of corners and the corners, east and
-//! north in units of the tile's quantum, each from the one before (the
-//! first from the anchor): whole numbers as LEB128 varints, signed ones
-//! zigzagged. A roof with one ring that turns the same way at every
-//! corner is a fan from its first corner, and its triangles are not
-//! written; any other's follow, as a count and its corners' numbers.
+//! Each field of every building before the next field, so that like
+//! goes with like for DEFLATE (as the roads' tables are packed,
+//! `road::packing`). Each column is its length in bytes, a varint, then
+//! the column. Whole numbers are LEB128 varints, signed ones zigzagged.
 //!
-//! The quantum, after the origin as f32, is an eighth of the level's
-//! tolerance: what a corner may move by is well within what the level
-//! allows. A building's fade and look are worked out from it when it is
-//! read (`lod::fade`, `lod::look`), not written.
+//! | Column | A building's entry |
+//! |---|---|
+//! | flags | a byte: kind (low four bits), roof (the next two), the next where its one ring is a parallelogram, of which only three corners are written, and the top bit where the building is its parent tile's, as it was there |
+//! | parent | for each building that is its parent's: which of the parent's, from the one before |
+//! | east, north | the anchor's place in the plane tangent at the origin, in quanta, from the building before's |
+//! | up | the anchor's height over that plane, cm, from the building before's |
+//! | heights | its height and its roof's rise, dm; the rise only for a pitched roof |
+//! | rings | how many rings, and for each how many corners |
+//! | x, y | the corners, of the anchor in the building's own tangent plane turned by its angle, in quanta, each from the one before |
+//! | angle | the angle of its longest wall from east, u8, 256ths of a turn |
+//!
+//! The quantum is a quarter of the tolerance. What a building holds that
+//! the file does not is worked out when it is read: its roof's triangles
+//! (a fan where its one ring turns the same way at every corner, cut
+//! otherwise, `shape::triangulate`), its fade and look (`lod::fade`,
+//! `lod::look`), and whether it has walls (`Part::walls`). A building
+//! that is its parent's is that building, moved to this tile's origin:
+//! where a finer level changes nothing, it is not written twice.
 
 use glam::{DVec3, Vec3};
 use landmark::bridges::Node;
@@ -45,8 +56,8 @@ use terrain::TileId;
 
 use crate::{Kind, Roof};
 
-pub const MAGIC: [u8; 4] = *b"BLD1";
-pub const FORMAT: u32 = 1;
+pub const MAGIC: [u8; 4] = *b"BLD2";
+pub const FORMAT: u32 = 2;
 
 /// What the page shows while it draws Microsoft's footprints or heights,
 /// as their licence asks to be named.
@@ -62,8 +73,6 @@ pub struct Part {
     /// From 0 to 1, by `noise` of its place: how its albedo varies from
     /// its kind's, and which of its windows are lit (`noise::BUILDING_LOOK`).
     pub look: f32,
-    /// What its lit windows send out at night, lm.
-    pub light: f32,
     /// Its foot under the middle of its outline, from the tile's origin, m.
     pub anchor: Vec3,
     /// From its foot to its eaves, and the roof's rise above them, m.
@@ -74,6 +83,9 @@ pub struct Part {
     pub rings: Vec<Vec<[f32; 2]>>,
     /// The triangles of a flat roof, over the corners of `rings`.
     pub roof_triangles: Vec<u32>,
+    /// Whether it is drawn with walls: not where it is no taller than the
+    /// tile's tolerance, which a roof alone is within of it.
+    pub walls: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,9 +93,16 @@ pub struct Tile {
     pub id: TileId,
     pub children: Vec<Node>,
     pub origin: DVec3,
-    /// What corners are counted in, m.
-    pub quantum: f32,
+    /// How far its shapes may be from the buildings', m (`lod::tolerance`).
+    pub tolerance: f32,
+    /// What a lit window's luminance is times its kind's
+    /// (`rules::WINDOW_LUMINANCE`) in this tile's block: README,
+    /// "Buildings", "At night".
+    pub window_scale: f32,
     pub parts: Vec<Part>,
+    /// For each part, which of the parent tile's it is, where it is one
+    /// (`encode` writes those as references).
+    pub inherited: Vec<Option<u32>>,
 }
 
 fn varint(out: &mut Vec<u8>, mut v: u64) {
@@ -171,6 +190,8 @@ pub struct LevelReport {
     pub tolerance: f64,
     pub tiles: usize,
     pub parts: usize,
+    /// Of those, the parent tile's, written as references to it.
+    pub inherited: usize,
     pub triangles: u64,
     pub bytes: u64,
     pub largest: u64,
@@ -189,9 +210,6 @@ impl Reader<'_> {
     }
     fn u8(&mut self) -> Result<u8, String> {
         Ok(self.take::<1>()?[0])
-    }
-    fn u16(&mut self) -> Result<u16, String> {
-        Ok(u16::from_le_bytes(self.take()?))
     }
     fn u32(&mut self) -> Result<u32, String> {
         Ok(u32::from_le_bytes(self.take()?))
@@ -227,6 +245,56 @@ fn unhex(text: &str) -> [u8; 8] {
     out
 }
 
+/// The angle of a ring's longest side, in 256ths of a turn: within 0.7
+/// degrees of it, enough that walls square to it run nearly along an
+/// axis.
+fn longest(ring: &[[f32; 2]]) -> u8 {
+    let n = ring.len();
+    let (a, b) = (0..n)
+        .map(|i| (ring[i], ring[(i + 1) % n]))
+        .max_by(|(a, b), (c, d)| ((b[0] - a[0]).hypot(b[1] - a[1])).total_cmp(&(d[0] - c[0]).hypot(d[1] - c[1])))
+        .unwrap_or(([0.0; 2], [1.0, 0.0]));
+    let turn = ((b[1] - a[1]) as f64).atan2((b[0] - a[0]) as f64) / std::f64::consts::TAU;
+    (turn.rem_euclid(1.0) * 256.0).round() as u32 as u8
+}
+
+/// An angle of `longest`, radians.
+fn angle(turn: u8) -> f64 {
+    turn as f64 / 256.0 * std::f64::consts::TAU
+}
+
+/// The quantum of a tolerance: what corners are counted in, m.
+pub fn quantum(tolerance: f32) -> f64 {
+    tolerance as f64 / 4.0
+}
+
+/// A part as a tile of `tolerance` reads it, from what the file holds:
+/// its triangles, fade, look and walls worked out.
+fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: Vec<Vec<[f32; 2]>>, origin: DVec3, tolerance: f32) -> Part {
+    let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|c| [c[0] as f64, c[1] as f64]).collect()).collect();
+    let roof_triangles = if rings.len() == 1 && convex(&rings[0]) { fan(rings[0].len()) } else { crate::shape::triangulate(&flat).unwrap_or_default() };
+    let thickness = ((height + rise) as f64).min(crate::shape::area(&flat).sqrt()).max(0.5);
+    Part {
+        kind,
+        roof,
+        fade: crate::lod::fade(thickness),
+        look: crate::lod::look(origin + anchor.as_dvec3()),
+        anchor,
+        height,
+        rise,
+        rings,
+        roof_triangles,
+        walls: height + rise > tolerance,
+    }
+}
+
+/// A part of the parent tile as this tile has it: moved to this tile's
+/// origin, its walls by this tile's tolerance.
+pub fn inherit(part: &Part, parent_origin: DVec3, origin: DVec3, tolerance: f32) -> Part {
+    let anchor = (parent_origin + part.anchor.as_dvec3() - origin).as_vec3();
+    Part { anchor, walls: part.height + part.rise > tolerance, ..part.clone() }
+}
+
 impl Tile {
     fn body(&self) -> Vec<u8> {
         let mut out = vec![self.id.level];
@@ -242,7 +310,7 @@ impl Tile {
             }
             for row in child.half {
                 for c in row {
-                    out.extend(c.to_le_bytes());
+                    out.extend((c as f32).to_le_bytes());
                 }
             }
             out.extend((child.fade as f32).to_le_bytes());
@@ -253,36 +321,74 @@ impl Tile {
         for c in self.origin.to_array() {
             out.extend(c.to_le_bytes());
         }
-        out.extend(self.quantum.to_le_bytes());
+        out.extend(self.tolerance.to_le_bytes());
+        out.extend(self.window_scale.to_le_bytes());
         out.extend((self.parts.len() as u32).to_le_bytes());
-        let q = self.quantum as f64;
-        for p in &self.parts {
-            let rings: Vec<Vec<[i64; 2]>> = p.rings.iter().map(|r| r.iter().map(|c| [(c[0] as f64 / q).round() as i64, (c[1] as f64 / q).round() as i64]).collect()).collect();
-            let as_read: Vec<[f32; 2]> = rings[0].iter().map(|c| [(c[0] as f64 * q) as f32, (c[1] as f64 * q) as f32]).collect();
-            let fanned = p.rings.len() == 1 && convex(&as_read);
-            out.push(p.kind.code() | (p.roof.code() << 4) | if fanned { 0 } else { 0x40 });
-            for v in [p.anchor.x, p.anchor.y, p.anchor.z] {
-                out.extend(v.to_le_bytes());
+        let q = quantum(self.tolerance);
+        let [east, north, up] = crate::mesh::axes(self.origin);
+        let mut cols: [Vec<u8>; 10] = Default::default();
+        let (mut last_ref, mut last) = (0i64, [0i64; 3]);
+        for (n, p) in self.parts.iter().enumerate() {
+            let inherited = self.inherited.get(n).copied().flatten();
+            cols[0].push(p.kind.code() | (p.roof.code() << 4) | if inherited.is_some() { 0x80 } else { 0 });
+            if let Some(k) = inherited {
+                varint(&mut cols[1], zigzag(k as i64 - last_ref));
+                last_ref = k as i64;
+                continue;
             }
-            out.extend(((p.height * 10.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes());
-            out.extend(((p.rise * 10.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes());
-            out.extend(p.light.to_le_bytes());
-            out.push(rings.len() as u8);
+            // The anchor in quanta and centimetres; the corners from where
+            // it then is, so that a corner moves by one rounding only.
+            let a = p.anchor.as_dvec3();
+            let at = [(a.dot(east) / q).round() as i64, (a.dot(north) / q).round() as i64, (a.dot(up) * 100.0).round() as i64];
+            let moved = east * (at[0] as f64 * q) + north * (at[1] as f64 * q) + up * (at[2] as f64 / 100.0) - a;
+            let [be, bn, _] = crate::mesh::axes(self.origin + a);
+            let shift = [moved.dot(be), moved.dot(bn)];
+            for (k, col) in [2, 3, 4].into_iter().enumerate() {
+                varint(&mut cols[col], zigzag(at[k] - last[k]));
+            }
+            last = at;
+            varint(&mut cols[5], (p.height * 10.0).round().max(0.0) as u64);
+            if p.roof != Roof::Flat {
+                varint(&mut cols[5], (p.rise * 10.0).round().max(0.0) as u64);
+            }
+            // The corners in a frame turned to the building's longest
+            // wall, its angle in 256ths of a turn: walls at right
+            // angles to it then run along the axes.
+            let turn = longest(&p.rings[0]);
+            cols[9].push(turn);
+            let (sin, cos) = angle(turn).sin_cos();
+            let rings: Vec<Vec<[i64; 2]>> = p
+                .rings
+                .iter()
+                .map(|ring| {
+                    ring.iter()
+                        .map(|c| {
+                            let (x, y) = (c[0] as f64 - shift[0], c[1] as f64 - shift[1]);
+                            [((x * cos + y * sin) / q).round() as i64, ((-x * sin + y * cos) / q).round() as i64]
+                        })
+                        .collect()
+                })
+                .collect();
+            // A parallelogram, a rectangle among them, as its first three
+            // corners: the fourth is the first and third less the second.
+            let parallel = rings.len() == 1 && rings[0].len() == 4 && (0..2).all(|k| rings[0][3][k] == rings[0][0][k] + rings[0][2][k] - rings[0][1][k]);
+            if parallel {
+                *cols[0].last_mut().expect("its flags") |= 0x40;
+            }
+            varint(&mut cols[6], rings.len() as u64);
             for ring in &rings {
-                varint(&mut out, ring.len() as u64);
-                let mut last = [0, 0];
-                for c in ring {
-                    varint(&mut out, zigzag(c[0] - last[0]));
-                    varint(&mut out, zigzag(c[1] - last[1]));
-                    last = *c;
+                varint(&mut cols[6], ring.len() as u64);
+                let mut prev = [0i64; 2];
+                for c in &ring[..if parallel { 3 } else { ring.len() }] {
+                    varint(&mut cols[7], zigzag(c[0] - prev[0]));
+                    varint(&mut cols[8], zigzag(c[1] - prev[1]));
+                    prev = *c;
                 }
             }
-            if !fanned {
-                varint(&mut out, p.roof_triangles.len() as u64 / 3);
-                for &i in &p.roof_triangles {
-                    varint(&mut out, i as u64);
-                }
-            }
+        }
+        for col in cols {
+            varint(&mut out, col.len() as u64);
+            out.extend(col);
         }
         out
     }
@@ -295,9 +401,12 @@ impl Tile {
         out
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Tile, String> {
+    /// A tile from its file; `parent` is the parent tile as read, which a
+    /// tile with buildings of its parent's needs (the root level's have
+    /// none).
+    pub fn decode(bytes: &[u8], parent: Option<&Tile>) -> Result<Tile, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a tile of buildings: it does not begin BLD1".into());
+            return Err("not a tile of buildings: it does not begin BLD2".into());
         }
         let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
@@ -313,7 +422,7 @@ impl Tile {
                 let mut half = [[0.0; 3]; 3];
                 for row in &mut half {
                     for c in row.iter_mut() {
-                        *c = r.f64()?;
+                        *c = r.f32()? as f64;
                     }
                 }
                 let fade = r.f32()? as f64;
@@ -322,81 +431,127 @@ impl Tile {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let origin = DVec3::new(r.f64()?, r.f64()?, r.f64()?);
-        let quantum = r.f32()?;
-        let q = quantum as f64;
-        let parts = (0..r.u32()?)
-            .map(|_| {
-                let flags = r.u8()?;
-                let kind = Kind::from_code(flags & 15)?;
-                let roof = Roof::from_code((flags >> 4) & 3)?;
-                let anchor = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
-                let height = r.u16()? as f32 / 10.0;
-                let rise = r.u16()? as f32 / 10.0;
-                let light = r.f32()?;
-                let rings = (0..r.u8()?)
-                    .map(|_| {
-                        let mut last = [0i64, 0i64];
-                        (0..r.varint()?)
-                            .map(|_| {
-                                last = [last[0] + unzigzag(r.varint()?), last[1] + unzigzag(r.varint()?)];
-                                Ok([(last[0] as f64 * q) as f32, (last[1] as f64 * q) as f32])
-                            })
-                            .collect::<Result<Vec<_>, String>>()
-                    })
-                    .collect::<Result<Vec<_>, String>>()?;
-                if rings.is_empty() || rings[0].len() < 3 {
-                    return Err("a building with no outline".to_string());
+        let tolerance = r.f32()?;
+        let window_scale = r.f32()?;
+        let count = r.u32()? as usize;
+        let mut cols: Vec<Reader> = Vec::with_capacity(10);
+        for _ in 0..10 {
+            let n = r.varint()? as usize;
+            let slice = body.get(r.at..r.at + n).ok_or("a column runs past the file")?;
+            r.at += n;
+            cols.push(Reader { bytes: slice, at: 0 });
+        }
+        let q = quantum(tolerance);
+        let [east, north, up] = crate::mesh::axes(origin);
+        let (mut last_ref, mut last) = (0i64, [0i64; 3]);
+        let (mut parts, mut inherited) = (Vec::with_capacity(count), Vec::with_capacity(count));
+        for _ in 0..count {
+            let flags = cols[0].u8()?;
+            let kind = Kind::from_code(flags & 15)?;
+            let roof = Roof::from_code((flags >> 4) & 3)?;
+            if flags & 0x80 != 0 {
+                last_ref += unzigzag(cols[1].varint()?);
+                let parent = parent.ok_or("a building of its parent's, and no parent")?;
+                let part = parent.parts.get(last_ref as usize).ok_or("a building its parent does not have")?;
+                parts.push(inherit(part, parent.origin, origin, tolerance));
+                inherited.push(Some(last_ref as u32));
+                continue;
+            }
+            for k in 0..3 {
+                last[k] += unzigzag(cols[2 + k].varint()?);
+            }
+            let anchor = (east * (last[0] as f64 * q) + north * (last[1] as f64 * q) + up * (last[2] as f64 / 100.0)).as_vec3();
+            let height = cols[5].varint()? as f32 / 10.0;
+            let rise = if roof != Roof::Flat { cols[5].varint()? as f32 / 10.0 } else { 0.0 };
+            let turn = cols[9].u8()?;
+            let (sin, cos) = angle(turn).sin_cos();
+            let ring_count = cols[6].varint()? as usize;
+            let mut rings: Vec<Vec<[f32; 2]>> = Vec::with_capacity(ring_count);
+            let parallel = flags & 0x40 != 0;
+            for _ in 0..ring_count {
+                let n = cols[6].varint()? as usize;
+                let mut prev = [0i64; 2];
+                let mut at: Vec<[i64; 2]> = Vec::with_capacity(n);
+                for _ in 0..if parallel { 3.min(n) } else { n } {
+                    prev = [prev[0] + unzigzag(cols[7].varint()?), prev[1] + unzigzag(cols[8].varint()?)];
+                    at.push(prev);
                 }
-                let corners: usize = rings.iter().map(|r| r.len()).sum();
-                let roof_triangles = if flags & 0x40 == 0 {
-                    fan(rings[0].len())
-                } else {
-                    let n = r.varint()? as usize * 3;
-                    (0..n).map(|_| Ok(r.varint()? as u32)).collect::<Result<Vec<_>, String>>()?
-                };
-                if roof_triangles.iter().any(|&i| i as usize >= corners) {
-                    return Err("a roof over corners it does not have".to_string());
+                if parallel {
+                    if n != 4 || at.len() != 3 {
+                        return Err("a parallelogram of other than four corners".into());
+                    }
+                    at.push([at[0][0] + at[2][0] - at[1][0], at[0][1] + at[2][1] - at[1][1]]);
                 }
-                let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|c| [c[0] as f64, c[1] as f64]).collect()).collect();
-                let thickness = ((height + rise) as f64).min(crate::shape::area(&flat).sqrt()).max(0.5);
-                Ok(Part { kind, roof, fade: crate::lod::fade(thickness), look: crate::lod::look(origin + anchor.as_dvec3()), light, anchor, height, rise, rings, roof_triangles })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(Tile { id, children, origin, quantum, parts })
+                rings.push(
+                    at.iter()
+                        .map(|c| {
+                            let (x, y) = (c[0] as f64 * q, c[1] as f64 * q);
+                            [(x * cos - y * sin) as f32, (x * sin + y * cos) as f32]
+                        })
+                        .collect(),
+                );
+            }
+            if rings.is_empty() || rings[0].len() < 3 {
+                return Err("a building with no outline".to_string());
+            }
+            parts.push(finish(kind, roof, anchor, height, rise, rings, origin, tolerance));
+            inherited.push(None);
+        }
+        Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited })
     }
+
+    /// The tile as `decode` would give it back: its parts rounded as the
+    /// file rounds them. What the build measures and tests what the page
+    /// draws with.
+    pub fn as_read(&self, parent: Option<&Tile>) -> Result<Tile, String> {
+        Tile::decode(&self.encode(), parent)
+    }
+}
+
+/// A part as `lod` makes it, before the file rounds it.
+#[allow(clippy::too_many_arguments)]
+pub fn part(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: Vec<Vec<[f32; 2]>>, origin: DVec3, tolerance: f32) -> Part {
+    finish(kind, roof, anchor, height, rise, rings, origin, tolerance)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn tile(parts: Vec<Part>, origin: DVec3) -> Tile {
+        let n = parts.len();
+        Tile { id: TileId { level: 16, x: 5, y: 6 }, children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n] }
+    }
+
     #[test]
-    fn a_tile_round_trips() {
-        let origin = DVec3::new(-2.7e6, -4.3e6, 3.9e6);
-        let mut part = Part {
-            kind: Kind::Commercial,
-            roof: Roof::Flat,
-            fade: [0.0; 2],
-            look: 0.0,
-            light: 1500.0,
-            anchor: Vec3::new(10.0, -20.5, 3.25),
-            height: 40.0,
-            rise: 0.0,
-            rings: vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]],
-            roof_triangles: fan(4),
-        };
-        part.fade = crate::lod::fade(40.0f64.min(60f64.sqrt()));
-        part.look = crate::lod::look(origin + part.anchor.as_dvec3());
-        let mut l = part.clone();
-        l.rings = vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0], [0.0, 10.0]]];
-        l.roof_triangles = crate::shape::triangulate(&[l.rings[0].iter().map(|c| [c[0] as f64, c[1] as f64]).collect()]).unwrap();
-        let flat: Vec<Vec<[f64; 2]>> = l.rings.iter().map(|r| r.iter().map(|c| [c[0] as f64, c[1] as f64]).collect()).collect();
-        l.fade = crate::lod::fade(40.0f64.min(crate::shape::area(&flat).sqrt()));
-        let tile = Tile { id: TileId { level: 14, x: 5, y: 6 }, children: Vec::new(), origin, quantum: 0.05, parts: vec![part, l] };
-        let back = Tile::decode(&tile.encode()).unwrap();
-        assert_eq!(back, tile);
-        assert_eq!(path(14, tile.id), "14_5_6/14/5/6.bld");
-        assert_eq!(path(10, TileId { level: 14, x: 5 * 16 + 3, y: 6 * 16 }), "10_5_6/14/83/96.bld");
+    fn a_tile_round_trips_within_its_quantum() {
+        let origin = geodesy::to_ecef(geodesy::Geodetic::from_degrees(37.79, -122.4, 0.0));
+        let a = part(Kind::Commercial, Roof::Flat, Vec3::new(10.0, -20.5, 3.25), 40.0, 0.0, vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]], origin, 0.4);
+        let l = part(Kind::House, Roof::Gabled, Vec3::new(-30.0, 12.0, -1.0), 5.0, 2.0, vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0], [0.0, 10.0]]], origin, 0.4);
+        let t = tile(vec![a, l], origin);
+        let back = Tile::decode(&t.encode(), None).unwrap();
+        assert_eq!(back.parts.len(), 2);
+        for (p, b) in t.parts.iter().zip(&back.parts) {
+            assert!((p.anchor - b.anchor).length() < 0.08, "{:?} {:?}", p.anchor, b.anchor);
+            for (rp, rb) in p.rings.iter().zip(&b.rings) {
+                for (cp, cb) in rp.iter().zip(rb) {
+                    // A corner's place: the anchor's and its own rounding
+                    // together, within one quantum's half diagonal.
+                    let pa = p.anchor + Vec3::new(cp[0], cp[1], 0.0);
+                    let pb = b.anchor + Vec3::new(cb[0], cb[1], 0.0);
+                    assert!(((pa - pb).truncate()).length() < 0.08 + 0.01, "{pa:?} {pb:?}");
+                }
+            }
+            assert_eq!(p.roof_triangles.len(), b.roof_triangles.len());
+            assert_eq!((p.kind, p.roof, p.walls), (b.kind, b.roof, b.walls));
+        }
+        // A child with its parent's first building, inherited.
+        let mut child = tile(vec![back.parts[0].clone()], origin + DVec3::new(30.0, 0.0, 0.0));
+        child.parts[0] = inherit(&back.parts[0], origin, child.origin, 0.4);
+        child.inherited = vec![Some(0)];
+        let read = Tile::decode(&child.encode(), Some(&back)).unwrap();
+        assert_eq!(read.parts[0], child.parts[0]);
+        assert_eq!(path(16, t.id), "16_5_6/16/5/6.bld");
         assert_eq!(unzigzag(zigzag(-12345)), -12345);
     }
 }

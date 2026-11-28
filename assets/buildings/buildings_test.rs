@@ -270,21 +270,24 @@ fn every_height_says_where_it_came_from() {
 fn the_tree_is_whole_and_within_its_budget() {
     let root = Root::from_json(&fs::read_to_string("assets/buildings/buildings.json").unwrap()).unwrap();
     assert_eq!(root.roots.len(), BLOCKS.len());
-    let mut stack: Vec<landmark::bridges::Node> = root.roots.clone();
+    // Each tile read with its parent, as the page reads it.
+    let mut stack: Vec<(landmark::bridges::Node, Option<std::rc::Rc<Tile>>)> = root.roots.iter().map(|n| (n.clone(), None)).collect();
     let (mut files, mut bytes, mut largest) = (0, 0u64, 0u64);
-    while let Some(node) = stack.pop() {
+    while let Some((node, parent)) = stack.pop() {
         let path = root.path(node.id());
         let file = fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         assert_eq!(landmark::index::digest(&file), node.digest, "{path}");
-        let tile = Tile::decode(&file).unwrap();
+        let tile = std::rc::Rc::new(Tile::decode(&file, parent.as_deref()).unwrap_or_else(|e| panic!("{path}: {e}")));
         assert_eq!(tile.id, node.id());
         files += 1;
         bytes += file.len() as u64;
         largest = largest.max(file.len() as u64);
-        stack.extend(tile.children);
+        stack.extend(tile.children.iter().map(|c| (c.clone(), Some(tile.clone()))));
     }
     eprintln!("{files} tiles, {bytes} bytes, the largest {largest}");
     assert!(largest < 300_000, "a tile of {largest} bytes");
-    assert!(bytes < 120_000_000, "{bytes} bytes for the blocks built");
+    // The region's 3.6 million buildings within 200 MB: these blocks'
+    // 488,000 within their share of it.
+    assert!(bytes < 27_000_000, "{bytes} bytes for the blocks built");
     let _ = TileId { level: 0, x: 0, y: 0 };
 }

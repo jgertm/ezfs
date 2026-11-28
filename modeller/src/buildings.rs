@@ -22,6 +22,8 @@ use terrain::TileId;
 pub struct Report {
     pub block: [u32; 3],
     pub buildings: usize,
+    /// What a lit window's luminance is times its kind's in this block.
+    pub window_scale: f32,
     pub levels: Vec<LevelReport>,
 }
 
@@ -71,7 +73,14 @@ fn corners(part: &Part, origin: DVec3) -> Vec<DVec3> {
 
 /// Files a block's buildings and writes its tiles under `out`, each at
 /// `<level>/<x>/<y>.bld`; returns the nodes of its root level's tiles.
-pub fn run(block: TileId, buildings: &[Building], out: &Path, light: &(dyn Fn(&Building) -> f32 + Sync)) -> Result<(Vec<Node>, Report), String> {
+/// `window_scale` is the block's (`building::tile::Tile::window_scale`).
+///
+/// Three passes: what each tile holds, level by level from the leaves up
+/// (a level's blocks are made from the level below's); then each tile as
+/// the page will read it, from the root down, a building that is the
+/// same as in the parent tile written as the parent's; then the files,
+/// from the leaves up, each naming its children's digests.
+pub fn run(block: TileId, buildings: &[Building], out: &Path, window_scale: f32) -> Result<(Vec<Node>, Report), String> {
     if block.level > ROOT_LEVEL {
         return Err(format!("a block of level {}: blocks are at level {ROOT_LEVEL} or coarser", block.level));
     }
@@ -88,43 +97,96 @@ pub fn run(block: TileId, buildings: &[Building], out: &Path, light: &(dyn Fn(&B
         }
     }
     laps::lap("buildings: filed");
-    let mut nodes: HashMap<TileId, Node> = HashMap::new();
-    // The blocks each tile of the level below made, for this level's.
+
+    // What each tile holds: its origin, its parts, and for a level of
+    // buildings, each part's building and whether it is that building
+    // as it is.
+    struct Held {
+        origin: DVec3,
+        parts: Vec<building::tile::Part>,
+        owners: Vec<Option<(usize, bool)>>,
+    }
+    let mut held: BTreeMap<TileId, Held> = BTreeMap::new();
     let mut items: HashMap<TileId, Vec<lod::Item>> = HashMap::new();
-    let mut levels = Vec::new();
     for level in (ROOT_LEVEL..=LEAF_LEVEL).rev() {
-        let mut filed: BTreeMap<TileId, Vec<&Building>> = BTreeMap::new();
-        for (b, leaf) in buildings.iter().zip(&leaves) {
-            filed.entry(leaf.ancestor(level)).or_default().push(b);
+        let mut filed: BTreeMap<TileId, Vec<usize>> = BTreeMap::new();
+        for (n, leaf) in leaves.iter().enumerate() {
+            filed.entry(leaf.ancestor(level)).or_default().push(n);
         }
-        let filed: Vec<(TileId, Vec<&Building>)> = filed.into_iter().collect();
-        // Blocks, from the buildings at the finest level of blocks and
-        // from the level below's blocks above it.
-        let blocks: Vec<Vec<lod::Item>> = if level > lod::BLOCKS {
-            Vec::new()
-        } else {
-            laps::parallel::map(&filed, |_, (id, under)| {
+        let filed: Vec<(TileId, Vec<usize>)> = filed.into_iter().collect();
+        let made: Vec<(Held, Vec<lod::Item>)> = laps::parallel::map(&filed, |_, (id, under)| {
+            let refs: Vec<&Building> = under.iter().map(|&n| &buildings[n]).collect();
+            let base = refs.iter().map(|b| b.base).sum::<f64>() / refs.len() as f64;
+            let origin = geodesy::to_ecef(Geodetic::from_degrees(id.south() + id.size() / 2.0, id.west() + id.size() / 2.0, base));
+            if level > lod::BLOCKS {
+                let (parts, own): (Vec<_>, Vec<_>) = lod::individuals(level, &refs, origin).into_iter().unzip();
+                let owners = under.iter().zip(own).map(|(&n, o)| Some((n, o))).collect();
+                (Held { origin, parts, owners }, Vec::new())
+            } else {
                 let from: Vec<lod::Item> = if level == lod::BLOCKS {
-                    under.iter().map(|b| lod::Item::of(b, light(b))).collect()
+                    refs.iter().map(|b| lod::Item::of(b)).collect()
                 } else {
                     id.children().iter().filter_map(|c| items.get(c)).flatten().cloned().collect()
                 };
-                lod::blocks(&from, lod::tolerance(level))
-            })
-        };
-        let made: Vec<Result<Option<(TileId, Node, u64, usize)>, String>> = laps::parallel::map(&filed, |n, (id, under)| {
-            let base = under.iter().map(|b| b.base).sum::<f64>() / under.len() as f64;
-            let origin = geodesy::to_ecef(Geodetic::from_degrees(id.south() + id.size() / 2.0, id.west() + id.size() / 2.0, base));
-            let parts = if level > lod::BLOCKS { lod::individuals(level, under, origin, light) } else { lod::parts(level, &blocks[n], origin) };
-            let children: Vec<Node> = if level == LEAF_LEVEL { Vec::new() } else { id.children().iter().filter_map(|c| nodes.get(c).cloned()).collect() };
-            if parts.is_empty() && children.is_empty() {
-                return Ok(None);
+                let blocks = lod::blocks(&from, lod::tolerance(level));
+                let parts = lod::parts(level, &blocks, origin);
+                let owners = vec![None; parts.len()];
+                (Held { origin, parts, owners }, blocks)
             }
-            let quantum = (lod::tolerance(level) / 8.0) as f32;
-            let tile = Tile { id: *id, children, origin, quantum, parts };
+        });
+        let mut next = HashMap::new();
+        for ((id, _), (h, blocks)) in filed.iter().zip(made) {
+            if level <= lod::BLOCKS {
+                next.insert(*id, blocks);
+            }
+            held.insert(*id, h);
+        }
+        items = next;
+    }
+    laps::lap("buildings: shapes");
+
+    // Each tile as read, from the root down.
+    let mut read: HashMap<TileId, Tile> = HashMap::new();
+    for level in ROOT_LEVEL..=LEAF_LEVEL {
+        let ids: Vec<TileId> = held.keys().filter(|id| id.level == level).copied().collect();
+        let made: Vec<Result<Tile, String>> = laps::parallel::map(&ids, |_, id| {
+            let h = &held[id];
+            let parent = (level > ROOT_LEVEL).then(|| id.ancestor(level - 1)).and_then(|p| read.get(&p).map(|t| (p, t)));
+            // Which of the parent's parts is which building's, where it
+            // is that building as it is.
+            let mine: HashMap<usize, usize> = parent
+                .map(|(p, _)| held[&p].owners.iter().enumerate().filter_map(|(k, o)| o.filter(|o| o.1).map(|o| (o.0, k))).collect())
+                .unwrap_or_default();
+            let inherited: Vec<Option<u32>> = h.owners.iter().map(|o| o.filter(|o| o.1).and_then(|o| mine.get(&o.0).map(|&k| k as u32))).collect();
+            let tolerance = lod::tolerance(level) as f32;
+            let parts: Vec<building::tile::Part> = h
+                .parts
+                .iter()
+                .zip(&inherited)
+                .map(|(p, i)| match (i, parent) {
+                    (Some(k), Some((_, t))) => building::tile::inherit(&t.parts[*k as usize], t.origin, h.origin, tolerance),
+                    _ => p.clone(),
+                })
+                .collect();
+            let tile = Tile { id: *id, children: Vec::new(), origin: h.origin, tolerance, window_scale, parts, inherited };
+            tile.as_read(parent.map(|(_, t)| t))
+        });
+        for (id, t) in ids.into_iter().zip(made) {
+            read.insert(id, t?);
+        }
+    }
+    laps::lap("buildings: as read");
+
+    // The files, from the leaves up.
+    let mut nodes: HashMap<TileId, Node> = HashMap::new();
+    let mut levels = Vec::new();
+    for level in (ROOT_LEVEL..=LEAF_LEVEL).rev() {
+        let ids: Vec<TileId> = held.keys().filter(|id| id.level == level).copied().collect();
+        let made: Vec<Result<(TileId, Node, u64, usize, usize), String>> = laps::parallel::map(&ids, |_, id| {
+            let mut tile = read[id].clone();
+            tile.children = if level == LEAF_LEVEL { Vec::new() } else { id.children().iter().filter_map(|c| nodes.get(c).cloned()).collect() };
             let bytes = tile.encode();
-            // What the page will draw: the tile as it reads it.
-            let tile = Tile::decode(&bytes)?;
+            let origin = tile.origin;
             let triangles: u64 = tile.parts.iter().map(|p| mesh::mesh(p, origin).indices.len() as u64 / 3).sum();
             let points: Vec<DVec3> = tile.parts.iter().flat_map(|p| corners(p, origin)).chain(tile.children.iter().flat_map(|c| {
                 let centre = c.centre();
@@ -132,22 +194,19 @@ pub fn run(block: TileId, buildings: &[Building], out: &Path, light: &(dyn Fn(&B
                 [-1.0, 1.0].into_iter().flat_map(move |a| [-1.0, 1.0].into_iter().flat_map(move |b| [-1.0, 1.0].into_iter().map(move |d| centre + h[0] * a + h[1] * b + h[2] * d)))
             })).collect();
             let fade = tile.parts.iter().map(|p| p.fade[1] as f64).chain(tile.children.iter().map(|c| c.fade)).fold(0.0, f64::max);
-            let count = tile.parts.len();
             let path = out.join(id.file("bld"));
             fs::create_dir_all(path.parent().expect("a tile's file is in a directory")).map_err(|e| e.to_string())?;
             fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             let (centre, half) = boxed(origin, &points);
             let node = Node { tile: [level as u32, id.x, id.y], centre: centre.to_array(), half: half.map(|h| h.to_array()), fade, digest: index::digest(&bytes), bytes: bytes.len() as u64, triangles };
-            Ok(Some((*id, node, triangles, count)))
+            Ok((*id, node, triangles, tile.parts.len(), tile.inherited.iter().filter(|i| i.is_some()).count()))
         });
-        if level <= lod::BLOCKS {
-            items = filed.iter().map(|(id, _)| *id).zip(blocks).collect();
-        }
         let mut report = LevelReport { level, tolerance: lod::tolerance(level), ..Default::default() };
         for m in made {
-            let Some((id, node, triangles, count)) = m? else { continue };
+            let (id, node, triangles, count, inherited) = m?;
             report.tiles += 1;
             report.parts += count;
+            report.inherited += inherited;
             report.triangles += triangles;
             report.bytes += node.bytes;
             report.largest = report.largest.max(node.bytes);
@@ -159,7 +218,7 @@ pub fn run(block: TileId, buildings: &[Building], out: &Path, light: &(dyn Fn(&B
     let mut roots: Vec<Node> = nodes.into_values().filter(|n| n.tile[0] as u8 == ROOT_LEVEL).collect();
     roots.sort_by_key(|n| (n.tile[1], n.tile[2]));
     levels.reverse();
-    Ok((roots, Report { block: [block.level as u32, block.x, block.y], buildings: buildings.len(), levels }))
+    Ok((roots, Report { block: [block.level as u32, block.x, block.y], buildings: buildings.len(), window_scale, levels }))
 }
 
 /// The root of the tree from every block's roots.

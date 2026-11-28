@@ -57,8 +57,15 @@ pub const ROOFS: u8 = 15;
 /// picture is high where it is first drawn: little of what it holds is
 /// finer than the picture needs (a terrain tile is 256 samples).
 pub fn tolerance(level: u8) -> f64 {
-    0.4 * 2f64.powi((LEAF_LEVEL - level.min(LEAF_LEVEL)) as i32)
+    let buildings = 0.4 * 2f64.powi((LEAF_LEVEL - level.min(LEAF_LEVEL)) as i32);
+    if level < BLOCKS { BLOCK_SPACING * buildings } else { buildings }
 }
+
+/// How much coarser the levels of blocks under level 14 are than the
+/// halving would make them: a block level is drawn from further out, so
+/// that fewer blocks of finer outline stand between the buildings near
+/// and the city far (README, "Buildings", "Levels of detail").
+pub const BLOCK_SPACING: f64 = 1.5;
 
 /// The pixel sizes, m, where a thing of this thickness begins to fade
 /// and where it is gone: the module's notes.
@@ -74,57 +81,67 @@ pub fn look(foot: DVec3) -> f32 {
     noise::value(noise::BUILDING_LOOK.key(), noise::Point::new(noise::volume(foot, 1.0))) as f32
 }
 
-/// A shape as a tile's part, about `origin`.
+/// How far outlines are simplified, as a share of the tolerance: what
+/// rounding to the file's quantum, a quarter of the tolerance, can add
+/// (half its diagonal) taken off, so that a corner is within the
+/// tolerance of where it was.
+pub const SIMPLIFY: f64 = 1.0 - std::f64::consts::SQRT_2 / 8.0;
+
+/// A shape as a tile's part of `level`, about `origin`.
 #[allow(clippy::too_many_arguments)]
-pub fn part(origin: DVec3, kind: Kind, roof: Roof, rings: &[Vec<[f64; 2]>], base: f64, height: f64, rise: f64, light: f32) -> Part {
+pub fn part(origin: DVec3, kind: Kind, roof: Roof, rings: &[Vec<[f64; 2]>], base: f64, height: f64, rise: f64, level: u8) -> Part {
     let first = Plane::new(rings[0][0]);
     let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| first.to_plane(p)).collect()).collect();
     let middle = first.from_plane(shape::centroid(&flat));
     let plane = Plane::new(middle);
-    let local: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
-    let roof_triangles = shape::triangulate(&local).unwrap_or_default();
+    let local: Vec<Vec<[f32; 2]>> = rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).map(|p| [p[0] as f32, p[1] as f32]).collect()).collect();
     let foot = geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle[0], middle[1], base));
-    let thickness = (height + rise).min(shape::area(&local).sqrt()).max(0.5);
-    Part {
-        kind,
-        roof,
-        fade: fade(thickness),
-        look: look(foot),
-        light,
-        anchor: (foot - origin).as_vec3(),
-        height: height as f32,
-        rise: rise as f32,
-        rings: local.iter().map(|r| r.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()).collect(),
-        roof_triangles,
-    }
+    crate::tile::part(kind, roof, (foot - origin).as_vec3(), height as f32, rise as f32, local, origin, tolerance(level) as f32)
 }
 
-/// A ring simplified to `tolerance` in its building's plane, or as it
-/// was where that would leave nothing.
-fn simplified(rings: &[Vec<[f64; 2]>], tolerance: f64) -> Vec<Vec<[f64; 2]>> {
+/// A ring simplified to `tolerance` in its building's plane: its
+/// rectangle where that is within the tolerance, else its corners
+/// within it of the lines between those kept (`shape::simplify`), or as
+/// it was where that would leave nothing; and whether it is as it was.
+fn simplified(rings: &[Vec<[f64; 2]>], tolerance: f64) -> (Vec<Vec<[f64; 2]>>, bool) {
     let plane = Plane::new(rings[0][0]);
     let mut out = Vec::new();
+    let mut whole = true;
+    // A building of one ring that its rectangle is within the tolerance
+    // of is that rectangle.
+    if rings.len() == 1 {
+        let flat: Vec<[f64; 2]> = rings[0].iter().map(|&p| plane.to_plane(p)).collect();
+        if let Some(rect) = shape::rectangle(&flat, tolerance) {
+            return (vec![rect.into_iter().map(|p| plane.from_plane(p)).collect()], false);
+        }
+    }
     for (n, ring) in rings.iter().enumerate() {
         let flat: Vec<[f64; 2]> = ring.iter().map(|&p| plane.to_plane(p)).collect();
         match shape::simplify(&flat, tolerance) {
-            Some(s) => out.push(s.into_iter().map(|p| plane.from_plane(p)).collect()),
+            Some(s) => {
+                whole &= s.len() == ring.len();
+                out.push(s.into_iter().map(|p| plane.from_plane(p)).collect())
+            }
             None if n == 0 => out.push(ring.clone()),
-            None => {}
+            None => whole = false,
         }
     }
-    out
+    (out, whole)
 }
 
-/// What a tile of a level above `BLOCKS` holds of the buildings filed under
-/// it, about `origin`; `light` gives the lumens of a building's windows.
-pub fn individuals(level: u8, buildings: &[&Building], origin: DVec3, light: &(dyn Fn(&Building) -> f32 + Sync)) -> Vec<Part> {
+/// What a tile of a level above `BLOCKS` holds of the buildings filed
+/// under it, about `origin`; and for each whether it is the building as
+/// it is, nothing simplified away and its roof its own: so that it is
+/// the same at every level from there down (`modeller`, "inherited").
+pub fn individuals(level: u8, buildings: &[&Building], origin: DVec3) -> Vec<(Part, bool)> {
     let t = tolerance(level);
     buildings
         .iter()
         .map(|b| {
-            let rings = simplified(&b.rings, t);
+            let (rings, whole) = simplified(&b.rings, SIMPLIFY * t);
             let (roof, height, rise) = if level >= ROOFS || b.roof == Roof::Flat { (b.roof, b.height, b.rise) } else { (Roof::Flat, b.height + b.rise / 2.0, 0.0) };
-            part(origin, b.kind, roof, &rings, b.base, height, rise, light(b))
+            let own = whole && (level >= ROOFS || b.roof == Roof::Flat);
+            (part(origin, b.kind, roof, &rings, b.base, height, rise, level), own)
         })
         .collect()
 }
@@ -146,16 +163,15 @@ pub struct Item {
     pub high: f64,
     /// The ground each kind covers, m², by `Kind::code`.
     pub kinds: [f64; 7],
-    pub light: f32,
 }
 
 impl Item {
-    pub fn of(b: &Building, light: f32) -> Item {
+    pub fn of(b: &Building) -> Item {
         let area = shape_area(b).max(1.0);
         let top = b.base + b.top();
         let mut kinds = [0.0; 7];
         kinds[b.kind.code() as usize] = area;
-        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, kinds, light }
+        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, kinds }
     }
 
     /// Its top: the mean of its buildings' weighted by their areas.
@@ -178,7 +194,7 @@ pub fn parts(level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
     items
         .iter()
         .filter(|i| level > ROOT_LEVEL || i.top() - i.base >= t / 4.0)
-        .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, i.light))
+        .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, level))
         .collect()
 }
 
@@ -280,7 +296,7 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
     laps::parallel::map(&groups, |_, members| {
         let first = &items[members[0]];
         let rings = if members.len() == 1 {
-            simplified(&first.rings, t)
+            simplified(&first.rings, SIMPLIFY * t).0
         } else {
             let own = Plane::new(plane.from_plane(shape::centroid(&flat[members[0]])));
             let outlines: Vec<Vec<Vec<[f64; 2]>>> = members.iter().map(|&m| items[m].rings.iter().map(|r| r.iter().map(|&p| own.to_plane(p)).collect()).collect()).collect();
@@ -290,13 +306,21 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
             // the closing left apart are within the tolerance of it or
             // tiny.
             merged.sort_by(|a, b| shape::signed_area2(b).total_cmp(&shape::signed_area2(a)));
+            // A block that its rectangle is within the tolerance of, as
+            // a house can be, is that rectangle.
+            if let Some(outer) = merged.first().filter(|o| shape::signed_area2(o) > 0.0)
+                && let Some(rect) = shape::rectangle(outer, 0.7 * t)
+                && merged.iter().skip(1).all(|r| shape::signed_area2(r) > 0.0 || shape::area(&[r.clone()]) < (t * t))
+            {
+                merged = vec![rect];
+            }
             match merged.first().cloned() {
                 Some(outer) if shape::signed_area2(&outer) > 0.0 => {
                     let mut rings = vec![outer.clone()];
                     rings.extend(merged.into_iter().filter(|r| shape::signed_area2(r) < 0.0 && shape::contains(&[outer.clone()], r[0])));
                     rings.into_iter().map(|r| r.into_iter().map(|p| own.from_plane(p)).collect()).collect()
                 }
-                _ => simplified(&first.rings, t),
+                _ => simplified(&first.rings, SIMPLIFY * t).0,
             }
         };
         let mut kinds = [0.0; 7];
@@ -313,7 +337,6 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
             low: members.iter().map(|&m| items[m].low).fold(f64::INFINITY, f64::min),
             high: members.iter().map(|&m| items[m].high).fold(f64::NEG_INFINITY, f64::max),
             kinds,
-            light: members.iter().map(|&m| items[m].light).sum(),
         }
     })
 }
@@ -335,7 +358,7 @@ mod tests {
         let plane = Plane::new(at);
         let mut row: Vec<Building> = (0..10).map(|n| house(plane.from_plane([n as f64 * 11.0, 0.0]), 5.0, 10.0)).collect();
         row.push(house(plane.from_plane([110.0 + 3.0, 0.0]), 120.0, 10.0));
-        let items: Vec<Item> = row.iter().map(|b| Item::of(b, 0.0)).collect();
+        let items: Vec<Item> = row.iter().map(|b| Item::of(b)).collect();
         let blocks = blocks(&items, 6.4);
         assert_eq!(blocks.len(), 2, "the houses and the tower");
         let tower = blocks.iter().find(|b| b.high > 100.0).expect("the tower");

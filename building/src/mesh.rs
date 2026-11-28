@@ -133,7 +133,9 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
     let eaves = if pitched.is_some() { part.height } else { part.height + part.rise / 2.0 };
 
     // Walls: each ring's corners under the foot and at the eaves, the
-    // first again at the end, where the distance round comes back.
+    // first again at the end, where the distance round comes back. A
+    // building no taller than its tile's tolerance has none
+    // (`Part::walls`): its roof alone is within the tolerance of it.
     let mut tops: Vec<Vec<u32>> = Vec::new();
     for ring in &part.rings {
         let n = ring.len();
@@ -146,11 +148,15 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
                 let q = ring[i - 1];
                 around += (p[0] - q[0]).hypot(p[1] - q[1]);
             }
-            bottom.push(add(&mut out, p, -SINK, [-SINK, around]));
+            if part.walls {
+                bottom.push(add(&mut out, p, -SINK, [-SINK, around]));
+            }
             top.push(add(&mut out, p, eaves, [eaves, around]));
         }
-        for i in 0..n {
-            out.indices.extend([bottom[i], bottom[i + 1], top[i + 1], bottom[i], top[i + 1], top[i]]);
+        if part.walls {
+            for i in 0..n {
+                out.indices.extend([bottom[i], bottom[i + 1], top[i + 1], bottom[i], top[i + 1], top[i]]);
+            }
         }
         tops.push(top);
     }
@@ -202,7 +208,7 @@ mod tests {
     fn part(roof: Roof, ring: Vec<[f32; 2]>) -> Part {
         let rings = vec![ring];
         let roof_triangles = crate::shape::triangulate(&rings.iter().map(|r| r.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect::<Vec<_>>()).unwrap();
-        Part { kind: Kind::House, roof, fade: [100.0, 200.0], look: 0.5, light: 0.0, anchor: Vec3::ZERO, height: 5.0, rise: 2.0, rings, roof_triangles }
+        Part { kind: Kind::House, roof, fade: [100.0, 200.0], look: 0.5, anchor: Vec3::ZERO, height: 5.0, rise: 2.0, rings, roof_triangles, walls: true }
     }
 
     /// Each triangle's normal, from its corners.

@@ -151,6 +151,55 @@ pub fn simplify(ring: &[[f64; 2]], tolerance: f64) -> Option<Vec<[f64; 2]>> {
     (kept.len() >= 3 && signed_area2(&kept).abs() > 1e-6).then_some(kept)
 }
 
+/// The rectangle of least area about a ring, anticlockwise, if every
+/// point of the ring's edges is within `tolerance` of its sides and
+/// every point of its sides within `tolerance` of the ring's edges (a
+/// house's jogs smaller than that): a box of four corners where the
+/// outline takes more. Sides are tried along each edge of the ring.
+pub fn rectangle(ring: &[[f64; 2]], tolerance: f64) -> Option<Vec<[f64; 2]>> {
+    let n = ring.len();
+    if n <= 4 {
+        return None;
+    }
+    let mut best: Option<(f64, Vec<[f64; 2]>)> = None;
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy);
+        if l < 1e-6 {
+            continue;
+        }
+        let (u, v) = ([dx / l, dy / l], [-dy / l, dx / l]);
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in ring {
+            let (s, t) = (p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]);
+            lo = [lo[0].min(s), lo[1].min(t)];
+            hi = [hi[0].max(s), hi[1].max(t)];
+        }
+        let area = (hi[0] - lo[0]) * (hi[1] - lo[1]);
+        if best.as_ref().is_none_or(|b| area < b.0) {
+            let at = |s: f64, t: f64| [s * u[0] + t * v[0], s * u[1] + t * v[1]];
+            best = Some((area, vec![at(lo[0], lo[1]), at(hi[0], lo[1]), at(hi[0], hi[1]), at(lo[0], hi[1])]));
+        }
+    }
+    let (_, rect) = best?;
+    // Both ways within the tolerance: every corner of each, and points
+    // along each edge a tenth of the tolerance apart, near the other's
+    // edges.
+    let dense = |r: &[[f64; 2]]| -> Vec<[f64; 2]> {
+        let mut out = Vec::new();
+        for i in 0..r.len() {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            let steps = ((a[0] - b[0]).hypot(a[1] - b[1]) / (0.1 * tolerance)).ceil().max(1.0) as usize;
+            out.extend((0..steps).map(|k| { let t = k as f64 / steps as f64; [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] }));
+        }
+        out
+    };
+    let near = |p: [f64; 2], r: &[[f64; 2]]| (0..r.len()).map(|i| segment_distance2(p, r[i], r[(i + 1) % r.len()])).fold(f64::INFINITY, f64::min).sqrt();
+    let t2 = tolerance;
+    (dense(ring).iter().all(|&p| near(p, &rect) <= t2) && dense(&rect).iter().all(|&p| near(p, ring) <= t2)).then_some(rect)
+}
+
 /// Triangles that fill an outline less its courtyards: indices into its
 /// rings' corners taken one ring after another.
 pub fn triangulate(rings: &[Vec<[f64; 2]>]) -> Result<Vec<u32>, String> {
@@ -175,14 +224,16 @@ pub fn triangulate(rings: &[Vec<[f64; 2]>]) -> Result<Vec<u32>, String> {
     Ok(triangles.into_iter().map(|i| i as u32).collect())
 }
 
-/// Several outlines as one, every point of it within a tolerance and a
-/// quarter of them: filled onto a grid of cells of a quarter of the
-/// tolerance, gaps up to twice the tolerance closed (grown by the
-/// tolerance, four cells, and shrunk by as much), and the edges of what
-/// is filled traced and simplified to the tolerance. Outlines
-/// anticlockwise, courtyards clockwise.
+/// Several outlines as one, every point of it within `tolerance` of
+/// them once a file has rounded it to a quarter of the tolerance
+/// (`tile::quantum`): filled onto a grid of cells of an eighth of it,
+/// what a cell adds being within half its diagonal; gaps up to twice the
+/// tolerance closed (grown by the tolerance, eight cells, and shrunk by
+/// as much), every point filled being within the tolerance of an
+/// outline; and the edges of what is filled traced and simplified to
+/// 0.7 of it. Outlines anticlockwise, courtyards clockwise.
 pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>> {
-    let cell = tolerance / 4.0;
+    let cell = tolerance / 8.0;
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     for p in outlines.iter().flat_map(|o| o.iter().flatten()) {
         for k in 0..2 {
@@ -190,10 +241,10 @@ pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>
             hi[k] = hi[k].max(p[k]);
         }
     }
-    // A margin of five cells for the closing to grow into.
-    let origin = [lo[0] - 5.0 * cell, lo[1] - 5.0 * cell];
-    let w = ((hi[0] - origin[0]) / cell).ceil() as usize + 9;
-    let h = ((hi[1] - origin[1]) / cell).ceil() as usize + 9;
+    // A margin of nine cells for the closing to grow into.
+    let origin = [lo[0] - 9.0 * cell, lo[1] - 9.0 * cell];
+    let w = ((hi[0] - origin[0]) / cell).ceil() as usize + 17;
+    let h = ((hi[1] - origin[1]) / cell).ceil() as usize + 17;
     let mut grid = vec![false; w * h];
     for outline in outlines {
         for row in 0..h {
@@ -224,38 +275,52 @@ pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>
             }
         }
     }
-    let grow = |g: &[bool], value: bool| -> Vec<bool> {
-        let mut out = g.to_vec();
-        for row in 0..h {
-            for col in 0..w {
-                if g[row * w + col] == value {
-                    continue;
-                }
-                'near: for dr in -1i64..=1 {
-                    for dc in -1i64..=1 {
-                        let (r, c) = (row as i64 + dr, col as i64 + dc);
-                        if r >= 0 && c >= 0 && (r as usize) < h && (c as usize) < w && g[r as usize * w + c as usize] == value {
-                            out[row * w + col] = value;
-                            break 'near;
-                        }
-                    }
-                }
-            }
-        }
-        out
-    };
-    let mut grid = grid;
-    for value in [true, true, true, true, false, false, false, false] {
-        grid = grow(&grid, value);
-    }
+    // Closed by a disc of the tolerance: grown to every cell whose
+    // middle is within it of one filled, then shrunk back from every one
+    // within it of one empty. Distances by the 5-7-11 chamfer, within 2%
+    // of Euclid's (Borgefors, "Distance transformations in digital
+    // images", 1986), and taken a little short of the tolerance for it.
+    let reach = 0.98 * 8.0 * 5.0;
+    let grid = within(&grid, w, h, true, reach);
+    let grid = within(&grid, w, h, false, reach).iter().map(|&near_empty| !near_empty).collect::<Vec<bool>>();
     let rings = trace(&grid, w, h);
     rings
         .into_iter()
         .filter_map(|ring| {
             let ring: Vec<[f64; 2]> = ring.into_iter().map(|(c, r)| [origin[0] + c as f64 * cell, origin[1] + r as f64 * cell]).collect();
-            simplify(&ring, 4.0 * cell)
+            simplify(&ring, 0.7 * tolerance)
         })
         .collect()
+}
+
+/// Which cells are within `reach` (in fifths of a cell, the 5-7-11
+/// chamfer's units) of a cell that is `value`.
+fn within(grid: &[bool], w: usize, h: usize, value: bool, reach: f64) -> Vec<bool> {
+    const FAR: u32 = u32::MAX / 2;
+    let mut d: Vec<u32> = grid.iter().map(|&g| if g == value { 0 } else { FAR }).collect();
+    let steps: [(i64, i64, u32); 8] = [(-1, 0, 5), (0, -1, 5), (-1, -1, 7), (1, -1, 7), (-2, -1, 11), (2, -1, 11), (-1, -2, 11), (1, -2, 11)];
+    let at = |c: i64, r: i64| (c >= 0 && r >= 0 && (c as usize) < w && (r as usize) < h).then(|| r as usize * w + c as usize);
+    for r in 0..h as i64 {
+        for c in 0..w as i64 {
+            let here = r as usize * w + c as usize;
+            for (dc, dr, cost) in steps {
+                if let Some(n) = at(c + dc, r + dr) {
+                    d[here] = d[here].min(d[n] + cost);
+                }
+            }
+        }
+    }
+    for r in (0..h as i64).rev() {
+        for c in (0..w as i64).rev() {
+            let here = r as usize * w + c as usize;
+            for (dc, dr, cost) in steps {
+                if let Some(n) = at(c - dc, r - dr) {
+                    d[here] = d[here].min(d[n] + cost);
+                }
+            }
+        }
+    }
+    d.into_iter().map(|v| (v as f64) <= reach).collect()
 }
 
 /// The edges between filled and empty cells of a grid as closed rings
