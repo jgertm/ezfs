@@ -47,9 +47,17 @@
 //!   ECEF, m, and `radius`, a sphere holding everything under it;
 //!   `thickness`, m; `cells` and `landmarks`, what is under it, by number
 //!   in their lists. Empty when there are no landmarks.
-//! - `lights`: sets of lights that belong to no landmark.
+//! - `lights`: sets of lights that belong to no landmark, a region's,
+//!   each cut into the tiles of `LIGHT_LEVEL` and served as a set of its
+//!   own, `<index>_lights/<set>/<level>/<x>/<y>.lights.json`.
 //!
-//! Format 1 had no `cells`.
+//! A set of lights, a landmark's or a tile's (`Lights`), says where it
+//! is served, its size, digest and count, and a sphere, `centre` and
+//! `radius`, holding its lights wherever on the ground the page puts
+//! them: the page fetches a set once it comes within reach.
+//!
+//! Format 1 had no `cells`, served a region's lights as one set, and
+//! gave no set a sphere.
 //!
 //! # Which level is drawn
 //!
@@ -107,6 +115,56 @@ pub struct Lights {
     pub bytes: u64,
     pub digest: String,
     pub count: u64,
+    /// A sphere holding every light of the set, ECEF, m, wherever on the
+    /// ground the page puts those that stand on it: what the page fetches
+    /// the set by (`RELIEF`).
+    pub centre: [f64; 3],
+    pub radius: f64,
+}
+
+/// How far a light that stands on the ground may be from the ellipsoid
+/// point it is given at, m, once the page puts it on the ground it
+/// draws: Everest and the Dead Sea shore are both within it.
+pub const RELIEF: f64 = 9000.0;
+
+/// The level of the tiles a region's lights are cut into, each a set of
+/// its own fetched as it comes within reach: 0.35 degrees, 39 km from
+/// south to north.
+pub const LIGHT_LEVEL: u8 = 9;
+
+impl Lights {
+    /// The entry of a set of lights, written as `json`, served at `path`.
+    pub fn of(set: &lights::Set, json: &str, path: String) -> Lights {
+        let (centre, radius) = bounds(&set.lights);
+        Lights { path, bytes: json.len() as u64, digest: digest(json.as_bytes()), count: set.lights.len() as u64, centre: centre.to_array(), radius }
+    }
+}
+
+/// A sphere holding lights wherever the page puts them: one standing on
+/// the ground is given at the ellipsoid under it, and is drawn up to
+/// `RELIEF` and its mount above or below that.
+pub fn bounds(lights: &[lights::Light]) -> (DVec3, f64) {
+    if lights.is_empty() {
+        return (DVec3::ZERO, 0.0);
+    }
+    scene::Volume::union_sphere(lights.iter().map(|l| (DVec3::from_array(l.at), if l.ground { RELIEF + l.mount.abs() as f64 } else { 0.0 })))
+}
+
+/// A region's lights cut into sets by the tiles of `LIGHT_LEVEL` they
+/// stand in, south to north and west to east, each named by its tile.
+pub fn cut(set: &lights::Set) -> Vec<(TileId, lights::Set)> {
+    let mut tiles: std::collections::BTreeMap<TileId, Vec<lights::Light>> = Default::default();
+    for light in &set.lights {
+        let g = geodesy::from_ecef(DVec3::from_array(light.at));
+        tiles.entry(TileId::containing(LIGHT_LEVEL, g.lat.to_degrees(), g.lon.to_degrees())).or_default().push(light.clone());
+    }
+    tiles
+        .into_iter()
+        .map(|(tile, lights)| {
+            let name = format!("{}, tile {}/{}/{}", set.name, tile.level, tile.x, tile.y);
+            (tile, lights::Set { format: set.format, name, attribution: set.attribution.clone(), sources: set.sources.clone(), lights })
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -141,7 +199,8 @@ pub struct Index {
     /// The tree of the landmarks: `cells`.
     #[serde(default)]
     pub cells: Vec<Cell>,
-    /// Sets of lights that belong to no landmark: a region's obstacles.
+    /// Sets of lights that belong to no landmark: a region's obstacles,
+    /// cut into the tiles of `LIGHT_LEVEL` (`cut`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lights: Vec<Lights>,
 }
@@ -636,5 +695,35 @@ mod tests {
         let chosen = scene::traverse(&tree, &eye.view(), FLAT_ENOUGH, scene::Limits::default());
         assert!(chosen.draws.len() > 50 && chosen.draws.len() < 500, "{}", chosen.draws.len());
         assert!(looked.get() < 4 * chosen.draws.len() + 100, "{} looked at for {}", looked.get(), chosen.draws.len());
+    }
+
+    #[test]
+    fn a_region_s_lights_are_cut_into_tiles_without_losing_one() {
+        let light = |lat: f64, lon: f64| lights::Light {
+            what: format!("{lat} {lon}"),
+            at: geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0)).to_array(),
+            ground: true,
+            mount: 2.0,
+            facing: 0.0,
+            fixture: lights::Fixture::Beacon,
+            phase: 0.0,
+        };
+        // Across a tile's edge, the antimeridian and about a pole.
+        let all = vec![light(37.4, -122.1), light(37.6, -122.1), light(37.4, -121.9), light(-16.0, 179.99), light(-16.0, -179.99), light(89.99, 10.0)];
+        let set = lights::Set { format: lights::FORMAT, name: "test".into(), attribution: Vec::new(), sources: Vec::new(), lights: all.clone() };
+        let cut = cut(&set);
+        let mut back: Vec<lights::Light> = cut.iter().flat_map(|(_, s)| s.lights.clone()).collect();
+        back.sort_by(|a, b| a.what.cmp(&b.what));
+        let mut all = all;
+        all.sort_by(|a, b| a.what.cmp(&b.what));
+        assert_eq!(back, all);
+        for (tile, part) in &cut {
+            let (centre, radius) = bounds(&part.lights);
+            for l in &part.lights {
+                let g = geodesy::from_ecef(DVec3::from_array(l.at));
+                assert_eq!(*tile, TileId::containing(LIGHT_LEVEL, g.lat.to_degrees(), g.lon.to_degrees()));
+                assert!(centre.distance(DVec3::from_array(l.at)) + RELIEF <= radius + 1e-6);
+            }
+        }
     }
 }

@@ -455,12 +455,7 @@ fn main() -> Result<(), String> {
     };
     let bytes = serde_json::to_vec(&set).map_err(|e| e.to_string())?;
     write(&args.lights, &bytes)?;
-    let lights = Some(Lights {
-        path: args.lights_path,
-        bytes: bytes.len() as u64,
-        digest: index::digest(&bytes),
-        count: set.lights.len() as u64,
-    });
+    let lights = Some(Lights::of(&set, std::str::from_utf8(&bytes).map_err(|e| e.to_string())?, args.lights_path));
     if args.path.len() != args.tolerances.len() || args.out.len() != args.path.len() {
         return Err("inconsistent outputs".into());
     }

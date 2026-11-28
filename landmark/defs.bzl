@@ -575,17 +575,22 @@ def _landmark_index_impl(ctx):
     for lights in ctx.files.lights:
         args.add("--lights", lights)
         args.add("--lights-path", lights.short_path)
+    # The region's lights, cut into tiles: fetched as each comes within
+    # reach (landmark/src/index.rs).
+    cells = ctx.actions.declare_directory(ctx.label.name + "_lights")
+    args.add("--light-cells", cells.path)
+    args.add("--light-cells-path", cells.short_path)
     args.add_all([landmark.entry for landmark in landmarks])
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [landmark.entry for landmark in landmarks] + ctx.files.lights,
-        outputs = [out],
+        outputs = [out, cells],
         mnemonic = "LandmarkIndex",
         progress_message = "Listing the landmarks of %{label}",
     )
     meshes = [mesh for landmark in landmarks for mesh in landmark.meshes]
-    return [DefaultInfo(files = depset([out] + meshes + ctx.files.lights))]
+    return [DefaultInfo(files = depset([out, cells] + meshes))]
 
 landmark_index = rule(
     implementation = _landmark_index_impl,

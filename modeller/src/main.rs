@@ -131,6 +131,12 @@ enum Command {
         lights: Vec<PathBuf>,
         #[arg(long)]
         lights_path: Vec<String>,
+        /// The directory to write a region's lights into, cut into tiles.
+        #[arg(long)]
+        light_cells: PathBuf,
+        /// Where that directory is served, from the site's root.
+        #[arg(long)]
+        light_cells_path: String,
         #[arg(required = true)]
         entries: Vec<PathBuf>,
     },
@@ -151,7 +157,7 @@ fn write_lights(set: &lights::Set, out: &Path, path: String) -> Result<Lights, S
     let mut json = serde_json::to_string(set).map_err(|e| e.to_string())?;
     json.push('\n');
     fs::write(out, &json).map_err(|e| format!("{}: {e}", out.display()))?;
-    Ok(Lights { path, bytes: json.len() as u64, digest: index::digest(json.as_bytes()), count: set.lights.len() as u64 })
+    Ok(Lights::of(set, &json, path))
 }
 
 fn run(command: Command) -> Result<(), String> {
@@ -302,7 +308,7 @@ fn run(command: Command) -> Result<(), String> {
             write(&report, &made)
         }
         #[cfg(tool_landmarks)]
-        Command::Index { out, entries, lights, lights_path } => {
+        Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path } => {
             let landmarks = entries
                 .iter()
                 .map(|path| serde_json::from_str::<Entry>(&read(path)?).map_err(|e| format!("{}: {e}", path.display())))
@@ -310,15 +316,20 @@ fn run(command: Command) -> Result<(), String> {
             if lights.len() != lights_path.len() {
                 return Err("as many --lights-path as --lights".into());
             }
-            let lights = lights
-                .iter()
-                .zip(lights_path)
-                .map(|(file, path)| {
-                    let json = read(file)?;
-                    let set = lights::Set::from_json(&json).map_err(|e| format!("{}: {e}", file.display()))?;
-                    Ok(Lights { path, bytes: json.len() as u64, digest: index::digest(json.as_bytes()), count: set.lights.len() as u64 })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
+            // Each region's set cut into tiles, each written as a set of
+            // its own under the directory of cells: `<set>/<level>/<x>/<y>.lights.json`.
+            let mut cells = Vec::new();
+            for (file, served) in lights.iter().zip(&lights_path) {
+                let set = lights::Set::from_json(&read(file)?).map_err(|e| format!("{}: {e}", file.display()))?;
+                let stem = served.rsplit('/').next().unwrap_or(served).trim_end_matches(".lights.json").to_string();
+                for (tile, part) in index::cut(&set) {
+                    let name = format!("{stem}/{}/{}/{}.lights.json", tile.level, tile.x, tile.y);
+                    let at = light_cells.join(&name);
+                    fs::create_dir_all(at.parent().unwrap()).map_err(|e| format!("{}: {e}", at.display()))?;
+                    cells.push(write_lights(&part, &at, format!("{light_cells_path}/{name}"))?);
+                }
+            }
+            let lights = cells;
             write(&out, &Index::new(landmarks, lights))
         }
     }

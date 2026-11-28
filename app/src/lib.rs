@@ -375,6 +375,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             view.lamps.clear();
             view.spots.clear();
         }
+        lights::request(&app.lights, view.camera_pos);
         app.lights.borrow().lamps(earth.ground, view.camera_pos, flight.utc, &mut view.lamps);
         for (n, lamps) in app.lights.borrow_mut().decks.drain(..) {
             app.renderer.set_landmark_lamps(n as u64, lamps);

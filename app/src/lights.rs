@@ -1,6 +1,7 @@
 //! Lights drawn as points, in the browser: the landmarks' and the
-//! region's sets of lights, fetched as the page starts, and the
-//! aircraft's own. Each frame the lights near enough to be seen are
+//! region's sets of lights, each fetched as it comes within `FARTHEST`
+//! (the region's are cut into tiles for that: `landmark::index::cut`),
+//! and the aircraft's own. Each frame the lights near enough to be seen are
 //! found with the scene's traversal, through groups of them filed in the
 //! loose quadtree the landmarks are (`landmark::index::cells_of`), and
 //! each is asked what it sends towards the camera (`lights::seen`); the
@@ -35,6 +36,16 @@ struct Placed {
     lon: f64,
     axes: [DVec3; 3],
     phase: f32,
+    /// Its set's number among `sets`, and its own in the set: lights are
+    /// drawn in this order, whatever order the sets arrive in.
+    order: (u32, u32),
+}
+
+/// A set of lights the list of landmarks names: whose it is, and where.
+struct Known {
+    landmark: Option<usize>,
+    file: index::Lights,
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -45,6 +56,10 @@ pub struct Lights {
     groups: Vec<Vec<u32>>,
     filed: Vec<index::Filed>,
     cells: Vec<index::Cell>,
+    /// Every set there is, and the cells they are filed in.
+    sets: Vec<Known>,
+    set_filed: Vec<index::Filed>,
+    set_cells: Vec<index::Cell>,
     /// Sets on their way.
     in_flight: usize,
     /// The roadway lights of landmarks that have arrived and are not yet
@@ -63,9 +78,7 @@ const FARTHEST: f64 = 400_000.0;
 /// from south to north, a tenth of `FARTHEST`.
 const GROUP_LEVEL: u8 = 9;
 
-/// How far a light on the ground may be from the ellipsoid, m, before it
-/// is put on the ground the page draws: as `terrain_view::RELIEF`.
-const RELIEF: f64 = 9000.0;
+use index::RELIEF;
 
 /// A light that sends less than this to the eye, lx, is not drawn: a
 /// fortieth of a star of the sixth magnitude, which the renderer could
@@ -77,9 +90,9 @@ impl Lights {
         self.in_flight == 0
     }
 
-    fn add(&mut self, set: lights::Set) {
+    fn add(&mut self, number: usize, set: lights::Set) {
         let first = self.placed.len();
-        for light in set.lights {
+        for (n, light) in set.lights.into_iter().enumerate() {
             let at = DVec3::from_array(light.at);
             let g = geodesy::from_ecef(at);
             self.placed.push(Placed {
@@ -91,6 +104,7 @@ impl Lights {
                 lon: g.lon,
                 axes: lights::ground_axes(at, light.facing as f64),
                 phase: light.phase,
+                order: (number as u32, n as u32),
             });
         }
         if self.placed.len() > first {
@@ -127,7 +141,7 @@ impl Lights {
         let filing = index::Filing { cells: &self.cells, filed: &self.filed };
         let chosen = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default());
         let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).collect();
-        near.sort_unstable();
+        near.sort_unstable_by_key(|&n| self.placed[n as usize].order);
         for light in near.into_iter().map(|n| &self.placed[n as usize]) {
             if (light.at - eye).length_squared() > FARTHEST * FARTHEST {
                 continue;
@@ -163,17 +177,49 @@ fn push(out: &mut Vec<Lamp>, fixture: &lights::Fixture, position: DVec3, axes: [
     });
 }
 
-/// Fetches the sets of lights the list of landmarks names.
+/// The sets of lights the list of landmarks names, none fetched yet.
 pub fn open(index: &Index) -> Shared {
-    let shared: Shared = Rc::new(RefCell::new(Lights::default()));
-    let sets = index
+    let sets: Vec<Known> = index
         .landmarks
         .iter()
         .enumerate()
         .filter_map(|(n, e)| e.lights.clone().map(|l| (Some(n), l)))
-        .chain(index.lights.iter().cloned().map(|l| (None, l)));
-    for (landmark, file) in sets {
-        shared.borrow_mut().in_flight += 1;
+        .chain(index.lights.iter().cloned().map(|l| (None, l)))
+        .map(|(landmark, file)| Known { landmark, file, asked: false })
+        .collect();
+    let set_filed: Vec<index::Filed> = sets
+        .iter()
+        .map(|known| {
+            let centre = DVec3::from_array(known.file.centre);
+            index::Filed { tile: index::owner(centre, known.file.radius), centre, radius: known.file.radius, thickness: f64::INFINITY }
+        })
+        .collect();
+    let set_cells = index::cells_of(&set_filed);
+    Rc::new(RefCell::new(Lights { sets, set_filed, set_cells, ..Lights::default() }))
+}
+
+/// Starts fetching the sets of lights within `FARTHEST` of `eye` that
+/// have not been asked for: until they have arrived, or could not be
+/// had, the lights are not idle.
+pub fn request(shared: &Shared, eye: DVec3) {
+    let wanted: Vec<usize> = {
+        let lights = shared.borrow();
+        let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, eye, focal: 1.0 };
+        let filing = index::Filing { cells: &lights.set_cells, filed: &lights.set_filed };
+        let mut wanted = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default()).draws;
+        // In the order of the list: the landmarks' first.
+        wanted.sort_unstable();
+        wanted.retain(|&n| !lights.sets[n].asked);
+        wanted
+    };
+    for number in wanted {
+        let (landmark, file) = {
+            let mut lights = shared.borrow_mut();
+            lights.in_flight += 1;
+            let known = &mut lights.sets[number];
+            known.asked = true;
+            (known.landmark, known.file.clone())
+        };
         let shared = shared.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let address = format!("{}?v={}", file.path, file.digest);
@@ -197,11 +243,10 @@ pub fn open(index: &Index) -> Shared {
                         lights.decks.push((n, lamps));
                     }
                 }
-                lights.add(set);
+                lights.add(number, set);
             }
         });
     }
-    shared
 }
 
 /// The aircraft's own lights that its switches have on: drawn as
