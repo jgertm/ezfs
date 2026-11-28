@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract")
 
 # The Dumbarton Bridge: California 84 across the south of San Francisco
 # Bay, 3 km north of Palo Alto's airport. The first landmark, and the
@@ -98,6 +98,7 @@ landmark_index(
         ":dumbarton",
         ":kgo",
         ":apple_park",
+        ":salesforce_tower",
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
         "//assets/airports:ksql",
@@ -226,6 +227,33 @@ rust_test(
     size = "small",
     srcs = ["apple_park_test.rs"],
     data = [":landmarks", ":apple_park_map"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark"],
+)
+
+osm_extract(
+    name = "salesforce_map",
+    src = "@openstreetmap//:norcal",
+    bounds = ["37.7886", "-122.3982", "37.7911", "-122.3955"],
+)
+
+# Jim Campbell, Day for Night (2018): the illuminated crown is 150 ft high.
+# https://www.jimcampbell.tv/portfolio/day-for-night
+genrule(
+    name = "salesforce_survey",
+    srcs = ["@noaa_lidar//:sf_bay_2025_salesforce", "@geoids//:geoid18", ":salesforce_map"],
+    outs = ["salesforce.survey.json"],
+    tools = ["//surveyor:surveyor_highrise"],
+    cmd = "$(location //surveyor:surveyor_highrise) --map $(location :salesforce_map) --way 431972186 --lit-crown 45.72 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_salesforce)",
+    tags = ["cpu:8"],
+)
+highrises(name = "salesforce_tower", survey = ":salesforce_survey", tags = ["cpu:8"])
+
+rust_test(
+    name = "salesforce_test",
+    size = "small",
+    srcs = ["salesforce_test.rs"],
+    data = [":landmarks"],
     edition = "2024",
     deps = ["//geodesy", "//landmark"],
 )

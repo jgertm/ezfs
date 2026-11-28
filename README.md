@@ -2151,6 +2151,12 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Salesforce Tower.** The facade represents the curving envelope. The
+  150 ft crown uses the existing emissive facade material at a steady
+  luminance. The shaft uses the zinc material to approximate its metal
+  sunshades at flight distances. The model omits the
+  individual sunshades, the perforations in the crown and the changing
+  images in Jim Campbell’s *Day for Night* installation.
 - **Roofs in unclassified lidar.** For an airport survey without a building class, the surveyor can fit the
   same flat, shed, gabled and arched roofs to single-return non-ground
   returns. Supply the survey's horizontal 95% accuracy and vertical RMSE
@@ -3433,6 +3439,24 @@ bands and pedestals. The coarse mesh retains the legs and pedestals.
 South to north, the measured heights above ground are 95.47, 95.39
 and 95.23 m. The gallery scene is `kgo-towers`. The independent site
 description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
+
+### Salesforce Tower
+
+The September 2025 Bay–Delta lidar covers the Financial District. The
+61,731,666-byte tile over 415 Mission Street supplies the returns inside
+OpenStreetMap way 431972186. The surveyor measures the ground from ground
+returns around the building and the crown from the 99.9th percentile of
+the other returns inside it. Their separation is 326.68 m. The architect
+gives 1,070 ft (326.14 m), also the height of FAA obstacle 06-038966.
+[Pelli Clarke & Partners, photographs and dimensions](https://pcparch.com/work/salesforce-tower).
+
+The high-rise generator samples the tower in 8 m elevation bands and 32
+directions. The 90th percentile of radial distances in each bin traces
+the facade. A missing bearing takes its nearest measurement in height.
+At coarser tolerances fewer directions and elevations describe the same
+taper. The gallery views downtown from the bay. The artist gives a 150 ft (45.72 m) illuminated crown. The model draws
+that band separately from the shaft and uses the region's FAA obstruction
+light record. [Jim Campbell, *Day for Night*](https://www.jimcampbell.tv/portfolio/day-for-night).
 
 ### Apple Park
 
