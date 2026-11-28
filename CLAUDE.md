@@ -52,7 +52,9 @@ slow.
 - Before handing work back, hold your builds to the budget:
   `python3 tools/agents/slow_actions.py --budget tools/agents/budget.json
   --checkout "$(basename "$PWD")" --last 5`. An action over it is
-  profiled and made faster. If it cannot be, say why in your report:
+  profiled and made faster; one over only for having shared a loaded
+  machine with other actions is listed apart and fails only if its
+  estimated time alone is over too. If it cannot be, say why in your report:
   an entry in `tools/agents/budget.json`, with its reason, is the
   user's to agree to.
 - A test or a tool that works through many things does it on every

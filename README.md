@@ -1359,6 +1359,21 @@ the profiles to it and fails on any action over, not counting what the
 action waited for. Agents run it on their own builds before they hand
 work back, and the supervisor of the agents over everyone's.
 
+An action can be over for want of the machine, not for its own
+slowness: when the regional assets are made again together, a dozen
+tools each take every core. So one that ran here while the machine's
+load (Bazel samples it into the profile) was above its cores, beside
+other actions of the build, is listed apart as having shared the
+machine, with an estimate of its time alone, and fails only if that is
+still over. The estimate is its time times the square root of cores
+over load, never less than an even split among the actions running
+beside it (`alone` in the script says why: of ten steps timed both
+ways, it put none faster alone than it is, but for one within 2 %). An
+action over on a quiet machine, or alone among the build's actions,
+fails as it did: the runaway `Making //assets/airports:kpao` of
+2026-11-28, 884 s at a load of 4, does; the regional steps made
+together that day at loads of 100 to 200 do not.
+
 **What is made again.** Bazel runs an asset's action again when the
 tool that makes it came out different, byte for byte, or its inputs
 did. A change to a crate that a tool does not use leaves the tool the

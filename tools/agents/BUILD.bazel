@@ -1,0 +1,9 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+# Holds profiles made up for the purpose to the budget: an action over
+# it alone fails, one over it beside others on a loaded machine does not.
+py_test(
+    name = "slow_actions_test",
+    size = "small",
+    srcs = ["slow_actions_test.py", "slow_actions.py"],
+)
