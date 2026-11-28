@@ -1,5 +1,10 @@
 //! Accepts what the gallery's scenes look like now as how they should
 //! look: copies the built pictures into gallery/reference/<renderer>/.
+//! A picture that is the same picture as its reference, by the measure
+//! the tests hold it to (`gallery::Difference::same`), is left as it
+//! is: a redraw differs in a few pixels on the edges of triangles, and
+//! a reference rewritten for that is a change to no purpose, and a
+//! conflict with every other branch that accepted the same day.
 
 use std::path::PathBuf;
 use std::{env, fs, io};
@@ -15,6 +20,11 @@ struct Cli {
     #[arg(long)]
     renderer: String,
 
+    /// Take every picture, also one the tests count the same as its
+    /// reference: for a change smaller than they allow that is meant.
+    #[arg(long)]
+    all: bool,
+
     /// The built pictures, their records and the page.
     files: Vec<PathBuf>,
 }
@@ -25,10 +35,19 @@ fn main() -> io::Result<()> {
         .ok_or_else(|| io::Error::other("run this with `bazel run`"))?;
     let reference = PathBuf::from(workspace).join("gallery/reference").join(&cli.renderer);
     fs::create_dir_all(&reference)?;
+    let mut kept = 0;
     for file in &cli.files {
         let name = file.file_name().ok_or_else(|| io::Error::other("a file has a name"))?;
         // Remove first: a copied build output is read-only.
         let to = reference.join(name);
+        if !cli.all && file.extension().is_some_and(|e| e == "png") {
+            if let Ok(old) = fs::read(&to) {
+                if gallery::difference(&old, &fs::read(file)?).is_ok_and(|d| d.same()) {
+                    kept += 1;
+                    continue;
+                }
+            }
+        }
         let _ = fs::remove_file(&to);
         fs::copy(file, &to)?;
         if file.extension().is_some_and(|e| e == "json") {
@@ -53,6 +72,9 @@ fn main() -> io::Result<()> {
                 predicted.concat(),
             );
         }
+    }
+    if kept > 0 {
+        println!("{kept} pictures are the same as their references, which are kept (--all takes them too)");
     }
     println!("{}", reference.join("index.html").display());
     Ok(())

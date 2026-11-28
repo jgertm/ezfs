@@ -115,7 +115,8 @@ slow.
   `bazelisk test //gallery/...` compares them with the renderer's
   references; `bazelisk build //gallery:<scene>` draws one's batch to look at
   (`bazel-bin/gallery/<scene>.png`); `bazelisk run //gallery:accept`
-  accepts new references for the renderer of the flag. Look at the
+  accepts new references for the renderer of the flag, leaving those
+  the tests count the same as they are. Look at the
   pictures after any rendering change.
 - Work with the `gpu` renderer only: test with it and accept only its
   references. Do not run the gallery or the browser tests with
