@@ -113,9 +113,12 @@ fn run_for(chrome: &mut Chrome, seconds: f64) -> io::Result<()> {
     Ok(())
 }
 
-/// Waits for a page just opened or reloaded to have drawn its picture.
+/// Waits for a page just opened or reloaded to have its world complete
+/// (the page's `complete` mark): the ground is in, and the flight under
+/// way. Not for its exposure to have settled too, which says nothing of
+/// where the aircraft is and, opened at night, takes the eye's time.
 fn settled(chrome: &mut Chrome) -> io::Result<()> {
-    chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
+    chrome.wait_for("performance.getEntriesByName('flightsim:complete').length > 0", Duration::from_secs(900))?;
     Ok(())
 }
 
@@ -155,11 +158,11 @@ fn reload_with(chrome: &mut Chrome, key: &str, json: &str) -> io::Result<()> {
         "window.before_reload = true; history.replaceState(null, '', '/'); sessionStorage.setItem({key:?}, {json:?}); \
          setTimeout(() => location.reload(), 0); true"
     ))?;
-    // The old page says it is settled until the new one replaces it; and
+    // The old page says it is complete until the new one replaces it; and
     // while one replaces the other there may be no page to ask.
     let limit = std::time::Instant::now() + Duration::from_secs(900);
     while std::time::Instant::now() < limit {
-        let new = chrome.evaluate("window.before_reload === undefined && document.body?.dataset.settled === 'true'");
+        let new = chrome.evaluate("window.before_reload === undefined && performance.getEntriesByName('flightsim:complete').length > 0");
         if matches!(new, Ok(Value::Bool(true))) {
             return Ok(());
         }
@@ -221,7 +224,7 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
 /// the script `count_loads` counts them, and to have drawn its picture.
 fn loaded(chrome: &mut Chrome, loads: u32) -> io::Result<()> {
     let limit = std::time::Instant::now() + Duration::from_secs(900);
-    let expression = format!("sessionStorage.getItem('loads') === '{loads}' && document.body?.dataset.settled === 'true'");
+    let expression = format!("sessionStorage.getItem('loads') === '{loads}' && performance.getEntriesByName('flightsim:complete').length > 0");
     while std::time::Instant::now() < limit {
         if matches!(chrome.evaluate(&expression), Ok(Value::Bool(true))) {
             return Ok(());

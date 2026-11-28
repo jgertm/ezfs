@@ -201,6 +201,10 @@ const TERRAIN_NEEDED_BELOW: f64 = 300.0;
 /// flight is paused.
 const MESHES_WHILE_PAUSED: usize = 12;
 
+/// The share of a frame's time that meshing terrain may take, beyond its
+/// first tile, while the flight moves.
+const MESHING_SHARE: f64 = 0.25;
+
 fn error(e: impl ToString) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
@@ -375,15 +379,23 @@ fn frame(app: &mut App, now: f64) -> bool {
         TERRAIN_REACH,
     );
 
-    // Give one waiting tile its mesh; more would make the frame late.
+    // Give waiting tiles their meshes: one, and more for as long as
+    // meshing has taken no more than a share of the time the last frame
+    // took. At 60 frames a second that is one tile; where the frame is
+    // slow for another reason, the GPU's say, it is several, and the
+    // world does not come in at one tile a slow frame.
     // While paused nothing moves, so a late frame costs nothing. Nor
     // does it when frames are drawn only as a tool asks for them, in a
     // still picture, which is not drawn until it is complete, or before
-    // the picture has first been complete: then the world is still
-    // coming in, and a tile a frame is seconds of waiting for it.
+    // the picture has first been complete: then up to
+    // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
     let unhurried = flight.paused || app.driven || app.still || !app.completed;
-    let meshes = if unhurried { MESHES_WHILE_PAUSED } else { 1 };
-    for tile in selection.mesh.iter().take(meshes).filter_map(|&id| cache.tiles.get(id)) {
+    let allowed = elapsed * 1000.0 * MESHING_SHARE;
+    let meshing_from = clock(&app.window);
+    for (n, tile) in selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).enumerate() {
+        if n > 0 && !unhurried && clock(&app.window) - meshing_from > allowed {
+            break;
+        }
         let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid);
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
         app.meshes.insert(tile.id, bounds);
