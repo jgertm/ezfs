@@ -23,6 +23,7 @@ DEPS = [
     "//geodesy",
     "//landmark",
     "//laps",
+    "//lights",
     "//road",
     "//session",
     "//terrain",

@@ -47,7 +47,14 @@ struct Landmark {
     // The mesh's origin relative to the camera; w: how many lines.
     offset: vec4f,
     lines: array<PaintedLine, MAX_LINES>,
+    // Its roadway lights: each head's middle from the mesh's origin, m,
+    // and its lumens; then how many, and their white
+    // (`render::landmark::Lamps`).
+    lamps: array<vec4f, MAX_LAMPS>,
+    lamp_info: vec4f,
 }
+
+const MAX_LAMPS = 96u;
 
 @group(1) @binding(0) var<uniform> landmark: Landmark;
 

@@ -1,0 +1,8 @@
+exports_files(["credits.toml"])
+
+# California's obstacles.
+alias(
+    name = "california",
+    actual = "@dof//:06-CA.Dat",
+    visibility = ["//visibility:public"],
+)

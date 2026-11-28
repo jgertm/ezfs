@@ -564,7 +564,48 @@ def metadata(airframe):
         "ground_pitch": 0.0,
         "controls": airframe["controls"],
         "sources": {key: "{} ({}), {}".format(s["title"], s.get("number", "-"), s.get("revision", "")) for key, s in airframe["sources"].items()},
+        "lights": lights(airframe, to_model),
     }
+
+
+def lights(airframe, to_model):
+    """The airplane's own lights, where the model draws them: the wingtip
+    assemblies (position light and strobe), the beacon on the fin, the
+    white position light at the tail, the landing and taxi lights in the
+    left wing's leading edge. Model frame; the fixtures' photometry is
+    the `lights` crate's (lights/src/fixture.rs)."""
+    wing = airframe["wing"]
+    tip_y = wing["tip_ws"] + wing["planform"]["tip_fairing_span"] + wing["strobe"]["protrusion"]
+    tip = chord_point(wing_station(airframe, tip_y), 0.45 * 0.12)
+    fin, rudder = airframe["fin"], airframe["rudder"]
+    forward = [0.0, 0.0, -1.0]
+
+    def down(degrees):
+        return [0.0, -math.sin(math.radians(degrees)), -math.cos(math.radians(degrees))]
+
+    def leading_edge(ws):
+        st = wing_station(airframe, ws)
+        return chord_point(st, 0.0)
+
+    tip_source = "poh:1-3: position light and strobe in each wingtip"
+    out = []
+    for side, bl in (("left", -1.0), ("right", 1.0)):
+        at = to_model(tip[0], bl * tip_y, tip[2])
+        out.append({"fixture": {"kind": "position", "side": side}, "position": at, "axis": forward, "switch": "exterior", "source": tip_source})
+        out.append({"fixture": {"kind": "anticollision", "white": True, "rate": 50.0}, "position": at, "axis": forward, "switch": "exterior",
+                    "source": tip_source + "; 50 flashes a minute, within 14 CFR 23.1401's 40 to 100: rule"})
+    out.append({"fixture": {"kind": "position", "side": "aft"}, "position": to_model(tail_end_fs(airframe), 0.0, rudder["bottom_wl"]),
+                "axis": forward, "switch": "exterior", "source": "the aft end of the airplane at the rudder's foot: rule"})
+    out.append({"fixture": {"kind": "anticollision", "white": False, "rate": 45.0}, "position": to_model(fin["beacon_fs"], 0.0, fin["beacon_top_wl"] - 1.0),
+                "axis": forward, "switch": "exterior", "source": "the beacon on the fin, poh:1-3; 45 flashes a minute: rule"})
+    # The landing and taxi lights: in the left wing's leading edge, the
+    # landing light outboard of the taxi light, aimed a little down. Their
+    # places and beams are rules: no figure was read for them.
+    for name, ws, degrees, peak, half in (("landing", 112.0, 3.0, 100000.0, 5.0), ("taxi", 100.0, 7.0, 25000.0, 12.0)):
+        le = leading_edge(ws)
+        out.append({"fixture": {"kind": "beam", "peak": peak, "half": half}, "position": to_model(le[0], -ws, le[2]), "axis": down(degrees),
+                    "switch": "landing", "source": "the {} light in the left wing's leading edge: place and beam are rules".format(name)})
+    return out
 
 
 def build(airframe):

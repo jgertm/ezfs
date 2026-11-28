@@ -1,0 +1,57 @@
+"""The Digital Obstacle File (DOF) of the US Federal Aviation
+Administration: every man-made obstacle that matters to the FAA's
+charts in the United States, with where it is, how tall it is, and how
+it is lit and marked. A work of the US Government, in the public domain.
+https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dof/
+
+The file comes out every 56 days or so, named for its currency date.
+The FAA promises no archive: its page links only the newest cycles, and
+of the older files on its server some still answer and some do not
+(checked 2026-11-27: of the cycles of 2025 and 2026, 250119 to 250831,
+260607, 260802, 260927 and 261122 answer; 250928 to 260510 and 260705
+are gone). So the pin is a cycle that the Internet Archive's Wayback
+Machine also holds, the same bytes (the same SHA-256) captured from the
+FAA's URL: Bazel tries the FAA first and the archive second, and the
+archive's copy is the durable one. The cycles the archive holds are
+listed by
+https://web.archive.org/cdx/search/cdx?url=aeronav.faa.gov/Obst_Data/DOF_&matchType=prefix&filter=statuscode:200
+
+If both URLs fail, the build stops at this download, naming them. To
+repin: take a cycle from that list (or the current file from the FAA's
+page, and have it archived at https://web.archive.org/save first), set
+`_CYCLE` and `_ARCHIVED` (the capture's timestamp), and take the
+checksum Bazel reports. The obstacles change a little from cycle to
+cycle: the bay area's box has 12,225 in 260802 and 12,512 in 261122.
+
+`DOF_<cycle>.zip`, 32 MB, holds a fixed-width text file for each state;
+`DOF_README.pdf` in it gives the columns (surveyor/src/dof.rs reads
+them). Positions are in WGS 84, to which the FAA converted all its
+obstacle data in 2007; heights are given above the ground and above mean
+sea level, in feet, with an accuracy code for each.
+"""
+
+module(name = "faa_dof")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# The currency date of the cycle, as the file is named: yymmdd; and when
+# the Wayback Machine captured it, yyyymmddhhmmss.
+_CYCLE = "260802"
+
+_ARCHIVED = "20260812130919"
+
+_FAA = "https://aeronav.faa.gov/Obst_Data/DOF_{}.zip".format(_CYCLE)
+
+http_archive(
+    name = "dof",
+    build_file_content = """
+exports_files(["06-CA.Dat", "DOF_README.pdf"])
+""",
+    integrity = "sha256-Ncauoi08IKP5rtgKFqhzODwkBxs+yUqapTAKLh7nab8=",
+    type = "zip",
+    urls = [
+        _FAA,
+        # The raw bytes of the capture: `id_` asks for them unrewritten.
+        "https://web.archive.org/web/{}id_/{}".format(_ARCHIVED, _FAA),
+    ],
+)

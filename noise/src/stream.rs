@@ -68,6 +68,9 @@ streams! {
     /// How built surfaces have weathered: the mottling of concrete and
     /// asphalt, the streaks rain leaves down a wall.
     WEATHERING = 6, version 1;
+    /// Where in its cycle a flashing light is: the airport's REILs and
+    /// beacon, obstruction lights (`lights::phase`).
+    LIGHT_PHASE = 7, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

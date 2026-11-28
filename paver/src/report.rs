@@ -28,6 +28,8 @@ pub struct Report {
     pub decks: usize,
     /// Tiles, by level.
     pub levels: BTreeMap<u8, LevelCount>,
+    /// The light of the land: `land`.
+    pub light: crate::land::Totals,
 }
 
 /// How much of a class there is, and how much of it has each number
@@ -67,7 +69,7 @@ pub struct LevelCount {
 }
 
 impl Report {
-    pub fn new(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way], tiles: &[&RoadTile], files: &[Vec<u8>], tables: &[usize]) -> Report {
+    pub fn new(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way], tiles: &[&RoadTile], files: &[Vec<u8>], tables: &[usize], light: crate::land::Totals) -> Report {
         let mut classes: BTreeMap<&'static str, ClassCount> = BTreeMap::new();
         for way in ways {
             let count = classes.entry(way.described.class.name()).or_default();
@@ -112,6 +114,7 @@ impl Report {
             bridge_ways: counts.bridge_ways,
             decks: counts.decks,
             levels,
+            light,
         }
     }
 }

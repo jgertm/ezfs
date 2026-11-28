@@ -685,6 +685,67 @@ gallery(
             time = "02:00",
         ),
         scene(
+            name = "kpao-final-night",
+            title = "Final for runway 31 at night",
+            about = "Midnight after the new moon of 2026 June 15, a kilometre out on the 4 degree path of runway 31's PAPI, 250 ft up, the landing light on: the runway's edge lights, the green threshold lights and the red end lights beyond, the PAPI one white and one red, the REILs, the blue taxiway lights, the beacon, the towns around the airport and their glow.",
+            lat = 37.4514,
+            lon = -122.10547,
+            agl = 75,
+            heading = 322,
+            pitch = -5,
+            camera = "cockpit",
+            date = "2026-06-15",
+            time = "07:00",
+        ),
+        scene(
+            name = "kpao-runway-night",
+            title = "Lined up on runway 31 at night",
+            about = "The default start at midnight after the new moon, from the chase camera: the aircraft's own lights, red and green at the wing tips and white at the tail, a strobe's flash, the landing and taxi lights down the runway between its edge lights, the threshold's red end lights beyond.",
+            camera = "chase",
+            date = "2026-06-15",
+            time = "07:00",
+            draw_aircraft = True,
+        ),
+        scene(
+            name = "kpao-short-final-night",
+            title = "Short final for runway 31 at night",
+            about = "The short final of runway 31 at midnight after the new moon, 300 m out and 100 ft up on the PAPI's path: the threshold's green lights and the end lights' red beyond, the white edge lights converging, the yellow of the caution zone, the two PAPI boxes, the REILs, the blue taxiway edges, the landing light on the blast pad.",
+            lat = 37.456366,
+            lon = -122.110361,
+            agl = 30,
+            heading = 322,
+            pitch = -7,
+            camera = "cockpit",
+            date = "2026-06-15",
+            time = "07:00",
+        ),
+        scene(
+            name = "dumbarton-dusk",
+            title = "The Dumbarton Bridge at dusk",
+            about = "Midsummer, the sun 8 degrees down in nautical twilight, 500 ft over the bay 600 m south of the channel span, looking north: the bridge's deck lit by its heads against the last light, the channel's red and green, the towns along the shores.",
+            lat = 37.5004,
+            lon = -122.1175,
+            agl = 150,
+            heading = 0,
+            pitch = -6,
+            camera = "cockpit",
+            date = "2026-06-21",
+            time = "04:15",
+        ),
+        scene(
+            name = "bay-area-night",
+            title = "The Bay Area's lights from 20,000 ft",
+            about = "Midnight after the new moon of 2026 June 15, 20,000 ft over San Jose looking north-west up the bay: the cities' lights, their glow on the haze, the dark bay and hills, the towers' red lights, the stars above.",
+            lat = 37.3,
+            lon = -121.88,
+            agl = 6000,
+            heading = 320,
+            pitch = -12,
+            camera = "cockpit",
+            date = "2026-06-15",
+            time = "07:00",
+        ),
+        scene(
             name = "kpao-above",
             title = "Palo Alto from 2,000 ft, straight down",
             about = "The airport in plan, north-east up, the runway across the picture: every paved edge as the lidar has it, every marking the standard asks for, the buildings' roofs.",
@@ -920,8 +981,8 @@ name = "golden-gate-marine",
         # tables made every frame, which do not grow with the picture: the
         # sky view (192x108) and the haze volume (2 x 1024x32) at 8 bytes a
         # texel, the terrain's sun shadows (256x512, 8 bytes), the
-        # aircraft's shadow map (512x512, 4 bytes) and the meter's pixel,
-        # 2,787,332 bytes in all; and the landmarks' shadow maps, five
+        # aircraft's shadow map (512x512, 4 bytes) and the meter's two
+        # pixels, 2,787,336 bytes in all; and the landmarks' shadow maps, five
         # cascades of 2048x2048 at 16-bit depth and a byte of cover. Since
         # the clouds, 74 bytes a pixel where there were 60: four samples
         # of the distance in 16-bit floats and the distance resolved, 10
@@ -930,16 +991,24 @@ name = "golden-gate-marine",
         # pixels and kept from frame to frame (cloud_resolve.wgsl), 87: the
         # march, 16 bytes a ray, 1 a pixel, and the clouds kept at every
         # pixel, 16 bytes, where the half-size march was 4; and the
-        # weather map, 512x512 at 8 bytes, among the tables. The copy of
+        # weather map, 512x512 at 8 bytes, among the tables. 117 since the
+        # distance's samples carry the light the meter reads and the
+        # aircraft's own lights' share of it as well (meter.wgsl), 30
+        # bytes more. The copy of
         # the clouds kept for the next frame is not a pass's and is not
         # counted. It depends on no scene, so there is nothing to spare: a
         # new render target means a new number here.
-        bytes_written = 87 * 1280 * 720 + 2787332 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
+        bytes_written = 117 * 1280 * 720 + 2787336 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the
-        # most was 1.64.
-        overdraw = 2.5,
+        # most was 1.64. 3.07 in kpao-runway-night, whose chase camera is
+        # a dozen metres from the aircraft's own lights: each is drawn
+        # with its glare out to 160 pixels (render/shaders/lights.wgsl),
+        # a square of 320 a side, a ninth of the picture, at 43
+        # operations a fragment, and a strobe between its flashes too,
+        # for the light the meter counts of it.
+        overdraw = 3.2,
         # 24.3 billion over the Dumbarton Bridge from above
         # (dumbarton-above), where the water's loops run eleven octaves of
         # waves for most of the picture; 7.3 billion at the start on the
@@ -977,7 +1046,14 @@ name = "golden-gate-marine",
         # areas crossed and the nearest two, and the marks of paint, in
         # place of the sheet's walk. A loop's body is counted once here;
         # what the loops run is fragment_work's.
-        shader_operations = 4600,
+        # 5,272 since the street lights and the land's light are drawn
+        # at night (roads.wgsl): the pools of each lit road's heads
+        # within reach, the far field's light, the land's grid, and the
+        # points of it and of the streets' light seen from afar, two
+        # octaves of 27 cells of the noise lattice, which the count takes
+        # once. By day none of it runs: the light at each fragment is
+        # tested first.
+        shader_operations = 5300,
         # The clouds' march, on average over its rays, one a frame for
         # each block of 4 by 4 pixels (render/shaders/cloud_march.wgsl):
         # samples along the ray, at most 128 for any one, and towards the

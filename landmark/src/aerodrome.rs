@@ -74,19 +74,43 @@
 //!   long and as far apart, one of them on the centreline: paragraph
 //!   3.3.4 and figure A-13.
 //!
-//! **Lights** are placed, for a later stage to draw at night, after
-//! FAA AC 150/5340-30J, "Design and Installation Details for Airport
-//! Visual Aids": edge lights no more than 200 ft apart and 10 ft
-//! outside the runway's edges, white, and yellow towards whoever is on
-//! the last 2,000 ft (or half) of an instrument runway; threshold
-//! lights in two groups in a line 10 ft outside the threshold, green
-//! towards the approach and red towards the runway; runway end
-//! identifier lights 40 ft outside each edge in line with the
-//! threshold; a glide slope indicator's boxes across from where its
-//! path through the record's crossing height meets the runway, the
-//! nearest 50 ft outside the edge. Those places are rules, every one,
-//! written from the circular as remembered and not checked against a
-//! survey: nothing is drawn from them yet.
+//! **Lights** are placed after FAA AC 150/5340-30J, "Design and
+//! Installation Details for Airport Visual Aids" (2018), for the kinds
+//! of light the record names, and drawn at night (`lights`, README
+//! "Lights"). Every place is a rule from the circular; no survey of the
+//! fixtures was had.
+//! - Runway edge lights (paragraph 2.3.1.2): uniformly spaced no more
+//!   than 200 ft apart from the runway's ends, in pairs square across
+//!   it, 2 ft outside the edge of the runway's pavement, which the
+//!   circular recommends on a runway not used by jets (10 ft on one
+//!   that is). White, and yellow towards the instrument approach's
+//!   threshold in the caution zone, the last 2,000 ft or half of the
+//!   runway for an aircraft landing there (2.3.1.1).
+//! - Threshold and runway end lights (2.3.2.2): on a line square to the
+//!   runway 10 ft before the threshold (2 to 10 allowed), in two
+//!   groups, the outermost light of each in line with the edge lights
+//!   and the others 10 ft apart inwards; three to a group on a visual
+//!   runway, four on a non-precision instrument one. Green towards the
+//!   approach, red towards the runway (2.3.2.1).
+//! - Runway end identifier lights (figure A-79): in line with the
+//!   threshold lights, 40 ft outside each edge, aimed 15 degrees outward
+//!   from the runway's line and 10 up.
+//! - PAPI (7.5.4): on the left unless the record says right; the box
+//!   nearest the runway 50 ft outside its edge, the others 25 ft (20 to
+//!   30) beyond; at D1 = TCH cot(θ) from the threshold, θ the lowest
+//!   on-course signal; each box aimed above or below the glide path by
+//!   tables 7-2 (four boxes: 30, 10, -10, -30 minutes of arc from the
+//!   nearest; θ the third) and 7-3 (two boxes: 15 and -15; θ the
+//!   farther).
+//! - Taxiway edge lights (2.5): blue, in pairs across each mapped
+//!   taxiway whose width the lidar has, 2 ft outside its pavement's
+//!   edges, uniformly spaced no more than 200 ft apart along each
+//!   straight piece of its line (table 2-1), and none where the
+//!   pavement goes on, at a junction or an apron. Whether the airport
+//!   has them is not in the record: a rule, since a lit runway's
+//!   taxiways usually are.
+//! - The beacon, where the map has it, at the top of what the lidar
+//!   saw there.
 //!
 //! **Buildings.** Walls stand on the mapped outline from `EMBED` below
 //! the ground the lidar has around them to the eave the lidar has, and
@@ -225,15 +249,24 @@ pub struct PolePlan {
     pub radius: Sourced<f64>,
 }
 
-/// A light placed by rule, for when lights are drawn.
+/// A light placed by rule.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LightPlan {
-    /// `runway_edge`, `threshold`, `runway_end`, `runway_end_identifier`,
-    /// `glide_slope_indicator`, `beacon`.
+    /// `runway_edge`, `threshold`, `runway_end_identifier`,
+    /// `glide_slope_indicator`, `taxiway_edge`, `beacon`.
     pub kind: String,
     /// The runway or runway end it belongs to.
     pub runway: Option<String>,
     pub xy: [f64; 2],
+    /// Which way its axis points in the plan, degrees clockwise from
+    /// the plan's north.
+    pub facing: f64,
+    /// How high the middle of what shines is above the ground, m; or,
+    /// for a light on something the lidar measured, its height above
+    /// the ellipsoid.
+    pub mount: f64,
+    pub height: Option<f64>,
+    pub fixture: lights::Fixture,
     pub colour: String,
     pub source: String,
 }
@@ -490,40 +523,61 @@ fn reach(airport: &Airport, from: DVec2, step: DVec2, limit: f64) -> f64 {
     d
 }
 
+/// The plan's azimuth of a direction, degrees clockwise from north.
+fn azimuth(d: DVec2) -> f64 {
+    d.x.atan2(d.y).to_degrees()
+}
+
+/// How high above the ground the middle of each kind of fixture is, m:
+/// rules within the circular's limits. Elevated edge and threshold
+/// lights may be 14 to 30 in high (figure A-109); a PAPI's beams are
+/// about 2 ft up; a REIL at most 34 in (AC 150/5345-51B 3.6 f).
+const EDGE_MOUNT: f64 = 0.35;
+const PAPI_MOUNT: f64 = 0.6;
+const REIL_MOUNT: f64 = 0.8;
+
 fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
     let mut out = Vec::new();
-    let mut light = |kind: &str, runway: &str, xy: DVec2, colour: &str, source: String| {
-        out.push(LightPlan { kind: kind.into(), runway: Some(runway.into()), xy: xy.to_array(), colour: colour.into(), source });
+    let mut light = |kind: &str, runway: Option<&str>, xy: DVec2, facing: f64, mount: f64, fixture: lights::Fixture, colour: &str, source: String| {
+        out.push(LightPlan { kind: kind.into(), runway: runway.map(String::from), xy: xy.to_array(), facing, mount, height: None, fixture, colour: colour.into(), source });
     };
+    let rule = |paragraph: &str| format!("{LIGHTING} {paragraph}: rule");
     for (runway, plan) in airport.runways.iter().zip(runways) {
         let line = runway.line();
         let half = plan.width.value / 2.0;
+        // The edge lights' line: 2 ft outside the pavement.
+        let edge = half + 2.0 * FOOT;
         if runway.edge_lights.is_some() {
             // No more than 200 ft apart, the same on both sides.
             let spaces = (line.length / (200.0 * FOOT)).ceil();
-            let instrument = plan.ends.iter().any(|e| e.category.value != "visual");
             let caution = (2000.0 * FOOT).min(line.length / 2.0);
             for n in 0..=spaces as usize {
                 let station = line.length * n as f64 / spaces;
+                // The caution zone of an aircraft landing at the end it
+                // faces: the last of the runway from that end.
+                let towards_start = plan.ends[0].category.value != "visual" && station > line.length - caution && station < line.length;
+                let towards_end = plan.ends[1].category.value != "visual" && station < caution && station > 0.0;
                 for side in [-1.0, 1.0] {
-                    // Yellow towards whoever is on the last of the runway.
-                    let colour = match (instrument, station < caution, station > line.length - caution) {
-                        (true, true, false) => "white, yellow towards the far end",
-                        (true, false, true) => "white, yellow towards the near end",
-                        _ => "white",
+                    let (yellow, facing, colour) = match (towards_start, towards_end) {
+                        (true, _) => (true, azimuth(-line.along), "white, yellow towards the start's threshold"),
+                        (_, true) => (true, azimuth(line.along), "white, yellow towards the end's threshold"),
+                        _ => (false, azimuth(line.along), "white"),
                     };
-                    light("runway_edge", &runway.id, line.at(station, side * (half + 10.0 * FOOT)), colour, format!("after {LIGHTING}: rule"));
+                    light("runway_edge", Some(&runway.id), line.at(station, side * edge), facing, EDGE_MOUNT, lights::Fixture::RunwayEdge { yellow_ahead: yellow }, colour, rule("2.3.1"));
                 }
             }
-            // Threshold and end lights: six across on a visual runway,
-            // eight on an instrument one, in two groups.
+            // Threshold and end lights: three a group on a visual
+            // runway, four on an instrument one, the outermost in line
+            // with the edge lights.
             for (n, end) in runway.ends.iter().enumerate() {
                 let from_end = if n == 0 { line } else { line.reversed() };
                 let count = if plan.ends[n].category.value == "visual" { 3 } else { 4 };
+                let outward = azimuth(-from_end.along);
                 for k in 0..count {
                     for side in [-1.0, 1.0] {
-                        let offset = side * (half - k as f64 * 10.0 * FOOT);
-                        light("threshold", &end.id, from_end.at(plan.ends[n].threshold.value - 10.0 * FOOT, offset), "green towards the approach, red towards the runway", format!("after {LIGHTING}: rule"));
+                        let offset = side * (edge - k as f64 * 10.0 * FOOT);
+                        let xy = from_end.at(plan.ends[n].threshold.value - 10.0 * FOOT, offset);
+                        light("threshold", Some(&end.id), xy, outward, EDGE_MOUNT, lights::Fixture::Threshold, "green towards the approach, red towards the runway", rule("2.3.2"));
                     }
                 }
             }
@@ -533,28 +587,80 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             let threshold = plan.ends[n].threshold.value;
             if end.end_identifier_lights {
                 for side in [-1.0, 1.0] {
-                    light("runway_end_identifier", &end.id, from_end.at(threshold, side * (half + 40.0 * FOOT)), "white, flashing", format!("after {LIGHTING}: rule"));
+                    // Aimed down the approach, 15 degrees outward: away
+                    // from the runway's line on its own side.
+                    let outward = -from_end.along;
+                    let away = from_end.right * side;
+                    let aim = (outward * 15f64.to_radians().cos() + away * 15f64.to_radians().sin()).normalize();
+                    let xy = from_end.at(threshold - 10.0 * FOOT, side * (half + 40.0 * FOOT));
+                    light("runway_end_identifier", Some(&end.id), xy, azimuth(aim), REIL_MOUNT, lights::Fixture::Reil, "white, flashing", format!("{LIGHTING} figure A-79: rule"));
                 }
             }
             if let (Some(code), Some(angle), Some(height)) = (&end.glide_slope_indicator, end.glide_angle, end.threshold_crossing_height) {
-                // Where a path of that angle through that height over
-                // the threshold meets the runway. The boxes stand
-                // across from there: the nearest 50 ft outside the
-                // edge, the others 20 to 30 ft apart beyond.
-                let station = threshold + height / angle.to_radians().tan();
-                let boxes = code.chars().find_map(|c| c.to_digit(10)).unwrap_or(2);
+                let boxes = code.chars().find_map(|c| c.to_digit(10)).unwrap_or(2) as usize;
+                // Aims from the box nearest the runway, minutes of arc
+                // about the glide path, and which is the lowest
+                // on-course signal: tables 7-2 and 7-3.
+                let (aims, lowest): (&[f64], usize) = if boxes == 4 { (&[30.0, 10.0, -10.0, -30.0], 2) } else { (&[15.0, -15.0], 1) };
+                let theta = angle + aims[lowest] / 60.0;
+                let station = threshold + height / theta.to_radians().tan();
                 let side = if code.ends_with('R') { 1.0 } else { -1.0 };
-                for k in 0..boxes {
+                for (k, aim) in aims.iter().enumerate() {
                     let offset = side * (half + 50.0 * FOOT + k as f64 * 25.0 * FOOT);
-                    light("glide_slope_indicator", &end.id, from_end.at(station, offset), "white above the path, red below", format!("the record's angle and crossing height; after {LIGHTING}: rule"));
+                    let fixture = lights::Fixture::Papi { aim: (angle + aim / 60.0) as f32 };
+                    light("glide_slope_indicator", Some(&end.id), from_end.at(station, offset), azimuth(-from_end.along), PAPI_MOUNT, fixture, "white above the path, red below", format!("the record's angle and crossing height; {LIGHTING} 7.5.4: rule"));
                 }
             }
         }
     }
-    for l in &airport.lights {
-        if let (true, Some(xy)) = (l.kind == "beacon", l.xy) {
-            out.push(LightPlan { kind: "beacon".into(), runway: None, xy, colour: l.colour.clone().unwrap_or_default(), source: l.source.clone() });
+    // Taxiway edge lights along each taxiway whose width is known.
+    let paved = |p: DVec2| airport.pavement.iter().any(|area| area.contains(p));
+    let on_runway = |p: DVec2| {
+        airport.runways.iter().zip(runways).any(|(r, plan)| {
+            let (station, offset) = r.line().of(p);
+            station > -60.0 && station < r.line().length + 60.0 && offset.abs() < plan.width.value / 2.0 + 15.0
+        })
+    };
+    for taxiway in airport.taxiways.iter().filter(|t| t.kind == crate::airport::TaxiwayKind::Taxiway) {
+        let (Some(width), offset) = (taxiway.width, taxiway.offset.unwrap_or(0.0)) else { continue };
+        let edge = width / 2.0 + 2.0 * FOOT;
+        for piece in taxiway.line.windows(2) {
+            let (a, b) = (DVec2::from_array(piece[0]), DVec2::from_array(piece[1]));
+            let length = a.distance(b);
+            if length < 1.0 {
+                continue;
+            }
+            let along = (b - a) / length;
+            let right = DVec2::new(along.y, -along.x);
+            let count = (length / (200.0 * FOOT)).ceil().max(1.0) as usize + 1;
+            for n in 0..count {
+                let at = a + along * (length * n as f64 / (count - 1) as f64) + right * offset;
+                for side in [-1.0, 1.0] {
+                    let xy = at + right * side * edge;
+                    // Not where the pavement goes on: at a junction, by
+                    // an apron, on or beside a runway.
+                    if paved(xy) || on_runway(xy) {
+                        continue;
+                    }
+                    light("taxiway_edge", None, xy, azimuth(along), EDGE_MOUNT, lights::Fixture::TaxiwayEdge, "blue", format!("{LIGHTING} 2.5 and table 2-1, along OpenStreetMap way {}: rule", taxiway.way));
+                }
+            }
         }
+    }
+    for object in airport.objects.iter().filter(|o| o.kind == "beacon") {
+        let Some(xy) = object.xy else { continue };
+        let source = airport.lights.iter().find(|l| l.kind == "beacon").map_or_else(|| object.source.clone(), |l| l.source.clone());
+        out.push(LightPlan {
+            kind: "beacon".into(),
+            runway: None,
+            xy,
+            facing: 0.0,
+            mount: 0.0,
+            height: object.top,
+            fixture: lights::Fixture::Beacon,
+            colour: "white and green, alternating".into(),
+            source: format!("{source}; at the top the lidar saw: measured"),
+        });
     }
     out
 }
@@ -1113,6 +1219,49 @@ pub fn model(airport: &Airport, plan: &Plan, tolerance: f64) -> Result<Model, St
         }
     }
     Ok(Model { origin, tolerance: tolerance as f32, lines: Vec::new(), templates: maker.templates, sweeps: maker.sweeps }.rounded())
+}
+
+/// The airport's lights as the page draws them, from the plan: each on
+/// the ellipsoid under its place, standing `mount` above the ground the
+/// page draws there, or at the height the lidar measured.
+pub fn light_set(airport: &Airport, plan: &Plan) -> lights::Set {
+    let frame = &airport.plan;
+    let lights = plan
+        .lights
+        .iter()
+        .map(|l| {
+            let xy = DVec2::from_array(l.xy);
+            let (at, ground) = match l.height {
+                Some(height) => (frame.on_ellipsoid(xy, height), false),
+                None => (frame.on_ellipsoid(xy, 0.0), true),
+            };
+            // The plan's azimuth as a true one at the light.
+            let (s, c) = l.facing.to_radians().sin_cos();
+            let way = frame.east() * s + frame.north() * c;
+            let [north, _, _] = lights::ground_axes(at, 0.0);
+            let [east, _, _] = lights::ground_axes(at, 90.0);
+            let facing = way.dot(east).atan2(way.dot(north)).to_degrees();
+            // REILs flash together, a runway end's pair with one phase;
+            // a beacon turns from where it is.
+            let phase_at = match (l.kind.as_str(), &l.runway) {
+                ("runway_end_identifier", Some(end)) => airport.runways.iter().flat_map(|r| &r.ends).find(|e| &e.id == end).map_or(at, |e| DVec3::from_array(e.position)),
+                _ => at,
+            };
+            lights::Light {
+                what: l.kind.clone(),
+                at: at.to_array(),
+                ground,
+                mount: if ground { l.mount as f32 } else { 0.0 },
+                facing: facing as f32,
+                fixture: l.fixture,
+                phase: lights::phase(phase_at),
+            }
+        })
+        .collect();
+    let mut sources: Vec<String> = plan.lights.iter().map(|l| format!("{}: {}", l.kind, l.source)).collect();
+    sources.sort();
+    sources.dedup();
+    lights::Set { format: lights::FORMAT, name: airport.name.clone(), attribution: airport.attribution.clone(), sources, lights }
 }
 
 /// A box that holds the model at every level and the pavement: its

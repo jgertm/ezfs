@@ -17,6 +17,10 @@ struct Tile {
 
 @group(1) @binding(0) var<uniform> tile: Tile;
 
+// The illuminance on a vertical surface facing the northern sky below
+// which street lights are on, lx: `lights::fixture::ROADWAY_SWITCH`.
+const ROADWAY_SWITCH = 16.1459;
+
 // Samples along a tile's side: `render::terrain::GRID`.
 const TILE_GRID = 257u;
 
@@ -180,6 +184,8 @@ fn fs(in: VsOut) -> FsOut {
     let road_at = in.grid * tile.road_place.xy + tile.road_place.zw;
     let road_dx = dpdx(road_at);
     let road_dy = dpdy(road_at);
+    let position_dx = dpdx(in.position);
+    let position_dy = dpdy(in.position);
 
     let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
@@ -191,25 +197,52 @@ fn fs(in: VsOut) -> FsOut {
         * cloud_shadow(in.position, in.height);
 
     let light = lighting_of(in.sun, in.moon, in.sky, up);
+    // Street lights and the land's other light come on as the light
+    // fails, at the illuminance their photocells switch at on a surface
+    // facing the northern sky: half the sky's on level ground
+    // (`lights::fixture::ROADWAY_SWITCH`).
+    let night = 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
 
     // Land is matt. The moon casts no shadow.
     let albedo = land(in.height, steepness, g, grain);
     let illuminance = light.sun * max(dot(normal, sun), 0.0) * sunlit
         + light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0) + ambient(light, normal, up);
-    var ground = albedo / PI * illuminance;
+    // What the meter takes apart is kept apart too (`fs_out_own`): the
+    // aircraft's own landing and taxi lights' share, and below, the
+    // land's points less their mean.
+    var own = spot_light(Surface(albedo, 0.0, 1.0, 0.04), normal, to_eye, in.position);
+    var ground = albedo / PI * illuminance + own;
 
     // The roads on it, by how much of the pixel they cover.
     let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
-    let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0));
+    let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night);
+    var reflectance = albedo;
     if on.road.cover > 0.0 {
-        ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit), on.road.cover);
+        let spot = spot_light(on.road.surface, normal, to_eye, in.position);
+        ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit) + spot, on.road.cover);
+        own = mix(own, spot, on.road.cover);
+        reflectance = mix(albedo, on.road.surface.color, on.road.cover);
     }
     // An airport's pavement over both: a service road or a car park
     // inside the airport is under the apron it is part of, and no road
     // shows on a runway.
     if on.paved.cover > 0.0 {
-        ground = mix(ground, lit(on.paved.surface, light, normal, to_eye, up, sunlit), on.paved.cover);
+        let spot = spot_light(on.paved.surface, normal, to_eye, in.position);
+        ground = mix(ground, lit(on.paved.surface, light, normal, to_eye, up, sunlit) + spot, on.paved.cover);
+        own = mix(own, spot, on.paved.cover);
+        reflectance = mix(reflectance, on.paved.surface.color, on.paved.cover);
     }
+    // The street lights' pools on whatever is there, taken as matt, and
+    // the light seen as points (`Ground::land`), both in the lights' white.
+    let city = road_styles.light_colour.rgb;
+    let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
+    let land = land_points(land_at, up, position_dx, position_dy, on.land);
+    ground += (reflectance / PI * on.street + land / PI) * city;
+    // The meter reads the land's light at its mean, as a meter's cell
+    // does, not where its sparse points happen to fall on its grid: a
+    // turn of the view by a pixel would otherwise change which lights
+    // it sees.
+    var unmeant = (land - on.land) / PI * city;
 
     // Water is level on average, and its waves mirror the sky, the sun
     // and the moon. Shaded only where there is some.
@@ -217,9 +250,11 @@ fn fs(in: VsOut) -> FsOut {
     var surface = ground;
     if wet > 0.0 {
         surface = mix(ground, water_surface(light, in.position, to_eye, up, in.height, sunlit, footprint), wet);
+        own *= 1.0 - wet;
+        unmeant *= 1.0 - wet;
     }
 
     // Aerial perspective: the air between scatters light in and takes
     // some of the ground's out.
-    return fs_out(surface * in.through + in.added, in.distance);
+    return fs_out_own(surface * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
 }

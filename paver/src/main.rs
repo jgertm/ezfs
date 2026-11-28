@@ -2,6 +2,7 @@
 //! `road` says what a tile is and what the rules are; `road/defs.bzl`
 //! runs this.
 
+mod land;
 mod network;
 mod osm;
 mod pavement;
@@ -126,7 +127,7 @@ fn run(cli: Cli) -> Result<(), String> {
 
     let region = network::Region { root_level: cli.root_level, roots: &roots, block_level: cli.block_level, blocks: &blocks };
     laps::lap("start");
-    let (mut ways, spans, mut counts) = osm::ways(&cli.osm, jurisdiction, &region)?;
+    let (mut ways, spans, mut counts, outlines) = osm::ways(&cli.osm, jurisdiction, &region)?;
     laps::lap("reading the map");
     for bridge in &bridges {
         counts.landmark_ways += network::join(&mut ways, bridge, &spans);
@@ -142,6 +143,15 @@ fn run(cli: Cli) -> Result<(), String> {
     laps::lap("the bridges joined");
     network::chain(&mut ways);
     laps::lap("the ways chained");
+    // Which ways are lit: those of a lit class through built-up land.
+    let land = land::lay(&outlines, &region, cli.leaf);
+    drop(outlines);
+    laps::lap("the land laid");
+    let lit = laps::parallel::map(&ways, |_, way| road::lighting::lighting(way.described.class, jurisdiction).is_some() && land.lit(way));
+    for (way, lit) in ways.iter_mut().zip(lit) {
+        way.lit = lit;
+    }
+    laps::lap("the lit ways found");
 
     // Each level's tiles, then which exist: those with a line, and
     // every tile above one, since a tile exists only if its parent
@@ -153,7 +163,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let cuts = laps::parallel::map(&levels, |_, &level| network::cut(&ways, level, &region));
     for (level, cut) in levels.iter().copied().zip(cuts) {
         for (id, lines) in cut {
-            made.insert(id, RoadTile { lines, ..RoadTile::empty(id) });
+            made.insert(id, RoadTile { lines, jurisdiction, ..RoadTile::empty(id) });
         }
         for paved in &pavements {
             for (id, cut) in pavement::cut(paved, level, cli.leaf, &region) {
@@ -169,12 +179,16 @@ fn run(cli: Cli) -> Result<(), String> {
     }
     for id in made.keys().copied().collect::<Vec<_>>() {
         for level in cli.root_level..id.level {
-            made.entry(id.ancestor(level)).or_insert_with(|| RoadTile::empty(id.ancestor(level)));
+            made.entry(id.ancestor(level)).or_insert_with(|| RoadTile { jurisdiction, ..RoadTile::empty(id.ancestor(level)) });
         }
     }
     for &root in &roots {
-        made.entry(root).or_insert_with(|| RoadTile::empty(root));
+        made.entry(root).or_insert_with(|| RoadTile { jurisdiction, ..RoadTile::empty(root) });
     }
+    laps::lap("overlaps looked for, parents added");
+    let light = land::glow(&land, &ways, jurisdiction, &mut made);
+    drop(land);
+    laps::lap("the land's light");
 
     let directory = |id: TileId| {
         if id.level >= cli.block_level {
@@ -190,8 +204,7 @@ fn run(cli: Cli) -> Result<(), String> {
         let dir = cli.out.join(directory(id));
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-
-    laps::lap("overlaps looked for, parents added");
+    laps::lap("the directories made");
     // Deflating is most of the work: on every core.
     let all: Vec<&RoadTile> = made.values().collect();
     // From a queue: the coarse tiles, which come first, are each as
@@ -228,7 +241,7 @@ fn run(cli: Cli) -> Result<(), String> {
     }
 
     laps::lap("the files and pages written");
-    let report = report::Report::new(jurisdiction, mapfile::snapshot(&cli.osm)?, counts, &ways, &all, &files, &tables);
+    let report = report::Report::new(jurisdiction, mapfile::snapshot(&cli.osm)?, counts, &ways, &all, &files, &tables, light);
     let mut json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     json.push('\n');
     write(&cli.report, json.as_bytes())

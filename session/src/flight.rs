@@ -58,6 +58,28 @@ pub struct Flight {
     /// touches the brakes.
     #[serde(default)]
     pub parking_brake: bool,
+    /// The aircraft's own lights' switches.
+    #[serde(default)]
+    pub lights: Switches,
+}
+
+/// The switches of an aircraft's own lights. A 172S has one each for
+/// the beacon, the position ("nav") lights, the strobes, the landing and
+/// the taxi light; here two stand for them: the lights that show where
+/// the aircraft is (position lights and anticollision lights, which 14
+/// CFR 91.209 asks to be on from sunset to sunrise, and anticollision
+/// lights whenever they are fitted), and the lights it sees by (landing
+/// and taxi). Both start on.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Switches {
+    pub exterior: bool,
+    pub landing: bool,
+}
+
+impl Default for Switches {
+    fn default() -> Switches {
+        Switches { exterior: true, landing: true }
+    }
 }
 
 impl Flight {
@@ -79,6 +101,7 @@ impl Flight {
             carried: false,
             turn: 0.0,
             parking_brake: true,
+            lights: Switches::default(),
         }
     }
 
@@ -115,6 +138,7 @@ pub fn apply(
             utc: flight.utc,
             weather: flight.weather,
             loads: flight.loads,
+            lights: flight.lights,
             ..Flight::on_runway(ac, earth, site)
         },
         Command::StartInAir => Flight {
@@ -122,6 +146,7 @@ pub fn apply(
             utc: flight.utc,
             weather: flight.weather,
             loads: flight.loads,
+            lights: flight.lights,
             ..Flight::in_air(ac, earth, site)
         },
         Command::ToggleCamera => Flight {
@@ -151,6 +176,8 @@ pub fn apply(
             controls: Controls { airbrake: if flight.controls.airbrake > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
             ..*flight
         },
+        Command::ToggleExteriorLights => Flight { lights: Switches { exterior: !flight.lights.exterior, ..flight.lights }, ..*flight },
+        Command::ToggleLandingLights => Flight { lights: Switches { landing: !flight.lights.landing, ..flight.lights }, ..*flight },
     }
 }
 

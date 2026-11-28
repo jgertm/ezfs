@@ -43,6 +43,15 @@ pub struct Roads {
     in_flight: HashSet<Item>,
     /// Addresses that could not be fetched or read; not asked for again.
     failed: HashSet<String>,
+    /// Whose rules the tiles that have arrived were made by, and whose
+    /// street lights the renderer has: what lights them.
+    jurisdiction: Option<road::Jurisdiction>,
+    lit_by: Option<road::Jurisdiction>,
+    /// What each tile that has arrived sends up at night, kept when its
+    /// table is dropped: the sky's glow is made from it (`glow_at`).
+    upward: HashMap<TileId, [f32; 64]>,
+    /// Whether tiles have arrived since `upward` was last read.
+    pub upward_changed: bool,
 }
 
 pub type Shared = Rc<RefCell<Roads>>;
@@ -56,6 +65,10 @@ pub async fn open() -> Result<Shared, JsValue> {
         held: HashMap::new(),
         in_flight: HashSet::new(),
         failed: HashSet::new(),
+        jurisdiction: None,
+        lit_by: None,
+        upward: HashMap::new(),
+        upward_changed: false,
     })))
 }
 
@@ -110,6 +123,21 @@ pub struct Selection {
 }
 
 impl Roads {
+    /// What the land sends up at a place, lm/m², from the finest tile
+    /// that has arrived there: 0 where none has.
+    pub fn glow_at(&self, lat: f64, lon: f64) -> f32 {
+        let deepest = self.index.deepest();
+        for level in (0..=deepest).rev() {
+            let id = TileId::containing(level, lat, lon);
+            if let Some(cells) = self.upward.get(&id) {
+                let i = (((lon - id.west()) / id.size() * 8.0) as usize).min(7);
+                let j = (((lat - id.south()) / id.size() * 8.0) as usize).min(7);
+                return cells[j * 8 + i];
+            }
+        }
+        0.0
+    }
+
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty() && self.arrived.is_empty()
@@ -165,6 +193,11 @@ impl Roads {
     /// Hands the renderer the tables that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[TileId], frame: u64) {
+        if let Some(j) = self.jurisdiction.filter(|j| self.lit_by != Some(*j)) {
+            let kelvin = road::lighting::lighting(road::Class::Street, j).map_or(3000.0, |l| l.kelvin);
+            renderer.set_road_lighting(&road::lighting::table(j), lights::Colour::White { kelvin }.rgb());
+            self.lit_by = Some(j);
+        }
         for (id, table) in self.arrived.drain(..) {
             renderer.upload_roads(terrain_view::key(id), &table);
             self.held.insert(id, frame);
@@ -194,7 +227,12 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), JsValue> {
             if held != id {
                 return Err(error(&"holds another tile"));
             }
-            roads.borrow_mut().arrived.push((id, words));
+            let jurisdiction = RoadTile::jurisdiction(&bytes).map_err(|e| error(&e))?;
+            let mut r = roads.borrow_mut();
+            r.jurisdiction = Some(jurisdiction);
+            r.upward.insert(id, road::grid::upward(&words));
+            r.upward_changed = true;
+            r.arrived.push((id, words));
         }
         Item::Page(root) => {
             let page = Page::decode(&bytes).map_err(|e| error(&e))?;

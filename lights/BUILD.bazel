@@ -1,0 +1,26 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Lights that are points, as data, and what each sends towards an eye:
+# the standards' photometry. No browser, no GPU.
+rust_library(
+    name = "lights",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//noise",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+# Each kind of light against the figures of its standard.
+rust_test(
+    name = "lights_test",
+    size = "small",
+    compile_data = ["//render:shaders"],
+    crate = ":lights",
+    edition = "2024",
+)

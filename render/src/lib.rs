@@ -36,7 +36,7 @@ pub use gpu::prepare;
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 31] = [
+pub const SHADERS: [&str; 32] = [
     "common",
     "clouds",
     "cloud_weather",
@@ -65,6 +65,7 @@ pub const SHADERS: [&str; 31] = [
     "parts",
     "landmark",
     "landmark_shadow",
+    "lights",
     "stars",
     "meter",
     "tonemap",
@@ -137,6 +138,51 @@ pub struct Star {
     pub direction: Vec3,
     pub illuminance: Vec3,
 }
+
+/// A light drawn as a point (shaders/lights.wgsl): where it is from the
+/// camera, m, how large what shines is, and what it sends towards the
+/// camera, cd, as linear sRGB, in each mode its control may put it in,
+/// with the illuminance, lx, at which the control goes from day to
+/// twilight and from twilight to night. The `lights` crate works these
+/// out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    pub offset: Vec3,
+    pub radius: f32,
+    /// The share of its light that counts for its glare in each mode,
+    /// day, twilight and night: a flash is drawn brighter than the light
+    /// that scatters in the eye.
+    pub glare: [f32; 3],
+    /// What it sends on average over its flashes, cd, in each mode: what
+    /// the meter counts of it (`fs_out_light`).
+    pub mean: [f32; 3],
+    pub day: Vec3,
+    pub twilight: Vec3,
+    pub night: Vec3,
+    pub switch: [f32; 2],
+}
+
+/// A light that lights what it shines on: the aircraft's landing and
+/// taxi lights (`spot_light` in common.wgsl). At most two are drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    /// Where it is from the camera, m, and its axis, a unit vector.
+    pub offset: Vec3,
+    pub axis: Vec3,
+    /// Its intensity along its axis, cd, as linear sRGB, and the angle
+    /// off its axis at which it falls to half, degrees.
+    pub peak: Vec3,
+    pub half: f32,
+}
+
+/// The luminance weights of linear sRGB (IEC 61966-2-1).
+pub const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+
+/// The glow field (`Renderer::set_glow_field`): how many cells square
+/// its finest level is, and how wide a cell, m. 128 km across: the
+/// light of a city beyond is left out of the sky's glow.
+pub const GLOW_FIELD_SIZE: usize = 128;
+pub const GLOW_FIELD_CELL: f64 = 1000.0;
 
 /// How many heights square each level of a `Heightfield` is.
 pub const HEIGHTFIELD_SIZE: usize = 256;
@@ -298,6 +344,13 @@ pub struct View {
     /// How much of the sun's light the clouds let through to the
     /// aircraft: 1 without clouds.
     pub aircraft_cloud_light: f32,
+    /// The lights drawn as points.
+    pub lamps: Vec<Lamp>,
+    /// The lights that light what they shine on.
+    pub spots: Vec<Spot>,
+    /// The white of a city's light, linear sRGB of luminance 1: what the
+    /// glow field holds lumens of (`Renderer::set_glow_field`).
+    pub city_light: Vec3,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the
@@ -339,6 +392,15 @@ pub struct Metered {
     pub picture: f64,
     /// The illuminance where the camera is, log2 of lx.
     pub incident: f64,
+    /// The log-average luminance of the brightest 2% of the meter's
+    /// points, log2 of cd/m²: what the exposure keeps off white at
+    /// night.
+    pub highlight: f64,
+    /// The luminance the lights add where the eye looks, the middle of
+    /// the picture over the fovea's 2 degrees: the veils of the lights
+    /// drawn as points at their mean over their flashes, and the ground
+    /// the aircraft's own landing and taxi lights light, log2 of cd/m².
+    pub lights: f64,
     /// The exposure the metered frame was drawn with, EV at ISO 100.
     /// A reading comes back frames after the frame it is of, and the
     /// frame drawn when one arrives is drawn before the exposure follows

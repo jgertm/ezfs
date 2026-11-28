@@ -74,6 +74,16 @@ pub struct Level {
     pub triangles: u64,
 }
 
+/// The lights a landmark has: a `lights::Set`, JSON.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lights {
+    /// Where the file is served, its size and its digest, as a level's.
+    pub path: String,
+    pub bytes: u64,
+    pub digest: String,
+    pub count: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: String,
@@ -93,12 +103,19 @@ pub struct Entry {
     pub tile: [u32; 3],
     /// Finest first.
     pub levels: Vec<Level>,
+    /// Its lights, if it has any: drawn whenever they are in sight, at
+    /// night (README, "Lights").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lights: Option<Lights>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Index {
     pub format: u32,
     pub landmarks: Vec<Entry>,
+    /// Sets of lights that belong to no landmark: a region's obstacles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lights: Vec<Lights>,
 }
 
 impl Index {
@@ -187,6 +204,7 @@ mod tests {
             radius: 1301.0,
             thickness: 26.0,
             tile: [0, 0, 0],
+            lights: None,
             levels: [0.1, 0.4, 1.6, 6.4, 25.6]
                 .iter()
                 .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0 })

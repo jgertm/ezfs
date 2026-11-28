@@ -7,7 +7,9 @@ mod fetch;
 mod heightfield;
 mod hud;
 mod bridges;
+mod glowfield;
 mod landmarks;
+mod lights;
 mod roads;
 mod measure;
 mod credits;
@@ -75,6 +77,8 @@ struct App {
     landmarks: landmarks::Shared,
     /// The map's bridges: the tree of tiles, and those in the renderer.
     bridges: bridges::Shared,
+    /// The lights drawn as points: the landmarks' and the region's.
+    lights: lights::Shared,
     /// The roads: their index, and the tables in the renderer.
     roads: roads::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
@@ -128,6 +132,9 @@ struct App {
     marine_for: Option<clouds::Marine>,
     /// What `data-clouds` last said.
     clouds_shown: String,
+    /// The heightfield's plane, which the glow field is made on: its
+    /// origin, east, north and up, and the earth's radius there.
+    field_plane: Option<(glam::DVec3, glam::DVec3, glam::DVec3, glam::DVec3, f64)>,
     /// The camera's exposure, which follows the scene's light.
     exposure: render::metering::Exposure,
     /// The renderer's number for the first frame of the picture as it
@@ -358,7 +365,16 @@ fn frame(app: &mut App, now: f64) -> bool {
         } else {
             flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
         };
-        let view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance);
+        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance);
+        // The aircraft flown is not drawn, and nor are its lights.
+        if app.hide_aircraft {
+            view.lamps.clear();
+            view.spots.clear();
+        }
+        app.lights.borrow().lamps(earth.ground, view.camera_pos, flight.utc, &mut view.lamps);
+        for (n, lamps) in app.lights.borrow_mut().decks.drain(..) {
+            app.renderer.set_landmark_lamps(n as u64, lamps);
+        }
         // How high the airframe's datum is above the ground, for tests:
         // the centre of gravity moves with the loading, the datum not.
         let datum = sim::geodesy::from_ecef(flight.state.pos + flight.state.att * app.aircraft.description.datum);
@@ -448,7 +464,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         && spanning.complete
         && app.bridges.borrow().is_idle()
         && paved.complete
-        && app.roads.borrow().is_idle();
+        && app.roads.borrow().is_idle()
+        && app.lights.borrow().is_idle();
     let mut pruning = false;
     if complete && !app.completed {
         app.completed = true;
@@ -505,15 +522,28 @@ fn frame(app: &mut App, now: f64) -> bool {
         let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid, wind);
         app.renderer.set_heightfield(&field);
         app.field = Some((view.camera_pos, complete, wind));
+        app.field_plane = Some((field.origin, field.east, field.north, field.up, field.radius));
         app.heightfield = Some(field);
         // The marine layer's reach is worked out over it again.
         app.marine_for = None;
         app.marine = None;
+        app.roads.borrow_mut().upward_changed = true;
         // The shadows change with it.
         app.picture_from = app.renderer.frame();
     }
     marine(app);
     let (clouds, cloud_light) = clouds_at(app, &view, &flight, &telemetry);
+    // The glow field on the heightfield's plane, made again when tiles
+    // of roads have arrived, at most every half second of frames.
+    if let Some((origin, east, north, up, radius)) = app.field_plane {
+        let changed = app.roads.borrow().upward_changed;
+        if changed && (complete || app.frame % 30 == 0) {
+            let glow = glowfield::build(&app.roads.borrow(), origin, east, north, up, radius);
+            app.renderer.set_glow_field(&glow);
+            app.roads.borrow_mut().upward_changed = false;
+            app.picture_from = app.renderer.frame();
+        }
+    }
     // Settled once every pixel's own ray through the clouds has been
     // marched too (cloud_resolve.wgsl), which the frames drawn while
     // complete see to.
@@ -739,8 +769,8 @@ fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) ->
 /// A print of everything a frame is drawn from, for telling whether the
 /// next would be the same picture: where the camera and the aircraft
 /// are and how each part of it lies, the sun, the moon, the time, the
-/// wind, the exposure, the picture's size, and what of the world is
-/// drawn (`drawn`, as text).
+/// wind, the exposure, the lights as each shows now, the picture's
+/// size, and what of the world is drawn (`drawn`, as text).
 fn resting(view: &View, ev100: f32, hidden: bool, size: (u32, u32), clouds: bool, drawn: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut print = std::collections::hash_map::DefaultHasher::new();
@@ -760,6 +790,19 @@ fn resting(view: &View, ev100: f32, hidden: bool, size: (u32, u32), clouds: bool
     for x in [view.fov_y as f64, view.utc, view.wind.x, view.wind.y, ev100 as f64, view.moon_disc as f64] {
         number(x);
     }
+    // The lights drawn as points, as each is now (a flash, a switch),
+    // and the lights that light what they shine on.
+    for lamp in &view.lamps {
+        for v in [lamp.offset, lamp.day, lamp.twilight, lamp.night] {
+            v.to_array().into_iter().for_each(|x| number(x as f64));
+        }
+    }
+    for spot in &view.spots {
+        for v in [spot.offset, spot.axis, spot.peak] {
+            v.to_array().into_iter().for_each(|x| number(x as f64));
+        }
+    }
+    view.city_light.to_array().into_iter().for_each(|x| number(x as f64));
     (hidden, size, clouds, drawn).hash(&mut print);
     print.finish()
 }
@@ -1313,10 +1356,12 @@ async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
         start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
     });
     drop(cache);
+    // The switches stay as they were, as a new start keeps them.
     app.flight = flight::Flight {
         camera: before.camera,
         paused: before.paused,
         weather: before.weather,
+        lights: before.lights,
         ..flight
     };
     remember_aircraft(&app.window, id);
@@ -1610,12 +1655,14 @@ async fn run() -> Result<(), JsValue> {
             let _ = body.class_list().add_1("bare");
         }
     }
+    let lights = lights::open(&landmarks.borrow().index);
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
         sun_illuminance: glam::DVec3::from_array(atmosphere.sun_illuminance).as_vec3(),
         atmosphere,
         terrain,
+        lights,
         landmarks,
         bridges,
         roads,
@@ -1659,6 +1706,7 @@ async fn run() -> Result<(), JsValue> {
         marine: None,
         marine_for: None,
         clouds_shown: String::new(),
+        field_plane: None,
         still: start.still,
         stepped: start.stepped,
         hold_exposure: start.hold_exposure,

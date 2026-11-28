@@ -46,6 +46,22 @@ pub struct Record {
     pub pilot_eye: Vec3,
     /// The inputs the moving parts respond to, by name.
     pub controls: BTreeMap<String, Control>,
+    /// The aircraft's own lights.
+    #[serde(default)]
+    pub lights: Vec<Light>,
+}
+
+/// One of an aircraft's own lights: what it is, where it is and which
+/// way its axis points in the model frame, and which switch works it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Light {
+    pub fixture: lights::Fixture,
+    pub position: Vec3,
+    pub axis: Vec3,
+    /// `exterior` (position and anticollision lights) or `landing`
+    /// (landing and taxi lights).
+    pub switch: String,
+    pub source: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

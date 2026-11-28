@@ -17,6 +17,7 @@ glam = { workspace = true }
 clouds = { path = "../clouds" }
 input = { path = "../input" }
 landmark = { path = "../landmark" }
+lights = { path = "../lights" }
 js-sys = { workspace = true }
 model = { path = "../model" }
 perf = { path = "../perf" }

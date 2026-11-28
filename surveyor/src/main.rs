@@ -3,7 +3,7 @@
 // others, so that a change to one command's code changes one tool and
 // only what that tool makes is made again. What a tool leaves out is
 // not dead code.
-#![cfg_attr(not(all(tool_map, tool_records, tool_bridge, tool_airport, tool_spans)), allow(dead_code, unused_imports))]
+#![cfg_attr(not(all(tool_map, tool_records, tool_bridge, tool_airport, tool_obstacles, tool_spans)), allow(dead_code, unused_imports))]
 
 //! Measures landmarks from source data. See `landmark/defs.bzl` for the
 //! rules that run it, and `landmark` for what it writes.
@@ -14,6 +14,8 @@ mod airport;
 mod axis;
 #[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod datum;
+#[cfg(tool_obstacles)]
+mod dof;
 #[cfg(tool_records)]
 mod faa;
 #[cfg(tool_airport)]
@@ -128,6 +130,21 @@ enum Command {
         /// The survey's files, LAS or LAZ.
         #[arg(required = true)]
         lidar: Vec<PathBuf>,
+    },
+    #[cfg(tool_obstacles)]
+    /// The obstruction lights of a region, from a state's file of the
+    /// FAA's Digital Obstacle File: a set of lights (`lights::Set`).
+    Obstacles {
+        /// South, west, north and east edges, degrees.
+        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        bounds: Vec<f64>,
+        /// The name the set goes by.
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        out: PathBuf,
+        /// A state's file, `06-CA.Dat`.
+        dof: PathBuf,
     },
     #[cfg(tool_records)]
     /// Find an airport's record in the FAA's airport data.
@@ -374,6 +391,28 @@ fn run(command: Command) -> Result<(), String> {
                 inventory,
             };
             write(&out, &bridge)
+        }
+        #[cfg(tool_obstacles)]
+        Command::Obstacles { bounds, name, out, dof } => {
+            let bounds: [f64; 4] = bounds.try_into().map_err(|_| "--bounds is south, west, north, east")?;
+            let bytes = fs::read(&dof).map_err(|e| format!("{}: {e}", dof.display()))?;
+            // Latin-1: a byte is a character.
+            let text: String = bytes.iter().map(|&b| b as char).collect();
+            let obstacles = dof::within(&text, bounds)?;
+            let set = lights::Set {
+                format: lights::FORMAT,
+                name,
+                attribution: Vec::new(),
+                sources: vec![format!(
+                    "obstruction: the FAA's Digital Obstacle File, {}, {} obstacles in the box, lit by the rules of FAA AC 70/7460-1N chapter 5 (surveyor/src/dof.rs)",
+                    dof.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+                    obstacles.len()
+                )],
+                lights: obstacles.iter().flat_map(dof::lights).collect(),
+            };
+            let mut json = serde_json::to_string(&set).map_err(|e| e.to_string())?;
+            json.push('\n');
+            fs::write(&out, json).map_err(|e| format!("{}: {e}", out.display()))
         }
         #[cfg(tool_records)]
         Command::FaaAirport { ident, base, runways, ends, out } => write(&out, &faa::facility(&base, &runways, &ends, &ident)?),

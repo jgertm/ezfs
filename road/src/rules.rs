@@ -138,11 +138,12 @@ const INCH: f64 = 0.0254;
 
 /// Whose standards a way was built and painted to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Jurisdiction {
     /// The United States, where a state has no entry of its own.
-    Us,
+    Us = 0,
     /// California.
-    UsCa,
+    UsCa = 1,
 }
 
 impl Jurisdiction {
@@ -153,6 +154,11 @@ impl Jurisdiction {
             "US-CA" => Ok(Jurisdiction::UsCa),
             other => Err(format!("no road rules for {other}: road/src/rules.rs has US and US-CA")),
         }
+    }
+
+    /// By its number in a tile's header.
+    pub fn from_u8(n: u8) -> Option<Jurisdiction> {
+        [Jurisdiction::Us, Jurisdiction::UsCa].get(n as usize).copied()
     }
 
     pub fn code(self) -> &'static str {

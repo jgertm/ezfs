@@ -19,7 +19,7 @@
 //!   widely about it with the air's turbidity, so the drawn sky is held
 //!   to it within half again either way, and to its shape: brighter at
 //!   the horizon than overhead.
-//! - **The moonlit sky**, over the bay a day after full moon, against the
+//! - **The moonlit sky**, over the Pacific a day after full moon, against the
 //!   model of Krisciunas and Schaefer, "A model of the brightness of
 //!   moonlight" (PASP 103, 1033, 1991), equations 1 to 3 and 15 to 21,
 //!   fitted to measurements on Mauna Kea and elsewhere: moonlight
@@ -287,15 +287,18 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
         against_cpu(what, &drawn, &cpu, &atmosphere.weights, 900.0);
     }
 
-    // The moonlit sky: the gallery's bay-moonlight, a day after the full
-    // moon, which is low in the south-east.
+    // The moonlit sky: the gallery's bay-moonlight's night, a day after
+    // the full moon, which is low in the south-east, but over the
+    // Pacific 150 km off the coast: over the bay the towns' lights add
+    // their glow to the moon's (README, Night), which Krisciunas and
+    // Schaefer's model, of dark sites, does not have.
     let size = (1280, 720);
     let chrome = &mut Chrome::launch(size.0, size.1, browser::Renderer::of_test()?)?;
     let moonlit = probe(
         chrome,
         server.port,
         size,
-        "camera=cockpit&lat=37.5&lon=-122.12&agl=900&heading=140&date=2026-06-30&time=07:00\
+        "camera=cockpit&lat=37.5&lon=-124.2&agl=900&heading=140&date=2026-06-30&time=07:00\
          &probe=1200,40;1200,250;100,40;100,250;400,80;1000,120;100,620",
     )?;
     let k = extinction();

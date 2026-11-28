@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 earcutr = { workspace = true }
 geodesy = { path = "../geodesy" }
+lights = { path = "../lights" }
 glam = { workspace = true }
 miniz_oxide = { workspace = true }
 serde = { workspace = true }

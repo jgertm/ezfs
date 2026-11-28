@@ -107,7 +107,7 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
         "common", "clouds", "cloud_weather", "cloud_march", "cloud_resolve", "composite", "atmosphere", "lut", "noise",
         "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky",
         "water_reflectance", "sky_view", "aerial_perspective", "sun_shadow", "aircraft_shadow", "world",
-        "roads", "terrain", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "stars",
+        "roads", "terrain", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "lights", "stars",
         "meter", "tonemap"
     )
     .map(String::from)

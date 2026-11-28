@@ -1,0 +1,404 @@
+//! The land under the roads and the light it sends up at night: which
+//! land is built up (so its roads are lit), and each tile's grid of the
+//! land's light (`road::tile`, "the light of the land").
+//!
+//! From OpenStreetMap, ways drawn as closed outlines: buildings
+//! (`building=*` but `no`), car parks (`amenity=parking`), and
+//! commercial, retail and industrial land (`landuse=*`). Outlines that
+//! are relations of several ways are left out; in the bay area they are
+//! a few large buildings and campuses.
+//!
+//! **Built-up.** Each cell of the finest level's grids (`road::tile::GLOW`
+//! a tile's side, 38 m at level 13) has the share of its ground that
+//! buildings cover, each building counted in the cell of its middle.
+//! Land is built up where that share, averaged over the cell and its
+//! eight neighbours (115 m square), is at least `BUILT_UP`. A way is lit
+//! where at least half of it runs over built-up land and its class is
+//! lit (`road::lighting`). The threshold is a rule: a suburb of houses
+//! on lots of a sixth of an acre has buildings over 15 to 30% of its
+//! ground, farmland and parks under 2%.
+//!
+//! **Light.** Each source is weighted by what it is (`weight`, rules:
+//! a shop's or an office's floor sends up more than a house's, a lit car
+//! park more than a house's roof), and the weights are scaled so that
+//! the region's light other than its street lights' is
+//! `road::lighting::OTHER_TO_STREETS` times what its street lights
+//! send up (Kyba et al. 2021): the lumens the lit roads' heads shed,
+//! times `road::lighting::GROUND_REFLECTANCE`.
+//!
+//! A tile's grid also holds the street lights of classes too fine to be
+//! in the tile (`road::rules::min_level`): their lumens spread over the
+//! cells their roads cross, so that a coarse tile's land is as bright as
+//! its finer tiles' together.
+
+use std::collections::{BTreeMap, HashMap};
+
+use road::lighting::{GROUND_REFLECTANCE, OTHER_TO_STREETS, lighting};
+use road::tile::{GLOW, glow_byte, metres_per_degree};
+use road::{Jurisdiction, RoadTile};
+use terrain::TileId;
+
+use crate::network::Region;
+use crate::osm::{Outline, Way};
+
+/// The share of the ground buildings cover above which land is built
+/// up: the module's notes.
+pub const BUILT_UP: f32 = 0.05;
+
+/// What a source of light is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    Building(f32),
+    Parking,
+    Land,
+}
+
+/// How much light a square metre of each kind sends up, relative to
+/// the floor of a shop: rules. Most of a city's light other than its
+/// streets' comes from where it does business, and little from homes:
+/// a lit car park is the brightest ground there is, a house's roof
+/// sends up what leaks from its windows and its porch.
+fn weight(source: Source) -> f32 {
+    match source {
+        Source::Building(w) => w,
+        Source::Parking => 1.0,
+        Source::Land => 0.3,
+    }
+}
+
+/// A building's weight by its `building` tag: rules. `yes`, which says
+/// nothing of what a building is, is most of the map's buildings, and
+/// most of those are homes. A home's weight is set by the check against
+/// VIIRS (`//assets/roads:roads_test`, "the land is as bright from space
+/// as VIIRS sees cities"): with Kyba et al.'s share for the city as a
+/// whole, suburbs of houses come out at the brightness the satellite
+/// sees over suburbs only if little of that share is theirs, which is
+/// what Kyba et al. found too, the rest of Tucson's light being its
+/// businesses'.
+fn building(kind: &str) -> f32 {
+    match kind {
+        "commercial" | "retail" | "office" | "supermarket" | "hotel" | "hospital" => 1.0,
+        "industrial" | "warehouse" | "manufacture" => 0.6,
+        "school" | "university" | "college" | "public" | "civic" | "government" | "train_station" | "transportation" => 0.3,
+        "apartments" => 0.1,
+        "garage" | "garages" | "shed" | "roof" | "carport" | "hut" | "greenhouse" | "barn" | "farm_auxiliary" | "hangar" => 0.01,
+        "house" | "detached" | "residential" | "semidetached_house" | "terrace" | "bungalow" => 0.03,
+        _ => 0.05,
+    }
+}
+
+/// The region's grids at the finest level: for each tile with anything
+/// in it, each cell's weighted area of light, m², in the tiles' order
+/// (so that sums over it are the same from run to run); and for each
+/// tile with built-up land near it, whether each cell is built up.
+pub struct Land {
+    pub leaf: u8,
+    light: BTreeMap<TileId, Vec<f32>>,
+    up: HashMap<TileId, Vec<bool>>,
+}
+
+fn cell_of(level: u8, lat: f64, lon: f64) -> (TileId, usize) {
+    let id = TileId::containing(level, lat, lon);
+    let i = (((lon - id.west()) / id.size() * GLOW as f64) as usize).min(GLOW - 1);
+    let j = (((lat - id.south()) / id.size() * GLOW as f64) as usize).min(GLOW - 1);
+    (id, j * GLOW + i)
+}
+
+/// A cell's area at a latitude, m².
+fn cell_area(id: TileId, lat: f64) -> f64 {
+    let m = metres_per_degree(lat);
+    let side = id.size() / GLOW as f64;
+    side * m[0] * side * m[1]
+}
+
+/// The area of an outline and its middle, in metres about its first
+/// point and degrees.
+fn measure(points: &[(f64, f64)]) -> (f64, (f64, f64)) {
+    let m = metres_per_degree(points[0].0);
+    let xy: Vec<(f64, f64)> = points.iter().map(|&(lat, lon)| ((lon - points[0].1) * m[0], (lat - points[0].0) * m[1])).collect();
+    let mut area = 0.0;
+    for pair in xy.windows(2) {
+        area += pair[0].0 * pair[1].1 - pair[1].0 * pair[0].1;
+    }
+    let area = (area / 2.0).abs();
+    let n = points.len().max(1) as f64;
+    let middle = points.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n));
+    (area, middle)
+}
+
+fn inside(points: &[(f64, f64)], lat: f64, lon: f64) -> bool {
+    let mut odd = false;
+    for pair in points.windows(2) {
+        let ((y0, x0), (y1, x1)) = (pair[0], pair[1]);
+        if (y0 > lat) != (y1 > lat) && lon < x0 + (lat - y0) / (y1 - y0) * (x1 - x0) {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
+/// What a way's tags say it is as a source of light, if it is one.
+pub fn source<'a>(tag: &impl Fn(&str) -> Option<&'a str>) -> Option<Source> {
+    if let Some(kind) = tag("building").filter(|k| *k != "no") {
+        Some(Source::Building(building(kind)))
+    } else if tag("amenity") == Some("parking") {
+        Some(Source::Parking)
+    } else if matches!(tag("landuse"), Some("commercial" | "retail" | "industrial")) {
+        Some(Source::Land)
+    } else {
+        None
+    }
+}
+
+/// What an outline adds to a cell: weighted light, and ground under a
+/// building, m².
+struct Put {
+    id: TileId,
+    cell: usize,
+    light: f32,
+    built: f32,
+}
+
+/// Lays the land's outlines (`osm::ways`) on the finest level's grids,
+/// on every core, and adds them up in the outlines' order.
+pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
+    let puts: Vec<Vec<Put>> = laps::parallel::map(outlines, |_, outline| {
+        let points = &outline.points;
+        let (size, middle) = measure(points);
+        if !region.in_blocks(middle) || size <= 0.0 {
+            return Vec::new();
+        }
+        let w = weight(outline.source);
+        let building = matches!(outline.source, Source::Building(_));
+        let (id, cell) = cell_of(leaf, middle.0, middle.1);
+        let small = size.sqrt() < 0.5 * (id.size() / GLOW as f64) * metres_per_degree(middle.0)[1];
+        if small {
+            return vec![Put { id, cell, light: (w as f64 * size) as f32, built: if building { size as f32 } else { 0.0 } }];
+        }
+        // A large outline: sampled every 10 m inside it.
+        let m = metres_per_degree(middle.0);
+        let (south, north) = points.iter().fold((90f64, -90f64), |b, p| (b.0.min(p.0), b.1.max(p.0)));
+        let (west, east) = points.iter().fold((180f64, -180f64), |b, p| (b.0.min(p.1), b.1.max(p.1)));
+        let (dlat, dlon) = (10.0 / m[1], 10.0 / m[0]);
+        let mut puts = Vec::new();
+        let mut lat = south + dlat / 2.0;
+        while lat < north {
+            let mut lon = west + dlon / 2.0;
+            while lon < east {
+                if inside(points, lat, lon) {
+                    let (id, cell) = cell_of(leaf, lat, lon);
+                    puts.push(Put { id, cell, light: w * 100.0, built: if building { 100.0 } else { 0.0 } });
+                }
+                lon += dlon;
+            }
+            lat += dlat;
+        }
+        puts
+    });
+    let mut light: HashMap<TileId, Vec<f32>> = HashMap::new();
+    let mut built: HashMap<TileId, Vec<f32>> = HashMap::new();
+    for put in puts.into_iter().flatten() {
+        light.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.light;
+        if put.built > 0.0 {
+            built.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.built;
+        }
+    }
+    let light: BTreeMap<TileId, Vec<f32>> = light.into_iter().collect();
+    // Areas to shares of each cell, on every core, a cell's area worked
+    // out once for each row.
+    let built: Vec<(TileId, Vec<f32>)> = built.into_iter().collect();
+    let built: HashMap<TileId, Vec<f32>> = laps::parallel::map(&built, |_, (id, cells)| {
+        let areas: Vec<f32> = (0..GLOW).map(|row| cell_area(*id, id.south() + (row as f64 + 0.5) / GLOW as f64 * id.size()) as f32).collect();
+        (*id, cells.iter().enumerate().map(|(n, v)| v / areas[n / GLOW]).collect())
+    })
+    .into_iter()
+    .collect();
+    // Which cells are built up: the share averaged over each cell and
+    // the eight about it, for every tile with a building in it or next
+    // to it, on every core.
+    let mut near: Vec<TileId> = built
+        .keys()
+        .flat_map(|id| {
+            let (lat, lon) = (id.south() + id.size() / 2.0, id.west() + id.size() / 2.0);
+            (-1..=1).flat_map(move |dj| (-1..=1).map(move |di| TileId::containing(id.level, lat + dj as f64 * id.size(), lon + di as f64 * id.size())))
+        })
+        .collect();
+    near.sort_unstable_by_key(|id| (id.x, id.y));
+    near.dedup();
+    let up: Vec<Vec<bool>> = laps::parallel::map(&near, |_, id| {
+        // The tile and the eight about it, south-west first.
+        let (lat, lon) = (id.south() + id.size() / 2.0, id.west() + id.size() / 2.0);
+        let tiles: Vec<Option<&Vec<f32>>> = (-1..=1)
+            .flat_map(|dj| (-1..=1).map(move |di| (dj, di)))
+            .map(|(dj, di)| built.get(&TileId::containing(leaf, lat + dj as f64 * id.size(), lon + di as f64 * id.size())))
+            .collect();
+        let g = GLOW as isize;
+        (0..GLOW * GLOW)
+            .map(|n| {
+                let (i, j) = ((n % GLOW) as isize, (n / GLOW) as isize);
+                let mut sum = 0.0;
+                for dj in -1..=1 {
+                    for di in -1..=1 {
+                        let (ii, jj) = (i + di, j + dj);
+                        let tile = (jj.div_euclid(g) + 1) * 3 + ii.div_euclid(g) + 1;
+                        sum += tiles[tile as usize].map_or(0.0, |cells| cells[(jj.rem_euclid(g) * g + ii.rem_euclid(g)) as usize]);
+                    }
+                }
+                sum / 9.0 >= BUILT_UP
+            })
+            .collect()
+    });
+    let up = near.into_iter().zip(up).filter(|(_, cells)| cells.iter().any(|&b| b)).collect();
+    Land { leaf, light, up }
+}
+
+impl Land {
+    /// Whether the land at a point is built up: the share of ground
+    /// under buildings, averaged over its cell and the eight about it,
+    /// is at least `BUILT_UP`.
+    fn built_up(&self, lat: f64, lon: f64) -> bool {
+        let (id, cell) = cell_of(self.leaf, lat, lon);
+        self.up.get(&id).is_some_and(|cells| cells[cell])
+    }
+
+    /// Whether a way runs through built-up land for at least half its
+    /// length, judged every 20 m.
+    pub fn lit(&self, way: &Way) -> bool {
+        let (mut on, mut all) = (0usize, 0usize);
+        for pair in way.points.windows(2) {
+            let m = metres_per_degree(pair[0].0);
+            let length = ((pair[1].1 - pair[0].1) * m[0]).hypot((pair[1].0 - pair[0].0) * m[1]);
+            let steps = (length / 20.0).ceil().max(1.0) as usize;
+            for s in 0..steps {
+                let t = (s as f64 + 0.5) / steps as f64;
+                let (lat, lon) = (pair[0].0 + (pair[1].0 - pair[0].0) * t, pair[0].1 + (pair[1].1 - pair[0].1) * t);
+                on += self.built_up(lat, lon) as usize;
+                all += 1;
+            }
+        }
+        all > 0 && 2 * on >= all
+    }
+}
+
+/// What the light of the land came to, for the report.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct Totals {
+    /// Lumens the lit roads' heads shed on the ground, and what of it
+    /// the ground sends up.
+    pub street_lumens: f64,
+    pub street_up: f64,
+    /// Lumens the rest of the land sends up, and the exitance a unit of
+    /// weight comes to, lm/m².
+    pub other_up: f64,
+    pub per_weight: f64,
+    pub lit_ways: usize,
+}
+
+/// Gives each tile its grid of the land's light. `ways` are every way
+/// drawn, their `lit` set.
+pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut std::collections::BTreeMap<TileId, RoadTile>) -> Totals {
+    let mut totals = Totals::default();
+    // The street lights' lumens, for the calibration, and for each level
+    // those of the classes too fine for it.
+    let levels: Vec<u8> = {
+        let mut l: Vec<u8> = tiles.keys().map(|id| id.level).collect();
+        l.sort_unstable();
+        l.dedup();
+        l
+    };
+    let lit: Vec<(&Way, f64)> = ways.iter().filter(|w| w.lit).filter_map(|way| Some((way, lighting(way.described.class, jurisdiction)?.lumens_per_metre() as f64))).collect();
+    let length = |pair: &[(f64, f64)]| {
+        let m = metres_per_degree(pair[0].0);
+        ((pair[1].1 - pair[0].1) * m[0]).hypot((pair[1].0 - pair[0].0) * m[1])
+    };
+    for &(way, per_metre) in &lit {
+        totals.lit_ways += 1;
+        for pair in way.points.windows(2) {
+            if tiles.contains_key(&TileId::containing(land.leaf, pair[0].0, pair[0].1)) {
+                totals.street_lumens += per_metre * length(pair);
+            }
+        }
+    }
+    // Each level's tiles are its own: a level on each thread, its ways
+    // added in their order.
+    let by_level: Vec<HashMap<TileId, Vec<f32>>> = laps::parallel::map(&levels, |_, &level| {
+        let mut streets: HashMap<TileId, Vec<f32>> = HashMap::new();
+        for &(way, per_metre) in lit.iter().filter(|(way, _)| level < way.described.min_level) {
+            for pair in way.points.windows(2) {
+                let m = metres_per_degree(pair[0].0);
+                let length = length(pair);
+                let id = TileId::containing(level, pair[0].0, pair[0].1);
+                let cell = id.size() / GLOW as f64 * m[1];
+                let steps = (length / (0.25 * cell)).ceil().max(1.0) as usize;
+                for s in 0..steps {
+                    let t = (s as f64 + 0.5) / steps as f64;
+                    let (lat, lon) = (pair[0].0 + (pair[1].0 - pair[0].0) * t, pair[0].1 + (pair[1].1 - pair[0].1) * t);
+                    let (id, n) = cell_of(level, lat, lon);
+                    if !tiles.contains_key(&id) {
+                        continue;
+                    }
+                    let lux = per_metre * length / steps as f64 / cell_area(id, lat);
+                    streets.entry(id).or_insert_with(|| vec![0.0; GLOW * GLOW])[n] += lux as f32;
+                }
+            }
+        }
+        streets
+    });
+    let streets: HashMap<TileId, Vec<f32>> = by_level.into_iter().flatten().collect();
+    totals.street_up = totals.street_lumens * GROUND_REFLECTANCE as f64;
+    let weighted: f64 = land.light.values().flatten().map(|&w| w as f64).sum();
+    totals.per_weight = if weighted > 0.0 { OTHER_TO_STREETS as f64 * totals.street_up / weighted } else { 0.0 };
+    totals.other_up = totals.per_weight * weighted;
+
+    // The other light: exitance at the finest level, then each level
+    // above the mean of the four below.
+    // On every core, a cell's area worked out once for each row.
+    let finest: Vec<(&TileId, &Vec<f32>)> = land.light.iter().collect();
+    let exitances = laps::parallel::map(&finest, |_, &(id, cells)| {
+        let areas: Vec<f64> = (0..GLOW).map(|row| cell_area(*id, id.south() + (row as f64 + 0.5) / GLOW as f64 * id.size())).collect();
+        cells.iter().enumerate().map(|(n, w)| (*w as f64 * totals.per_weight / areas[n / GLOW]) as f32).collect::<Vec<f32>>()
+    });
+    let mut other: HashMap<TileId, Vec<f32>> = finest.iter().map(|(id, _)| **id).zip(exitances).collect();
+    for level in (levels[0]..land.leaf).rev() {
+        let mut above: HashMap<TileId, Vec<f32>> = HashMap::new();
+        for (id, cells) in other.iter().filter(|(id, _)| id.level == level + 1) {
+            let parent = id.ancestor(level);
+            let (ox, oy) = ((id.x - 2 * parent.x) as usize * GLOW / 2, (id.y - 2 * parent.y) as usize * GLOW / 2);
+            let target = above.entry(parent).or_insert_with(|| vec![0.0; GLOW * GLOW]);
+            for (n, v) in cells.iter().enumerate() {
+                let (i, j) = (n % GLOW, n / GLOW);
+                target[(oy + j / 2) * GLOW + ox + i / 2] += v / 4.0;
+            }
+        }
+        other.extend(above);
+    }
+    for (id, tile) in tiles.iter_mut() {
+        let street = streets.get(id);
+        let light = other.get(id);
+        if street.is_none() && light.is_none() {
+            continue;
+        }
+        let grid: Vec<[u8; 2]> = (0..GLOW * GLOW)
+            .map(|n| [glow_byte(street.map_or(0.0, |s| s[n]), 0), glow_byte(light.map_or(0.0, |l| l[n]), 1)])
+            .collect();
+        if grid.iter().any(|b| *b != [0, 0]) {
+            tile.glow = Some(grid);
+        }
+    }
+    totals
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_outline_has_its_area() {
+        let m = metres_per_degree(37.0);
+        let square = [(37.0, -122.0), (37.0, -122.0 + 20.0 / m[0]), (37.0 + 10.0 / m[1], -122.0 + 20.0 / m[0]), (37.0 + 10.0 / m[1], -122.0), (37.0, -122.0)];
+        let (area, _) = measure(&square);
+        assert!((area - 200.0).abs() < 0.5, "{area}");
+        assert!(inside(&square, 37.0 + 5.0 / m[1], -122.0 + 10.0 / m[0]));
+        assert!(!inside(&square, 37.0 + 15.0 / m[1], -122.0 + 10.0 / m[0]));
+    }
+}

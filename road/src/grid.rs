@@ -73,14 +73,16 @@
 //! | 7              | where the marks begin                                |
 //! | 8              | where the areas begin                                |
 //! | 9              | the number of cells                                  |
-//! | 10-15          | zero                                                 |
+//! | 10             | where the land's light begins; 0 for none            |
+//! | 11-15          | zero                                                 |
 //! | 4 each         | cells: depths 0 to `DENSE` in full, each by rows from the south; then the divided cells' quarters, four together, south-west, south-east, north-west, north-east |
 //! | ...            | references: for each cell its segments', then its sides', then its marks' indices |
 //! | 8 each         | segments                                             |
 //! | 5 each         | sides                                                |
 //! | 9 each         | marks                                                |
 //! | 1 each         | areas                                                |
-//! | 2 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
+//! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
+//! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte and the other light's exitance in the next, as `tile::glow_byte` |
 //!
 //! A cell:
 //!
@@ -100,7 +102,7 @@
 //! | 4    | half its paved width, m, f32                                 |
 //! | 5    | the distance along its way at its beginning, m, f32          |
 //! | 6    | bits 0-3 surface, 4-7 lanes, 8 one way, 9-11 style, 12-15 how many levels above the tile's its `min_level` is, 16-19 its class's rank, 20-25 and 26-31 its shoulders left and right in units of 0.2 m |
-//! | 7    | its chain                                                    |
+//! | 7    | its chain, and in bit 31 whether it is lit (`lighting`)     |
 //!
 //! A side is its beginning and end as four f32, then its area's number;
 //! the area is on its left. A mark is its four corners, anticlockwise,
@@ -120,11 +122,14 @@
 //! eight shares of 0 to 255: for each of four groups of fading
 //! (`min_level` 0, 1, 2 and 3 or more levels above the tile's), the
 //! share that is dark pavement (asphalt) in the first word and the
-//! share that is light (concrete, gravel, ballast) in the second.
-//! Areas are not in it: they are listed for pixels of any size.
+//! share that is light (concrete, gravel, ballast) in the second; in
+//! the third, the mean illuminance the cell's lit roads' heads shed on
+//! it, as `tile::glow_byte` encodes it. Areas are not in it: they are
+//! listed for pixels of any size.
 
 use crate::class::Surface;
-use crate::tile::{FINE, RoadTile, UNITS, in_quad};
+use crate::lighting::lighting;
+use crate::tile::{FINE, GLOW, RoadTile, UNITS, glow_byte, glow_value, in_quad};
 
 /// Units of the shader's coordinates along a tile's side: the terrain
 /// grid's cells.
@@ -222,6 +227,9 @@ struct Segment {
     /// Fading group, and whether its surface is a light one.
     group: usize,
     light: bool,
+    /// The lumens its heads shed on the ground for each metre of it, if
+    /// it is lit.
+    lumens_per_metre: f32,
 }
 
 /// A side of an area's outline in one version.
@@ -271,16 +279,19 @@ fn segments(tile: &RoadTile) -> Vec<Segment> {
             let a = [pair[0][0] as f32 * scale, pair[0][1] as f32 * scale];
             let b = [pair[1][0] as f32 * scale, pair[1][1] as f32 * scale];
             let length = ((b[0] - a[0]) * metres[0]).hypot((b[1] - a[1]) * metres[1]);
+            let lighting = line.lit.then(|| lighting(line.class, tile.jurisdiction)).flatten();
             if length > 0.0 {
+                assert!(line.chain < 1 << 31, "a chain number is under 2^31");
                 out.push(Segment {
                     a,
                     b,
                     half_width: line.width / 2.0,
                     start,
                     attributes,
-                    chain: line.chain,
+                    chain: line.chain | (lighting.is_some() as u32) << 31,
                     group: (above as usize).min(3),
                     light: line.surface != Surface::Asphalt,
+                    lumens_per_metre: lighting.map_or(0.0, |l| l.lumens_per_metre()),
                 });
             }
             start += length;
@@ -531,8 +542,49 @@ impl Builder<'_> {
     }
 }
 
-/// Builds a tile's table.
+/// The land's light: each level's cells, one word each.
+fn glow_levels(glow: &[[u8; 2]]) -> Vec<u32> {
+    let mut level: Vec<[f32; 2]> = glow.iter().map(|b| [glow_value(b[0], 0), glow_value(b[1], 1)]).collect();
+    let mut side = GLOW;
+    let mut words = Vec::new();
+    loop {
+        words.extend(level.iter().map(|v| glow_byte(v[0], 0) as u32 | (glow_byte(v[1], 1) as u32) << 8));
+        if side == 1 {
+            return words;
+        }
+        let half = side / 2;
+        level = (0..half * half)
+            .map(|n| {
+                let (row, column) = (n / half, n % half);
+                let mut mean = [0f32; 2];
+                for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                    let child = level[(2 * row + dr) * side + 2 * column + dc];
+                    mean[0] += child[0] / 4.0;
+                    mean[1] += child[1] / 4.0;
+                }
+                mean
+            })
+            .collect();
+        side = half;
+    }
+}
+
+/// Where the land's light begins in the table's header.
+pub const GLOW_WORD: usize = 10;
+
+/// Builds a tile's table: its roads, areas and marks, and the land's
+/// light after them.
 pub fn build(tile: &RoadTile) -> Table {
+    let mut table = paved(tile);
+    if let Some(glow) = &tile.glow {
+        table.words[GLOW_WORD] = table.words.len() as u32;
+        table.words.extend(glow_levels(glow));
+    }
+    table
+}
+
+/// The table of a tile's roads, areas and marks.
+fn paved(tile: &RoadTile) -> Table {
     let metres = metres(tile);
     let segments = segments(tile);
     let edges = edges(tile);
@@ -652,11 +704,12 @@ pub fn build(tile: &RoadTile) -> Table {
     Table { words, dropped: builder.dropped, unclear: builder.unclear }
 }
 
-/// The far field: for each level, each cell's eight shares.
+/// The far field: for each level, each cell's eight shares and four
+/// illuminances.
 fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
     let cell = SIDE / FAR as f32;
     let area = cell * metres[0] * cell * metres[1];
-    let mut level = vec![[0f32; 8]; FAR * FAR];
+    let mut level = vec![[0f32; 12]; FAR * FAR];
     for segment in segments {
         let (a, b) = (segment.a, segment.b);
         let length = ((b[0] - a[0]) * metres[0]).hypot((b[1] - a[1]) * metres[1]);
@@ -671,6 +724,7 @@ fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
             }
             let index = (p[1] / cell) as usize * FAR + (p[0] / cell) as usize;
             level[index][segment.group + 4 * segment.light as usize] += paved;
+            level[index][8 + segment.group] += segment.lumens_per_metre * length / steps as f32 / area;
         }
     }
     let mut words = Vec::new();
@@ -681,6 +735,8 @@ fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
                 let byte = |n: usize| (shares[half * 4 + n].clamp(0.0, 1.0) * 255.0).round() as u32;
                 words.push(byte(0) | byte(1) << 8 | byte(2) << 16 | byte(3) << 24);
             }
+            let lit = |n: usize| glow_byte(shares[8 + n], 0) as u32;
+            words.push(lit(0) | lit(1) << 8 | lit(2) << 16 | lit(3) << 24);
         }
         if side == 1 {
             return words;
@@ -689,11 +745,11 @@ fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
         level = (0..half * half)
             .map(|n| {
                 let (row, column) = (n / half, n % half);
-                let mut mean = [0f32; 8];
+                let mut mean = [0f32; 12];
                 for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                     let child = level[(2 * row + dr) * side + 2 * column + dc];
-                    for (slot, share) in mean.iter_mut().zip(child) {
-                        *slot += share.min(1.0) / 4.0;
+                    for (n, (slot, share)) in mean.iter_mut().zip(child).enumerate() {
+                        *slot += if n < 8 { share.min(1.0) } else { share } / 4.0;
                     }
                 }
                 mean
@@ -778,7 +834,7 @@ pub fn sample(words: &[u32], at: [f32; 2], reach: f32, metres: [f32; 2]) -> Opti
             continue;
         }
         let side = if e[0] * d[1] - e[1] * d[0] <= 0.0 { 1.0 } else { -1.0 };
-        let hit = Hit { half_width: float(4), offset: side * distance, along: float(5) + along * length, attributes: segment[6], chain: segment[7] };
+        let hit = Hit { half_width: float(4), offset: side * distance, along: float(5) + along * length, attributes: segment[6], chain: segment[7] & 0x7fff_ffff };
         let rank = |hit: &Hit| hit.attributes >> 16 & 15;
         if best.is_none_or(|best| rank(&hit) > rank(&best)) {
             best = Some(hit);
@@ -843,8 +899,41 @@ pub fn mark_at(words: &[u32], at: [f32; 2], reach: f32) -> Option<crate::tile::P
 pub fn far(words: &[u32], level: usize, column: usize, row: usize) -> [f32; 8] {
     let before: usize = (0..level).map(|l| (FAR >> l) * (FAR >> l)).sum();
     let side = FAR >> level;
-    let at = words[4] as usize + 2 * (before + row * side + column);
+    let at = words[4] as usize + 3 * (before + row * side + column);
     std::array::from_fn(|n| (words[at + n / 4] >> (8 * (n % 4)) & 255) as f32 / 255.0)
+}
+
+/// The illuminance of a far-field cell's lit roads for each group, lx.
+pub fn far_lit(words: &[u32], level: usize, column: usize, row: usize) -> [f32; 4] {
+    let before: usize = (0..level).map(|l| (FAR >> l) * (FAR >> l)).sum();
+    let side = FAR >> level;
+    let at = words[4] as usize + 3 * (before + row * side + column) + 2;
+    std::array::from_fn(|n| glow_value((words[at] >> (8 * n) & 255) as u8, 0))
+}
+
+/// What a tile's land sends up at night, lm/m², in 8 by 8 cells, rows
+/// from the south: its lit roads' light and the street lights' of the
+/// classes too fine for it, as the ground sends them back
+/// (`lighting::GROUND_REFLECTANCE`), and its other light. What the sky's
+/// glow is made from (render's glow field).
+pub fn upward(words: &[u32]) -> [f32; 64] {
+    let reflect = crate::lighting::GROUND_REFLECTANCE;
+    std::array::from_fn(|n| {
+        let (column, row) = (n % 8, n / 8);
+        let roads = if words[0] > 0 && words[4] > 0 { far_lit(words, 3, column, row).iter().sum::<f32>() } else { 0.0 };
+        let land = glow(words, 3, column, row).unwrap_or([0.0; 2]);
+        reflect * (roads + land[0]) + land[1]
+    })
+}
+
+/// The land's light of a cell, `level` 0 being `tile::GLOW` cells a
+/// side: the street lights' illuminance, lx, and the other light's
+/// exitance, lm/m².
+pub fn glow(words: &[u32], level: usize, column: usize, row: usize) -> Option<[f32; 2]> {
+    let at = words.get(GLOW_WORD).copied().filter(|&at| at > 0)? as usize;
+    let before: usize = (0..level).map(|l| (GLOW >> l) * (GLOW >> l)).sum();
+    let word = words[at + before + row * (GLOW >> level) + column];
+    Some([glow_value(word as u8, 0), glow_value((word >> 8) as u8, 1)])
 }
 
 #[cfg(test)]
@@ -1051,5 +1140,39 @@ mod tests {
         // A fine cell on the street is paved over a quarter of it.
         let cell = far(&table.words, 0, 40, 21);
         assert!((cell[2] - 10.0 / (4.0 * metres[1])).abs() < 0.08, "{cell:?}");
+    }
+
+    /// A lit street's heads shed their lumens on the cells it crosses;
+    /// the land's light comes back from its levels, after the roads, and
+    /// in a tile of nothing else.
+    #[test]
+    fn the_far_field_holds_the_lit_roads_light_and_the_land_its_own() {
+        let mut tile = crossing();
+        tile.lines[0].lit = true;
+        tile.glow = Some(vec![[glow_byte(4.0, 0), glow_byte(1.0, 1)]; GLOW * GLOW]);
+        let metres = metres(&tile);
+        let table = build(&tile);
+        let street = lighting(Class::Street, tile.jurisdiction).unwrap();
+        // The whole tile: the street's lumens over its area.
+        let side = [SIDE * metres[0], SIDE * metres[1]];
+        let expected = street.lumens_per_metre() * side[0] / (side[0] * side[1]);
+        let whole = far_lit(&table.words, 6, 0, 0);
+        assert!((whole[2] - expected).abs() < 0.2 * expected + 0.01, "{whole:?} {expected}");
+        assert_eq!(whole[3], 0.0);
+        let land = glow(&table.words, 0, 10, 10).unwrap();
+        assert!((land[0] - 4.0).abs() < 0.2 && (land[1] - 1.0).abs() < 0.05, "{land:?}");
+        let coarse = glow(&table.words, 6, 0, 0).unwrap();
+        assert!((coarse[0] - 4.0).abs() < 0.2, "{coarse:?}");
+        // The lit street's segments say so, and keep their chain.
+        let unit = |lattice: f32| lattice * SIDE / UNITS as f32;
+        let on_street = sample(&table.words, [unit(12000.0), unit(5461.0)], 0.0, metres).unwrap();
+        assert_eq!(on_street.chain, 7);
+        // Land's light and nothing else.
+        let mut dark = RoadTile::empty(tile.id);
+        dark.glow = tile.glow.clone();
+        let table = build(&dark);
+        assert_eq!(table.words[0], 0);
+        assert!((glow(&table.words, 0, 3, 3).unwrap()[1] - 1.0).abs() < 0.05);
+        assert!(upward(&table.words).iter().all(|&m| (m - (crate::lighting::GROUND_REFLECTANCE * 4.0 + 1.0)).abs() < 0.1));
     }
 }

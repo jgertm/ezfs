@@ -35,6 +35,7 @@
 //! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), its inversion and thickness, m, as `427,300`, or `none` | none |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
+//! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -98,6 +99,8 @@ pub struct Start {
     pub aircraft: Option<String>,
     /// Where the list of aircraft is.
     pub manifest: String,
+    /// The aircraft's own lights' switches.
+    pub lights: crate::flight::Switches,
 }
 
 impl Default for Start {
@@ -129,6 +132,7 @@ impl Default for Start {
             clouds: clouds::Clouds::CLEAR,
             aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
+            lights: crate::flight::Switches::default(),
         }
     }
 }
@@ -249,6 +253,17 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
             "aircraft" => start.aircraft = Some(value.into()),
             "manifest" => start.manifest = value.into(),
+            "lights" => {
+                let mut on = crate::flight::Switches { exterior: false, landing: false };
+                for switch in value.split(',').filter(|s| !s.is_empty() && *s != "off") {
+                    match switch {
+                        "exterior" => on.exterior = true,
+                        "landing" => on.landing = true,
+                        _ => return Err(format!("lights={value}: exterior, landing or off")),
+                    }
+                }
+                start.lights = on;
+            }
             _ => return Err(format!("{key}: not a known setting")),
         }
     }
@@ -368,6 +383,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         weather: weather(start),
         utc,
         chase_heading: heading,
+        lights: start.lights,
         ..placed
     }
 }

@@ -418,6 +418,7 @@ pub fn cut(ways: &[Way], level: u8, region: &Region) -> HashMap<TileId, Vec<Line
                                 width: d.width as f32,
                                 shoulders: [d.shoulders[0] as f32, d.shoulders[1] as f32],
                                 chain: way.chain,
+                                lit: way.lit,
                                 start: along[n] as f32,
                                 points: vec![local(a), local(b)],
                             });
@@ -457,7 +458,7 @@ mod tests {
 
     fn way(id: i64, highway: &'static str, nodes: &[i64], points: &[(f64, f64)]) -> Way {
         let described = describe(&|key| (key == "highway").then_some(highway), Jurisdiction::UsCa).unwrap().unwrap();
-        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0 }
+        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false }
     }
 
     #[test]

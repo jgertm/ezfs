@@ -671,6 +671,49 @@ fn clouded_ground(e: Spectrum, mu_s: f32, radius: f32) -> Spectrum {
     return out;
 }
 
+// The light of the land's lights scattered by the air into a ray from
+// the camera between `t0` and `t1` metres along it, cd/m²: the sky's
+// glow over a city at night. A point of the air is lit from below by
+// the land's light under it, as by a level ground of the exitance the
+// glow field has there (`city_glow`), through the air between; its
+// radiance is M / π from every direction below, and what it scatters
+// towards the eye, its phase function taken as even over the lower
+// half of the sphere, is β M / 2π. Marched in 12 steps growing as the
+// square of their number, to at most 300 km. Single scattering only:
+// the glow's light scattered again is left out.
+fn skyglow(dir: vec3f, t0: f32, t1: f32) -> vec3f {
+    let night = city_night();
+    let far = min(t1, t0 + 3e5);
+    if night <= 0.0 || far <= t0 {
+        return vec3f(0.0);
+    }
+    let r = camera_radius();
+    let bottom = ground_radius();
+    let ground = columns_to_top(0.0, 1.0);
+    var sum = spectrum(0.0);
+    var through = spectrum(1.0);
+    let steps = 12u;
+    for (var s = 0u; s < steps; s++) {
+        let a = t0 + (far - t0) * pow(f32(s) / f32(steps), 2.0);
+        let b = t0 + (far - t0) * pow(f32(s + 1u) / f32(steps), 2.0);
+        let t = 0.5 * (a + b);
+        let dt = b - a;
+        let p = dir * t;
+        let height = length(p + frame.up.xyz * r) - bottom;
+        let m = city_glow(p, max(height, 0.0));
+        let d = densities(max(height, 0.0));
+        let up = through_columns(max(ground - columns_to_top(max(height, 0.0), 1.0), vec3f(0.0)));
+        for (var k = 0u; k < GROUPS; k++) {
+            let scattering = atmosphere.rayleigh_scattering[k] * d.x + atmosphere.mie_scattering[k] * d.y;
+            let extinction = atmosphere.rayleigh_scattering[k] * d.x + atmosphere.mie_extinction[k] * d.y + atmosphere.ozone_absorption[k] * d.z;
+            let step = exp(-extinction * dt);
+            sum[k] += through[k] * (1.0 - step) / max(extinction, vec4f(1e-12)) * scattering * up[k] * (m / (2.0 * PI));
+            through[k] *= step;
+        }
+    }
+    return colour(sum) * frame.city_light.rgb * night;
+}
+
 // The light the air adds along a ray from the camera, up to `distance`
 // metres or the ground, cd/m², and its transmittance, marched in
 // `steps`. With `ground`, where the ray meets the ground the ground at
@@ -704,7 +747,7 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     // horizon of a moonless night, where a line of sight crosses the
     // most air, would be black.
     var added = colour(g.first) * frame.sun_light.xyz + colour(g.second) * frame.moon_light.xyz
-        + frame.night.xyz * (1.0 - transmittance);
+        + frame.night.xyz * (1.0 - transmittance) + skyglow(dir, path.x, end);
     let ground = to_ground(r, mu, bottom);
     if ground >= 0.0 && ground <= distance && with_ground {
         let at = advance(r, mu, sun, moon, ground);

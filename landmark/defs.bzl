@@ -423,8 +423,11 @@ def _girder_bridge_impl(ctx):
     plan = ctx.actions.declare_file(name + ".plan.json")
     entry = ctx.actions.declare_file(name + ".landmark.json")
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+    lights = ctx.actions.declare_file(name + ".lights.json")
     args = ctx.actions.args()
     args.add("girder-bridge")
+    args.add("--lights", lights)
+    args.add("--lights-path", lights.short_path)
     args.add("--bridge", ctx.file.bridge)
     args.add("--plan", plan)
     args.add("--entry", entry)
@@ -440,14 +443,14 @@ def _girder_bridge_impl(ctx):
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [ctx.file.bridge] + ctx.files.terrain,
-        outputs = [plan, entry] + meshes,
+        outputs = [plan, entry, lights] + meshes,
         mnemonic = "GirderBridge",
         progress_message = "Making %{label}",
     )
     return [
-        DefaultInfo(files = depset(meshes)),
-        OutputGroupInfo(plan = depset([plan]), entry = depset([entry])),
-        LandmarkInfo(entry = entry, meshes = meshes),
+        DefaultInfo(files = depset(meshes + [lights])),
+        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), lights = depset([lights])),
+        LandmarkInfo(entry = entry, meshes = meshes + [lights]),
     ]
 
 girder_bridge = rule(
@@ -477,6 +480,7 @@ def _aerodrome_impl(ctx):
     plan = ctx.actions.declare_file(name + ".plan.json")
     entry = ctx.actions.declare_file(name + ".landmark.json")
     pavement = ctx.actions.declare_file(name + ".pavement.json")
+    lights = ctx.actions.declare_file(name + ".lights.json")
     runways = ctx.actions.declare_file(name + ".runways.json")
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
     args = ctx.actions.args()
@@ -485,6 +489,8 @@ def _aerodrome_impl(ctx):
     args.add("--plan", plan)
     args.add("--entry", entry)
     args.add("--pavement", pavement)
+    args.add("--lights", lights)
+    args.add("--lights-path", lights.short_path)
     args.add("--runways", runways)
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
@@ -493,14 +499,14 @@ def _aerodrome_impl(ctx):
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [ctx.file.airport],
-        outputs = [plan, entry, pavement, runways] + meshes,
+        outputs = [plan, entry, pavement, lights, runways] + meshes,
         mnemonic = "Aerodrome",
         progress_message = "Making %{label}",
     )
     return [
-        DefaultInfo(files = depset(meshes + [runways])),
-        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), pavement = depset([pavement])),
-        LandmarkInfo(entry = entry, meshes = meshes),
+        DefaultInfo(files = depset(meshes + [runways, lights])),
+        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), pavement = depset([pavement]), lights = depset([lights])),
+        LandmarkInfo(entry = entry, meshes = meshes + [lights]),
     ]
 
 aerodrome = rule(
@@ -531,24 +537,58 @@ def _landmark_index_impl(ctx):
     args = ctx.actions.args()
     args.add("index")
     args.add("--out", out)
+    for lights in ctx.files.lights:
+        args.add("--lights", lights)
+        args.add("--lights-path", lights.short_path)
     args.add_all([landmark.entry for landmark in landmarks])
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [landmark.entry for landmark in landmarks],
+        inputs = [landmark.entry for landmark in landmarks] + ctx.files.lights,
         outputs = [out],
         mnemonic = "LandmarkIndex",
         progress_message = "Listing the landmarks of %{label}",
     )
     meshes = [mesh for landmark in landmarks for mesh in landmark.meshes]
-    return [DefaultInfo(files = depset([out] + meshes))]
+    return [DefaultInfo(files = depset([out] + meshes + ctx.files.lights))]
 
 landmark_index = rule(
     implementation = _landmark_index_impl,
     doc = """The list of landmarks the page reads, and with it every mesh it names: what the site serves.""",
     attrs = {
         "landmarks": attr.label_list(mandatory = True, providers = [LandmarkInfo]),
+        "lights": attr.label_list(allow_files = [".json"], doc = "Sets of lights that belong to no landmark: `obstacle_lights`."),
         "out": attr.string(default = "landmarks.json"),
         "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
+    },
+)
+
+def _obstacle_lights_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".lights.json")
+    args = ctx.actions.args()
+    args.add("obstacles")
+    args.add_joined("--bounds", ctx.attr.bounds, join_with = ",")
+    args.add("--name", ctx.attr.title)
+    args.add("--out", out)
+    args.add(ctx.file.src)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.src],
+        outputs = [out],
+        mnemonic = "ObstacleLights",
+        progress_message = "Lighting the obstacles of %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+obstacle_lights = rule(
+    implementation = _obstacle_lights_impl,
+    doc = """The obstruction lights of the obstacles in a box, from a state's file of the
+FAA's Digital Obstacle File: `<name>.lights.json` (surveyor/src/dof.rs).""",
+    attrs = {
+        "src": attr.label(mandatory = True, allow_single_file = True, doc = "A state's file: `@faa_dof//:california`."),
+        "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
+        "title": attr.string(mandatory = True, doc = "What the set is called."),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_obstacles", executable = True, cfg = "exec"),
     },
 )

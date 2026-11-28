@@ -1,0 +1,13 @@
+# Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
+[[source]]
+name = "Digital Obstacle File"
+provider = "U.S. Federal Aviation Administration"
+licence = "Public domain (U.S. Government work)"
+licence_statement = "The Digital Obstacle File's page states no licence or terms. It is the FAA's own work, and 17 U.S.C. § 105(a): \"Copyright protection under this title is not available for any work of the United States Government\"."
+licence_source = "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dof/, https://www.law.cornell.edu/uscode/text/17/105"
+licence_checked = "2026-11-28"
+url = "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dof/"
+use = "Obstruction lights: where towers and other tall structures stand, how tall they are and how they are lit."

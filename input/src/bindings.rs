@@ -40,6 +40,10 @@ pub enum Command {
     /// for an aircraft that has them.
     ToggleGear,
     ToggleAirbrake,
+    /// The switches of the aircraft's own lights: position and
+    /// anticollision lights, and landing and taxi lights.
+    ToggleExteriorLights,
+    ToggleLandingLights,
     /// Opens one of the page's menus, or closes it if it is open.
     Menu(Menu),
 }
@@ -277,6 +281,22 @@ pub const BINDINGS: &[Binding] = &[
         what: "fuel off, on",
         keys: keys(&["KeyK"], &[]),
         keys_label: "K",
+        pad: None,
+        pad_label: "",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleExteriorLights),
+        what: "position and anticollision lights off, on",
+        keys: keys(&["KeyN"], &[]),
+        keys_label: "N",
+        pad: None,
+        pad_label: "",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleLandingLights),
+        what: "landing and taxi lights off, on",
+        keys: keys(&["KeyH"], &[]),
+        keys_label: "H",
         pad: None,
         pad_label: "",
     },

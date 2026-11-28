@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand};
 use landmark::airport::Airport;
 use landmark::bridge::Bridge;
-use landmark::index::{Entry, Index, Level};
+use landmark::index::{Entry, Index, Level, Lights};
 use landmark::{aerodrome, girder, index};
 use serde::Serialize;
 
@@ -61,6 +61,11 @@ enum Command {
         terrain: Vec<PathBuf>,
         #[arg(long, requires = "terrain")]
         leaf_level: Option<u8>,
+        /// Where to write its lights, and where they will be served.
+        #[arg(long)]
+        lights: PathBuf,
+        #[arg(long)]
+        lights_path: String,
     },
     #[cfg(tool_landmarks)]
     /// An airport: its plan, its pavement and the paint on it, the
@@ -77,6 +82,11 @@ enum Command {
         /// Where to write the pavement and its paint, for the paver.
         #[arg(long)]
         pavement: PathBuf,
+        /// Where to write its lights, and where they will be served.
+        #[arg(long)]
+        lights: PathBuf,
+        #[arg(long)]
+        lights_path: String,
         /// Where to write the runways flights start from.
         #[arg(long)]
         runways: PathBuf,
@@ -115,6 +125,12 @@ enum Command {
     Index {
         #[arg(long)]
         out: PathBuf,
+        /// Sets of lights that belong to no landmark, and where each is
+        /// served.
+        #[arg(long)]
+        lights: Vec<PathBuf>,
+        #[arg(long)]
+        lights_path: Vec<String>,
         #[arg(required = true)]
         entries: Vec<PathBuf>,
     },
@@ -130,10 +146,18 @@ fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
     fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Writes a set of lights, and says where it is served.
+fn write_lights(set: &lights::Set, out: &Path, path: String) -> Result<Lights, String> {
+    let mut json = serde_json::to_string(set).map_err(|e| e.to_string())?;
+    json.push('\n');
+    fs::write(out, &json).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(Lights { path, bytes: json.len() as u64, digest: index::digest(json.as_bytes()), count: set.lights.len() as u64 })
+}
+
 fn run(command: Command) -> Result<(), String> {
     match command {
         #[cfg(tool_landmarks)]
-        Command::GirderBridge { bridge, plan, entry, tolerances, out, path, terrain, leaf_level } => {
+        Command::GirderBridge { bridge, plan, entry, tolerances, out, path, terrain, leaf_level, lights, lights_path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
             }
@@ -158,6 +182,17 @@ fn run(command: Command) -> Result<(), String> {
             };
             let made = girder::plan(&bridge, ends)?;
             write(&plan, &made)?;
+            let set = lights::Set {
+                format: lights::FORMAT,
+                name: bridge.name.clone(),
+                attribution: bridge.attribution.clone(),
+                sources: vec![
+                    "roadway: under the end of each pole's arm, as planned (landmark::girder); the head's lumens and colour are rules".into(),
+                    "channel_centre, channel_pier: 33 CFR 118.65 under the longest span, which is taken to be the channel's: rule".into(),
+                ],
+                lights: girder::lights(&bridge, &made),
+            };
+            let lit = write_lights(&set, &lights, lights_path)?;
             let mut levels = Vec::new();
             let mut finest = None;
             for ((&tolerance, out), path) in tolerances.iter().zip(&out).zip(path) {
@@ -192,11 +227,12 @@ fn run(command: Command) -> Result<(), String> {
                         [id.level as u32, id.x, id.y]
                     },
                     levels,
+                    lights: Some(lit),
                 },
             )
         }
         #[cfg(tool_landmarks)]
-        Command::Airport { airport, plan, entry, pavement, runways, tolerances, out, path } => {
+        Command::Airport { airport, plan, entry, pavement, lights, lights_path, runways, tolerances, out, path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
             }
@@ -206,6 +242,7 @@ fn run(command: Command) -> Result<(), String> {
             let airport = Airport::from_json(&read(&airport)?)?;
             let made = aerodrome::plan(&airport)?;
             write(&plan, &made)?;
+            let lit = write_lights(&aerodrome::light_set(&airport, &made), &lights, lights_path)?;
             let paved = aerodrome::pavement(&airport, &made)?;
             write(&pavement, &paved)?;
             // Where flights start: the record's runways, in WGS 84.
@@ -254,6 +291,7 @@ fn run(command: Command) -> Result<(), String> {
                     thickness: airport.runways.iter().map(|r| r.width).fold(1.0, f64::max),
                     tile: [id.level as u32, id.x, id.y],
                     levels,
+                    lights: Some(lit),
                 },
             )
         }
@@ -264,12 +302,24 @@ fn run(command: Command) -> Result<(), String> {
             write(&report, &made)
         }
         #[cfg(tool_landmarks)]
-        Command::Index { out, entries } => {
+        Command::Index { out, entries, lights, lights_path } => {
             let landmarks = entries
                 .iter()
                 .map(|path| serde_json::from_str::<Entry>(&read(path)?).map_err(|e| format!("{}: {e}", path.display())))
                 .collect::<Result<Vec<_>, String>>()?;
-            write(&out, &Index { format: index::FORMAT, landmarks })
+            if lights.len() != lights_path.len() {
+                return Err("as many --lights-path as --lights".into());
+            }
+            let lights = lights
+                .iter()
+                .zip(lights_path)
+                .map(|(file, path)| {
+                    let json = read(file)?;
+                    let set = lights::Set::from_json(&json).map_err(|e| format!("{}: {e}", file.display()))?;
+                    Ok(Lights { path, bytes: json.len() as u64, digest: index::digest(json.as_bytes()), count: set.lights.len() as u64 })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            write(&out, &Index { format: index::FORMAT, landmarks, lights })
         }
     }
 }

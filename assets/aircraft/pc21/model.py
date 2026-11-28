@@ -802,7 +802,40 @@ def metadata(airframe):
         "pilot_eye": to_model(eye["fs"], eye["bl"], eye["wl"]),
         "controls": airframe["controls"],
         "sources": {key: "{} ({}), {}".format(s["title"], s.get("number", "-"), s.get("revision", "")) for key, s in airframe["sources"].items()},
+        "lights": lights(airframe, to_model),
     }
+
+
+def lights(airframe, to_model):
+    """The airplane's own lights, where the model draws them: a position
+    light and a strobe in each wingtip's light fairing, the white
+    position light in the tail cone, and landing and taxi lights under
+    the wing roots. Model frame; the fixtures' photometry is the
+    `lights` crate's. The strobes' rate and the landing lights' places
+    and beams are rules: no figure for them was read."""
+    plan, wing = airframe["wing"]["planform"], airframe["wing"]
+    tip_len = plan["tip_end_bl"] - plan["tip_bl"]
+    end = wing_station(airframe, plan["tip_bl"] + tip_len, chord_scale=0.1, lift=plan["tip_upturn"])
+    light_at = chord_point(end, 0.5)
+    profile = airframe["fuselage"]["profile"]
+    forward = [0.0, 0.0, -1.0]
+
+    def down(degrees):
+        return [0.0, -math.sin(math.radians(degrees)), -math.cos(math.radians(degrees))]
+
+    out = []
+    for side, sign in (("left", -1.0), ("right", 1.0)):
+        at = to_model(light_at[0], sign * (light_at[1] + wing["nav_light"]["protrusion"]), light_at[2])
+        out.append({"fixture": {"kind": "position", "side": side}, "position": at, "axis": forward, "switch": "exterior", "source": "the wingtip's light fairing, [wing.nav_light]"})
+        out.append({"fixture": {"kind": "anticollision", "white": True, "rate": 50.0}, "position": at, "axis": forward, "switch": "exterior", "source": "in the wingtip's light fairing: rule"})
+    out.append({"fixture": {"kind": "position", "side": "aft"}, "position": to_model(profile["tail_light_fs"], 0.0, profile["tail_light_wl"]),
+                "axis": forward, "switch": "exterior", "source": "[fuselage.profile] tail_light_fs and tail_light_wl"})
+    root = wing_station(airframe, plan["root_bl"] + 600.0)
+    le = chord_point(root, 0.15)
+    for name, bl, degrees, peak, half in (("landing", -1.0, 3.0, 150000.0, 5.0), ("taxi", 1.0, 7.0, 40000.0, 12.0)):
+        out.append({"fixture": {"kind": "beam", "peak": peak, "half": half}, "position": to_model(le[0], bl * le[1], le[2] - 60.0), "axis": down(degrees),
+                    "switch": "landing", "source": "the {} light under the wing root: place and beam are rules".format(name)})
+    return out
 
 
 def build(airframe):

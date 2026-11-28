@@ -59,6 +59,8 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | gear up, down | U | d-pad ← |
 | airbrake out, in | V | d-pad → |
 | fuel off, on | K | |
+| position and anticollision lights off, on | N | |
+| landing and taxi lights off, on | H | |
 | weight and balance | B | |
 | weather and time of day | O | |
 | choose the aircraft | L | |
@@ -1351,7 +1353,7 @@ change; the rest every frame:
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera, and how much of the sun the clouds let through to the ground there | 256×512 |
 | aircraft shadow | every frame | the aircraft from the sun, depth only | 512×512 |
 | shadow cascade 0 to 4 | every frame | the landmarks from the sun, one cascade each: the parts drawn whole into the depth, then the faint ones into the share of the light let through | a layer each of 5 × 2048×2048, 16-bit depth and a byte |
-| scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, then the stars; and how far in front of the camera each is | 4x multisampled 16-bit float colour, 32-bit float depth and 16-bit float distance, colour and distance resolved |
+| scene | every frame | terrain, the aircraft, the sky where nothing else is, landmarks laid over what is behind them, the lights that are points, then the stars; and how far in front of the camera each is | 4x multisampled 16-bit float colour, 32-bit float depth and 16-bit float distance, colour and distance resolved |
 | clouds | every frame | the clouds in front of what the scene drew, a ray for each block of 4 by 4 pixels: the light they add and how much they let through, their distance and the scene's, and the samples taken, as pairs of 16-bit floats in whole numbers | a quarter of the picture's size each way, 4 × 32-bit |
 | cloud resolve | every frame | the clouds at every pixel, from the frames before reprojected and this frame's rays; then copied for the next frame | the picture's size, 4 × 32-bit |
 | meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
@@ -1753,6 +1755,41 @@ they are free to change, and have not been yet.
   with the exposure and the number of the frame it is of: the exposure
   has settled when a frame drawn at it reads as asking for it, and
   readings of frames from before the picture last changed are dropped.
+  The meter reads the picture with the lights drawn as points (Night)
+  at their mean over their flashes, and the land's lights at their mean
+  rather than as the sparse points they are drawn as: every surface
+  writes the luminance it shows, exposed, beside its distance in a
+  second target, every light adds its core and glare at its mean, the
+  aircraft's own included, and the meter reads that, so the same
+  picture reads the same at any exposure and at any moment of a flash.
+  A turn of the view by a pixel would otherwise change which of the
+  land's lights fall on the meter's grid. What the lights add, and the
+  ground the aircraft's landing and taxi lights light, is written apart
+  too, and its mean over the middle of the picture, the fovea's 2
+  degrees where the eye looks, is added to the floor the light where
+  the camera is sets: an eye near bright lights adapts to them however
+  dark the rest of the picture is, but by the veil they lay where it
+  looks (Holladay's and Stiles's measurements, CIE 146), not as if their
+  glare filled the field. Taken over the whole picture, the few pixels
+  of a light's core counted some 250 times their share, and the short
+  final of `kpao-short-final-night` adapted to 0.49 cd/m², nine
+  tenths of it the runway lights', two stops darker than the final a
+  kilometre out; over the fovea it adapts to 0.053, the floor's 0.052
+  and the lights' 0.001, within a seventh of a stop of the final.
+  At night the meter also reads the log-average luminance of the
+  brightest 2% of its grid of points, an average and not a
+  histogram's bin, so that it does not jump as points cross a bin's
+  edge and a still picture always settles. It leaves out the light the
+  aircraft's own landing and taxi lights throw, whose pool, grazing the
+  runway, would set it by how the aircraft sits on its gear, and the
+  steady lights' cores and glare, which fall off so steeply that the
+  few points of the grid in them would set it by where, to the pixel,
+  the light is; both are written apart. The exposure is held down so
+  that it is exposed to no more than 1.0, which the tone curve takes
+  to 0.62 of white: so a town seen from 20,000 ft at night is not
+  white, its warm light's red short of clipping. How much of that is
+  taken goes with the darkening of night, none by day, where the sun
+  and its glitter are the highlights the curve's shoulder is for.
   So where a still picture settles follows from the scene alone, not
   from how many frames late the readings came back. A change that is a
   cut rather than something seen to happen (a new time of day,
@@ -2183,9 +2220,10 @@ hidden in the code: the module named says the same.
     darker at its limb.
   - The night sky's own light is Krisciunas and Schaefer's dark sky of
     22.0 V mag per square arcsecond at the zenith, grey: no Milky Way, no
-    zodiacal light, no light pollution, and no airglow varying with the
-    solar cycle. The air it lights is taken as lit evenly by it, and as
-    scattering all it takes out.
+    zodiacal light, and no airglow varying with the solar cycle. The air
+    it lights is taken as lit evenly by it, and as scattering all it
+    takes out. Light pollution is the sky's glow over the land's own
+    lights (Night, below), within 64 km of the camera.
   - The moon is lit by the sun alone: no earthshine on its dark part, and
     no lunar eclipse. Moonlight has the sun's colour. Its brightness law
     leaves out the surge within 7 degrees of full. The moon casts no
@@ -2399,9 +2437,11 @@ hidden in the code: the module named says the same.
     and the sunlight, as in the picture; a faint part behind another
     faint one, from the sun, is shaded by it as well as the other way
     round.
-  - A bridge is drawn by day. It has no lights: street lights,
-    obstruction and navigation lights are not made, and nothing of a
-    landmark is mirrored in the water.
+  - A bridge's lights are its roadway heads, under the ends of its
+    poles' arms, and the channel's navigation lights of 33 CFR 118.65
+    under its longest span, taken to be the channel (Night, below).
+    Nothing of a landmark, its lights included, is mirrored in the
+    water.
   - What a bridge's description does not hold is filled by the rules of
     `landmark/src/girder.rs`, each marked as a rule in the plan the
     build writes: the piers no survey saw (74 of the Dumbarton's 84),
@@ -2520,13 +2560,12 @@ hidden in the code: the module named says the same.
     moves a road onto the lidar's or the terrain's own idea of where it
     is: a road beside water can lie partly in it, and is then drawn
     only as far as the ground is dry.
-  - **Nothing at night**: no street lights, and paint has no
-    retroreflection.
+  - **At night** roads are lit by rule (Night, below); paint has no
+    retroreflection, and there are no cars' lights.
   - **Airports** (Landmarks, "Airports"). One is drawn, by day.
-    - Nothing is lit: every light the sources name is in the
-      description and placed by rule in the plan, and none is drawn.
-      Nor are the fixtures' bodies: edge lights, the boxes of the
-      glide slope indicators.
+    - Its lights are drawn at night (Night, below), their places by
+      rule; the fixtures' bodies are not drawn: edge lights, the boxes
+      of the glide slope indicators.
     - Not made, because no source has them: taxiway edge lines, the
       marks of the tie-downs (the map has their places, not which way
       they lie), signs, the segmented circle the record says the
@@ -2536,8 +2575,9 @@ hidden in the code: the module named says the same.
       runway are not generated; Palo Alto's has none.
     - The outlines of the runway's numerals are the generator's own,
       to the proportions of the FAA's figure, which is a drawing and
-      not data. The lights' places are rules written from the FAA's
-      circular as remembered, not checked against it.
+      not data. The lights' places are rules of the FAA's circular,
+      AC 150/5340-30J, which `landmark/src/aerodrome.rs` cites
+      paragraph by paragraph; no survey of the fixtures was had.
     - All the pavement is taken to be of the runway's surface: lidar
       does not tell asphalt from concrete. It is found by how little
       of the lidar's pulse it sends back, so pavement much lighter
@@ -2606,7 +2646,80 @@ hidden in the code: the module named says the same.
   adaptation over tens of minutes is not. How much of Ferwerda's
   darkening of night is shown, three quarters, is a choice for a display
   of 100 cd/m² (`render/src/metering.rs`), as is where the tone curve's
-  toe begins.
+  toe begins. The eye adapts to the picture as a whole: a town far
+  brighter than the bay and the sky beside it is not seen with an eye
+  adapted to each in turn, as a real one would. It adapts to a flashing
+  light at its mean, not to each flash as it comes, which an eye does in
+  part; it adapts to the lights' veil in the middle of the picture,
+  where the eye is taken to look; and it keeps the lights, the aircraft's own and their glare, out
+  of the night's cap on the brightest. The landing light on a landmark
+  is counted among the brightest, being rare.
+- **Night** (Night, below):
+  - *Where the lights come from.* Street lights are by rule from the
+    class of road and whether the land is built up, not from any
+    inventory of poles; every city is taken to light its streets to
+    Caltrans's levels, in Caltrans's 3,000 K LED white, though some
+    still have sodium lamps or light less. Which land is built up is a
+    rule on the map's buildings. The land's other light is spread over
+    buildings, car parks and commercial land by weights that are rules,
+    and its total is Tucson's share (Kyba et al. 2021), not measured
+    here: no satellite radiance (VIIRS) is in the build, only a test
+    against published values (Night, "Against the satellite"), which
+    the suburbs pass at about twice the benchmark. It is all
+    one white, and all of it Lambertian light from the ground: a
+    building's walls and windows, and light sent up directly by
+    fixtures that are not full cutoff, are not modelled, and nor are
+    cars, signs and floodlights as such.
+  - *One jurisdiction.* The street lights' table is one for the
+    picture, the jurisdiction of the tiles of roads that arrived (a
+    tile says whose rules made it).
+  - *Pools of light* are on the ground the road lights and within the
+    reach of its cell (two samples of the tile beyond the pavement);
+    they light the ground as matt, light no landmark and cast no
+    shadow; a head's light is not stopped by anything. Where a pixel
+    is long they become their mean over the road's band, drawn as the
+    land's points at a reflectance of 0.1, not the ground's own.
+    Freeways are unlit between their interchanges, as Caltrans's are;
+    cars' headlights, which light a freeway seen from the air, are not
+    modelled.
+  - *Lights drawn as points* are the airport's, the bridge's, the
+    obstacles' and the aircraft's own: a road's heads are seen only by
+    the light they shed, which is right for full cutoff heads seen
+    from above and wrong for an eye below them, on the ground or
+    flying lower than the heads. Their glare is CIE 146's for one eye
+    of 25, the same for every viewer, and is hidden where the light is: a light behind a nearer edge has
+    its glare cut there too. A light in haze has no halo of its own
+    scattered light. Flashes are drawn by Blondel and Rey for at least
+    0.1 s (`lights::fixture`).
+  - *The land's points* are a statistical pattern on the noise lattice,
+    not the real windows and lamps; seen from close by they lie on the
+    level ground, not on walls or at a lamp's height.
+  - *The sky's glow* is single scattering of the land's light, which is
+    taken as Lambertian and blurred over about four times a point's
+    height; light that leaves the ground near the horizontal and
+    carries far, and light scattered more than once, are left out: so
+    the low air over the dark marsh beside a lit town stays dark, and
+    the glow near the horizon ends at an edge sharper than a real one
+    (`kpao-short-final-night`, `kpao-runway-night`). Only land within
+    64 km of the camera counts, and only where tiles of roads have
+    arrived.
+  - *Obstacles* stand where the FAA's file puts them (20 ft to a mile),
+    their lights at the heights its height above ground gives, on the
+    drawn ground; intermediate levels of lights are a rule, Figure A-6
+    of AC 70/7460-1N not having been read; flood-lit obstacles have no
+    light drawn. The FAA promises no archive of the file: it is pinned
+    to a cycle the Internet Archive also holds, the same bytes, and if
+    both go the build stops at the download
+    (`third_party/faa_dof/MODULE.bazel` says how to repin).
+  - *The aircraft's lights* are at the regulation's least intensities;
+    the landing and taxi lights' places and beams are rules; the
+    landing light lights the ground and landmarks but not the aircraft
+    itself, and the aircraft's lights cast no shadow. The cockpit has
+    no panel, so two keys stand for the five switches.
+  - *Where there is light*: only the bay area's tiles of roads have the
+    land's light. Elsewhere on earth nothing is lit but obstacles,
+    airports and bridges with lights in the build, which today are in
+    the bay area too.
 
 ## Aircraft
 
@@ -3370,10 +3483,11 @@ runway over the terrain as built, with the page's own frame step, and
 holds every wheel to the pavement of the finest tile of roads there,
 what the shader draws, all the way.
 
-**Lights** are not drawn. Every light the sources name is in the
-description with its source (`lights`), and the plan places them by
-rule for a later stage: 28 edge lights, threshold lights, two end
-identifier lights and a two-box PAPI at each end, the beacon.
+**Lights.** Every light the sources name is in the description with
+its source (`lights`), and the plan places it by the FAA's circular
+(Night, below): 28 edge lights, 14 threshold and end lights, two end
+identifier lights and a two-box PAPI at each end, 56 blue taxiway edge
+lights, the beacon. `kpao.lights.json` is what the page draws of them.
 
 **OpenStreetMap's licence.** OpenStreetMap is © OpenStreetMap
 contributors and comes under the Open Database License 1.0. What that
@@ -3550,17 +3664,18 @@ edge:
 
 | Level | Holds, besides the levels above | Gone where a pixel is | Tiles | Median | 95th | Largest | All |
 |---|---|---|---|---|---|---|---|
-| 7 | motorways, trunks | 305 m | 4 | 23 kB | 41 kB | 41 kB | 77 kB |
-| 8 | primary roads | 153 m | 9 | 18 kB | 103 kB | 103 kB | 225 kB |
-| 9 | secondary roads, ramps and links, railways | 76 m | 31 | 14 kB | 96 kB | 114 kB | 785 kB |
-| 10 | tertiary roads | 38 m | 117 | 4.7 kB | 43 kB | 116 kB | 1.4 MB |
-| 11 | streets, light rail | 19 m | 451 | 3.5 kB | 44 kB | 72 kB | 4.7 MB |
-| 12 | service roads, tracks, sidings | 9.5 m | 1,745 | 3.2 kB | 29 kB | 51 kB | 12.0 MB |
-| 13 | driveways, car parks' aisles, cycleways, pavements, paths | 4.8 m | 6,727 | 1.3 kB | 16 kB | 51 kB | 24.6 MB |
+| 7 | motorways, trunks | 305 m | 4 | 25 kB | 46 kB | 46 kB | 86 kB |
+| 8 | primary roads | 153 m | 9 | 21 kB | 109 kB | 109 kB | 252 kB |
+| 9 | secondary roads, ramps and links, railways | 76 m | 31 | 17 kB | 101 kB | 119 kB | 871 kB |
+| 10 | tertiary roads | 38 m | 117 | 6.1 kB | 48 kB | 125 kB | 1.6 MB |
+| 11 | streets, light rail | 19 m | 451 | 4.1 kB | 49 kB | 78 kB | 5.3 MB |
+| 12 | service roads, tracks, sidings | 9.5 m | 1,745 | 3.5 kB | 32 kB | 55 kB | 13.5 MB |
+| 13 | driveways, car parks' aisles, cycleways, pavements, paths | 4.8 m | 6,727 | 1.4 kB | 20 kB | 54 kB | 28.7 MB |
 
 9,084 files and 43.7 MB in all for the lines, areas and marks (the
 table's sizes above), beside the terrain's 230 MB; a terrain tile is
-19 kB on average. Each tile also carries the table of cells the shader
+19 kB on average. Each tile carries the light of its land (Night,
+below), and also the table of cells the shader
 reads, worked out when the tile is written: with it the set is 283 MB,
 half the finest tiles are under 11 kB and the largest is 504 kB. The
 page worked the table out itself before, a third of a second a tile:
@@ -3779,6 +3894,187 @@ under its deck, drawn past its ends, and US 101 whole under it; grades;
 the tree's digests and budget; the structures not made, named. Two
 gallery scenes: `bridges-101-embarcadero` and `bridges-creek`.
 
+## Night
+
+    bazelisk build //gallery:kpao-final-night //gallery:kpao-short-final-night //gallery:kpao-runway-night //gallery:bay-area-night //gallery:dumbarton-dusk
+
+The sky at night is the atmosphere's own (Rendering; Time and the sky):
+the moon where Meeus's ELP-2000/82 puts it, lit by the sun at its
+phase, the Yale Bright Star Catalogue's stars, Krisciunas and
+Schaefer's airglow, twilight from the same scattering as day. What
+night adds is the light people make, and it is all made from data:
+the lights an airport's record names, the obstacles the FAA lists, a
+bridge's poles, the roads and buildings of OpenStreetMap, and the
+aircraft's own.
+
+**Lights that are points** (`lights/`, `render/shaders/lights.wgsl`,
+`app/src/lights.rs`). A light is a place, its axes and a fixture, the
+kind of light it is, whose intensity in every direction comes from the
+standard it is built to (`lights/src/fixture.rs`, tested against each):
+
+| Fixture | Standard | Intensity | Flashes |
+|---|---|---|---|
+| L-861 runway edge, white or yellow towards the caution zone | FAA AC 150/5345-46F table 3-3 | 125 cd average from 2 to 10 degrees, 40 to 15; step 2 of 3 at night, 30% (AC 150/5340-30J 2.6.4.2) | |
+| L-861E threshold and end, green out and red in | table 3-2 | 300 cd in the middle of the green, nested rectangles to 90; red 10 | |
+| L-861T taxiway edge, blue | table 3-3 | 2 cd from 0 to 6 degrees | |
+| L-849 style E REIL | AC 150/5345-51B | 300 cd effective at night over 10 by 30 degrees, aimed 15 out and 10 up | 120 a minute, the pair together |
+| PAPI box | AC 150/5345-28H figure 3-1 | 30,000 cd white in the middle by day, red half, 20% at night; red to white over 3 minutes of arc | |
+| L-801A beacon | AC 150/5345-12F | 25,000 to 50,000 cd effective white, green 0.15 of it | 24 a minute, white and green, when it is seen depending on where from |
+| L-810, L-864, L-865, dual, L-856 obstruction lights | AC 150/5345-43J | L-810 32.5 cd; L-864 2,000 cd effective; L-865 20,000 by day and twilight, 2,000 at night; L-856 270,000, 20,000 and 2,000 | 30 or 40 a minute, switched at the foot-candles of 3.4.4 |
+| roadway head | rule, full cutoff | lumens by `road::lighting` | |
+| bridge channel lights | 33 CFR 118.65 and 118.60, 33 CFR 84 annex I | 0.83 cd: seen at 2,000 yards | |
+| position, anticollision | 14 CFR 23.1385 to 23.1401 | 40/30/5 cd forward, 20 aft, 400 cd effective, with the vertical factors | 50 a minute (strobes), 45 (beacon) |
+| landing, taxi | rule | 100,000 and 25,000 cd, half at 5 and 12 degrees | |
+
+Colours are each standard's chromaticity, brought into sRGB's gamut by
+mixing with white of the same luminance where they lie outside it
+(aviation green and blue do); whites are Planckian by Kim et al.'s fit.
+A flash, a millisecond long, is drawn for 0.1 s at the intensity whose
+effective intensity by Blondel and Rey's law is the standard's, so it
+is the same at every frame rate. Glare is not seen as a flash is: the
+veil goes as the illuminance at the eye, and what the eye takes in of a
+flash is its effective intensity's light, so a flashing light's glare
+is taken at the share D / (0.2 + D) of what it is drawn with, D the time
+it is shown: exactly its effective intensity, in each mode (a strobe's
+400 cd, an L-865's 20,000 by day and 2,000 at night), which
+`glare_takes_a_flash_back_to_its_effective_intensity` checks. Each
+mode's flash is shown for as long as it is drawn for, so an L-865 or
+L-856 by day, under 100 ms, is shown for 0.1 s, at night for its night
+flash. The eye adapts to a light at its mean, what it is drawn at over
+the share of each period it shows (`Fixture::mean`). Palo Alto's beacon, 50,000 cd effective, 905 m
+from the final of `kpao-final-night`, gives 0.061 lx at the eye, a veil
+of 0.9 cd/m² at a degree and 0.04 at 3.5 degrees: as bright as the
+city-lit sky behind it out to about 5 degrees, so it is drawn with a
+glow that size and no disc. A light's phase is a hash of its place
+on the noise lattice (stream `LIGHT_PHASE`); lights that flash together
+share one. Each frame the page asks every light near enough what it
+sends towards the camera in each of its control's modes, day, twilight
+and night; the vertex shader picks the mode from the sky's light at the
+light (half of what falls on level ground, as on a photocell facing
+north), dims it by the haze, and draws a blur of 0.7 pixels, wider
+where the light itself is, with the disability glare about it of CIE
+146:2002's general glare equation, L / E = 10/θ³ + (5/θ² + 0.1 p/θ)
+(1 + (A/62.5)⁴) + 0.0025 p, for an eye of 25 with brown irises (p = 0.5),
+from a tenth of a degree out (inside it the light's own blur is drawn)
+to where it is a hundredth of white or 160 pixels. A light is brought towards the camera by half a
+metre and a hundredth of its distance, so that the ground drawn coarse
+does not hide it, and is tested against depth without writing it.
+
+- *Palo Alto's airport* (`landmark/src/aerodrome.rs`): every kind of
+  light the FAA's record names, placed by AC 150/5340-30J, and blue
+  taxiway edge lights along the mapped taxiways the lidar has the width
+  of. The PAPI's boxes stand at the threshold crossing height over the
+  tangent of the lowest on-course signal, 135 m in at 4 degrees less
+  15 minutes; each box is aimed by table 7-3. Lights stand on the
+  terrain the page draws.
+- *Obstacles* (`surveyor/src/dof.rs`, `//assets/landmarks:obstacles`):
+  every lit obstacle of the FAA's Digital Obstacle File in the bay
+  area's box, 2,147 lights on 12,225 obstacles, by AC 70/7460-1N chapter
+  5: red, dual, white medium and high intensity systems, with
+  intermediate levels on towers over 150 ft.
+- *The Dumbarton Bridge* (`landmark::girder::lights`): a roadway head
+  under the end of each of its 73 poles' arms, and 33 CFR 118.65's
+  channel lights under its longest span. The heads light the deck in
+  the landmark's shader, as far as the deck sees the sky.
+- *The aircraft's own* (`[[lights]]` in the model's record, written by
+  `model.py`): position lights and strobes at the wing tips, the
+  beacon, the tail light, landing and taxi lights, on two switches,
+  N and H (Controls). The landing and taxi lights also light the ground
+  and the landmarks they shine on (`spot_light`, common.wgsl).
+
+**Street lights** (`road/src/lighting.rs`, `render/shaders/roads.wgsl`).
+A road is lit where it runs through built-up land, by its class, to
+the average illuminance of Caltrans's Traffic Operations Manual,
+chapter 205 (2025): ramps 0.8 fc with heads 180 ft apart, major roads
+1.25, collectors 0.83, local streets 0.42; freeways only at their
+interchanges, which is their ramps; nothing else. The heads are full
+cutoff, in 3,000 K, their spacing, height and lumens rules that give
+those averages: a local street's heads are 5,900 lm every 50 m, a
+primary road's 22,000 lm every 30 m, staggered (the San Diego Street
+Design Manual, 2017, chapter 4, has 6,500 lm heads at intersections
+and staggered ones 300 ft apart between); the primary road's average
+is 13 lx, about 0.4 cd/m² on asphalt.
+The terrain's shader works out, for every pixel near a lit road, the
+illuminance of the heads along it, each head belonging to one
+segment, pool by pool, lit on whatever is there. Where a pixel is long
+beside the pools, along the road or across its band (the road and one
+and a half mounting heights either side, where a full cutoff head's
+light lands), it has instead the band's mean over the share of the
+pixel the band covers, and farther the far field's mean of the lit
+roads' heads over its cells: a few percent of a pool's luminance, not
+the pool. And that mean is seen as points, not as an even band: from
+afar a lit road is a chain of heads and pools, so its light, sent up
+off ground of reflectance 0.1, is drawn with the land's points
+(below). 188,139 ways are lit, shedding
+7.1 billion lumens. They come on below 1.5 foot-candles on a surface
+facing north, a rule.
+
+**The land's light** (`paver/src/land.rs`). Kyba et al. (2021) measured
+from space that a city's street lights are about a fifth of the light
+it sends up. The rest, from windows, car parks, signs, is spread over
+the map's buildings, car parks and commercial land, weighted by kind
+per square metre: shops, offices, hotels and hospitals 1, industry
+0.6, schools and the like 0.3, flats 0.1, houses 0.03, garages and
+sheds 0.01, other buildings 0.05, car parks 1, commercial land 0.3, and scaled so that it is
+0.82/0.18 of what the street lights send back up off ground of
+reflectance 0.1. Each tile of roads carries a 64 by 64 grid of it, and
+of the street lights of classes too fine for the tile, so a coarse
+tile is as bright as its finer ones together. It is drawn as points,
+not as a glow: each cell of the noise lattice the ground passes
+through holds one light, at a hashed place and of an exponentially
+drawn brightness whose mean is the cell's share; the lattice's octave
+is the one whose lights are about two pixels apart, two octaves
+cross-fading, and each light is a blur of 0.6 pixels in the picture
+whatever the angle (`land_points`). So a town far off is a field of
+points, as to an eye, and the mean over the ground is exactly the
+land's exitance. Filmed, the points move with the ground; they do
+not twinkle.
+
+**Against the satellite.** `//assets/roads:roads_test` checks the
+built tiles against what VIIRS's Day/Night Band sees of cities: the
+light each tile's grid sends up, street lights off ground of
+reflectance 0.1 and the land's own, as 3,000 K LED light (Ohno's
+model) through the band's 500 to 900 nm with the CIE 1931 observer,
+times 0.8 for the air, over a 750 m pixel. Tondelli et al. (2026) put
+suburbs at 20 to 30 nW/cm²/sr and dense city centres above 50. The
+test holds suburbs (Crescent Park, Midtown Palo Alto, Los Altos,
+Waverly Park, Willow Glen) to 10 to 60 and downtown San José to 25 to
+200; they come out near 50 and 167. Suburbs are 1.7 to 2 times the
+benchmark: VIIRS passes at half past one in the morning, when some of
+the light is off, and Tucson's share of light that was not its
+streets' was measured before midnight.
+
+**The sky's glow and the eye.** The page makes a glow field around the
+camera from the tiles of roads that have arrived: 128 by 128 cells of
+1 km on the heightfield's plane, and coarser levels each the mean of
+four (`app/src/glowfield.rs`), kept in the heightfield's table below
+its heights so that it takes no binding of its own: the meter's
+pipeline is at WebGPU's default sixteen textures with it. The air above the land is lit from
+below by it, as by level ground of that exitance, read at the level
+whose cells are four times a point's height across, and scatters it
+into every ray of the sky and the haze (`skyglow`, atmosphere.wgsl: 12
+steps, single scattering, at sixteen wavelengths). The meter counts it
+too: at night an eye over a city is lit from below, and the exposure
+adapts to that as well as to the sky's light (meter.wgsl).
+
+**What it costs**, from the gallery's records (`gallery/reference/gpu/`):
+
+| | |
+|---|---|
+| lights drawn as points | 43 operations a fragment, two triangles a light, a flashing one between its flashes too, for its mean; their glare out to 160 pixels shades 42% of `kpao-final-night` and 144% of `kpao-runway-night`, whose chase camera is a dozen metres from the aircraft's lights |
+| the terrain's shader | 5,272 operations as the budget counts them (4,380 before); the land's points, and the streets' light seen from afar, are two octaves of 27 cells, which the count takes once. None of it runs by day. |
+| the sky and the haze | the glow's 12 steps in every ray of the sky-view table and the haze volume, 284 operations as counted, at night only |
+| the meter | 825 operations (484 before): the brightest 2% of its points kept in order, the mean of what the lights add, and the light the surfaces write for it read beside their distance, which takes 12 bytes more a sample of the scene, 30 a pixel |
+| memory | the glow field, 64 kB in the heightfield's table; a buffer of lights that grows to what a frame needs |
+| downloads | 6.7 MB more of tiles of roads in all; 420 kB of obstacles, 21 kB for the airport, 16 kB for the bridge |
+
+No device has timed it (Performance). `bay-area-night`, `kpao-final-night`,
+`kpao-short-final-night`, `kpao-runway-night` and `dumbarton-dusk` are
+the gallery's night and dusk scenes. Like every scene they are drawn
+without the aircraft (Without the aircraft), and so without its
+landing light, except `kpao-runway-night`, which is about the
+aircraft's own lights and draws it.
+
 ## Credits
 
 The page says whose work it is made from. A small "Credits" control at
@@ -3922,6 +4218,8 @@ advice.
 | `third_party/noaa_lidar/` | Bazel module declaring the lidar point clouds |
 | `third_party/fhwa_nbi/` | Bazel module declaring the National Bridge Inventory download |
 | `third_party/faa_nasr/` | Bazel module declaring the FAA's airport data of one 28-day cycle |
+| `third_party/faa_dof/` | Bazel module declaring the FAA's Digital Obstacle File of one 56-day cycle |
+| `lights/` | Lights that are points, as data: each fixture's photometry from its standard, colours, flashes, the file of a set of lights |
 | `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
 | `third_party/chrome/` | Bazel module declaring headless Chrome and the libraries it needs |
 

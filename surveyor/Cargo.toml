@@ -9,6 +9,7 @@ csv = { workspace = true }
 geodesy = { path = "../geodesy" }
 glam = { workspace = true }
 landmark = { path = "../landmark" }
+lights = { path = "../lights" }
 las = { workspace = true }
 osmpbf = { workspace = true }
 serde = { workspace = true }

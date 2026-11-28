@@ -80,6 +80,7 @@ rust_shared_library(
         "//clouds",
         "//input",
         "//landmark",
+        "//lights",
         "//model",
         "//perf",
         "//road",

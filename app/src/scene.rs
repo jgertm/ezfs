@@ -235,6 +235,10 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
     let from_site = camera_pos - site.centre;
 
     let heavens = heavens(flight.utc, camera_pos, sun_illuminance, &earth.weather);
+    // The aircraft's own lights, as its switches have them.
+    let mut lamps = Vec::new();
+    let mut spots = Vec::new();
+    crate::lights::aircraft(&visual.model.aircraft.lights, flight.lights, model_origin, model_axes, camera_pos, flight.utc, &mut lamps, &mut spots);
     View {
         camera_pos,
         camera_rot: camera_rot.as_quat(),
@@ -271,5 +275,11 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         clouds: None,
         aircraft_cloud_light: 1.0,
         bridges: Vec::new(),
+        // The world's are added by the page: lights.rs.
+        lamps,
+        spots,
+        // The street lights' white, which the land's other light is
+        // taken to be too (`road::lighting`).
+        city_light: lights::Colour::White { kelvin: 3000.0 }.rgb(),
     }
 }

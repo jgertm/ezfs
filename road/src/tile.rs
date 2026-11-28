@@ -26,7 +26,8 @@
 //! | 4     | magic, "FSRD"                            |
 //! | 1     | format version                           |
 //! | 1     | level                                    |
-//! | 2     | zero                                     |
+//! | 1     | the jurisdiction whose rules made it: 0 the United States, 1 California (`Jurisdiction`) |
+//! | 1     | zero                                     |
 //! | 4     | x, little endian                         |
 //! | 4     | y, little endian                         |
 //! | 4     | length of the body, inflated             |
@@ -53,7 +54,7 @@
 //! | 1      | surface (`Surface`)                                        |
 //! | 1      | style of paint (`Style`)                                   |
 //! | 1      | lanes in all                                               |
-//! | 1      | flags: 1 one way; 2, 4, 8 the width, the lanes, the surface were tagged |
+//! | 1      | flags: 1 one way; 2, 4, 8 the width, the lanes, the surface were tagged; 16 lit by street lights (`lighting`) |
 //! | 1      | the coarsest level the line is in (`rules::min_level`)     |
 //! | 1, 1   | shoulders left and right, units of 0.05 m                  |
 //! | varint | width, shoulders included, units of 0.05 m                 |
@@ -97,6 +98,10 @@
 //! | 1      | the coarsest depth it is listed at                         |
 //! | varints| its four corners, east and north on the fine lattice, as differences from the corner before, the first from the last corner of the mark before or from 0, 0 |
 //!
+//! The light of the land under the tile is not in the body: it is in
+//! the table of cells (`grid::GLOW_WORD`), which `decode` reads it back
+//! from, so that a tile carries it once.
+//!
 //! `chain` is the same number for ways that run on into each other
 //! (`paver`), numbered within the tile: the shader lets a road's paint
 //! stop where another chain crosses it, and not where one way of a
@@ -110,10 +115,29 @@ use geodesy::WGS84;
 use terrain::TileId;
 
 use crate::class::{Class, Surface};
-use crate::rules::Style;
+use crate::rules::{Jurisdiction, Style};
 
 const MAGIC: &[u8; 4] = b"FSRD";
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
+
+/// Cells along a side of a tile's grid of the land's light.
+pub const GLOW: usize = 64;
+
+/// The most each byte of the land's light holds: illuminance, lx, and
+/// exitance, lm/m². A byte is the square root of its share of that, so
+/// that dim land keeps its precision.
+pub const GLOW_MOST: [f32; 2] = [32.0, 8.0];
+
+/// A value of the land's light as a byte.
+pub fn glow_byte(value: f32, channel: usize) -> u8 {
+    ((value / GLOW_MOST[channel]).clamp(0.0, 1.0).sqrt() * 255.0).round() as u8
+}
+
+/// A byte of the land's light as its value.
+pub fn glow_value(byte: u8, channel: usize) -> f32 {
+    let share = byte as f32 / 255.0;
+    share * share * GLOW_MOST[channel]
+}
 const HEADER: usize = 32;
 
 /// Lattice steps along a tile's side.
@@ -200,6 +224,9 @@ pub struct Line {
     pub width: f32,
     pub shoulders: [f32; 2],
     pub chain: u32,
+    /// Whether it is lit by street lights: it runs through built-up
+    /// land and its class is lit (`lighting`).
+    pub lit: bool,
     /// Distance along the way at the first point, m.
     pub start: f32,
     /// East and north on the tile's lattice.
@@ -209,9 +236,15 @@ pub struct Line {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoadTile {
     pub id: TileId,
+    /// Whose rules its numbers are by: what lights it and how.
+    pub jurisdiction: Jurisdiction,
     pub lines: Vec<Line>,
     pub areas: Vec<Area>,
     pub marks: Vec<Mark>,
+    /// The light of the land under it: for each of `GLOW` by `GLOW`
+    /// cells, rows from the south, the bytes of `glow_byte`, street
+    /// lights first. None where the land sends up no light.
+    pub glow: Option<Vec<[u8; 2]>>,
 }
 
 /// Whether a point is inside rings, by the parity of the sides a ray
@@ -281,7 +314,7 @@ pub fn tolerance(level: u8) -> f64 {
 impl RoadTile {
     /// A tile with nothing in it.
     pub fn empty(id: TileId) -> RoadTile {
-        RoadTile { id, lines: Vec::new(), areas: Vec::new(), marks: Vec::new() }
+        RoadTile { id, jurisdiction: Jurisdiction::Us, lines: Vec::new(), areas: Vec::new(), marks: Vec::new(), glow: None }
     }
 
     /// The lattice coordinates of the tile's south-west corner.
@@ -401,7 +434,7 @@ impl RoadTile {
     pub fn encode_with_table(&self) -> (Vec<u8>, crate::grid::Table) {
         let twentieth = |m: f32| (m * 20.0).round();
         let description = |line: &Line| {
-            let flags = line.one_way as u8 | (line.basis.width as u8) << 1 | (line.basis.lanes as u8) << 2 | (line.basis.surface as u8) << 3;
+            let flags = line.one_way as u8 | (line.basis.width as u8) << 1 | (line.basis.lanes as u8) << 2 | (line.basis.surface as u8) << 3 | (line.lit as u8) << 4;
             let mut bytes = vec![line.class as u8, line.surface as u8, line.style as u8, line.lanes, flags, line.min_level];
             bytes.extend(line.shoulders.map(|s| twentieth(s).clamp(0.0, 255.0) as u8));
             varint(&mut bytes, twentieth(line.width) as u64);
@@ -467,9 +500,12 @@ impl RoadTile {
                 point(&mut body, &mut last, p);
             }
         }
+        if let Some(glow) = &self.glow {
+            assert_eq!(glow.len(), GLOW * GLOW, "a grid of the land's light is GLOW by GLOW");
+        }
         let mut file = Vec::with_capacity(HEADER + body.len() / 2);
         file.extend(MAGIC);
-        file.extend([VERSION, self.id.level, 0, 0]);
+        file.extend([VERSION, self.id.level, self.jurisdiction as u8, 0]);
         file.extend(self.id.x.to_le_bytes());
         file.extend(self.id.y.to_le_bytes());
         file.extend((body.len() as u32).to_le_bytes());
@@ -506,6 +542,12 @@ impl RoadTile {
         Ok((id, length, deflated, words))
     }
 
+    /// Whose rules made the tile, without reading the rest of it.
+    pub fn jurisdiction(file: &[u8]) -> Result<Jurisdiction, String> {
+        RoadTile::header(file)?;
+        Jurisdiction::from_u8(file[6]).ok_or(format!("unknown jurisdiction {}", file[6]))
+    }
+
     /// The tile's table of cells, as the shader reads it, without the
     /// rest of the tile: what `grid::build` makes of the tile.
     pub fn cells(file: &[u8]) -> Result<(TileId, Vec<u32>), String> {
@@ -521,6 +563,7 @@ impl RoadTile {
 
     pub fn decode(file: &[u8]) -> Result<RoadTile, String> {
         let (id, length, deflated, _) = RoadTile::header(file)?;
+        let jurisdiction = RoadTile::jurisdiction(file)?;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER..HEADER + deflated], length)
             .map_err(|e| format!("inflating: {e}"))?;
         if body.len() != length {
@@ -539,6 +582,7 @@ impl RoadTile {
                 lanes,
                 one_way: flags & 1 != 0,
                 basis: Basis { width: flags & 2 != 0, lanes: flags & 4 != 0, surface: flags & 8 != 0 },
+                lit: flags & 16 != 0,
                 min_level,
                 width: read.varint()? as f32 / 20.0,
                 shoulders: [left as f32 / 20.0, right as f32 / 20.0],
@@ -617,7 +661,20 @@ impl RoadTile {
         if read.at != body.len() {
             return Err("corrupt: bytes after the last mark".into());
         }
-        Ok(RoadTile { id, lines, areas, marks })
+        // The land's light, from the finest level of the table's.
+        let (_, words) = RoadTile::cells(file)?;
+        let glow = match words.get(crate::grid::GLOW_WORD).copied().unwrap_or(0) as usize {
+            0 => None,
+            at => Some(
+                words
+                    .get(at..at + GLOW * GLOW)
+                    .ok_or("corrupt: the table ends inside the land's light")?
+                    .iter()
+                    .map(|word| [*word as u8, (word >> 8) as u8])
+                    .collect(),
+            ),
+        };
+        Ok(RoadTile { id, jurisdiction, lines, areas, marks, glow })
     }
 }
 
@@ -678,13 +735,14 @@ pub(crate) mod tests {
             width,
             shoulders: [0.0; 2],
             chain: 7,
+            lit: false,
             start: 0.0,
             points: points.to_vec(),
         }
     }
 
     pub fn tile(lines: Vec<Line>) -> RoadTile {
-        RoadTile { lines, ..RoadTile::empty(TileId::containing(13, 37.4611, -122.115)) }
+        RoadTile { lines, jurisdiction: Jurisdiction::UsCa, ..RoadTile::empty(TileId::containing(13, 37.4611, -122.115)) }
     }
 
     /// Where `apron` has its south-west corner, on the lattice.
@@ -727,13 +785,22 @@ pub(crate) mod tests {
         motorway.one_way = true;
         motorway.basis = Basis { width: false, lanes: true, surface: true };
         motorway.shoulders = [3.05, 3.05];
-        motorway.chain = 0xdead_beef;
+        // Under 2^31: the table's bit 31 says a segment is lit (`grid`).
+        motorway.chain = 0x5ead_beef;
         motorway.start = 1234.5;
-        let tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]])]);
+        let mut street = line(Class::Street, 10.4, &[[0, 0], [100, 50]]);
+        street.lit = true;
+        let mut tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]]), street]);
         assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
+        assert_eq!(RoadTile::jurisdiction(&tile.encode()), Ok(Jurisdiction::UsCa));
+        tile.glow = Some((0..GLOW * GLOW).map(|n| [(n % 251) as u8, (n % 7) as u8]).collect());
+        assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
+        assert!((glow_value(glow_byte(5.0, 0), 0) - 5.0).abs() < 0.2);
         let empty = RoadTile::empty(tile.id);
         assert_eq!(RoadTile::decode(&empty.encode()), Ok(empty));
-        let apron = apron();
+        let mut apron = apron();
+        assert_eq!(RoadTile::decode(&apron.encode()), Ok(apron.clone()));
+        apron.glow = Some(vec![[3, 4]; GLOW * GLOW]);
         assert_eq!(RoadTile::decode(&apron.encode()), Ok(apron));
     }
 

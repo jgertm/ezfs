@@ -458,3 +458,106 @@ fn bridges_and_tunnels_are_left_out_and_counted() {
     assert_eq!(report["attribution"], road::ATTRIBUTION);
     assert_eq!(report["jurisdiction"], "US-CA");
 }
+
+/// The colour-matching functions, CIE 1931 2°: wavelength, x̄, ȳ, z̄.
+fn cmf() -> Vec<[f64; 4]> {
+    let path = std::env::var("CIE").expect("CIE names the colour-matching functions");
+    fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let v: Vec<f64> = line.split(',').map(|x| x.trim().parse().unwrap()).collect();
+            [v[0], v[1], v[2], v[3]]
+        })
+        .collect()
+}
+
+/// The radiance in VIIRS's day/night band, W/m²/sr, of light of a
+/// luminance of 1 cd/m² from a white LED of 3,000 K.
+///
+/// The LED is Ohno's model of a phosphor white ("Spectral design
+/// considerations for white LED color rendering", Optical Engineering
+/// 44(11), 2005): a blue die at 450 nm, 20 nm wide, under a broad
+/// phosphor at 600 nm, 110 nm wide, each g(λ) = (exp(-x²) + 2 exp(-x⁵))
+/// / 3 for x = (λ - peak) / width; their mix set so that its
+/// chromaticity's x is the Planckian locus's at 3,000 K. The band is
+/// taken as even from 500 to 900 nm (its relative response is near
+/// flat there, with tails outside: Liao et al., "Suomi NPP VIIRS
+/// day-night band on-orbit performance", JGR 118, 2013).
+fn dnb_per_nit() -> f64 {
+    let g = |l: f64, peak: f64, width: f64| {
+        let x = ((l - peak) / width).abs();
+        ((-x * x).exp() + 2.0 * (-x.powi(5)).exp()) / 3.0
+    };
+    let cmf = cmf();
+    let spectrum = |blue: f64, l: f64| blue * g(l, 450.0, 20.0) + g(l, 600.0, 110.0);
+    let chromaticity_x = |blue: f64| {
+        let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+        for c in &cmf {
+            let s = spectrum(blue, c[0]);
+            x += s * c[1];
+            y += s * c[2];
+            z += s * c[3];
+        }
+        x / (x + y + z)
+    };
+    let target = lights::colour::planckian(3000.0)[0];
+    // More blue, smaller x.
+    let (mut low, mut high) = (0.0, 10.0);
+    for _ in 0..60 {
+        let mid = 0.5 * (low + high);
+        if chromaticity_x(mid) > target { low = mid } else { high = mid }
+    }
+    let blue = 0.5 * (low + high);
+    let luminance: f64 = 683.0 * cmf.iter().map(|c| spectrum(blue, c[0]) * c[2]).sum::<f64>();
+    let band: f64 = (500..900).map(|l| spectrum(blue, l as f64)).sum();
+    band / luminance
+}
+
+/// The land's light from space against VIIRS: what the built tiles send
+/// up over Palo Alto's neighbourhoods and over downtown San Jose, as the
+/// day/night band's radiance, against what the band reads over suburbs
+/// and over dense city centres: 20 to 30 nW/cm²/sr and over 50
+/// (Tondelli et al., "Outdoor light at night and neuropsychiatric
+/// symptoms in dementia", GeroScience, 2026, from VIIRS annual means).
+/// No VIIRS data is in the build: this checks the scale of the model,
+/// the street lights by Caltrans's levels and the rest by Kyba et al.'s
+/// share, against the measured scale of real cities, within a factor of
+/// two. The light is taken through the air straight up at 0.8 of it.
+#[test]
+fn the_land_is_as_bright_from_space_as_viirs_sees_cities() {
+    let per_nit = dnb_per_nit();
+    // In the pixel of a level 11 tile's 8 by 8 cells, about 600 m.
+    let radiance = |(lat, lon): (f64, f64)| {
+        let id = TileId::containing(11, lat, lon);
+        let tile = tile(id).expect("a tile of roads there");
+        let up = road::grid::upward(&road::grid::build(&tile).words);
+        let i = (((lon - id.west()) / id.size() * 8.0) as usize).min(7);
+        let j = (((lat - id.south()) / id.size() * 8.0) as usize).min(7);
+        // Exitance, lm/m², to luminance, cd/m², to the band's radiance,
+        // W/m²/sr, to nW/cm²/sr.
+        let words = road::grid::build(&tile).words;
+        let roads: f32 = road::grid::far_lit(&words, 3, i, j).iter().sum();
+        let land = road::grid::glow(&words, 3, i, j).unwrap_or([0.0; 2]);
+        println!("  streets {:.2} lx, absent {:.2} lx, other {:.2} lm/m2", roads, land[0], land[1]);
+        up[j * 8 + i] as f64 / std::f64::consts::PI * per_nit * 0.8 * 1e5
+    };
+    let mut suburbs = Vec::new();
+    for (name, place) in [
+        ("Palo Alto, Crescent Park", (37.452, -122.148)),
+        ("Palo Alto, Midtown", (37.425, -122.125)),
+        ("Los Altos", (37.370, -122.105)),
+        ("Mountain View, Waverly Park", (37.375, -122.085)),
+        ("San José, Willow Glen", (37.300, -121.895)),
+    ] {
+        let r = radiance(place);
+        println!("{name}: {r:.1} nW/cm²/sr");
+        suburbs.push(r);
+    }
+    let city = radiance((37.3355, -121.8885));
+    println!("downtown San Jose: {city:.1} nW/cm²/sr");
+    let mean = suburbs.iter().sum::<f64>() / suburbs.len() as f64;
+    assert!((10.0..60.0).contains(&mean), "the suburbs send up {mean:.1} nW/cm²/sr; VIIRS sees 20 to 30");
+    assert!((25.0..200.0).contains(&city), "downtown San Jose sends up {city:.1} nW/cm²/sr; VIIRS sees over 50");
+    assert!(city > mean, "downtown {city:.1} is no brighter than the suburbs, {mean:.1}");
+}

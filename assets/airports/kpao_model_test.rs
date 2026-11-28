@@ -371,21 +371,29 @@ fn every_number_of_the_plan_says_what_it_rests_on() {
     for building in &plan.buildings {
         assert_eq!((building.eave.basis, building.roof.basis, building.walls.basis), (Basis::Measured, Basis::Measured, Basis::Rule));
     }
-    // Lights are placed by rule for a later stage: edge lights no more
-    // than 200 ft apart down both sides, two end identifier lights and
-    // a two-box PAPI on the left of each end, 126 m in: a 4 degree
-    // path through 29 ft over the threshold.
+    // Lights by AC 150/5340-30J: edge lights no more than 200 ft
+    // apart down both sides, 2 ft outside the pavement; threshold
+    // lights three a side at the visual 13 and four at the instrument
+    // 31; two end identifier lights and a two-box PAPI on the left of
+    // each end, at the threshold crossing height over the tangent of
+    // the farther box's aim, 4 degrees less 15 minutes.
     let count = |kind: &str| plan.lights.iter().filter(|l| l.kind == kind).count();
     assert_eq!(count("runway_edge"), 2 * 14);
+    assert_eq!(count("threshold"), 2 * 3 + 2 * 4);
     assert_eq!(count("runway_end_identifier"), 4);
     assert_eq!(count("glide_slope_indicator"), 4);
     assert_eq!(count("beacon"), 1);
+    assert!(count("taxiway_edge") > 20, "{}", count("taxiway_edge"));
     let airport = airport();
     let line = airport.runways[0].line();
     for light in plan.lights.iter().filter(|l| l.kind == "glide_slope_indicator") {
         let from_end = if light.runway.as_deref() == Some("13") { line } else { line.reversed() };
         let (station, offset) = from_end.of(DVec2::from_array(light.xy));
-        assert!((station - 29.0 * FOOT / 4f64.to_radians().tan()).abs() < 0.01 && offset < -10.0, "{station} {offset}");
+        assert!((station - 29.0 * FOOT / 3.75f64.to_radians().tan()).abs() < 0.01 && offset < -10.0, "{station} {offset}");
+    }
+    for light in plan.lights.iter().filter(|l| l.kind == "runway_edge") {
+        let (_, offset) = line.of(DVec2::from_array(light.xy));
+        assert!((offset.abs() - (70.0 / 2.0 + 2.0) * FOOT).abs() < 0.3, "{offset}");
     }
     // What a source names and nothing is made of is said.
     for missing in ["segmented_circle", "fences", "tie-downs"] {

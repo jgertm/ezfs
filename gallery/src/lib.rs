@@ -14,9 +14,10 @@
 //! to on each device that has a benchmark in `perf/` (see the `perf`
 //! crate). `check` holds a record to a `Budget`.
 
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
@@ -40,31 +41,50 @@ impl Drop for Server {
 
 /// Starts the dev server at `executable` on a free port of the loopback
 /// interface, with `options` on its command line, and waits until it
-/// answers. Nothing outside the machine can reach it. The server serves
+/// listens. Nothing outside the machine can reach it. The server serves
 /// the directory it runs in, which is the root of its runfiles: the
 /// site, laid out as the page asks for it. A test that has the server
 /// as data already runs there, with the server's runfiles among its own.
+///
+/// The server is given port 0 and binds a free port itself, and its
+/// first line says which: a port chosen here, released, and handed to it
+/// could be taken by something else first, and a test then talked to
+/// that, or to nothing (`//app:weather_test` once found the port it
+/// was given refused). Its output goes on to this process's.
 pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
     let executable = executable.canonicalize()?;
     let mut runfiles = executable.clone().into_os_string();
     runfiles.push(".runfiles/_main");
     let runfiles = Path::new(&runfiles);
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let mut command = Command::new(&executable);
-    command.arg(port.to_string()).args(["--address", "127.0.0.1"]).args(options);
+    command.arg("0").args(["--address", "127.0.0.1"]).args(options).stdout(Stdio::piped());
     if runfiles.is_dir() {
         command.current_dir(runfiles);
     }
-    let server = Server {
-        child: command.spawn()?,
-        port,
-    };
-    let start = Instant::now();
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        if start.elapsed() > Duration::from_secs(30) {
-            return Err(io::Error::other("the server did not start"));
+    let mut child = command.spawn()?;
+    let stdout = child.stdout.take().expect("piped");
+    let (found, port) = mpsc::channel();
+    thread::spawn(move || {
+        let mut found = Some(found);
+        for line in BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            println!("{line}");
+            let listening = line
+                .strip_prefix("flightsim at http://localhost:")
+                .and_then(|rest| rest.split('/').next())
+                .and_then(|port| port.parse::<u16>().ok());
+            if let (Some(port), Some(sender)) = (listening, found.take()) {
+                let _ = sender.send(port);
+            }
         }
-        thread::sleep(Duration::from_millis(50));
+    });
+    let mut server = Server { child, port: 0 };
+    match port.recv_timeout(Duration::from_secs(30)) {
+        Ok(port) => server.port = port,
+        Err(_) => {
+            let status = server.child.try_wait()?;
+            return Err(io::Error::other(format!("the server did not say it was listening within 30 s; it {}", status.map_or("is still running".to_string(), |s| format!("exited, {s}")))));
+        }
     }
     Ok(server)
 }

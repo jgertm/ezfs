@@ -80,11 +80,26 @@ const DAY_LUMINANCE: f64 = 3900.0;
 /// The share of the model's darkening at night that is taken.
 const NIGHT_DARKENING: f64 = 0.75;
 
+/// The most the brightest 2% of a night picture are exposed to, on
+/// average (the meter's `highlight`), before the tone curve: 1.0, which
+/// the curve takes to 0.62 of white. Lit towns are 3,000 K and warmer,
+/// their red half as much again as their luminance: at 2.0 the red of
+/// 2% of `bay-area-night` clipped and its towns turned an even yellow;
+/// at 1.0 a 2,700 K light of this luminance keeps its red short of
+/// white.
+const HIGHLIGHT_EXPOSED: f64 = 1.0;
+
 /// The luminance the eye adapts to for a reading of the meter, cd/m²:
 /// the picture's log-average, and no less than ISO 2720's middle grey
-/// for the light where the camera is.
+/// for the light where the camera is, with the luminance the lights add
+/// where the eye looks: their veils at the fixation point (CIE 146's
+/// disability glare, which is weighted by each light's angle from it)
+/// and the ground the aircraft's own lights light. An eye near bright
+/// lights adapts to them however dark the rest of the picture is, but
+/// by the veil where it looks, not by the light's whole flux spread over
+/// the field.
 pub fn adapting_luminance(reading: Metered) -> f64 {
-    reading.picture.exp2().max(reading.incident.exp2() * K / C)
+    reading.picture.exp2().max(reading.incident.exp2() * K / C + reading.lights.exp2())
 }
 
 /// log10 of the rods' threshold at a luminance, cd/m²: Ferwerda et al.
@@ -128,12 +143,26 @@ pub fn darkening(luminance: f64) -> f64 {
 }
 
 /// The exposure value at ISO 100 for a reading of the meter.
+///
+/// At night a picture with lights in it is mostly dark, and the eye
+/// adapted to its darkness would see a lit city as white: the global
+/// exposure has nothing of the local adaptation with which an eye looks
+/// from the dark bay to the bright town. So, at night, the exposure is
+/// also held to keep the brightest 2% of the picture at no more than
+/// `HIGHLIGHT_EXPOSED` on average: the darker of the two, by as much of the second
+/// as the eye is in its night (a stop's darkening or more takes all of
+/// it, day none). By day nothing changes: the sun's disc and its
+/// glitter are the highlights there, and the curve's shoulder is for
+/// them.
 pub fn target(reading: Metered) -> f32 {
     let luminance = adapting_luminance(reading);
+    let dark = darkening(luminance);
     // render::exposure is 1 / (1.2 * 2^ev); exposed, middle grey is to
     // be the key, less the darkening of night.
-    let ev = (luminance / (1.2 * KEY)).log2() + NIGHT_DARKENING * darkening(luminance);
-    ev as f32
+    let ev = (luminance / (1.2 * KEY)).log2() + NIGHT_DARKENING * dark;
+    let highlights = reading.highlight - (1.2 * HIGHLIGHT_EXPOSED).log2();
+    let night = dark.clamp(0.0, 1.0);
+    ev.max(ev + (highlights - ev).max(0.0) * night) as f32
 }
 
 /// The rods' share of vision at a luminance, cd/m²: see tonemap.wgsl.
@@ -201,6 +230,8 @@ mod tests {
         Metered {
             picture: -24.0,
             incident: e.log2(),
+            highlight: -24.0,
+            lights: -24.0,
             ev100: 0.0,
             frame: 0,
         }
@@ -223,7 +254,7 @@ mod tests {
     fn day_is_exposed_for_its_light() {
         assert!((target(lx(78_000.0)) - 13.6).abs() < 0.05, "{}", target(lx(78_000.0)));
         // Looking into a bright sky, the picture sets it.
-        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2(), ev100: 0.0, frame: 0 };
+        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2(), highlight: 1e6f64.log2(), lights: -24.0, ev100: 0.0, frame: 0 };
         assert!((target(sunset) - 13.6).abs() < 0.05);
         assert_eq!(darkening(3900.0), 0.0);
         assert!(darkening(200.0) < 0.1);
@@ -259,7 +290,7 @@ mod tests {
     fn meter(e: f64, scene: f64, range: f64, ev100: f32) -> Metered {
         let floor = (1.2 * (ev100 as f64).exp2() * KEY).log2() - range;
         let picture = if scene.log2() < floor { -24.0 } else { scene.log2() };
-        Metered { picture, incident: e.log2(), ev100, frame: 0 }
+        Metered { picture, incident: e.log2(), highlight: -24.0, lights: -24.0, ev100, frame: 0 }
     }
 
     #[test]
@@ -311,4 +342,33 @@ mod tests {
             assert_eq!(settle(lag), settled, "{lag} frames late");
         }
     }
+
+    /// Lights in view, however dark the rest of the picture, darken the
+    /// exposure as an eye near them adapts: their mean light is added to
+    /// the floor the light where the camera is sets.
+    #[test]
+    fn lights_in_view_are_adapted_to() {
+        let dark = Metered { picture: 1e-4f64.log2(), incident: 1e-3f64.log2(), highlight: -24.0, lights: -24.0, ev100: 0.0, frame: 0 };
+        let lit = Metered { lights: 0.1f64.log2(), ..dark };
+        assert!(adapting_luminance(lit) > 10.0 * adapting_luminance(dark));
+        assert!(target(lit) > target(dark) + 1.0, "{} against {}", target(lit), target(dark));
+        // By day the picture rules, and a light adds nothing it has not.
+        let day = Metered { picture: 1000f64.log2(), incident: 50_000f64.log2(), highlight: -24.0, lights: 0.1f64.log2(), ev100: 0.0, frame: 0 };
+        assert!((adapting_luminance(day) / adapting_luminance(Metered { lights: -24.0, ..day }) - 1.0).abs() < 1e-3);
+    }
+
+    /// A night picture with a bright town in it is exposed so that the
+    /// town is not white; a day picture with the sun in it is not
+    /// darkened for the sun.
+    #[test]
+    fn night_keeps_its_highlights_off_white() {
+        let town = Metered { picture: 1e-3f64.log2(), incident: 0.01f64.log2(), highlight: 0.5f64.log2(), lights: -24.0, ev100: 0.0, frame: 0 };
+        let exposure = crate::exposure(target(town)) as f64;
+        assert!(0.5 * exposure <= HIGHLIGHT_EXPOSED + 1e-6, "{}", 0.5 * exposure);
+        let dark = Metered { highlight: 1e-4f64.log2(), ..town };
+        assert!(target(dark) < target(town));
+        let sunny = Metered { highlight: 1e9f64.log2(), ..lx(78_000.0) };
+        assert_eq!(target(sunny), target(lx(78_000.0)));
+    }
+
 }

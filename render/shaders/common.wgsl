@@ -85,12 +85,72 @@ struct Frame {
     // same from any camera (README, "Randomness").
     noise_cell: vec4i,
     noise_frac: vec4f,
+    // The aircraft's landing and taxi lights, which light what is in
+    // front of them (`spot_light`): where each is from the camera, and
+    // w its peak's luminance-weighted intensity, cd; its axis, and w the
+    // angle off it at which it falls to half, degrees; its peak as
+    // linear sRGB, cd.
+    spot_at: array<vec4f, 2>,
+    spot_axis: array<vec4f, 2>,
+    spot_peak: array<vec4f, 2>,
+    // The white of a city's light, linear sRGB of luminance 1: what the
+    // glow field's lumens are (`city_glow`).
+    city_light: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 // The heights the terrain's shadows are marched over, and the result:
 // sun_shadow.wgsl. Then the aircraft's shadow map: aircraft_shadow.wgsl.
 @group(0) @binding(9) var heightfield: texture_2d<f32>;
+// The light the land sends up around the heightfield's origin, lm/m²:
+// its levels one above the other, each half as many cells a side as
+// the one before, in the heightfield's table below its heights
+// (`Renderer::set_glow_field`).
+const GLOW_FIELD_SIZE = 128u;
+const GLOW_FIELD_CELL = 1000.0;
+
+// The glow field at a level, its cells 2^level times the finest's, at a
+// point of its plane, m: nothing outside it, fading out over its last
+// tenth.
+fn glow_field_level(plane: vec2f, level: u32) -> f32 {
+    let side = GLOW_FIELD_SIZE >> level;
+    let row = 2u * GLOW_FIELD_SIZE - 2u * side;
+    let at = plane / (GLOW_FIELD_CELL * f32(1u << level)) + 0.5 * f32(side);
+    let c = clamp(at, vec2f(0.5), vec2f(f32(side) - 0.5));
+    let uv = vec2f(c.x, c.y + f32(row) + 2.0 * HEIGHTFIELD_SIZE) / vec2f(HEIGHTFIELD_SIZE, HEIGHTFIELD_ROWS);
+    let v = textureSampleLevel(heightfield, lut_sampler, uv, 0.0).r;
+    let edge = max(abs(at.x / f32(side) - 0.5), abs(at.y / f32(side) - 0.5)) * 2.0;
+    return v * (1.0 - smoothstep(0.9, 1.0, edge));
+}
+
+// The light the land sends up under a point `height` metres above the
+// ground, `p` from the camera, lm/m², as it lights the point: the mean
+// over the ground within about the height, which is how far light from
+// below that reaches a point at that height has come from (a level
+// ground of even exitance lights a point above it from a disc whose
+// radius is about its height). The level of the field whose cells are
+// four times the height across: what a point sees below it reaches
+// well beyond the half-power radius, and a coarser level keeps the glow
+// over a bay between two shores from going dark at once.
+fn city_glow(p: vec3f, height: f32) -> f32 {
+    let rel = p - frame.field_origin.xyz;
+    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let level = clamp(log2(max(4.0 * height, 1.0) / GLOW_FIELD_CELL), 0.0, 7.0);
+    let low = u32(floor(level));
+    return mix(glow_field_level(plane, low), glow_field_level(plane, min(low + 1u, 7u)), fract(level));
+}
+
+// How far the city's lights are on, 0 to 1, by the light at the camera:
+// on below the photocells' switch on a surface facing the northern sky
+// (`lights::fixture::ROADWAY_SWITCH`), coming on over a factor of four
+// in light, as photocells set to different levels do.
+fn city_night() -> f32 {
+    let height = max(frame.planet.w, 0.0);
+    let mu_s = dot(frame.up.xyz, frame.sun_dir.xyz);
+    let sky = frame.sun_light.xyz * sky_irradiance(height, mu_s);
+    let north = 0.5 * dot(sky, vec3f(0.2126, 0.7152, 0.0722));
+    return 1.0 - smoothstep(0.5 * 16.1459, 2.0 * 16.1459, north);
+}
 @group(0) @binding(10) var sun_shadow: texture_2d<f32>;
 @group(0) @binding(11) var shadow_sampler: sampler_comparison;
 @group(0) @binding(12) var aircraft_shadow_map: texture_depth_2d;
@@ -127,6 +187,10 @@ const CASCADE_SIZE = 2048.0;
 // The heightfield's levels: HEIGHTFIELD_SIZE heights square, this many
 // metres apart. Mirrored in render/src/lib.rs.
 const HEIGHTFIELD_SIZE = 256.0;
+// The rows of the heightfield's table: its two levels and the glow
+// field's 2 GLOW_FIELD_SIZE - 1 below them (`render::gpu`,
+// `HEIGHTFIELD_TABLE_TEXELS`).
+const HEIGHTFIELD_ROWS = 2.0 * HEIGHTFIELD_SIZE + 2.0 * f32(GLOW_FIELD_SIZE) - 1.0;
 const HEIGHTFIELD_SPACING = array<f32, 2>(60.0, 480.0);
 
 // Where a camera-relative point is in a level of the sun-shadow table,
@@ -307,6 +371,27 @@ fn cloud_shadow(p: vec3f, height: f32) -> f32 {
     return mix(mean, mix(c_far, c_near, fine), coarse);
 }
 
+// The illuminance where the camera is, lx, on a level surface facing
+// up: the sun, the moon and the sky through the air and the clouds, not counting hills
+// that shade the camera, and at night the land's lights from below, as
+// they light a level surface facing down (an eye over a city is lit by
+// them). What an incident-light meter held up in the open reads: the
+// meter's (meter.wgsl), and the measure of how faint a light's glare is
+// drawn to (lights.wgsl). It follows from the scene alone, not from the
+// exposure.
+fn camera_incident() -> f32 {
+    let up = frame.up.xyz;
+    let height = camera_radius() - ground_radius();
+    let light = lighting(height, up);
+    // The sun as far as the clouds let it through to the aircraft, where
+    // the camera is (`clouds.aircraft`, 1 without clouds).
+    let e = light.sun * clouds.aircraft.x * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0)
+        + light.sky;
+    let below = city_glow(vec3f(0.0), max(height, 0.0)) * city_night()
+        * dot(transmittance_to_top(0.0, 1.0) / max(transmittance_to_top(max(height, 0.0), 1.0), vec3f(1e-6)), vec3f(0.2126, 0.7152, 0.0722));
+    return dot(e, vec3f(0.2126, 0.7152, 0.0722)) + below;
+}
+
 // The light at a point from its parts, where `lighting` has worked them
 // out elsewhere: the ground's light follows from them.
 fn lighting_of(sun: vec3f, moon: vec3f, sky: vec3f, up: vec3f) -> Lighting {
@@ -402,6 +487,45 @@ fn lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, up: vec3
     return lights + indirect;
 }
 
+// The illuminance from the aircraft's landing and taxi lights on a
+// surface at `position` facing `normal`, and the direction it comes
+// from, as `direct` takes them, for each of the two. A beam is a
+// Gaussian about its axis, half its peak at the angle in spot_axis.w.
+struct Spot {
+    dir: vec3f,
+    illuminance: vec3f,
+}
+
+fn spot(n: u32, position: vec3f, normal: vec3f) -> Spot {
+    let away = position - frame.spot_at[n].xyz;
+    let d2 = max(dot(away, away), 0.01);
+    let dir = -away * inverseSqrt(d2);
+    let off = degrees(acos(clamp(dot(-dir, frame.spot_axis[n].xyz), -1.0, 1.0)));
+    let half = max(frame.spot_axis[n].w, 0.1);
+    let i = frame.spot_peak[n].rgb * exp(-0.693147 * (off / half) * (off / half));
+    return Spot(dir, i / d2);
+}
+
+// What a surface sends to the eye from the aircraft's landing and taxi
+// lights, cd/m², as `lit` adds the sun's.
+fn spot_light(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) -> vec3f {
+    if frame.spot_at[0].w + frame.spot_at[1].w <= 0.0 {
+        return vec3f(0.0);
+    }
+    let f0 = mix(vec3f(surface.f0), surface.color, surface.metallic);
+    let diffuse = surface.color * (1.0 - surface.metallic);
+    let roughness = clamp(surface.roughness, 0.045, 1.0);
+    let a2 = pow(roughness, 4.0);
+    var out = vec3f(0.0);
+    for (var n = 0u; n < 2u; n++) {
+        if frame.spot_at[n].w > 0.0 {
+            let s = spot(n, position, normal);
+            out += direct(f0, diffuse, a2, normal, to_eye, s.dir, s.illuminance);
+        }
+    }
+    return out;
+}
+
 // A luminance as the scene's target stores it: multiplied by the
 // camera's exposure, so that the values kept are near 1 whatever the
 // light, then compressed as c / (1 + max(c)) so that what the four
@@ -444,9 +568,12 @@ fn compressed(luminance: vec3f) -> vec3f {
     return c / (1.0 + max(max(c.r, c.g), c.b));
 }
 
-// What a fragment of a surface writes: its colour, and its distance
-// in front of the camera for the clouds (cloud_march.wgsl): log2 of
-// `distance`, m, which is how far it is along the camera's axis. Depth
+// What a fragment of a surface writes: its colour, and in a second
+// target its distance in front of the camera for the clouds
+// (cloud_march.wgsl), log2 of `distance`, m, which is how far it is
+// along the camera's axis; and the luminance it shows of the world,
+// exposed, for the meter (meter.wgsl), which the lights drawn as points
+// do not write and the aircraft's own lights' share is left out of. Depth
 // comes from the projection: the near plane is 1, and depth falls as
 // near / distance towards 0 at infinity. In 32-bit floats, which are
 // finest near 0, that tells centimetres apart at the horizon.
@@ -459,12 +586,34 @@ struct FsOut {
 // any cloud.
 const FARTHEST_LOG2 = 30.0;
 
-fn distance_out(distance: f32) -> vec4f {
-    return vec4f(log2(max(distance, 1e-3)), 0.0, 0.0, 1.0);
+// The second target: log2 of the distance; `metered` luminance
+// exposed, held to what 16-bit floats hold; the share of that which the
+// eye adapts to where it looks and the night's cap on the brightest
+// leaves out, the aircraft's own lights' `own` (and the lights' veils,
+// `fs_out_light`); and 1, above which the lights drawn as points add
+// their cores.
+fn distance_out(distance: f32, metered: vec3f, own: vec3f) -> vec4f {
+    return vec4f(log2(max(distance, 1e-3)), metered_out(metered), metered_out(own), 1.0);
+}
+
+fn metered_out(luminance: vec3f) -> f32 {
+    return min(dot(max(luminance, vec3f(0.0)) * frame.exposure.x, vec3f(0.2126, 0.7152, 0.0722)), 60000.0);
 }
 
 fn fs_out(luminance: vec3f, distance: f32) -> FsOut {
-    return FsOut(exposed(luminance), distance_out(distance));
+    return FsOut(exposed(luminance), distance_out(distance, luminance, vec3f(0.0)));
+}
+
+// The same for a surface whose `luminance` has `own` of the aircraft's
+// own landing and taxi lights in it (`spot_light`), and `unmeant` of
+// the land's points less their mean (terrain.wgsl). The meter is given
+// the land at its mean, as a meter's cell sees it, not where its sparse
+// points happen to fall on its grid; and the own lights' share apart:
+// the eye adapts to the runway they light, but the pool, grazing the
+// runway, would otherwise set the night's cap on the brightest by how
+// the aircraft sits on its gear (meter.wgsl).
+fn fs_out_own(luminance: vec3f, own: vec3f, unmeant: vec3f, distance: f32) -> FsOut {
+    return FsOut(exposed(luminance), distance_out(distance, luminance - unmeant, own));
 }
 
 // The depth of what is behind everything else.
@@ -472,7 +621,26 @@ const BEHIND = 0.0;
 
 // What a fragment at infinity writes: the sky and the stars.
 fn fs_out_behind(luminance: vec3f) -> FsOut {
-    return FsOut(exposed(luminance), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
+    return FsOut(exposed(luminance), vec4f(FARTHEST_LOG2, metered_out(luminance), 0.0, 1.0));
+}
+
+// What a light drawn as a point writes: its luminance, which the
+// pipeline adds to what is there (`render::gpu`, `SCREEN`); and, to the
+// light the meter reads, which the pipeline adds there (the distance it
+// leaves alone), its `mean` over its flashes, core and veil, and apart
+// its `veil` alone. The eye adapts to the veil where it looks, the
+// aircraft's own lights' too (meter.wgsl); at the mean, so that a flash
+// sets the exposure by how much it shows and how often, not by where in
+// its flash the frame fell. Not its core, a few pixels wide, which the
+// meter's sparse points would count as if it filled the field around
+// them; nor, for the night's cap on the brightest, its glare, which
+// falls off so steeply that the few points of the meter's grid in it
+// would set the cap by where, to the pixel, the light is.
+fn fs_out_light(luminance: vec3f, mean: f32, veil: f32) -> FsOut {
+    let all = metered_out(vec3f(mean));
+    let apart = metered_out(vec3f(veil));
+    // The core in alpha, above the 1 every surface writes there.
+    return FsOut(exposed(luminance), vec4f(0.0, all, apart, max(all - apart, 0.0)));
 }
 
 // The same for a colour already in the target's form, `compressed`.
@@ -480,6 +648,7 @@ fn fs_out_behind_stored(stored: vec3f) -> FsOut {
 #if COUNT
     return FsOut(counted(), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
 #else
-    return FsOut(vec4f(stored, 1.0), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
+    let m = min(max(max(stored.r, stored.g), stored.b), 1.0 - 1.0 / 1024.0);
+    return FsOut(vec4f(stored, 1.0), vec4f(FARTHEST_LOG2, metered_out(stored / (1.0 - m) / frame.exposure.x), 0.0, 1.0));
 #endif
 }

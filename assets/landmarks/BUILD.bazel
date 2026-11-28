@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "landmark_index", "nbi_record", "osm_census", "osm_extract")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "landmark_index", "nbi_record", "obstacle_lights", "osm_census", "osm_extract")
 
 # The Dumbarton Bridge: California 84 across the south of San Francisco
 # Bay, 3 km north of Palo Alto's airport. The first landmark, and the
@@ -80,7 +80,24 @@ landmark_index(
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
     ],
+    # The lights of the region's obstacles.
+    lights = [":obstacles"],
     visibility = ["//visibility:public"],
+)
+
+# The obstruction lights of every obstacle the FAA lists in the box of
+# the `bay_area` terrain (assets/terrain/BUILD.bazel: the level 8 tiles
+# 81 to 83 east and 180 to 182 north).
+obstacle_lights(
+    name = "obstacles",
+    src = "@faa_dof//:california",
+    bounds = [
+        "36.5625",
+        "-123.046875",
+        "38.671875",
+        "-120.9375",
+    ],
+    title = "Obstacles of the Bay Area",
 )
 
 # The same deck fifteen years earlier, in the USGS's survey of 2010.

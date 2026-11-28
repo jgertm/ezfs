@@ -85,6 +85,6 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
 fn height_at(level: u32, at: vec2f) -> f32 {
     let size = HEIGHTFIELD_SIZE;
     let c = clamp(at, vec2f(0.5), vec2f(size - 0.5));
-    let uv = vec2f(c.x / size, (c.y + f32(level) * size) / (2.0 * size));
+    let uv = vec2f(c.x / size, (c.y + f32(level) * size) / HEIGHTFIELD_ROWS);
     return textureSampleLevel(heightfield, lut_sampler, uv, 0.0).r;
 }

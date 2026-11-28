@@ -5,14 +5,19 @@
 //   mean of the logarithm of luminance over a grid of points across the
 //   scene (Reinhard et al., "Photographic Tone Reproduction for Digital
 //   Images", SIGGRAPH 2002), what the eye looking at it adapts to;
-// - in blue and alpha, the illuminance where the camera is, lx, on a
-//   level surface facing up, from the sun, the moon and the sky through
-//   the air (`lighting` in common.wgsl) and the clouds, not counting
-//   hills that shade the camera: what an incident-light meter held up in the open reads.
+// - in blue and alpha, the illuminance where the camera is, lx
+//   (`camera_incident` in common.wgsl): what an incident-light meter
+//   held up in the open reads.
 //
 // Each is log2, in two bytes: the high one and what is left.
 
-// The scene, with the clouds over it, is read through composite.wgsl.
+// The clouds over the scene are read through composite.wgsl.
+
+// The scene's distance target, resolved: log2 of the distance, the
+// world's metered luminance, what of it the eye adapts to apart, and 1
+// plus the lights' cores (`distance_out` and `fs_out_light`,
+// common.wgsl).
+@group(1) @binding(4) var scene_distance: texture_2d<f32>;
 
 // The range of log2 values a reading can have: from starlight to the
 // sun's disc.
@@ -25,29 +30,110 @@ fn bytes(log2_value: f32) -> vec2f {
     return vec2f(high / 255.0, v - high);
 }
 
+// The world's luminance at a point, exposed: what the surfaces there
+// show (`distance_out`, common.wgsl), the land's lights at their mean,
+// the lights drawn as points at their mean over their flashes, with the
+// clouds laid over it (`laid_over`, composite.wgsl); and, for
+// `highlights`, without the light the aircraft's own landing and taxi
+// lights throw, nor the lights' cores and veils. Read as written, not
+// from the colour, so that no exposure changes it but by its scale.
+fn world(at: vec2i, highlights: bool) -> f32 {
+    let c = clouds_at(at);
+    let m = textureLoad(scene_distance, at, 0);
+    let seen = select(m.g, max(m.g - m.b - max(m.a - 1.0, 0.0), 0.0), highlights);
+    return seen * c.a + dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+// What the lights add at a point that the eye adapts to, exposed: their
+// veils and the ground the aircraft's own lights light, with the clouds'
+// transmittance over it.
+fn veiled(at: vec2i) -> f32 {
+    return textureLoad(scene_distance, at, 0).b * clouds_at(at).a;
+}
+
 @fragment
-fn fs() -> @location(0) vec4f {
+fn fs(@builtin(position) at_pixel: vec4f) -> @location(0) vec4f {
+    if at_pixel.x > 1.0 {
+        return highlight();
+    }
     // The picture.
-    let size = vec2f(textureDimensions(scene));
+    let size = vec2f(textureDimensions(scene_distance));
     let columns = 48u;
     let rows = 27u;
     var sum = 0.0;
     for (var j = 0u; j < rows; j++) {
         for (var i = 0u; i < columns; i++) {
             let at = vec2i((vec2f(f32(i), f32(j)) + 0.5) / vec2f(f32(columns), f32(rows)) * size);
-            let c = composited(at);
-            sum += log2(max(dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-12));
+            sum += log2(max(world(at, false), 1e-12));
         }
     }
     let picture = sum / f32(columns * rows) - log2(frame.exposure.x);
 
     // The light where the camera is.
-    let up = frame.up.xyz;
-    let light = lighting(camera_radius() - ground_radius(), up);
-    // The sun as far as the clouds let it through to the aircraft, where
-    // the camera is (`clouds.aircraft`, 1 without clouds).
-    let e = light.sun * clouds.aircraft.x * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0)
-        + light.sky;
-    let incident = log2(max(dot(e, vec3f(0.2126, 0.7152, 0.0722)), 1e-12));
+    let incident = log2(max(camera_incident(), 1e-12));
     return vec4f(bytes(picture), bytes(incident));
+}
+
+// The second pixel: in red and green, the log-average luminance of the
+// brightest HIGHLIGHTS of the same grid of points, log2 of cd/m². An
+// average of the brightest, not a histogram's bin: it moves as little
+// as the points do, so that a picture whose brightest points come back
+// a little different at another exposure (their light is stored
+// compressed, in 16-bit floats) still has an exposure that reads as
+// asking for itself. In blue and alpha, the luminance the lights add
+// where the eye looks, the middle of the picture, log2 of cd/m²: the
+// veils of the lights drawn as points (at their mean over their
+// flashes) and the ground the aircraft's own landing and taxi lights
+// light, over the fovea's 2 degrees. The eye adapts to the background
+// and the veil at its fixation point, as the disability glare
+// equations have it (CIE 146), however dark the rest of the picture
+// (`render::metering::adapting_luminance`). Not a mean over the
+// picture: a light's core, a few pixels wide, would count for the
+// share of the picture one of the meter's sparse points stands for.
+const HIGHLIGHT_POINTS = 26u; // HIGHLIGHTS of the 48 by 27 points
+
+fn highlight() -> vec4f {
+    let size = vec2f(textureDimensions(scene_distance));
+    let columns = 48u;
+    let rows = 27u;
+    // The brightest so far, brightest first.
+    var top: array<f32, HIGHLIGHT_POINTS>;
+    for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
+        top[n] = LOWEST;
+    }
+    for (var j = 0u; j < rows; j++) {
+        for (var i = 0u; i < columns; i++) {
+            let at = vec2i((vec2f(f32(i), f32(j)) + 0.5) / vec2f(f32(columns), f32(rows)) * size);
+            let without = world(at, true);
+            var l = clamp(log2(max(without, 1e-12)) - log2(frame.exposure.x), LOWEST, LOWEST + RANGE);
+            if l <= top[HIGHLIGHT_POINTS - 1u] {
+                continue;
+            }
+            // Into its place, the rest moved down one.
+            for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
+                if l > top[n] {
+                    let was = top[n];
+                    top[n] = l;
+                    l = was;
+                }
+            }
+        }
+    }
+    var sum = 0.0;
+    for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
+        sum += top[n];
+    }
+    // What the lights add where the eye looks, the middle of the
+    // picture: the mean over the fovea's 2 degrees, in 7 by 7 points.
+    let centre = 0.5 * size;
+    let degree = 1.0 / degrees(sqrt(frame.viewport.z));
+    var lights = 0.0;
+    for (var j = 0; j < 7; j++) {
+        for (var i = 0; i < 7; i++) {
+            let at = vec2i(centre + (vec2f(f32(i), f32(j)) / 3.0 - 1.0) * degree);
+            lights += veiled(at);
+        }
+    }
+    let lit = log2(max(lights / 49.0, 1e-12)) - log2(frame.exposure.x);
+    return vec4f(bytes(sum / f32(HIGHLIGHT_POINTS)), bytes(lit));
 }

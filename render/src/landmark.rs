@@ -32,6 +32,10 @@ use glam::DVec3;
 /// Mirrored in landmark.wgsl.
 pub const MAX_LINES: usize = 16;
 
+/// The most roadway lights a landmark's deck is lit by: `MAX_LAMPS` in
+/// parts.wgsl.
+pub const MAX_LAMPS: usize = 96;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Vertex {
@@ -108,13 +112,32 @@ pub(crate) struct Uniform {
     pub offset: [f32; 4],
     /// Each line: offset, half width, cycle, stripe; then phase and colour.
     pub lines: [[[f32; 4]; 2]; MAX_LINES],
+    /// Its roadway lights: each the middle of its head from the mesh's
+    /// origin, m, and its lumens; then how many, and their white.
+    pub lamps: [[f32; 4]; MAX_LAMPS],
+    pub lamp_info: [f32; 4],
 }
 
-pub(crate) fn uniform(lines: &[Line]) -> Uniform {
+/// A landmark's roadway lights as the renderer takes them: where each
+/// head is (ECEF) and its lumens, and their white, linear sRGB of
+/// luminance 1.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lamps {
+    pub heads: Vec<(glam::DVec3, f32)>,
+    pub colour: glam::Vec3,
+}
+
+pub(crate) fn uniform(lines: &[Line], lamps: Option<&Lamps>, origin: glam::DVec3) -> Uniform {
     let mut uniform = Uniform::zeroed();
     uniform.offset[3] = lines.len().min(MAX_LINES) as f32;
     for (slot, line) in uniform.lines.iter_mut().zip(lines) {
         *slot = [[line.offset, line.half_width, line.cycle, line.stripe], [line.phase, line.color[0], line.color[1], line.color[2]]];
+    }
+    if let Some(lamps) = lamps {
+        for (slot, (at, lumens)) in uniform.lamps.iter_mut().zip(&lamps.heads) {
+            *slot = (*at - origin).as_vec3().extend(*lumens).to_array();
+        }
+        uniform.lamp_info = [lamps.heads.len().min(MAX_LAMPS) as f32, lamps.colour.x, lamps.colour.y, lamps.colour.z];
     }
     uniform
 }

@@ -115,7 +115,11 @@ fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
 #[test]
 fn picking_another_aircraft_flies_its_files() -> io::Result<()> {
     const LIST: &str = "app/test_aircraft/aircraft.json";
-    let (_server, chrome) = &mut open(&format!("still&probe=320,240&manifest={LIST}"))?;
+    // The aircraft's own lights off, and kept off by the change of
+    // aircraft: the eye adapts to them, and they light the runway and
+    // glare by how each aircraft sits on its gear and where in its
+    // strobes' flash the picture is taken.
+    let (_server, chrome) = &mut open(&format!("still&probe=320,240&manifest={LIST}&lights=off"))?;
     assert_eq!(flight(chrome)?["aircraft"], "Cessna 172S Skyhawk SP");
     let before = exposure(chrome)?;
     // Whether the page has said that its picture is not settled since.

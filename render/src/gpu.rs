@@ -24,8 +24,8 @@ use crate::shader::{fragment_cost, instrument};
 use crate::shadow;
 use crate::terrain::{self, STRIDES, TerrainVertex};
 use crate::{
-    Metered, ATMOSPHERE_SAMPLES, Atmosphere, SPECTRUM, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats, TileMesh,
-    View,
+    Lamp, Metered, ATMOSPHERE_SAMPLES, Atmosphere, SPECTRUM, DrawStats, HEIGHTFIELD_SIZE, Heightfield, PassStats, Shaders, Star, Stats,
+    TileMesh, View,
 };
 
 /// How many boxes the aircraft's bounds are worked out from, and how
@@ -186,6 +186,19 @@ const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetD
 /// The two levels of the heightfield, one above the other.
 const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD_SIZE as u32);
 
+/// The glow field: its levels one above the other, each half the last's
+/// size, `GLOW_FIELD_SIZE` + half that + ... + 1 rows, from the left.
+/// It is kept in the heightfield's table below the heights, the same
+/// 16-bit floats on the same plane, so that it takes no binding of its
+/// own: the meter's pipeline is at WebGPU's default sixteen textures
+/// with it as it is.
+const GLOW_FIELD_TEXELS: (u32, u32) = (crate::GLOW_FIELD_SIZE as u32, 2 * crate::GLOW_FIELD_SIZE as u32 - 1);
+const _: () = assert!(GLOW_FIELD_TEXELS.0 <= HEIGHTFIELD_TEXELS.0, "the glow field fits the heightfield's width");
+
+/// The heightfield's table: its two levels, and the glow field below
+/// them (common.wgsl's `HEIGHTFIELD_ROWS`).
+const HEIGHTFIELD_TABLE_TEXELS: (u32, u32) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_TEXELS.1 + GLOW_FIELD_TEXELS.1);
+
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
@@ -227,7 +240,7 @@ const TARGETS: [TargetDesc; 23] = [
         label: "heightfield",
         format: wgpu::TextureFormat::R16Float,
         samples: 1,
-        size: Some(HEIGHTFIELD_TEXELS),
+        size: Some(HEIGHTFIELD_TABLE_TEXELS),
         layers: 1,
         divisor: 1,
         read: true,
@@ -293,11 +306,13 @@ const TARGETS: [TargetDesc; 23] = [
         divisor: 1,
         read: true,
     },
-    // log2 of metres in 16-bit floats: to 0.07% of the distance.
+    // log2 of metres in 16-bit floats: to 0.07% of the distance; and the
+    // luminance the meter reads, exposed, and the aircraft's own lights'
+    // share of it (`distance_out`, common.wgsl).
     TargetDesc {
         target: Target::SceneDistance,
         label: "scene distance",
-        format: wgpu::TextureFormat::R16Float,
+        format: wgpu::TextureFormat::Rgba16Float,
         samples: SAMPLES,
         size: None,
         layers: 1,
@@ -307,7 +322,7 @@ const TARGETS: [TargetDesc; 23] = [
     TargetDesc {
         target: Target::SceneDistanceResolved,
         label: "scene distance resolved",
-        format: wgpu::TextureFormat::R16Float,
+        format: wgpu::TextureFormat::Rgba16Float,
         samples: 1,
         size: None,
         layers: 1,
@@ -363,7 +378,7 @@ const TARGETS: [TargetDesc; 23] = [
         label: "meter",
         format: wgpu::TextureFormat::Rgba8Unorm,
         samples: 1,
-        size: Some((1, 1)),
+        size: Some((2, 1)),
         layers: 1,
         divisor: 1,
         read: true,
@@ -423,6 +438,8 @@ enum Draw {
     Landmark,
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
+    /// Lights drawn as points: `lights`.
+    Lights,
     Stars,
     /// The scene's average luminance.
     Meter,
@@ -436,7 +453,7 @@ enum Draw {
     CloudResolve,
 }
 
-const DRAWS: [Draw; 23] = [
+const DRAWS: [Draw; 24] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -454,6 +471,7 @@ const DRAWS: [Draw; 23] = [
     Draw::Sky,
     Draw::Landmark,
     Draw::Bridges,
+    Draw::Lights,
     Draw::Stars,
     Draw::Meter,
     Draw::Tonemap,
@@ -482,6 +500,7 @@ impl Draw {
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
             Draw::Bridges => "bridges",
+            Draw::Lights => "lights",
             Draw::Stars => "stars",
             Draw::Meter => "meter",
             Draw::Tonemap => "tonemap",
@@ -511,6 +530,7 @@ impl Draw {
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
             Draw::Landmark | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
             Draw::Tonemap => &["composite", "tonemap"],
@@ -531,6 +551,7 @@ impl Draw {
                 | Draw::Sky
                 | Draw::Landmark
                 | Draw::Bridges
+                | Draw::Lights
                 | Draw::Stars
                 | Draw::AircraftShadow
                 | Draw::LandmarkShadow
@@ -704,13 +725,14 @@ const PASSES: [Pass; 20] = [
     // The world in linear light. Opaque surfaces first, then the sky, so
     // that hidden fragments are rejected by depth before they are shaded;
     // then the landmarks, whose thin parts are blended with whatever is
-    // behind them, the sky included; the stars last, where nothing is.
+    // behind them, the sky included; the lights that are points over
+    // all of it; the stars last, where nothing is.
     Pass {
         name: "scene",
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Stars],
+        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -803,6 +825,10 @@ struct FrameUniform {
     field_up: [f32; 4],
     noise_cell: [i32; 4],
     noise_frac: [f32; 4],
+    spot_at: [[f32; 4]; 2],
+    spot_axis: [[f32; 4]; 2],
+    spot_peak: [[f32; 4]; 2],
+    city_light: [f32; 4],
 }
 
 /// Mirrors `Atmosphere` in atmosphere.wgsl.
@@ -843,6 +869,25 @@ struct StarVertex {
     direction: [f32; 3],
     illuminance: [f32; 3],
 }
+
+/// A light drawn as a point, as the GPU takes it: one instance of a
+/// quad. Mirrors `LampIn` in lights.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct LampVertex {
+    offset: [f32; 3],
+    radius: f32,
+    day: [f32; 3],
+    twilight: [f32; 3],
+    night: [f32; 3],
+    switch: [f32; 2],
+    glare: [f32; 3],
+    mean: [f32; 3],
+}
+
+/// The bytes of `RoadStyles` in roads.wgsl: the styles, then 32 rows of
+/// the lighting table and its colour.
+const ROAD_STYLES_BYTES: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
 
 /// Mirrors `Aircraft` in aircraft.wgsl.
 #[repr(C)]
@@ -990,6 +1035,10 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         field_up: field.up.extend(field.radius as f32).to_array(),
         noise_cell: [noise_origin.cell[0], noise_origin.cell[1], noise_origin.cell[2], 0],
         noise_frac: [noise_origin.frac[0] as f32, noise_origin.frac[1] as f32, noise_origin.frac[2] as f32, 0.0],
+        spot_at: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.offset.extend(s.peak.dot(crate::LUMINANCE)).to_array())),
+        spot_axis: std::array::from_fn(|n| view.spots.get(n).map_or([0.0, 0.0, 1.0, 1.0], |s| s.axis.extend(s.half).to_array())),
+        spot_peak: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.peak.extend(0.0).to_array())),
+        city_light: view.city_light.extend(0.0).to_array(),
     }
 }
 
@@ -1250,7 +1299,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // exposure the scene was stored with; the clouds packed in whole
         // numbers (cloud_march.wgsl).
         Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint)],
-        Group::Meter => vec![unfiltered_entry(0, float), unfiltered_entry(2, wgpu::TextureSampleType::Uint)],
+        Group::Meter => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(4, float)],
         Group::Clouds => vec![
             unfiltered_entry(0, float),
             filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
@@ -1357,6 +1406,18 @@ const MULTIPLY: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
+/// Light added to what is there, in the target's compressed form
+/// (`compressed` in common.wgsl): s + d (1 - s). For small values that
+/// is s + d; it never reaches 1, which the compression cannot hold;
+/// and for c / (1 + c) of each channel it is a + b + ab of the values
+/// before compression, a little more than their sum where both are
+/// near white. The lights that are points.
+const SCREEN: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::One,
+    dst_factor: wgpu::BlendFactor::OneMinusSrc,
+    operation: wgpu::BlendOperation::Add,
+};
+
 /// Light added to what is there: the stars over the sky.
 const ADD: wgpu::BlendComponent = wgpu::BlendComponent {
     src_factor: wgpu::BlendFactor::One,
@@ -1388,14 +1449,16 @@ fn pipelines(
             Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
+            Draw::Lights => Some(DepthUse::Tested),
             _ => None,
         };
         let depth_stencil = pass.depth.zip(depth_use).map(|(target, depth_use)| {
             let (write, compare) = match depth_use {
-                DepthUse::Tested => (false, wgpu::CompareFunction::Less),
+                DepthUse::Tested if is_shadow_map(pass) => (false, wgpu::CompareFunction::Less),
                 _ if is_shadow_map(pass) => (true, wgpu::CompareFunction::Less),
                 DepthUse::Surface => (true, CLOSER),
                 DepthUse::Behind => (false, UNTOUCHED),
+                DepthUse::Tested => (false, CLOSER),
             };
             // A shadow map's surfaces are pushed back from the sun a
             // little, more where they slope away from it, so that a
@@ -1428,6 +1491,8 @@ fn pipelines(
             })
         } else if draw == Draw::Stars {
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
+        } else if draw == Draw::Lights {
+            Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
         } else if matches!(draw, Draw::Landmark | Draw::Bridges) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if draw == Draw::LandmarkFaint {
@@ -1447,8 +1512,25 @@ fn pipelines(
                     // The scene's distance is what is nearest, written as it
                     // is: a part of a pixel a landmark covers is as near as
                     // the landmark.
-                    blend: if i == 0 || counting { blend } else { None },
-                    write_mask,
+                    // A light drawn as a point leaves the distance of what is
+                    // behind it, which the clouds are marched to, being too
+                    // small to hide anything, and adds to its metered light,
+                    // and to the share of it the night's cap leaves out,
+                    // what it adds if it is steady (`fs_out_light`,
+                    // common.wgsl); a star leaves all of it.
+                    blend: if i == 0 || counting {
+                        blend
+                    } else if draw == Draw::Lights {
+                        Some(wgpu::BlendState { color: ADD, alpha: ADD })
+                    } else {
+                        None
+                    },
+                    write_mask: match draw {
+                        _ if i == 0 || counting => write_mask,
+                        Draw::Lights => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA,
+                        Draw::Stars => wgpu::ColorWrites::empty(),
+                        _ => write_mask,
+                    },
                 })
             })
             .collect();
@@ -1472,11 +1554,17 @@ fn pipelines(
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
         };
+        let lamp_layout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<LampVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x3, 3 => Float32x3, 4 => Float32x3, 5 => Float32x2, 6 => Float32x3, 7 => Float32x3],
+        };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::Bridges | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
+            Draw::Lights => vec![Some(lamp_layout)],
             _ => vec![],
         };
         // The model's surfaces are closed and seen from outside only, and
@@ -1646,7 +1734,7 @@ fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfi
         meter_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meter"),
             layout: &layouts.meter_group,
-            entries: &[texture(0, Target::Scene), texture(2, Target::Clouds)],
+            entries: &[texture(2, Target::Clouds), texture(4, Target::SceneDistanceResolved)],
         }),
         held,
     }
@@ -2647,6 +2735,13 @@ pub struct Renderer {
     /// One instance for each star, and how many.
     stars: wgpu::Buffer,
     star_count: u32,
+    /// The roadway lights of each landmark, by its number in the list of
+    /// landmarks (a landmark's key is that times 256 and its level).
+    landmark_lamps: HashMap<u64, crate::landmark::Lamps>,
+    /// One instance for each light drawn as a point this frame, in a
+    /// buffer that grows as needed, and how many.
+    lamps: wgpu::Buffer,
+    lamp_count: u32,
     /// Where the heightfield in use is.
     field: FieldFrame,
     /// The shaders in use, for building the counting pipelines.
@@ -2672,6 +2767,29 @@ fn star_buffer(device: &wgpu::Device, stars: &[Star]) -> wgpu::Buffer {
         contents: bytes,
         usage: wgpu::BufferUsages::VERTEX,
     })
+}
+
+/// A buffer for `capacity` lights drawn as points.
+fn lamp_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("lamps"),
+        size: (capacity.max(1) * size_of::<LampVertex>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn lamp_vertex(lamp: &Lamp) -> LampVertex {
+    LampVertex {
+        offset: lamp.offset.to_array(),
+        radius: lamp.radius,
+        day: lamp.day.to_array(),
+        twilight: lamp.twilight.to_array(),
+        night: lamp.night.to_array(),
+        switch: lamp.switch,
+        glare: lamp.glare,
+        mean: lamp.mean,
+    }
 }
 
 /// What the page says in a browser that has no WebGPU, the one graphics
@@ -2779,7 +2897,7 @@ impl Renderer {
         });
         let road_styles = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("road styles"),
-            size: (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>()) as u64,
+            size: ROAD_STYLES_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -2884,6 +3002,9 @@ impl Renderer {
             surface,
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,
+            lamps: lamp_buffer(&device, 256),
+            landmark_lamps: HashMap::new(),
+            lamp_count: 0,
             device,
             queue,
             backend,
@@ -3090,6 +3211,53 @@ impl Renderer {
                 height: size,
                 depth_or_array_layers: 1,
             },
+        );
+    }
+
+    /// The light the land sends up around the heightfield's origin, in
+    /// its frame: `GLOW_FIELD_SIZE` squared cells `GLOW_FIELD_CELL`
+    /// metres across, rows from the south, each from the west, lm/m².
+    /// The coarser levels are made here, each cell the mean of four, and
+    /// written below the heights in the heightfield's table
+    /// (`GLOW_FIELD_TEXELS`); lumens a square metre, which 16-bit floats
+    /// hold to a thousandth.
+    pub fn set_glow_field(&mut self, glow: &[f32]) {
+        let n = crate::GLOW_FIELD_SIZE;
+        assert_eq!(glow.len(), n * n, "a glow field is GLOW_FIELD_SIZE square");
+        let (width, height) = GLOW_FIELD_TEXELS;
+        let mut atlas = vec![0u16; (width * height) as usize];
+        let mut level = glow.to_vec();
+        let (mut side, mut row) = (n, 0usize);
+        loop {
+            for j in 0..side {
+                for i in 0..side {
+                    atlas[(row + j) * width as usize + i] = f32_to_half(level[j * side + i]);
+                }
+            }
+            if side == 1 {
+                break;
+            }
+            row += side;
+            let half = side / 2;
+            level = (0..half * half)
+                .map(|k| {
+                    let (j, i) = (k / half, k % half);
+                    (level[2 * j * side + 2 * i] + level[2 * j * side + 2 * i + 1] + level[(2 * j + 1) * side + 2 * i] + level[(2 * j + 1) * side + 2 * i + 1]) / 4.0
+                })
+                .collect();
+            side = half;
+        }
+        let texture = &self.tables.held.iter().find(|h| h.target == Target::Heightfield).expect("the heightfield").texture;
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: 0, y: HEIGHTFIELD_TEXELS.1, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(&atlas),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(2 * width), rows_per_image: None },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
     }
 
@@ -3307,6 +3475,14 @@ impl Renderer {
     }
 
     /// What each style of road is painted with, by its number.
+    /// How each rank of class of road is lit (`road::lighting::table`),
+    /// and the white of the street lights and of the land's other light.
+    pub fn set_road_lighting(&mut self, table: &[[f32; 4]; 32], colour: Vec3) {
+        let offset = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>()) as u64;
+        self.queue.write_buffer(&self.road_styles, offset, bytemuck::cast_slice(table));
+        self.queue.write_buffer(&self.road_styles, offset + 32 * 16, bytemuck::cast_slice(&[colour.extend(0.0).to_array()]));
+    }
+
     pub fn set_road_styles(&mut self, styles: &[crate::RoadStyle]) {
         let mut uniform = [[[0f32; 4]; 2]; crate::ROAD_STYLES];
         for (slot, style) in uniform.iter_mut().zip(styles) {
@@ -3343,7 +3519,7 @@ impl Renderer {
         };
         let uniform = buffer(
             "landmark",
-            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines)),
+            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, mesh.origin)),
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         let landmark = Landmark {
@@ -3590,7 +3766,8 @@ impl Renderer {
                 + self.tiles.len() as u64 * tile_vertex_bytes
                 + self.landmarks.values().map(|l| l.vertices.size()).sum::<u64>()
                 + self.bridges.vertices.size()
-                + self.stars.size(),
+                + self.stars.size()
+                + self.lamps.size(),
             index_bytes: self.aircraft.index_bytes
                 + self.tile_index_bytes
                 + self.landmarks.values().map(|l| l.indices.size()).sum::<u64>()
@@ -3613,6 +3790,7 @@ impl Renderer {
         };
         self.bind_roads(&view.terrain);
         self.prepare_bridges(&view.bridges, view.camera_pos);
+        self.write_lamps(&view.lamps);
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -3682,7 +3860,7 @@ impl Renderer {
         let mut placed = std::collections::HashSet::new();
         for key in view.landmarks.iter().chain(&view.casters) {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
-            let mut uniform = crate::landmark::uniform(&landmark.lines);
+            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), landmark.origin);
             let offset = (landmark.origin - view.camera_pos).as_vec3();
             uniform.offset[..3].copy_from_slice(&offset.to_array());
             self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -3772,7 +3950,7 @@ impl Renderer {
                     },
                 },
                 wgpu::Extent3d {
-                    width: 1,
+                    width: 2,
                     height: 1,
                     depth_or_array_layers: 1,
                 },
@@ -3950,6 +4128,8 @@ impl Renderer {
             Read::Done(bytes) => Some(Metered {
                 picture: meter_reading(bytes[0], bytes[1]),
                 incident: meter_reading(bytes[2], bytes[3]),
+                highlight: meter_reading(bytes[4], bytes[5]),
+                lights: meter_reading(bytes[6], bytes[7]),
                 ev100: *ev100,
                 frame: *frame,
             }),
@@ -4036,6 +4216,7 @@ impl Renderer {
             }
             Draw::BridgesShadow => self.draw_bridge_casters(pass, view.expect("a view"), layer.expect("a cascade")),
             Draw::Stars => self.draw_stars(pass),
+            Draw::Lights => self.draw_lamps(pass),
             Draw::Tonemap => {
                 pass.set_bind_group(0, &self.layouts.empty, &[]);
                 pass.set_bind_group(1, &self.targets.tonemap_group, &[]);
@@ -4187,6 +4368,39 @@ impl Renderer {
         }
     }
 
+    /// The roadway lights of the landmark numbered `landmark` in the list
+    /// of landmarks: they light its deck.
+    pub fn set_landmark_lamps(&mut self, landmark: u64, lamps: crate::landmark::Lamps) {
+        self.landmark_lamps.insert(landmark, lamps);
+    }
+
+    /// Puts this frame's lights in their buffer, growing it if they do
+    /// not fit.
+    fn write_lamps(&mut self, lamps: &[Lamp]) {
+        let needed = (lamps.len() * size_of::<LampVertex>()) as u64;
+        if needed > self.lamps.size() {
+            self.lamps = lamp_buffer(&self.device, lamps.len().next_power_of_two());
+        }
+        let vertices: Vec<LampVertex> = lamps.iter().map(lamp_vertex).collect();
+        if !vertices.is_empty() {
+            self.queue.write_buffer(&self.lamps, 0, bytemuck::cast_slice(&vertices));
+        }
+        self.lamp_count = lamps.len() as u32;
+    }
+
+    /// Two triangles for each light drawn as a point.
+    fn draw_lamps(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        if self.lamp_count == 0 {
+            return Drawn::default();
+        }
+        pass.set_vertex_buffer(0, self.lamps.slice(..));
+        pass.draw(0..6, 0..self.lamp_count);
+        Drawn {
+            draw_calls: 1,
+            triangles: 2 * self.lamp_count as u64,
+        }
+    }
+
     /// Two triangles for each star.
     fn draw_stars(&self, pass: &mut wgpu::RenderPass) -> Drawn {
         pass.set_vertex_buffer(0, self.stars.slice(..));
@@ -4214,7 +4428,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 31] = [
+        let files: [(&str, &str); 32] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
@@ -4243,6 +4457,7 @@ mod tests {
             ("parts", include_str!("../shaders/parts.wgsl")),
             ("landmark", include_str!("../shaders/landmark.wgsl")),
             ("landmark_shadow", include_str!("../shaders/landmark_shadow.wgsl")),
+            ("lights", include_str!("../shaders/lights.wgsl")),
             ("stars", include_str!("../shaders/stars.wgsl")),
             ("meter", include_str!("../shaders/meter.wgsl")),
             ("tonemap", include_str!("../shaders/tonemap.wgsl")),
@@ -4382,7 +4597,7 @@ mod tests {
             ty.inner.size(module.to_ctx()) as usize
         };
         assert_eq!(size("Tile"), size_of::<TileUniform>());
-        assert_eq!(size("RoadStyles"), crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>());
+        assert_eq!(size("RoadStyles") as u64, ROAD_STYLES_BYTES);
         // The whole of it within what every WebGPU device binds.
         assert!(size_of::<crate::water::Uniform>() <= 65536);
     }
@@ -4432,13 +4647,14 @@ mod tests {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
         assert_eq!((stats[10].name, stats[10].pixels, stats[10].samples), ("scene", pixels, 4));
-        // And four samples of the distance in 16-bit floats, resolved.
-        assert_eq!(stats[10].bytes_written, pixels * (4 * 8 + 4 * 4 + 8 + 4 * 2 + 2));
+        // And four samples of the distance, the metered light and the
+        // aircraft's own lights' share in 16-bit floats, resolved.
+        assert_eq!(stats[10].bytes_written, pixels * (4 * 8 + 4 * 4 + 8 + 4 * 8 + 8));
         // The clouds marched at a quarter of the size each way, then kept
         // at the full size: their light and their depth.
         assert_eq!((stats[11].pixels, stats[11].bytes_written), (pixels / 16, pixels / 16 * 16));
         assert_eq!((stats[12].pixels, stats[12].bytes_written), (pixels, pixels * 16));
-        assert_eq!((stats[13].pixels, stats[13].bytes_written), (1, 4));
+        assert_eq!((stats[13].pixels, stats[13].bytes_written), (2, 8));
         assert_eq!((stats[14].pixels, stats[14].samples), (pixels, 1));
         assert_eq!(stats[14].bytes_written, pixels * 4);
     }

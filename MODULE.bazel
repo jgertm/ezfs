@@ -68,6 +68,13 @@ local_path_override(
     path = "third_party/faa_nasr",
 )
 
+# Where the obstacles are, and how they are lit: the FAA's obstacle file.
+bazel_dep(name = "faa_dof")
+local_path_override(
+    module_name = "faa_dof",
+    path = "third_party/faa_dof",
+)
+
 # Headless Chrome with a software WebGPU, likewise. Tests drive the real
 # page with it; nothing has to be installed on the machine.
 bazel_dep(name = "chrome")

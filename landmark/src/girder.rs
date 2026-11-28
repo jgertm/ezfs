@@ -1778,6 +1778,93 @@ pub fn bounds(bridge: &Bridge, finest: &mesh::Mesh) -> (DVec3, [DVec3; 3]) {
     (centre, [0, 1, 2].map(|n| axes[n] * ((high[n] - low[n]) / 2.0 + 0.5)))
 }
 
+/// The lumens of each of the bridge's roadway lights, and their white:
+/// rules. Caltrans asks a correlated colour temperature of 3,000 K for
+/// roadway lighting (Traffic Operations Manual, chapter 205, part 1,
+/// January 2025, section 2); the lumens are a rule for an LED head on a
+/// pole of this height, no source having been read.
+pub const ROADWAY_LUMENS: f32 = 12_000.0;
+pub const ROADWAY_KELVIN: f32 = 3_000.0;
+
+/// The bridge's lights: a roadway light under the end of each pole's
+/// arm, where the lamp is drawn; and the navigation lights of 33 CFR
+/// 118.65 for the channel, taken to be under its longest span: a range
+/// of two green lights at the middle of the span, under each edge of
+/// the deck, and a red light at each end of the two piers that bound
+/// it, 2 m above the water the survey saw beside the deck (118.65(b):
+/// "as low as practicable but not lower than 2 feet above navigable
+/// high water"; the high water's height is not known, so 2 m is a rule).
+pub fn lights(bridge: &Bridge, plan: &Plan) -> Vec<lights::Light> {
+    let mut out = Vec::new();
+    let shape = plan.pole_shape.value;
+    for pole in &plan.poles {
+        let frame = bridge.frame(pole.station);
+        let (_, crossfall) = across(bridge, pole.station);
+        let foot = frame.position + frame.right * pole.foot + frame.up * rise(crossfall, pole.foot);
+        let height = pole.top - rise(crossfall, pole.foot) - shape.arm;
+        let reach = (pole.tip - pole.foot).abs();
+        let way = frame.right * (pole.tip - pole.foot).signum();
+        let [long, _, deep] = shape.lamp;
+        let at = foot + frame.up * (height - deep) + way * (reach - long / 2.0);
+        out.push(lights::Light {
+            what: "roadway".into(),
+            at: at.to_array(),
+            ground: false,
+            mount: 0.0,
+            facing: 0.0,
+            fixture: lights::Fixture::Roadway { lumens: ROADWAY_LUMENS, kelvin: ROADWAY_KELVIN },
+            phase: 0.0,
+        });
+    }
+    // The channel: the longest span between two piers.
+    let span = plan.piers.windows(2).max_by(|a, b| (a[1].station - a[0].station).total_cmp(&(b[1].station - b[0].station)));
+    if let Some([before, after]) = span {
+        let middle = 0.5 * (before.station + after.station);
+        let frame = bridge.frame(middle);
+        let ([left, right], _) = across(bridge, middle);
+        let depth = plan.unit(middle).depth.value;
+        for edge in [left, right] {
+            let at = frame.position + frame.right * edge - frame.up * depth;
+            out.push(lights::Light {
+                what: "channel_centre".into(),
+                at: at.to_array(),
+                ground: false,
+                mount: 0.0,
+                facing: 0.0,
+                fixture: lights::Fixture::Channel { green: true },
+                phase: 0.0,
+            });
+        }
+        for pier in [before, after] {
+            let frame = bridge.frame(pier.station);
+            let ([left, right], _) = across(bridge, pier.station);
+            let water = pier.bottom + EMBED;
+            let g = geodesy::from_ecef(frame.position);
+            for (edge, side) in [(left, -1.0), (right, 1.0)] {
+                let on = geodesy::from_ecef(frame.position + frame.right * edge);
+                let at = geodesy::to_ecef(geodesy::Geodetic { height: water + 2.0, ..on });
+                // Facing out along the channel, away from the bridge on
+                // its own side: the bridge's right is the channel's
+                // downstream or upstream.
+                let out_way = frame.right * side;
+                let north = DVec3::new(-g.lat.sin() * g.lon.cos(), -g.lat.sin() * g.lon.sin(), g.lat.cos());
+                let east = DVec3::new(-g.lon.sin(), g.lon.cos(), 0.0);
+                let facing = out_way.dot(east).atan2(out_way.dot(north)).to_degrees();
+                out.push(lights::Light {
+                    what: "channel_pier".into(),
+                    at: at.to_array(),
+                    ground: false,
+                    mount: 0.0,
+                    facing: facing as f32,
+                    fixture: lights::Fixture::Channel { green: false },
+                    phase: 0.0,
+                });
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

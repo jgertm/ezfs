@@ -397,6 +397,9 @@ async fn serve() -> io::Result<()> {
     let listener = tokio::net::TcpListener::bind((address, port))
         .await
         .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {address} port {port}: {e}")))?;
+    // Port 0 asks for any free one: say which it is. The tests start
+    // the server so (`gallery::serve`) and read it from this line.
+    let port = listener.local_addr()?.port();
     if address.is_unspecified() {
         println!("flightsim at http://localhost:{port}/ (listening on all interfaces)");
     } else {

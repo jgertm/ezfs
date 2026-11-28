@@ -8,6 +8,24 @@
 // A part thinner than a pixel is drawn a pixel thick and as much
 // fainter; see `vs`.
 
+// The illuminance on a surface facing the northern sky below which a
+// landmark's roadway lights are on, lx: `lights::fixture::ROADWAY_SWITCH`.
+const LANDMARK_SWITCH = 16.1459;
+
+// A full cutoff head's shape and the lumens it sends per cd of peak:
+// `lights::fixture::roadway`, as roads.wgsl has them.
+const LANDMARK_FLUX = 4.66751;
+
+fn landmark_shape(gamma: f32) -> f32 {
+    let knee = 1.0471976;
+    if gamma <= knee {
+        return 1.0;
+    }
+    let t = clamp((gamma - knee) / (1.5707964 - knee), 0.0, 1.0);
+    let c = cos(t * 1.5707964);
+    return c * c;
+}
+
 // The least sine of the angle between a line of sight and the level
 // that a widened part is brought forward for: 1.1 degrees.
 const GRAZING = 0.02;
@@ -116,14 +134,43 @@ fn fs(in: VsOut) -> FsOut {
     // The sky's light as far as the surface sees the sky: under a deck,
     // little (`landmark::girder`).
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
-    let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit) + spot_light(surface, normal, normalize(-in.position), in.position);
+#if BATCH
+    // The map's bridges, all in one draw, have no lights of their own.
+#else
+    // Its own roadway lights, on below their photocells' switch: each a
+    // full cutoff head (`lights::fixture::roadway`, roads.wgsl's
+    // `roadway_shape`), lighting what is below it. What a head's light
+    // falls on beyond 80 m is left out.
+    let count = u32(landmark.lamp_info.x);
+    if count > 0u && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < LANDMARK_SWITCH {
+        var e = 0.0;
+        for (var n = 0u; n < min(count, MAX_LAMPS); n++) {
+            let head = landmark.offset.xyz + landmark.lamps[n].xyz;
+            let v = in.position - head;
+            let d2 = dot(v, v);
+            let drop = -dot(v, up);
+            if d2 > 6400.0 || drop <= 0.0 {
+                continue;
+            }
+            let d = sqrt(d2);
+            let gamma = acos(clamp(drop / d, -1.0, 1.0));
+            e += landmark.lamps[n].w / LANDMARK_FLUX * landmark_shape(gamma) * max(dot(normal, -v / d), 0.0) / d2;
+        }
+        // Nothing stops a head's light on its way here but the facing
+        // of the surface: under the deck, which hides the heads, it is
+        // taken to see as much of them as it sees of the sky
+        // (`landmark::girder`), which there is little.
+        luminance += surface.color * (1.0 - surface.metallic) / PI * e * in.cover_light.y * landmark.lamp_info.yzw;
+    }
+#endif
     let seen = luminance * in.through + in.added;
 #if COUNT
-    return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz)));
+    return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
 #else
     // Laid over what is behind by how much of the pixel it covers, in
     // the form the target stores: `compressed`, common.wgsl.
     let cover = clamp(in.cover_light.x, 0.0, 1.0);
-    return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz)));
+    return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #endif
 }
