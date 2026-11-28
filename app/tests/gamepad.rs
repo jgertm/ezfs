@@ -16,6 +16,8 @@ use std::time::Duration;
 use std::{env, io};
 
 use browser::Chrome;
+
+mod page;
 use serde_json::Value;
 
 /// A pad at rest, and a `getGamepads` that reports it and three empty slots.
@@ -73,7 +75,7 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(480, 270, browser::Renderer::of_test()?)?;
     // `still`: no frames are drawn while the terrain loads.
-    chrome.open(&format!("http://localhost:{}/?still", server.port))?;
+    chrome.open(&format!("http://localhost:{}/?still&{}", server.port, page::DAY))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
 
     // Without a pad: the keys alone in the help panel, no pad named.
@@ -143,7 +145,7 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
 
     // On a later visit the layout is still there, and `?pad` shows the
     // pad as the browser reports it.
-    chrome.open(&format!("http://localhost:{}/?still&pad", server.port))?;
+    chrome.open(&format!("http://localhost:{}/?still&pad&{}", server.port, page::DAY))?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     chrome.evaluate(ODD_PAD)?;
     run(chrome, "odd.axes[5] = 0.126; odd.buttons[7] = {pressed: true, touched: true, value: 1}")?;

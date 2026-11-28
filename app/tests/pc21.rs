@@ -15,7 +15,7 @@ use page::{control, open, press, readout, step, text, until};
 
 #[test]
 fn the_page_flies_the_pc21() -> io::Result<()> {
-    let (_server, mut chrome) = open("still&stepped&aircraft=pc21")?;
+    let (_server, mut chrome) = open(&format!("still&stepped&aircraft=pc21&{}", page::DAY))?;
     let chrome = &mut chrome;
     let flight = chrome.evaluate("JSON.parse(document.body.dataset.flight).aircraft")?;
     assert_eq!(flight, "Pilatus PC-21");

@@ -18,7 +18,7 @@ fn a_browser_without_webgpu_is_told_so() -> io::Result<()> {
     let chrome = &mut Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
     chrome.before_every_page("Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });")?;
     // Until the page has its status line, it has said nothing.
-    chrome.open(&format!("http://localhost:{}/?still", server.port))?;
+    chrome.open(&format!("http://localhost:{}/?still&{}", server.port, page::DAY))?;
     let said = chrome.wait_for("document.getElementById('status')?.textContent", Duration::from_secs(300))?;
     let said = said.as_str().unwrap_or("");
     assert!(said.contains("does not offer WebGPU"), "the page says {said:?}");

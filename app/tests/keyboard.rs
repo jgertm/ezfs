@@ -21,7 +21,7 @@ use page::{control, held, open, press, readout, step, text, until};
 
 #[test]
 fn the_keyboard_flies_the_page() -> io::Result<()> {
-    let (_server, mut chrome) = open("still&stepped")?;
+    let (_server, mut chrome) = open(&format!("still&stepped&{}", page::DAY))?;
     let chrome = &mut chrome;
 
     // Standing on the runway with the engine idling.

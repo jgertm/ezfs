@@ -42,7 +42,7 @@ fn fetched(chrome: &mut browser::Chrome, path: &str) -> io::Result<bool> {
 
 #[test]
 fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
-    let (_server, chrome) = &mut open("still")?;
+    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     // Off on final, so that a start on the runway shows.
     press(chrome, "Digit2")?;
     chrome.wait_for("JSON.parse(document.body.dataset.flight).datum_height > 100", Duration::from_secs(300))?;
@@ -119,7 +119,7 @@ fn picking_another_aircraft_flies_its_files() -> io::Result<()> {
     // aircraft: the eye adapts to them, and they light the runway and
     // glare by how each aircraft sits on its gear and where in its
     // strobes' flash the picture is taken.
-    let (_server, chrome) = &mut open(&format!("still&probe=320,240&manifest={LIST}&lights=off"))?;
+    let (_server, chrome) = &mut open(&format!("still&probe=320,240&manifest={LIST}&lights=off&{}", page::DAY))?;
     assert_eq!(flight(chrome)?["aircraft"], "Cessna 172S Skyhawk SP");
     let before = exposure(chrome)?;
     // Whether the page has said that its picture is not settled since.

@@ -11,9 +11,25 @@ use std::path::Path;
 use browser::Chrome;
 use serde_json::Value;
 
+/// When the page a test opens is. Every test says, in each address it
+/// opens: the page otherwise takes the wall clock's date and time
+/// (`app/src/start.rs`), and a test that passes by day fails at night,
+/// as two did for as long as it was night in California. `DAY` is the
+/// gallery's (`gallery/defs.bzl`, `DATE` and `TIME`), a spring morning;
+/// `NIGHT` is its night scenes', midnight after the new moon of 2026
+/// June 15.
+pub const DAY: &str = "date=2026-04-20&time=17:30";
+pub const NIGHT: &str = "date=2026-06-15&time=07:00";
+
+/// Panics unless the query of an address says when it is: `DAY`.
+pub fn dated(query: &str) {
+    assert!(query.contains("date=") && query.contains("time="), "{query:?} does not say when it is: add page::DAY or page::NIGHT");
+}
+
 /// Starts the server the build gave the test as `SERVER`, and opens the
 /// page with `query`, its picture complete.
 pub fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
+    dated(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let mut chrome = Chrome::launch(640, 480, browser::Renderer::of_test()?)?;

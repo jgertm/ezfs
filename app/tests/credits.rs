@@ -28,7 +28,7 @@ fn flaps(chrome: &mut browser::Chrome) -> io::Result<f64> {
 
 #[test]
 fn the_credits_open_and_close() -> io::Result<()> {
-    let (_server, mut chrome) = open("still&stepped")?;
+    let (_server, mut chrome) = open(&format!("still&stepped&{}", page::NIGHT))?;
     let chrome = &mut chrome;
 
     // On the page without anyone asking: the control, and OpenStreetMap's

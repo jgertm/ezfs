@@ -40,7 +40,7 @@ fn at_rest(chrome: &mut browser::Chrome) -> io::Result<f64> {
 
 #[test]
 fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
-    let (_server, chrome) = &mut open("still")?;
+    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     let height = at_rest(chrome)?;
     let before = flight(chrome)?;
     assert_eq!(before["aircraft"], "Cessna 172S Skyhawk SP");

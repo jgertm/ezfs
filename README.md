@@ -1827,11 +1827,19 @@ they are free to change, and have not been yet.
   taken goes with the darkening of night, none by day, where the sun
   and its glitter are the highlights the curve's shoulder is for.
   So where a still picture settles follows from the scene alone, not
-  from how many frames late the readings came back: it settles where
-  the meter, reading a frame drawn at an exposure, asks for that
-  exposure to within 10⁻⁴ EV, the one such point, and not at the
-  first exposure of the way there within 0.02 of it, which depended
-  on where the way began. Anything that changes what is drawn (the
+  from how many frames late the readings came back: from the default
+  exposure, where every still starts, it steps on each reading of a
+  frame drawn at the exposure it has to what that reading asks for,
+  until one asks for the exposure it was drawn at, within 0.004 EV,
+  about what the meter resolves (`render/src/metering.rs`, `FIXED`),
+  or for the one it has just left: the meter reads a hair differently
+  at two exposures a hair apart, and at night, the lights' veil read
+  apart, a still asked for each of two from the other and never
+  settled. The way is the scene's, and so is where it ends. A live
+  picture settles while a frame's reading agrees with its exposure
+  within 0.02 EV; lights that flash count at their mean over their
+  flashes, so flashing keeps no picture from settling. Anything that
+  changes what is drawn (the
   glow field, the heightfield's shadows, the marine layer) unsettles
   it until a frame drawn since agrees. Every picture and record of the
   gallery comes out the same, to the byte, drawn again, and drawn in

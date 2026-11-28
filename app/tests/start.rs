@@ -176,9 +176,17 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let _server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/", _server.port))?;
+    // As a pilot opens it, but at a time of its own (`page::NIGHT`):
+    // at night, the aircraft's lights on as a start has them (both
+    // switches, app/src/start.rs), their beacon and strobes
+    // flashing, the live picture settles, its exposure caught up with
+    // it; and by day, set in the same page.
+    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::NIGHT))?;
     settled(chrome)?;
-    assert_eq!(chrome.evaluate("location.search")?, "");
+    assert_eq!(chrome.evaluate("location.search")?, format!("?{}", page::NIGHT));
+    chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
+    chrome.evaluate(&format!("window.flightsimScene('?{}')", page::DAY))?;
+    chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
     assert_eq!(chrome.evaluate("document.getElementById('camera').textContent")?, "chase");
     assert_at_the_start(chrome, "loaded")?;
     run_for(chrome, 5.0)?;
@@ -263,7 +271,7 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
            }).observe(document, { childList: true, subtree: true });
          }",
     )?;
-    chrome.open(&format!("http://localhost:{}/", _server.port))?;
+    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::DAY))?;
     loaded(chrome, 2)?;
     let (page, served) = builds(chrome)?;
     assert!(page.as_str().is_some_and(|b| b.len() == 16), "the page has no build: {page}");
@@ -304,7 +312,7 @@ fn switching_aircraft_and_back() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let _server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/", _server.port))?;
+    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::DAY))?;
     settled(chrome)?;
     assert_eq!(failed_requests(chrome)?, serde_json::json!([]), "loading the page");
     chrome.evaluate("performance.clearResourceTimings(); performance.setResourceTimingBufferSize(100000); true")?;

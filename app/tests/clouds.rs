@@ -73,7 +73,7 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
 
 #[test]
 fn layers_from_the_weather_menu() -> io::Result<()> {
-    let (_server, chrome) = &mut open("still")?;
+    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     let c = clouds(chrome)?;
     assert_eq!(c["metar"], "9999 NSC", "{c}");
     assert!(c["ceiling"].is_null(), "{c}");

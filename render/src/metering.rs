@@ -179,6 +179,9 @@ pub struct Exposure {
     /// Whether the last reading asked for the exposure there is: the
     /// picture will not get brighter or darker by itself.
     pub settled: bool,
+    /// A still's exposure before its last step: where a reading asking
+    /// to go back to it ends the way (`update`).
+    pub left: f32,
 }
 
 impl Default for Exposure {
@@ -188,6 +191,7 @@ impl Default for Exposure {
             ev100: 13.6,
             metered: false,
             settled: false,
+            left: f32::NAN,
         }
     }
 }
@@ -196,26 +200,45 @@ impl Default for Exposure {
 /// settled, EV, in flight.
 const SETTLED: f32 = 0.02;
 
-/// The same for a `still` picture: its exposure is the point where the
-/// meter, reading a frame drawn at it, asks for it again, and no point
-/// near it. Within 0.02 a still settled at whichever exposure of the way
-/// there first came within it, which depended on where the way started;
-/// the meter asks for much the same whatever it is drawn at (a stop's
-/// change in the exposure moves what it asks for by about a thousandth
-/// of one), so a step or two more reaches the point itself.
-const FIXED: f32 = 1e-4;
+/// The same for a `still` picture, as fine as the meter reads: each of
+/// its readings is in steps of 48 / 65,025 of a stop (meter.wgsl,
+/// `bytes`), and what it reads of the scene is exposed light in 16-bit
+/// floats, good to about a thousandth: so the same scene drawn at two
+/// exposures a hair apart reads as much apart, and asks for exposures as
+/// far apart as that (3.5e-4 EV at night, where the lights' veil, read
+/// apart, flipped between two such readings). Within this a reading
+/// agrees with the exposure it was drawn at.
+const FIXED: f32 = 0.004;
 
 /// The exposure after a reading, `dt` seconds after the last. The first
-/// reading, and every one in a `still` picture, is taken at once, until
-/// a still picture has settled: then it keeps its exposure.
+/// reading is taken at once. In flight the exposure then follows what
+/// the meter asks for as an eye adapts, and has settled while the
+/// reading of a frame agrees with the exposure it was drawn at, within
+/// `SETTLED`: lights that flash count at their mean over their flashes
+/// (meter.wgsl), so a live picture settles with them flashing.
+///
+/// A `still` picture goes by steps: from each reading of a frame drawn
+/// at the exposure it has (others are of an exposure it has left, and
+/// are passed over) to what that reading asks for, until one asks for
+/// the exposure it was drawn at, within `FIXED`, or for the exposure of
+/// the step before, which the meter's own steps can make it do for ever;
+/// then it stays. The way from the first reading is the same each time
+/// for the same scene, and so is where it ends.
 pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exposure {
     let wanted = target(reading);
+    if still && exposure.metered {
+        if reading.ev100 != exposure.ev100 {
+            return exposure;
+        }
+        if (wanted - reading.ev100).abs() < FIXED || wanted == exposure.left {
+            return Exposure { settled: true, ..exposure };
+        }
+        return Exposure { ev100: wanted, metered: true, settled: false, left: exposure.ev100 };
+    }
     // Whether the frame read asks for the exposure it was drawn with.
     let tolerance = if still { FIXED } else { SETTLED };
     let agrees = (wanted - reading.ev100).abs() < tolerance;
-    let ev100 = if still && exposure.settled && agrees {
-        exposure.ev100
-    } else if still || !exposure.metered {
+    let ev100 = if still || !exposure.metered {
         wanted
     } else {
         let share = rods(adapting_luminance(reading));
@@ -227,6 +250,7 @@ pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exp
         metered: true,
         // And the exposure from now on is that one, near enough.
         settled: agrees && (ev100 - reading.ev100).abs() < tolerance,
+        left: exposure.ev100,
     }
 }
 
@@ -353,31 +377,62 @@ mod tests {
         }
     }
 
-    /// A still picture settles at the same exposure, to the bit, from
-    /// wherever its way there starts: a meter whose reading moves a
-    /// little with the exposure it is drawn at, as a real one's does
-    /// where its darkest points are lost, has one point where it asks for
-    /// the exposure it was drawn with.
+    /// A still picture whose meter reads a hair differently at two
+    /// exposures a hair apart, each asking for the other, as the lights'
+    /// veil read at night did, settles: it does not go back and forth.
     #[test]
-    fn a_still_picture_settles_at_one_point_whatever_the_start() {
+    fn a_still_picture_that_would_go_back_and_forth_settles() {
+        let (a, b) = (-1.209658f32, -1.210010f32);
+        // Each frame drawn at one asks for the other, a little further
+        // apart than the meter reads.
+        let read = |ev100: f32| {
+            let other = if ev100 == a { b } else { a };
+            let base = Metered { picture: -5.6, incident: -1.86, highlight: -2.73, lights: -6.0, ev100, frame: 0 };
+            let shift = other - target(base);
+            Metered { picture: base.picture + shift as f64, ..base }
+        };
+        let mut exposure = update(Exposure::default(), read(13.6), 0.016, true);
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            seen.push(exposure.ev100);
+            exposure = update(exposure, read(exposure.ev100), 0.016, true);
+            if exposure.settled {
+                break;
+            }
+        }
+        assert!(exposure.settled, "{seen:?}");
+    }
+
+    /// A still picture settles within what the meter reads of one point
+    /// from wherever its way there starts, and on the same exposure, to
+    /// the bit, from the same start however late its readings come back:
+    /// a page starts every still from the default exposure (a new page,
+    /// `rescene`), so its way, and where it ends, is the scene's.
+    #[test]
+    fn a_still_picture_settles_at_one_point() {
         let read = |ev100: f32| Metered { picture: -2.8 + 0.0013 * (ev100 as f64 - 1.0), incident: -0.17, highlight: 1.03, lights: -24.0, ev100, frame: 0 };
-        let settle = |start: f32| {
+        let settle = |start: f32, lag: usize| {
             let mut exposure = Exposure { ev100: start, ..Exposure::default() };
+            let mut drawn = vec![start; lag + 1];
             for _ in 0..100 {
-                exposure = update(exposure, read(exposure.ev100), 0.016, true);
+                exposure = update(exposure, read(drawn[0]), 0.016, true);
                 if exposure.settled {
                     return exposure.ev100;
                 }
+                drawn.remove(0);
+                drawn.push(exposure.ev100);
             }
             panic!("not settled: {exposure:?}");
         };
-        let settled = settle(13.6);
+        let settled = settle(13.6, 0);
         for start in [-5.0, 0.0, 1.03, 2.0, 15.0] {
-            assert_eq!(settle(start), settled, "from {start}");
+            assert!((settle(start, 0) - settled).abs() < FIXED, "from {start}");
+        }
+        for lag in 1..4 {
+            assert_eq!(settle(13.6, lag), settled, "{lag} frames late");
         }
     }
-
-    /// Lights in view, however dark the rest of the picture, darken the
+ /// Lights in view, however dark the rest of the picture, darken the
     /// exposure as an eye near them adapts: their mean light is added to
     /// the floor the light where the camera is sets.
     #[test]

@@ -36,6 +36,10 @@ types, including supersonic ones. Design for that.
   random number generator. README, "Randomness".
 - Prefer end-to-end tests: scripted flights for the flight model, checks of
   built data against the real world for assets.
+- No test depends on when it is run. A page a test opens says its date
+  and time (`page::DAY` or `page::NIGHT`, `app/tests/page.rs`; a
+  gallery scene has `DATE` and `TIME`): without them the page takes the
+  wall clock's, and a test that passes by day fails at night.
 - Document as you go: conventions and the world model in `README.md`, file
   formats next to the code that reads them.
 

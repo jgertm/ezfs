@@ -38,7 +38,7 @@ fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
 
 #[test]
 fn the_help_shows_on_a_question_mark() -> io::Result<()> {
-    let (_server, chrome) = &mut open("still")?;
+    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     assert!(!shown(chrome, "help")? && shown(chrome, "help-hint")?, "the keys are not hidden behind the hint");
     assert_eq!(text(chrome, "help-hint")?, "? for keys");
     chrome.type_key("Slash", "?", true)?;
