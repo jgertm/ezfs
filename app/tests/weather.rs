@@ -64,7 +64,8 @@ fn the_help_shows_on_a_question_mark() -> io::Result<()> {
 #[test]
 fn wind_and_time_of_day() -> io::Result<()> {
     // Noon at Palo Alto on the June solstice is 20:10 UTC.
-    let (_server, chrome) = &mut open(&format!("still&probe={PROBE}&date=2026-06-21&time=20:10&lights=off"))?;
+    let (_server, mut page) = open(&format!("still&probe={PROBE}&date=2026-06-21&time=20:10&lights=off"))?;
+    let chrome = &mut page;
     let heading: f64 = text(chrome, "hdg")?.parse().unwrap();
     // The page's default breeze, 5 kt from 300 (app/src/start.rs,
     // DEFAULT_WIND), nearly on the nose of an aircraft lined up on runway
@@ -108,18 +109,22 @@ fn wind_and_time_of_day() -> io::Result<()> {
     let utc = flight(chrome)?["utc"].as_f64().unwrap();
     assert!((utc - 1_782_115_800.0).abs() < 60.0, "the clock says {utc}");
     let night_ev = exposure(chrome)?;
-    let (_night_server, fresh) = &mut open(&format!("still&probe={PROBE}&date=2026-06-22&time=08:10&lights=off"))?;
-    let fresh_ev = exposure(fresh)?;
-    assert!(night_ev < noon_ev - 5.0, "exposed at EV {night_ev} at night against {noon_ev} at noon");
-    assert!((night_ev - fresh_ev).abs() < 0.05, "exposed at EV {night_ev} after the change, {fresh_ev} when opened at night");
     let dark = brightness(chrome)?;
     // The exposure follows the light as an eye does, so night is not as
     // much darker on the screen as it is in lux; but it is darker.
     assert!(dark < 0.75 * day, "the picture is {dark} at night against {day} at noon");
     // The wind is kept.
     assert!(text(chrome, "ias")?.parse::<f64>().unwrap() >= 15.0);
-
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
+    // A page opened at night, once this one has gone: the worker allows
+    // an action one Chrome's GPU memory (tools/keeper/src/setup.sh).
+    drop(page);
+    let (_night_server, fresh) = &mut open(&format!("still&probe={PROBE}&date=2026-06-22&time=08:10&lights=off"))?;
+    let fresh_ev = exposure(fresh)?;
+    assert!(night_ev < noon_ev - 5.0, "exposed at EV {night_ev} at night against {noon_ev} at noon");
+    assert!((night_ev - fresh_ev).abs() < 0.05, "exposed at EV {night_ev} after the change, {fresh_ev} when opened at night");
+    let problems = gallery::problems(fresh);
+    assert!(problems.is_empty(), "the page opened at night reported: {problems:#?}");
     Ok(())
 }

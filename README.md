@@ -208,8 +208,9 @@ are drawn by build actions: the real page, in a real browser, on WebGPU,
 eight scenes to an action (`BATCH` in `gallery/defs.bzl`). The first
 scene of a batch loads the page; each one after it is set in the page
 that is loaded (`window.flightsimScene`), which keeps Chrome, the wasm
-and the renderer and, once the scene is complete, lets go of whatever
-the scene before it loaded that this one does not use. A scene so set
+and the renderer and, on the scene's first frame and again once it is
+complete, lets go of whatever the scene before it loaded that this one
+does not use. A scene so set
 takes 1 to 5 s where a page of its own took 8.5 s, and its picture and
 its record are the same, byte for byte, as from a page of its own
 (checked over the whole gallery, 2026-11-28): a record counts the
@@ -682,14 +683,52 @@ about 13 ms otherwise.
   each in 22 s (median); 6, 15.2 a minute in 23 s; 12, 21.9 a minute in
   30 s. The GPU's time is not what limits it: a scene draws for 0.3 s
   of its 15 or more; loading the page and the terrain is CPU. Its
-  memory is: a page counts up to 560 MiB as its own, and its Chrome
-  holds 0.8 to 1.5 GiB by `nvidia-smi` (each Chrome on the worker
-  prints the GPU's memory, used and by process, as it ends). Twelve at
-  once on a card of 8 GiB ran it out, and then twelve on one of 12 GiB
-  (2026-11-28). Chrome then tells the page "Out of Memory", so
-  `setup.sh` also runs no more than one action for every 1.5 GiB the
-  GPU has, and the page reports a GPU error or a lost device as a panic,
-  which fails the scene or the test.
+  memory is (GPU memory, below). Twelve at once on a card of 8 GiB ran
+  it out, and then twelve on one of 12 GiB (2026-11-28). Chrome then
+  tells the page "Out of Memory", so `setup.sh` also runs no more than
+  one action for every 1.5 GiB the GPU has, and the page reports a GPU
+  error or a lost device as a panic, which fails the scene or the test.
+- **GPU memory.** Each Chrome on the worker prints the GPU's memory,
+  used and by process, as it ends; with `FLIGHTSIM_GPU_PEAK` set it
+  also follows its GPU process as it runs and prints the most that
+  process held (`browser/src/lib.rs`):
+
+      bazelisk test //app/... --test_env=FLIGHTSIM_GPU_PEAK=1 --test_env=RUST_TEST_NOCAPTURE=1 --test_output=all
+
+  Measured on an RTX 3080 of 10 GiB, driver 595.91, 2026-11-28, by
+  `nvidia-smi` and by a tally of every buffer and texture the page
+  made and destroyed, kept from JavaScript: Chrome's GPU process holds
+  19 MiB with nothing on the page; a WebGPU device 12 more, and a
+  canvas of 1280 by 720 drawn into 12 more; and the driver 43 MiB for
+  each Chrome that `nvidia-smi` does not put down to its process. The
+  rest is the page: what it holds (440 to 560 MiB at a gallery scene
+  complete, of which its record counts 280 to 360: the rest is terrain
+  loaded and not drawn) and 120 to 170 MiB that Dawn and the driver
+  hold for it besides. Until then a Chrome drawing a batch of the
+  gallery peaked at 0.54 to 1.23 GiB, and `//app:start_test`'s at
+  1.33, because:
+  - wgpu's WebGPU backend does not destroy a buffer or texture that is
+    dropped, and the browser frees it only when the garbage collector
+    finds its handle. The renderer now destroys what it lets go of
+    (`destroy` in `render/src/gpu.rs`): in one batch 1.4 GiB of
+    terrain, roads and arenas made and let go of.
+  - Dawn suballocated every resource of 4 MiB or less from heaps, in
+    blocks of a power of two, and the page's GPU memory only rose,
+    freed or not. Chrome on the worker tells it not to
+    (`--enable-dawn-features=disable_resource_suballocation`,
+    `GPU_WEBGPU`): a batch's peak went from 894 to 713 MiB.
+  - a scene set in the page held the scene before's world until it was
+    complete itself: it now lets go of it on its first frame (`rescened`
+    in `app/src/lib.rs`), at no cost in time.
+  - the cases of a test ran side by side in one action, each with a
+    Chrome: `//app:start_test` held three, 2.9 GiB. A test of several
+    cases now runs each in an action of its own (`apart` in
+    `gallery/renderer.bzl`), and a test opens one Chrome at a time.
+
+  Now a batch of the gallery peaks at 0.46 to 0.75 GiB, a test at
+  0.37 to 0.68, and `//app:start_test`, at a MacBook's window, at 0.99;
+  each action holds one Chrome, and the pictures are the same, byte for
+  byte.
 - **The driver's cache.** Every scene and test starts a Chrome with a
   new home directory, and so with no compiled pipelines: compiling the
   page's took about 4 s of each. Chrome on the worker now has the
@@ -900,7 +939,7 @@ holds what drawing it asks of the GPU:
 | Field | What |
 |---|---|
 | `triangles`, `draw_calls` | per frame, and per pass under `passes` |
-| `memory_mib` | render targets and meshes held on the GPU |
+| `memory_mib` | what the frame is drawn from on the GPU: the render targets, the meshes and tables of what it draws, the clouds' noise when it has clouds; not what the page holds besides (`render::Stats::drawn_bytes`) |
 | `bytes_written` | bytes of render target the passes write: every sample of colour, depth and resolved colour, once |
 | `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it: a loop's body once |
 | `draws[].coverage` | how many times over the picture that draw was shaded |

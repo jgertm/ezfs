@@ -216,7 +216,9 @@ rust_binary(
 # In the page in the pinned headless Chrome: the menus worked, the
 # keyboard reaching the flight in the 172 and in the PC-21 (whole flights
 # from the keyboard are //session:takeoff_test, with no browser), and the
-# credits, and the page in a browser without WebGPU.
+# credits, and the page in a browser without WebGPU. A test of more than
+# one case runs each apart, an action and a Chrome to each
+# (gallery/renderer.bzl).
 [
     browser_test(
         name = name + "_test",
@@ -224,6 +226,7 @@ rust_binary(
             "tests/page.rs",
             "tests/{}.rs".format(name),
         ],
+        apart = cases,
         crate_root = "tests/{}.rs".format(name),
         data = [server],
         edition = "2024",
@@ -234,15 +237,15 @@ rust_binary(
             "@crates//:serde_json",
         ],
     )
-    for name, server in [
-        ("weight_balance", "//server:packed"),
-        ("weather", "//server:packed"),
-        ("clouds", "//server:packed"),
-        ("aircraft", ":test_server"),
-        ("pc21", "//server"),
-        ("keyboard", "//server:packed"),
-        ("credits", "//server:packed"),
-        ("no_webgpu", "//server:packed"),
+    for name, server, cases in [
+        ("weight_balance", "//server:packed", None),
+        ("weather", "//server:packed", 2),
+        ("clouds", "//server:packed", 2),
+        ("aircraft", ":test_server", 2),
+        ("pc21", "//server", None),
+        ("keyboard", "//server:packed", None),
+        ("credits", "//server:packed", None),
+        ("no_webgpu", "//server:packed", None),
     ]
 ]
 
@@ -314,6 +317,9 @@ browser_test(
         "tests/page.rs",
         "tests/start.rs",
     ],
+    # Three cases, each a Chrome at a MacBook's window: 2.9 GiB of the
+    # GPU's memory when they ran side by side in one action.
+    apart = 3,
     crate_root = "tests/start.rs",
     data = [
         "//assets/aircraft/c172sp:flight",

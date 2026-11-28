@@ -65,15 +65,56 @@ def renderer_env(env):
     """
     return by_renderer(lambda renderer: dict(env, RENDERER = renderer))
 
+# Runs a test binary's share of its tests, as `apart` says: one test case
+# or more to each of Bazel's shards, in the order the binary lists them.
+# Plain sh, which every machine has at /bin/sh, and only its builtins: a
+# test's PATH on this machine has no sed. The binary is run from the
+# runfiles' root, where Bazel starts a test.
+_APART = """#!/bin/sh
+set -eu
+test=./{test}
+if [ -z "${{TEST_TOTAL_SHARDS:-}}" ]; then
+  exec "$test" "$@"
+fi
+: > "$TEST_SHARD_STATUS_FILE"
+listed=$("$test" --list --format terse)
+set --
+n=0
+while IFS= read -r line; do
+  case "$line" in
+    *": test")
+      if [ $((n % TEST_TOTAL_SHARDS)) -eq "$TEST_SHARD_INDEX" ]; then
+        set -- "$@" "${{line%: test}}"
+      fi
+      n=$((n + 1))
+      ;;
+  esac
+done <<LISTED
+$listed
+LISTED
+if [ "$#" -eq 0 ]; then
+  echo "no test of the $n is this shard's"
+  exit 0
+fi
+exec "$test" --exact "$@"
+"""
+
 def _browser_test_impl(ctx):
     test = ctx.attr.test
     executable = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.symlink(
-        output = executable,
-        target_file = test[DefaultInfo].files_to_run.executable,
-        is_executable = True,
-    )
-    runfiles = ctx.runfiles(files = [executable]).merge(test[DefaultInfo].default_runfiles)
+    if ctx.attr.apart:
+        ctx.actions.write(
+            output = executable,
+            content = _APART.format(test = test[DefaultInfo].files_to_run.executable.short_path),
+            is_executable = True,
+        )
+    else:
+        ctx.actions.symlink(
+            output = executable,
+            target_file = test[DefaultInfo].files_to_run.executable,
+            is_executable = True,
+        )
+    runfiles = ctx.runfiles(files = [executable, test[DefaultInfo].files_to_run.executable]).merge(test[DefaultInfo].default_runfiles)
     # Chrome talks to the server over the loopback interface.
     requirements = {"requires-network": ""}
     if ctx.attr._renderer[RendererInfo].name == "gpu":
@@ -96,13 +137,14 @@ _browser_test = rule(
     test = True,
     attrs = {
         "test": attr.label(mandatory = True, executable = True, cfg = "target"),
+        "apart": attr.bool(doc = "Whether each shard runs its share of the test cases."),
         "_renderer": attr.label(default = "//gallery:renderer"),
     },
 )
 
 POOLS = ["shared", "bench"]
 
-def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, **kwargs):
+def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, apart = None, **kwargs):
     """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
 
     Under `gpu` it runs on the GPU worker. `kwargs` are those of
@@ -126,8 +168,18 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
       tags: the test's tags.
       pool: "shared", or "bench" for a timing run.
       shard_count: how many actions the test is run in, if more than one.
+        The test shares its work among them itself (`TEST_SHARD_INDEX`).
+      apart: how many test cases the binary has, for a test that has
+        more than one: each is then run in an action of its own (this
+        is its `shard_count`), with its own Chrome. The worker runs as
+        many actions as the GPU's memory holds, each allowed what one
+        Chrome holds (tools/keeper/src/setup.sh); a test whose cases ran
+        side by side in one action held three Chromes' worth
+        (`//app:start_test`, 2.9 GiB, 2026-11-28).
       **kwargs: passed to rust_test.
     """
+    if apart and shard_count:
+        fail("browser_test %s: apart and shard_count: apart sets shard_count" % name)
     if pool not in POOLS:
         fail("browser_test %s: pool = %r: the pools are %s" % (name, pool, ", ".join(POOLS)))
     if pool != "shared":
@@ -144,5 +196,6 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         test = ":" + name + "_binary",
         size = size,
         tags = tags,
-        shard_count = shard_count,
+        shard_count = apart or shard_count,
+        apart = bool(apart),
     )
