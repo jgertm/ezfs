@@ -21,6 +21,9 @@ struct Args {
     /// Contiguous OSM ways along one carriageway, in travel order.
     #[arg(long, value_delimiter = ',')]
     axis: Vec<i64>,
+    /// A second mapped roadway for measuring the two surfaces on divided approaches.
+    #[arg(long, value_delimiter = ',', requires = "section_half_width")]
+    parallel_axis: Vec<i64>,
     /// Ways sharing this deck surface, including the opposite carriageway.
     #[arg(long, value_delimiter = ',')]
     ways: Vec<i64>,
@@ -29,6 +32,12 @@ struct Args {
     lower_way: Option<i64>,
     #[arg(long)]
     deck_separation: Option<f64>,
+    /// Width on each side of the axis for a through-truss exterior section.
+    #[arg(long)]
+    section_half_width: Option<f64>,
+    /// Lidar class of lighting standards when the survey distinguishes them.
+    #[arg(long, requires = "section_half_width")]
+    pole_class: Option<u8>,
     /// Outermost surveyed tower outlines, ordered along the cable axis.
     #[arg(long, value_delimiter = ',', requires = "cable_offset")]
     towers: Vec<i64>,
@@ -48,11 +57,9 @@ struct Args {
     lidar: Vec<PathBuf>,
 }
 
-fn main() -> Result<(), String> {
-    let args = Args::parse();
-    let map = Extract::from_json(&fs::read_to_string(args.map).map_err(|e| e.to_string())?)?;
+fn road_axis(map: &Extract, ways: &[i64]) -> Result<Axis, String> {
     let mut line = Vec::new();
-    for way in args.axis {
+    for &way in ways {
         let mut points = map
             .line(map.way(way).ok_or("missing roadway")?)
             .ok_or("incomplete roadway")?;
@@ -71,7 +78,91 @@ fn main() -> Result<(), String> {
         .iter()
         .map(|&(lat, lon)| Geodetic::from_degrees(lat, lon, 0.))
         .collect();
-    let axis = Axis::new(&centreline, 0.);
+    Ok(Axis::new(&centreline, 0.))
+}
+
+/// On a divided trestle the bare deck makes isolated standards measurable
+/// even in an unclassified flight. Test each carriageway independently.
+/// Reject broad features, then require a repeated height and longitudinal
+/// pitch: sparse single returns are common on these narrow metal heads.
+fn approach_heads(
+    axis: &Axis,
+    parallel: &Axis,
+    sections: &std::collections::BTreeMap<usize, Vec<lidar::Return>>,
+    roads: [&[Vec<lidar::Return>]; 2],
+    step: f64,
+) -> Vec<lidar::Return> {
+    let mut measured = Vec::new();
+    for (j, bins) in roads.into_iter().enumerate() {
+        let mut high = Vec::new();
+        for (&i, points) in sections {
+            let bin = &bins[i];
+            if bin.len() < 5 {
+                continue;
+            }
+            let centre = axis.position((i as f64 + 0.5) * step, 0.);
+            if parallel.locate(centre.lat, centre.lon).1.abs() < 10. {
+                continue;
+            }
+            let road = bin[bin.len() / 2].height;
+            for p in points {
+                let (s, y) = axis.locate(p.lat, p.lon);
+                let other = parallel.locate(p.lat, p.lon).1.abs();
+                let offsets = [y.abs(), other];
+                if offsets[j] < 8.
+                    && offsets[j] < offsets[1 - j]
+                    && (4.0..15.).contains(&(p.height - road))
+                {
+                    high.push((s, p.height - road, *p));
+                }
+            }
+        }
+        high.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut peaks: Vec<_> = high
+            .chunk_by(|a, b| b.0 - a.0 < 2.)
+            .filter(|g| g.last().unwrap().0 - g[0].0 < 5.)
+            .map(|g| *g.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap())
+            .collect();
+        if peaks.len() < 4 {
+            continue;
+        }
+        let mut heights: Vec<_> = peaks.iter().map(|p| p.1).collect();
+        heights.sort_by(f64::total_cmp);
+        let mount = heights[heights.len() / 2];
+        peaks.retain(|p| (p.1 - mount).abs() < 0.1 * mount);
+        let mut gaps: Vec<_> = peaks.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        if gaps.len() < 3 {
+            continue;
+        }
+        gaps.sort_by(f64::total_cmp);
+        let pitch = gaps[gaps.len() / 2];
+        let mut count = 0;
+        for (i, p) in peaks.iter().enumerate() {
+            if peaks[i.saturating_sub(1)..(i + 2).min(peaks.len())]
+                .iter()
+                .any(|q| ((p.0 - q.0).abs() - pitch).abs() < pitch * 0.1)
+            {
+                measured.push(p.2);
+                count += 1;
+            }
+        }
+        eprintln!(
+            "approach {}: {count} light heads at {mount:.1} m with {pitch:.1} m pitch",
+            j + 1
+        );
+    }
+    measured
+}
+
+fn main() -> Result<(), String> {
+    let args = Args::parse();
+    let map = Extract::from_json(&fs::read_to_string(args.map).map_err(|e| e.to_string())?)?;
+    let axis = road_axis(&map, &args.axis)?;
+    let parallel = if args.parallel_axis.is_empty() {
+        None
+    } else {
+        Some(road_axis(&map, &args.parallel_axis)?)
+    };
     let steps = (axis.last() / 5.).ceil() as usize;
     let step = axis.last() / steps as f64;
     // The COPC reader bounds its strip by the input points. Densify
@@ -109,7 +200,8 @@ fn main() -> Result<(), String> {
     let cloud = lidar::near(
         &args.lidar,
         &probes,
-        args.cable_offset.map_or(5., |offset| offset + 15.),
+        args.section_half_width
+            .unwrap_or_else(|| args.cable_offset.map_or(5., |offset| offset + 15.)),
         &args.geoid18,
     )?;
     laps::lap("read roadway and structure returns");
@@ -160,6 +252,9 @@ fn main() -> Result<(), String> {
     let mut pier = [vec![], vec![]];
     let mut heads = std::collections::BTreeMap::<(i32, bool), Vec<lidar::Return>>::new();
     let mut bins = vec![Vec::new(); steps];
+    let mut sections = std::collections::BTreeMap::<usize, Vec<lidar::Return>>::new();
+    let mut second_bins = vec![Vec::new(); steps];
+    let mut poles = Vec::new();
     for r in cloud.returns {
         if matches!(r.class, 7 | 9 | 18) {
             continue;
@@ -197,6 +292,22 @@ fn main() -> Result<(), String> {
             }
         }
         let (s, y) = axis.locate(r.lat, r.lon);
+        if Some(r.class) == args.pole_class && (0.0..axis.last()).contains(&s) {
+            poles.push((s, y, r));
+        }
+        if (0.0..axis.last()).contains(&s)
+            && args
+                .section_half_width
+                .is_some_and(|width| y.abs() <= width)
+        {
+            if parallel
+                .as_ref()
+                .is_some_and(|line| line.locate(r.lat, r.lon).1.abs() <= 2.5)
+            {
+                second_bins[(s / step) as usize].push(r);
+            }
+            sections.entry((s / step) as usize).or_default().push(r);
+        }
         if (0.0..axis.last()).contains(&s) && y.abs() <= 2.5 {
             bins[(s / step) as usize].push(r);
         }
@@ -233,6 +344,111 @@ fn main() -> Result<(), String> {
     }
     eprintln!("{} of {steps} roadway bins measured", profile.len());
     let mut output = json!({"ways":args.ways,"profile":profile});
+    if parallel.is_some() {
+        let mut parallels = Vec::new();
+        for (i, bin) in second_bins
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, b)| b.len() >= 5)
+        {
+            let k = bin.len() / 2;
+            let (_, r, _) = bin.select_nth_unstable_by(k, |a, b| a.height.total_cmp(&b.height));
+            parallels.push([step * (i as f64 + 0.5), corrected(r)?[2]]);
+        }
+        output["parallel_profile"] = json!(parallels);
+    }
+    if let Some(line) = parallel.as_ref().filter(|_| args.pole_class.is_none()) {
+        let measured = approach_heads(&axis, line, &sections, [&bins, &second_bins], step);
+        output["pole_heads"] = json!(
+            measured
+                .iter()
+                .map(&mut corrected)
+                .collect::<Result<Vec<_>, _>>()?
+        );
+    }
+    if args.pole_class.is_some() {
+        poles.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut candidates = Vec::new();
+        // A standard and its arm form a compact cluster at one station.
+        // Require a tall mount over actual class-17 pavement, and keep the
+        // repeated mounting height to separate roadway heads from other poles.
+        for group in poles.chunk_by(|a, b| b.0 - a.0 <= 2.) {
+            if group.len() < 5 {
+                continue;
+            }
+            let &(s, y, top) = group
+                .iter()
+                .max_by(|a, b| a.2.height.total_cmp(&b.2.height))
+                .unwrap();
+            let i = (s / step) as usize;
+            let mut pavement: Vec<_> = sections
+                .get(&i)
+                .into_iter()
+                .flatten()
+                .filter(|p| p.class == 17 && (axis.locate(p.lat, p.lon).1 - y).abs() < 4.)
+                .map(|p| p.height)
+                .collect();
+            let n = pavement.len();
+            if n < 5 {
+                continue;
+            }
+            let h = top.height
+                - *pavement
+                    .select_nth_unstable_by(n * 9 / 10, f64::total_cmp)
+                    .1;
+            if (4.0..15.).contains(&h) {
+                candidates.push((h, corrected(&top)?));
+            }
+        }
+        if candidates.len() < 3 {
+            return Err("too few classified standards over surveyed pavement".into());
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let typical = candidates[candidates.len() / 2].0;
+        let heads: Vec<_> = candidates
+            .iter()
+            .filter(|(h, _)| (h - typical).abs() < typical * 0.1)
+            .map(|&(_, p)| p)
+            .collect();
+        output["pole_heads"] = json!(heads);
+        eprintln!(
+            "{} roadway heads at the repeated {typical:.1} m mount",
+            heads.len()
+        );
+    }
+    if args.section_half_width.is_some() {
+        let mut envelope = Vec::new();
+        for (i, mut samples) in sections {
+            if samples.len() < 15 || bins[i].len() < 5 {
+                continue;
+            }
+            samples.sort_unstable_by(|a, b| a.height.total_cmp(&b.height));
+            let road = bins[i][bins[i].len() / 2].height;
+            // The two road surfaces form separate modes. At channel centres,
+            // where traffic runs one above the other, retain the lower returns
+            // clearly separated from the upper road and above the water.
+            let lower: Vec<_> = samples
+                .iter()
+                .filter(|p| p.height < road - 4. && p.height > road - 14.)
+                .collect();
+            let top = corrected(&samples[(samples.len() - 1) * 99 / 100])?[2];
+            let separation = lower.get(lower.len() / 2).map(|p| road - p.height);
+            let mut offsets: Vec<_> = samples
+                .iter()
+                .filter(|p| p.height > road + 3.)
+                .map(|p| axis.locate(p.lat, p.lon).1)
+                .collect();
+            offsets.sort_by(f64::total_cmp);
+            let sides = (offsets.len() >= 10).then(|| {
+                [
+                    offsets[offsets.len() / 50],
+                    offsets[(offsets.len() - 1) * 49 / 50],
+                ]
+            });
+            envelope.push(json!([step * (i as f64 + 0.5), top, separation, sides]));
+        }
+        output["sections"] = json!(envelope);
+    }
     if let Some(line) = tunnel {
         let mut mouths = Vec::new();
         for (i, bin) in portals.iter_mut().enumerate() {

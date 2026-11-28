@@ -444,9 +444,17 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
     let (edges, width) = edges(span, spans)?;
     let ground = |s: f64| span.ground_at(s, step);
     let point = |station: f64, height: f64| {
-        let (foot, _) = line.at(station);
+        let (foot, along) = line.at(station);
         let up = bridge::up(geodesy::from_ecef(foot));
-        foot + up * height
+        let point = foot + up * height;
+        let offsets = &span.truss_offsets;
+        if offsets.is_empty() {
+            return point;
+        }
+        let i = offsets.partition_point(|p| p[0] < station).clamp(1, offsets.len() - 1);
+        let (a, b) = (offsets[i - 1], offsets[i]);
+        let t = ((station - a[0]) / (b[0] - a[0])).clamp(0., 1.);
+        point + along.cross(up) * (a[1] + t * (b[1] - a[1]))
     };
     // The mapped ends: the ground, or a deck in the air.
     let mapped_end = |n: usize| -> (Sourced<f64>, bool) {
@@ -548,8 +556,8 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         if let Some(floor) = &span.floor {
             depth = sourced(floor.depth, Basis::Measured, &floor.source);
         }
-        if !span.suspended.is_empty() {
-            piers.retain(|p| !span.suspended.iter().any(|r| r[0] <= s0+*p && s0+*p <= r[1]));
+        if !span.suspended.is_empty() || span.truss_range.is_some() {
+            piers.retain(|p| !span.suspended.iter().chain(span.truss_range.iter()).any(|r| r[0] <= s0+*p && s0+*p <= r[1]));
             piers.extend(span.supports.iter().copied().filter(|p| s0 < *p && *p < s1).map(|p| p-s0));
             piers.sort_by(f64::total_cmp);
             cuts.clear();
@@ -968,7 +976,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         }),
         crossings: cleared,
         inventory: span.inventory.as_ref().map(|m| m.record.structure_number.trim().to_string()),
-        unmade,
+        unmade: unmade.filter(|_| span.truss_range.is_none()),
     };
     Ok(Planned { bridge: description, plan, summary })
 }

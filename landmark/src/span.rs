@@ -190,6 +190,13 @@ pub struct Span {
     /// Stations of mapped structural supports inside those intervals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supports: Vec<f64>,
+    /// Bounds of a through truss whose piers have surveyed or published
+    /// stations. A stacked upper floor has no separate pier inside the truss.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truss_range: Option<[f64; 2]>,
+    /// Surveyed centre of a stacked truss relative to this road axis, right in metres.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub truss_offsets: Vec<[f64; 2]>,
     /// Latitude and longitude of each point of the axis, degrees: the
     /// road on the ground the deck's ends run on into, where one does,
     /// as far as `APPROACH` in the surveyor or the first junction, then

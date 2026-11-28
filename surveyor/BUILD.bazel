@@ -233,3 +233,12 @@ rust_binary(
     visibility = ["//assets/landmarks:__pkg__"],
     deps = DEPS,
 )
+
+rust_binary(
+    name = "surveyor_through_truss",
+    srcs = ["src/through_truss.rs", "src/axis.rs"],
+    crate_root = "src/through_truss.rs",
+    edition = "2024",
+    visibility = ["//assets/bridges:__pkg__"],
+    deps = DEPS,
+)

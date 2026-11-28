@@ -989,6 +989,8 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             },
             suspended: vec![],
             supports: vec![],
+            truss_range: None,
+            truss_offsets: vec![],
             axis: full.iter().map(|&(lat, lon)| [lat, lon]).collect(),
             length,
             mapped,
@@ -1085,7 +1087,17 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         spans[n].inventory = Some(Matched { record: record.clone(), distance, why, under_clearance: *clearance, under_reference: reference.clone() });
     }
     #[derive(serde::Deserialize)]
+    struct ThroughTruss {
+        range: [[f64; 2]; 2],
+        centreline: Vec<[f64; 2]>,
+        piers: Vec<[f64; 2]>,
+        paved_width: f64,
+        width: f64,
+        depth: f64,
+    }
+    #[derive(serde::Deserialize)]
     struct DeckProfile {
+        through_truss: Option<ThroughTruss>,
         // Stations in this file start at the first mapped bridge node.
         #[serde(default)]
         girder_runs: Vec<landmark::span::GirderRun>,
@@ -1106,6 +1118,29 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         let measured: DeckProfile = serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e|e.to_string())?;
         for span in spans.iter_mut().filter(|span|span.ways.iter().any(|w|measured.ways.contains(&w.id) || Some(w.id) == measured.lower_way)) {
             let axis = Axis::new(&span.axis.iter().map(|p|Geodetic::from_degrees(p[0],p[1],0.)).collect::<Vec<_>>(),0.);
+            if let Some(truss) = &measured.through_truss {
+                if !span.inventory.as_ref().is_some_and(|m| m.record.main.design_code == "10") {
+                    return Err(format!("through-truss survey on deck {} without NBI type 10", span.id));
+                }
+                let station = |p: [f64; 2]| axis.locate(p[0].to_radians(), p[1].to_radians()).0;
+                let mut range = truss.range.map(station);
+                range.sort_by(f64::total_cmp);
+                span.truss_range = Some(range);
+                span.truss_offsets = truss.centreline.iter().map(|p| {
+                    let (s, offset) = axis.locate(p[0].to_radians(), p[1].to_radians());
+                    [s, offset]
+                }).collect();
+                span.truss_offsets.extend(span.mapped.map(|s| [s, 0.]));
+                span.truss_offsets.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                span.supports = truss.piers.iter().copied().map(station).collect();
+                span.supports.sort_by(f64::total_cmp);
+                span.floor = Some(landmark::span::Floor {
+                    width: truss.width,
+                    paved_width: truss.paved_width,
+                    depth: truss.depth,
+                    source: "Caltrans through-truss roadway and portal, lidar surface and charted channel soffit".into(),
+                });
+            }
             let drop = if span.ways.iter().any(|w| Some(w.id) == measured.lower_way) { measured.deck_separation } else { 0. };
             let offset = span.ways.iter().find_map(|w| measured.way_offsets.get(&w.id)).copied().unwrap_or(0.);
             span.lamp_posts = measured.lamp_posts.clone();

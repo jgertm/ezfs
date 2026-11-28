@@ -1,0 +1,19 @@
+[package]
+name = "truss"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+[[bin]]
+name = "modeller_trusses"
+path = "main.rs"
+
+[dependencies]
+clap = { workspace = true }
+gantry = { path = "../gantry" }
+glam = { workspace = true }
+landmark_format = { path = "../format" }
+laps = { path = "../../laps" }
+serde = { workspace = true }
+serde_json = { workspace = true }

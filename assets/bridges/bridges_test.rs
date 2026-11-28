@@ -562,3 +562,105 @@ fn san_mateo_lamps_follow_the_surveyed_standards() {
         );
     }
 }
+
+/// The delivered double deck and its trusses against Caltrans' channel
+/// spans, the Coast Pilot clearances and the USCG western-channel RACON.
+#[test]
+fn richmond_cantilevers_clear_both_channels() {
+    let lower = spans().get(24315544).unwrap();
+    let upper = spans().get(393623386).unwrap();
+    let record = &lower.inventory.as_ref().unwrap().record;
+    assert_eq!(record.main.design_code, "10");
+    assert_eq!(record.main_spans, 6);
+    let geoid = source::load(
+        std::path::Path::new(&std::env::var("GEOID18").unwrap()),
+        source::Bounds {
+            south: 37.92,
+            north: 37.95,
+            west: -122.48,
+            east: -122.40,
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let above_mhw = |g: Geodetic| {
+        let nad = geodesy::wgs84_to_nad83(g);
+        nad.height
+            - geoid
+                .at(nad.lat.to_degrees(), nad.lon.to_degrees())
+                .unwrap()
+            - (5.189 - 3.528)
+    };
+    let plan = &summaries()[&lower.id];
+    let channels: Vec<_> = plan
+        .piers
+        .windows(2)
+        .filter(|p| (p[1] - p[0] - 1070. * 0.3048).abs() < 0.5)
+        .collect();
+    assert_eq!(channels.len(), 2, "two open 1,070 ft navigation spans");
+    let truss =
+        landmark::mesh::Model::decode(&fs::read("assets/landmarks/richmond_truss.0.lmk").unwrap())
+            .unwrap()
+            .mesh();
+    let upper_plan = &summaries()[&upper.id];
+    let limits = upper.truss_range.unwrap();
+    assert!(
+        upper_plan
+            .piers
+            .iter()
+            .all(|s| !(limits[0]..=limits[1]).contains(&(upper_plan.deck[0] + s)))
+    );
+    for (i, pair) in channels.into_iter().enumerate() {
+        let mid = plan.deck[0] + (pair[0] + pair[1]) / 2.;
+        let (lat, lon) = on_axis(lower, mid);
+        if i == 0 {
+            let ways = Geodetic::from_degrees(lat, lon, 0.);
+            let racon = Geodetic::from_degrees(37.9351944444, -122.4446111111, 0.);
+            assert!(geodesy::to_ecef(ways).distance(geodesy::to_ecef(racon)) < 20.);
+        }
+        let (chart_width, chart_height) = [(1000., 185.), (970., 135.)][i];
+        let mut least = f64::INFINITY;
+        for x in [-0.5, 0., 0.5] {
+            let (lat, lon) = on_axis(lower, mid + x * chart_width * 0.3048);
+            let floor = surfaces(lower.id, lat, lon);
+            assert!(!floor.is_empty());
+            least = least.min(above_mhw(Geodetic::from_degrees(lat, lon, floor[0])));
+        }
+        // Charted clearances are whole feet. The measured surface carries
+        // crossfall and the two charts specify slightly different channel widths.
+        assert!(
+            (least - chart_height * 0.3048).abs() < 0.5,
+            "channel {i}: {least} m above MHW"
+        );
+        let frame = landmark::plan::Plan::at(Geodetic::from_degrees(lat, lon, 0.));
+        let top = truss
+            .vertices
+            .iter()
+            .map(|v| truss.origin + v.position.as_dvec3())
+            .filter(|p| frame.of(*p).truncate().length() < 190.)
+            .max_by(|a, b| frame.of(*a).z.total_cmp(&frame.of(*b).z))
+            .unwrap();
+        // BATA gives 325 ft for the highest steel. Caltrans specifies
+        // identical trusses over channels separated in height by 50 ft.
+        let h = above_mhw(geodesy::from_ecef(top));
+        eprintln!("Channel {i}: span {:.2} m, clearance {least:.2} m, steel top {h:.2} m above MHW", pair[1] - pair[0]);
+        assert!(
+            (h - [325., 275.][i] * 0.3048).abs() < 1.0,
+            "channel {i}: steel top {h} m"
+        );
+    }
+}
+
+#[test]
+fn richmond_night_marks_both_channels_and_both_shore_approaches() {
+    let set: lights::Set = serde_json::from_slice(
+        &fs::read("assets/bridges/richmond.lights.json").unwrap()
+    ).unwrap();
+    let lamps_of = |what: &str| set.lights.iter().filter(|l| l.what == what).count();
+    assert_eq!(lamps_of("channel_centre"), 4);
+    assert_eq!(lamps_of("channel_pier"), 8);
+    let longitudes: Vec<_> = set.lights.iter().filter(|l| l.what == "roadway")
+        .map(|l| geodesy::from_ecef(DVec3::from(l.at)).lon.to_degrees()).collect();
+    assert!(longitudes.iter().filter(|&&lon| lon < -122.46).count() >= 10);
+    assert!(longitudes.iter().filter(|&&lon| lon > -122.42).count() >= 10);
+}

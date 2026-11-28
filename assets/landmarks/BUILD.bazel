@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "through_trusses")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -8,6 +8,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "richmond_map": "37.928,-122.480,37.946,-122.402",
         "coit_map": "37.8017,-122.4063,37.8028,-122.4050",
         "sutro_map": "37.7544,-122.4535,37.7564,-122.4515",
         "alcatraz_map": "37.824,-122.427,37.830,-122.419",
@@ -135,12 +136,13 @@ landmark_index(
         ":golden_gate",
         ":bay_west",
         ":bay_east",
+        ":richmond_truss",
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
         "//assets/airports:ksql",
     ],
     # The lights of the region's obstacles.
-    lights = [":obstacles", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json"],
+    lights = [":obstacles", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json"],
     visibility = ["//visibility:public"],
 )
 
@@ -622,4 +624,12 @@ rust_test(
     deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
     edition = "2024",
     size = "small",
+)
+
+through_trusses(
+    name = "richmond_truss",
+    visibility = ["//assets/bridges:__pkg__"],
+    survey = "//assets/bridges:richmond.truss.json",
+    tolerances = ["0.3", "2", "5"],
+    tags = ["cpu:8"],
 )

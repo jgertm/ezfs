@@ -2347,6 +2347,18 @@ hidden in the code: the module named says the same.
   that rule's share for the footprints the map has, which for
   Microsoft's footprints and the map's parts is not the same set.
 
+- **Richmond–San Rafael Bridge.** The lasers cover the shore approaches,
+  half of the western cantilever and part of the dip between channels.
+  The unseen half mirrors the measured truss and the eastern twin uses
+  the same steel profile above its own charted channel. Grades between
+  survey strips are interpolated. The truss members use simple sections.
+  The regional piers stand at the drawing’s stations through the truss;
+  the generic pier shape stands in for the shafts, steel towers below
+  deck and outer approach bents. The night view includes 37 western roadway
+  heads and 11 eastern ones. The open-water roadway lights have no
+  surveyed mounts. The channel lights follow the fixed-bridge convention;
+  the red pier lights are placed two metres above mean high water.
+
 - **San Mateo–Hayward Bridge.** Lidar covers the two shore approaches.
   The channel elevation uses the local tide benchmark and the published
   navigation clearance. Vertical curves join that elevation to the shore
@@ -3865,6 +3877,30 @@ and height. Three old obstacle coordinates follow the removed cantilever
 alignment. The gallery's `downtown-san-francisco` scene shows both west
 suspensions with Salesforce Tower beyond.
 [Caltrans account of the original span's removal](https://dot.ca.gov/news-releases/news-release-2018-067).
+
+### Richmond–San Rafael Bridge
+
+The 2025 National Bridge Inventory identifies structure 28 0100 as a steel
+through truss with six main spans. Caltrans describes each cantilever as
+a 1,070 ft channel span between two 535 ft anchor arms. Fourteen, ten and
+twelve 289 ft connecting bays stand alongside and between them. The two
+36 ft roadways use the regional decks. The truss modeller places the
+two side frames, their Warren diagonals and the overhead cross frames
+from a pair of chord positions at each panel station. At the far level
+only the main steel outline remains.
+[Caltrans engineering description and photograph, pp. 56–57](https://dot.ca.gov/-/media/dot-media/programs/engineering/documents/bridge-design-practices/202210bdpchapter202seismicdesignofsteelbridgesa11y.pdf)
+and [toll authority elevation, p. 50](https://files.mtc.ca.gov/library/pub/25020_2006_10.pdf).
+
+The 2010 Golden Gate survey gives the western high steel and its offset
+from the mapped carriageways. The 2025 Bay-Delta survey measures the
+Richmond approach. The western channel is registered to the Coast Guard
+RACON and the laser crest at its eastern pier. The clearance is 185 ft
+over 1,000 ft in the western channel and 135 ft over 970 ft in the
+eastern one, relative to local mean high water. The Richmond tide gauge
+places that surface at 1.661 m NAVD88. The build uses GEOID18, NADCON5
+for the older flight, and WGS 84 ellipsoidal heights for both decks.
+[NOAA Coast Pilot 7, chapter 7](https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_WEB.pdf)
+and [Richmond tidal datums](https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414863/datums.json?units=metric).
 
 ### Golden Gate Bridge
 

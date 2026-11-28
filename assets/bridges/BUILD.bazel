@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge_tiles", "osm_extract", "spans")
+load("//landmark:defs.bzl", "bridge_tiles", "nbi_record", "osm_extract", "spans")
 
 # Every bridge of the map over the box of the `bay_area` terrain but the
 # landmarks', as a deck each: what the map, the terrain the page draws,
@@ -25,7 +25,7 @@ spans(
         "@noaa_lidar//:sf_bay_2025_bridges",
     ],
     cable_spans = "cable_spans.json",
-    profiles = [":golden_gate_profile", ":bay_west_profile", ":bay_east_profile", ":san_mateo_east.profile.json", ":san_mateo_west.profile.json"],
+    profiles = [":richmond.upper.json", ":richmond.lower.json", ":golden_gate_profile", ":bay_west_profile", ":bay_east_profile", ":san_mateo_east.profile.json", ":san_mateo_west.profile.json"],
     survey = "sf_bay_2025",
     terrain = "//assets/terrain:bay_area",
     year = 2025,
@@ -67,8 +67,10 @@ rust_test(
         ":bridges",
         ":report",
         ":summaries",
+        "//assets/landmarks:richmond_truss",
         ":san_mateo_check_survey",
         ":san_mateo.lights.json",
+        ":richmond.lights.json",
         "@geoids//:geoid18",
         "//assets/geoid:egm2008",
         "//assets/roads",
@@ -151,5 +153,32 @@ genrule(
     tools = ["//surveyor:surveyor_girder_elevation"],
     tags = ["cpu:8"],
     cmd = "$(location //surveyor:surveyor_girder_elevation) --map $(location :san_mateo_map) --drawing $(location san_mateo.json) --shores $(location :san_mateo_shores) --geoid18 $(location @geoids//:geoid18) --profile $(location san_mateo_east.profile.json) --profile $(location san_mateo_west.profile.json) --lights $(location san_mateo.lights.json)",
+    visibility = ["//visibility:public"],
+)
+
+osm_extract(name = "richmond_map")
+nbi_record(name = "richmond_inventory", src = "@fhwa_nbi//:ca", structure = "28 0100", year = 2025)
+
+[
+    genrule(
+        name = name,
+        srcs = [":richmond_map", tiles, "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+        outs = [name + ".json"],
+        tools = ["//surveyor:surveyor_cable_deck"],
+        cmd = "$(location //surveyor:surveyor_cable_deck) --map $(location :richmond_map) --axis 24315544 --parallel-axis 393623386,746089094,12181069,1142383760 --ways 24315544 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ " + extra + " $(locations %s)" % tiles,
+        tags = ["cpu:8"],
+    )
+    for name, tiles, extra in [
+        ("richmond_shell", "@noaa_lidar//:golden_2010_richmond", "--section-half-width 32"),
+        ("richmond_shore", "@noaa_lidar//:sf_bay_2025_richmond", "--section-half-width 32 --pole-class 90"),
+    ]
+]
+
+genrule(
+    name = "richmond_elevation",
+    srcs = ["richmond.json", ":richmond_map", ":richmond_inventory", ":richmond_shell", ":richmond_shore", "@geoids//:geoid18"],
+    outs = ["richmond.lower.json", "richmond.upper.json", "richmond.truss.json", "richmond.lights.json"],
+    tools = ["//surveyor:surveyor_through_truss"],
+    cmd = "$(location //surveyor:surveyor_through_truss) --map $(location :richmond_map) --inventory $(location :richmond_inventory) --drawing $(location richmond.json) --survey $(location :richmond_shell) --shore $(location :richmond_shore) --geoid18 $(location @geoids//:geoid18) --lower $(location richmond.lower.json) --upper $(location richmond.upper.json) --truss $(location richmond.truss.json) --lights $(location richmond.lights.json)",
     visibility = ["//visibility:public"],
 )

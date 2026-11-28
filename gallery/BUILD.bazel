@@ -1147,6 +1147,18 @@ name = "golden-gate-marine",
             time = "20:00:00.23",
             camera = "cockpit",
         ),
+        scene(
+            name = "richmond-san-rafael",
+            title = "Richmond–San Rafael Bridge from the south",
+            about = "The two cantilever crossings and the lower connecting truss above San Pablo Bay.",
+            lat = 37.9259,
+            lon = -122.4370,
+            agl = 28,
+            heading = 6,
+            pitch = 1,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

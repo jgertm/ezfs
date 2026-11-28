@@ -1,0 +1,15 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+rust_library(
+    name = "truss",
+    srcs = ["lib.rs"],
+    edition = "2024",
+    crate_name = "truss",
+    deps = ["//landmark/format", "//landmark/gantry", "@crates//:glam", "@crates//:serde"],
+)
+rust_binary(
+    name = "modeller_trusses",
+    srcs = ["main.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":truss", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)

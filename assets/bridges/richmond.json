@@ -1,0 +1,56 @@
+{
+  "name": "Richmond\u2013San Rafael Bridge",
+  "lower": 24315544,
+  "upper": 12181069,
+  "registration": [
+    37.9351944444,
+    -122.4446111111
+  ],
+  "channel_ft": 1070,
+  "approach_bay_ft": 289,
+  "regular_bays": [
+    14,
+    10,
+    12
+  ],
+  "panels": 10,
+  "portal_width_ft": 42,
+  "width_basis": "Width of the Caltrans 42 ft portal. Member faces use one twentieth of the opening, representative at flight distance.",
+  "mhw_navd88_m": 1.661,
+  "clearances_ft": [
+    185,
+    135
+  ],
+  "sources": [
+    "OSM mapped I-580 carriageways; USCG Light List 5628 Richmond-San Rafael Bridge RACON",
+    "Caltrans Bridge Design Practice, section 20.2.8.8 (2022), channel and connecting spans, portal width and panel count: https://dot.ca.gov/-/media/dot-media/programs/engineering/documents/bridge-design-practices/202210bdpchapter202seismicdesignofsteelbridgesa11y.pdf",
+    "Toll Bridge Program Oversight Committee, October 2006 p. 50, elevation piers 19-33, 33-36, 36-46, 46-49, 49-61: https://files.mtc.ca.gov/library/pub/25020_2006_10.pdf",
+    "NOAA Coast Pilot 7, Chapter 7, San Pablo Bay: https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_WEB.pdf",
+    "NOAA Richmond station 9414863, 1983-2001 MHW 5.189 m, NAVD88 3.528 m: https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414863/datums.json?units=metric",
+    "2010 Golden Gate lidar and 2025 San Francisco Bay-Delta lidar, NOAA Digital Coast; FHWA National Bridge Inventory 2025, structure 28 0100",
+    "Roadway fixture approximated by published 250 W sodium zonal photometry. The 2010 survey resolves repeated approach standards and the 2025 survey classifies light poles and deck. Channel indications follow 33 CFR 118.65."
+  ],
+  "fixture": {
+    "kind": "zonal_roadway",
+    "flux": [
+      2852,
+      9051.5,
+      5563.5,
+      290,
+      166.5,
+      662
+    ],
+    "kelvin": 1887
+  },
+  "channel_widths_ft": [
+    1000,
+    970
+  ],
+  "upper_axis": [
+    393623386,
+    746089094,
+    12181069,
+    1142383760
+  ],
+  "roadway_width_ft": 36
+}
