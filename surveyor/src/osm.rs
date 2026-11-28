@@ -9,95 +9,227 @@ use landmark::osm::{ATTRIBUTION, Bounds, Extract, Kind, Member, Node, Relation, 
 use osmpbf::{Element, RelMemberType};
 use serde::Serialize;
 
-fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
-    a.append(&mut b);
-    a
-}
-
 fn tags<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Tags {
     tags.map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
-/// Everything mapped in `bounds`: `landmark::osm` says what that is.
-/// Reads the file three times, because it holds nodes before the ways
-/// that use them and ways before the relations that use those.
-pub fn extract(path: &Path, bounds: Bounds) -> Result<Extract, String> {
-    // The nodes in the box.
-    let inside: IdSet = mapfile::gather(path, |element, out| out.extend((|element| match element {
-                Element::Node(n) if bounds.contains(n.lat(), n.lon()) => vec![n.id()],
-                Element::DenseNode(n) if bounds.contains(n.lat(), n.lon()) => vec![n.id()],
-                _ => Vec::new(),
-            })(element)))?
-        .into_iter()
-        .collect();
+/// Inflate the regional PBF once. Keep the decoded blocks until the ways
+/// identify all the nodes they need, including nodes outside every box.
+/// A node or way can belong to several overlapping extracts.
+pub fn extracts(path: &Path, boxes: &[Bounds]) -> Result<Vec<Extract>, String> {
+    use laps::ids::IdMap;
+    use osmpbf::{BlobDecode, BlobReader};
+    let blobs = BlobReader::from_path(path)
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let decoded = laps::parallel::map(&blobs, |_, b| {
+        Ok::<_,String>(match b.decode().map_err(|e| e.to_string())? {
+            BlobDecode::OsmHeader(h) => (h.osmosis_replication_timestamp(), None),
+            BlobDecode::OsmData(block) => (None, Some(block)),
+            _ => (None, None),
+        })
+    }).into_iter().collect::<Result<Vec<_>,_>>()?;
+    drop(blobs);
+    let timestamp=decoded.iter().find_map(|(stamp,_)| *stamp).ok_or("OSM header lacks snapshot time")?;
+    let snapshot=mapfile::iso8601(timestamp);
+    let blocks:Vec<_>=decoded.into_iter().filter_map(|(_,block)|block).collect();
+    laps::lap("read and inflate regional OSM blocks");
 
-    // The ways through them, and the relations of either.
-    let mut ways: Vec<Way> = mapfile::gather(path, |element, out| out.extend((|element| match element {
-                Element::Way(w) if w.refs().any(|id| inside.contains(&id)) => vec![Way {
-                    id: w.id(),
-                    nodes: w.refs().collect(),
-                    tags: tags(w.tags()),
-                }],
-                _ => Vec::new(),
-            })(element)))?;
-    ways.sort_by_key(|w| w.id);
-    let way_ids: IdSet = ways.iter().map(|w| w.id).collect();
-    let wanted: IdSet = ways.iter().flat_map(|w| w.nodes.iter().copied()).collect();
-
-    let (mut nodes, mut relations) = mapfile::fold(
-        path,
-        || (Vec::new(), Vec::new()),
-        |element, held: &mut (Vec<Node>, Vec<Relation>)| {
-            let (mut nodes, mut relations): (Vec<Node>, Vec<Relation>) = (|element| {
-                let node = |id, lat, lon, tags: Tags| {
-                    ((inside.contains(&id) && !tags.is_empty()) || wanted.contains(&id))
-                        .then(|| Node { id, lat, lon, tags })
-                };
-                match element {
-                    Element::Node(n) => (node(n.id(), n.lat(), n.lon(), tags(n.tags())).into_iter().collect(), Vec::new()),
-                    Element::DenseNode(n) => {
-                        (node(n.id(), n.lat(), n.lon(), tags(n.tags())).into_iter().collect(), Vec::new())
+    // Latitude bands avoid testing every box against every regional node.
+    let band = |lat: f64| (lat * 16.).floor() as i32;
+    let south = boxes
+        .iter()
+        .map(|b| band(b.south))
+        .min()
+        .ok_or("no boxes")?;
+    let north = boxes.iter().map(|b| band(b.north)).max().unwrap();
+    let mut bands = vec![Vec::new(); (north - south + 1) as usize];
+    for (i, b) in boxes.iter().enumerate() {
+        for y in band(b.south)..=band(b.north) {
+            bands[(y - south) as usize].push(i);
+        }
+    }
+    let mut inside = IdMap::<Vec<usize>>::default();
+    for found in laps::parallel::map(&blocks, |_, block| {
+        let mut found = Vec::new();
+        let mut node = |id, lat, lon| {
+            if let Some(indices) = bands.get((band(lat) - south) as usize) {
+                for &i in indices {
+                    if boxes[i].contains(lat, lon) {
+                        found.push((id, i));
                     }
-                    Element::Relation(r) => {
-                        let members: Vec<Member> = r
-                            .members()
-                            .map(|m| Member {
-                                kind: match m.member_type {
-                                    RelMemberType::Node => Kind::Node,
-                                    RelMemberType::Way => Kind::Way,
-                                    RelMemberType::Relation => Kind::Relation,
-                                },
-                                id: m.member_id,
-                                role: m.role().unwrap_or_default().to_string(),
-                            })
-                            .collect();
-                        let ours = members.iter().any(|m| match m.kind {
-                            Kind::Node => inside.contains(&m.id),
-                            Kind::Way => way_ids.contains(&m.id),
-                            Kind::Relation => false,
-                        });
-                        let relation = ours.then(|| Relation { id: r.id(), members, tags: tags(r.tags()) });
-                        (Vec::new(), relation.into_iter().collect())
-                    }
-                    Element::Way(_) => (Vec::new(), Vec::new()),
                 }
-            })(element);
-            held.0.append(&mut nodes);
-            held.1.append(&mut relations);
-        },
-        |a, b| (merge(a.0, b.0), merge(a.1, b.1)),
-    )?;
-    nodes.sort_by_key(|n| n.id);
-    relations.sort_by_key(|r| r.id);
-
-    Ok(Extract {
-        attribution: ATTRIBUTION.to_string(),
-        snapshot: mapfile::snapshot_date(path)?,
-        bounds,
-        nodes,
-        ways,
-        relations,
-    })
+            }
+        };
+        for g in block.groups() {
+            for n in g.dense_nodes() {
+                node(n.id(), n.lat(), n.lon());
+            }
+            for n in g.nodes() {
+                node(n.id(), n.lat(), n.lon());
+            }
+        }
+        found
+    }) {
+        for (id, i) in found {
+            inside.entry(id).or_default().push(i);
+        }
+    }
+    laps::lap("locate nodes in map boxes");
+    let mut out: Vec<_> = boxes
+        .iter()
+        .map(|&bounds| Extract {
+            attribution: ATTRIBUTION.into(),
+            snapshot: snapshot.clone(),
+            bounds,
+            nodes: vec![],
+            ways: vec![],
+            relations: vec![],
+        })
+        .collect();
+    let mut wanted = IdMap::<Vec<usize>>::default();
+    let mut way_ids = IdMap::<Vec<usize>>::default();
+    for found in laps::parallel::map(&blocks, |_, block| {
+        let mut found = Vec::new();
+        let mut owners = Vec::new();
+        for g in block.groups() {
+            for w in g.ways() {
+                owners.clear();
+                for id in w.refs() {
+                    if let Some(indices) = inside.get(&id) {
+                        for i in indices {
+                            if !owners.contains(i) {
+                                owners.push(*i);
+                            }
+                        }
+                    }
+                }
+                if !owners.is_empty() {
+                    found.push((
+                        owners.clone(),
+                        Way {
+                            id: w.id(),
+                            nodes: w.refs().collect(),
+                            tags: tags(w.tags()),
+                        },
+                    ));
+                }
+            }
+        }
+        found
+    }) {
+        for (owners, w) in found {
+            for &i in &owners {
+                for n in &w.nodes {
+                    let target = wanted.entry(*n).or_default();
+                    if !target.contains(&i) {
+                        target.push(i);
+                    }
+                }
+                out[i].ways.push(w.clone());
+            }
+            way_ids.insert(w.id, owners);
+        }
+    }
+    laps::lap("select complete ways for the extracts");
+    for (nodes, relations) in laps::parallel::map(&blocks, |_, block| {
+        let mut nodes = Vec::new();
+        let mut relations = Vec::new();
+        let mut node = |id, lat, lon, attrs: Tags| {
+            let mut owners = wanted.get(&id).cloned().unwrap_or_default();
+            if !attrs.is_empty() {
+                if let Some(indices) = inside.get(&id) {
+                    for &i in indices {
+                        if !owners.contains(&i) {
+                            owners.push(i);
+                        }
+                    }
+                }
+            }
+            if !owners.is_empty() {
+                nodes.push((
+                    owners,
+                    Node {
+                        id,
+                        lat,
+                        lon,
+                        tags: attrs,
+                    },
+                ));
+            }
+        };
+        for g in block.groups() {
+            for n in g.dense_nodes() {
+                if wanted.contains_key(&n.id()) || inside.contains_key(&n.id()) {
+                    node(n.id(), n.lat(), n.lon(), tags(n.tags()));
+                }
+            }
+            for n in g.nodes() {
+                if wanted.contains_key(&n.id()) || inside.contains_key(&n.id()) {
+                    node(n.id(), n.lat(), n.lon(), tags(n.tags()));
+                }
+            }
+            for r in g.relations() {
+                let mut owners = Vec::new();
+                for m in r.members() {
+                    let indices = match m.member_type {
+                        RelMemberType::Node => inside.get(&m.member_id),
+                        RelMemberType::Way => way_ids.get(&m.member_id),
+                        _ => None,
+                    };
+                    if let Some(indices) = indices {
+                        for &i in indices {
+                            if !owners.contains(&i) {
+                                owners.push(i);
+                            }
+                        }
+                    }
+                }
+                if !owners.is_empty() {
+                    let members = r
+                        .members()
+                        .map(|m| Member {
+                            kind: match m.member_type {
+                                RelMemberType::Node => Kind::Node,
+                                RelMemberType::Way => Kind::Way,
+                                RelMemberType::Relation => Kind::Relation,
+                            },
+                            id: m.member_id,
+                            role: m.role().unwrap_or_default().into(),
+                        })
+                        .collect();
+                    relations.push((
+                        owners,
+                        Relation {
+                            id: r.id(),
+                            members,
+                            tags: tags(r.tags()),
+                        },
+                    ));
+                }
+            }
+        }
+        (nodes, relations)
+    }) {
+        for (owners, n) in nodes {
+            for i in owners {
+                out[i].nodes.push(n.clone());
+            }
+        }
+        for (owners, r) in relations {
+            for i in owners {
+                out[i].relations.push(r.clone());
+            }
+        }
+    }
+    for e in &mut out {
+        e.nodes.sort_by_key(|n| n.id);
+        e.ways.sort_by_key(|w| w.id);
+        e.relations.sort_by_key(|r| r.id);
+    }
+    laps::lap("complete nodes and relations");
+    Ok(out)
 }
 
 /// What a region has mapped that could be a landmark: how many nodes,

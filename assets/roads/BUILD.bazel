@@ -42,17 +42,7 @@ filegroup(
 
 # The map around Palo Alto's airport with its names, which the tiles
 # do not carry: what the test looks roads up by.
-osm_extract(
-    name = "palo_alto_map",
-    testonly = True,
-    src = "@openstreetmap//:norcal",
-    bounds = [
-        "37.435",
-        "-122.135",
-        "37.470",
-        "-122.100",
-    ],
-)
+osm_extract(name = "palo_alto_map", testonly = True)
 
 # The roads as built, read from the files the way a browser reads them.
 rust_library(

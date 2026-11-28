@@ -3324,13 +3324,20 @@ work, and `landmark/src/` documents each file):
 
 | Rule | From | Makes |
 |---|---|---|
-| `osm_extract` | the OpenStreetMap snapshot, a box | `<name>.osm.json`: everything mapped in the box, with all its tags |
+| `regional_maps`, `osm_extract` | the OpenStreetMap snapshot, all registered boxes | `<name>.osm.json`: everything mapped in the box, with all its tags |
 | `nbi_record` | a state's inventory, a structure number | `<name>.nbi.json`: the bridge's record, decoded, in metres |
 | `bridge` | an extract, the ways of the carriageways, lidar, GEOID18, a record | `<name>.bridge.json`: the bridge as measured |
 | `bridge_profile` | a bridge, another survey's lidar | `<name>.profile.json`: its deck's heights in that survey |
 | `osm_census` | the snapshot, a box | `<name>.census.json`: how much there is of each kind of landmark |
 | `girder_bridge` | a bridge | `<name>.plan.json`, `<name>.<level>.lmk` for each tolerance, `<name>.landmark.json` |
 | `landmark_index` | `girder_bridge`s | `landmarks.json`, and with it every mesh it names |
+
+The regional map action reads and inflates the Northern California PBF
+once for all boxes in `assets/landmarks/BUILD.bazel`. It locates nodes
+inside each box, gathers the whole ways that touch those nodes and then
+resolves their nodes and relations in the same decoded blocks. Each box
+has a separately hashed output. Adding a box can reuse the downstream
+actions for boxes whose contents are unchanged.
 
 **Measuring a bridge** (`surveyor/src/measure.rs`). The mapped
 carriageways say where to look, to a few metres. The lidar returns

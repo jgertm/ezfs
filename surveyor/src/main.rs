@@ -77,7 +77,17 @@ enum Command {
         lidar: Vec<PathBuf>,
     },
     #[cfg(tool_map)]
-    /// Cut everything mapped in a box out of an OpenStreetMap file.
+    /// Cut all requested boxes from the same OpenStreetMap snapshot.
+    OsmExtracts {
+        /// One south,west,north,east box per output.
+        #[arg(long, required = true)]
+        area: Vec<String>,
+        #[arg(long, required = true)]
+        out: Vec<PathBuf>,
+        osm: PathBuf,
+    },
+    #[cfg(tool_map)]
+    /// Cut one box for local inspection.
     OsmExtract {
         /// South, west, north and east edges, degrees: --bounds=37,-123,38,-122.
         #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
@@ -352,7 +362,19 @@ fn run(command: Command) -> Result<(), String> {
             write(&out, &masts::measure(name, &map, &nodes, &obstacles, &lidar, &geoid18)?)
         }
         #[cfg(tool_map)]
-        Command::OsmExtract { bounds: edges, out, osm } => write(&out, &osm::extract(&osm, bounds(&edges)?)?),
+        Command::OsmExtract { bounds: edges, out, osm } => write(&out, &osm::extracts(&osm, &[bounds(&edges)?])?[0]),
+        #[cfg(tool_map)]
+        Command::OsmExtracts { area,out,osm } => {
+            if area.len()!=out.len(){return Err("one output per map box".into());}
+            let boxes=area.iter().map(|a| {
+                let coords=a.split(',').map(|s|s.parse::<f64>().map_err(|e|e.to_string())).collect::<Result<Vec<_>,_>>()?;
+                bounds(&coords)
+            }).collect::<Result<Vec<_>,_>>()?;
+            let found=osm::extracts(&osm,&boxes)?;
+            for result in laps::parallel::map(&found, |i,e| write(&out[i],e)) {result?;}
+            laps::lap("write map extracts");
+            Ok(())
+        },
         #[cfg(tool_map)]
         Command::OsmCensus { bounds: edges, out, osm } => {
             let bounds = edges.as_deref().map(bounds).transpose()?;

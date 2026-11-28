@@ -66,7 +66,7 @@ pub fn snapshot_date(path: &Path) -> Result<String, String> {
 /// Seconds since 1970 as a date and time, UTC. The civil-from-days
 /// algorithm of Howard Hinnant, "chrono-Compatible Low-Level Date
 /// Algorithms", <https://howardhinnant.github.io/date_algorithms.html>.
-fn iso8601(seconds: i64) -> String {
+pub fn iso8601(seconds: i64) -> String {
     let (days, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

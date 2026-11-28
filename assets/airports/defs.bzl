@@ -2,8 +2,8 @@
 
 load("//landmark:defs.bzl", "aerodrome", "airport", "faa_airport", "osm_extract")
 
-def airport_landmark(name, ident, bounds, lidar, survey, taxiway_width_ft = "", beacon_obstacle = ""):
-    osm_extract(name = name + "_map", src = "@openstreetmap//:norcal", bounds = bounds)
+def airport_landmark(name, ident, lidar, survey, taxiway_width_ft = "", beacon_obstacle = ""):
+    osm_extract(name = name + "_map")
     faa_airport(name = name + "_record", src = "@faa_nasr//:apt", ident = ident)
     airport(
         name = name + "_airport",

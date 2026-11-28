@@ -6,7 +6,6 @@ load(":defs.bzl", "airport_landmark")
 airport_landmark(
     name = "kpao",
     ident = "PAO",
-    bounds = ["37.452", "-122.124", "37.469", "-122.105"],
     lidar = "@noaa_lidar//:sf_bay_2025_palo_alto",
     survey = "sf_bay_2025",
 )
@@ -20,7 +19,6 @@ airport_landmark(
     # The beacon star northeast of the terminal on FAA diagram 09219AD
     # coincides with this verified tower in the Digital Obstacle File.
     beacon_obstacle = "06-028454",
-    bounds = ["37.505", "-122.257", "37.520", "-122.243"],
     lidar = "@noaa_lidar//:sf_bay_2025_san_carlos",
     survey = "sf_bay_2025",
 )

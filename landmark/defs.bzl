@@ -8,36 +8,55 @@ def _bounds(ctx):
         fail("bounds are south, west, north, east")
     return "--bounds=" + ",".join(ctx.attr.bounds)
 
-def _osm_extract_impl(ctx):
-    out = ctx.actions.declare_file(ctx.label.name + ".osm.json")
+def _regional_maps_impl(ctx):
     args = ctx.actions.args()
-    args.add("osm-extract")
-    args.add(_bounds(ctx))
-    args.add("--out", out)
+    args.add("osm-extracts")
+    for out in ctx.outputs.outs:
+        name = out.basename.removesuffix(".osm.json")
+        args.add("--area=" + ctx.attr.boxes[name])
+        args.add("--out", out)
     args.add(ctx.file.src)
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
         inputs = [ctx.file.src],
-        outputs = [out],
+        outputs = ctx.outputs.outs,
         mnemonic = "OsmExtract",
-        progress_message = "Cutting %{label} out of OpenStreetMap",
+        progress_message = "Cutting the regional OpenStreetMap extracts",
     )
-    return [DefaultInfo(files = depset([out]))]
 
-osm_extract = rule(
-    implementation = _osm_extract_impl,
-    doc = """Everything OpenStreetMap has in a box, with all its tags: `<name>.osm.json`.
-
-Every way with a node in the box, whole, the nodes of those ways, the
-tagged nodes in the box and the relations of any of them. The result is
-a database derived from OpenStreetMap, under its Open Database License.""",
+_regional_maps = rule(
+    implementation = _regional_maps_impl,
     attrs = {
         "src": attr.label(mandatory = True, allow_single_file = [".pbf"]),
-        "bounds": attr.string_list(mandatory = True, doc = "South, west, north and east edges, degrees."),
+        "boxes": attr.string_dict(mandatory = True),
+        "outs": attr.output_list(mandatory = True),
         "_surveyor": attr.label(default = "//surveyor:surveyor_map", executable = True, cfg = "exec"),
     },
 )
+
+def regional_maps(name, src, boxes, **kwargs):
+    _regional_maps(
+        name = name,
+        src = src,
+        boxes = boxes,
+        outs = ["maps/" + key + ".osm.json" for key in sorted(boxes)],
+        **kwargs
+    )
+
+def _map_file_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".osm.json")
+    ctx.actions.symlink(output = out, target_file = ctx.file.src)
+    return [DefaultInfo(files = depset([out]))]
+
+_map_file = rule(
+    implementation = _map_file_impl,
+    attrs = {"src": attr.label(mandatory = True, allow_single_file = True)},
+)
+
+def osm_extract(name, **kwargs):
+    """Expose the regional extract at the existing package-relative path."""
+    _map_file(name = name, src = "//assets/landmarks:maps/" + name + ".osm.json", **kwargs)
 
 def _osm_census_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".census.json")
