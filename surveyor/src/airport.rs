@@ -755,12 +755,13 @@ fn roof_heights(samples: &[(f64, f64, f64)], half: [f64; 2]) -> RoofHeights {
     RoofHeights { cell: ROOF_CELL, columns, rows, heights: cells.into_iter().map(median).collect() }
 }
 
-fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>) -> Building {
+fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f64; 2]>) -> Building {
     let (centre, axis, half) = rectangle(&outline);
     let (c, a) = (DVec2::from_array(centre), DVec2::from_array(axis));
     let across = DVec2::new(-a.y, a.x);
     let reach = half[0].hypot(half[1]) + 4.0;
     let mut roof_samples = Vec::new();
+    let mut interior = Vec::new();
     let (mut ground, mut built) = (Vec::new(), Vec::new());
     let cells = (reach / grid.cell).ceil() as i64;
     for dr in -cells..=cells {
@@ -772,7 +773,17 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>) -> Building {
             let middle = DVec2::from(grid.middle(column, row));
             let (u, v) = ((middle - c).dot(a), (middle - c).dot(across));
             let outside = (u.abs() - half[0]).max(v.abs() - half[1]);
-            if let Some(height) = cell.roof() {
+            if let Some([horizontal, _]) = accuracy && outside < -grid.cell && cell.nonground_count > 0 && airport::inside(&outline, middle) {
+                let inset = horizontal + grid.cell / 2_f64.sqrt();
+                let clear = outline.iter().zip(outline.iter().cycle().skip(1)).all(|(p, q)| {
+                    let start = DVec2::from_array(*p);
+                    let side = DVec2::from_array(*q) - start;
+                    let along = ((middle - start).dot(side) / side.length_squared().max(f64::MIN_POSITIVE)).clamp(0., 1.);
+                    middle.distance(start + side * along) > inset
+                });
+                if clear { interior.push((u, v, cell.nonground_sum / f64::from(cell.nonground_count))); }
+            }
+            if let Some(height) = cell.roof().filter(|_| accuracy.is_none()) {
                 if outside < 3.0 {
                     built.push(middle);
                 }
@@ -795,8 +806,7 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>) -> Building {
     };
     // Where the lidar's building is against the mapped one: the middle
     // of its cells against the middle of the outline's area.
-    let shift = (built.len() >= 12).then(|| {
-        let seen = built.iter().fold(DVec2::ZERO, |sum, p| sum + *p) / built.len() as f64;
+    let displacement = |seen: DVec2| {
         let (mut area, mut centroid) = (0.0, DVec2::ZERO);
         for n in 0..outline.len() {
             let (p, q) = (DVec2::from_array(outline[n]), DVec2::from_array(outline[(n + 1) % outline.len()]));
@@ -804,17 +814,43 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>) -> Building {
             area += cross;
             centroid += (p + q) * cross;
         }
-        (seen - centroid / (3.0 * area)).to_array()
-    });
+        seen - centroid / (3.0 * area)
+    };
+    let shift = (built.len() >= 12).then(|| displacement(built.iter().sum::<DVec2>() / built.len() as f64).to_array());
+    let ground = median(ground);
+    let measured = match accuracy {
+        None => roof(&roof_samples, half),
+        Some([horizontal, vertical]) => {
+            let measure = || -> Result<Roof, &'static str> {
+                let ground = ground.ok_or("no ground around the footprint")?;
+                let shape = roof(&interior, half).ok_or("fewer than 12 interior cells or singular fit")?;
+                let mean = interior.iter().map(|(u,v,_)| c + a * *u + across * *v).sum::<DVec2>() / interior.len() as f64;
+                if displacement(mean).length() > horizontal { return Err("occupied-cell centroid outside horizontal accuracy"); }
+                if shape.kind == RoofKind::Other || shape.misfit > 0.15 { return Err("spread exceeds the simple roof fit"); }
+                if shape.eave <= ground + vertical { return Err("roof indistinguishable from ground"); }
+                // The fit extrapolates to the eave across the eroded boundary.
+                // Bound the vertical uncertainty from that unobserved horizontal span.
+                let inset = horizontal + grid.cell / 2_f64.sqrt();
+                let slope = (shape.top-shape.eave) / half[0].min(half[1]);
+                if slope * inset > vertical { return Err("edge extrapolation exceeds vertical accuracy"); }
+                Ok(shape)
+            };
+            match measure() {
+                Ok(shape) => Some(shape),
+                Err(reason) => { eprintln!("building way {}: roof rejected: {reason}", way.id); None }
+            }
+        }
+    };
     Building {
         way: way.id,
         kind,
         name: tag("name"),
-        roof: roof(&roof_samples, half),
+        roof: measured,
+        unclassified_roof: accuracy.is_some(),
         centre,
         axis,
         half,
-        ground: median(ground),
+        ground,
         shift,
         mapped_height: tag("height").and_then(|h| h.trim_end_matches(" m").parse().ok()),
         outline,
@@ -860,6 +896,7 @@ pub struct Given<'a> {
     pub geoid18: &'a Source,
     pub survey: String,
     pub taxiway_width: Option<f64>,
+    pub roof_accuracy: Option<[f64; 2]>,
     pub beacon: Option<crate::dof::Obstacle>,
 }
 
@@ -889,7 +926,7 @@ fn aerodrome<'a>(extract: &'a Extract, facility: &Facility) -> Option<&'a Way> {
 }
 
 pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: String, returns: u64) -> Result<Airport, String> {
-    let Given { facility, extract, geoid18, survey: survey_name, taxiway_width, beacon } = given;
+    let Given { facility, extract, geoid18, survey: survey_name, taxiway_width, beacon, roof_accuracy } = given;
     let height = reference.height;
     let boundary = aerodrome(extract, &facility).map(|way| way_line(extract, &plan, way, height)).transpose()?.and_then(outline);
     let mut runways = runways(&facility, &plan, geoid18)?;
@@ -986,7 +1023,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         .filter(|way| way.tags.get("building").is_some_and(|v| v != "no"))
         .filter_map(|way| Some((way, outline(way_line(extract, &plan, way, height).ok()?)?)))
         .filter(|(_, outline)| outline.iter().all(|p| within(DVec2::from_array(*p))))
-        .map(|(way, outline)| building(grid, way, outline))
+        .map(|(way, outline)| building(grid, way, outline, roof_accuracy))
         .collect();
 
     // A beacon or a wind cone may stand just outside the mapped outline.

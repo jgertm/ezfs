@@ -223,6 +223,8 @@ def _airport_impl(ctx):
     args.add("--osm", ctx.file.osm)
     args.add("--geoid18", ctx.file.geoid18)
     args.add("--survey", ctx.attr.survey)
+    if ctx.attr.unclassified_roof_accuracy:
+        args.add_all("--unclassified-roof-accuracy", ctx.attr.unclassified_roof_accuracy)
     if ctx.attr.taxiway_width_ft:
         args.add("--taxiway-width-ft", ctx.attr.taxiway_width_ft)
     if ctx.file.obstacles:
@@ -249,6 +251,7 @@ and how tall the buildings are, the map where the taxiways, buildings
 and fixed objects are. The lidar must be in NAD 83(2011) with NAVD 88
 heights by GEOID18.""",
     attrs = {
+        "unclassified_roof_accuracy": attr.string_list(doc = "Horizontal 95% error and vertical RMSE in metres, for surveys without building labels."),
         "taxiway_width_ft": attr.string(),
         "beacon_obstacle": attr.string(),
         "obstacles": attr.label(allow_single_file = True),

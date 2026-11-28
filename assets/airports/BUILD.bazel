@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "airport_heights", "lidar_pictures")
+load("//landmark:defs.bzl", "airport", "airport_heights", "lidar_pictures")
 
 load(":defs.bzl", "airport_landmark")
 
@@ -138,4 +138,31 @@ rust_test(
     data = [":ksql_airport", ":ksql_plan", ":ksql_pavement", "//assets/landmarks", "//assets/roads"],
     edition = "2024",
     deps = ["//assets/roads:built", "//geodesy", "//landmark", "//lights", "//road", "//terrain", "@crates//:glam"],
+)
+
+# Cross-check against the classified survey, masking the building labels.
+[
+    airport(
+        name = name + "_unclassified",
+        geoid18 = "@geoids//:geoid18",
+        lidar = [lidar],
+        osm = ":" + name + "_map",
+        record = ":" + name + "_record",
+        survey = "sf_bay_2025",
+        unclassified_roof_accuracy = ["0.22", "0.0345"],
+        tags = ["cpu:8"],
+    )
+    for name, lidar in [
+        ("kpao", "@noaa_lidar//:sf_bay_2025_palo_alto"),
+        ("ksql", "@noaa_lidar//:sf_bay_2025_san_carlos"),
+    ]
+]
+
+rust_test(
+    name = "roof_comparison_test",
+    size = "small",
+    srcs = ["roof_comparison_test.rs"],
+    data = [":kpao_airport", ":kpao_unclassified", ":ksql_airport", ":ksql_unclassified"],
+    edition = "2024",
+    deps = ["//landmark"],
 )

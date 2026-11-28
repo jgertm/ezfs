@@ -200,6 +200,9 @@ enum Command {
         survey: String,
         #[arg(long)]
         out: PathBuf,
+        /// For surveys without building labels: horizontal 95% error and vertical RMSE, metres.
+        #[arg(long, num_args=2)]
+        unclassified_roof_accuracy: Option<Vec<f64>>,
         /// Published width used with mapped taxiway centrelines and apron outlines.
         #[arg(long)]
         taxiway_width_ft: Option<f64>,
@@ -476,7 +479,7 @@ fn run(command: Command) -> Result<(), String> {
         #[cfg(tool_records)]
         Command::FaaAirport { ident, base, runways, ends, out } => write(&out, &faa::facility(&base, &runways, &ends, &ident)?),
         #[cfg(tool_airport)]
-        Command::Airport { record, osm, geoid18, survey, out, lidar, taxiway_width_ft, obstacles, beacon_obstacle } => {
+        Command::Airport { record, osm, geoid18, survey, out, lidar, taxiway_width_ft, obstacles, beacon_obstacle, unclassified_roof_accuracy } => {
             let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
             let extract = Extract::from_json(&read(&osm)?)?;
             let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
@@ -502,7 +505,10 @@ fn run(command: Command) -> Result<(), String> {
             } else {
                 None
             };
+            let roof_accuracy = unclassified_roof_accuracy.map(|v| [v[0], v[1]]);
+            if roof_accuracy.is_some_and(|v| v.iter().any(|n| !n.is_finite() || *n <= 0.0)) { return Err("roof accuracies must be positive finite metres".into()); }
             let given = airport::Given {
+                roof_accuracy,
                 facility,
                 extract: &extract,
                 geoid18: &geoid,

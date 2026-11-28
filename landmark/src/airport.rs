@@ -290,6 +290,9 @@ pub struct Building {
     /// `None` where the survey has too few returns classified as
     /// building inside the outline.
     pub roof: Option<Roof>,
+    /// Measured without building-class labels in this survey.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unclassified_roof: bool,
     /// How far the lidar's building lies from the mapped outline, m,
     /// east and north: the shift that best lays one on the other.
     pub shift: Option<[f64; 2]>,

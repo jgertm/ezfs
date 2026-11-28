@@ -2151,6 +2151,22 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Roofs in unclassified lidar.** For an airport survey without a building class, the surveyor can fit the
+  same flat, shed, gabled and arched roofs to single-return non-ground
+  returns. Supply the survey's horizontal 95% accuracy and vertical RMSE
+  in metres. Half-metre cells must be wholly inside the mapped footprint
+  by the horizontal accuracy. The existing fit takes the mean height in
+  each occupied cell. At least twelve interior cells and surrounding ground
+  are required. The surveyor rejects an occupied-cell centroid displaced
+  from the footprint centroid by more than the horizontal accuracy and
+  a fit whose RMS residual exceeds 0.15 m (the existing flat-fit noise
+  threshold) or whose shape is irregular. It also rejects an eave whose
+  extrapolation across the inset could exceed the vertical RMSE and a roof
+  indistinguishable from ground. The build reports the way and reason for
+  each omission. These checks can omit real pitched roofs, small structures
+  and control towers. The classified airport surveys keep their original
+  measurements. The KPAO and KSQL comparison exercises both methods on
+  every mapped building and checks the accepted shape, eave and top.
 - **Gravity** is that of the ellipsoid, not the real earth's: no gravity
   anomalies (a few parts in ten thousand) and no deflection of the
   vertical, although sea level is the EGM2008 geoid.

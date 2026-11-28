@@ -832,7 +832,7 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         .iter()
         .filter_map(|b| {
             let (roof, ground) = (b.roof.as_ref()?, b.ground?);
-            let lidar = "returns classified as building inside the mapped outline";
+            let lidar = if b.unclassified_roof { "single non-ground returns inside the inset mapped outline" } else { "returns classified as building inside the mapped outline" };
             let hangar = b.kind == "hangar";
             let filled = crate::airport::area(&b.outline) / (4.0 * b.half[0] * b.half[1]);
             // A roof that fits no shape is drawn level, at the height
@@ -885,7 +885,8 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         not_made.push(format!("{} tie-downs as mapped: the map has their places and not which way their marks lie", airport.parking_positions.len()));
     }
     for b in airport.buildings.iter().filter(|b| b.roof.is_none() || b.ground.is_none()) {
-        not_made.push(format!("building, way {}: too few returns classified as building inside its outline", b.way));
+        let reason = if b.unclassified_roof { "no reliable roof fit to non-ground returns" } else { "too few returns classified as building inside its outline" };
+        not_made.push(format!("building, way {}: {reason}", b.way));
     }
     not_made.push("taxiway edge lines, the marks of tie-downs, signs painted on the pavement: no source has them".into());
 

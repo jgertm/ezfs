@@ -1174,9 +1174,9 @@ mod tests {
             let along = (k % 400) as f64 * length / 400.0;
             let across = ((k / 400) as f64 - 2.0) * 1.5;
             let g = deck.axis.position(along, across);
-            returns.push(lidar::Return { lat: g.lat, lon: g.lon, height: 10.0 + 0.01 * ((k * 7) % 5) as f64, class: lidar::class::BRIDGE_DECK, intensity: 0 });
+            returns.push(lidar::Return { lat: g.lat, lon: g.lon, height: 10.0 + 0.01 * ((k * 7) % 5) as f64, class: lidar::class::BRIDGE_DECK, intensity: 0, single: true });
             if (40.0..55.0).contains(&along) {
-                returns.push(lidar::Return { lat: g.lat, lon: g.lon, height: 17.0, class: lidar::class::BRIDGE_DECK, intensity: 0 });
+                returns.push(lidar::Return { lat: g.lat, lon: g.lon, height: 17.0, class: lidar::class::BRIDGE_DECK, intensity: 0, single: true });
             }
         }
         let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();

@@ -32,6 +32,8 @@ pub struct Return {
     /// How strongly the pulse came back, as the file has it: a number
     /// with no unit, comparable within one survey only.
     pub intensity: u16,
+    /// The pulse had just one return.
+    pub single: bool,
 }
 
 pub struct Survey {
@@ -117,7 +119,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
     // The returns of some points that are within reach, added to `returns`.
     let (grid, crs_ref) = (&grid, &crs);
     let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
-        for ((((x, y), z), class), intensity) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()) {
+        for (((((x, y), z), class), intensity), count) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()).zip(points.number_of_returns()) {
             if x < west || x > east || y < south || y > north || (strip && distance_squared(grid, x, y) > reach * reach) {
                 continue;
             }
@@ -134,6 +136,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
                 height: wgs.height,
                 class,
                 intensity,
+                single: count == 1,
             });
         }
         Ok(())
@@ -338,7 +341,7 @@ pub fn of_class(
             wanted(Bounds { south: c.south - 0.001, west: c.west - 0.001, north: c.north + 0.001, east: c.east + 0.001 })
         };
         let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
-            for ((((x, y), z), c), intensity) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()) {
+            for (((((x, y), z), c), intensity), count) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()).zip(points.number_of_returns()) {
                 if c != class {
                     continue;
                 }
@@ -349,7 +352,7 @@ pub fn of_class(
                 }
                 let geoid = geoid18.at(lat_d, lon_d).ok_or_else(|| describe(&format!("GEOID18 does not cover {lat_d}, {lon_d}")))?;
                 let wgs = geodesy::nad83_to_wgs84(Geodetic { lat, lon, height: z + geoid });
-                returns.push(Return { lat: wgs.lat, lon: wgs.lon, height: wgs.height, class: c, intensity });
+                returns.push(Return { lat: wgs.lat, lon: wgs.lon, height: wgs.height, class: c, intensity, single: count == 1 });
             }
             Ok(())
         };

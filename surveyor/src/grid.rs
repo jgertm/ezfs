@@ -22,6 +22,8 @@ pub struct Cell {
     pub building: u32,
     /// The sum of the buildings' returns' heights, m.
     building_height: f64,
+    pub nonground_count: u32,
+    pub nonground_sum: f64,
     /// Returns from water.
     pub water: u32,
 }
@@ -71,6 +73,10 @@ impl Grid {
             let c = &mut grid.cells[n];
             c.top = if c.returns == 0 { r.height as f32 } else { c.top.max(r.height as f32) };
             c.returns += 1;
+            if r.single && !matches!(r.class, class::GROUND | class::WATER | 10 | 20) {
+                c.nonground_count += 1;
+                c.nonground_sum += r.height;
+            }
             match r.class {
                 class::GROUND => {
                     c.ground += 1;
