@@ -2195,6 +2195,28 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Ordinary buildings** (Buildings, below). They are not obstacles: the
+  flight model's ground is the terrain alone, and an aircraft flies
+  through them. Only four level-10 tiles have them yet, over San
+  Francisco and the peninsula from Palo Alto to Cupertino. Outside the
+  few square kilometres of lidar the build has pinned, a building's
+  height is the map's, the FAA's, its levels', Microsoft's or a rule's:
+  Microsoft's are low for anything over about 12 m and none is over
+  35 m, so a mid-rise the map and the FAA do not know (most of Oakland's,
+  Berkeley's and Walnut Creek's) stands too low. Roofs other than flat,
+  gabled, hipped and pyramidal are drawn flat; a pitched roof is drawn on
+  outlines of four nearly square corners only; `min_height`, the height
+  a part of a building begins above the ground, is not read, so a part
+  stands from the ground. Towers and masts mapped as buildings (Sutro
+  Tower) are left out until a landmark draws them. Buildings the terrain
+  has over water, on piers and houseboats, are left out. Walls see the
+  whole sky: no light is baked between them, so a street canyon is too
+  bright. Lit windows are a fixed share all night. A building's light at
+  night is the land's rule for its footprint, shared out within a block
+  of the build by floor area; the ground's points beside it leave out
+  that rule's share for the footprints the map has, which for
+  Microsoft's footprints and the map's parts is not the same set.
+
 - **San Mateo–Hayward Bridge.** Lidar covers the two shore approaches.
   The channel elevation uses the local tide benchmark and the published
   navigation clearance. Vertical curves join that elevation to the shore
@@ -4401,6 +4423,148 @@ terrain of the built tiles; Embarcadero Road not drawn on the ground
 under its deck, drawn past its ends, and US 101 whole under it; grades;
 the tree's digests and budget; the structures not made, named. Two
 gallery scenes: `bridges-101-embarcadero` and `bridges-creek`.
+
+## Buildings
+
+    bazelisk build //assets/buildings:bay_area   # the tiles of buildings and their root
+    bazelisk build //assets/buildings:report     # where each block's heights came from, and what was made of it
+    bazelisk test //assets/buildings:buildings_test
+
+Every city's ordinary buildings, by rule, from data (`building/`,
+`surveyor/src/buildings.rs`, `modeller/src/buildings.rs`,
+`building/defs.bzl`). The named landmarks stand for themselves; these are
+everything else, drawn with the bridges in their one draw. For now four
+level-10 tiles: San Francisco (327, 726 and 727) and the peninsula from
+Palo Alto to Cupertino (329, 724 and 725), 487,000 buildings.
+
+**Footprints.** OpenStreetMap's buildings, outlines with courtyards and
+multipolygons, and its `building:part`s: an outline with parts in it is
+drawn as its parts (Simple 3D Buildings), each with the outline's kind,
+and a part with no height of its own has the outline's, in proportion to
+its levels where it has them. Then Microsoft's Global ML Building
+Footprints (`third_party/microsoft_buildings`, CDLA Permissive 2.0) where
+the map has none: one of Microsoft's that lies on one of the map's (its
+middle in the map's, or the map's middle in it) is left out, and gives
+the map's its height where they are one building (its middle in the
+map's, their areas within a factor of two). Left out: the ways and
+relations a landmark records as its own (`//assets/landmarks:ownership`),
+and anything whose middle is under a landmark's own coarsest shape, for a
+landmark the map has no footprint of; towers and masts the map has as
+buildings, and their parts; anything the terrain has as water at its
+middle; anything on a runway.
+
+**Heights**, the first of these a building has (`building::Basis`, which
+every building records and the report counts):
+
+1. the map's `height`;
+2. a building of the FAA's Digital Obstacle File standing in the
+   footprint, if the map has no height there, no footprint within 60 m
+   has the map's height within a tenth of it (an obstacle's place is good
+   to tens of feet, and may fall in a neighbour's podium), and the
+   footprint's levels, if any, put its walls between half and twice it;
+3. lidar: the 90th percentile of a survey's building returns inside the
+   outline over the median of its ground returns 2 to 15 m outside it,
+   both in the same survey, so that the height does not depend on the
+   survey's vertical datum; the 2025 survey's tiles the build has pinned;
+4. the map's `building:levels`, times a storey of CTBUH's height
+   calculator (3.9 m for offices, shops and the like, 3.1 m for homes),
+   and a metre of parapet on a flat roof;
+5. Microsoft's estimate, as it is under 12 m, and as no more than a floor
+   over it (`rules::TRUSTED`: against the map's heights in San Francisco,
+   which came from the city's lidar, Microsoft's are 0.9 m low under
+   10 m, 4 m low from 10 to 20, 12 m low from 20 to 40, and lower the
+   taller, `buildings_test` holds that);
+6. a rule: the kind's usual storeys, a choice (`rules::storeys`).
+
+A measured height is to the top: a pitched roof's rise, the map's or 6 in
+12 over half the short side, comes off it for the eaves. The foot is the
+lowest of the finest terrain under the corners and the middle. In San
+Francisco's tile: 134,000 from the map, 52,000 Microsoft's, 30,000 by the
+rule, 1,300 by levels, 63 the FAA's, 122 the lidar's.
+
+**The skyline**, against "List of tallest buildings in San Francisco"
+(Wikipedia, read 2026-11-28; architectural heights): the twenty tallest
+but the Salesforce Tower, a landmark, stand within 1% of it but four.
+One Rincon Hill's south tower is 195 m where the list has 184.4 (+5.7%),
+the map's own height; One Front Street 171 for 164 (+4.3%) and First
+Market Tower 169 for 161.2 (+4.8%), the map's; One Sansome Street 171
+for 168 (+1.8%). Every one from the map (`the_skyline_stands_at_its_published_heights`).
+
+**Levels of detail** (`building::lod`). A tree of tiles of the terrain's
+addresses, levels 10 to 16, each a quarter of its parent; a tile is drawn
+where its tolerance is no more than a pixel at its nearest point, as the
+bridges' are, and holds what is filed under it by the middle of its
+outline:
+
+| Level | Tile | Tolerance | A building is |
+|---|---|---|---|
+| 16 | 300 m | 0.4 m | its outline to 0.4 m, its roof as the map has it |
+| 15 | 600 m | 0.8 m | its outline to 0.8 m, its roof |
+| 14 | 1.2 km | 1.6 m | to 1.6 m, a pitched roof flat halfway up its rise |
+| 13 to 11 | 2.4 to 9.8 km | 3.2 to 12.8 m | a block |
+| 10 | 20 km | 25.6 m | a block, if at least a quarter of the tolerance high |
+
+The tolerance halves with the tile's side, so that a tile is about as
+many tolerances across as the picture is pixels high where it is first
+drawn: with a fixed tile and finer tolerances most of a tile was finer
+than the picture needed, and the scenes over cities four times over their
+budget of triangles. A **block** is buildings no further apart than twice
+the tolerance with every top within the tolerance of the block's, the
+mean of its members' by area: their outlines filled onto cells of a
+quarter of the tolerance, gaps closed, and traced (`shape::merge`); every
+point within the tolerance of a member. A tower stands alone above the
+houses round it. A level's blocks are made from the level below's.
+Only levels 15 and 16, drawn within 1.1 km, cast shadows, into the three
+cascades the bridges cast into (to 900 m).
+
+**Tiles** (`building::tile` has the format). A building is an outline in
+corners of an eighth of the tolerance, varints, a fan where it is convex
+and its roof's triangles where it is not, its heights and its light; the
+page makes its walls, roof and windows (`building::mesh`), its corners
+shared, each face's normal worked out where it is drawn. The four tiles:
+
+| Level | Tiles | Buildings | Triangles | Bytes |
+|---|---|---|---|---|
+| 10 | 4 | 2,548 | 138,365 | 0.3 MB |
+| 11 | 16 | 17,084 | 600,968 | 1.1 MB |
+| 12 | 62 | 48,348 | 1,652,623 | 2.9 MB |
+| 13 | 207 | 111,760 | 3,782,346 | 6.3 MB |
+| 14 | 679 | 487,745 | 7,558,129 | 16.2 MB |
+| 15 | 2,340 | 487,745 | 9,723,110 | 20.8 MB |
+| 16 | 8,090 | 487,745 | 11,546,873 | 24.5 MB |
+| all | 11,398 | | 35,002,414 | 72.0 MB |
+
+and the region's 3.6 million buildings would be about seven times that, some 530 MB, the terrain's 230 MB and the roads' 283 MB beside it: most of it levels 14 to 16, which a view fetches only near the camera. The build: one read of the
+map for every block (11 s), each of Microsoft's files (under 10 s), then
+each block's heights (12 to 37 s, most of it the lidar) and tiles (under
+10 s); an edit to the generator, `building::lod` or `mesh`, makes the
+tiles again and nothing else.
+
+**Look.** Walls and roofs of the albedos of T. R. Oke's "Boundary Layer
+Climates" (table 8.2) by kind, varied a quarter either way by `noise` of
+the building's place (`BUILDING_LOOK`); windows a box-filtered grid of
+panes a storey high and 3 m apart, glass where they are, by kind; lit by
+the sun and the sky and in the shadows as landmarks are.
+
+**At night** the land's light (Night) is, for buildings, the light of
+their footprints by kind. The grid of each tile of roads carries that
+share apart. Within 8 km of the camera, fading out by 12 km, as far as
+blocks are drawn, the buildings send it out of their windows, a block's
+light shared among its buildings by floor area, a share of the panes lit
+by `noise` (`BUILDING_WINDOWS`); and the ground's points leave it out
+where the page draws buildings (`road::grid::BUILDINGS_WORD`). Beyond,
+the ground's points carry it as before, so the satellite's check of the
+totals and the sky's glow are unchanged.
+
+**Tests** (`assets/buildings/buildings_test.rs`): the skyline; Microsoft's
+heights against the map's; each of Palo Alto, Cupertino, Daly City and
+Mountain View, bounded as the map bounds it, with a building for every
+detached house the American Community Survey counts (2020-2024, table
+B25024: 25,807 for 16,814, 17,845 for 12,765, 26,343 for 17,711, 21,288
+for 10,584); nothing on water or a runway, every foot on the terrain; the
+Salesforce Tower standing once; every height's basis; the tree's digests
+and budget. Two gallery scenes besides the others that show them:
+`downtown-san-francisco` and `downtown-san-francisco-night`.
 
 ## Night
 
