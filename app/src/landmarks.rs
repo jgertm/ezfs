@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use landmark::index::{self, FLAT_ENOUGH, Index};
-use landmark::mesh::{Model, paint};
+use landmark::mesh::{PlacedLevel, paint};
 use wasm_bindgen::JsValue;
 
 use crate::assets;
@@ -158,12 +158,16 @@ impl Landmarks {
 }
 
 /// A mesh as the renderer takes it.
-fn mesh(model: &Model) -> Result<render::landmark::Mesh, String> {
-    let mesh = model.mesh();
+fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
+    let mesh = level.model.mesh();
     if mesh.lines.len() > render::landmark::MAX_LINES {
         return Err(format!("{} lines; the renderer draws {}", mesh.lines.len(), render::landmark::MAX_LINES));
     }
     Ok(render::landmark::Mesh {
+        placements: level.placements.iter().enumerate().map(|(n, p)| render::landmark::Placement {
+            translation: p.translation.to_array(), rotation: p.rotation.to_array(),
+            scale: p.scale.to_array(), ordinal: n as u32,
+        }).collect(),
         origin: mesh.origin,
         vertices: mesh
             .vertices
@@ -204,7 +208,7 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
     };
     let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
-    let model = Model::decode(&bytes).map_err(|e| error(&e))?;
+    let model = PlacedLevel::decode(&bytes).map_err(|e| error(&e))?;
     let mesh = mesh(&model).map_err(|e| error(&e))?;
     landmarks.borrow_mut().arrived.push((level, mesh));
     Ok(())

@@ -59,7 +59,12 @@ fn landmark_up(position: vec3f) -> vec3f {
 }
 
 @vertex
+#if PLACED
+fn vs(raw: VsIn, p: Placement) -> VsOut {
+    let in = placed_vertex(raw, p);
+#else
 fn vs(in: VsIn) -> VsOut {
+#endif
     let tag = in.material >> 8u;
     var position = in.position + landmark_offset(tag);
     let middle = position - from_middle(in);

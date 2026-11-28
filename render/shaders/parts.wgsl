@@ -91,6 +91,31 @@ struct VsIn {
     @location(6) material: u32,
 }
 
+#if PLACED
+struct Placement {
+    @location(7) translation: vec3f,
+    @location(8) ordinal: u32,
+    @location(9) rotation: vec4f,
+    @location(10) scale: vec3f,
+}
+
+fn placed_rotate(q: vec4f, v: vec3f) -> vec3f {
+    let t = 2.0 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+fn placed_vertex(raw: VsIn, p: Placement) -> VsIn {
+    if p.scale.x == 0.0 { return raw; }
+    var v = raw;
+    v.position = p.translation + placed_rotate(p.rotation, p.scale * raw.position);
+    v.reach_right = placed_rotate(p.rotation, p.scale * raw.reach_right);
+    v.reach_up = placed_rotate(p.rotation, p.scale * raw.reach_up);
+    v.normal_light = vec4f(normalize(placed_rotate(p.rotation, raw.normal_light.xyz / p.scale)), raw.normal_light.w);
+    v.place.z *= length(p.scale * part_axis(raw));
+    return v;
+}
+#endif
+
 // The vertex's place in its cross-section, from the middle of it.
 fn from_middle(in: VsIn) -> vec3f {
     return in.place.x * in.reach_right + in.place.y * in.reach_up;

@@ -23,7 +23,13 @@ struct ShadowOut {
 const WHOLE = 0.999;
 
 @vertex
+#if PLACED
+fn vs(raw: VsIn, p: Placement, @builtin(instance_index) instance: u32) -> ShadowOut {
+    let in = placed_vertex(raw, p);
+    let cascade = instance - p.ordinal;
+#else
 fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
+#endif
     let sight = -frame.sun_dir.xyz;
     let aside = normalize(cross(sight, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)));
     let w = widened(in, sight, cascades.cascades[cascade].texel.x, aside);

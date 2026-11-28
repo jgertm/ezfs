@@ -87,7 +87,16 @@
 //! | 4 a vertex | if `shaped`, after each ring: `u`, `v` as i16 / 32767 for each vertex of the template |
 //! | 1 a vertex | if `seen`, after that: `sky` u8 / 255 for each vertex of the template |
 //!
-//! A reader refuses a file that does not begin `LMK1`. What `Model`
+//! A placed level begins `LMK2`. Its eight-byte envelope is the same.
+//! Its inflated body starts with the number of placements (u32, at least
+//! one), followed by 40 bytes per placement: translation (three f32 metres
+//! relative to the common ECEF origin), unit rotation quaternion (xyzw,
+//! four f32), and positive scale along each prototype axis (three f32).
+//! The remaining bytes are exactly one LMK1 body. The vertex goes through
+//! scale, rotation and translation, in that order. The index bounds contain
+//! all copies. LMK1 continues to mean one untransformed mesh.
+//!
+//! What `Model`
 //! holds is what the file holds: `decode(encode(m))` is `m` as the
 //! file's numbers round it, and `Model::rounded` is that without the
 //! bytes.
@@ -227,6 +236,80 @@ pub struct Model {
     pub sweeps: Vec<Sweep>,
 }
 
+/// An affine placement of a level's prototype about its local origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub translation: Vec3,
+    pub rotation: glam::Quat,
+    pub scale: Vec3,
+}
+
+impl Placement {
+    pub fn point(self, local: Vec3) -> Vec3 {
+        self.translation + self.rotation * (self.scale * local)
+    }
+
+    fn valid(self) -> bool {
+        self.translation.is_finite() && self.rotation.is_finite()
+            && (self.rotation.length_squared() - 1.).abs() < 1e-4
+            && self.scale.is_finite() && self.scale.min_element() > 0.
+    }
+}
+
+/// The complete downloadable level. A shared prototype is expanded into
+/// vertices only once, regardless of the number of placements.
+pub struct PlacedLevel {
+    pub model: Model,
+    /// Empty for the original single-mesh representation.
+    pub placements: Vec<Placement>,
+}
+
+impl PlacedLevel {
+    pub fn encode(&self) -> Result<Vec<u8>, String> {
+        if self.placements.is_empty() {
+            return Ok(self.model.encode());
+        }
+        if self.placements.iter().any(|p| !p.valid()) {
+            return Err("invalid landmark placement".into());
+        }
+        let mut body = u32::try_from(self.placements.len())
+            .map_err(|_| "too many landmark placements")?.to_le_bytes().to_vec();
+        for p in &self.placements {
+            for v in p.translation.to_array().into_iter().chain(p.rotation.to_array()).chain(p.scale.to_array()) {
+                body.extend(v.to_le_bytes());
+            }
+        }
+        body.extend(self.model.body());
+        let mut out = b"LMK2".to_vec();
+        out.extend(u32::try_from(body.len()).map_err(|_| "landmark level too large")?.to_le_bytes());
+        out.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
+        Ok(out)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        if !bytes.starts_with(b"LMK2") {
+            return Ok(Self { model: Model::decode(bytes)?, placements: Vec::new() });
+        }
+        let body = inflated(bytes)?;
+        let mut r = Reader { bytes: &body, at: 0 };
+        let count = r.u32()? as usize;
+        if count == 0 || count > (body.len()-4)/40 {
+            return Err("invalid landmark placement count".into());
+        }
+        let mut placements = Vec::with_capacity(count);
+        for _ in 0..count {
+            let placement = Placement {
+                translation: r.vec3()?,
+                rotation: glam::Quat::from_xyzw(r.f32()?, r.f32()?, r.f32()?, r.f32()?),
+                scale: r.vec3()?,
+            };
+            if !placement.valid() { return Err("invalid landmark placement".into()); }
+            placements.push(placement);
+        }
+        Ok(Self { model: Model::from_body(&body[r.at..])?, placements })
+    }
+}
+
 /// A corner of a triangle, as the renderer takes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vertex {
@@ -335,6 +418,14 @@ fn unorm8(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
+fn inflated(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let length = u32::from_le_bytes(bytes.get(4..8).ok_or("short landmark header")?.try_into().unwrap()) as usize;
+    let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length)
+        .map_err(|e| format!("inflating: {e}"))?;
+    if body.len() != length { return Err(format!("{} bytes inflated, {length} promised", body.len())); }
+    Ok(body)
+}
+
 impl Model {
     /// The file's body, before it is deflated.
     pub(crate) fn body(&self) -> Vec<u8> {
@@ -413,11 +504,7 @@ impl Model {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
             return Err("not a landmark mesh: it does not begin LMK1".into());
         }
-        let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
-        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
-        if body.len() != length {
-            return Err(format!("{} bytes inflated, {length} promised", body.len()));
-        }
+        let body = inflated(bytes)?;
         Model::from_body(&body)
     }
 
@@ -614,6 +701,24 @@ mod tests {
         assert_eq!(back.rounded(), back);
         assert!(Model::decode(&bytes[..bytes.len() - 3]).is_err());
         assert!(Model::decode(b"LMK2\0\0\0\0").is_err());
+    }
+
+    #[test]
+    fn placements_travel_with_one_prototype() {
+        let placements = vec![
+            Placement { translation: Vec3::ZERO, rotation: glam::Quat::IDENTITY, scale: Vec3::ONE },
+            Placement { translation: Vec3::X, rotation: glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2), scale: Vec3::splat(2.) },
+        ];
+        let level = PlacedLevel { model: column(), placements: placements.clone() };
+        let file = level.encode().unwrap();
+        assert_eq!(&file[..4], b"LMK2");
+        let loaded = PlacedLevel::decode(&file).unwrap();
+        assert_eq!(loaded.placements, placements);
+        assert_eq!(loaded.model, column().rounded());
+        assert!((loaded.placements[1].point(Vec3::X) - Vec3::new(1., 2., 0.)).length() < 1e-6);
+        let ordinary = PlacedLevel { model: column(), placements: Vec::new() };
+        assert_eq!(ordinary.encode().unwrap(), column().encode());
+        assert!(PlacedLevel::decode(&file[..file.len() / 2]).is_err());
     }
 
     #[test]

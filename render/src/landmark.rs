@@ -95,8 +95,20 @@ pub struct Line {
     pub color: [f32; 3],
 }
 
+/// Instance-rate attributes. A zero scale is reserved for the original
+/// draw, whose vertex inputs pass through untouched.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct Placement {
+    pub translation: [f32; 3],
+    pub ordinal: u32,
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+}
+
 /// A landmark at one level of detail.
 pub struct Mesh {
+    pub placements: Vec<Placement>,
     pub origin: DVec3,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
