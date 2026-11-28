@@ -115,3 +115,12 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS,
 )
+
+rust_binary(
+    name = "surveyor_highrise",
+    srcs = ["src/highrise.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/highrise.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS,
+)

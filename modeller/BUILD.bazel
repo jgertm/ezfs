@@ -90,3 +90,19 @@ rust_binary(
         "@crates//:serde_json",
     ],
 )
+rust_binary(
+    name = "modeller_highrises",
+    srcs = ["highrises.rs"],
+    crate_root = "highrises.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//landmark/highrise",
+        "@crates//:serde",
+        "//laps",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
