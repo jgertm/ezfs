@@ -10,6 +10,11 @@
 //! builds once. It keeps each run's report, as the
 //! server wrote it, in a directory of parts, and times only the scenes
 //! that no part there has: a run that stops goes on where it stopped.
+//! The parts are of one build of the page, by the id stamped into it
+//! (`web/stamp.py`), which every report says: a part of another build is
+//! never kept, and is thrown away, saying so, where one is found. Parts
+//! timed before this run are said to be reused, with when they were
+//! timed, and never shown as new timings.
 //! Once every scene is timed it joins the parts into one report
 //! (`perf::join`), each run as the page measured it and nothing
 //! computed again, and writes it to `perf/`.
@@ -67,8 +72,8 @@ struct Cli {
     opt: bool,
 
     /// Where the parts are kept, one report each. By default a
-    /// directory of ~/.local/state/flightsim/bench_worker/ for the build
-    /// and the settings.
+    /// directory of ~/.local/state/flightsim/bench_worker/ for the
+    /// settings and the page's build.
     #[arg(long)]
     parts: Option<PathBuf>,
 
@@ -102,6 +107,12 @@ fn gallery_scenes() -> io::Result<Vec<String>> {
     Ok(scenes.scenes.into_iter().map(|scene| scene.name).collect())
 }
 
+/// The id of this build of the page, from `web/build.txt` in this
+/// program's runfiles: what every report of it says.
+fn this_build() -> io::Result<String> {
+    Ok(fs::read_to_string("web/build.txt")?.trim().to_string())
+}
+
 fn read_report(file: &Path) -> io::Result<perf::Report> {
     perf::parse(&fs::read(file)?).map_err(|e| io::Error::other(format!("{}: {e}", file.display())))
 }
@@ -120,9 +131,10 @@ fn kept_parts(dir: &Path) -> io::Result<Vec<(PathBuf, perf::Report)>> {
 
 /// Whether a report is of the run asked for: the page's build, the
 /// frames, the rounds and the window's size.
-fn of_this_run(report: &perf::Report, cli: &Cli) -> bool {
+fn of_this_run(report: &perf::Report, cli: &Cli, build: &str) -> bool {
     let opt = report.build.compilation_mode == "opt";
     report.host.is_some()
+        && report.build.id.as_deref() == Some(build)
         && opt == cli.opt
         && report.runs.iter().all(|run| {
             let r = &run.result;
@@ -134,7 +146,7 @@ fn of_this_run(report: &perf::Report, cli: &Cli) -> bool {
 /// Copies into `parts` every report a shard of `test` left in Bazel's
 /// test logs that is of this run and of scenes no part has yet. Says how
 /// many it kept.
-fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli) -> io::Result<usize> {
+fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str) -> io::Result<usize> {
     let logs = workspace.join(format!("bazel-testlogs/gallery/{test}"));
     let Ok(entries) = fs::read_dir(&logs) else { return Ok(0) };
     let mut kept = 0;
@@ -154,7 +166,11 @@ fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli) -> io::Result<
             if file.file_name().is_none_or(|n| n.to_string_lossy() != format!("{}.json", perf::slug(&report))) {
                 return Err(io::Error::other(format!("{}: not named as the server names a report", file.display())));
             }
-            if !of_this_run(&report, cli) {
+            if report.build.id.as_deref() != Some(build) {
+                println!("passed over {}: of build {}, not this one, {build}", file.display(), report.build.id.as_deref().unwrap_or("unknown"));
+                continue;
+            }
+            if !of_this_run(&report, cli, build) {
                 continue;
             }
             let timed: BTreeSet<String> = kept_parts(parts)?
@@ -189,6 +205,7 @@ fn main() -> io::Result<()> {
         None => all,
     };
     let (test, build) = if cli.opt { ("bench_worker_opt", "opt") } else { ("bench_worker", "own") };
+    let build_id = this_build()?;
     // The tests of the build, each a part of the scenes: BUILD.bazel.
     let tests: Vec<String> = (0..2).map(|part| format!("{test}_{part}_test")).collect();
     let parts = match &cli.parts {
@@ -197,27 +214,49 @@ fn main() -> io::Result<()> {
             let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| io::Error::other("no HOME"))?;
             let extra: String = cli.extra.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
             let settings = format!("{build}-f{}-r{}-{}x{}-{}-{extra}", cli.frames, cli.rounds, cli.width, cli.height, cli.sizes.replace(',', "+"));
-            home.join(".local/state/flightsim/bench_worker").join(settings)
+            home.join(".local/state/flightsim/bench_worker").join(settings).join(&build_id)
         }
     };
     if cli.fresh && parts.exists() {
         fs::remove_dir_all(&parts)?;
     }
     fs::create_dir_all(&parts)?;
+    // Parts of another build, found in the directory of this one: put
+    // there by hand, or by a tool from before parts were keyed by it.
+    for (file, report) in kept_parts(&parts)? {
+        if report.build.id.as_deref() != Some(build_id.as_str()) {
+            println!(
+                "discarded {}: of build {}, not this one, {build_id}",
+                file.display(),
+                report.build.id.as_deref().unwrap_or("unknown")
+            );
+            fs::remove_file(&file)?;
+        }
+    }
 
     // What an earlier run's shards timed before it stopped, unless the
     // run is to start afresh.
     let mut found = 0;
     for test in tests.iter().filter(|_| !cli.fresh) {
-        found += collect(&workspace, test, &parts, &cli)?;
+        found += collect(&workspace, test, &parts, &cli, &build_id)?;
     }
     if found > 0 {
-        println!("{found} parts kept from the test logs of a run that stopped");
+        println!("{found} parts kept from the test logs of a run of this build that stopped");
     }
+    // Every part there is now was timed before this run, by this build.
+    let reused: BTreeSet<PathBuf> = kept_parts(&parts)?.into_iter().map(|(file, _)| file).collect();
     let timed: BTreeSet<String> = kept_parts(&parts)?
         .iter()
         .flat_map(|(_, report)| report.runs.iter().map(|run| run.scene.clone()))
         .collect();
+    let already: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| timed.contains(*scene)).collect();
+    if !already.is_empty() {
+        println!(
+            "{} scenes already timed by this build ({build_id}) in an earlier run, reused, not timed again: {}",
+            already.len(),
+            already.join(", ")
+        );
+    }
     let left: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| !timed.contains(*scene)).collect();
     if !left.is_empty() {
         let targets: Vec<String> = tests.iter().map(|test| format!("//gallery:{test}")).collect();
@@ -266,7 +305,7 @@ fn main() -> io::Result<()> {
         // What every shard that finished saved, whatever the rest did.
         let mut kept = 0;
         for test in &tests {
-            kept += collect(&workspace, test, &parts, &cli)?;
+            kept += collect(&workspace, test, &parts, &cli, &build_id)?;
         }
         println!("{kept} parts kept in {}", parts.display());
         if !tested.success() {
@@ -287,7 +326,8 @@ fn main() -> io::Result<()> {
 
     let kept = kept_parts(&parts)?;
     for (file, report) in &kept {
-        println!("{}: {} runs", file.display(), report.runs.len());
+        let when = if reused.contains(file) { format!("reused, timed earlier at {}", report.time) } else { "timed now".to_string() };
+        println!("{}: {} runs, {when}", file.display(), report.runs.len());
     }
     let report = perf::join(kept.into_iter().map(|(_, report)| report).collect()).map_err(io::Error::other)?;
     let name = format!("{}.json", perf::slug(&report));

@@ -363,6 +363,10 @@ pub struct Build {
     /// Whether the page is the dev server's, with hot reload and naga
     /// (`tools/ibazel run //server`), or as shipped (`app/reload.bzl`).
     pub hot_reload: bool,
+    /// The build's id, stamped into the page (`web/stamp.py`): its code
+    /// and its data. None in a report from before it was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// A benchmark of one device: the gallery's scenes, timed.
@@ -554,7 +558,7 @@ pub(crate) mod tests {
     }
 
     pub fn build(mode: &str) -> Build {
-        Build { compilation_mode: mode.into(), opt_level: "3".into(), wasm_opt: None, hot_reload: false }
+        Build { compilation_mode: mode.into(), opt_level: "3".into(), wasm_opt: None, hot_reload: false, id: None }
     }
 
     #[test]

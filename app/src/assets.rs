@@ -31,7 +31,7 @@ pub fn on_stale(reload: impl Fn() + 'static) {
 }
 
 /// The build this page is, as stamped into it (web/stamp.py).
-fn page_build(window: &web_sys::Window) -> Option<String> {
+pub fn page_build(window: &web_sys::Window) -> Option<String> {
     let meta = window.document()?.query_selector(r#"meta[name="flightsim-build"]"#).ok()??;
     meta.get_attribute("content").filter(|b| !b.is_empty())
 }

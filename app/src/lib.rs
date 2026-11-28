@@ -1651,8 +1651,13 @@ fn show_page(document: &web_sys::Document) {
 async fn run() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
-    // Which build this is, for the tools that time it: `perf::Build`.
-    set_body(&window, "data-build", Some(BUILD));
+    // Which build this is, for the tools that time it: `perf::Build`,
+    // with the id stamped into the page where it has one.
+    let build = match assets::page_build(&window) {
+        Some(id) => format!(r#"{},"id":"{}"}}"#, &BUILD[..BUILD.len() - 1], id.chars().filter(char::is_ascii_alphanumeric).collect::<String>()),
+        None => BUILD.to_string(),
+    };
+    set_body(&window, "data-build", Some(&build));
     let canvas: HtmlCanvasElement = document
         .get_element_by_id("view")
         .ok_or("no #view canvas")?

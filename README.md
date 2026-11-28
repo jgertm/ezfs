@@ -1199,7 +1199,14 @@ that waits in the machine's queue of builds once, with every scene
 still to time, keeps each shard's report as the server wrote it as a
 part (`~/.local/state/flightsim/bench_worker/`), so that a run that
 stops goes on where it stopped, and joins the parts into one
-(`perf::join`; `--fresh` starts again). A
+(`perf::join`; `--fresh` starts again). The parts are of one build of
+the page: kept under its id (`web/build.txt`, which every report names
+in `build.id`), so a run of another build starts afresh; a part of
+another build found among them is thrown away and the tool says so, and
+a part from an earlier run of this build is listed as reused, with when
+it was timed, never as a new timing. (Before, the parts were kept by
+the settings alone, and a control run found another build's parts from
+the morning and reported them as fresh.) A
 rented machine's times still wander by a millisecond or more from one
 machine to another: compare two builds by turns on the same worker.
 

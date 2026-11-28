@@ -458,7 +458,7 @@ mod tests {
             }),
             device_pixel_ratio: 1.0,
             host: None,
-            build: perf::Build { compilation_mode: "fastbuild".into(), opt_level: "1".into(), wasm_opt: None, hot_reload: false },
+            build: perf::Build { compilation_mode: "fastbuild".into(), opt_level: "1".into(), wasm_opt: None, hot_reload: false, id: None },
             timestamp_quantum_ms: None,
             runs: vec![],
         };

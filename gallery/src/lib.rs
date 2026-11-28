@@ -1035,7 +1035,7 @@ mod tests {
             adapter: None,
             device_pixel_ratio: 1.0,
             host: None,
-            build: perf::Build { compilation_mode: "opt".into(), opt_level: "3".into(), wasm_opt: None, hot_reload: false },
+            build: perf::Build { compilation_mode: "opt".into(), opt_level: "3".into(), wasm_opt: None, hot_reload: false, id: None },
             timestamp_quantum_ms: None,
             runs: vec![
                 run("a", perf::Size::Picture, 1_000_000),

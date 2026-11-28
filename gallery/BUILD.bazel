@@ -181,8 +181,12 @@ browser_test(
 rust_binary(
     name = "bench_worker",
     srcs = ["src/bench_worker.rs"],
-    # The scenes there are: gallery/scenes.json.
-    data = [":gallery_scenes"],
+    # The scenes there are, gallery/scenes.json, and the id of the build
+    # of the page, web/build.txt, which its parts are kept by.
+    data = [
+        ":gallery_scenes",
+        "//web:build.txt",
+    ],
     edition = "2024",
     deps = [
         "//perf",

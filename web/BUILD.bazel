@@ -214,6 +214,8 @@ genrule(
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) $(execpaths :build_files)",
     tools = [":stamp"],
+    # build.txt: what //gallery:bench_worker keeps its parts by.
+    visibility = ["//gallery:__pkg__"],
 )
 
 filegroup(
