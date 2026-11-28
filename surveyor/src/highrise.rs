@@ -51,6 +51,16 @@ fn main() -> Result<(), String> {
                 .to_array()
         })
         .collect();
+    // The building outline also owns the mapped facets of its crown.
+    let mut owned = vec![way.id];
+    for part in map.ways.iter().filter(|w| w.tags.contains_key("building:part") && w.nodes.len() > 3 && w.nodes.first() == w.nodes.last()) {
+        let points = map.line(part).ok_or("incomplete building part")?;
+        let vertices = &points[..points.len()-1];
+        let middle = vertices.iter().map(|&(lat,lon)| project(Geodetic::from_degrees(lat,lon,0.)).truncate()).sum::<DVec2>() / vertices.len() as f64;
+        if inside(&polygon, middle) {
+            owned.push(part.id);
+        }
+    }
     let extent = polygon
         .iter()
         .map(|&p| DVec2::from_array(p).abs())
@@ -144,7 +154,7 @@ fn main() -> Result<(), String> {
             sections.insert(i, (crown_base, shape));
         }
     }
-    let data = serde_json::json!({"name":way.tags.get("name"),"plan":plan,"ground":base,"top":top,"crown_base":crown_base,"sections":sections,"map_credit":map.attribution,"attribution":args.attribution});
+    let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":owned,"osm_relations":[],"plan":plan,"ground":base,"top":top,"crown_base":crown_base,"sections":sections,"map_credit":map.attribution,"attribution":args.attribution});
     fs::write(
         args.out,
         serde_json::to_vec(&data).map_err(|e| e.to_string())?,

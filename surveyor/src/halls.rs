@@ -205,7 +205,7 @@ fn main() -> Result<(), String> {
         profile.insert(0, [profile[0][0] - 1., profile[0][1]]);
         parts.push(serde_json::json!({"ends":end_positions,"base":base,"section":profile,"roof_surface":args.roof_surface}));
     }
-    let data = serde_json::json!({"name":way.tags.get("name"),"map_credit":map.attribution,"attribution":args.attribution,"plan":plan,"parts":parts});
+    let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":[way.id],"osm_relations":[],"map_credit":map.attribution,"attribution":args.attribution,"plan":plan,"parts":parts});
     fs::write(
         args.out,
         serde_json::to_vec(&data).map_err(|e| e.to_string())?,

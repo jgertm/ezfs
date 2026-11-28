@@ -3352,6 +3352,15 @@ it has no lakes and stops at the border.
 
 ## Landmarks
 
+The build target `//assets/landmarks:ownership` supplies one
+`<landmark>.ownership.json` beside each generated `.landmark.json`. Each
+file has two sorted, unique lists of integer OpenStreetMap IDs, for example
+`{"osm_ways":[432712476,432712479],"osm_relations":[]}`. The regional
+buildings can exclude those elements. An owned multipolygon includes its
+relation and boundary ways. At airports the list comes from the building
+plan after roof measurement. A landmark mapped only by nodes has two
+empty lists. These files are build inputs and cost the browser zero bytes.
+
     bazelisk build //assets/landmarks:dumbarton_bridge   # the bridge as measured, JSON
     bazelisk test //assets/landmarks/...                 # each step held to the real world and to the one before
 

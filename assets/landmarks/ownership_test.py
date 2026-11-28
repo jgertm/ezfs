@@ -1,0 +1,39 @@
+"""Check the exclusion set the regional buildings receive against the mapped landmarks."""
+
+import argparse
+import json
+from pathlib import Path
+import unittest
+
+
+def ownership(name):
+    directory = "airports" if name in ("kpao", "ksql") else "landmarks"
+    return json.loads(Path(f"assets/{directory}/{name}.ownership.json").read_text())
+
+
+class OwnershipTest(unittest.TestCase):
+    def test_buildings_and_bridge_towers(self):
+        self.assertEqual(ownership("salesforce_tower")["osm_ways"], [431972186, *range(1053143796, 1053143806)])
+        self.assertEqual(ownership("cow_palace")["osm_ways"], [29397734])
+        self.assertEqual(ownership("pier80")["osm_ways"], [24311406, 288651147])
+        self.assertEqual(ownership("kgo"), {"osm_ways": [], "osm_relations": []})
+        self.assertEqual(ownership("bay_west")["osm_ways"], [432712476, 432712479])
+        self.assertTrue({1329971884, 1330832681} < set(ownership("golden_gate")["osm_ways"]))
+        self.assertIn(42127704, ownership("dumbarton")["osm_ways"])
+
+    def test_ring_and_theater(self):
+        apple = ownership("apple_park")
+        self.assertEqual(apple["osm_relations"], [5281838])
+        self.assertTrue({518136497, 353667615, 491340789, 521662177, 785258427} <= set(apple["osm_ways"]))
+        self.assertNotIn(518045633, apple["osm_ways"])  # separate fitness centre
+
+    def test_airports_only_claim_the_buildings_drawn(self):
+        for airport in ["kpao", "ksql"]:
+            plan = json.loads(Path(f"assets/airports/{airport}.plan.json").read_text())
+            self.assertEqual(ownership(airport)["osm_ways"], sorted(b["way"] for b in plan["buildings"]))
+        self.assertNotIn(1072910423, ownership("ksql")["osm_ways"])
+
+
+if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    unittest.main()

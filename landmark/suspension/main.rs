@@ -32,6 +32,8 @@ struct Args {
     lights_path: String,
     #[arg(long)]
     positions: PathBuf,
+    #[arg(long)]
+    ownership: PathBuf,
     #[arg(long, value_delimiter = ',')]
     out: Vec<PathBuf>,
     #[arg(long, value_delimiter = ',')]
@@ -89,8 +91,14 @@ struct Bridge {
     tops: Vec<f64>,
     deck: Vec<[f64; 2]>,
     parts: Vec<Member>,
+    osm_ways: std::collections::BTreeSet<i64>,
 }
 impl Bridge {
+    fn write_ownership(&self, out: &Path) -> Result<(), String> {
+        let ids = serde_json::json!({"osm_ways": self.osm_ways, "osm_relations": []});
+        write(out, ids.to_string())
+    }
+
     fn road(&self, s: f64) -> f64 {
         let i = self
             .deck
@@ -142,6 +150,7 @@ fn survey(map: &Extract, profile: Profile, d: &Dimensions) -> Result<Bridge, Str
         tops: vec![],
         deck,
         parts: vec![],
+        osm_ways: d.towers.iter().copied().collect(),
     };
     for (i, &id) in d.towers.iter().enumerate() {
         let centre = plan.of(centres[i]).truncate();
@@ -152,8 +161,17 @@ fn survey(map: &Extract, profile: Profile, d: &Dimensions) -> Result<Bridge, Str
             .iter()
             .map(|&(a, b)| plan.of(earth(a, b, 0.)).truncate().distance(centre))
             .fold(0., f64::max);
+        let footprint: Vec<_> = outline.iter().map(|&(lat, lon)| plan.of(earth(lat, lon, 0.)).truncate().to_array()).collect();
         let mut parts = vec![];
         for w in &map.ways {
+            if w.tags.contains_key("building:part") && w.nodes.len() > 3 && w.nodes.first() == w.nodes.last() {
+                let p = line(w.id)?;
+                let vertices = &p[..p.len()-1];
+                let centre = vertices.iter().map(|&(lat,lon)| plan.of(earth(lat,lon,0.)).truncate()).sum::<DVec2>() / vertices.len() as f64;
+                if landmark::airport::inside(&footprint, centre) {
+                    bridge.osm_ways.insert(w.id);
+                }
+            }
             if !w.tags.contains_key("bridge:support") || !w.tags.contains_key("height") {
                 continue;
             }
@@ -174,6 +192,7 @@ fn survey(map: &Extract, profile: Profile, d: &Dimensions) -> Result<Bridge, Str
                 v.parse::<f64>()
                     .map_err(|_| format!("invalid height on {}", w.id))
             };
+            bridge.osm_ways.insert(w.id);
             parts.push((
                 mid,
                 high - low,
@@ -439,6 +458,7 @@ fn stepped(args: Args, map: Extract, d: Dimensions) -> Result<(), String> {
     let profile: Profile =
         serde_json::from_str(&read(&args.profile)?).map_err(|e| e.to_string())?;
     let b = survey(&map, profile, &d)?;
+    b.write_ownership(&args.ownership)?;
     let mut attribution = vec![map.attribution];
     attribution.extend(d.attribution.iter().cloned());
     if d.obstacles.len() != b.towers.len() {

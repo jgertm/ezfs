@@ -8,7 +8,7 @@ use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::plan::Plan;
 use serde_json::json;
-use std::{collections::VecDeque, fs, path::PathBuf};
+use std::{collections::{BTreeSet, VecDeque}, fs, path::PathBuf};
 
 #[derive(Parser)]
 struct Cli {
@@ -64,6 +64,7 @@ fn main() -> Result<(), String> {
         DVec2::new(x, y)
     };
     let mut roofs = Vec::new();
+    let mut footprints = Vec::new();
     let mut trees = Vec::new();
     for (n, seed) in seeds.iter().enumerate() {
         // The glass theater roof is unclassified in this county survey.
@@ -147,6 +148,7 @@ fn main() -> Result<(), String> {
                 Ok([r, to_z(centre, quantile(v, 0.5)?)])
             })
             .collect::<Result<Vec<_>, String>>()?;
+        footprints.push((centre, inner, outer));
         roofs.push(json!({"xy":centre,"outer":outer,"inner":inner,"ground":to_z(centre,ground),"top":to_z(centre,top),"profile":profile}));
         if n == 0 {
             // Crown peaks within the court, separated by the radius of the first
@@ -211,11 +213,42 @@ fn main() -> Result<(), String> {
     }
     laps::lap("measure circular buildings and crowns");
     let map = landmark::osm::Extract::from_json(&fs::read_to_string(a.map).map_err(|e| e.to_string())?)?;
+    // Select whole buildings by the seed on the roof. A multipolygon
+    // includes its outer and inner ways. Select mapped roof parts only
+    // when their vertices fall on the measured roof (outside its court).
+    let mut ways = BTreeSet::new();
+    let mut relations = BTreeSet::new();
+    let mut outlines = std::collections::BTreeMap::new();
+    for way in &map.ways {
+        if way.nodes.len() < 4 || way.nodes.first() != way.nodes.last() {
+            continue;
+        }
+        let points = map.line(way).ok_or("incomplete building outline")?.into_iter()
+            .map(|(lat, lon)| plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate().to_array())
+            .collect::<Vec<_>>();
+        if way.tags.contains_key("building") && seeds.iter().any(|p| landmark::airport::inside(&points, *p)) {
+            ways.insert(way.id);
+        }
+        if way.tags.contains_key("building:part") && footprints.iter().any(|&(centre, inner, outer)| {
+            points.iter().all(|&p| (inner..=outer).contains(&centre.distance(DVec2::from_array(p))))
+        }) {
+            ways.insert(way.id);
+        }
+        outlines.insert(way.id, points);
+    }
+    for relation in map.relations.iter().filter(|r| r.tags.contains_key("building") && r.tags.get("type").is_some_and(|t| t == "multipolygon")) {
+        let contains = |role, point: DVec2| relation.members.iter().any(|m| m.kind == landmark::osm::Kind::Way && m.role == role &&
+            outlines.get(&m.id).is_some_and(|line| landmark::airport::inside(line, point)));
+        if seeds.iter().any(|&p| contains("outer", p) && !contains("inner", p)) {
+            relations.insert(relation.id);
+            ways.extend(relation.members.iter().filter(|m| m.kind == landmark::osm::Kind::Way).map(|m| m.id));
+        }
+    }
     let shore = map.line(map.way(a.pond).ok_or("missing mapped pond")?).ok_or("incomplete shore")?;
     let pond: Vec<_> = shore
         .iter()
         .map(|&(lat, lon)| plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate())
         .collect();
-    let data = json!({"name":a.name,"plan":plan,"attribution":"2020 Santa Clara County lidar, USGS and NOAA Digital Coast","roofs":roofs,"trees":trees,"pond":pond,"map_credit":map.attribution});
+    let data = json!({"name":a.name,"osm_ways":ways,"osm_relations":relations,"plan":plan,"attribution":"2020 Santa Clara County lidar, USGS and NOAA Digital Coast","roofs":roofs,"trees":trees,"pond":pond,"map_credit":map.attribution});
     fs::write(a.out, serde_json::to_vec(&data).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }

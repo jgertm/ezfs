@@ -1,3 +1,4 @@
+load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 rust_library(
@@ -52,4 +53,11 @@ rust_binary(
         "@crates//:clap",
         "@crates//:glam",
     ],
+)
+
+py_binary(
+    name = "ownership",
+    srcs = ["ownership.py"],
+    legacy_create_init = 0,
+    visibility = ["//visibility:public"],
 )

@@ -1,0 +1,32 @@
+"""Write the build-only footprint ownership beside a landmark's scene entry."""
+
+import argparse
+import json
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kind", choices=["survey", "airport", "bridge", "masts"], required=True)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    survey = json.loads(args.source.read_bytes())
+    relations = []
+    if args.kind == "airport":
+        # The model plan contains only buildings accepted by the roof survey.
+        ways = [building["way"] for building in survey["buildings"]]
+    elif args.kind == "bridge":
+        ways = [way["id"] for way in survey["ways"]]
+    elif args.kind == "masts":
+        # Each mast is mapped as a node.
+        ways = []
+    else:
+        ways = survey["osm_ways"]
+        relations = survey["osm_relations"]
+    data = {"osm_ways": sorted(set(ways)), "osm_relations": sorted(set(relations))}
+    args.out.write_text(json.dumps(data) + "\n")
+
+
+if __name__ == "__main__":
+    main()

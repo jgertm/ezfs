@@ -350,7 +350,7 @@ fn main() -> Result<(), String> {
     };
     write(
         &args.out,
-        json!({"name":data.name,"plan":plan,"attribution":data.attribution,"map_credit":map.attribution,"parts":parts,"cranes":cranes}),
+        json!({"name":data.name,"osm_ways":data.sheds,"osm_relations":[],"plan":plan,"attribution":data.attribution,"map_credit":map.attribution,"parts":parts,"cranes":cranes}),
     )?;
     write(
         &args.pavement,

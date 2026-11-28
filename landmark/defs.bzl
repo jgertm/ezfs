@@ -448,10 +448,26 @@ has the rules.""",
 LandmarkInfo = provider(
     doc = "A landmark the page can draw.",
     fields = {
+        "ownership": "Build-only OSM ways and relations drawn by this landmark.",
         "entry": "Its entry for the list of landmarks, a File.",
         "meshes": "The files its entry names: its mesh at each level of detail, and its sheet of paint if it has one.",
     },
 )
+
+def _ownership(ctx, source, kind):
+    out = ctx.actions.declare_file(ctx.label.name + ".ownership.json")
+    args = ctx.actions.args()
+    args.add("--source", source)
+    args.add("--kind", kind)
+    args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._ownership_tool,
+        arguments = [args],
+        inputs = [source],
+        outputs = [out],
+        mnemonic = "LandmarkOwnership",
+    )
+    return out
 
 def _girder_bridge_impl(ctx):
     name = ctx.label.name
@@ -482,10 +498,11 @@ def _girder_bridge_impl(ctx):
         mnemonic = "GirderBridge",
         progress_message = "Making %{label}",
     )
+    ownership = _ownership(ctx, ctx.file.bridge, "bridge")
     return [
         DefaultInfo(files = depset(meshes + [lights])),
-        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), lights = depset([lights])),
-        LandmarkInfo(entry = entry, meshes = meshes + [lights]),
+        OutputGroupInfo(ownership = depset([ownership]), plan = depset([plan]), entry = depset([entry]), lights = depset([lights])),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [lights]),
     ]
 
 girder_bridge = rule(
@@ -497,6 +514,7 @@ the description with what it leaves open filled by rules, each number
 with what it rests on; and `entry`, `<name>.landmark.json`, for
 `landmark_index`. `landmark/src/girder.rs` has the rules.""",
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
         "bridge": attr.label(mandatory = True, allow_single_file = [".json"], doc = "A `bridge`."),
         "tolerances": attr.string_list(
             # Each four times the one before: a level serves from where
@@ -538,10 +556,11 @@ def _aerodrome_impl(ctx):
         mnemonic = "Aerodrome",
         progress_message = "Making %{label}",
     )
+    ownership = _ownership(ctx, plan, "airport")
     return [
         DefaultInfo(files = depset(meshes + [runways, lights])),
-        OutputGroupInfo(plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), pavement = depset([pavement]), lights = depset([lights])),
-        LandmarkInfo(entry = entry, meshes = meshes + [lights]),
+        OutputGroupInfo(ownership = depset([ownership]), plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), pavement = depset([pavement]), lights = depset([lights])),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [lights]),
     ]
 
 aerodrome = rule(
@@ -557,6 +576,7 @@ rests on; `entry`, `<name>.landmark.json`, for `landmark_index`; and `pavement`,
 which `road_tiles` cuts into the tiles of roads, where the terrain's shader draws it.
 `landmark/src/aerodrome.rs` has the rules.""",
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
         "airport": attr.label(mandatory = True, allow_single_file = [".json"], doc = "An `airport`."),
         "tolerances": attr.string_list(
             default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
@@ -590,7 +610,10 @@ def _landmark_index_impl(ctx):
         progress_message = "Listing the landmarks of %{label}",
     )
     meshes = [mesh for landmark in landmarks for mesh in landmark.meshes]
-    return [DefaultInfo(files = depset([out, cells] + meshes))]
+    return [
+        DefaultInfo(files = depset([out, cells] + meshes)),
+        OutputGroupInfo(ownership = depset([landmark.ownership for landmark in landmarks])),
+    ]
 
 landmark_index = rule(
     implementation = _landmark_index_impl,
@@ -687,15 +710,18 @@ def _surveyed_meshes_impl(ctx):
         outputs = [entry] + meshes,
         mnemonic = ctx.attr._mnemonic,
     )
+    ownership = _ownership(ctx, ctx.file.survey, ctx.attr._ownership_kind)
     return [
         DefaultInfo(files = depset(meshes)),
-        OutputGroupInfo(entry = depset([entry])),
-        LandmarkInfo(entry = entry, meshes = meshes),
+        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry])),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes),
     ]
 
 lattice_masts = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "masts"),
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.1", "3.2"]),
         "_mnemonic": attr.string(default = "LatticeMasts"),
@@ -705,6 +731,8 @@ lattice_masts = rule(
 rotundas = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "Rotundas"),
@@ -715,6 +743,8 @@ rotundas = rule(
 highrises = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "Highrises"),
@@ -725,6 +755,8 @@ highrises = rule(
 halls = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "Halls"),
@@ -735,6 +767,8 @@ halls = rule(
 port_terminal = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "PortTerminal"),
@@ -748,6 +782,8 @@ def _suspension_impl(ctx):
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
     args = ctx.actions.args()
     lights = ctx.actions.declare_file(name + ".lights.json")
+    ownership = ctx.actions.declare_file(name + ".ownership.json")
+    args.add("--ownership", ownership)
     positions = ctx.actions.declare_file(name + ".positions.json")
     args.add("--positions", positions)
     args.add("--lights", lights)
@@ -763,13 +799,13 @@ def _suspension_impl(ctx):
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [ctx.file.map, ctx.file.profile, ctx.file.data],
-        outputs = [entry, lights, positions] + meshes,
+        outputs = [entry, lights, positions, ownership] + meshes,
         mnemonic = "SuspensionBridge",
     )
     return [
         DefaultInfo(files = depset(meshes + [lights])),
-        OutputGroupInfo(entry = depset([entry]), positions = depset([positions])),
-        LandmarkInfo(entry = entry, meshes = meshes + [lights]),
+        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry]), positions = depset([positions])),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [lights]),
     ]
 
 suspension_bridge = rule(

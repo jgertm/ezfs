@@ -189,7 +189,9 @@ pub(super) fn build(args: Args, map: Extract, d: Design) -> Result<(), String> {
         tops: caps.map(|cap| cap + crown).into(),
         deck: stations(&survey.profile),
         parts: vec![],
+        osm_ways: d.towers.into_iter().collect(),
     };
+    b.write_ownership(&args.ownership)?;
     let edge = stations(&survey.edges);
     let mut cables = Vec::new();
     let mut positions = BTreeMap::new();
