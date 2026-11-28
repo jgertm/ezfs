@@ -67,6 +67,11 @@ slow.
   is `manual`.
 - A tool made faster must make the same files: compare before and
   after. A failure is found out, not retried.
+- A build or test whose output you may want goes to a log, whole
+  (`2>&1 | tee <log>` with `pipefail`), and the log is what is read:
+  never run it again to see what a filter hid. A passing Rust test
+  hides what it prints; `--test_arg=--nocapture --test_output=all`
+  shows it.
 
 ## Running
 
