@@ -214,7 +214,7 @@ rust_binary(
     srcs = ["src/dome.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = ["//geodesy", "//landmark", "@crates//:clap", "@crates//:serde_json", "@crates//:glam"],
+    deps = ["//geodesy", "//landmark", "//landmark:ground", "@crates//:clap", "@crates//:serde_json", "@crates//:glam"],
 )
 
 rust_binary(

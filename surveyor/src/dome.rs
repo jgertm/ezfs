@@ -2,7 +2,8 @@
 use clap::Parser;
 use geodesy::Geodetic;
 use glam::DVec2;
-use landmark::{ground::Ground, osm::Extract, plan::Plan};
+use landmark::{osm::Extract, plan::Plan};
+use landmark_ground::Ground;
 use std::{fs, path::PathBuf};
 
 #[derive(Parser)]
