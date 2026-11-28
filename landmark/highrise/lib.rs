@@ -1,4 +1,6 @@
 //! A loft through radial sections measured at successive elevations.
+pub mod rectangular;
+
 use glam::DVec3;
 use landmark_format::{
     mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},

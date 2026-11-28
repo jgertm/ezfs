@@ -2321,6 +2321,12 @@ hidden in the code: the module named says the same.
   lettering and event lighting. The pale painted-metal material
   approximates the light roof in the operator’s aerial photograph.
   The base uses median nearby ground.
+- **Transamerica Pyramid.** The main facade uses a single pale quartz-concrete
+  surface. Individual windows, aluminium louvers and the open trusswork at
+  street level are unresolved. The spire has a representative steady white
+  glow. The ceremonial Crown Jewel and special-event colours are omitted
+  from the ordinary night scene. The red obstruction lights follow the FAA
+  record.
 - **Salesforce Tower.** The facade represents the curving envelope. The
   150 ft crown uses the existing emissive facade material at a steady
   luminance. The shaft uses the zinc material to approximate its metal
@@ -3846,6 +3852,26 @@ The modeller extrudes each section and retains the measured points
 needed to keep the vertical chord error within the level's tolerance.
 [NOAA Golden Gate lidar](https://www.fisheries.noaa.gov/inport/item/49640).
 
+### Transamerica Pyramid
+
+One 81,663,866-byte tile from the September 2025 Bay–Delta survey covers
+600 Montgomery Street. The roof centre is the median position of returns
+in the last metre below the cap. In 5 m elevation bands the median distance
+to the four faces measures the square envelope, on axes taken from the
+mapped shafts. The east and west shafts have separate measured end walls.
+The most populated half-metre elevation bin in each of two strips across
+each roof gives its outward slope. This avoids isolated lidar returns above
+the roof. The regional buildings read the landmark's seven owned map ways.
+
+The cap rises 259.73 m above the surrounding street. The Council on Tall
+Buildings and Urban Habitat gives 260 m to the architectural top and 195 m
+to the highest occupied floor. The upper 212 ft (64.62 m) are the aluminium
+spire. It has the soft interior light of the 2024 installation. FAA obstacle
+06-000928 supplies the red obstruction lights; the measured cap places them.
+[Building heights](https://www.skyscrapercenter.com/building/transamerica-pyramid/772),
+[spire dimension](https://ntrs.nasa.gov/api/citations/19730005703/downloads/19730005703.pdf),
+[lighting designer](https://www.lightstyleus.com/transamerica).
+
 ### Salesforce Tower
 
 The September 2025 Bay–Delta lidar covers the Financial District. The
@@ -4555,7 +4581,8 @@ but the Salesforce Tower, a landmark, stand within 1% of it but four.
 One Rincon Hill's south tower is 195 m where the list has 184.4 (+5.7%),
 the map's own height; One Front Street 171 for 164 (+4.3%) and First
 Market Tower 169 for 161.2 (+4.8%), the map's; One Sansome Street 171
-for 168 (+1.8%). Every one from the map (`the_skyline_stands_at_its_published_heights`).
+for 168 (+1.8%). The test reads the Pyramid's lidar-built landmark mesh and
+the other nineteen towers' mapped heights (`the_skyline_stands_at_its_published_heights`).
 
 **Levels of detail** (`building::lod`). A tree of tiles of the terrain's
 addresses, levels 10 to 16, each a quarter of its parent; a tile is drawn

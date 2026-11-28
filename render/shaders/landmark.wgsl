@@ -258,6 +258,9 @@ fn fs(in: VsOut) -> FsOut {
     if material == 12u {
         luminance += vec3f(12.0, 9.5, 7.0);
     }
+    // Translucent openings between aluminium louvers. The lighting designer
+    // describes a soft white internal glow. Its luminance is representative.
+    if material == 18u { luminance += vec3f(10.0); }
     let seen = luminance * in.through + in.added;
 #if COUNT
     return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));

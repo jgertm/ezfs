@@ -20,6 +20,7 @@ regional_maps(
         "pier80_map": "37.7475,-122.385,37.753,-122.375",
         "palo_alto_map": "37.435,-122.135,37.470,-122.100",
         "san_mateo_map": "37.565,-122.27,37.625,-122.145",
+        "transamerica_map": "37.7944,-122.4041,37.7969,-122.4017",
         "west_peak_map": "37.919,-122.604,37.927,-122.591",
         "salesforce_map": "37.7886,-122.3982,37.7911,-122.3955",
     },
@@ -115,6 +116,7 @@ landmark_index(
         ":kgo",
         ":apple_park",
         ":salesforce_tower",
+        ":transamerica_pyramid",
         ":cow_palace",
         ":west_peak",
         ":alcatraz_cellhouse",
@@ -142,7 +144,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
+    positions = [":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
     bounds = [
         "36.5625",
         "-123.046875",
@@ -510,4 +512,28 @@ rust_test(
     edition = "2024",
     size = "small",
     deps = ["//geodesy", "//landmark"],
+)
+
+osm_extract(name = "transamerica_map")
+
+# NASA-CR-130111, Spire Top of Transamerica Pyramid Building, 212 ft.
+# https://ntrs.nasa.gov/api/citations/19730005703/downloads/19730005703.pdf
+# OSM maps the pair of projecting shafts as one rectangle through the core.
+genrule(
+    name = "transamerica_survey",
+    srcs = [":transamerica_map", "@noaa_lidar//:sf_bay_2025_pyramid", "@geoids//:geoid18"],
+    outs = ["transamerica.survey.json", "transamerica.positions.json"],
+    tools = ["//surveyor:surveyor_highrise"],
+    cmd = "$(location //surveyor:surveyor_highrise) --map $(location :transamerica_map) --way 24222973 --shaft 136615987 --lit-crown 64.6176 --obstacle 06-000928 --positions $(location transamerica.positions.json) --geoid18 $(location @geoids//:geoid18) --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --out $(location transamerica.survey.json) $(location @noaa_lidar//:sf_bay_2025_pyramid)",
+    tags = ["cpu:8"],
+)
+highrises(name = "transamerica_pyramid", survey = ":transamerica.survey.json", tolerances = ["0.5", "3.2"], tags = ["cpu:8"])
+
+rust_test(
+    name = "transamerica_test",
+    srcs = ["transamerica_test.rs"],
+    data = [":landmarks", ":obstacles"],
+    edition = "2024",
+    size = "small",
+    deps = ["//geodesy", "//landmark", "//lights"],
 )

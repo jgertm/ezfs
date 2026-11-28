@@ -40,12 +40,16 @@ fn main() -> Result<(), String> {
         );
     }
     let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
-        let model = landmark_format::occlusion::bake(&highrise::loft(
-            array.plan,
-            &array.sections,
-            array.crown_base,
-            tolerance,
-        ));
+        let shape = match &array.shape {
+            Shape::Rectangular { solids } => {
+                highrise::rectangular::model(array.plan, solids, tolerance)?
+            }
+            Shape::Radial {
+                sections,
+                crown_base,
+            } => highrise::loft(array.plan, sections, *crown_base, tolerance),
+        };
+        let model = landmark_format::occlusion::bake(&shape);
         let bytes = model.encode();
         fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;
         let mesh = model.mesh();
@@ -105,6 +109,18 @@ struct Tower {
     plan: landmark_format::plan::Plan,
     attribution: String,
     map_credit: String,
-    crown_base: f64,
-    sections: Vec<(f64, Vec<f64>)>,
+    #[serde(flatten)]
+    shape: Shape,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Shape {
+    Rectangular {
+        solids: Vec<highrise::rectangular::Rectangular>,
+    },
+    Radial {
+        crown_base: f64,
+        sections: Vec<(f64, Vec<f64>)>,
+    },
 }

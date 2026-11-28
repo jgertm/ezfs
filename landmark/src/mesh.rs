@@ -129,9 +129,11 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 18;
+    pub const COUNT: u8 = 19;
     /// Pale, rough mineral cladding or concrete.
     pub const PALE_MASONRY: u8 = 17;
+    /// Aluminium louvers lit diffusely from inside.
+    pub const LIT_ALUMINIUM: u8 = 18;
     pub const INTERNATIONAL_ORANGE: u8 = 16;
     pub const POND: u8 = 15;
     pub const GLAZING: u8 = 12;

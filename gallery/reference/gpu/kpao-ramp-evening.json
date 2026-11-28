@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2425239,
-  "draw_calls": 258,
+  "triangles": 2425298,
+  "draw_calls": 259,
   "memory_mib": 320,
   "bytes_written": 157861896,
   "overdraw": 1.43,
-  "fragment_operations": 4881214008,
+  "fragment_operations": 4886138117,
   "shadow_triangles": 47136,
   "shadow_draw_calls": 11,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 242,
-      "triangles": 2378098,
+      "draw_calls": 243,
+      "triangles": 2378157,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -250,10 +250,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 5291,
+      "operations": 5297,
       "texture_reads": 27,
       "coverage": 0.853,
-      "work": 5554.0
+      "work": 5560.0
     },
     {
       "name": "aircraft",
@@ -274,18 +274,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1448,
+      "operations": 1453,
       "texture_reads": 12,
       "coverage": 0.045,
-      "work": 1463.0
+      "work": 1468.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1693,
+      "operations": 1698,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1856.0
+      "work": 1862.0
     },
     {
       "name": "lights",
@@ -334,7 +334,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 8.47,
-      "screen_gpu_ms": 14.62,
+      "screen_gpu_ms": 14.63,
       "screen": [
         1920,
         1080

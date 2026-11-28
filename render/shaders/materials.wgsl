@@ -180,6 +180,8 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         // The Alcatraz light station survey calls the concrete tower white.
         // A pale, rough surface with representative weathering and reflectance.
         case 17u: { return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
+        // Pale aluminium louvers; diffuse light from inside is added in landmark.wgsl.
+        case 18u: { return Surface(vec3f(0.70, 0.71, 0.72), 0.6, 0.5, 0.04); }
         case 15u: { return Surface(vec3f(0.035, 0.095, 0.09), 0.0, 0.15, 0.02); }
         case 14u: { return Surface(vec3f(0.055, 0.135, 0.04) * (1.0 + mottle), 0.0, 0.95, 0.04); }
         case MATERIAL_WINDSOCK: {

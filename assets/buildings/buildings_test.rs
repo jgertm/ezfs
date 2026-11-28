@@ -82,12 +82,27 @@ const SKYLINE: [(&str, f64, f64, f64); 20] = [
 
 #[test]
 fn the_skyline_stands_at_its_published_heights() {
+    let index = landmark::index::Index::from_json(
+        &fs::read_to_string("assets/landmarks/landmarks.json").unwrap(),
+    ).unwrap();
     let mut report = String::new();
     let mut worst: f64 = 0.0;
     for (name, lat, lon, published) in SKYLINE {
-        let b = tallest_at([lat, lon]).unwrap_or_else(|| panic!("{name}: missing"));
-        let off = (b.top() - published) / published;
-        report += &format!("{name}: {:.1} m by {:?}, published {published} m, {:+.1}%\n", b.top(), b.basis, 100.0 * off);
+        let (height, basis) = if let Some(entry) = index.landmarks.iter().find(|e| e.name == name) {
+            let plane = landmark::plan::Plan::at(geodesy::Geodetic::from_degrees(lat, lon, 0.));
+            assert!(plane.of(entry.centre()).truncate().length() < 25., "{name}: wrong site");
+            let model = fs::read(&entry.levels[0].path).unwrap();
+            let mesh = landmark::mesh::Model::decode(&model).unwrap().mesh();
+            let (low, high) = mesh.vertices.iter().map(|v| {
+                plane.of(mesh.origin + v.position.as_dvec3()).z
+            }).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+            (high - low, String::from("landmark survey"))
+        } else {
+            let b = tallest_at([lat, lon]).unwrap_or_else(|| panic!("{name}: missing"));
+            (b.top(), format!("{:?}", b.basis))
+        };
+        let off = (height - published) / published;
+        report += &format!("{name}: {height:.1} m by {basis}, published {published} m, {:+.1}%\n", 100.0 * off);
         worst = worst.max(off.abs());
     }
     eprintln!("{report}");

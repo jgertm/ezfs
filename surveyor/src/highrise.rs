@@ -1,6 +1,7 @@
 //! Measure the vertical section of a mapped building in a lidar cloud.
 mod datum;
 mod lidar;
+mod pyramidal;
 
 use clap::Parser;
 use geodesy::Geodetic;
@@ -21,6 +22,13 @@ struct Args {
     /// Published height of the illuminated crown above the facade, metres.
     #[arg(long, default_value_t = 0.)]
     lit_crown: f64,
+    /// The rectangular shaft through the upper floors of a square pyramid.
+    #[arg(long, requires_all = ["obstacle", "positions"])]
+    shaft: Option<i64>,
+    #[arg(long, requires = "shaft")]
+    obstacle: Option<String>,
+    #[arg(long, requires = "shaft")]
+    positions: Option<PathBuf>,
     #[arg(long)]
     out: PathBuf,
     #[arg(required = true)]
@@ -53,10 +61,18 @@ fn main() -> Result<(), String> {
         .collect();
     // The building outline also owns the mapped facets of its crown.
     let mut owned = vec![way.id];
-    for part in map.ways.iter().filter(|w| w.tags.contains_key("building:part") && w.nodes.len() > 3 && w.nodes.first() == w.nodes.last()) {
+    for part in map.ways.iter().filter(|w| {
+        w.tags.contains_key("building:part")
+            && w.nodes.len() > 3
+            && w.nodes.first() == w.nodes.last()
+    }) {
         let points = map.line(part).ok_or("incomplete building part")?;
-        let vertices = &points[..points.len()-1];
-        let middle = vertices.iter().map(|&(lat,lon)| project(Geodetic::from_degrees(lat,lon,0.)).truncate()).sum::<DVec2>() / vertices.len() as f64;
+        let vertices = &points[..points.len() - 1];
+        let middle = vertices
+            .iter()
+            .map(|&(lat, lon)| project(Geodetic::from_degrees(lat, lon, 0.)).truncate())
+            .sum::<DVec2>()
+            / vertices.len() as f64;
         if inside(&polygon, middle) {
             owned.push(part.id);
         }
@@ -95,6 +111,34 @@ fn main() -> Result<(), String> {
     ground.sort_unstable_by(f64::total_cmp);
     building.sort_unstable_by(|a, b| a.z.total_cmp(&b.z));
     let base = ground[ground.len() / 2];
+    if let Some(shaft_id) = args.shaft {
+        if !owned.contains(&shaft_id) {
+            return Err("shaft outside the building outline".into());
+        }
+        let shaft = map
+            .line(map.way(shaft_id).ok_or("missing shaft")?)
+            .ok_or("incomplete shaft")?;
+        let wing: Vec<_> = shaft[..shaft.len() - 1]
+            .iter()
+            .map(|&(lat, lon)| project(Geodetic::from_degrees(lat, lon, 0.)).truncate())
+            .collect();
+        let (solids, apex) = pyramidal::survey(plan, &building, base, &wing, args.lit_crown)?;
+        let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":owned,"osm_relations":[],"plan":plan,"solids":solids,"ground":base,"top":plan.of(apex).z,"lit_spire_m":args.lit_crown,"map_credit":map.attribution,"attribution":args.attribution});
+        fs::write(
+            args.out,
+            serde_json::to_vec(&data).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        let positions =
+            std::collections::BTreeMap::from([(args.obstacle.unwrap(), apex.to_array())]);
+        fs::write(
+            args.positions.unwrap(),
+            serde_json::to_vec(&positions).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        laps::lap("square facade sections, shaft roofs and spire cap");
+        return Ok(());
+    }
     let top = building[building.len() * 999 / 1000].z;
     // Take the 90th percentile of returns in each 8 m storey band and
     // each of 32 azimuth bins. Fill a missing direction from the nearest
