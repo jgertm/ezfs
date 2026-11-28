@@ -305,10 +305,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1453,
+      "operations": 1468,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1675.0
+      "work": 1690.0
     },
     {
       "name": "bridges",

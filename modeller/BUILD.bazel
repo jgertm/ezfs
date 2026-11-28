@@ -78,13 +78,15 @@ rust_binary(
 )
 rust_binary(
     name = "modeller_rotundas",
-    srcs = ["rotundas.rs"],
+    srcs = ["rotundas.rs", "terraces.rs"],
     crate_root = "rotundas.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//landmark/format",
         "//landmark/rotunda",
+        "//building",
+        "//geodesy",
         "//landmark/gantry",
         "@crates//:serde",
         "//laps",

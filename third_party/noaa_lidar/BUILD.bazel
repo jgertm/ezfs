@@ -33,6 +33,7 @@ SURVEYS = {
     "golden_2010_bay_west": ["1047", "1048", "1076"],
     "golden_2010_bridge": ["0878", "0879", "0880"],
     "golden_2010_arena": ["0977", "0978"],
+    "sf_bay_2025_palace": ["99731188", "99731208"],
     "sf_bay_2025_pyramid": ["01131168"],
     "sf_bay_2025_salesforce": ["01331148"],
     "sf_bay_2025_san_carlos": [

@@ -2195,6 +2195,13 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Palace of Fine Arts.** The rotunda has its eight open arches and the
+  colonnades follow their mapped lintels. Fluting, capitals, sculptures,
+  and trees are unresolved. The shaft widths and planter corner offsets are
+  representative. The night view approximates light reflected from the buff
+  masonry by the architectural footlights. Individual fixture positions,
+  output and the russet finish on the paired outer shafts are unresolved.
+
 - **Mount Tamalpais.** The pinned lidar surveys stop short of West Peak.
   Its skyline uses the centre and diameter of the mapped dome on the
   regional terrain. The shell uses the height-to-diameter
@@ -3767,6 +3774,32 @@ The dimensional test uses the published S57-73 replacement specification
 and a synthetic pedestal. It checks the computed mounting diameter against
 the separately specified base diameter.
 [Exterior dimensions, Annex B](https://buyandsell.gc.ca/cds/public/2022/01/18/0afb1f5e22b745f4a0dd9184055b72d8/radome_buy_sell_fr.pdf#page=30).
+
+### Palace of Fine Arts
+
+Two September 2025 Bay–Delta lidar tiles cover the Palace. The survey
+measures the dome in metre-wide radial bands and finds the eight pier
+stations in a horizontal slice of the classified building returns. The
+openings spring as semicircular arches between those piers. Raised planter
+boxes locate groups of shafts along the mapped colonnades. A separate
+landmark entry instances one shaft mesh 80 times, 24 around the rotunda
+and 56 under the flanking colonnades and pylons. The floor-to-cap height
+is 48.94 m against the National Register’s 162 ft (49.38 m). The circle
+through the pier stations is 47.51 m across, compared with 160 ft
+(48.77 m) for the whole rotunda. The dome shell itself is 33.20 m across.
+The exhibition hall follows its crescent-shaped footprint. The higher strip
+of its roof is traced from the returns in four-metre bands. The landmark
+claims the three rotunda ways, the four colonnade and pylon ways and the
+exhibition hall. The adjacent buildings stay in the regional building tiles.
+
+The lagoon is OpenStreetMap water relation 7471537. The regional terrain
+already carries its water mask, shore and islands. The landmark adds no
+second water surface. The test checks points in the lagoon and on the dry
+rotunda peninsula as well as the independent dimensions and catalog position.
+
+[National Register nomination, section 7](https://npgallery.nps.gov/GetAsset/51817f34-fdb5-4b0f-b8cd-f7561356cc1e),
+[Historic American Buildings Survey CA-1909](https://www.loc.gov/pictures/item/ca0686/),
+[footlighting described by Architectural Lighting](https://www.usmodernist.org/AL/AL-1991-04.pdf).
 
 ### Alcatraz
 

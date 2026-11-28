@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2597329,
+  "triangles": 2597412,
   "draw_calls": 258,
   "memory_mib": 331,
   "bytes_written": 157861896,
   "overdraw": 1.08,
-  "fragment_operations": 10797930245,
+  "fragment_operations": 10798483205,
   "shadow_triangles": 175572,
   "shadow_draw_calls": 9,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 244,
-      "triangles": 2421752,
+      "triangles": 2421835,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -274,10 +274,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1453,
+      "operations": 1468,
       "texture_reads": 12,
       "coverage": 0.04,
-      "work": 1549.0
+      "work": 1564.0
     },
     {
       "name": "bridges",

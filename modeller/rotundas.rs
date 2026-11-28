@@ -1,4 +1,5 @@
 //! Writes the indexed mesh levels of a campus of circular buildings.
+mod terraces;
 use clap::Parser;
 use landmark_format::index::{self, Entry, Level};
 use std::{fs, path::PathBuf};
@@ -26,50 +27,109 @@ fn main() -> Result<(), String> {
         out,
         path,
     } = Cli::parse();
-    let array: Campus = serde_json::from_slice(&fs::read(&survey).map_err(|e| format!("{}: {e}", survey.display()))?).map_err(|e| e.to_string())?;
-    if tolerances.len() != out.len() || out.len() != path.len() || tolerances[0] <= 0.0 || tolerances.windows(2).any(|w| w[1] <= w[0]) {
-        return Err("building levels need increasing positive tolerances and matching output paths".into());
+    let array: Campus = serde_json::from_slice(
+        &fs::read(&survey).map_err(|e| format!("{}: {e}", survey.display()))?,
+    )
+    .map_err(|e| e.to_string())?;
+    if tolerances.len() != out.len()
+        || out.len() != path.len()
+        || tolerances[0] <= 0.0
+        || tolerances.windows(2).any(|w| w[1] <= w[0])
+    {
+        return Err(
+            "building levels need increasing positive tolerances and matching output paths".into(),
+        );
     }
     let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
-        let model = landmark_format::occlusion::bake(&model(&array, tolerance));
-        let bytes = model.encode();
+        let mut m = model(&array, tolerance);
+        for course in &array.courses {
+            terraces::add(&mut m, array.plan, course)?;
+        }
+        for arch in &array.arches {
+            terraces::arch(&mut m, array.plan, arch)?;
+        }
+        let mut model = landmark_format::occlusion::bake(&m);
+        let mut placement_list = Vec::new();
+        if !array.columns.is_empty() {
+            let frame =
+                glam::DMat3::from_cols(array.plan.east(), array.plan.north(), array.plan.up());
+            let rotation = glam::DQuat::from_mat3(&frame).as_quat().normalize();
+            for &[x, y, z, r, h] in &array.columns {
+                placement_list.push(landmark_format::mesh::Placement {
+                    translation: (array.plan.position(DVec3::new(x, y, z)) - array.plan.origin())
+                        .as_vec3(),
+                    rotation,
+                    scale: glam::Vec3::new(r as f32, r as f32, h as f32),
+                });
+            }
+        }
+        model.origin = array.plan.origin();
+        let group = landmark_format::mesh::PlacedLevel {
+            model,
+            placements: placement_list,
+        };
+        let bytes = group.encode()?;
         fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;
-        let mesh = model.mesh();
+        let mesh = group.model.mesh();
         let level = Level {
             tolerance,
             path: path[i].clone(),
             bytes: bytes.len() as u64,
-            inflated: model.inflated_size() as u64,
+            inflated: u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64 + 8,
             digest: index::digest(&bytes),
-            triangles: mesh.indices.len() as u64 / 3,
+            triangles: mesh.indices.len() as u64 / 3 * group.placements.len().max(1) as u64,
         };
-        Ok((level, mesh))
+        Ok((level, mesh, group.placements))
     })
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?;
     laps::lap("model and bake circular buildings");
-    let (mut low, mut high) = (glam::DVec3::splat(f64::INFINITY), glam::DVec3::splat(f64::NEG_INFINITY));
-    for (_, mesh) in &results {
+    let (mut low, mut high) = (
+        glam::DVec3::splat(f64::INFINITY),
+        glam::DVec3::splat(f64::NEG_INFINITY),
+    );
+    for (_, mesh, placements) in &results {
         for v in &mesh.vertices {
-            let p = array.plan.of(mesh.origin + v.position.as_dvec3());
-            low = low.min(p);
-            high = high.max(p);
+            let mut include = |p| {
+                let local = array.plan.of(mesh.origin + p);
+                low = low.min(local);
+                high = high.max(local);
+            };
+            if placements.is_empty() {
+                include(v.position.as_dvec3());
+            } else {
+                for placement in placements {
+                    include(placement.point(v.position).as_dvec3());
+                }
+            }
         }
     }
     let centre = array.plan.position((low + high) / 2.0);
     let extent = (high - low) / 2.0;
     let radius = extent.length();
     let tile = index::owner(centre, radius);
-    let thickness = array.roofs.iter().map(|r| r.top - r.ground).chain(array.towers.iter().map(|t| t.height)).fold(0.0, f64::max);
+    let thickness = array
+        .roofs
+        .iter()
+        .map(|r| r.top - r.ground)
+        .chain(array.towers.iter().map(|t| t.height))
+        // Individual shafts disappear when their diameter falls below a pixel.
+        .chain(array.columns.iter().map(|c| 2. * c[3]))
+        .fold(0.0, f64::max);
     let entry_data = Entry {
         name: array.name,
         attribution: vec![array.attribution, array.map_credit],
         centre: centre.to_array(),
-        half: [array.plan.east() * extent.x, array.plan.north() * extent.y, array.plan.up() * extent.z].map(|v| v.to_array()),
+        half: [
+            array.plan.east() * extent.x,
+            array.plan.north() * extent.y,
+            array.plan.up() * extent.z,
+        ]
+        .map(|v| v.to_array()),
         radius,
         thickness,
         tile: [tile.level as u32, tile.x, tile.y],
-        levels: results.into_iter().map(|(level, _)| level).collect(),
+        levels: results.into_iter().map(|(level, _, _)| level).collect(),
         lights: None,
     };
     let mut json = serde_json::to_string_pretty(&entry_data).map_err(|e| e.to_string())?;
@@ -107,6 +167,12 @@ struct Campus {
     trees: Vec<[f64; 5]>,
     #[serde(default)]
     pond: Vec<DVec2>,
+    #[serde(default)]
+    courses: Vec<terraces::Course>,
+    #[serde(default)]
+    columns: Vec<[f64; 5]>,
+    #[serde(default)]
+    arches: Vec<terraces::Arch>,
     map_credit: String,
 }
 
@@ -139,18 +205,32 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
 
             let outer_height = r.profile.last().unwrap()[1] - r.ground;
             let inner_height = r.profile.first().unwrap()[1] - r.ground;
-            for (radius, sign, facade_height) in [(r.outer, 1., outer_height), (r.inner, -1., inner_height)] {
+            for (radius, sign, facade_height) in
+                [(r.outer, 1., outer_height), (r.inner, -1., inner_height)]
+            {
                 for floor in 0..4 {
                     let z = facade_height * floor as f64 / 4.;
                     let next = facade_height * (floor + 1) as f64 / 4.;
                     let wall = radius - sign * 1.8;
                     for (a, b, mat) in [
                         ([wall, z], [wall, next - 0.3], material::GLAZING),
-                        ([wall, next - 0.3], [radius, next - 0.3], material::PAINTED_METAL),
-                        ([radius, next - 0.3], [radius, next], material::PAINTED_METAL),
+                        (
+                            [wall, next - 0.3],
+                            [radius, next - 0.3],
+                            material::PAINTED_METAL,
+                        ),
+                        (
+                            [radius, next - 0.3],
+                            [radius, next],
+                            material::PAINTED_METAL,
+                        ),
                         ([radius, next], [wall, next], material::PAINTED_METAL),
                     ] {
-                        section.push(if sign > 0. { edge(a, b, mat) } else { edge(b, a, mat) });
+                        section.push(if sign > 0. {
+                            edge(a, b, mat)
+                        } else {
+                            edge(b, a, mat)
+                        });
                     }
                 }
             }
@@ -184,7 +264,11 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
     if !campus.pond.is_empty() {
         let shore = &campus.pond;
         let area = shore.windows(2).map(|w| w[0].perp_dot(w[1])).sum::<f64>() / 2.;
-        let centre = shore.windows(2).map(|w| (w[0] + w[1]) * w[0].perp_dot(w[1])).sum::<DVec2>() / (6. * area);
+        let centre = shore
+            .windows(2)
+            .map(|w| (w[0] + w[1]) * w[0].perp_dot(w[1]))
+            .sum::<DVec2>()
+            / (6. * area);
         let radius = (area.abs() / std::f64::consts::PI).sqrt();
         revolve(
             &mut m,
@@ -197,17 +281,49 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
         if r < tolerance {
             continue;
         }
-        let section = [edge([0., 0.], [r, h / 2.], material::FOLIAGE), edge([r, h / 2.], [0., h], material::FOLIAGE)];
+        let section = [
+            edge([0., 0.], [r, h / 2.], material::FOLIAGE),
+            edge([r, h / 2.], [0., h], material::FOLIAGE),
+        ];
         revolve(&mut m, &campus.plan, DVec3::new(x, y, z), &section);
     }
+    if !campus.columns.is_empty() {
+        // Bake the shared column with local Z vertical before placing it in the survey frame.
+        let pole = Plan {
+            origin: [0., 0., geodesy::WGS84.a * (1.0 - geodesy::WGS84.f)],
+            east: [1., 0., 0.],
+            north: [0., 1., 0.],
+            up: [0., 0., 1.],
+        };
+        m.origin = pole.origin();
+        let section = [
+            edge([1., 0.], [1., 1.], material::BUFF_STONE),
+            edge([1., 1.], [0., 1.], material::BUFF_STONE),
+        ];
+        let max_radius = campus.columns.iter().map(|c| c[3]).fold(0., f64::max);
+        let sides = (std::f64::consts::PI / (1. - (tolerance / max_radius).min(1.)).acos())
+            .ceil()
+            .max(4.) as usize;
+        rotunda::revolve_faceted(&mut m, &pole, DVec3::ZERO, &section, sides);
+    }
     for t in &campus.towers {
-        let section: Vec<_> = t.surfaces.iter().map(|&(a, b, mat)| edge(a, b, mat)).collect();
+        let section: Vec<_> = t
+            .surfaces
+            .iter()
+            .map(|&(a, b, mat)| edge(a, b, mat))
+            .collect();
         if let Some(facets) = t.facets {
             rotunda::revolve_faceted(&mut m, &campus.plan, t.base, &section, facets);
         } else {
             revolve(&mut m, &campus.plan, t.base, &section);
         }
-        let mut member = gantry::members(&mut m, campus.plan.east(), campus.plan.up(), tolerance, material::PAINTED_METAL);
+        let mut member = gantry::members(
+            &mut m,
+            campus.plan.east(),
+            campus.plan.up(),
+            tolerance,
+            material::PAINTED_METAL,
+        );
         for &(start, end, width, separation) in &t.struts {
             let a = campus.plan.position(t.base + start);
             let b = campus.plan.position(t.base + end);

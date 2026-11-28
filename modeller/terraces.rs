@@ -1,0 +1,146 @@
+//! Horizontal courses bounded by a surveyed outline. The same simplification
+//! tolerance controls walls and roof, so their vertices continue to meet.
+use building::shape;
+use glam::{DVec2, DVec3};
+use landmark_format::{
+    mesh::{Model, Ring, Sweep, Template, TemplateVertex},
+    plan::Plan,
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct Course {
+    pub outline: Vec<[f64; 2]>,
+    pub bottom: f64,
+    pub top: f64,
+    pub material: u8,
+}
+
+pub fn add(m: &mut Model, plan: Plan, course: &Course) -> Result<(), String> {
+    prism(m, course, |p, z| plan.position(p.extend(z)) - plan.origin())
+}
+
+fn prism(
+    m: &mut Model,
+    course: &Course,
+    point: impl Fn(DVec2, f64) -> DVec3,
+) -> Result<(), String> {
+    let Some(mut outline) = shape::simplify(&course.outline, m.tolerance as f64) else {
+        return Ok(());
+    };
+    if shape::signed_area2(&outline) < 0. {
+        outline.reverse();
+    }
+    let xy: Vec<_> = outline.iter().copied().map(DVec2::from_array).collect();
+    let tris = shape::triangulate(&[outline])?;
+    let template = m.templates.len() as u16;
+    m.templates.push(Template {
+        vertices: [-1., 1.]
+            .map(|u| TemplateVertex {
+                u,
+                v: 0.,
+                normal: [0., 1., 0.],
+                material: course.material,
+                light: 1.,
+                across: 0.,
+            })
+            .to_vec(),
+        edges: vec![[0, 1]],
+    });
+
+    let mut face = |a: DVec3, b: DVec3, c: DVec3, d: DVec3| {
+        let edge = b - a;
+        let Some(right) = edge.try_normalize() else {
+            return;
+        };
+        let Some(n) = edge.cross(c + d - a - b).try_normalize() else {
+            return;
+        };
+        let radius = edge.length() / 2.;
+        let ring = |p: DVec3, q: DVec3| {
+            let k = (p.distance(q) / (2. * radius)) as f32;
+            Ring {
+                anchor: ((p + q) / 2.).as_vec3(),
+                right: (q - p).try_normalize().unwrap_or(right).as_vec3(),
+                up: n.as_vec3(),
+                half: [radius as f32; 2],
+                along: 0.,
+                light: 1.,
+                shape: vec![[-k, 0.], [k, 0.]],
+                sky: vec![],
+            }
+        };
+        m.sweeps.push(Sweep {
+            template,
+            reach: 0.,
+            rings: vec![ring(a, b), ring(c, d)],
+        });
+    };
+    for i in 0..xy.len() {
+        let (a, b) = (xy[i], xy[(i + 1) % xy.len()]);
+        face(
+            point(a, course.bottom),
+            point(b, course.bottom),
+            point(a, course.top),
+            point(b, course.top),
+        );
+    }
+    for t in tris.chunks_exact(3) {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| xy[i as usize]);
+        face(
+            point(a, course.top),
+            point(b, course.top),
+            point(c, course.top),
+            point(c, course.top),
+        );
+        face(
+            point(b, course.bottom),
+            point(a, course.bottom),
+            point(c, course.bottom),
+            point(c, course.bottom),
+        );
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct Arch {
+    from: DVec2,
+    to: DVec2,
+    width: f64,
+    clear: f64,
+    crown: f64,
+    spring: f64,
+}
+
+/// A semicircular clear opening springing between two measured pier stations.
+pub fn arch(m: &mut Model, plan: Plan, a: &Arch) -> Result<(), String> {
+    let axis = (a.to - a.from).normalize();
+    let midpoint = (a.to + a.from) / 2.;
+    let span = a.from.distance(a.to) / 2.;
+    let r = a.clear / 2.;
+    let n = (std::f64::consts::PI / (1. - (m.tolerance as f64 / r).min(1.)).acos())
+        .ceil()
+        .max(4.) as usize;
+    let mut outline = vec![[-span, a.spring], [-r, a.spring]];
+    for i in 1..n {
+        let t = std::f64::consts::PI * i as f64 / n as f64;
+        outline.push([-r * t.cos(), a.spring + r * t.sin()]);
+    }
+    outline.extend([
+        [r, a.spring],
+        [span, a.spring],
+        [span, a.crown],
+        [-span, a.crown],
+    ]);
+    // The polygon needs a positive thickness even at the crown of the opening.
+    let course = Course {
+        outline,
+        bottom: -a.width / 2.,
+        top: a.width / 2.,
+        material: landmark_format::mesh::material::BUFF_STONE,
+    };
+    prism(m, &course, |uv, w| {
+        plan.position((midpoint + axis * uv.x - axis.perp() * w).extend(uv.y)) - plan.origin()
+    })
+}

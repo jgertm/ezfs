@@ -22,3 +22,7 @@ mast_description = { path = "../landmark/mast/description" }
 [[bin]]
 name = "surveyor_rotundas"
 path = "src/rotundas.rs"
+
+[[bin]]
+name = "surveyor_arcades"
+path = "src/arcades.rs"

@@ -206,3 +206,12 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = ["//geodesy", "//landmark", "@crates//:clap", "@crates//:serde_json", "@crates//:glam"],
 )
+
+rust_binary(
+    name = "surveyor_arcades",
+    srcs = ["src/arcades.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/arcades.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS,
+)

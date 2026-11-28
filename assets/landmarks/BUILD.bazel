@@ -9,6 +9,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "alcatraz_map": "37.824,-122.427,37.830,-122.419",
+        "palace_map": "37.8001,-122.4514,37.8054,-122.4452",
         "apple_park_map": "37.328,-122.013,37.339,-122.004",
         "bay_bridge_map": "37.782,-122.397,37.826,-122.323",
         "cow_palace_map": "37.704,-122.423,37.710,-122.415",
@@ -119,6 +120,8 @@ landmark_index(
         ":transamerica_pyramid",
         ":cow_palace",
         ":west_peak",
+        ":palace",
+        ":palace_columns",
         ":alcatraz_cellhouse",
         ":alcatraz_towers",
         ":pier80",
@@ -536,4 +539,29 @@ rust_test(
     edition = "2024",
     size = "small",
     deps = ["//geodesy", "//landmark", "//lights"],
+)
+
+osm_extract(name = "palace_map")
+
+# National Register section 7 describes eight piers, their paired outer
+# shafts, two three-bay colonnades and the crescent-shaped exhibition hall.
+# https://npgallery.nps.gov/GetAsset/51817f34-fdb5-4b0f-b8cd-f7561356cc1e
+genrule(
+    name = "palace_survey",
+    srcs = [":palace_map", "@noaa_lidar//:sf_bay_2025_palace", "@geoids//:geoid18"],
+    outs = ["palace.survey.json", "palace_columns.survey.json"],
+    tools = ["//surveyor:surveyor_arcades"],
+    cmd = "$(location //surveyor:surveyor_arcades) --map $(location :palace_map) --drum 288371295 --dome 456820271 --rim 456820274 --hall 288371302 --colonnade 288371306 --colonnade 288371310 --colonnade 288371313 --colonnade 288371314 --geoid18 $(location @geoids//:geoid18) --out $(location palace.survey.json) --columns $(location palace_columns.survey.json) $(locations @noaa_lidar//:sf_bay_2025_palace)",
+    tags = ["cpu:8"],
+)
+rotundas(name = "palace", survey = ":palace.survey.json", tolerances = ["0.4", "1.6", "5.0"], tags = ["cpu:8"])
+rotundas(name = "palace_columns", survey = ":palace_columns.survey.json", tolerances = ["0.25", "2"], tags = ["cpu:8"])
+
+rust_test(
+    name = "palace_test",
+    srcs = ["palace_test.rs"],
+    data = [":landmarks", ":palace.survey.json", "//assets/terrain:bay_area"],
+    deps = ["//geodesy", "//landmark", "//terrain", "@crates//:serde_json"],
+    edition = "2024",
+    size = "small",
 )

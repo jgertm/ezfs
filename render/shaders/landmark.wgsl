@@ -261,6 +261,14 @@ fn fs(in: VsOut) -> FsOut {
     // Translucent openings between aluminium louvers. The lighting designer
     // describes a soft white internal glow. Its luminance is representative.
     if material == 18u { luminance += vec3f(10.0); }
+#if PLACED
+    // Representative indirect sodium footlighting of the Palace's buff masonry.
+    // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
+    if material == 19u {
+        let night = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+        luminance += vec3f(3.0, 1.6, 0.55) * night * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
+    }
+#endif
     let seen = luminance * in.through + in.added;
 #if COUNT
     return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
