@@ -31,7 +31,7 @@ const PROBE: &str = "320,240";
 fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
     chrome.wait_for(
         "document.body.dataset.settled === 'true' && document.body.dataset.probe !== undefined",
-        Duration::from_secs(900),
+        chrome.patience(),
     )?;
     page::number(chrome, "JSON.parse(document.body.dataset.probe).ev100")
 }

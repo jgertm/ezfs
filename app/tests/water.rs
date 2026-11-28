@@ -47,7 +47,7 @@ fn vector(value: &Value) -> [f64; 3] {
 
 fn probe(chrome: &mut Chrome, port: u16, size: (u32, u32), query: &str) -> io::Result<Vec<Point>> {
     chrome.open(&format!("http://localhost:{port}/?paused&bare&still&pixels={}x{}&{query}", size.0, size.1))?;
-    let reading = chrome.wait_for("document.body?.dataset.probe ?? false", Duration::from_secs(900))?;
+    let reading = chrome.wait_for("document.body?.dataset.probe ?? false", chrome.patience())?;
     let reading: Value = serde_json::from_str(reading.as_str().expect("JSON")).expect("the probe's JSON");
     Ok(reading["points"]
         .as_array()

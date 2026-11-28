@@ -258,8 +258,12 @@ fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<W
 /// to `top`.
 fn write_levels(mut raster: Raster, top: u8, out: &Path) -> Result<(), String> {
     loop {
-        for tile in raster.tiles() {
-            write(&out.join(tile.id.path()), &terrain::encode(&tile))?;
+        // Packing and deflating the tiles is half a block's work: on
+        // every core, written in order.
+        let tiles: Vec<_> = raster.tiles().collect();
+        let files = laps::parallel::map(&tiles, |_, tile| terrain::encode(tile));
+        for (tile, file) in tiles.iter().zip(&files) {
+            write(&out.join(tile.id.path()), file)?;
         }
         if raster.level == top {
             return Ok(());

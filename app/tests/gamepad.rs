@@ -74,7 +74,7 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     let chrome = &mut Chrome::launch(480, 270, browser::Renderer::of_test()?)?;
     // `still`: no frames are drawn while the terrain loads.
     chrome.open(&format!("http://localhost:{}/?still", server.port))?;
-    chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
+    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
 
     // Without a pad: the keys alone in the help panel, no pad named.
     frames(chrome, 1)?;
@@ -144,7 +144,7 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     // On a later visit the layout is still there, and `?pad` shows the
     // pad as the browser reports it.
     chrome.open(&format!("http://localhost:{}/?still&pad", server.port))?;
-    chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
+    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     chrome.evaluate(ODD_PAD)?;
     run(chrome, "odd.axes[5] = 0.126; odd.buttons[7] = {pressed: true, touched: true, value: 1}")?;
     chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;

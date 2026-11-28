@@ -203,6 +203,7 @@ pub struct Chrome {
     session: String,
     sent: u64,
     scratch: PathBuf,
+    renderer: Renderer,
     /// On the worker, how much of the GPU's caches this Chrome was
     /// given from the store, bytes: see `kept`.
     given: Option<u64>,
@@ -414,6 +415,7 @@ impl Chrome {
             session: String::new(),
             sent: 0,
             scratch,
+            renderer,
             given,
             console: Vec::new(),
         };
@@ -573,6 +575,17 @@ impl Chrome {
 
     /// Evaluates `expression` until it is truthy, and returns that value.
     /// Fails after `limit`, with what the page logged.
+    /// How long to wait for a page to load or to draw before taking it
+    /// for broken. On the GPU a page loads in ten seconds and two
+    /// minutes is a failure found out quickly; drawn on the CPU of a
+    /// busy machine it can take many minutes.
+    pub fn patience(&self) -> Duration {
+        match self.renderer {
+            Renderer::Gpu => Duration::from_secs(120),
+            Renderer::Software => PATIENCE,
+        }
+    }
+
     pub fn wait_for(&mut self, expression: &str, limit: Duration) -> io::Result<Value> {
         let start = Instant::now();
         loop {

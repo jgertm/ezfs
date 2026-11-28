@@ -114,9 +114,9 @@ pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Pic
     };
     chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
     // The page writes the controls on its first frame (app/src/lib.rs).
-    chrome.wait_for("document.body?.dataset.controls", Duration::from_secs(900))?;
+    chrome.wait_for("document.body?.dataset.controls", chrome.patience())?;
     lap(&mut phases, "page and wasm to the first frame");
-    let stats = chrome.wait_for("document.body?.dataset.stats", Duration::from_secs(900))?;
+    let stats = chrome.wait_for("document.body?.dataset.stats", chrome.patience())?;
     lap(&mut phases, "terrain until settled");
     let counts = serde_json::from_str(stats.as_str().unwrap_or("")).map_err(io::Error::other)?;
     // Two more frames: the one that reported is on screen.

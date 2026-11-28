@@ -7,7 +7,6 @@
 
 use std::io;
 use std::path::Path;
-use std::time::Duration;
 
 use browser::Chrome;
 use serde_json::Value;
@@ -19,7 +18,7 @@ pub fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
     let server = gallery::serve(Path::new(&server), &[])?;
     let mut chrome = Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
-    chrome.wait_for("document.body?.dataset.settled === 'true'", Duration::from_secs(900))?;
+    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     Ok((server, chrome))
 }
 

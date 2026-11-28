@@ -107,7 +107,7 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
 fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
     chrome.wait_for(
         "document.body.dataset.settled === 'true' && document.body.dataset.probe !== undefined",
-        Duration::from_secs(900),
+        chrome.patience(),
     )?;
     Ok(chrome.evaluate("JSON.parse(document.body.dataset.probe).ev100")?.as_f64().unwrap_or(f64::NAN))
 }
