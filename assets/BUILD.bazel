@@ -39,6 +39,8 @@ genrule(
 rust_test(
     name = "aircraft_speeds_test",
     size = "medium",
+    # measure::best_climb trims on eight threads.
+    tags = ["cpu:8"],
     srcs = ["aircraft/speeds_test.rs"],
     crate_root = "aircraft/speeds_test.rs",
     data = [

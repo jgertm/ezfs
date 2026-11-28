@@ -166,10 +166,30 @@ fn every_aircraft_has_its_speeds() {
 
 #[test]
 fn the_speeds_agree_with_the_flight_model() {
+    // Each aircraft on a thread of its own, and so each of its stalls,
+    // which are flown and are most of the time this takes.
+    let aircraft = aircraft();
+    let found: Vec<Findings> = std::thread::scope(|scope| {
+        let flying: Vec<_> = aircraft.iter().map(|(entry, f)| scope.spawn(move || agrees(entry, f))).collect();
+        flying.into_iter().map(|thread| thread.join().expect("an aircraft's checks")).collect()
+    });
+    let wrong: Vec<String> = found.into_iter().flat_map(|findings| findings.wrong).collect();
+    assert!(wrong.is_empty(), "the flight model disagrees with the book:\n{}", wrong.join("\n"));
+}
+
+/// What the checks of one aircraft's speeds found.
+fn agrees(entry: &Value, f: &Flown) -> Findings {
     let mut findings = Findings::default();
-    for (entry, f) in aircraft() {
-        let stall_clean = f.stall(0.0);
-        let stall_full = f.stall(1.0);
+    {
+        let vr = speed(entry, "rotation").expect("a rotation speed");
+        let flap = vr.flap.unwrap_or(0.0);
+        let (stall_clean, stall_full, stall_takeoff) = std::thread::scope(|scope| {
+            let clean = scope.spawn(|| f.stall(0.0));
+            let full = scope.spawn(|| f.stall(1.0));
+            let takeoff = (flap != 0.0).then(|| scope.spawn(|| f.stall(flap)));
+            let clean = clean.join().expect("a stall");
+            (clean, full.join().expect("a stall"), takeoff.map_or(clean, |thread| thread.join().expect("a stall")))
+        });
         println!("{}: {:.0} kg, stalls at {stall_clean:.1} KEAS flaps up, {stall_full:.1} KEAS full flap", f.id, f.ac.mass);
 
         for s in entry["speeds"].as_array().into_iter().flatten() {
@@ -185,23 +205,17 @@ fn the_speeds_agree_with_the_flight_model() {
                 ),
             );
         }
-
-        let vy = speed(&entry, "best_climb").expect("a best climb speed");
+        let vy = speed(entry, "best_climb").expect("a best climb speed");
         let published = f.calibrated(&vy.unit, vy.low, 0.0);
         let (day, height) = aloft(0.0);
-        let (best, rate) = day
-            .earth(|earth| measure::best_climb(&f.ac, earth, height, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT))
+        let (best, rate) = measure::best_climb(&f.ac, day, height, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT)
             .map(|(speed, rate)| (speed / KNOT, rate / FEET_PER_MINUTE))
             .expect("a climb that trims");
-        let modelled = speed_provenance(&entry, "best_climb") == "model";
+        let modelled = speed_provenance(entry, "best_climb") == "model";
         findings.check(
             if modelled { (published - best).abs() <= 1.0 } else { (published - best).abs() <= 0.10 * best },
             format!("{}: Vy {:.0} {} is {published:.1} KCAS; the model climbs fastest at {best:.0} KEAS, {rate:.0} ft/min", f.id, vy.low, vy.unit),
         );
-
-        let vr = speed(&entry, "rotation").expect("a rotation speed");
-        let flap = vr.flap.unwrap_or(0.0);
-        let stall_takeoff = if flap == 0.0 { stall_clean } else { f.stall(flap) };
         let rotation = f.calibrated(&vr.unit, vr.low, 0.0);
         let margin = rotation / stall_takeoff;
         findings.check(
@@ -211,7 +225,7 @@ fn the_speeds_agree_with_the_flight_model() {
                 f.id, vr.low, vr.unit
             ),
         );
-        if let Some(app) = speed(&entry, "approach") {
+        if let Some(app) = speed(entry, "approach") {
             let (low, high) = (f.calibrated(&app.unit, app.low, f64::MAX), f.calibrated(&app.unit, app.high, f64::MAX));
             let (low_margin, high_margin) = (low / stall_full, high / stall_full);
             findings.check(
@@ -226,7 +240,7 @@ fn the_speeds_agree_with_the_flight_model() {
                 ),
             );
         }
-        let cruise = speed(&entry, "cruise").expect("a cruise speed");
+        let cruise = speed(entry, "cruise").expect("a cruise speed");
         assert_eq!(cruise.unit, "KTAS", "{}: a cruise is a true airspeed", f.id);
         let altitude = cruise.altitude_ft.expect("a cruise's altitude");
         let (day, height) = aloft(altitude);
@@ -239,8 +253,7 @@ fn the_speeds_agree_with_the_flight_model() {
             top >= 0.96 * cruise.low,
             format!("{}: cruise {:.0} KTAS at {altitude:.0} ft; the model's full throttle there gives {top:.0} KTAS", f.id, cruise.low),
         );
-
-        let vne = speed(&entry, "never_exceed").expect("a never exceed speed");
+        let vne = speed(entry, "never_exceed").expect("a never exceed speed");
         let limit = f.calibrated(&vne.unit, vne.low, 0.0);
         let (day, height) = aloft(0.0);
         let level = day.earth(|earth| {
@@ -253,5 +266,5 @@ fn the_speeds_agree_with_the_flight_model() {
             format!("{}: never exceed {:.0} {} is {limit:.0} KCAS; the model's top speed level at sea level is {level:.0} KEAS", f.id, vne.low, vne.unit),
         );
     }
-    assert!(findings.wrong.is_empty(), "the flight model disagrees with the book:\n{}", findings.wrong.join("\n"));
+    findings
 }

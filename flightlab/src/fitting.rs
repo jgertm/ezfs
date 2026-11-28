@@ -90,7 +90,13 @@ pub fn outcomes(ac: &Aircraft, checks: &[Check], flown: bool, keep: impl Fn(&Che
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(check) = chosen.get(i) else { break };
+                    let begun = std::time::Instant::now();
                     let simulated = (check.measure)(ac, flown);
+                    // A check that takes long says so: these are the
+                    // tests' time.
+                    if begun.elapsed().as_secs_f64() > 2.0 {
+                        eprintln!("{:.1} s measuring {}", begun.elapsed().as_secs_f64(), check.name);
+                    }
                     results.lock().unwrap()[i] = Some(simulated);
                 }
             });

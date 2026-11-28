@@ -48,9 +48,7 @@ fn main() -> Result<(), String> {
     let ac = flightlab::load(cli.flight.to_str().ok_or("a path that is not text")?);
     let (stall_clean, stall_full) = (stall(&ac, 0.0), stall(&ac, 1.0));
     let day = Day { elevation: -1000.0, ..Day::STANDARD };
-    let (vy, rate) = day
-        .earth(|earth| measure::best_climb(&ac, earth, 0.0, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT))
-        .ok_or("no climb trims at full throttle")?;
+    let (vy, rate) = measure::best_climb(&ac, day, 0.0, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT).ok_or("no climb trims at full throttle")?;
     let speeds = serde_json::json!({
         "best_climb": vy / KNOT,
         "best_climb_fpm": (rate / FEET_PER_MINUTE).round(),

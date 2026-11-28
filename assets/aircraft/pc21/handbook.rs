@@ -69,31 +69,40 @@ fn aloft(pressure_altitude_ft: f64) -> (Day, f64) {
 /// sustained turn are looked for.
 const CLIMB_SPEEDS: [f64; 6] = [130.0, 150.0, 170.0, 190.0, 210.0, 230.0];
 
+/// What `measure` makes of each of `CLIMB_SPEEDS`, kt, in their order:
+/// each on a thread of its own, a climb being a trim that takes most of
+/// a second and the sustained turn eleven rounds of them.
+fn at_each_climb_speed<T: Send>(measure: impl Fn(f64) -> T + Sync) -> Vec<T> {
+    std::thread::scope(|scope| {
+        let measure = &measure;
+        let climbs: Vec<_> = CLIMB_SPEEDS.iter().map(|&kt| scope.spawn(move || measure(kt))).collect();
+        climbs.into_iter().map(|climb| climb.join().expect("a climb")).collect()
+    })
+}
+
 /// The best rate of climb at full power, m/s, gear and flaps up: the
 /// fastest of the climbs at `CLIMB_SPEEDS`, refined about the best by a
 /// parabola. With `flown`, the best is flown on from its trim.
 fn best_climb(ac: &Aircraft, height: f64, day: Day, flown: bool) -> Option<f64> {
-    day.earth(|earth| {
-        let rates: Vec<Option<(f64, measure::Flown, f64)>> = CLIMB_SPEEDS
-            .iter()
-            .map(|&kt| {
-                let t = measure::climb(ac, earth, height, kt * KNOT, 1.0, 0.0);
-                t.converged.then(|| (measure::rate_of_climb(&t), measure::fly_on(ac, earth, &t, if flown { 20.0 } else { 0.004 }), kt))
-            })
-            .collect();
-        let (i, best) = rates.iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))).max_by(|a, b| a.1.0.total_cmp(&b.1.0))?;
-        let rate = if flown { best.1.rate_of_climb } else { best.0 };
-        // A parabola through the best and its neighbours.
-        let refined = match (i.checked_sub(1).and_then(|j| rates[j]), rates.get(i + 1).copied().flatten()) {
-            (Some(a), Some(c)) => {
-                let (ya, yb, yc) = (a.0, best.0, c.0);
-                let curve = ya - 2.0 * yb + yc;
-                if curve < 0.0 { yb - (yc - ya) * (yc - ya) / (8.0 * curve) } else { yb }
-            }
-            _ => best.0,
-        };
-        Some(rate + (refined - best.0))
-    })
+    // Each thread has an earth of its own: an earth is not shared.
+    let rates: Vec<Option<(f64, measure::Flown, f64)>> = at_each_climb_speed(|kt| {
+        day.earth(|earth| {
+            let t = measure::climb(ac, earth, height, kt * KNOT, 1.0, 0.0);
+            t.converged.then(|| (measure::rate_of_climb(&t), measure::fly_on(ac, earth, &t, if flown { 20.0 } else { 0.004 }), kt))
+        })
+    });
+    let (i, best) = rates.iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))).max_by(|a, b| a.1.0.total_cmp(&b.1.0))?;
+    let rate = if flown { best.1.rate_of_climb } else { best.0 };
+    // A parabola through the best and its neighbours.
+    let refined = match (i.checked_sub(1).and_then(|j| rates[j]), rates.get(i + 1).copied().flatten()) {
+        (Some(a), Some(c)) => {
+            let (ya, yb, yc) = (a.0, best.0, c.0);
+            let curve = ya - 2.0 * yb + yc;
+            if curve < 0.0 { yb - (yc - ya) * (yc - ya) / (8.0 * curve) } else { yb }
+        }
+        _ => best.0,
+    };
+    Some(rate + (refined - best.0))
 }
 
 /// Time to climb from sea level to `top_ft` at the best rate, s: the
@@ -120,15 +129,15 @@ fn time_to_climb(ac: &Aircraft, top_ft: f64) -> Option<f64> {
 fn sustained_load_factor(ac: &Aircraft, height: f64, day: Day) -> Option<f64> {
     let climbs = |n: f64| {
         let heavier = ac.loaded(ac.mass * n, 0.0);
-        day.earth(|earth| {
-            CLIMB_SPEEDS
-                .iter()
-                .filter_map(|&kt| {
-                    let t = measure::climb(&heavier, earth, height, kt * KNOT, 1.0, 0.0);
-                    t.converged.then(|| measure::rate_of_climb(&t))
-                })
-                .fold(None, |best: Option<f64>, r| Some(best.map_or(r, |b| b.max(r))))
+        at_each_climb_speed(|kt| {
+            day.earth(|earth| {
+                let t = measure::climb(&heavier, earth, height, kt * KNOT, 1.0, 0.0);
+                t.converged.then(|| measure::rate_of_climb(&t))
+            })
         })
+        .into_iter()
+        .flatten()
+        .fold(None, |best: Option<f64>, r| Some(best.map_or(r, |b| b.max(r))))
     };
     let (mut low, mut high) = (1.0, 6.0);
     if climbs(low)? <= 0.0 {

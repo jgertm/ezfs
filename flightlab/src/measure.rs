@@ -83,18 +83,47 @@ pub fn rate_of_climb(t: &Trimmed) -> f64 {
     t.steady.speed * t.steady.gamma.sin()
 }
 
+/// The threads `best_climb` trims on.
+pub const BEST_CLIMB_THREADS: usize = 8;
+
 /// The speed of best rate of climb, Vy: the equivalent airspeed, m/s,
 /// among those from `slowest` to `fastest` a knot apart, at which the
 /// aircraft climbs fastest at full throttle, flaps up, at `altitude`;
 /// and that rate, m/s. None if no climb among them trims.
-pub fn best_climb(ac: &Aircraft, earth: &Earth, altitude: f64, slowest: f64, fastest: f64) -> Option<(f64, f64)> {
+///
+/// On the `day`'s earth, and on `BEST_CLIMB_THREADS` threads, each
+/// with an earth of its own: the speeds are a hundred and more, each a
+/// trim, and one after another they took a minute.
+pub fn best_climb(ac: &Aircraft, day: crate::Day, altitude: f64, slowest: f64, fastest: f64) -> Option<(f64, f64)> {
     let knot = crate::KNOT;
     let (from, to) = ((slowest / knot).ceil() as i32, (fastest / knot).floor() as i32);
-    (from..=to)
-        .filter_map(|kt| {
-            let t = climb(ac, earth, altitude, kt as f64 * knot, 1.0, 0.0);
-            t.converged.then(|| (kt as f64 * knot, rate_of_climb(&t)))
-        })
+    let speeds: Vec<i32> = (from..=to).collect();
+    // Every thread takes every `BEST_CLIMB_THREADS`th speed: the slow
+    // trims are of neighbouring speeds, near the stall.
+    let mut climbs: Vec<(usize, Option<(f64, f64)>)> = std::thread::scope(|scope| {
+        let speeds = &speeds;
+        let trimming: Vec<_> = (0..BEST_CLIMB_THREADS)
+            .map(|thread| {
+                scope.spawn(move || {
+                    day.earth(|earth| {
+                        (thread..speeds.len())
+                            .step_by(BEST_CLIMB_THREADS)
+                            .map(|n| {
+                                let t = climb(ac, earth, altitude, speeds[n] as f64 * knot, 1.0, 0.0);
+                                (n, t.converged.then(|| (speeds[n] as f64 * knot, rate_of_climb(&t))))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+            })
+            .collect();
+        trimming.into_iter().flat_map(|thread| thread.join().expect("a thread of climbs")).collect()
+    });
+    climbs.sort_by_key(|(n, _)| *n);
+    let climbs = climbs.into_iter().map(|(_, climb)| climb);
+    // In the speeds' order, so that of equal climbs the slowest is it.
+    climbs
+        .flatten()
         .fold(None, |best: Option<(f64, f64)>, c| match best {
             Some(b) if b.1 >= c.1 => Some(b),
             _ => Some(c),
