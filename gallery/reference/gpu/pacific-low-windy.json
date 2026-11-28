@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 852018,
+  "triangles": 852007,
   "draw_calls": 205,
   "memory_mib": 242,
   "bytes_written": 157861896,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 200,
-      "triangles": 852013,
+      "triangles": 852002,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -274,10 +274,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1453,
+      "operations": 1468,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1445.0
+      "work": 1460.0
     },
     {
       "name": "bridges",

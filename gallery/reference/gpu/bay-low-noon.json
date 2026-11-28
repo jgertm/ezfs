@@ -9,10 +9,10 @@
   "height": 720,
   "triangles": 1570183,
   "draw_calls": 242,
-  "memory_mib": 281,
+  "memory_mib": 282,
   "bytes_written": 157861896,
   "overdraw": 1.725,
-  "fragment_operations": 17220706258,
+  "fragment_operations": 17220720082,
   "shadow_triangles": 8102,
   "shadow_draw_calls": 2,
   "passes": [
@@ -274,10 +274,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1453,
+      "operations": 1468,
       "texture_reads": 12,
       "coverage": 0.001,
-      "work": 1674.0
+      "work": 1689.0
     },
     {
       "name": "bridges",
