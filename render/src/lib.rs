@@ -489,9 +489,10 @@ pub struct Stats {
     pub index_bytes: u64,
     /// Bytes of the tables of roads held.
     pub table_bytes: u64,
-    /// Bytes of what this frame is drawn from: the render targets, and
-    /// the meshes and tables of the tiles, landmarks and bridges the
-    /// view names, each once. What a scene's record counts: unlike what
+    /// Bytes of what this frame is drawn from: the render targets, the
+    /// meshes and tables of the tiles, landmarks and bridges the view
+    /// names, each once, the clouds' noise when it has clouds and the
+    /// lights it draws as points. What a scene's record counts: unlike what
     /// is held, it is the same whatever the page showed before.
     pub drawn_bytes: u64,
     /// GPU time from the start of the first pass to the end of the last,

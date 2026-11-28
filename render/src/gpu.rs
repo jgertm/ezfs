@@ -2196,7 +2196,7 @@ impl Timing {
                 }
                 // The buffer is not used again: one frame fewer is timed
                 // at once.
-                Read::Failed => drop(self.reading.pop_front()),
+                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, read)| destroy(&read.buffer)),
             }
         }
         latest
@@ -2640,6 +2640,26 @@ struct Tile {
     /// The table of roads the bind group has, by its key; `None` for
     /// the table with no roads.
     roads: Option<u64>,
+}
+
+impl Tile {
+    /// Frees its buffers on the GPU now: see `destroy`.
+    fn destroy(self) {
+        destroy(&self.vertices);
+        destroy(&self.offset);
+    }
+}
+
+/// Frees a buffer the renderer lets go of, at once. In the browser a
+/// buffer dropped is not freed until the garbage collector finds its
+/// handle, which it does when it pleases (wgpu's WebGPU backend does not
+/// destroy on drop: `impl Drop for WebBuffer`, wgpu 30), and Dawn keeps
+/// the heaps it has suballocated from until the device goes: a page
+/// that streamed in a gigabyte of terrain held it all. Nothing may use
+/// the buffer after; what was submitted before still may (WebGPU,
+/// `GPUBuffer.destroy`).
+fn destroy(buffer: &wgpu::Buffer) {
+    buffer.destroy();
 }
 
 /// Mirrors `Tile` in terrain.wgsl.
@@ -3128,7 +3148,8 @@ impl Renderer {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        self.targets = targets(&self.device, &self.layouts, &self.config, &self.tone_buffer, &self.tables, self.clouded);
+        let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, &self.config, &self.tone_buffer, &self.tables, self.clouded));
+        old.held.iter().for_each(|held| held.texture.destroy());
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
     }
@@ -3339,7 +3360,7 @@ impl Renderer {
 
     /// Replaces the stars.
     pub fn set_stars(&mut self, stars: &[Star]) {
-        self.stars = star_buffer(&self.device, stars);
+        destroy(&std::mem::replace(&mut self.stars, star_buffer(&self.device, stars)));
         self.star_count = stars.len() as u32;
     }
 
@@ -3485,13 +3506,16 @@ impl Renderer {
             ),
             Read::Failed => None,
         };
-        self.probing = None;
+        if let Some((readback, ..)) = self.probing.take() {
+            destroy(&readback.buffer);
+        }
         pixels
     }
 
     /// Replaces the aircraft's model. On error the current one stays.
     pub fn set_model(&mut self, model: &model::Model) -> Result<(), String> {
-        self.aircraft = aircraft(&self.device, &self.layouts.aircraft_group, model)?;
+        let old = std::mem::replace(&mut self.aircraft, aircraft(&self.device, &self.layouts.aircraft_group, model)?);
+        [&old.vertices, &old.indices, &old.uniform].into_iter().for_each(destroy);
         Ok(())
     }
 
@@ -3510,7 +3534,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let bind_group = self.tile_group(&offset, &self.no_roads);
-        self.tiles.insert(
+        let old = self.tiles.insert(
             key,
             Tile {
                 origin: mesh.origin,
@@ -3520,6 +3544,9 @@ impl Renderer {
                 roads: None,
             },
         );
+        if let Some(old) = old {
+            old.destroy();
+        }
     }
 
     /// A terrain tile's bind group, with a table of roads.
@@ -3543,11 +3570,22 @@ impl Renderer {
             contents: bytemuck::cast_slice(table),
             usage: wgpu::BufferUsages::STORAGE,
         });
+        self.drop_roads(key);
         self.roads.insert(key, buffer);
     }
 
+    /// Frees a table of roads, and gives each tile whose bind group has
+    /// it the table with none until `bind_roads` gives it another.
     pub fn drop_roads(&mut self, key: u64) {
-        self.roads.remove(&key);
+        let Some(table) = self.roads.remove(&key) else { return };
+        let keys: Vec<u64> = self.tiles.iter().filter(|(_, tile)| tile.roads == Some(key)).map(|(k, _)| *k).collect();
+        for k in keys {
+            let bind_group = self.tile_group(&self.tiles[&k].offset, &self.no_roads);
+            let tile = self.tiles.get_mut(&k).expect("found above");
+            tile.bind_group = bind_group;
+            tile.roads = None;
+        }
+        destroy(&table);
     }
 
     pub fn has_roads(&self, key: u64) -> bool {
@@ -3714,6 +3752,7 @@ impl Renderer {
     fn grow_arena(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, b: &mut crate::bridges::Bridges, before: &[u32]) {
         use crate::bridges::SLOT_BYTES;
         let mut encoder = device.create_command_encoder(&Default::default());
+        let mut old = Vec::new();
         let buffers = [&mut b.vertices, &mut b.indices, &mut b.parts, &mut b.lines, &mut b.tiles];
         for (n, buffer) in buffers.into_iter().enumerate() {
             let capacity = b.ranges[n].capacity;
@@ -3722,9 +3761,11 @@ impl Renderer {
             }
             let grown = bridge_buffer(device, n, capacity);
             encoder.copy_buffer_to_buffer(buffer, 0, &grown, 0, before[n] as u64 * SLOT_BYTES[n]);
-            *buffer = grown;
+            old.push(std::mem::replace(buffer, grown));
         }
         queue.submit([encoder.finish()]);
+        // The copies out of them are submitted.
+        old.iter().for_each(destroy);
         b.bind_group = bridges_bind_group(device, layout, &b.parts, &b.lines, &b.tiles);
         b.drawn_keys.clear();
         b.drawn_count = 0;
@@ -3758,6 +3799,7 @@ impl Renderer {
         keys.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
         let total: u32 = keys.iter().map(|k| b.held[k].indices.1).sum();
         if (total as u64 * 4) > b.drawn.size() {
+            destroy(&b.drawn);
             b.drawn = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("bridges drawn"),
                 // A quarter more than now, in 64 kB: room to grow without
@@ -3799,7 +3841,9 @@ impl Renderer {
     }
 
     pub fn drop_tile(&mut self, key: u64) {
-        self.tiles.remove(&key);
+        if let Some(tile) = self.tiles.remove(&key) {
+            tile.destroy();
+        }
     }
 
     pub fn has_tile(&self, key: u64) -> bool {
@@ -3818,8 +3862,14 @@ impl Renderer {
         let landmarks: BTreeSet<u64> = view.landmarks.iter().chain(&view.casters).copied().collect();
         let bridges: BTreeSet<u64> = view.bridges.iter().copied().collect();
         let slot = crate::bridges::SLOT_BYTES;
+        // The clouds' noise, every level of it, when the clouds are
+        // marched; and the lights drawn as points, as many as there are.
+        let noise = |size: u64| (0..mip_levels(size as u32) as u64).map(|level| (size >> level).pow(3) * texel_bytes(CLOUD_NOISE_FORMAT)).sum::<u64>();
+        let clouds = if view.clouds.is_some() { noise(CLOUD_LOW as u64) + noise(CLOUD_HIGH as u64) } else { 0 };
         held_bytes(&self.targets.held)
             + held_bytes(&self.tables.held)
+            + clouds
+            + (view.lamps.len() * size_of::<LampVertex>()) as u64
             + self.aircraft.vertex_bytes
             + self.aircraft.index_bytes
             + self.stars.size()
@@ -4264,7 +4314,9 @@ impl Renderer {
             }),
             Read::Failed => None,
         };
-        self.metering = None;
+        if let Some((readback, ..)) = self.metering.take() {
+            destroy(&readback.buffer);
+        }
         reading
     }
 
@@ -4297,7 +4349,7 @@ impl Renderer {
                 Read::Failed => failed = true,
             }
         }
-        self.counting.reading = None;
+        self.counting.reading.take().into_iter().flatten().for_each(|(readback, ..)| destroy(&readback.buffer));
         (!failed).then_some(counts)
     }
 
@@ -4455,6 +4507,9 @@ impl Renderer {
                 } else if batch.count > 0 {
                     let bytes = u64::from(batch.count) * 4;
                     if batch.packed.as_ref().is_none_or(|b| b.size() < bytes) {
+                        if let Some(packed) = &batch.packed {
+                            destroy(packed);
+                        }
                         batch.packed = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                             label: Some("landmark cascade indices"),
                             size: bytes.next_multiple_of(4096),
@@ -4556,7 +4611,7 @@ impl Renderer {
     fn write_lamps(&mut self, lamps: &[Lamp]) {
         let needed = (lamps.len() * size_of::<LampVertex>()) as u64;
         if needed > self.lamps.size() {
-            self.lamps = lamp_buffer(&self.device, lamps.len().next_power_of_two());
+            destroy(&std::mem::replace(&mut self.lamps, lamp_buffer(&self.device, lamps.len().next_power_of_two())));
         }
         let vertices: Vec<LampVertex> = lamps.iter().map(lamp_vertex).collect();
         if !vertices.is_empty() {
