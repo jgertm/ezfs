@@ -1719,6 +1719,13 @@ they are free to change, and have not been yet.
     submitted when a group's shadow can reach the camera frustum inside
     the cascade and its projected coverage can affect that pass. A caster
     towards the sun from the cube can still shade a visible receiver.
+    Each cascade draws the surviving landmarks together, once for whole
+    parts and once for faint parts. Camera and shadow draws share vertex
+    and index storage. A single caster uses its own range directly.
+    When membership of a multi-caster pass changes, the GPU copies four
+    bytes per index into draw order. The next frame with the same list
+    reuses it. Changes to the camera position only update the offsets
+    while membership stays the same.
   - *Not shading oneself.* What is in the maps, the landmarks, is pushed
     back from the sun as it slopes away from it when drawn, and looked
     up a texel out along its normal as far as it slopes from the

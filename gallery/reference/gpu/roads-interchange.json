@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1592104,
-  "draw_calls": 131,
+  "triangles": 1591236,
+  "draw_calls": 124,
   "memory_mib": 243,
   "bytes_written": 157861896,
   "overdraw": 1.018,
   "fragment_operations": 6283488312,
-  "shadow_triangles": 58904,
-  "shadow_draw_calls": 12,
+  "shadow_triangles": 58036,
+  "shadow_draw_calls": 5,
   "passes": [
     {
       "name": "sky view",
@@ -74,15 +74,15 @@
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 2,
-      "triangles": 868,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 7,
+      "draw_calls": 2,
       "triangles": 10208,
       "pixels": 4194304,
       "samples": 1,
@@ -333,7 +333,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.38,
+      "gpu_ms": 6.37,
       "screen_gpu_ms": 11.0,
       "screen": [
         1920,

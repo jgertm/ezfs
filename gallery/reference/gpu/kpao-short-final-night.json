@@ -8,13 +8,13 @@
   "width": 1280,
   "height": 720,
   "triangles": 2247098,
-  "draw_calls": 242,
+  "draw_calls": 236,
   "memory_mib": 293,
   "bytes_written": 157861896,
   "overdraw": 1.312,
   "fragment_operations": 5092538732,
   "shadow_triangles": 17560,
-  "shadow_draw_calls": 14,
+  "shadow_draw_calls": 8,
   "passes": [
     {
       "name": "sky view",
@@ -74,7 +74,7 @@
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 5,
+      "draw_calls": 2,
       "triangles": 7696,
       "pixels": 4194304,
       "samples": 1,
@@ -82,7 +82,7 @@
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 5,
+      "draw_calls": 2,
       "triangles": 7696,
       "pixels": 4194304,
       "samples": 1,

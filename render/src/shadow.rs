@@ -135,11 +135,16 @@ pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, c
     let eye = camera.conjugate() * centre;
     let ray = camera.conjugate() * -sun;
     let tan_x = tan_y * aspect;
-    let mut start = 0.0_f32;
-    // The receiver cube is at most its diagonal radius from the camera,
-    // plus one texel for its snapped origin. Beyond this distance along
-    // the shadow ray even the closest possible receiver is behind it.
-    let mut end = centre.dot(sun) + 3.0_f32.sqrt() * cascade.reach as f32 + radius;
+    // Along -sun the light-space x and y stay fixed, while the map's
+    // normalized depth increases by 1 / (2 * reach) per metre. Clip
+    // against the actual snapped receiver cube before its view planes.
+    let at = cascade.light.transform_point3(centre);
+    let reach = cascade.reach as f32;
+    if at.x.abs().max(at.y.abs()) > 1.0 + radius / reach {
+        return false;
+    }
+    let mut start = (-2.0 * reach * at.z - radius).max(0.0);
+    let mut end = 2.0 * reach * (1.0 - at.z) + radius;
     for plane in [Vec3::new(1.0, 0.0, -tan_x), Vec3::new(-1.0, 0.0, -tan_x), Vec3::new(0.0, 1.0, -tan_y), Vec3::new(0.0, -1.0, -tan_y)] {
         let offset = plane.dot(eye) + radius * plane.length();
         let slope = plane.dot(ray);
@@ -170,6 +175,19 @@ mod tests {
         assert!(visible(0.0));
         assert!(visible(200.0)); // Sunward: its shadow crosses the frustum.
         assert!(!visible(-200.0));
+    }
+
+    #[test]
+    fn a_shadow_must_enter_the_view_before_leaving_the_receiver_cube() {
+        let sun = Vec3::X;
+        let cascade = cascades(DVec3::ZERO, sun)[1];
+        // At y=100 the frustum looking along -X begins near x=-200.
+        // The sunward caster can reach this frustum, but only beyond
+        // the far face of the 150 m receiver cube.
+        let camera = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let visible = |y| shadow_in_view(&cascade, Vec3::new(100., y, 0.), 1., sun, camera, 0.5, 1.);
+        assert!(visible(50.));
+        assert!(!visible(100.));
     }
 
     /// Where a point of the world falls in a cascade's map, texels.

@@ -8,13 +8,13 @@
   "width": 1280,
   "height": 720,
   "triangles": 2144798,
-  "draw_calls": 280,
+  "draw_calls": 278,
   "memory_mib": 293,
   "bytes_written": 157861896,
   "overdraw": 1.57,
   "fragment_operations": 6343035653,
   "shadow_triangles": 26842,
-  "shadow_draw_calls": 11,
+  "shadow_draw_calls": 9,
   "passes": [
     {
       "name": "sky view",
@@ -82,7 +82,7 @@
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 4,
+      "draw_calls": 2,
       "triangles": 3780,
       "pixels": 4194304,
       "samples": 1,
