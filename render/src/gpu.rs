@@ -2710,20 +2710,13 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
     let [vertices, indices, parts, lines, tiles]: [wgpu::Buffer; 5] = buffers.try_into().ok().expect("five arenas");
     let bind_group = bridges_bind_group(device, layout, &parts, &lines, &tiles);
     crate::bridges::Bridges {
-        drawn: device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bridges drawn"),
-            size: 4096,
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        }),
+        drawn: crate::bridges::Run::new(device),
+        casting: None,
         vertices,
         indices,
         parts,
         lines,
         tiles,
-        drawn_count: 0,
-        drawn_keys: Vec::new(),
-        drawn_ends: Vec::new(),
         bind_group,
         ranges: Default::default(),
         held: HashMap::new(),
@@ -3735,10 +3728,11 @@ impl Renderer {
             b.ranges[PARTS].give(held.parts.0, held.parts.1);
             b.ranges[LINES].give(held.lines.0, held.lines.1);
             b.ranges[TILES].give(held.tile, 1);
-            if b.drawn_keys.contains(&key) {
-                // What is drawn names what has gone: made again.
-                b.drawn_keys.clear();
-                b.drawn_count = 0;
+            // What is drawn names what has gone: made again.
+            for run in std::iter::once(&mut b.drawn).chain(b.casting.as_mut()) {
+                if run.keys.contains(&key) {
+                    run.clear();
+                }
             }
         }
     }
@@ -3767,40 +3761,57 @@ impl Renderer {
         // The copies out of them are submitted.
         old.iter().for_each(destroy);
         b.bind_group = bridges_bind_group(device, layout, &b.parts, &b.lines, &b.tiles);
-        b.drawn_keys.clear();
-        b.drawn_count = 0;
+        b.drawn.clear();
+        if let Some(run) = b.casting.as_mut() {
+            run.clear();
+        }
     }
 
     /// Where the tiles drawn are from the camera, and, if that set has
     /// changed, their indices copied together.
-    fn prepare_bridges(&mut self, keys: &[u64], camera: glam::DVec3) {
-        use crate::bridges::{INDICES, SLOT_BYTES};
+    fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3) {
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
-        for key in &keys {
+        let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
+        for key in keys.iter().chain(&extra) {
             let held = &b.held[key];
             let offset = (held.origin - camera).as_vec3().extend(0.0).to_array();
             self.queue.write_buffer(&b.tiles, held.tile as u64 * 16, bytemuck::bytes_of(&offset));
         }
-        // Rebuilt when the set changes, not as it is ordered: the order is
-        // the nearest first as it was then.
+        if extra.is_empty() {
+            if let Some(run) = b.casting.take() {
+                destroy(&run.buffer);
+            }
+        } else {
+            let all: Vec<u64> = keys.iter().chain(&extra).copied().collect();
+            let run = b.casting.get_or_insert_with(|| crate::bridges::Run::new(&self.device));
+            Self::pack(&self.device, &self.queue, &b.held, &b.indices, run, all, camera);
+        }
+        Self::pack(&self.device, &self.queue, &b.held, &b.indices, &mut b.drawn, keys, camera);
+    }
+
+    /// Copies the indices of the tiles `keys` together into `run`, the
+    /// nearest first, if the set has changed. Rebuilt when the set
+    /// changes, not as it is ordered: the order is the nearest first as
+    /// it was then.
+    fn pack(device: &wgpu::Device, queue: &wgpu::Queue, held: &HashMap<u64, crate::bridges::Held>, indices: &wgpu::Buffer, run: &mut crate::bridges::Run, mut keys: Vec<u64>, camera: glam::DVec3) {
+        use crate::bridges::{INDICES, SLOT_BYTES};
         let mut set = keys.clone();
         set.sort_unstable();
-        let mut was = b.drawn_keys.clone();
+        let mut was = run.keys.clone();
         was.sort_unstable();
         if set == was {
             return;
         }
-        let mut keys = keys;
         let gap = |key: &u64| {
-            let held = &b.held[key];
+            let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
         keys.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
-        let total: u32 = keys.iter().map(|k| b.held[k].indices.1).sum();
-        if (total as u64 * 4) > b.drawn.size() {
-            destroy(&b.drawn);
-            b.drawn = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let total: u32 = keys.iter().map(|k| held[k].indices.1).sum();
+        if (total as u64 * 4) > run.buffer.size() {
+            destroy(&run.buffer);
+            run.buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("bridges drawn"),
                 // A quarter more than now, in 64 kB: room to grow without
                 // holding twice what is drawn.
@@ -3809,22 +3820,22 @@ impl Renderer {
                 mapped_at_creation: false,
             });
         }
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
         let mut at = 0u64;
-        b.drawn_ends.clear();
+        run.ends.clear();
         for key in &keys {
-            let (start, count) = b.held[key].indices;
-            b.drawn_ends.push((at / SLOT_BYTES[INDICES]) as u32 + count);
+            let (start, count) = held[key].indices;
+            run.ends.push((at / SLOT_BYTES[INDICES]) as u32 + count);
             if count == 0 {
                 continue;
             }
             let bytes = count as u64 * SLOT_BYTES[INDICES];
-            encoder.copy_buffer_to_buffer(&b.indices, start as u64 * SLOT_BYTES[INDICES], &b.drawn, at, bytes);
+            encoder.copy_buffer_to_buffer(indices, start as u64 * SLOT_BYTES[INDICES], &run.buffer, at, bytes);
             at += bytes;
         }
-        self.queue.submit([encoder.finish()]);
-        b.drawn_count = total;
-        b.drawn_keys = keys;
+        queue.submit([encoder.finish()]);
+        run.count = total;
+        run.keys = keys;
     }
 
     pub fn drop_landmark(&mut self, key: u64) {
@@ -3860,13 +3871,34 @@ impl Renderer {
         let tiles: BTreeSet<u64> = view.terrain.iter().map(|draw| draw.key).filter(|key| self.tiles.contains_key(key)).collect();
         let tables: BTreeSet<u64> = view.terrain.iter().filter_map(|draw| draw.roads.map(|roads| roads.key)).collect();
         let landmarks: BTreeSet<u64> = view.landmarks.iter().chain(&view.casters).copied().collect();
+        let slot_bytes = crate::bridges::SLOT_BYTES;
         let bridges: BTreeSet<u64> = view.bridges.iter().copied().collect();
+        // Tiles held only for their shadows: their vertices and indices,
+        // and their indices again with those drawn, in the shadows' run.
+        let casting: BTreeSet<u64> = view.bridge_casters.iter().copied().filter(|key| !bridges.contains(key)).collect();
+        let casting_bytes = if casting.is_empty() {
+            0
+        } else {
+            let indices = |key: &u64| self.bridges.held.get(key).map_or(0, |held| held.indices.1 as u64);
+            casting
+                .iter()
+                .filter_map(|key| self.bridges.held.get(key))
+                .map(|held| {
+                    held.vertices.1 as u64 * slot_bytes[crate::bridges::VERTICES]
+                        + 2 * held.indices.1 as u64 * 4
+                        + held.parts.1 as u64 * slot_bytes[crate::bridges::PARTS]
+                        + held.lines.1 as u64 * slot_bytes[crate::bridges::LINES]
+                })
+                .sum::<u64>()
+                + bridges.iter().map(indices).sum::<u64>() * 4
+        };
         let slot = crate::bridges::SLOT_BYTES;
         // The clouds' noise, every level of it, when the clouds are
         // marched; and the lights drawn as points, as many as there are.
         let noise = |size: u64| (0..mip_levels(size as u32) as u64).map(|level| (size >> level).pow(3) * texel_bytes(CLOUD_NOISE_FORMAT)).sum::<u64>();
         let clouds = if view.clouds.is_some() { noise(CLOUD_LOW as u64) + noise(CLOUD_HIGH as u64) } else { 0 };
         held_bytes(&self.targets.held)
+            + casting_bytes
             + held_bytes(&self.tables.held)
             + clouds
             + (view.lamps.len() * size_of::<LampVertex>()) as u64
@@ -3911,7 +3943,8 @@ impl Renderer {
                 + self.landmark_arena.indices.size()
                 + self.caster_batches.iter().flatten().filter_map(|b| b.packed.as_ref()).map(wgpu::Buffer::size).sum::<u64>()
                 + self.bridges.indices.size()
-                + self.bridges.drawn.size(),
+                + self.bridges.drawn.buffer.size()
+                + self.bridges.casting.as_ref().map_or(0, |run| run.buffer.size()),
             table_bytes: self.roads.values().map(wgpu::Buffer::size).sum(),
             drawn_bytes: self.drawn_bytes(view, tile_vertex_bytes),
             gpu_frame_ms: None,
@@ -3928,7 +3961,7 @@ impl Renderer {
             _ => return stats,
         };
         self.bind_roads(&view.terrain);
-        self.prepare_bridges(&view.bridges, view.camera_pos);
+        self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
         self.write_lamps(&view.lamps);
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
@@ -4554,7 +4587,8 @@ impl Renderer {
         };
         // With the sun down there is no shadow to cast.
         let elevation = view.sun.direction.dot(view.ground.up).asin();
-        if layer >= crate::bridges::SHADOW_CASCADES || b.drawn_count == 0 || elevation <= 0.0 {
+        let run = b.casting.as_ref().unwrap_or(&b.drawn);
+        if layer >= crate::bridges::SHADOW_CASCADES || run.count == 0 || elevation <= 0.0 {
             return Drawn::default();
         }
         // A deck casts into the cascade if it is within the cascade's
@@ -4563,30 +4597,30 @@ impl Renderer {
         // looking along the sunlight would otherwise take for every deck
         // between it and the horizon.
         let reach = (cascade.reach * 3f64.sqrt()) as f32 + crate::bridges::TALLEST / elevation.tan().max(0.02);
-        let last = b.drawn_keys.iter().rposition(|key| {
+        let last = run.keys.iter().rposition(|key| {
             let held = &b.held[key];
             let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
             centre.length() - held.radius <= reach && shadow::casts_into(&cascade, centre, held.radius)
         });
         let Some(last) = last else { return Drawn::default() };
-        let count = b.drawn_ends[last];
+        let count = run.ends[last];
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
-        pass.set_index_buffer(b.drawn.slice(..), wgpu::IndexFormat::Uint32);
+        pass.set_index_buffer(run.buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..count, 0, layer..layer + 1);
         Drawn { draw_calls: 1, triangles: count as u64 / 3 }
     }
 
     fn draw_bridges(&self, pass: &mut wgpu::RenderPass) -> Drawn {
         let b = &self.bridges;
-        if b.drawn_count == 0 {
+        if b.drawn.count == 0 {
             return Drawn::default();
         }
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
-        pass.set_index_buffer(b.drawn.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..b.drawn_count, 0, 0..1);
-        Drawn { draw_calls: 1, triangles: b.drawn_count as u64 / 3 }
+        pass.set_index_buffer(b.drawn.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..b.drawn.count, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: b.drawn.count as u64 / 3 }
     }
 
     fn draw_aircraft(&self, pass: &mut wgpu::RenderPass) -> Drawn {

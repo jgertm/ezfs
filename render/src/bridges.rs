@@ -148,6 +148,39 @@ pub const SHADOW_CASCADES: u32 = 3;
 /// shadow is at most 50 times as long, the sun a degree up.
 pub const TALLEST: f32 = 30.0;
 
+/// Tiles' indices copied together, in order: nearest the camera first,
+/// when the set last changed, so that each cascade of the shadow maps
+/// draws a run from the beginning (`gpu::draw_bridge_casters`).
+pub(crate) struct Run {
+    pub buffer: wgpu::Buffer,
+    pub count: u32,
+    pub keys: Vec<u64>,
+    /// Where each of them ends in `buffer`, indices.
+    pub ends: Vec<u32>,
+}
+
+impl Run {
+    pub fn new(device: &wgpu::Device) -> Run {
+        Run {
+            buffer: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("bridges drawn"),
+                size: 4096,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            count: 0,
+            keys: Vec::new(),
+            ends: Vec::new(),
+        }
+    }
+
+    /// Forgets what it holds: it is made again.
+    pub fn clear(&mut self) {
+        self.keys.clear();
+        self.count = 0;
+    }
+}
+
 /// What the renderer keeps of the bridges.
 pub(crate) struct Bridges {
     pub vertices: wgpu::Buffer,
@@ -155,15 +188,12 @@ pub(crate) struct Bridges {
     pub parts: wgpu::Buffer,
     pub lines: wgpu::Buffer,
     pub tiles: wgpu::Buffer,
-    /// The indices drawn, and how many.
-    pub drawn: wgpu::Buffer,
-    pub drawn_count: u32,
-    /// The keys of the tiles in `drawn`, in order: nearest the camera
-    /// first, when the set last changed, so that each cascade of the
-    /// shadow maps draws a run from the beginning (`gpu::draw_bridge_casters`).
-    pub drawn_keys: Vec<u64>,
-    /// Where each of them ends in `drawn`, indices.
-    pub drawn_ends: Vec<u32>,
+    /// The tiles drawn, their indices copied together.
+    pub drawn: Run,
+    /// With tiles out of sight that cast shadows into it, those drawn and
+    /// those together, for the shadow maps; none without (`drawn` then
+    /// serves).
+    pub casting: Option<Run>,
     pub bind_group: wgpu::BindGroup,
     pub ranges: [Ranges; 5],
     pub held: HashMap<u64, Held>,

@@ -333,12 +333,15 @@ pub struct View {
     pub terrain: Vec<TileDraw>,
     /// The landmarks to draw: the keys their meshes were uploaded under.
     pub landmarks: Vec<u64>,
-    /// The landmarks whose shadows are cast, in sight or not: those near
-    /// enough for their shadows to be in the picture (`shadow`).
+    /// The landmarks whose shadows are cast, in sight or not: those that
+    /// can shade a cascade (`shadow`).
     pub casters: Vec<u64>,
     /// The tiles of bridges to draw: the keys they were uploaded under
     /// (`bridges`).
     pub bridges: Vec<u64>,
+    /// The tiles of bridges out of sight that can shade one of the
+    /// cascades the bridges cast into (`bridges::SHADOW_CASCADES`).
+    pub bridge_casters: Vec<u64>,
     /// The clouds as the camera sees them now, none for none.
     pub clouds: Option<::clouds::field::Setup>,
     /// How much of the sun's light the clouds let through to the

@@ -443,17 +443,19 @@ fn frame(app: &mut App, now: f64) -> bool {
         roads.settle(&mut app.renderer, &paved.drawn, app.frame);
         paved
     };
+    // What can cast a shadow into each cascade of the shadow maps.
+    let casting = casters::views(&eye, view.sun.direction);
     // The landmarks in sight, each at the level its distance asks for.
     let standing = {
         let mut landmarks = app.landmarks.borrow_mut();
-        let standing = landmarks.select(&eye, &casters::views(&eye, view.sun.direction));
+        let standing = landmarks.select(&eye, &casting);
         landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
         standing
     };
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
-        let spanning = bridges.select(&eye);
+        let spanning = bridges.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
@@ -702,6 +704,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).collect(),
+            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).collect(),
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
             clouds,

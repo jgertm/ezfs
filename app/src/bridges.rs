@@ -59,6 +59,8 @@ pub async fn open() -> Result<Shared, JsValue> {
 #[derive(Default)]
 pub struct Selection {
     pub draws: Vec<TileId>,
+    /// Tiles out of sight that cast a shadow into it.
+    pub casters: Vec<TileId>,
     /// Tiles looked into, which are kept with those drawn.
     pub used: Vec<TileId>,
     /// Tiles to fetch, most wanted first, with their nodes.
@@ -76,7 +78,7 @@ struct Tree<'a> {
 
 impl<'a> scene::Tree for Tree<'a> {
     type Id = &'a Node;
-    type Draw = TileId;
+    type Draw = &'a Node;
 
     // Roots and children are walked last first, as the stack this walk
     // was before took them: the renderer orders the tiles it draws by
@@ -116,8 +118,8 @@ impl<'a> scene::Tree for Tree<'a> {
         }
     }
 
-    fn draw(&self, node: &'a Node, _level: usize, _parts: u64) -> Option<TileId> {
-        Some(node.id())
+    fn draw(&self, node: &'a Node, _level: usize, _parts: u64) -> Option<&'a Node> {
+        Some(node)
     }
 }
 
@@ -131,10 +133,31 @@ impl Bridges {
         self.in_flight.is_empty()
     }
 
-    pub fn select(&self, eye: &Eye) -> Selection {
-        let chosen = scene::traverse(&Tree { bridges: self }, &eye.view(), FLAT_ENOUGH, scene::Limits::default());
+    /// What to draw from `eye`, and what casts a shadow into the cascades
+    /// seen from `casting` (`casters::views`, the ones the bridges cast
+    /// into). One walk for all of them, so that a tile is refined the
+    /// same way for its shadow as for the picture.
+    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
+        let camera = eye.view();
+        let view = scene::View {
+            cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
+            horizon: None,
+            ..camera.clone()
+        };
+        let tree = Tree { bridges: self };
+        let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
+        let (mut draws, mut casters) = (Vec::new(), Vec::new());
+        for node in chosen.draws {
+            let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
+            if camera.sees(&volume) {
+                draws.push(node.id());
+            } else if casting.iter().any(|view| view.sees(&volume)) {
+                casters.push(node.id());
+            }
+        }
         Selection {
-            draws: chosen.draws,
+            draws,
+            casters,
             used: chosen.kept.iter().map(|node| node.id()).collect(),
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,
@@ -169,7 +192,7 @@ impl Bridges {
                 entry.1 = frame;
             }
         }
-        for id in &selection.draws {
+        for id in selection.draws.iter().chain(&selection.casters) {
             if !self.on_gpu.contains_key(id)
                 && let Some((mesh, _)) = self.meshes.get(id)
             {

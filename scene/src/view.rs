@@ -89,6 +89,10 @@ pub enum Cull {
     /// A convex volume, and with `sweep` one swept towards the sun: see
     /// `Sweep`.
     Planes { planes: Vec<Plane>, sweep: Option<Sweep> },
+    /// What any of these views sees, each with its own horizon: one walk
+    /// for the camera and the shadow cascades together, which refines
+    /// the same node the same way for all of them.
+    Any(Vec<View>),
 }
 
 /// How far a shadow can fall: a caster whose top is `h` above the
@@ -173,6 +177,7 @@ impl View {
                     plane.normal.dot(centre) + plane.offset + extra >= -volume.extent(plane.normal)
                 })
             }
+            Cull::Any(views) => views.iter().any(|view| view.sees(volume)),
         };
         inside && self.horizon.is_none_or(|eye| this_side_of_the_horizon(eye, from_eye.unwrap_or_else(|| (centre - eye).length()), volume))
     }
