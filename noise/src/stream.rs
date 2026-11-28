@@ -71,6 +71,10 @@ streams! {
     /// Where in its cycle a flashing light is: the airport's REILs and
     /// beacon, obstruction lights (`lights::phase`).
     LIGHT_PHASE = 7, version 1;
+    /// How a building's albedo varies from its kind's (`building::lod`).
+    BUILDING_LOOK = 8, version 1;
+    /// Which of a building's windows are lit at night (materials.wgsl).
+    BUILDING_WINDOWS = 9, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

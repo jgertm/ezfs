@@ -1,0 +1,30 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Ordinary buildings: their rules, their levels of detail, the tiles
+# the page draws them from and the triangles it makes of them.
+# README, "Buildings".
+rust_library(
+    name = "building",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//landmark",
+        "//laps",
+        "//noise",
+        "//terrain",
+        "@crates//:earcutr",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "building_test",
+    size = "small",
+    crate = ":building",
+    edition = "2024",
+)

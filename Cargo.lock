@@ -87,6 +87,7 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "browser",
+ "building",
  "clouds",
  "console_error_panic_hook",
  "futures-util",
@@ -242,6 +243,21 @@ name = "bufrw"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "394c22b416e3981206df472c3bcbbf9ae130883619aefc2199e6087517af1bba"
+
+[[package]]
+name = "building"
+version = "0.1.0"
+dependencies = [
+ "earcutr",
+ "geodesy",
+ "glam",
+ "landmark",
+ "miniz_oxide 0.9.1",
+ "noise",
+ "serde",
+ "serde_json",
+ "terrain",
+]
 
 [[package]]
 name = "bumpalo"
@@ -1253,6 +1269,7 @@ dependencies = [
 name = "modeller"
 version = "0.1.0"
 dependencies = [
+ "building",
  "clap",
  "geodesy",
  "glam",
@@ -1927,6 +1944,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "surveyor"
 version = "0.1.0"
 dependencies = [
+ "building",
  "clap",
  "csv",
  "geodesy",
@@ -1935,6 +1953,7 @@ dependencies = [
  "las",
  "lights",
  "mast_description",
+ "miniz_oxide 0.9.1",
  "osmpbf",
  "serde",
  "serde_json",

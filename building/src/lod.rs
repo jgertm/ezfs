@@ -1,0 +1,353 @@
+//! What each level of the tree holds: every building near, blocks of
+//! them further out, then nothing.
+//!
+//! A tile of level `L` is drawn where its tolerance, `tolerance(L)`, is
+//! no more than a pixel at its nearest point (as the bridges' are,
+//! `landmark::bridges`), and holds what is filed under it, by the middle
+//! of its outline, made to that tolerance:
+//!
+//! | Level | Tile | Tolerance | What a building is |
+//! |---|---|---|---|
+//! | 16 | 300 m | 0.4 m | itself, its outline simplified to 0.4 m, its roof as the map says |
+//! | 15 | 600 m | 0.8 m | itself, simplified to 0.8 m |
+//! | 14 | 1.2 km | 1.6 m | itself, simplified to 1.6 m, a pitched roof drawn flat halfway up its rise |
+//! | 13 to 11 | 2.4 to 9.8 km | 3.2 to 12.8 m | a block: neighbours merged (`blocks`) |
+//! | 10 | 20 km | 25.6 m | a block, if it stands at least a quarter of the tolerance high; otherwise nothing |
+//!
+//! **Blocks.** Two buildings of a tile are merged where they are no
+//! further apart than twice the tolerance (so that what fills the gap
+//! is within the tolerance of one of them) and every top of the block
+//! that makes is within the tolerance of its own, the mean of its
+//! members' weighted by their areas: so a tower
+//! stands alone above the houses round it until it is too far to be
+//! seen, and the skyline keeps its outline. A block's outline is its
+//! members' filled onto cells of a quarter of the tolerance, gaps up to
+//! the tolerance closed and the edges traced and simplified
+//! (`shape::merge`): within the tolerance of its members' outlines. Its
+//! foot is its lowest member's.
+//!
+//! **Gone.** A building or block is gone where it is less than a
+//! sixteenth of a pixel thick (`scene::GONE`), its thickness being the
+//! lesser of its height and the side of a square of its area; from half
+//! that it fades (`Part::fade`).
+
+use std::collections::HashMap;
+
+use glam::DVec3;
+
+use crate::shape::{self, Plane};
+use crate::tile::Part;
+use crate::{Building, Kind, Roof};
+
+pub const ROOT_LEVEL: u8 = 10;
+pub const LEAF_LEVEL: u8 = 16;
+/// The finest level at which buildings are merged into blocks.
+pub const BLOCKS: u8 = 13;
+/// The coarsest level whose buildings cast shadows (`render::bridges`,
+/// "casts"): it is drawn within 1.1 km, and the cascades the bridges and
+/// buildings cast into reach 900 m.
+pub const CASTS: u8 = 15;
+/// The coarsest level that draws pitched roofs: coarser, a pitched roof
+/// is flat, halfway up its rise.
+pub const ROOFS: u8 = 15;
+
+/// How far a tile's shapes may be from the buildings', m: 0.4 m at the
+/// leaves, twice that each level up, as a tile's side doubles. A tile is
+/// then about 700 times its tolerance across, as many pixels as the
+/// picture is high where it is first drawn: little of what it holds is
+/// finer than the picture needs (a terrain tile is 256 samples).
+pub fn tolerance(level: u8) -> f64 {
+    0.4 * 2f64.powi((LEAF_LEVEL - level.min(LEAF_LEVEL)) as i32)
+}
+
+/// The pixel sizes, m, where a thing of this thickness begins to fade
+/// and where it is gone: the module's notes.
+pub fn fade(thickness: f64) -> [f32; 2] {
+    let gone = thickness / (1.0 / 16.0);
+    [(gone / 2.0) as f32, gone as f32]
+}
+
+/// From 0 to 1, by `noise` of where a building's foot is
+/// (`noise::BUILDING_LOOK`), in cells of a metre: two buildings' are as
+/// good as unrelated.
+pub fn look(foot: DVec3) -> f32 {
+    noise::value(noise::BUILDING_LOOK.key(), noise::Point::new(noise::volume(foot, 1.0))) as f32
+}
+
+/// A shape as a tile's part, about `origin`.
+#[allow(clippy::too_many_arguments)]
+pub fn part(origin: DVec3, kind: Kind, roof: Roof, rings: &[Vec<[f64; 2]>], base: f64, height: f64, rise: f64, light: f32) -> Part {
+    let first = Plane::new(rings[0][0]);
+    let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| first.to_plane(p)).collect()).collect();
+    let middle = first.from_plane(shape::centroid(&flat));
+    let plane = Plane::new(middle);
+    let local: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
+    let roof_triangles = shape::triangulate(&local).unwrap_or_default();
+    let foot = geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle[0], middle[1], base));
+    let thickness = (height + rise).min(shape::area(&local).sqrt()).max(0.5);
+    Part {
+        kind,
+        roof,
+        fade: fade(thickness),
+        look: look(foot),
+        light,
+        anchor: (foot - origin).as_vec3(),
+        height: height as f32,
+        rise: rise as f32,
+        rings: local.iter().map(|r| r.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()).collect(),
+        roof_triangles,
+    }
+}
+
+/// A ring simplified to `tolerance` in its building's plane, or as it
+/// was where that would leave nothing.
+fn simplified(rings: &[Vec<[f64; 2]>], tolerance: f64) -> Vec<Vec<[f64; 2]>> {
+    let plane = Plane::new(rings[0][0]);
+    let mut out = Vec::new();
+    for (n, ring) in rings.iter().enumerate() {
+        let flat: Vec<[f64; 2]> = ring.iter().map(|&p| plane.to_plane(p)).collect();
+        match shape::simplify(&flat, tolerance) {
+            Some(s) => out.push(s.into_iter().map(|p| plane.from_plane(p)).collect()),
+            None if n == 0 => out.push(ring.clone()),
+            None => {}
+        }
+    }
+    out
+}
+
+/// What a tile of a level above `BLOCKS` holds of the buildings filed under
+/// it, about `origin`; `light` gives the lumens of a building's windows.
+pub fn individuals(level: u8, buildings: &[&Building], origin: DVec3, light: &(dyn Fn(&Building) -> f32 + Sync)) -> Vec<Part> {
+    let t = tolerance(level);
+    buildings
+        .iter()
+        .map(|b| {
+            let rings = simplified(&b.rings, t);
+            let (roof, height, rise) = if level >= ROOFS || b.roof == Roof::Flat { (b.roof, b.height, b.rise) } else { (Roof::Flat, b.height + b.rise / 2.0, 0.0) };
+            part(origin, b.kind, roof, &rings, b.base, height, rise, light(b))
+        })
+        .collect()
+}
+
+/// A building, or a block of them, as the blocks of the next level up
+/// are made from it.
+#[derive(Clone, Debug)]
+pub struct Item {
+    /// `[lat, lon]`, degrees, as `Building::rings`.
+    pub rings: Vec<Vec<[f64; 2]>>,
+    /// The lowest foot, above the ellipsoid, m.
+    pub base: f64,
+    /// Its area, and the sum of its buildings' tops above the ellipsoid
+    /// times their areas, m² and m³.
+    pub area: f64,
+    pub weighted: f64,
+    /// Its buildings' lowest and highest tops above the ellipsoid, m.
+    pub low: f64,
+    pub high: f64,
+    /// The ground each kind covers, m², by `Kind::code`.
+    pub kinds: [f64; 7],
+    pub light: f32,
+}
+
+impl Item {
+    pub fn of(b: &Building, light: f32) -> Item {
+        let area = shape_area(b).max(1.0);
+        let top = b.base + b.top();
+        let mut kinds = [0.0; 7];
+        kinds[b.kind.code() as usize] = area;
+        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, kinds, light }
+    }
+
+    /// Its top: the mean of its buildings' weighted by their areas.
+    pub fn top(&self) -> f64 {
+        self.weighted / self.area
+    }
+
+    /// The kind that covers most of its ground.
+    pub fn kind(&self) -> Kind {
+        let n = (0..7).max_by(|&a, &b| self.kinds[a].total_cmp(&self.kinds[b]).then(b.cmp(&a))).unwrap_or(6);
+        Kind::from_code(n as u8).unwrap_or(Kind::Other)
+    }
+}
+
+/// What a tile of a level of blocks holds: its items as parts, about
+/// `origin`, those lower than a quarter of the tolerance left out at the
+/// root level.
+pub fn parts(level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
+    let t = tolerance(level);
+    items
+        .iter()
+        .filter(|i| level > ROOT_LEVEL || i.top() - i.base >= t / 4.0)
+        .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, i.light))
+        .collect()
+}
+
+fn shape_area(b: &Building) -> f64 {
+    let plane = Plane::new(b.rings[0][0]);
+    shape::area(&b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect::<Vec<_>>())
+}
+
+/// The blocks `items` make at tolerance `t`: the module's notes. Each
+/// block is an item of its own, for the next level up.
+pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    // Everything in one plane at the middle of the first: for finding
+    // neighbours, which are metres apart, where the plane is exact
+    // enough; each block's outline is made in a plane of its own.
+    let plane = Plane::new(items[0].rings[0][0]);
+    let flat: Vec<Vec<Vec<[f64; 2]>>> = items.iter().map(|b| b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect()).collect();
+    let boxes: Vec<[f64; 4]> = flat
+        .iter()
+        .map(|r| {
+            let xs = r[0].iter().map(|p| p[0]);
+            let ys = r[0].iter().map(|p| p[1]);
+            [xs.clone().fold(f64::INFINITY, f64::min), ys.clone().fold(f64::INFINITY, f64::min), xs.fold(f64::NEG_INFINITY, f64::max), ys.fold(f64::NEG_INFINITY, f64::max)]
+        })
+        .collect();
+    // Neighbours: boxes in cells, then the outlines' own distance.
+    let cell = (2.0 * t).max(50.0);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (n, b) in boxes.iter().enumerate() {
+        for x in ((b[0] - 2.0 * t) / cell).floor() as i64..=((b[2] + 2.0 * t) / cell).floor() as i64 {
+            for y in ((b[1] - 2.0 * t) / cell).floor() as i64..=((b[3] + 2.0 * t) / cell).floor() as i64 {
+                grid.entry((x, y)).or_default().push(n);
+            }
+        }
+    }
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut keys: Vec<&(i64, i64)> = grid.keys().collect();
+    keys.sort_unstable();
+    for key in keys {
+        let near = &grid[key];
+        for (i, &a) in near.iter().enumerate() {
+            for &b in &near[i + 1..] {
+                let (a, b) = (a.min(b), a.max(b));
+                if a == b || !seen.insert((a, b)) {
+                    continue;
+                }
+                let (p, q) = (boxes[a], boxes[b]);
+                if p[0] - 2.0 * t > q[2] || q[0] - 2.0 * t > p[2] || p[1] - 2.0 * t > q[3] || q[1] - 2.0 * t > p[3] {
+                    continue;
+                }
+                // Tops too far apart never join: no need to measure.
+                if items[a].high.max(items[b].high) - items[a].low.min(items[b].low) > 2.0 * t {
+                    continue;
+                }
+                let d = shape::distance(&flat[a], &flat[b]);
+                if d <= 2.0 * t {
+                    pairs.push((d, a, b));
+                }
+            }
+        }
+    }
+    pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+
+    // Joined nearest first, while every top of a block is within `t`
+    // of the block's.
+    let mut parent: Vec<usize> = (0..items.len()).collect();
+    let mut span: Vec<(f64, f64, f64, f64)> = items.iter().map(|i| (i.low, i.high, i.area, i.weighted)).collect();
+    fn find(parent: &mut [usize], mut n: usize) -> usize {
+        while parent[n] != n {
+            parent[n] = parent[parent[n]];
+            n = parent[n];
+        }
+        n
+    }
+    for (_, a, b) in pairs {
+        let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+        if ra == rb {
+            continue;
+        }
+        let (low, high) = (span[ra].0.min(span[rb].0), span[ra].1.max(span[rb].1));
+        let (area, weighted) = (span[ra].2 + span[rb].2, span[ra].3 + span[rb].3);
+        let mean = weighted / area;
+        if high - mean > t || mean - low > t {
+            continue;
+        }
+        let (keep, gone) = (ra.min(rb), ra.max(rb));
+        parent[gone] = keep;
+        span[keep] = (low, high, area, weighted);
+    }
+    let mut members: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+    for n in 0..items.len() {
+        let r = find(&mut parent, n);
+        members.entry(r).or_default().push(n);
+    }
+    let groups: Vec<Vec<usize>> = members.into_values().collect();
+    laps::parallel::map(&groups, |_, members| {
+        let first = &items[members[0]];
+        let rings = if members.len() == 1 {
+            simplified(&first.rings, t)
+        } else {
+            let own = Plane::new(plane.from_plane(shape::centroid(&flat[members[0]])));
+            let outlines: Vec<Vec<Vec<[f64; 2]>>> = members.iter().map(|&m| items[m].rings.iter().map(|r| r.iter().map(|&p| own.to_plane(p)).collect()).collect()).collect();
+            let refs: Vec<&[Vec<[f64; 2]>]> = outlines.iter().map(|o| o.as_slice()).collect();
+            let mut merged = shape::merge(&refs, t);
+            // The largest outline with the courtyards inside it: pieces
+            // the closing left apart are within the tolerance of it or
+            // tiny.
+            merged.sort_by(|a, b| shape::signed_area2(b).total_cmp(&shape::signed_area2(a)));
+            match merged.first().cloned() {
+                Some(outer) if shape::signed_area2(&outer) > 0.0 => {
+                    let mut rings = vec![outer.clone()];
+                    rings.extend(merged.into_iter().filter(|r| shape::signed_area2(r) < 0.0 && shape::contains(&[outer.clone()], r[0])));
+                    rings.into_iter().map(|r| r.into_iter().map(|p| own.from_plane(p)).collect()).collect()
+                }
+                _ => simplified(&first.rings, t),
+            }
+        };
+        let mut kinds = [0.0; 7];
+        for &m in members {
+            for k in 0..7 {
+                kinds[k] += items[m].kinds[k];
+            }
+        }
+        Item {
+            rings,
+            base: members.iter().map(|&m| items[m].base).fold(f64::INFINITY, f64::min),
+            area: members.iter().map(|&m| items[m].area).sum(),
+            weighted: members.iter().map(|&m| items[m].weighted).sum(),
+            low: members.iter().map(|&m| items[m].low).fold(f64::INFINITY, f64::min),
+            high: members.iter().map(|&m| items[m].high).fold(f64::NEG_INFINITY, f64::max),
+            kinds,
+            light: members.iter().map(|&m| items[m].light).sum(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Basis, Source};
+
+    fn house(at: [f64; 2], height: f64, side: f64) -> Building {
+        let plane = Plane::new(at);
+        let ring = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]].map(|p| plane.from_plane(p)).to_vec();
+        Building { source: Source::Way(1), kind: Kind::House, roof: Roof::Flat, rings: vec![ring], base: 10.0, height, rise: 0.0, basis: Basis::Rule }
+    }
+
+    #[test]
+    fn houses_merge_and_a_tower_stands_alone() {
+        let at = [37.78, -122.4];
+        let plane = Plane::new(at);
+        let mut row: Vec<Building> = (0..10).map(|n| house(plane.from_plane([n as f64 * 11.0, 0.0]), 5.0, 10.0)).collect();
+        row.push(house(plane.from_plane([110.0 + 3.0, 0.0]), 120.0, 10.0));
+        let items: Vec<Item> = row.iter().map(|b| Item::of(b, 0.0)).collect();
+        let blocks = blocks(&items, 6.4);
+        assert_eq!(blocks.len(), 2, "the houses and the tower");
+        let tower = blocks.iter().find(|b| b.high > 100.0).expect("the tower");
+        assert!((tower.top() - 130.0).abs() < 1e-6);
+        let houses = blocks.iter().find(|b| b.high < 100.0).unwrap();
+        assert!((houses.top() - 15.0).abs() < 1e-6);
+        // A level up, from the blocks: still apart.
+        let up = super::blocks(&blocks, 25.6);
+        assert_eq!(up.len(), 2);
+        let origin = geodesy::to_ecef(geodesy::Geodetic::from_degrees(at[0], at[1], 0.0));
+        let parts = parts(ROOT_LEVEL, &up, origin);
+        assert_eq!(parts.len(), 1, "at the root level the houses are gone, the tower stays");
+        assert!(look(origin) >= 0.0 && look(origin) <= 1.0);
+    }
+}

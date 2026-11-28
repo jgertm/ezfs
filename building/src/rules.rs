@@ -1,0 +1,187 @@
+//! What fills what the data leaves open, each rule with its source or
+//! said to be a choice.
+
+use crate::{Kind, Roof};
+
+/// The kind a `building=*` value is. Values not listed are `Other`.
+pub fn kind(value: &str) -> Kind {
+    match value {
+        "house" | "detached" | "semidetached_house" | "terrace" | "bungalow" | "cabin" | "static_caravan" | "houseboat" | "farm" => Kind::House,
+        "apartments" | "residential" | "dormitory" => Kind::Flats,
+        "commercial" | "retail" | "office" | "hotel" | "mixed_use" | "supermarket" | "kiosk" => Kind::Commercial,
+        "industrial" | "warehouse" | "manufacture" | "hangar" | "service" | "storage_tank" => Kind::Industrial,
+        "school" | "university" | "college" | "hospital" | "church" | "civic" | "government" | "public" | "fire_station" | "train_station" | "transportation" => Kind::Civic,
+        "garage" | "garages" | "carport" | "shed" | "roof" | "barn" | "greenhouse" | "stable" | "farm_auxiliary" | "hut" => Kind::Shed,
+        _ => Kind::Other,
+    }
+}
+
+/// Whether `building=*` is a building at all: `no` is not, nor ruins
+/// or a building site, which do not stand as a building does.
+pub fn is_building(value: &str) -> bool {
+    !matches!(value, "no" | "ruins" | "construction" | "demolished" | "destroyed" | "proposed")
+}
+
+/// The roof a `roof:shape` names, as drawn: the shapes not drawn
+/// (skillion, round, dome, saltbox and others) are drawn flat.
+pub fn roof(value: Option<&str>) -> Roof {
+    match value {
+        Some("gabled") | Some("half-hipped") => Roof::Gabled,
+        Some("hipped") => Roof::Hipped,
+        Some("pyramidal") => Roof::Pyramidal,
+        _ => Roof::Flat,
+    }
+}
+
+/// A length as OpenStreetMap gives one, in metres: `12`, `12.5 m`,
+/// `40'`, `40 ft`, `12'6"`. None for anything else.
+pub fn length(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let metres = |s: &str| s.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0);
+    if let Some(v) = t.strip_suffix('m') {
+        return metres(v);
+    }
+    if let Some(v) = t.strip_suffix("ft") {
+        return metres(v).map(|f| f * FOOT);
+    }
+    if let Some((feet, rest)) = t.split_once('\'') {
+        let inches = rest.trim().trim_end_matches('"');
+        let inches = if inches.is_empty() { Some(0.0) } else { metres(inches) };
+        return Some(metres(feet)? * FOOT + inches? * FOOT / 12.0);
+    }
+    metres(t)
+}
+
+/// The international foot, m.
+pub const FOOT: f64 = 0.3048;
+
+/// A storey's height, floor to floor, m: the Council on Tall Buildings
+/// and Urban Habitat's height calculator, "Height Calculator: floor to
+/// floor heights" (CTBUH, 2016): 3.9 m for an office, 3.1 m for a
+/// residential building or a hotel. Shops, schools, halls and industry
+/// are given the office's; houses and sheds the residential. The
+/// calculator's allowances for a tall building's lobby, plant floors
+/// and spire are left out: they are for towers, which have heights of
+/// their own here, not for the low buildings the rule is for.
+pub fn storey(kind: Kind) -> f64 {
+    match kind {
+        Kind::House | Kind::Flats | Kind::Shed | Kind::Other => 3.1,
+        Kind::Commercial | Kind::Industrial | Kind::Civic => 3.9,
+    }
+}
+
+/// How far a flat roof's parapet stands above its top floor's ceiling,
+/// m: a choice, a metre, which is about a parapet's usual height.
+pub const PARAPET: f64 = 1.0;
+
+/// How many storeys a building of a kind has when nothing says: a
+/// choice, made for the bay area, reported (`Basis::Rule`). Houses of
+/// one and two storeys are both common; a flat-roofed `yes` is most
+/// often a house or a small shop.
+pub fn storeys(kind: Kind) -> f64 {
+    match kind {
+        Kind::House => 1.5,
+        Kind::Flats => 3.0,
+        Kind::Commercial => 2.0,
+        Kind::Industrial => 2.0,
+        Kind::Civic => 2.0,
+        Kind::Shed => 1.0,
+        Kind::Other => 1.5,
+    }
+}
+
+/// The height of the walls of `levels` storeys of a kind, m: to the
+/// eaves of a pitched roof, to the parapet of a flat one.
+pub fn walls(kind: Kind, levels: f64, roof: Roof) -> f64 {
+    levels * storey(kind) + if roof == Roof::Flat { PARAPET } else { 0.0 }
+}
+
+/// Microsoft's heights are taken as they are only under this, m, and
+/// over it as no more than a floor. Against OpenStreetMap's heights in
+/// San Francisco, which came from lidar, they are 0.9 m low at the
+/// median under 10 m, 4 m low between 10 and 20 m, and lower the
+/// taller the building, never more than 35 m whatever it is
+/// (`//assets/buildings:buildings_test`, "Microsoft's heights").
+pub const TRUSTED: f64 = 12.0;
+
+/// The rise of a pitched roof with nothing to say how steep, over half
+/// the span it rises across: a choice, 6 in 12 (26.6 degrees), the
+/// middle of what houses have.
+pub const PITCH: f64 = 0.5;
+
+/// What fraction of the sunlight that falls on them a building's walls
+/// and roof send back, by kind: chosen within the ranges of T. R. Oke,
+/// "Boundary Layer Climates", 2nd edition (Routledge, 1987), table
+/// 8.2, "Radiative properties of typical urban materials and areas":
+/// brick 0.20 to 0.40, concrete 0.10 to 0.35, stone 0.20 to 0.35,
+/// white paint 0.50 to 0.90, coloured paint 0.15 to 0.35, clear glass
+/// 0.08 (windows, at the angles they are seen from); tar and gravel
+/// roofs 0.08 to 0.18, tile 0.10 to 0.35, corrugated iron 0.10 to
+/// 0.16. Houses in the bay area are mostly stucco, painted, weathered;
+/// offices concrete and glass; industry sheet metal and concrete.
+/// `[walls, roof]`.
+pub fn albedo(kind: Kind) -> [f32; 2] {
+    match kind {
+        Kind::House => [0.45, 0.15],
+        Kind::Flats => [0.40, 0.16],
+        Kind::Commercial => [0.28, 0.18],
+        Kind::Industrial => [0.30, 0.20],
+        Kind::Civic => [0.35, 0.17],
+        Kind::Shed => [0.30, 0.14],
+        Kind::Other => [0.38, 0.16],
+    }
+}
+
+/// How much a building's albedo is varied from its kind's, either way,
+/// by `noise` of its place (`noise::BUILDING_LOOK`): a quarter, a
+/// choice that keeps every value inside Oke's ranges.
+pub const ALBEDO_SPREAD: f32 = 0.25;
+
+/// How much of a storey and of a bay of a wall is window, by kind, in
+/// the order of `Kind::ALL`: choices, the shader's own
+/// (`BUILDING_ALONG`, `BUILDING_ACROSS` in render/shaders/landmark.wgsl).
+pub const WINDOW_ALONG: [f32; 7] = [0.45, 0.5, 0.6, 0.25, 0.5, 0.0, 0.45];
+pub const WINDOW_ACROSS: [f32; 7] = [0.35, 0.45, 0.65, 0.25, 0.5, 0.0, 0.4];
+
+/// The share of a building's windows lit at night: a choice, the
+/// shader's `BUILDING_LIT`.
+pub const LIT: f32 = 0.35;
+
+/// The luminance of a lit window of a building, cd/m²: its windows'
+/// lumens (`Part::light`) sent out evenly over the lit share of the
+/// glass of its walls, as a diffuse source (exitance over π).
+pub fn window_luminance(part: &crate::tile::Part) -> f32 {
+    if part.light <= 0.0 {
+        return 0.0;
+    }
+    let k = part.kind.code() as usize;
+    let perimeter: f32 = part.rings.iter().map(|r| (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum::<f32>()).sum();
+    let glass = perimeter * part.height * WINDOW_ALONG[k] * WINDOW_ACROSS[k] * LIT;
+    if glass <= 0.0 { 0.0 } else { part.light / (std::f32::consts::PI * glass) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_in_the_map_s_forms() {
+        assert_eq!(length("12"), Some(12.0));
+        assert_eq!(length("12.5 m"), Some(12.5));
+        assert_eq!(length("12.5m"), Some(12.5));
+        assert!((length("40'").unwrap() - 12.192).abs() < 1e-9);
+        assert!((length("40 ft").unwrap() - 12.192).abs() < 1e-9);
+        assert!((length("12'6\"").unwrap() - 3.81).abs() < 1e-9);
+        assert_eq!(length("tall"), None);
+        assert_eq!(length("-3"), None);
+    }
+
+    #[test]
+    fn kinds_and_roofs() {
+        assert_eq!(kind("detached"), Kind::House);
+        assert_eq!(kind("yes"), Kind::Other);
+        assert_eq!(roof(Some("skillion")), Roof::Flat);
+        assert!(!is_building("no"));
+        assert!((walls(Kind::Commercial, 10.0, Roof::Flat) - 40.0).abs() < 1e-9);
+    }
+}
