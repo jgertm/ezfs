@@ -1,0 +1,214 @@
+// An airport's pavement and the paint on it: meshes laid on the ground
+// the terrain is drawn from (`landmark::paving` has how, and what each
+// vertex carries), drawn after the terrain, lit as it is.
+//
+// The pavement lies on the finest ground; the terrain drawn may be a
+// coarser level of it, within a pixel of height (`app/src/terrain_view.rs`).
+// So a fragment is tested against the terrain's depth through a window:
+// its depth is that of a point brought towards the camera, along the
+// line of sight, by as far as a pixel of height comes to along it, and
+// it passes wherever the terrain is no nearer than that. Its position on
+// the screen does not change. It writes no depth, so that everything
+// drawn after it, the aircraft, the landmarks, the lights, is tested
+// against the terrain as it was before there was pavement.
+//
+// An edge covers the share of the pixel a box filter says, from four
+// distances each vertex carries to the lines that bound it; vertices on
+// an edge are pushed out by a pixel's footprint so that the blur is
+// drawn (`landmark::paving`, "Edges and paint").
+
+struct Chunk {
+    // xyz: the chunk's origin relative to the camera. w: how far its
+    // level may lie below the finest ground, m.
+    offset: vec4f,
+    // Where a point of the chunk's tile is in the tile of roads bound
+    // with it, as `Tile` in terrain.wgsl.
+    road_place: vec4f,
+    road_metres: vec4f,
+}
+
+@group(1) @binding(0) var<uniform> chunk: Chunk;
+
+// The illuminance at which street lights are on: terrain.wgsl's.
+const ROADWAY_SWITCH = 16.1459;
+
+// The pixels of height the terrain drawn may stand above the finest
+// ground: `scene::FLAT_ENOUGH`, which its quarters' strides are chosen
+// by, and a pixel more for the levels above the finest, whose samples
+// are four pixels apart where they are drawn and which, on an
+// airport's graded ground, are within a fraction of a pixel of it
+// (`assets/airports:kpao_paving_test`, "within the window").
+const WINDOW_PIXELS = 2.0;
+
+// The most the window brings a point towards the camera, as a share of
+// its distance: where the line of sight grazes the ground, a pixel of
+// height is a long way along it.
+const WINDOW_MOST = 0.25;
+
+// How many pixels' footprint an edge's vertices are pushed out by: the
+// blur reaches half a pixel's footprint beyond the edge along the
+// pixel's sides, and up to half again along its diagonal.
+const PUSH_PIXELS = 1.0;
+
+struct VsIn {
+    @location(0) position: vec3f,
+    @location(1) grid: vec2f,
+    @location(2) normal: vec4f,
+    @location(3) push: vec4f,
+    @location(4) slopes: vec4f,
+    @location(5) edges: vec4f,
+    // x: what it is (`landmark::pavement::kind`), y: the footprint at
+    // which it is gone, 0 for never, z: how far it may be pushed, m.
+    @location(6) extra: vec4f,
+}
+
+struct VsOut {
+    @builtin(position) clip: vec4f,
+    @location(0) position: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) distance: f32,
+    @location(3) sun: vec3f,
+    @location(4) moon: vec3f,
+    @location(5) sky: vec3f,
+    @location(6) added: vec3f,
+    @location(7) through: vec3f,
+    @location(8) grid: vec2f,
+    @location(9) edges: vec4f,
+    @location(10) @interpolate(flat) kind: u32,
+    @location(11) fade: f32,
+}
+
+fn up_at(position: vec3f) -> vec3f {
+    return normalize(position + frame.up.xyz * frame.sphere.x);
+}
+
+// A pixel's angle, rad: the square root of its solid angle.
+fn pixel_angle() -> f32 {
+    return sqrt(frame.viewport.z);
+}
+
+@vertex
+fn vs(in: VsIn) -> VsOut {
+    var position = in.position + chunk.offset.xyz;
+    let distance = max(length(position), 1e-3);
+    let ray = position / distance;
+    // Pushed out by a pixel's footprint on the ground along the push.
+    let push = in.push.xyz * 2.0;
+    var edges = in.edges;
+    let reach = length(push);
+    if reach > 0.0 {
+        let along = dot(push / reach, ray);
+        let footprint = pixel_angle() * distance / sqrt(max(1.0 - along * along, 0.0025));
+        let by = min(PUSH_PIXELS * footprint, in.extra.z);
+        position += push * by;
+        edges += in.slopes * 2.0 * by;
+    }
+    var clip = frame.view_proj * vec4f(position, 1.0);
+    // The window: the depth of a point nearer along the line of sight by
+    // as far as the pixels of height, and the level's own depth below
+    // the finest ground, come to along it.
+    let up = up_at(position);
+    let grazing = max(abs(dot(ray, up)), 1e-4);
+    let height = WINDOW_PIXELS * pixel_angle() * distance + chunk.offset.w;
+    let nearer = min(height / grazing, WINDOW_MOST * distance);
+    clip.z = min(clip.z * distance / (distance - nearer), clip.w);
+    let light = lighting_at(position, 0.0, up);
+    let ndc = clip.xy / max(abs(clip.w), 1e-6);
+    let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
+    let haze = haze(pixel, ray, distance);
+    return VsOut(
+        clip,
+        position,
+        in.normal.xyz,
+        clip.w,
+        light.sun,
+        light.moon,
+        light.sky,
+        haze.added,
+        haze.transmittance,
+        in.grid,
+        edges,
+        u32(in.extra.x + 0.5),
+        in.extra.y,
+    );
+}
+
+// How much of the pixel is inside a line, from the distance to it and
+// how fast that changes across the pixel: a box filter's share.
+fn inside(distance: f32) -> f32 {
+    let across = fwidth(distance) + 1e-6;
+    return clamp(0.5 + distance / across, 0.0, 1.0);
+}
+
+@fragment
+fn fs(in: VsOut) -> FsOut {
+    // Derivatives first, before any branching.
+    let s = vec4f(inside(in.edges.x), inside(in.edges.y), inside(in.edges.z), inside(in.edges.w));
+    let position_dx = dpdx(in.position);
+    let position_dy = dpdy(in.position);
+    let road_at = in.grid * chunk.road_place.xy + chunk.road_place.zw;
+    let road_dx = dpdx(road_at);
+    let road_dy = dpdy(road_at);
+    let footprint = sqrt(length(position_dx) * length(position_dy));
+
+    // The share of the pixel covered: across the two pairs of lines,
+    // each pair exact across a strip narrower than the pixel.
+    var cover = max(s.x + s.z - 1.0, 0.0) * max(s.y + s.w - 1.0, 0.0);
+    // What the next level leaves out fades as the pixel grows to it.
+    if in.fade > 0.0 {
+        cover *= 1.0 - smoothstep(0.5 * in.fade, in.fade, footprint);
+    }
+    if cover <= 0.0 {
+        discard;
+    }
+
+    let up = up_at(in.position);
+    let to_eye = normalize(-in.position);
+    let normal = normalize(in.normal);
+    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
+        * cloud_shadow(in.position, 0.0);
+    let light = lighting_of(in.sun, in.moon, in.sky, up);
+    let night = 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
+
+    // The surface: asphalt or concrete, laid out on the tile of roads'
+    // metres as the roads' shader laid it out, or paint over it.
+    let road_metres = vec2f(mix(chunk.road_metres.x, chunk.road_metres.y, road_at.y / 256.0), chunk.road_metres.z);
+    let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
+    let texture_footprint = vec2f(length(road_dx * road_metres), length(road_dy * road_metres));
+    var surface: Surface;
+    if in.kind <= 1u {
+        surface = material_surface(select(MATERIAL_ROAD, MATERIAL_CONCRETE, in.kind == 1u), road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
+    } else {
+        // Paint wears off in patches a few decimetres across, down to
+        // three quarters of what was laid, over asphalt's look.
+        // The wear is in the paint's colour, not its cover, so that
+        // where marks overlap the paint is worn as one coat, as the
+        // roads' shader has it.
+        surface = material_surface(MATERIAL_ROAD, road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
+        let worn = 1.0 - 0.25 * material_noise(at, 14u) * material_visible(0.25, sqrt(texture_footprint.x * texture_footprint.y));
+        surface.color = surface.color * (1.0 - worn) + road_paint_colour(in.kind - 2u) * worn;
+    }
+
+    var own = spot_light(surface, normal, to_eye, in.position);
+    var colour = lit(surface, light, normal, to_eye, up, sunlit) + own;
+    var unmeant = vec3f(0.0);
+    if night {
+        // The street lights' pools on it and the light seen as points,
+        // from the tile of roads it lies on, as the terrain has them.
+        let shed = road_light(road_at, road_dx, road_dy, road_metres, length(in.position));
+        let city = road_styles.light_colour.rgb;
+        let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
+        let points = land_points(land_at, up, position_dx, position_dy, shed.y);
+        colour += (surface.color / PI * shed.x + points / PI) * city;
+        unmeant = (points - shed.y) / PI * city;
+    }
+    var out = fs_out_own(colour * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
+#if COUNT
+#else
+    // Blended over what is there with its alpha premultiplied, as the
+    // landmarks are (`render::gpu`, `OVER`).
+    out.color = vec4f(out.color.rgb * cover, cover);
+    out.distance = vec4f(out.distance.xyz * cover, cover);
+#endif
+    return out;
+}

@@ -482,7 +482,7 @@ pub struct Given<'a> {
     pub obstacles: Vec<crate::dof::Obstacle>,
     pub landmarks: Landmarks,
     pub plans: Plans,
-    pub ground: &'a landmark::ground::Ground,
+    pub ground: &'a landmark_ground::Ground,
     pub lidar: &'a [PathBuf],
     pub geoid18: &'a Path,
     pub roof_class: u8,

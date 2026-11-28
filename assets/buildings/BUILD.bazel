@@ -76,6 +76,7 @@ rust_test(
         "//building",
         "//geodesy",
         "//landmark",
+        "//landmark:ground",
         "//terrain",
         "@crates//:serde",
         "@crates//:serde_json",

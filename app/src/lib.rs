@@ -460,6 +460,15 @@ fn frame(app: &mut App, now: f64) -> bool {
         landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
         standing
     };
+    // The pavement of the airports drawn, chunk by chunk, each lit from
+    // the tile of roads the terrain under it is drawn with.
+    let pavement: Vec<render::pavement::Draw> = app
+        .landmarks
+        .borrow()
+        .pavement(&standing.draws, &eye.view())
+        .into_iter()
+        .map(|(level, chunk, tile)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile) })
+        .collect();
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
@@ -725,6 +734,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).chain(built.draws.iter().map(|&id| buildings::key(id))).collect(),
             bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).collect(),
+            pavement,
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
             clouds,

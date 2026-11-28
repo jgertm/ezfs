@@ -217,6 +217,7 @@ fn main() -> Result<(), String> {
             digest: index::digest(&bytes),
             tolerance,
             triangles: copies * mesh.indices.len() as u64 / 3,
+            pavement: None,
         };
         fs::write(&a.out[i], bytes).map_err(|e| e.to_string())?;
         Ok((level, lo, hi))

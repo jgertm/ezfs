@@ -17,6 +17,7 @@ pub mod bridges;
 mod gpu;
 pub mod landmark;
 pub mod metering;
+pub mod pavement;
 pub mod shader;
 pub mod shadow;
 pub mod terrain;
@@ -36,7 +37,7 @@ pub use gpu::prepare;
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 32] = [
+pub const SHADERS: [&str; 33] = [
     "common",
     "clouds",
     "cloud_weather",
@@ -60,6 +61,7 @@ pub const SHADERS: [&str; 32] = [
     "world",
     "roads",
     "terrain",
+    "pavement",
     "aircraft",
     "materials",
     "parts",
@@ -339,6 +341,8 @@ pub struct View {
     /// The tiles of bridges to draw: the keys they were uploaded under
     /// (`bridges`).
     pub bridges: Vec<u64>,
+    /// The chunks of airports' pavement to draw (`pavement`).
+    pub pavement: Vec<pavement::Draw>,
     /// The tiles of bridges out of sight that can shade one of the
     /// cascades the bridges cast into (`bridges::SHADOW_CASCADES`).
     pub bridge_casters: Vec<u64>,

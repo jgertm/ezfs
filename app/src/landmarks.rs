@@ -35,8 +35,11 @@ pub fn key((landmark, level): Level) -> u64 {
 
 pub struct Landmarks {
     pub index: Index,
-    /// Meshes that have arrived and are not yet in the renderer.
-    arrived: Vec<(Level, render::landmark::Mesh)>,
+    /// Meshes that have arrived and are not yet in the renderer, with
+    /// the pavement of an airport's level.
+    arrived: Vec<(Level, render::landmark::Mesh, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
+    /// Where each chunk of each level's pavement in the renderer is.
+    paved: HashMap<Level, Vec<Chunk>>,
     /// Levels in the renderer, and the frame each was last drawn in.
     held: HashMap<Level, u64>,
     in_flight: HashSet<Level>,
@@ -52,6 +55,7 @@ pub async fn open() -> Result<Shared, JsValue> {
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
+        paved: HashMap::new(),
         held: HashMap::new(),
         in_flight: HashSet::new(),
         failed: HashSet::new(),
@@ -71,6 +75,20 @@ pub struct Selection {
     /// Whether every landmark in sight is drawn at the level it should be.
     pub complete: bool,
 }
+
+/// A chunk of an airport's pavement: the finest terrain tile it is cut
+/// from, and a sphere about it.
+#[derive(Clone, Copy, Debug)]
+pub struct Chunk {
+    pub tile: terrain::TileId,
+    pub centre: glam::DVec3,
+    pub radius: f64,
+}
+
+/// How far an edge of pavement may be pushed out beyond its chunk's
+/// vertices for its blur to be drawn, m: a pixel's footprint where a
+/// chunk is still in sight (`landmark_paving`).
+const PUSHED: f64 = 64.0;
 
 /// How many frames a level may go undrawn before its mesh is dropped.
 const KEEP_FRAMES: u64 = 600;
@@ -128,29 +146,49 @@ impl Landmarks {
     /// Drops every mesh that was not drawn in `frame`: see `prune` in
     /// lib.rs.
     pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
+        let paved = &mut self.paved;
         self.held.retain(|&level, last| {
             let keep = *last == frame;
             if !keep {
                 renderer.drop_landmark(key(level));
+                paved.remove(&level);
             }
             keep
         });
     }
 
+    /// The chunks of pavement of the levels drawn that are in sight: the
+    /// level, which of its chunks, and the tile it is cut from.
+    pub fn pavement(&self, drawn: &[Level], view: &scene::View) -> Vec<(Level, usize, terrain::TileId)> {
+        drawn
+            .iter()
+            .filter_map(|level| self.paved.get(level).map(|chunks| (level, chunks)))
+            .flat_map(|(level, chunks)| {
+                chunks.iter().enumerate().filter(|(_, c)| view.sees(&scene::Volume::sphere(c.centre, c.radius + PUSHED))).map(move |(n, c)| (*level, n, c.tile))
+            })
+            .collect()
+    }
+
     /// Hands the renderer the meshes that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[Level], frame: u64) {
-        for (level, mesh) in self.arrived.drain(..) {
+        for (level, mesh, pavement) in self.arrived.drain(..) {
             renderer.upload_landmark(key(level), &mesh);
+            if let Some((pavement, chunks)) = pavement {
+                renderer.upload_pavement(key(level), &pavement);
+                self.paved.insert(level, chunks);
+            }
             self.held.insert(level, frame);
         }
         for level in drawn {
             self.held.insert(*level, frame);
         }
+        let paved = &mut self.paved;
         self.held.retain(|&level, last| {
             let keep = frame - *last <= KEEP_FRAMES;
             if !keep {
                 renderer.drop_landmark(key(level));
+                paved.remove(&level);
             }
             keep
         });
@@ -201,16 +239,40 @@ fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
     })
 }
 
-async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
-    let address = {
-        let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
-        format!("{}?v={}", l.path, l.digest)
+/// A level of an airport's pavement as the renderer takes it, and
+/// where its chunks are.
+fn paving(paving: &landmark_paving::Paving) -> (render::pavement::Mesh, Vec<Chunk>) {
+    const _: () = assert!(landmark_paving::Vertex::BYTES == render::pavement::VERTEX_BYTES);
+    let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, centre: c.origin, radius: c.radius }).collect();
+    let mesh = render::pavement::Mesh {
+        below: 0.0,
+        chunks: paving
+            .chunks
+            .iter()
+            .map(|c| render::pavement::Chunk { origin: c.origin, vertices: c.vertex_bytes(), indices: c.indices.clone(), paint: c.paint })
+            .collect(),
     };
-    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    (mesh, chunks)
+}
+
+async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
+    let (address, paved) = {
+        let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
+        (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)))
+    };
+    let error = |at: &str, e: &dyn std::fmt::Display| JsValue::from_str(&format!("{at}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
-    let model = PlacedLevel::decode(&bytes).map_err(|e| error(&e))?;
-    let mesh = mesh(&model).map_err(|e| error(&e))?;
-    landmarks.borrow_mut().arrived.push((level, mesh));
+    let model = PlacedLevel::decode(&bytes).map_err(|e| error(&address, &e))?;
+    let mesh = mesh(&model).map_err(|e| error(&address, &e))?;
+    // An airport's pavement comes with its level, and is drawn with it.
+    let pavement = match paved {
+        Some(at) => {
+            let bytes = assets::load_bytes(&at).await?;
+            Some(paving(&landmark_paving::Paving::decode(&bytes).map_err(|e| error(&at, &e))?))
+        }
+        None => None,
+    };
+    landmarks.borrow_mut().arrived.push((level, mesh, pavement));
     Ok(())
 }
 

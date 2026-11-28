@@ -762,7 +762,7 @@ fn run(command: Command) -> Result<(), String> {
             }
             let text = String::from_utf8_lossy(&bytes(&obstacles)?).into_owned();
             let obstacles: Vec<dof::Obstacle> = text.lines().map(dof::parse).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
-            let ground = landmark::ground::Ground::new(&terrain, leaf_level)?;
+            let ground = landmark_ground::Ground::new(&terrain, leaf_level)?;
             laps::lap("buildings: read");
             let given = buildings::Given {
                 block,

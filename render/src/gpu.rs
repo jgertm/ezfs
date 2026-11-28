@@ -431,6 +431,8 @@ enum Draw {
     /// (`bridges`).
     BridgesShadow,
     Terrain,
+    /// An airport's pavement and paint, over the terrain: `pavement`.
+    Pavement,
     Aircraft,
     /// The sky, where nothing else was drawn.
     Sky,
@@ -453,7 +455,7 @@ enum Draw {
     CloudResolve,
 }
 
-const DRAWS: [Draw; 24] = [
+const DRAWS: [Draw; 25] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -467,6 +469,7 @@ const DRAWS: [Draw; 24] = [
     Draw::LandmarkFaint,
     Draw::BridgesShadow,
     Draw::Terrain,
+    Draw::Pavement,
     Draw::Aircraft,
     Draw::Sky,
     Draw::Landmark,
@@ -496,6 +499,7 @@ impl Draw {
             Draw::LandmarkFaint => "landmark shadow, faint parts",
             Draw::BridgesShadow => "bridges shadow",
             Draw::Terrain => "terrain",
+            Draw::Pavement => "pavement",
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
@@ -527,6 +531,7 @@ impl Draw {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
             Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
+            Draw::Pavement => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
             Draw::Landmark | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
@@ -547,6 +552,7 @@ impl Draw {
         !matches!(
             self,
             Draw::Terrain
+                | Draw::Pavement
                 | Draw::Aircraft
                 | Draw::Sky
                 | Draw::Landmark
@@ -734,7 +740,7 @@ const PASSES: [Pass; 20] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Terrain, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::Terrain, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1182,7 +1188,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain => &[Group::Frame, Group::Tile],
+        Draw::Terrain | Draw::Pavement => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
         Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
@@ -1451,7 +1457,9 @@ fn pipelines(
             Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
-            Draw::Lights => Some(DepthUse::Tested),
+            // Through the window over the terrain, writing none
+            // (pavement.wgsl).
+            Draw::Lights | Draw::Pavement => Some(DepthUse::Tested),
             _ => None,
         };
         let depth_stencil = pass.depth.zip(depth_use).map(|(target, depth_use)| {
@@ -1495,7 +1503,7 @@ fn pipelines(
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
-        } else if matches!(draw, Draw::Landmark | Draw::Bridges) {
+        } else if matches!(draw, Draw::Landmark | Draw::Bridges | Draw::Pavement) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if draw == Draw::LandmarkFaint {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -1524,6 +1532,12 @@ fn pipelines(
                         blend
                     } else if draw == Draw::Lights {
                         Some(wgpu::BlendState { color: ADD, alpha: ADD })
+                    } else if draw == Draw::Pavement {
+                        // The pavement is where the terrain is, and an
+                        // edge's share of a pixel is as near as the
+                        // grass beside it: its distance and metered
+                        // light are blended by its cover, as its colour.
+                        blend
                     } else {
                         None
                     },
@@ -1566,8 +1580,14 @@ fn pipelines(
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x3, 3 => Float32x3, 4 => Float32x3, 5 => Float32x2, 6 => Float32x3, 7 => Float32x3],
         };
+        let pavement_layout = wgpu::VertexBufferLayout {
+            array_stride: crate::pavement::VERTEX_BYTES as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Float16x4, 6 => Float16x4],
+        };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
+            Draw::Pavement => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
             Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
@@ -2684,6 +2704,28 @@ fn destroy(buffer: &wgpu::Buffer) {
     buffer.destroy();
 }
 
+/// A chunk of an airport's pavement on the GPU: `landmark_paving`.
+struct PavedChunk {
+    origin: glam::DVec3,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    /// Indices of the pavement, then of the paint.
+    paint: u32,
+    count: u32,
+    /// `Chunk` in pavement.wgsl, rewritten every frame it is drawn.
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    roads: Option<u64>,
+}
+
+impl PavedChunk {
+    fn destroy(&self) {
+        destroy(&self.vertices);
+        destroy(&self.indices);
+        destroy(&self.uniform);
+    }
+}
+
 /// Mirrors `Tile` in terrain.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -2762,6 +2804,8 @@ pub struct Renderer {
     /// The tables of roads, each as `road::grid` lays it out, and the
     /// one for where there are none.
     roads: HashMap<u64, wgpu::Buffer>,
+    /// Airports' pavement, by the key of the landmark's level.
+    pavement: HashMap<u64, (f32, Vec<PavedChunk>)>,
     no_roads: wgpu::Buffer,
     /// What each style of road is painted with: `RoadStyles` in
     /// roads.wgsl.
@@ -3100,6 +3144,7 @@ impl Renderer {
             tiles: HashMap::new(),
             landmarks: HashMap::new(),
             roads: HashMap::new(),
+            pavement: HashMap::new(),
             no_roads,
             road_styles,
             tile_indices,
@@ -3606,6 +3651,12 @@ impl Renderer {
             tile.bind_group = bind_group;
             tile.roads = None;
         }
+        for (_, chunks) in self.pavement.values_mut() {
+            for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
+                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, &self.no_roads, &self.road_styles);
+                chunk.roads = None;
+            }
+        }
         destroy(&table);
     }
 
@@ -3644,6 +3695,68 @@ impl Renderer {
             let tile = self.tiles.get_mut(&draw.key).expect("found above");
             tile.bind_group = bind_group;
             tile.roads = wanted;
+        }
+    }
+
+    /// Puts a level of an airport's pavement on the GPU under the key of
+    /// the landmark's level it is drawn with; it goes with it
+    /// (`drop_landmark`).
+    pub fn upload_pavement(&mut self, key: u64, mesh: &crate::pavement::Mesh) {
+        let chunks = mesh
+            .chunks
+            .iter()
+            .map(|chunk| {
+                let buffer = |label, contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
+                let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("pavement"),
+                    size: size_of::<TileUniform>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                PavedChunk {
+                    origin: chunk.origin,
+                    vertices: buffer("pavement", &chunk.vertices, wgpu::BufferUsages::VERTEX),
+                    indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
+                    paint: chunk.paint,
+                    count: chunk.indices.len() as u32,
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles),
+                    uniform,
+                    roads: None,
+                }
+            })
+            .collect();
+        if let Some((_, old)) = self.pavement.insert(key, (mesh.below, chunks)) {
+            old.iter().for_each(PavedChunk::destroy);
+        }
+    }
+
+    /// A bind group of the terrain's layout: a uniform, a table of
+    /// roads and the roads' styles.
+    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, styles: &wgpu::Buffer) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pavement"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: roads.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: styles.as_entire_binding() },
+            ],
+        })
+    }
+
+    /// Gives each chunk of pavement about to be drawn the table of roads
+    /// its draw names.
+    fn bind_pavement_roads(&mut self, draws: &[crate::pavement::Draw]) {
+        for draw in draws {
+            let wanted = draw.roads.map(|roads| roads.key).filter(|key| self.roads.contains_key(key));
+            let Some((_, chunks)) = self.pavement.get_mut(&draw.key) else { continue };
+            let Some(chunk) = chunks.get_mut(draw.chunk) else { continue };
+            if chunk.roads == wanted {
+                continue;
+            }
+            let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, table, &self.road_styles);
+            chunk.roads = wanted;
         }
     }
 
@@ -3899,6 +4012,9 @@ impl Renderer {
         if let Some(placed) = self.landmarks.remove(&key).and_then(|l| l.placed) {
             destroy(&placed.buffer);
         }
+        if let Some((_, chunks)) = self.pavement.remove(&key) {
+            chunks.iter().for_each(PavedChunk::destroy);
+        }
         Self::drop_parts(&mut self.landmark_arena, key);
         for batch in self.caster_batches.iter_mut().flatten().filter(|batch| batch.keys.contains(&key)) {
             batch.keys.clear();
@@ -3928,8 +4044,14 @@ impl Renderer {
     fn drawn_bytes(&self, view: &View, tile_vertex_bytes: u64) -> u64 {
         use std::collections::BTreeSet;
         let tiles: BTreeSet<u64> = view.terrain.iter().map(|draw| draw.key).filter(|key| self.tiles.contains_key(key)).collect();
-        let tables: BTreeSet<u64> = view.terrain.iter().filter_map(|draw| draw.roads.map(|roads| roads.key)).collect();
+        let tables: BTreeSet<u64> = view.terrain.iter().filter_map(|draw| draw.roads.map(|roads| roads.key)).chain(view.pavement.iter().filter_map(|draw| draw.roads.map(|roads| roads.key))).collect();
         let landmarks: BTreeSet<u64> = view.landmarks.iter().chain(&view.casters).copied().collect();
+        let paved: BTreeSet<(u64, usize)> = view.pavement.iter().map(|draw| (draw.key, draw.chunk)).collect();
+        let paved_bytes: u64 = paved
+            .iter()
+            .filter_map(|(key, n)| self.pavement.get(key).and_then(|(_, chunks)| chunks.get(*n)))
+            .map(|chunk| chunk.vertices.size() + chunk.indices.size())
+            .sum();
         let slot_bytes = crate::bridges::SLOT_BYTES;
         let bridges: BTreeSet<u64> = view.bridges.iter().copied().collect();
         // Tiles held only for their shadows: their vertices and indices,
@@ -3968,6 +4090,7 @@ impl Renderer {
             + tiles.len() as u64 * tile_vertex_bytes
             + tables.iter().filter_map(|key| self.roads.get(key)).map(wgpu::Buffer::size).sum::<u64>()
             + landmarks.iter().filter_map(|key| self.landmarks.get(key)?.placed.as_ref()).map(|p| p.buffer.size()).sum::<u64>()
+            + paved_bytes
             + landmarks.iter().filter_map(|key| self.landmark_arena.held.get(key)).map(|l| l.vertices.1 as u64 * slot[crate::bridges::VERTICES] + l.indices.1 as u64 * 4).sum::<u64>()
             + bridges
                 .iter()
@@ -3993,6 +4116,7 @@ impl Renderer {
             tiles_held: self.tiles.len() as u32,
             target_bytes: held_bytes(&self.targets.held) + held_bytes(&self.tables.held),
             vertex_bytes: self.aircraft.vertex_bytes
+                + self.pavement.values().flat_map(|(_, chunks)| chunks).map(|c| c.vertices.size()).sum::<u64>()
                 + self.tiles.len() as u64 * tile_vertex_bytes
                 + self.landmark_arena.vertices.size()
                 + self.identity_placements.size()
@@ -4001,6 +4125,7 @@ impl Renderer {
                 + self.stars.size()
                 + self.lamps.size(),
             index_bytes: self.aircraft.index_bytes
+                + self.pavement.values().flat_map(|(_, chunks)| chunks).map(|c| c.indices.size()).sum::<u64>()
                 + self.tile_index_bytes
                 + self.landmark_arena.indices.size()
                 + self.caster_batches.iter().flatten().filter_map(|b| b.packed.as_ref()).map(wgpu::Buffer::size).sum::<u64>()
@@ -4023,6 +4148,7 @@ impl Renderer {
             _ => return stats,
         };
         self.bind_roads(&view.terrain);
+        self.bind_pavement_roads(&view.pavement);
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
         self.write_lamps(&view.lamps);
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
@@ -4481,6 +4607,7 @@ impl Renderer {
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
+            Draw::Pavement => self.draw_pavement(pass, view.expect("a view")),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
@@ -4547,6 +4674,44 @@ impl Renderer {
                 pass.draw_indexed(start..start + per_quadrant, 0, 0..1);
                 drawn.draw_calls += 1;
                 drawn.triangles += *per_quadrant as u64 / 3;
+            }
+        }
+        drawn
+    }
+
+    /// Every chunk's pavement, then every chunk's paint over it: paint
+    /// is blended over the pavement under it whichever chunk that is.
+    fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
+        let mut drawn = Drawn::default();
+        let chunks: Vec<(&crate::pavement::Draw, f32, &PavedChunk)> = view
+            .pavement
+            .iter()
+            .filter_map(|draw| {
+                let (below, chunks) = self.pavement.get(&draw.key)?;
+                Some((draw, *below, chunks.get(draw.chunk)?))
+            })
+            .collect();
+        for &(draw, below, chunk) in &chunks {
+            let roads = draw.roads.filter(|roads| chunk.roads == Some(roads.key));
+            let uniform = TileUniform {
+                offset: (chunk.origin - view.camera_pos).as_vec3().extend(below).to_array(),
+                road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
+                road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+            };
+            self.queue.write_buffer(&chunk.uniform, 0, bytemuck::bytes_of(&uniform));
+        }
+        for paint in [false, true] {
+            for &(_, _, chunk) in &chunks {
+                let range = if paint { chunk.paint..chunk.count } else { 0..chunk.paint };
+                if range.is_empty() {
+                    continue;
+                }
+                pass.set_bind_group(1, &chunk.bind_group, &[]);
+                pass.set_vertex_buffer(0, chunk.vertices.slice(..));
+                pass.set_index_buffer(chunk.indices.slice(..), wgpu::IndexFormat::Uint32);
+                drawn.triangles += (range.end - range.start) as u64 / 3;
+                pass.draw_indexed(range, 0, 0..1);
+                drawn.draw_calls += 1;
             }
         }
         drawn
@@ -4785,7 +4950,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 32] = [
+        let files: [(&str, &str); 33] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
@@ -4809,6 +4974,7 @@ mod tests {
             ("world", include_str!("../shaders/world.wgsl")),
             ("roads", include_str!("../shaders/roads.wgsl")),
             ("terrain", include_str!("../shaders/terrain.wgsl")),
+            ("pavement", include_str!("../shaders/pavement.wgsl")),
             ("aircraft", include_str!("../shaders/aircraft.wgsl")),
             ("materials", include_str!("../shaders/materials.wgsl")),
             ("parts", include_str!("../shaders/parts.wgsl")),

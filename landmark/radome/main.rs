@@ -55,6 +55,7 @@ fn main() -> Result<(), String> {
             inflated: model.inflated_size() as u64,
             digest: index::digest(&bytes),
             triangles: model.mesh().indices.len() as u64 / 3,
+            pavement: None,
         })
     })
     .into_iter()

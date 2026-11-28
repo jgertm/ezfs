@@ -81,6 +81,7 @@ rust_shared_library(
         "//clouds",
         "//input",
         "//landmark",
+        "//landmark:paving",
         "//lights",
         "//model",
         "//perf",

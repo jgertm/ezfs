@@ -128,6 +128,16 @@ fn draw(on: TileId, roads: TileId) -> RoadsDraw {
     }
 }
 
+/// The roads to light something laid on the ground of tile `on` with
+/// (an airport's pavement, `render::pavement`): the tile of roads the
+/// terrain drawn there has, where the terrain is drawn.
+pub fn for_tile(draws: &[TileDraw], on: TileId) -> Option<RoadsDraw> {
+    draws.iter().find_map(|d| {
+        let at = terrain_view::tile(d.key);
+        (at.level <= on.level && on.ancestor(at.level) == at).then_some(d.roads).flatten().map(|roads| self::draw(on, terrain_view::tile(roads.key)))
+    })
+}
+
 /// What a frame's terrain needs of the roads.
 #[derive(Default)]
 pub struct Selection {

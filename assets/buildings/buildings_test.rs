@@ -218,11 +218,11 @@ fn cities_have_at_least_a_building_for_every_house() {
 }
 
 /// The terrain set's block directories, as the page draws them.
-fn ground() -> &'static landmark::ground::Ground {
-    static GROUND: OnceLock<landmark::ground::Ground> = OnceLock::new();
+fn ground() -> &'static landmark_ground::Ground {
+    static GROUND: OnceLock<landmark_ground::Ground> = OnceLock::new();
     GROUND.get_or_init(|| {
         let dirs: Vec<PathBuf> = fs::read_dir("assets/terrain").unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir() && p.file_name().unwrap().to_string_lossy().starts_with("bay_area_8_")).collect();
-        landmark::ground::Ground::new(&dirs, 13).unwrap()
+        landmark_ground::Ground::new(&dirs, 13).unwrap()
     })
 }
 

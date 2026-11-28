@@ -4206,20 +4206,77 @@ metre.
 | Segmented circle | record: there is one | nobody says where: not made |
 | Terrain | 3DEP's 10 m ground, which is what is drawn, is within 0.5 m of the lidar's runway all along it and has its sag | |
 
-**Pavement is not a mesh.** A bridge stands out of the terrain; a runway
-is what the terrain is made of there. The ground the page draws is a
-tile of whatever level the distance asks for, and the wheels roll on the
-finest tile loaded: a mesh of pavement laid over that would have to
-match every level's surface exactly or float, sink and flicker. So an
-airport's pavement is drawn as the roads are, by the terrain's own
-shader, from the same tiles (Roads, below): the generator describes the
-pavement as flat shapes in the airport's plan (`<name>.pavement.json`,
-`landmark/src/pavement.rs`), areas of asphalt or concrete with holes and
-convex quadrilaterals of paint, and the paver cuts that into the tiles
-of roads at every level beside the roads. The pavement is then on the
-drawn ground at every level of detail, it is exactly the surface the
-flight model's wheels are on, and it costs no triangles and no draw
-calls.
+**Pavement as a mesh.** An airport's pavement and paint are meshes laid
+on the ground the page draws, content of the airport's landmark: fetched
+with its levels, culled chunk by chunk, chosen by the same projected
+error (`landmark/src/paving.rs`, which has the file; the page,
+`render/shaders/pavement.wgsl`). Palo Alto's is; San Carlos's is still
+cut into the tiles of roads (below) until it moves. The generator
+describes the pavement as flat shapes in the airport's plan
+(`<name>.pavement.json`, `landmark/src/pavement.rs`), areas of asphalt or
+concrete with holes and convex quadrilaterals of paint, and the build
+lays them on the ground:
+
+- *On the ground.* The terrain is drawn as two triangles a cell of its
+  finest tile, split from south-west to north-east, or of a coarser
+  tile or every few samples of one: always triangles on one lattice of
+  lines. The finest level of the pavement is cut along that lattice and
+  its corners are at the finest ground's height: it is the finest
+  ground drawn, to a tenth of a millimetre, and the wheels stand on it
+  (`terrain::Surface`). A coarser level is cut along every 2nd, 4th,
+  ... line, the coarsest whose triangles keep within half its tolerance
+  of the finest ground once each corner is lifted so that nothing is
+  below it: it floats a fraction of a pixel where it is drawn and never
+  sinks. `//assets/airports:kpao_paving_test` holds both.
+- *Over the terrain drawn.* The terrain drawn may be a coarser level,
+  or every few samples of the finest, within a pixel of height of it
+  (Terrain in the simulator): under Palo Alto's pavement the coarser
+  levels stand up to 0.97 m above the finest, 0.013 to 0.105 pixels
+  where they are drawn. So the pavement is drawn just after the
+  terrain, tested against the terrain's depth through a window: its
+  depth is that of a point brought towards the camera, along the line
+  of sight, by as far as two pixels of height come to along it, held to
+  a quarter of the distance where the line grazes the ground. It writes
+  no depth, so the aircraft, the landmarks and the lights, drawn after
+  it, are tested against the terrain as before: nothing standing on the
+  pavement is hidden by it, nor floats over it. The quarter is safe
+  because it only narrows the window: below the angle where it holds
+  (0.3 degrees on a picture 720 pixels tall), terrain standing more
+  than a quarter of the camera's height above the pavement would show
+  through it, and there is none on a graded airport.
+- *Edges and paint.* An edge covers the share of the pixel a box filter
+  says it does, as the roads' shader had it: each vertex carries its
+  distances to the lines that bound it, the nearest side of an outline
+  and the side facing it across the pavement (exact across a strip
+  narrower than the pixel), a mark's four sides (exact across a stripe
+  and along it), and vertices on an edge are pushed outwards by a
+  pixel's footprint so that the blur is drawn. Paint is blended over
+  the pavement in the order it was laid, worn as one coat where marks
+  overlap. Pavement and paint write the scene's distance and its
+  metered light blended by their cover, as their colour: the pavement
+  is where the terrain is, so the haze, which is worked out at each
+  vertex, and the clouds, which are composited by that distance, are as
+  over the ground.
+- *Levels.* The landmark's tolerances, 0.1 to 25.6 m. A level's outline
+  is straightened to half its tolerance; from 6.4 m, parts narrower
+  than the tolerance are left out (an opening of the outline), so far
+  away a runway is a slab and a taxiway goes once it is thinner than a
+  pixel; a mark is left out of the levels whose tolerance is longer
+  than it. What a level leaves out is faded out in the level before as
+  a pixel's footprint grows from half that tolerance to it, a function
+  of the view alone. Palo Alto: 23,001 triangles at 0.1 and 0.4 m
+  (758 kB), 8,295 at 1.6 m, 1,545 at 6.4 m and 596 at 25.6 m; the last
+  leaves out the taxiways, a fifth of the pavement. A taxiway is in
+  every level whatever the map says of its width: the levels follow the
+  surveyed pavement.
+- *Night.* The street lights' pools and the land's light on the
+  pavement are the terrain's, from the tile of roads under it. An
+  airport's own lamps do not light its pavement, nor a bridge's its
+  roadway: to be done for both together.
+
+**The tiles of roads' pavement** (San Carlos, until it moves). The paver
+cuts the same description into the tiles of roads at every level beside
+the roads, and the terrain's own shader draws it:
 
 - An area is its outline, not triangles. Where a pixel is, is found by
   counting the sides of outlines it crosses from a point of its cell
@@ -4238,10 +4295,7 @@ calls.
   list and keeps them sharp (`road/src/grid.rs`, "Cells").
 - Levels of detail come from the build: for each depth of a tile's
   table the outline is straightened to a 32nd of the largest pixel that
-  depth serves, and paint smaller than that is left out. At level 13
-  Palo Alto's outline has 3,931 corners as traced for pixels up to about 10
-  m across, then 3,122, 1,605, 912, 540, 304, 112 and 46 for larger ones;
-  323 marks of paint, 413 in the two tiles the airport straddles. It
+  depth serves, and paint smaller than that is left out. It
   is in every level of the roads from 7, faded out before the level
   above would be drawn instead, as a road is; a mark in the levels
   whose smallest pixel can show it, and every mark at 13.
@@ -4252,9 +4306,8 @@ calls.
   which the roads' own test holds for their data and the order of
   drawing for whatever the map gets wrong.
 
-`//assets/airports:kpao_pavement_test` reads the tiles as the shader
-does, at points all over the airport and for pixels of every size,
-against the outlines and against the description.
+`road`'s own tests read a tile as the shader does, against the outlines
+and marks it was cut from.
 
 **The generators** (`landmark/src/aerodrome.rs`, which lists every rule
 and its source). Markings are by FAA Advisory Circular 150/5340-1M: for
