@@ -5,9 +5,10 @@ the browser tests load it (`//server:packed`): its shaders compiled in,
 with what the build prepared of them, and no naga. And with hot reload,
 for the dev server: shaders, flight models and shapes fetched and
 swapped in as they change, and naga to say what is wrong with a shader
-just edited. `--//app:hot_reload` chooses; `hot_reloading` builds what
-it is given with it on, whatever the command line says, so that
-`//server` is the dev server by itself.
+just edited. `--//app:hot_reload` chooses; `hot` builds the files it is given with
+it on, whatever the command line says, so that `//server` is the dev
+server by itself; `as_shipped` builds what it is given with it off, so
+that the site's data is made once for both.
 """
 
 def _flag_impl(_ctx):
@@ -28,19 +29,58 @@ _on = transition(
     outputs = ["//app:hot_reload"],
 )
 
-def _hot_reloading_impl(ctx):
-    binary = ctx.attr.binary[0]
-    executable = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.symlink(output = executable, target_file = ctx.executable.binary, is_executable = True)
-    runfiles = ctx.runfiles(files = [executable]).merge(binary[DefaultInfo].default_runfiles)
-    return [DefaultInfo(executable = executable, runfiles = runfiles)]
+def _hot_impl(ctx):
+    files = depset(transitive = [src[DefaultInfo].files for src in ctx.attr.srcs])
+    runfiles = ctx.runfiles(transitive_files = files)
+    for src in ctx.attr.srcs:
+        runfiles = runfiles.merge(src[DefaultInfo].default_runfiles)
+    return [DefaultInfo(files = files, runfiles = runfiles)]
 
-hot_reloading = rule(
-    implementation = _hot_reloading_impl,
-    doc = "A binary and everything it runs with, built with `--//app:hot_reload`.",
+hot = rule(
+    implementation = _hot_impl,
+    doc = """The files it is given, built with `--//app:hot_reload`.
+
+For the site the dev server serves. The server itself is not built
+under the flag, nor is the site's data (`as_shipped`): a flag set on a
+binary reaches every crate it links and every tool that makes its data,
+and all of it would be built a second time.""",
     attrs = {
-        "binary": attr.label(mandatory = True, executable = True, cfg = _on),
+        "srcs": attr.label_list(mandatory = True, cfg = _on),
         "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
     },
-    executable = True,
+)
+
+def _off_impl(_settings, _attr):
+    return {"//app:hot_reload": False}
+
+_off = transition(
+    implementation = _off_impl,
+    inputs = [],
+    outputs = ["//app:hot_reload"],
+)
+
+def _as_shipped_impl(ctx):
+    src = ctx.attr.src[0]
+    providers = [DefaultInfo(
+        files = src[DefaultInfo].files,
+        runfiles = ctx.runfiles(transitive_files = src[DefaultInfo].files).merge(src[DefaultInfo].default_runfiles),
+    )]
+    if OutputGroupInfo in src:
+        providers.append(src[OutputGroupInfo])
+    return providers
+
+as_shipped = rule(
+    implementation = _as_shipped_impl,
+    doc = """What it is given, built without `--//app:hot_reload` whoever asks.
+
+Only the page reads that flag, but a flag set on the dev server reaches
+everything the server is given, and what is built under another flag is
+built again: the terrain, the roads, the bridges and the buildings were
+each made twice, once for `//server` and once for `//server:packed`,
+tools and all. The site's data goes through this, so that it is made
+once and the two servers differ in the page alone.""",
+    attrs = {
+        "src": attr.label(mandatory = True, cfg = _off),
+        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
+    },
 )

@@ -1,17 +1,55 @@
 load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
+load("//app:reload.bzl", "as_shipped", "hot")
+
+# The site's data, made once whichever page it is served with: as_shipped.
+[
+    as_shipped(
+        name = name,
+        src = src,
+    )
+    for name, src in {
+        "shipped_assets_aircraft_c172sp": "//assets/aircraft/c172sp",
+        "shipped_assets_aircraft_c172sp_c172sp_thumbnail": "//assets/aircraft/c172sp:c172sp_thumbnail",
+        "shipped_assets_aircraft_c172sp_flight": "//assets/aircraft/c172sp:flight",
+        "shipped_assets_aircraft_pc21": "//assets/aircraft/pc21",
+        "shipped_assets_aircraft_pc21_flight": "//assets/aircraft/pc21:flight",
+        "shipped_assets_aircraft_pc21_pc21_thumbnail": "//assets/aircraft/pc21:pc21_thumbnail",
+        "shipped_assets_airports_kpao_runways": "//assets/airports:kpao_runways",
+        "shipped_assets_bridges": "//assets/bridges",
+        "shipped_assets_buildings_bay_area": "//assets/buildings:bay_area",
+        "shipped_assets_clouds_noise": "//assets/clouds:noise",
+        "shipped_assets_geoid_egm2008": "//assets/geoid:egm2008",
+        "shipped_assets_landmarks": "//assets/landmarks",
+        "shipped_assets_roads": "//assets/roads",
+        "shipped_assets_sky_atmosphere": "//assets/sky:atmosphere",
+        "shipped_assets_sky_stars": "//assets/sky:stars",
+        "shipped_assets_terrain": "//assets/terrain",
+        "shipped_assets_aircraft_manifest": "//assets:aircraft_manifest",
+        "shipped_credits": "//credits",
+        "shipped_gallery_gallery_scenes": "//gallery:gallery_scenes",
+        "shipped_render_shaders": "//render:shaders",
+    }.items()
+]
 
 # Everything the browser loads, at its workspace-relative path.
 filegroup(
     name = "site",
     srcs = [
         ":site_without_terrain",
-        "//assets/bridges",
-        "//assets/buildings:bay_area",
-        "//assets/roads",
-        "//assets/terrain",
+        ":shipped_assets_bridges",
+        ":shipped_assets_buildings_bay_area",
+        ":shipped_assets_roads",
+        ":shipped_assets_terrain",
     ],
+    visibility = ["//visibility:public"],
+)
+
+# The site with the page built for hot reload: what //server serves.
+hot(
+    name = "hot_site",
+    srcs = [":site"],
     visibility = ["//visibility:public"],
 )
 
@@ -47,7 +85,7 @@ filegroup(
 # The roads' tiles likewise: 9,000 files.
 filegroup(
     name = "roads_tiles",
-    srcs = ["//assets/roads"],
+    srcs = [":shipped_assets_roads"],
     output_group = "tiles",
 )
 
@@ -60,7 +98,7 @@ pkg_tar(
 # The bridges' tiles likewise: 10,000 files.
 filegroup(
     name = "bridges_tiles",
-    srcs = ["//assets/bridges"],
+    srcs = [":shipped_assets_bridges"],
     output_group = "tiles",
 )
 
@@ -73,7 +111,7 @@ pkg_tar(
 # The buildings' tiles likewise.
 filegroup(
     name = "buildings_tiles",
-    srcs = ["//assets/buildings:bay_area"],
+    srcs = [":shipped_assets_buildings_bay_area"],
     output_group = "tiles",
 )
 
@@ -85,19 +123,19 @@ pkg_tar(
 
 filegroup(
     name = "buildings_root",
-    srcs = ["//assets/buildings:bay_area"],
+    srcs = [":shipped_assets_buildings_bay_area"],
     output_group = "root",
 )
 
 filegroup(
     name = "bridges_root",
-    srcs = ["//assets/bridges"],
+    srcs = [":shipped_assets_bridges"],
     output_group = "root",
 )
 
 filegroup(
     name = "roads_index",
-    srcs = ["//assets/roads"],
+    srcs = [":shipped_assets_roads"],
     output_group = "index",
 )
 
@@ -115,7 +153,7 @@ filegroup(
 
 filegroup(
     name = "terrain_index",
-    srcs = ["//assets/terrain"],
+    srcs = [":shipped_assets_terrain"],
     output_group = "index",
 )
 
@@ -139,15 +177,15 @@ filegroup(
         ":roads_index",
         ":terrain_index",
         "//app",
-        "//assets:aircraft_manifest",
-        "//assets/aircraft/c172sp:c172sp_thumbnail",
-        "//assets/aircraft/pc21:pc21_thumbnail",
-        "//assets/airports:kpao_runways",
-        "//assets/geoid:egm2008",
-        "//assets/landmarks",
-        "//assets/sky:atmosphere",
-        "//assets/sky:stars",
-        "//credits",
+        ":shipped_assets_aircraft_manifest",
+        ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
+        ":shipped_assets_aircraft_pc21_pc21_thumbnail",
+        ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_geoid_egm2008",
+        ":shipped_assets_landmarks",
+        ":shipped_assets_sky_atmosphere",
+        ":shipped_assets_sky_stars",
+        ":shipped_credits",
     ],
 )
 
@@ -172,26 +210,26 @@ filegroup(
         ":index",
         "//app",
         # The aircraft, and the list of them the page reads.
-        "//assets:aircraft_manifest",
-        "//assets/aircraft/c172sp",
-        "//assets/aircraft/c172sp:c172sp_thumbnail",
-        "//assets/aircraft/c172sp:flight",
-        "//assets/aircraft/pc21",
-        "//assets/aircraft/pc21:pc21_thumbnail",
-        "//assets/aircraft/pc21:flight",
-        "//assets/geoid:egm2008",
+        ":shipped_assets_aircraft_manifest",
+        ":shipped_assets_aircraft_c172sp",
+        ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
+        ":shipped_assets_aircraft_c172sp_flight",
+        ":shipped_assets_aircraft_pc21",
+        ":shipped_assets_aircraft_pc21_pc21_thumbnail",
+        ":shipped_assets_aircraft_pc21_flight",
+        ":shipped_assets_geoid_egm2008",
         # Where flights start: the runways of Palo Alto's airport.
-        "//assets/airports:kpao_runways",
+        ":shipped_assets_airports_kpao_runways",
         # The landmarks: the list of them and their meshes.
-        "//assets/landmarks",
-        "//assets/sky:atmosphere",
-        "//assets/sky:stars",
-        "//assets/clouds:noise",
+        ":shipped_assets_landmarks",
+        ":shipped_assets_sky_atmosphere",
+        ":shipped_assets_sky_stars",
+        ":shipped_assets_clouds_noise",
         # Whose work it is all made from: the Credits menu.
-        "//credits",
+        ":shipped_credits",
         # The scenes the benchmark page goes through: gallery/scenes.json.
-        "//gallery:gallery_scenes",
-        "//render:shaders",
+        ":shipped_gallery_gallery_scenes",
+        ":shipped_render_shaders",
     ],
     visibility = ["//visibility:public"],
 )

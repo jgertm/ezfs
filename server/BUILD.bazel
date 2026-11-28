@@ -1,5 +1,4 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
-load("//app:reload.bzl", "hot_reloading")
 
 # For //app:test_server, the same server with test files beside the site.
 exports_files(["src/main.rs"])
@@ -8,23 +7,19 @@ exports_files(["src/main.rs"])
 # about them on stdin: tools/ibazel run //server
 #
 # It serves the page built with hot reload (//app:reload.bzl), whatever
-# the command line says: `:server` is `:dev` with that turned on. The
+# the command line says: its site is //web:hot_site. The server itself
+# and the site's data are built as for any other target, once. The
 # gallery and most browser tests start `:packed` below, with the page
 # as it is shipped.
-hot_reloading(
+rust_binary(
     name = "server",
-    binary = ":dev",
+    srcs = ["src/main.rs"],
+    data = ["//web:hot_site"],
     tags = ["ibazel_notify_changes"],
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
     ],
-)
-
-rust_binary(
-    name = "dev",
-    srcs = ["src/main.rs"],
-    data = ["//web:site"],
     edition = "2024",
     deps = [
         "//perf",
@@ -103,6 +98,6 @@ rust_binary(
 rust_test(
     name = "server_test",
     size = "small",
-    crate = ":dev",
+    crate = ":server",
     edition = "2024",
 )
