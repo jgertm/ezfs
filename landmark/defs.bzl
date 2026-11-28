@@ -690,3 +690,13 @@ highrises = rule(
         "_modeller": attr.label(default = "//modeller:modeller_highrises", executable = True, cfg = "exec"),
     },
 )
+
+halls = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
+        "_mnemonic": attr.string(default = "Halls"),
+        "_modeller": attr.label(default = "//modeller:modeller_halls", executable = True, cfg = "exec"),
+    },
+)

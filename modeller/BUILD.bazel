@@ -106,3 +106,20 @@ rust_binary(
         "@crates//:serde_json",
     ],
 )
+
+rust_binary(
+    name = "modeller_halls",
+    srcs = ["halls.rs"],
+    crate_root = "halls.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//landmark/hall",
+        "@crates//:serde",
+        "//laps",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
