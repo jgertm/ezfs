@@ -1149,15 +1149,15 @@ What these measure, simplified:
 - A browser that runs a hidden page's work slowly is waited for, not
   measured; one that slows a page in front is not detected.
 
-`--test_env=SIZES=picture` times the gallery's size alone, and
-`--test_env=EXTRA=...` adds settings to every scene's own:
-`EXTRA=clouds=&marine=none` times the scenes without their clouds, so
+`bazelisk run //gallery:bench_worker -- --sizes picture` times the
+gallery's size alone, and `--extra ...` adds settings to every scene's
+own: `--extra 'clouds=&marine=none'` times the scenes without their clouds, so
 that what the clouds cost is the difference.
 
 **The clouds' cost.** Budgeted at about 3 ms on the worker's RTX 3060 at
 1280 by 720 for a sky of cumulus, everything the clouds add counted:
 the weather map, their shadows, the march, keeping them, and what they
-add to the scene's shading. Measured with `//gallery:gpu_time`, three
+add to the scene's shading. Measured with `//gallery:gpu_time` (now `//gallery:bench_worker`), three
 runs with the clouds and three without, the median of each run's
 median, alone on the worker:
 
@@ -1181,7 +1181,7 @@ was some 15% slower than another the same day (kpao-final 8.85 ms
 against 7.65), and `main` before was measured on that other one, its
 clouds' cost the same way. kpao-final has no clouds, and they cost it
 nothing: the 9.5 and 27 ms its clips once showed were the clips' times
-on a worker filming three at once, `//gallery:gpu_time` alone gives
+on a worker filming three at once, `//gallery:gpu_time` (now `//gallery:bench_worker`) alone gives
 7.65 for `main` and 8.85 here, with clouds and without.
 
 `browser/` drives Chrome over the DevTools protocol: load a page, evaluate
@@ -1626,7 +1626,7 @@ they are free to change, and have not been yet.
     much as they cover the sky. The light meter reads the clouds over
     the scene and the sun through them at the camera, so the exposure
     follows a flight into cloud and out.
-  - *What they cost* (`//gallery:gpu_time`, the worker's RTX 3060, 1280
+  - *What they cost* (`//gallery:gpu_time`, now `//gallery:bench_worker`, the worker's RTX 3060, 1280
     by 720, each scene with its clouds and without): see Performance,
     "The clouds' cost".
 - **Haze.** Terrain and aircraft are seen through the aerial-perspective

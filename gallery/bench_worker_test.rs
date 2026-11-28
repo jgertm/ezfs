@@ -17,7 +17,9 @@
 //! `bench_worker_opt_test` the page built with -c opt (`/?opt`, served
 //! by `//server:packed_opt`); `BUILD` in the environment says which.
 //!
-//! `SCENES` (all of the gallery's by default), `FRAMES` (300), `ROUNDS`
+//! `SIZES` (`picture,screen`, either or both), `EXTRA` (settings added to
+//! every scene's own, as `clouds=&marine=none`), `SCENES` (all of the
+//! gallery's by default), `FRAMES` (300), `ROUNDS`
 //! (3: every scene is timed three times and the median kept) and
 //! `WIDTH` and `HEIGHT`, the window, the "screen" size the scenes are
 //! drawn at as well as at the gallery's (1920 by 1080).
@@ -96,6 +98,10 @@ fn benchmarks_the_worker() {
     let width: u32 = setting("WIDTH", "1920").parse().expect("WIDTH is a number");
     let height: u32 = setting("HEIGHT", "1080").parse().expect("HEIGHT is a number");
     let scenes = env::var("SCENES").ok().filter(|scenes| !scenes.is_empty());
+    let sizes = setting("SIZES", "picture,screen");
+    // Settings added to every scene's own: `clouds=&marine=none` times the
+    // scenes without their clouds.
+    let extra = escaped(&setting("EXTRA", ""));
     // A shard times its part of `SCENES`, which a sharded run must name:
     // the k-th of as many parts of nearly equal length as there are
     // shards. A part with none passes and saves nothing.
@@ -133,7 +139,7 @@ fn benchmarks_the_worker() {
     let only = scenes.map_or(String::new(), |scenes| format!("&scenes={scenes}"));
     chrome
         .open(&format!(
-            "http://localhost:{}/bench?frames={frames}&rounds={rounds}{only}{}&sizes=picture,screen&host={}",
+            "http://localhost:{}/bench?frames={frames}&rounds={rounds}{only}{}&sizes={sizes}&extra={extra}&host={}",
             server.port,
             if build == "opt" { "&opt" } else { "" },
             escaped(&host)

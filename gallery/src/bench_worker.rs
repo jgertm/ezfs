@@ -45,6 +45,16 @@ struct Cli {
     #[arg(long, default_value_t = 1080)]
     height: u32,
 
+    /// The sizes to draw at: `picture`, `screen` or both.
+    #[arg(long, default_value = "picture,screen")]
+    sizes: String,
+
+    /// Settings added to every scene's own: `clouds=&marine=none` times
+    /// the scenes without their clouds, so that what the clouds cost is
+    /// the difference.
+    #[arg(long, default_value = "")]
+    extra: String,
+
     /// Time the page built with -c opt (`/?opt`) rather than the page as
     /// this build has it.
     #[arg(long)]
@@ -176,7 +186,8 @@ fn main() -> io::Result<()> {
         Some(dir) => env::var_os("BUILD_WORKING_DIRECTORY").map_or(dir.clone(), |cwd| PathBuf::from(cwd).join(dir)),
         None => {
             let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| io::Error::other("no HOME"))?;
-            let settings = format!("{build}-f{}-r{}-{}x{}", cli.frames, cli.rounds, cli.width, cli.height);
+            let extra: String = cli.extra.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            let settings = format!("{build}-f{}-r{}-{}x{}-{}-{extra}", cli.frames, cli.rounds, cli.width, cli.height, cli.sizes.replace(',', "+"));
             home.join(".local/state/flightsim/bench_worker").join(settings)
         }
     };
@@ -233,6 +244,8 @@ fn main() -> io::Result<()> {
             .arg(format!("--test_env=ROUNDS={}", cli.rounds))
             .arg(format!("--test_env=WIDTH={}", cli.width))
             .arg(format!("--test_env=HEIGHT={}", cli.height))
+            .arg(format!("--test_env=SIZES={}", cli.sizes))
+            .arg(format!("--test_env=EXTRA={}", cli.extra))
             .arg("--test_arg=--nocapture")
             .arg(&target)
             .status()?;
