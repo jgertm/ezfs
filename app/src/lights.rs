@@ -234,7 +234,7 @@ pub fn request(shared: &Shared, eye: DVec3) {
                 if let Some(n) = landmark {
                     let mut lamps = render::landmark::Lamps::default();
                     for light in &set.lights {
-                        if let lights::Fixture::Roadway { lumens, kelvin } = light.fixture {
+                        if let Some((lumens, kelvin)) = light.fixture.roadway_downlight() {
                             lamps.heads.push((DVec3::from_array(light.at), lumens));
                             lamps.colour = lights::Colour::White { kelvin }.rgb();
                         }

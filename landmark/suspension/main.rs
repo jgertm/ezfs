@@ -57,6 +57,8 @@ struct Dimensions {
     tie_above_road: [f64; 2],
     roadway_lamps: usize,
     lamp_height: f64,
+    lamp_offset: f64,
+    lamp_fixture: lights::Fixture,
 }
 #[derive(Deserialize)]
 struct Profile {
@@ -431,7 +433,7 @@ fn main() -> Result<(), String> {
     for i in 0..d.roadway_lamps / 2 {
         let f = (i as f64 + 0.5) / (d.roadway_lamps / 2) as f64;
         let s = b.deck[0][0] * (1. - f) + b.deck.last().unwrap()[0] * f;
-        for x in [-d.cable_spacing / 2., d.cable_spacing / 2.] {
+        for x in [-d.lamp_offset, d.lamp_offset] {
             lamps.push(lights::Light {
                 what: "roadway".into(),
                 at: b.point(s, x, b.road(s) + d.lamp_height).to_array(),
@@ -439,10 +441,7 @@ fn main() -> Result<(), String> {
                 mount: 0.,
                 facing: 0.,
                 phase: 0.,
-                fixture: lights::Fixture::Roadway {
-                    lumens: landmark::girder::ROADWAY_LUMENS,
-                    kelvin: landmark::girder::ROADWAY_KELVIN,
-                },
+                fixture: d.lamp_fixture,
             });
         }
     }

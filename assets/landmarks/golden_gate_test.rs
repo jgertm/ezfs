@@ -14,14 +14,28 @@ fn suspended_structure_and_aviation_lights_agree_with_the_surveys() {
         .iter()
         .find(|e| e.name == "Golden Gate Bridge")
         .unwrap();
-    let obstacles = lights::Set::from_json(
-        &fs::read_to_string("assets/landmarks/obstacles.lights.json").unwrap(),
-    )
-    .unwrap();
+    let obstacles: Vec<_> = root
+        .lights
+        .iter()
+        .flat_map(|file| {
+            lights::Set::from_json(&fs::read_to_string(&file.path).unwrap())
+                .unwrap()
+                .lights
+        })
+        .collect();
     let street =
         lights::Set::from_json(&fs::read_to_string(&bridge.lights.as_ref().unwrap().path).unwrap())
             .unwrap();
     assert_eq!(street.lights.len(), 128);
+    // PNNL-21894, appendices D and E. The two tested lenses average 166.5 lm
+    // into 90–100 degrees from nadir, averaged over both azimuth halves.
+    let cd = 166.5 / (2. * std::f64::consts::PI * 10f64.to_radians().sin());
+    for lamp in &street.lights {
+        let lit = lamp
+            .fixture
+            .intensity(lights::Toward::from_degrees(0., 5.), 0., 0.);
+        assert!((f64::from(lit.night.dot(lights::colour::LUMINANCE)) - cd).abs() < 0.1);
+    }
     let survey: serde_json::Value =
         serde_json::from_slice(&fs::read("assets/bridges/golden_gate.profile.json").unwrap())
             .unwrap();
@@ -57,11 +71,7 @@ fn suspended_structure_and_aviation_lights_agree_with_the_surveys() {
         // 99th percentile of the 12 m tower section minus median
         // carriageway height 15–20 m each side. Antennas are omitted.
         let plan = Plan::at(Geodetic::from_degrees(lat, lon, 0.));
-        let lamps: Vec<_> = obstacles
-            .lights
-            .iter()
-            .filter(|l| l.what.contains(id))
-            .collect();
+        let lamps: Vec<_> = obstacles.iter().filter(|l| l.what.contains(id)).collect();
         assert_eq!(lamps.len(), 3);
         let beacon = lamps
             .iter()

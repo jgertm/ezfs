@@ -6,9 +6,11 @@
  "hanger_pitch":15.24, "hanger_diameter":0.0682625,
  "anchorage":[[106.68,112.776,36.576,18.288],[0,106.68,39.624,33.528]],
  "anchorage_roof_drop":[31,0.5], "tie_to_block":[177.6984,65.532],
- "tie_above_road":[9.6,8.1], "roadway_lamps":128, "lamp_height":8,
+ "tie_above_road":[9.6,8.1], "roadway_lamps":128, "lamp_height":7.0866, "lamp_offset":11.8872,
+ "lamp_fixture":{"kind":"zonal_roadway","flux":[2852,9051.5,5563.5,290,166.5,662],"kelvin":1887},
  "attribution":["2010 ARRA Golden Gate lidar, USGS and San Francisco State University, via NOAA Digital Coast","Golden Gate Bridge, Highway and Transportation District dimensions"],
  "sources":[
+ "PNNL-21894 section 3 and appendices D/E: 23 ft 3 in mounting height, 39 ft from centreline to head, mean azimuth-integrated photometry for new and weathered amber HPS lenses, 1887 K through the shoebox amber lens (table 2.1): https://www.pnnl.gov/main/publications/external/technical_reports/PNNL-21894.pdf",
  "Deck to tower top, cable and suspender diameters, tower intervals and suspender pitch: https://www.goldengate.org/bridge/history-research/statistics-data/design-construction-stats/",
  "Centre-span sag, table 3.2: https://www.goldengate.org/assets/1/6/ggb-exhibit-chapter-statistics3.pdf",
  "Footprints, vertical steps and horizontal portal struts: OpenStreetMap building parts on the two mapped bridge pylons.",

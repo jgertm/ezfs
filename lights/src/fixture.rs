@@ -154,6 +154,9 @@ pub enum Fixture {
     /// `lumens` down in a white of `kelvin`, and nothing above the
     /// level (`roadway`).
     Roadway { lumens: f32, kelvin: f32 },
+    /// Measured IES zonal flux, combined over all azimuths: lumens in
+    /// 0–30, 30–60, 60–80, 80–90, 90–100 and 100–180 degrees from nadir.
+    ZonalRoadway { flux: [f32; 6], kelvin: f32 },
     /// A fixed bridge's navigation light, 33 CFR 118.65: green all
     /// round under the middle of a channel's span, or red over the half
     /// its axis points into, at a pier or the channel's edge.
@@ -230,7 +233,7 @@ impl Fixture {
             Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
             Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
-            Fixture::Roadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
+            Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
             Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => [1e9, 1e9],
         }
     }
@@ -301,6 +304,15 @@ impl Fixture {
         Modes { day: lit.day * day * both, twilight: lit.twilight * twilight * both, night: lit.night * night * both }
     }
 
+    /// Downward lumens and colour for the deck surface shader.
+    pub fn roadway_downlight(&self) -> Option<(f32, f32)> {
+        match *self {
+            Self::Roadway { lumens, kelvin } => Some((lumens, kelvin)),
+            Self::ZonalRoadway { flux, kelvin } => Some((flux[..4].iter().sum(), kelvin)),
+            _ => None,
+        }
+    }
+
     /// The radius of what shines, m: how large it is seen from close by.
     pub fn radius(&self) -> f32 {
         match self {
@@ -311,7 +323,7 @@ impl Fixture {
             Fixture::L810 | Fixture::L810Flashing => 0.08,
             Fixture::L864 | Fixture::L865 | Fixture::L864L865 => 0.2,
             Fixture::L856 | Fixture::L856L864 => 0.4,
-            Fixture::Roadway { .. } => 0.25,
+            Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } => 0.25,
             Fixture::Channel { .. } => 0.1,
             Fixture::Position { .. } | Fixture::Anticollision { .. } => 0.03,
             Fixture::Beam { .. } => 0.08,
@@ -420,6 +432,14 @@ impl Fixture {
             Fixture::Roadway { lumens, kelvin } => {
                 let gamma = (-toward.up).clamp(-1.0, 1.0).acos();
                 Modes::night_only(Colour::White { kelvin }.rgb() * roadway(lumens as f64, gamma) as f32)
+            }
+            Fixture::ZonalRoadway { flux, kelvin } => {
+                // A zone's mean candela is its measured lumens divided by
+                // its solid angle, 2 pi times the change in cos(nadir).
+                const COS: [f64; 7] = [1., 0.8660254037844386, 0.5, 0.1736481776669304, 0., -0.1736481776669303, -1.];
+                let zone = COS[1..].partition_point(|&edge| -toward.up < edge).min(5);
+                let cd = f64::from(flux[zone]) / (2. * PI * (COS[zone] - COS[zone + 1]));
+                Modes::night_only(Colour::White { kelvin }.rgb() * cd as f32)
             }
             Fixture::Channel { green } => {
                 // 33 CFR 118.60 asks only that a bridge's lights be seen

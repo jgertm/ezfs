@@ -2201,8 +2201,11 @@ hidden in the code: the module named says the same.
   The anchorage housings are rectangular, with the southern roof below
   the roadway. The deck tiles retain their regional approach girders and
   piers; fine stiffening trusses, the Fort Point arch, reinforcing ribs and
-  safety nets have no separate mesh. The 128 lamps use uniform spacing, an
-  assumed eight-metre mounting height, and the simulator’s roadway fixture.
+  safety nets have no separate mesh. The 128 lamps use uniform spacing, a
+  23 ft 3 in mounting height and amber-lens photometry from
+  [PNNL’s bridge lighting measurements](https://www.pnnl.gov/main/publications/external/technical_reports/PNNL-21894.pdf).
+  Each angular zone uses its average intensity in azimuth. The two tower
+  beacons flash independently through their two-second cycles.
   At night the simulator draws a bridge’s roadway lamps and the parts of
   its landmark they illuminate. The roadway in a regional bridge tile
   stays dark beneath its own lamps. Decorative floodlighting, sidewalk
