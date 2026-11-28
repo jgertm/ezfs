@@ -1,0 +1,15 @@
+[package]
+name = "radome"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+glam = { workspace = true }
+landmark_format = { path = "../format" }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

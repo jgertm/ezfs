@@ -1,0 +1,9 @@
+{
+  "name": "Radome dimensional test",
+  "attribution": ["Canada W8485-226456/A, Annex B: S57-73 HighWind or equivalent exterior dimensions, 56.5 ft diameter and 41.246 ft shell height. The 8 m pedestal and polar test frame are synthetic."],
+  "plan": {"origin":[0,0,6356752.314245179],"east":[1,0,0],"north":[0,1,0],"up":[0,0,1]},
+  "ground": [0,0,0],
+  "dimensions": {"diameter":17.2212,"shell_height":12.5717808,"pedestal_height":8},
+  "osm_ways": [],
+  "osm_relations": []
+}

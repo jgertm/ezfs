@@ -1,0 +1,45 @@
+load("//landmark:defs.bzl", "radome")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+rust_library(
+    name = "radome",
+    crate_name = "radome",
+    srcs = ["lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//landmark/format", "@crates//:glam", "@crates//:serde"],
+)
+
+rust_test(
+    name = "radome_test",
+    crate = ":radome",
+    data = [":example_levels", ":example_entry"],
+    deps = ["@crates//:serde_json"],
+    size = "small",
+    edition = "2024",
+)
+
+rust_binary(
+    name = "modeller_radomes",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":radome", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)
+
+# A shell of published dimensions on a synthetic pedestal, in a test frame.
+radome(
+    name = "example_levels",
+    survey = "example.json",
+    tolerances = ["0.08", "0.4", "1.8", "5"],
+    tags = ["cpu:8"],
+    testonly = True,
+)
+
+filegroup(
+    name = "example_entry",
+    srcs = [":example_levels"],
+    output_group = "entry",
+    testonly = True,
+)

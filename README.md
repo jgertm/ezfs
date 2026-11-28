@@ -2263,6 +2263,10 @@ hidden in the code: the module named says the same.
   stays dark beneath its own lamps. Decorative floodlighting, sidewalk
   lamps and marine navigation lights are omitted.
 
+- **Mount Tamalpais.** Terrain covers West Peak. The pinned point clouds
+  do not cover the summit, and the regional landmark set has no West Peak
+  radome. The radome generator’s dimensional fixture is a type example.
+
 - **Port of Oakland.** The crane stations and boom attitudes are a snapshot
   of the August 31, 2025 lidar. Rail-mounted machines move, and the Port
   commissioned two new electric cranes at TraPac in July 2026. The survey
@@ -3723,6 +3727,20 @@ The Bridge District lists 128 roadway lamps; the FAA lists both towers
 as red-lit obstacles. [District dimensions](https://www.goldengate.org/bridge/history-research/statistics-data/design-construction-stats/),
 [District lighting and paint](https://www.goldengate.org/bridge/history-research/bridge-features/color-art-deco-styling/)
 and [Caltrans historic resources survey](https://www.goldengate.org/assets/1/6/suicide-deterrent-historic-resources-evaluation-report.pdf).
+
+### Radome geometry
+
+The `radome` build rule makes a white spherical cap on a cylindrical
+pedestal. A description supplies the shell's outside diameter and height
+above its mounting ring, the pedestal height in metres, and the ground
+point in the survey's local frame. The modeller derives the joint radius
+from the sphere, subdivides geodesic faces to each level's tolerance and
+bakes the result in the ordinary landmark format.
+
+The dimensional test uses the published S57-73 replacement specification
+and a synthetic pedestal. It checks the computed mounting diameter against
+the separately specified base diameter.
+[Exterior dimensions, Annex B](https://buyandsell.gc.ca/cds/public/2022/01/18/0afb1f5e22b745f4a0dd9184055b72d8/radome_buy_sell_fr.pdf#page=30).
 
 ### Port of Oakland
 

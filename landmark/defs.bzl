@@ -742,6 +742,18 @@ rotundas = rule(
     },
 )
 
+radome = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
+        "_mnemonic": attr.string(default = "Radome"),
+        "_modeller": attr.label(default = "//landmark/radome:modeller_radomes", executable = True, cfg = "exec"),
+    },
+)
+
 highrises = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
