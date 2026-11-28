@@ -2359,6 +2359,16 @@ hidden in the code: the module named says the same.
   surveyed mounts. The channel lights follow the fixed-bridge convention;
   the red pier lights are placed two metres above mean high water.
 
+- **Airports' pavement as a mesh** (`landmark_paving`). Where no pair
+  of lines near a piece of pavement covers all of it, the piece is
+  drawn whole and its edge is anti-aliased by the four samples of a
+  pixel alone, not by its box filter: 470 of Palo Alto's 18,168 pieces,
+  at the quarter-metre steps of the traced outline. Paint is laid over
+  asphalt's look whatever the pavement under it is. The pavement lies
+  on the terrain's ground, 3DEP's 10 m, which is within half a metre
+  of the lidar's runway; the build does not yet carve the surveyed
+  runway into the terrain. San Carlos's pavement is still in the tiles
+  of roads. An airport's own lamps do not light its pavement.
 - **San Mateo–Hayward Bridge.** Lidar covers the two shore approaches.
   The channel elevation uses the local tide benchmark and the published
   navigation clearance. Vertical curves join that elevation to the shore
