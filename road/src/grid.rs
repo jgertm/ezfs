@@ -198,6 +198,10 @@ pub fn empty() -> Vec<u32> {
     vec![0; HEADER]
 }
 
+/// The most a tile's table may be, bytes: what the page gives the
+/// shader in one buffer.
+pub const MOST_BYTES: usize = 2 << 20;
+
 /// A tile's table.
 pub struct Table {
     pub words: Vec<u32>,

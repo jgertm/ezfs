@@ -315,10 +315,35 @@ impl RoadTile {
 
     /// The lines whose pavement comes within `margin` metres of a point.
     pub fn near(&self, lat: f64, lon: f64, margin: f64) -> Vec<(&Line, f64)> {
+        self.near_within(&self.bounds(), lat, lon, margin)
+    }
+
+    /// For each line, the least and the greatest east and north of its
+    /// points: what `near_within` leaves most lines out by. A coarse
+    /// tile holds tens of thousands of lines, and one asked of many
+    /// points works these out once.
+    pub fn bounds(&self) -> Vec<[i32; 4]> {
+        self.lines
+            .iter()
+            .map(|line| {
+                line.points.iter().fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
+            })
+            .collect()
+    }
+
+    /// `near`, with the tile's `bounds`: the same lines, found without
+    /// measuring to those whose bounds are further than their reach.
+    pub fn near_within(&self, bounds: &[[i32; 4]], lat: f64, lon: f64, margin: f64) -> Vec<(&Line, f64)> {
         let metres = self.metres(lat);
         let p = self.place(lat, lon);
         let mut found = Vec::new();
-        for line in &self.lines {
+        for (line, b) in self.lines.iter().zip(bounds) {
+            let reach = line.width as f64 / 2.0 + margin;
+            let east = (b[0] as f64 - p[0]).max(p[0] - b[2] as f64) * metres[0];
+            let north = (b[1] as f64 - p[1]).max(p[1] - b[3] as f64) * metres[1];
+            if east > reach || north > reach {
+                continue;
+            }
             let offset = line
                 .points
                 .windows(2)
@@ -368,6 +393,12 @@ impl RoadTile {
     }
 
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_with_table().0
+    }
+
+    /// `encode`, and the table it worked out for the file: for whoever
+    /// writes tiles to hold it to what the shader can take.
+    pub fn encode_with_table(&self) -> (Vec<u8>, crate::grid::Table) {
         let twentieth = |m: f32| (m * 20.0).round();
         let description = |line: &Line| {
             let flags = line.one_way as u8 | (line.basis.width as u8) << 1 | (line.basis.lanes as u8) << 2 | (line.basis.surface as u8) << 3;
@@ -443,7 +474,8 @@ impl RoadTile {
         file.extend(self.id.y.to_le_bytes());
         file.extend((body.len() as u32).to_le_bytes());
         let deflated = miniz_oxide::deflate::compress_to_vec(&body, 9);
-        let words = crate::grid::build(self).words;
+        let table = crate::grid::build(self);
+        let words = &table.words;
         file.extend((deflated.len() as u32).to_le_bytes());
         file.extend((words.len() as u32).to_le_bytes());
         // The words' first bytes, then their second, and so on: bytes of
@@ -453,7 +485,7 @@ impl RoadTile {
         file.extend((cells.len() as u32).to_le_bytes());
         file.extend(deflated);
         file.extend(cells);
-        file
+        (file, table)
     }
 
     /// The header's fields: the tile, the body's length inflated and

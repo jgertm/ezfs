@@ -185,13 +185,28 @@ fn run(cli: Cli) -> Result<(), String> {
     // Deflating is most of the work: on every core.
     let all: Vec<&RoadTile> = made.values().collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let files: Vec<Vec<u8>> = std::thread::scope(|scope| {
+    let encoded: Vec<(Vec<u8>, road::grid::Table)> = std::thread::scope(|scope| {
         let handles: Vec<_> = all
             .chunks(all.len().div_ceil(threads).max(1))
-            .map(|chunk| scope.spawn(move || chunk.iter().map(|tile| tile.encode()).collect::<Vec<_>>()))
+            .map(|chunk| scope.spawn(move || chunk.iter().map(|tile| tile.encode_with_table()).collect::<Vec<_>>()))
             .collect();
         handles.into_iter().flat_map(|handle| handle.join().expect("encoding does not panic")).collect()
     });
+    // Every tile's table is held to what the shader can take, here,
+    // where each is worked out: none leaves a thing out of a cell's
+    // list, and none is over `road::grid::MOST_BYTES`.
+    let mut tables: Vec<usize> = Vec::new();
+    for (tile, (_, table)) in all.iter().zip(&encoded) {
+        let bytes = table.words.len() * 4;
+        if table.dropped > 0 {
+            return Err(format!("{:?}: its table leaves {} things out of full cells", tile.id, table.dropped));
+        }
+        if bytes > road::grid::MOST_BYTES {
+            return Err(format!("{:?}: a table of {bytes} bytes, over {}", tile.id, road::grid::MOST_BYTES));
+        }
+        tables.push(bytes);
+    }
+    let files: Vec<Vec<u8>> = encoded.into_iter().map(|(file, _)| file).collect();
     for (tile, file) in all.iter().zip(&files) {
         write(&cli.out.join(directory(tile.id)).join(tile.id.file(road::EXTENSION)), file)?;
     }
@@ -206,7 +221,7 @@ fn run(cli: Cli) -> Result<(), String> {
         pages::write(&cli.out.join(directory(root)), root, cli.block_level - 1, &paging, &below)?;
     }
 
-    let report = report::Report::new(jurisdiction, osm::snapshot(&cli.osm)?, counts, &ways, &all, &files);
+    let report = report::Report::new(jurisdiction, osm::snapshot(&cli.osm)?, counts, &ways, &all, &files, &tables);
     let mut json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     json.push('\n');
     write(&cli.report, json.as_bytes())

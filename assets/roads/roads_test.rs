@@ -34,11 +34,17 @@ fn towards((lat, lon): (f64, f64), bearing: f64, metres: f64) -> (f64, f64) {
 /// class, chain and width.
 fn walk(level: u8, from: (f64, f64), bearing: f64, metres: f64) -> Vec<(f64, Line)> {
     let mut crossed: Vec<(f64, f64, Line)> = Vec::new();
+    // The tile under the last step, read once for all the steps in it.
+    let mut under: Option<(TileId, Option<Held>)> = None;
     for step in 0..=(metres / 0.5) as usize {
         let distance = step as f64 * 0.5;
         let (lat, lon) = towards(from, bearing, distance);
-        let Some(tile) = at(level, lat, lon) else { continue };
-        for (line, offset) in tile.at(lat, lon) {
+        let id = TileId::containing(level, lat, lon);
+        if under.as_ref().is_none_or(|(held, _)| *held != id) {
+            under = Some((id, built::tile(id).map(Held::new)));
+        }
+        let Some((_, Some(tile))) = &under else { continue };
+        for (line, offset) in tile.near(lat, lon, 0.0) {
             let same = |known: &Line| (known.class, known.chain, known.width) == (line.class, line.chain, line.width);
             match crossed.iter_mut().find(|(_, at, known)| same(known) && distance - *at < 60.0) {
                 Some(entry) => {
@@ -250,7 +256,7 @@ fn open_water_and_the_runway_have_no_road() {
 
 /// The tiles of a level over Palo Alto, the bay shore and the hills
 /// behind: a block of the level-10 tile there and its neighbours.
-fn around_palo_alto(level: u8) -> Vec<RoadTile> {
+fn around_palo_alto(level: u8) -> Vec<Held> {
     let middle = TileId::containing(10, 37.44, -122.14);
     let mut tiles = Vec::new();
     for dy in -1i32..=1 {
@@ -265,12 +271,36 @@ fn around_palo_alto(level: u8) -> Vec<RoadTile> {
     }
     tiles.sort_by_key(|tile| tile.id);
     tiles.dedup_by_key(|tile| tile.id);
-    tiles
+    tiles.into_iter().map(Held::new).collect()
+}
+
+/// A tile and its lines' bounds, for asking it of many points.
+struct Held {
+    tile: RoadTile,
+    bounds: Vec<[i32; 4]>,
+}
+
+impl Held {
+    fn new(tile: RoadTile) -> Held {
+        Held { bounds: tile.bounds(), tile }
+    }
+
+    fn near(&self, lat: f64, lon: f64, margin: f64) -> Vec<(&Line, f64)> {
+        self.tile.near_within(&self.bounds, lat, lon, margin)
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = RoadTile;
+
+    fn deref(&self) -> &RoadTile {
+        &self.tile
+    }
 }
 
 /// What is on the ground at a point according to a tile: each line's
 /// class, width and offset, in a fixed order.
-fn ground(tile: &RoadTile, lat: f64, lon: f64) -> Vec<(Class, i64, i64)> {
+fn ground(tile: &Held, lat: f64, lon: f64) -> Vec<(Class, i64, i64)> {
     let mut found: Vec<(Class, i64, i64)> = tile
         .near(lat, lon, 1.0)
         .into_iter()
@@ -291,7 +321,7 @@ fn ground(tile: &RoadTile, lat: f64, lon: f64) -> Vec<(Class, i64, i64)> {
 fn roads_run_on_across_the_edges_of_tiles() {
     for level in [13, 11, 9] {
         let tiles = around_palo_alto(level);
-        let by_id: BTreeMap<TileId, &RoadTile> = tiles.iter().map(|tile| (tile.id, tile)).collect();
+        let by_id: BTreeMap<TileId, &Held> = tiles.iter().map(|tile| (tile.id, tile)).collect();
         let (mut edges, mut on_road) = (0, 0);
         for west in &tiles {
             for (dx, dy) in [(1, 0), (0, 1)] {
@@ -325,7 +355,7 @@ fn roads_stay_put_from_level_to_level() {
     let (mut checked, mut seen) = (0, 0);
     for level in (8..=13).rev() {
         for tile in around_palo_alto(level) {
-            let above = built::tile(tile.id.ancestor(level - 1)).expect("a tile exists if a tile below it does");
+            let above = Held::new(built::tile(tile.id.ancestor(level - 1)).expect("a tile exists if a tile below it does"));
             for line in &tile.lines {
                 assert!(line.min_level <= level, "{:?} holds {line:?}", tile.id);
                 if line.min_level > level - 1 {
@@ -367,7 +397,7 @@ fn roads_stay_put_from_level_to_level() {
 /// What a browser downloads and what the GPU holds: no tile over 600
 /// kB, half of the finest under 12 kB, the whole set under 300 MB; and
 /// no tile's table for the shader leaves a segment out or is over
-/// 2 MiB. A tile carries that table, which is most of its size (the
+/// 2 MiB, which the paver holds each to as it writes it. A tile carries that table, which is most of its size (the
 /// set was 44 MB without): working it out in the browser took a third
 /// of a second a tile, five seconds of a scene's loading and a hitch
 /// in flight whenever a tile came in.
@@ -387,19 +417,32 @@ fn tiles_are_held_to_their_budget() {
     let ids: Vec<TileId> = index().tiles().map(|(id, _)| id).collect();
     let tiles: u64 = report["levels"].as_object().unwrap().values().map(|count| count["tiles"].as_u64().unwrap()).sum();
     assert_eq!(ids.len() as u64, tiles);
-    // Every tile above level 11, where they are largest, and every
-    // sixteenth below.
+    // The paver holds every tile's table to the shader's limits as it
+    // writes it, and reports the largest: here, that it did, and that
+    // the files are the ones it counted.
+    for (level, count) in report["levels"].as_object().unwrap() {
+        let table = count["largest_table"].as_u64().unwrap();
+        assert!(table > 0 && table <= road::grid::MOST_BYTES as u64, "level {level}: a table of {table} bytes");
+    }
     let mut largest = (0, 0);
+    let mut coarse: BTreeMap<u8, u64> = BTreeMap::new();
     for (n, id) in ids.iter().enumerate() {
         if id.level > 10 && n % 16 != 0 {
             continue;
         }
         let bytes = file(*id).unwrap();
         largest = largest.max((bytes.len(), 0));
-        let table = road::grid::build(&RoadTile::decode(&bytes).unwrap());
-        assert_eq!(table.dropped, 0, "{id:?}");
-        assert!(table.words.len() * 4 <= 2 << 20, "{id:?}: a table of {} bytes", table.words.len() * 4);
-        largest.1 = largest.1.max(table.words.len() * 4);
+        let (held, words) = RoadTile::cells(&bytes).unwrap();
+        assert_eq!(held, *id);
+        if id.level <= 10 {
+            let most = coarse.entry(id.level).or_default();
+            *most = (*most).max(words.len() as u64 * 4);
+        }
+    }
+    // Of the coarse levels every tile was read: their largest tables
+    // are the ones reported.
+    for (level, most) in coarse {
+        assert_eq!(report["levels"][level.to_string()]["largest_table"].as_u64(), Some(most), "level {level}");
     }
     let reported = report["levels"].as_object().unwrap().values().map(|count| count["largest"].as_u64().unwrap()).max().unwrap();
     assert_eq!(largest.0 as u64, reported);

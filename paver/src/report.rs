@@ -60,12 +60,14 @@ pub struct LevelCount {
     /// File sizes, bytes.
     pub bytes: u64,
     pub largest: u64,
+    /// The largest table for the shader that a tile carries, bytes.
+    pub largest_table: u64,
     pub median: u64,
     pub ninety_fifth: u64,
 }
 
 impl Report {
-    pub fn new(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way], tiles: &[&RoadTile], files: &[Vec<u8>]) -> Report {
+    pub fn new(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way], tiles: &[&RoadTile], files: &[Vec<u8>], tables: &[usize]) -> Report {
         let mut classes: BTreeMap<&'static str, ClassCount> = BTreeMap::new();
         for way in ways {
             let count = classes.entry(way.described.class.name()).or_default();
@@ -77,8 +79,9 @@ impl Report {
         }
         let mut levels: BTreeMap<u8, LevelCount> = BTreeMap::new();
         let mut sizes: BTreeMap<u8, Vec<u64>> = BTreeMap::new();
-        for (tile, file) in tiles.iter().zip(files) {
+        for ((tile, file), &table) in tiles.iter().zip(files).zip(tables) {
             let count = levels.entry(tile.id.level).or_default();
+            count.largest_table = count.largest_table.max(table as u64);
             count.tiles += 1;
             count.empty += (tile.lines.is_empty() && tile.areas.is_empty() && tile.marks.is_empty()) as u64;
             count.areas += tile.areas.len() as u64;
