@@ -226,6 +226,18 @@ fn whereabouts(id: TileId) -> (DVec3, f64) {
     (centre, radius + RELIEF)
 }
 
+/// A sphere that holds all a tile's mesh can be, whatever its heights
+/// turn out to be: `whereabouts`, which holds its ground from the lowest
+/// to the highest there is anywhere (`RELIEF`), and the skirt that hangs
+/// two samples' spacing under its edges (`mesh`), and a metre for the
+/// ellipsoid's curving away from the sphere through its corners. The
+/// farthest a lat-lon tile's surface is from its middle is at a corner:
+/// along each edge the distance grows towards its ends.
+fn anywhere(id: TileId) -> (DVec3, f64) {
+    let (centre, radius) = whereabouts(id);
+    (centre, radius + 2.0 * spacing(id) + 1.0)
+}
+
 /// The most tiles to draw in one frame.
 const MOST_TILES: usize = 96;
 
@@ -248,12 +260,17 @@ pub struct Selection {
 /// are more than `SHARP_ENOUGH` pixels apart, which is an error of a
 /// quarter of their spacing at the `FLAT_ENOUGH` of a pixel everything
 /// else is held to (a power of two, so the comparison is the same to the
-/// last bit). Until a tile is meshed its bounds are not known, and it is
-/// wanted wherever its parent is drawn; its whereabouts are known from
-/// its address, which is what tiles below it are asked for ahead by.
+/// last bit). Until a tile is meshed its bounds are not known: it is
+/// wanted where its parent is drawn if anywhere it could be is in view
+/// (`anywhere`) or where the heightfield is (`shadowed`); its whereabouts are known from its address, which is
+/// what tiles below it are asked for ahead by.
 struct Quadtree<'a> {
     tiles: &'a Tiles,
     bounds: &'a HashMap<TileId, Bounds>,
+    /// Where the heights the terrain's shadows are worked out from may
+    /// be taken, a point and how far from it: they are taken from the
+    /// finest tiles loaded there, drawn or not (`heightfield`).
+    shadowed: (DVec3, f64),
     view: &'a scene::View,
 }
 
@@ -266,8 +283,19 @@ impl scene::Tree for Quadtree<'_> {
     }
 
     fn node(&self, id: TileId) -> scene::Node {
+        // Until it is meshed, a tile is wherever its address allows:
+        // wanted only if that is in view, or where the terrain's shadows
+        // are taken from (`shadowed`), whatever is in view.
+        let volume = match self.bounds.get(&id) {
+            Some(b) => Some(scene::Volume::sphere(b.centre, b.radius)),
+            None => {
+                let (centre, radius) = anywhere(id);
+                let (around, reach) = self.shadowed;
+                (centre.distance(around) - radius > reach).then(|| scene::Volume::sphere(centre, radius))
+            }
+        };
         scene::Node {
-            volume: self.bounds.get(&id).map(|b| scene::Volume::sphere(b.centre, b.radius)),
+            volume,
             error: spacing(id) * (FLAT_ENOUGH / SHARP_ENOUGH),
             thickness: f64::INFINITY,
             refine: scene::Refine::ReplaceEach,
@@ -313,9 +341,9 @@ impl scene::Tree for Quadtree<'_> {
 /// on screen and the children are ready. Coarse tiles are fetched and
 /// meshed first: they cover the most, and finer ones cannot be drawn
 /// without them.
-pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye) -> Selection {
+pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadowed: (DVec3, f64)) -> Selection {
     let view = eye.view();
-    let tree = Quadtree { tiles, bounds, view: &view };
+    let tree = Quadtree { tiles, bounds, shadowed, view: &view };
     let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits { draws: MOST_TILES, ahead: MOST_AHEAD });
     Selection {
         draws: chosen.draws,

@@ -406,7 +406,11 @@ fn frame(app: &mut App, now: f64) -> bool {
         aspect: width as f64 / height as f64,
         pixels: height as f64,
     };
-    let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye);
+    // The heightfield is made from the finest tiles loaded within its
+    // coarse level's half-diagonal of where the camera was, which it may
+    // be `REACH` from.
+    let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
+    let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed);
     let needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
