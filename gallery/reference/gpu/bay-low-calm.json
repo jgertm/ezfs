@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1446008,
-  "draw_calls": 256,
+  "triangles": 1446048,
+  "draw_calls": 258,
   "memory_mib": 296,
   "bytes_written": 157861896,
   "overdraw": 1.302,
   "fragment_operations": 4663543148,
-  "shadow_triangles": 51534,
-  "shadow_draw_calls": 3,
+  "shadow_triangles": 51554,
+  "shadow_draw_calls": 4,
   "passes": [
     {
       "name": "sky view",
@@ -82,16 +82,16 @@
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 0,
-      "triangles": 0,
+      "draw_calls": 1,
+      "triangles": 20,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 248,
-      "triangles": 1394469,
+      "draw_calls": 249,
+      "triangles": 1394489,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -277,7 +277,7 @@
       "operations": 1448,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1105.0
+      "work": 1440.0
     },
     {
       "name": "bridges",
