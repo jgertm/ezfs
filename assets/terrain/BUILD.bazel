@@ -103,7 +103,7 @@ rust_library(
 # and no file unlisted. Hashes every tile.
 rust_test(
     name = "index_test",
-    size = "medium",
+    size = "small",
     srcs = ["index_test.rs"],
     edition = "2024",
     deps = [
@@ -131,7 +131,7 @@ rust_test(
 # Bay Area.
 rust_test(
     name = "shore_test",
-    size = "medium",
+    size = "small",
     # Its tiles are read on every core.
     tags = ["cpu:8"],
     srcs = ["shore_test.rs"],

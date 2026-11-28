@@ -26,7 +26,7 @@ fn the_benchmark_runs_and_is_saved() {
         .open(&format!("http://localhost:{}/bench?frames=3&scenes=kpao-runway,lake-tahoe&sizes=picture", server.port))
         .expect("the page");
     let outcome = chrome
-        .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(800))
+        .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", chrome.patience())
         .expect("the benchmark to finish");
     let problems = gallery::problems(&chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");

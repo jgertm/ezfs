@@ -57,7 +57,7 @@ filegroup(
 # terrain they meet, and their budget.
 rust_test(
     name = "bridges_test",
-    size = "medium",
+    size = "small",
     srcs = ["bridges_test.rs"],
     aliases = {"//assets/roads:built": "roads_built"},
     data = [

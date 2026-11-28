@@ -102,7 +102,7 @@ _browser_test = rule(
 
 POOLS = ["shared", "bench"]
 
-def browser_test(name, env, size = "large", tags = [], pool = "shared", **kwargs):
+def browser_test(name, env, size = "medium", tags = [], pool = "shared", **kwargs):
     """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
 
     Under `gpu` it runs on the GPU worker. `kwargs` are those of

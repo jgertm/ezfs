@@ -157,7 +157,7 @@ rust_test(
 # them, against the description they were cut from.
 rust_test(
     name = "kpao_pavement_test",
-    size = "medium",
+    size = "small",
     # Its point checks run on every core.
     tags = ["cpu:8"],
     srcs = ["kpao_pavement_test.rs"],

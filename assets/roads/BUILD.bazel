@@ -74,7 +74,7 @@ rust_library(
 # The built roads against the real world, each other and their budget.
 rust_test(
     name = "roads_test",
-    size = "medium",
+    size = "small",
     srcs = ["roads_test.rs"],
     data = [
         ":palo_alto_map",
