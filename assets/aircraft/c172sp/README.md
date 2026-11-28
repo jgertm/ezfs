@@ -84,7 +84,26 @@ Against the flight model (`//assets:aircraft_speeds_test`), at 1157 kg:
 - The model climbs fastest at 79 KEAS, the handbook's Vy 73 KCAS: 8 %
   faster, within the 10 % held to. The top of the curve is flat; the
   handbook's own climb figures are flown at its speed and met
-  (`handbook.rs`).
+  (`handbook.rs`). At sea level, standard day, the model climbs
+  790 ft/min at 73 KEAS and 802 at 79: the handbook's speed costs
+  1.5 %, less than the scatter of a sawtooth climb. Higher up the two
+  agree: 74 KEAS at 8000 ft (handbook 72 KIAS), 72 at 12000 ft (72).
+  `bazelisk run //flightlab:climb_sweep -- --altitude 0` prints the
+  curve, the propeller's efficiency and the drag behind it.
+- The 79 is what a flight-tested 172 gives. Lowry's Bootstrap data
+  plate for a 160 hp 172 (AVweb, "The Bootstrap Approach to Aircraft
+  Performance, Part One", 1999, Tables 3, 5 and 6: CD0 0.037, e 0.72
+  from sawtooth climbs and glides, full-throttle thrust 424 lb at 40
+  KCAS and 353 at 80 at 5000 ft) climbs fastest at 74.2 KCAS at
+  2000 lb; at 2550 lb the same polar and thrust give 76.9 KCAS, and
+  with the thrust scaled for 180 hp 78.8 KCAS and 792 ft/min. No
+  plausible drag moves the model's Vy far: 20 % more parasite drag
+  takes it to 76 KEAS, 30 % less drag growth with lift to 78; the
+  propeller's pitch and chord leave it at 79. The handbook's 74 KIAS
+  reads as a schedule at the flat top of the curve rather than the
+  optimum: the 172R, the same airframe with 160 hp at 2450 lb, is
+  published with a Vy of 79 KIAS, where more power and weight should
+  make the 172S's faster, not slower.
 - It stalls at 52 KEAS flaps up (handbook 53 KCAS) and 50 KEAS with full
   flap (handbook 48 KCAS): Vr is 1.13 times the first, the approach 1.26
   to 1.43 times the second.

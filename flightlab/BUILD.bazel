@@ -4,7 +4,7 @@ rust_library(
     name = "flightlab",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = ["src/bench.rs"],
+        exclude = ["src/bench.rs", "src/climb_sweep.rs"],
     ),
     edition = "2024",
     visibility = ["//visibility:public"],
@@ -24,6 +24,24 @@ rust_binary(
     srcs = ["src/bench.rs"],
     data = ["//assets/aircraft/c172sp:flight"],
     edition = "2024",
+    deps = [
+        ":flightlab",
+        "//sim",
+        "@crates//:clap",
+    ],
+)
+
+# Rate of climb against speed, and the power available and required
+# behind it: bazelisk run //flightlab:climb_sweep -- --altitude 0
+rust_binary(
+    name = "climb_sweep",
+    srcs = ["src/climb_sweep.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    tags = ["manual"],
     deps = [
         ":flightlab",
         "//sim",
