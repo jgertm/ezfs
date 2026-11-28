@@ -803,14 +803,21 @@ mod tests {
                     let a0 = at(origin, origin);
                     let count = 36;
                     let extent = first.map_or(1.0, |f| 6.0 * band_cell(f));
-                    let (mut sum_sky, mut sum_sun) = (0.0, 0.0);
-                    for i in 0..count {
+                    // A row of points a thread: each point mirrors the sky
+                    // by brute force, and there are 1,296 of them in each
+                    // of thirty patches. The rows' sums are added in order.
+                    let rows: Vec<(f64, f64)> = std::thread::scope(|scope| {
+                        let (b, weights, rest, phases, table, sky) = (&b, &weights, &rest, &phases, &table, &sky);
+                        let mirroring: Vec<_> = (0..count)
+                            .map(|i| {
+                                scope.spawn(move || {
+                                    let (mut sum_sky, mut sum_sun) = (0.0, 0.0);
                         for j in 0..count {
                             let (x, y) = ((i as f64 + 0.37) / count as f64 * extent, (j as f64 + 0.71) / count as f64 * extent * 1.13);
                             let p = origin + a0.east * x + a0.north * y;
                             let mut here = at(origin, p);
                             here.wind = [1.0, 0.0];
-                            let w = surface(&here, &b, &weights, &phases);
+                            let w = surface(&here, b, weights, phases);
                             // The slope along the line of sight, towards the eye,
                             // moved to the one seen (`seen`).
                             let toward = DVec3::new(view.x / horizontal, view.y / horizontal, 0.0);
@@ -818,7 +825,7 @@ mod tests {
                             let sigma = drawn_along.sqrt();
                             let moved = if sigma > 0.0 {
                                 let a = view.z / (horizontal * sigma);
-                                seen_from_table(&table, a, t / sigma) * sigma
+                                seen_from_table(table, a, t / sigma) * sigma
                             } else {
                                 t
                             };
@@ -829,14 +836,20 @@ mod tests {
                             let t2 = normal.cross(t1);
                             let local = |d: DVec3| [d.dot(t1), d.dot(t2), d.dot(normal)];
                             let world = |r: [f64; 3]| t1 * r[0] + t2 * r[1] + normal * r[2];
-                            let mirrored = water::mirror_with(local(view), &rest, n, |r| {
+                            let mirrored = water::mirror_with(local(view), rest, n, |r| {
                                 let r = world(r);
                                 if r.z <= 0.0 { 0.0 } else { sky(r) }
                             }, 60);
                             sum_sky += seen * mirrored;
-                            sum_sun += seen * water::glitter(local(view), local(sun), &rest, n);
+                            sum_sun += seen * water::glitter(local(view), local(sun), rest, n);
                         }
-                    }
+                                    (sum_sky, sum_sun)
+                                })
+                            })
+                            .collect();
+                        mirroring.into_iter().map(|thread| thread.join().expect("a row of points")).collect()
+                    });
+                    let (sum_sky, sum_sun) = rows.iter().fold((0.0, 0.0), |sum, row| (sum.0 + row.0, sum.1 + row.1));
                     let points = (count * count) as f64;
                     let (patch_sky, patch_sun) = (sum_sky / points, sum_sun / points);
                     let (err_sky, err_sun) = (patch_sky / statistical_sky - 1.0, patch_sun / statistical_sun.max(1e-12) - 1.0);

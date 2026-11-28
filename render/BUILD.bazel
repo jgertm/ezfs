@@ -26,6 +26,8 @@ filegroup(
 rust_test(
     name = "render_test",
     size = "small",
+    # waves.rs mirrors its patches' rows on threads.
+    tags = ["cpu:8"],
     # The shaders are compiled into the test, which checks them.
     compile_data = [":shaders"],
     crate = ":render",

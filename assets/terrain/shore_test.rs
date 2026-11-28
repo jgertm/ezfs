@@ -148,29 +148,42 @@ fn census() -> (f64, f64, f64) {
     let mut water_cells = vec![0u64; height];
     let mut wets = Bits::new(width, height);
     let mut open = Bits::new(width, height);
-    for ty in 0..ROOTS[1].len() * span {
-        for tx in 0..ROOTS[0].len() * span {
-            let id = TileId { level: LEAF_LEVEL, x: (west + tx) as u32, y: (south + ty) as u32 };
-            let tile = load(id);
-            // Sea level changes by millimetres across a tile.
-            let geoid = |i: usize, j: usize| {
-                let (lat, lon) = id.sample_position(i, j);
-                sea_level.height(lat, lon)
-            };
-            let corners = [geoid(0, 0), geoid(cells, 0), geoid(0, cells), geoid(cells, cells)];
-            for j in 0..cells {
-                let v = j as f64 / cells as f64;
-                for i in 0..cells {
-                    let u = i as f64 / cells as f64;
-                    let level = corners[0] * (1.0 - u) * (1.0 - v) + corners[1] * u * (1.0 - v) + corners[2] * (1.0 - u) * v + corners[3] * u * v;
-                    let above = tile.at(i, j) - level;
-                    let wet = tile.water[j * GRID + i] >= 128;
-                    let n = (ty * cells + j) * width + tx * cells + i;
-                    sea.set(n, wet && above.abs() < 0.3);
-                    low.set(n, !wet && above < -0.25);
-                    water_cells[ty * cells + j] += wet as u64;
-                    wets.set(n, wet);
-                }
+    // Every leaf tile is read and its samples told apart on every core
+    // (reading and decoding them is most of the work), each sample a
+    // byte: 1 the sea, 2 low ground, 4 water. Then into the maps, in
+    // order.
+    let tiles: Vec<(usize, usize)> = (0..ROOTS[1].len() * span).flat_map(|ty| (0..ROOTS[0].len() * span).map(move |tx| (tx, ty))).collect();
+    let told = laps::parallel::map(&tiles, |_, &(tx, ty)| {
+        let id = TileId { level: LEAF_LEVEL, x: (west + tx) as u32, y: (south + ty) as u32 };
+        let tile = load(id);
+        // Sea level changes by millimetres across a tile.
+        let geoid = |i: usize, j: usize| {
+            let (lat, lon) = id.sample_position(i, j);
+            sea_level.height(lat, lon)
+        };
+        let corners = [geoid(0, 0), geoid(cells, 0), geoid(0, cells), geoid(cells, cells)];
+        let mut samples = vec![0u8; cells * cells];
+        for j in 0..cells {
+            let v = j as f64 / cells as f64;
+            for i in 0..cells {
+                let u = i as f64 / cells as f64;
+                let level = corners[0] * (1.0 - u) * (1.0 - v) + corners[1] * u * (1.0 - v) + corners[2] * (1.0 - u) * v + corners[3] * u * v;
+                let above = tile.at(i, j) - level;
+                let wet = tile.water[j * GRID + i] >= 128;
+                samples[j * cells + i] = (wet && above.abs() < 0.3) as u8 | ((!wet && above < -0.25) as u8) << 1 | (wet as u8) << 2;
+            }
+        }
+        samples
+    });
+    for (&(tx, ty), samples) in tiles.iter().zip(&told) {
+        for j in 0..cells {
+            for i in 0..cells {
+                let sample = samples[j * cells + i];
+                let n = (ty * cells + j) * width + tx * cells + i;
+                sea.set(n, sample & 1 != 0);
+                low.set(n, sample & 2 != 0);
+                water_cells[ty * cells + j] += (sample >> 2 & 1) as u64;
+                wets.set(n, sample & 4 != 0);
             }
         }
     }

@@ -132,14 +132,20 @@ rust_test(
 rust_test(
     name = "shore_test",
     size = "medium",
+    # Its tiles are read on every core.
+    tags = ["cpu:8"],
     srcs = ["shore_test.rs"],
     data = [
         ":terrain",
         "//assets/geoid:egm2008",
     ],
     edition = "2024",
+    # A map of 38 million samples is flooded: loops the development
+    # builds' light optimisation leaves slow.
+    rustc_flags = ["-Copt-level=3"],
     deps = [
         ":built",
+        "//laps",
         "//terrain",
     ],
 )
