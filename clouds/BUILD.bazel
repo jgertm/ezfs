@@ -21,6 +21,8 @@ rust_library(
 rust_test(
     name = "clouds_test",
     size = "small",
+    # field.rs marches its grids of lines on eight threads.
+    tags = ["cpu:8"],
     crate = ":clouds",
     edition = "2024",
 )

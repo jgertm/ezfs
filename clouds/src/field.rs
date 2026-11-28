@@ -631,15 +631,36 @@ mod tests {
     fn seen(kind: Kind, oktas: u8, elevation: f64) -> (f64, Vec<f64>) {
         let (setup, east, north, up, depth) = layer(kind, oktas);
         let along = (east * elevation.cos() - up * elevation.sin()).normalize();
-        let n = 50;
-        let hits: Vec<Option<f64>> = (0..n * n)
-            .map(|k| {
-                let start = east * ((k % n) as f64 * 2400.0 + 37.0) + north * ((k / n) as f64 * 2400.0 + 11.0);
-                meets(&setup, up, start, along, depth)
-            })
-            .collect();
+        let hits = over_the_grid(|start| meets(&setup, up, start(east, north), along, depth));
         let met: Vec<f64> = hits.iter().flatten().copied().collect();
-        (met.len() as f64 / (n * n) as f64, met)
+        (met.len() as f64 / hits.len() as f64, met)
+    }
+
+    /// The lines' starts are a grid of `GRID_LINES` by `GRID_LINES`,
+    /// `GRID_STEP` m apart: 625 lines, which give a share of cover to
+    /// 0.02 (one standard deviation, the lines being cells apart).
+    const GRID_LINES: usize = 25;
+    const GRID_STEP: f64 = 4800.0;
+
+    /// `meet` for each line of the grid, in the grid's order, given where
+    /// the line starts for an east and a north. The lines are marched on
+    /// `THREADS` threads: each is up to 300 steps of the
+    /// field, and one after another they took a minute.
+    fn over_the_grid<F>(meet: F) -> Vec<Option<f64>>
+    where
+        F: Fn(&dyn Fn(DVec3, DVec3) -> DVec3) -> Option<f64> + Sync,
+    {
+        const THREADS: usize = 8;
+        let n = GRID_LINES;
+        let line = |k: usize| meet(&move |east: DVec3, north: DVec3| east * ((k % n) as f64 * GRID_STEP + 37.0) + north * ((k / n) as f64 * GRID_STEP + 11.0));
+        let lines: Vec<usize> = (0..n * n).collect();
+        std::thread::scope(|scope| {
+            let marching: Vec<_> = lines
+                .chunks((n * n).div_ceil(THREADS))
+                .map(|chunk| scope.spawn(|| chunk.iter().map(|&k| line(k)).collect::<Vec<_>>()))
+                .collect();
+            marching.into_iter().flat_map(|thread| thread.join().expect("a thread of lines")).collect()
+        })
     }
 
     #[test]
@@ -665,13 +686,7 @@ mod tests {
         // Seen from straight below, a cumulus is met at its base: flat,
         // the condensation level, within a few tens of metres.
         let (setup, east, north, up, depth) = layer(Kind::Cumulus, 6);
-        let n = 50;
-        let bases: Vec<f64> = (0..n * n)
-            .filter_map(|k| {
-                let start = east * ((k % n) as f64 * 2400.0 + 37.0) + north * ((k / n) as f64 * 2400.0 + 11.0);
-                meets(&setup, up, start, up, depth)
-            })
-            .collect();
+        let bases: Vec<f64> = over_the_grid(|start| meets(&setup, up, start(east, north), up, depth)).into_iter().flatten().collect();
         let flat = bases.iter().filter(|h| **h <= 40.0).count() as f64 / bases.len() as f64;
         assert!(flat > 0.8, "{flat} of bases within 40 m of the layer's");
         // And its towers are of all heights: the tops, met from straight
