@@ -259,6 +259,36 @@ pub struct Measured {
     /// in each round, and this result is of the round whose median is
     /// the median of these.
     pub rounds: Vec<f64>,
+    /// The frame of `throughput_ms`'s longest: what to look at when it is
+    /// far from the rest. Absent from reports older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slowest: Option<Slowest>,
+}
+
+/// The frame that took longest from the one before it being done on the
+/// GPU to it being done, and how the page waited for it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slowest {
+    /// Its place among the frames timed, from 0.
+    pub frame: u32,
+    /// When it was done, ms from the first timed frame's start.
+    pub at_ms: f64,
+    /// How long it took, ms: `throughput_ms.max`.
+    pub ms: f64,
+    /// How many times the page looked whether it was done before it was,
+    /// and the longest it was away between two looks, ms. Many looks:
+    /// its work was done late. One long absence: the page was not let
+    /// back to look.
+    pub looks: u32,
+    pub longest_look_ms: f64,
+    /// The GPU's time for the frame itself, ms, where it was timed.
+    pub gpu_ms: Option<f64>,
+    /// Of `ms`, the time the page's thread spent in long tasks (50 ms or
+    /// more, `PerformanceObserver` "longtask"): busy, where it is most of
+    /// it. 0 where the browser does not report them.
+    #[serde(default)]
+    pub long_task_ms: f64,
 }
 
 impl Measured {
@@ -504,6 +534,7 @@ pub(crate) mod tests {
                 throughput_ms: spread(gpu_ms.unwrap_or(16.7)),
                 cpu_ms: spread(1.0),
                 rounds: vec![gpu_ms.unwrap_or(16.7)],
+                slowest: None,
             },
         }
     }

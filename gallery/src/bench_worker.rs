@@ -34,8 +34,14 @@ struct Cli {
     #[arg(long, default_value_t = 300)]
     frames: u32,
 
-    /// How many times to time every scene: the median is kept.
-    #[arg(long, default_value_t = 3)]
+    /// How many times to time every scene: the median is kept. One is
+    /// enough on the bench worker, which has the GPU to itself: on
+    /// 2026-11-28, 24 runs (12 scenes at two sizes) timed three times
+    /// each had their three medians within 0.26% of each other (the
+    /// median of the 24) and 2.7% at most, and a run's 95th percentile
+    /// within 1.05 times its median. A round is the time of a page load,
+    /// about 10 s for a scene at a size; each round more is that again.
+    #[arg(long, default_value_t = 1)]
     rounds: u32,
 
     /// The window: the "screen" size the scenes are drawn at, besides
@@ -66,7 +72,8 @@ struct Cli {
     #[arg(long)]
     parts: Option<PathBuf>,
 
-    /// Forget the parts there are and time every scene again.
+    /// Forget the parts there are, and what Bazel's test logs hold of an
+    /// earlier run, and time every scene again.
     #[arg(long)]
     fresh: bool,
 
@@ -181,7 +188,9 @@ fn main() -> io::Result<()> {
         }
         None => all,
     };
-    let (test, build) = if cli.opt { ("bench_worker_opt_test", "opt") } else { ("bench_worker_test", "own") };
+    let (test, build) = if cli.opt { ("bench_worker_opt", "opt") } else { ("bench_worker", "own") };
+    // The tests of the build, each a part of the scenes: BUILD.bazel.
+    let tests: Vec<String> = (0..2).map(|part| format!("{test}_{part}_test")).collect();
     let parts = match &cli.parts {
         Some(dir) => env::var_os("BUILD_WORKING_DIRECTORY").map_or(dir.clone(), |cwd| PathBuf::from(cwd).join(dir)),
         None => {
@@ -196,8 +205,12 @@ fn main() -> io::Result<()> {
     }
     fs::create_dir_all(&parts)?;
 
-    // What an earlier run's shards timed before it stopped.
-    let found = collect(&workspace, test, &parts, &cli)?;
+    // What an earlier run's shards timed before it stopped, unless the
+    // run is to start afresh.
+    let mut found = 0;
+    for test in tests.iter().filter(|_| !cli.fresh) {
+        found += collect(&workspace, test, &parts, &cli)?;
+    }
     if found > 0 {
         println!("{found} parts kept from the test logs of a run that stopped");
     }
@@ -207,7 +220,8 @@ fn main() -> io::Result<()> {
         .collect();
     let left: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| !timed.contains(*scene)).collect();
     if !left.is_empty() {
-        let target = format!("//gallery:{test}");
+        let targets: Vec<String> = tests.iter().map(|test| format!("//gallery:{test}")).collect();
+        let target = targets.join(" ");
         let flags = ["--//gallery:renderer=gpu", "--config=bench"];
         // Bazelisk tells what it runs not to run tools/bazel again, and
         // this program was run by what it ran. These are builds of their
@@ -219,7 +233,7 @@ fn main() -> io::Result<()> {
         };
         // Everything the test needs, built here first, in the machine's
         // queue of builds like any build.
-        let built = bazel().arg("build").args(flags).arg(&target).status()?;
+        let built = bazel().arg("build").args(flags).args(&targets).status()?;
         if !built.success() {
             return Err(io::Error::other(format!("{} build {target}: {built}", cli.bazel)));
         }
@@ -247,10 +261,13 @@ fn main() -> io::Result<()> {
             .arg(format!("--test_env=SIZES={}", cli.sizes))
             .arg(format!("--test_env=EXTRA={}", cli.extra))
             .arg("--test_arg=--nocapture")
-            .arg(&target)
+            .args(&targets)
             .status()?;
         // What every shard that finished saved, whatever the rest did.
-        let kept = collect(&workspace, test, &parts, &cli)?;
+        let mut kept = 0;
+        for test in &tests {
+            kept += collect(&workspace, test, &parts, &cli)?;
+        }
         println!("{kept} parts kept in {}", parts.display());
         if !tested.success() {
             return Err(io::Error::other(format!(

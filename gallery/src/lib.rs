@@ -977,6 +977,7 @@ mod tests {
                     throughput_ms: ms,
                     cpu_ms: ms,
                     rounds: vec![ms.median],
+                    slowest: None,
                 },
             }
         };

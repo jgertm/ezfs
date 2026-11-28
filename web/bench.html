@@ -251,14 +251,42 @@
     const timed = page.flightsimGpuTimes() === null ? null : [];
     let kept = first;
     const cpu = [], done = [];
+    // For each time in `done`, how many times the page looked before the
+    // GPU said so, and the longest it was away between two looks: for
+    // the slowest frame, whether its work was done late (many looks) or
+    // the page was not let back to look (one long one).
+    const looks = [];
+    // The GPU's time of each timed frame, by its place among them.
+    const byFrame = new Map();
     let hidden = false;
     const gather = () => {
       if (!timed) return;
       for (const [n, ms] of page.flightsimGpuTimes()) {
         // Of the frames kept from the warm-up's end: numbered from 0.
-        if (n >= first + WARM_UP && n < first + WARM_UP + frames) timed.push(ms);
+        if (n >= first + WARM_UP && n < first + WARM_UP + frames) {
+          timed.push(ms);
+          byFrame.set(n - first - WARM_UP, ms);
+        }
       }
     };
+    // Waits for the GPU as `pass` does, and says how.
+    const wait = async (step) => {
+      let count = 0, longest = 0;
+      for (;;) {
+        const busy = page.flightsimBusy();
+        if (!busy) return { count, longest };
+        const away = performance.now();
+        await step();
+        longest = Math.max(longest, performance.now() - away);
+        count += 1;
+      }
+    };
+    // Long tasks (50 ms or more) on the thread while the frames are
+    // timed, the scene's page's among them: what kept the page from
+    // looking, where something did.
+    const long = [];
+    const watch = new PerformanceObserver((list) => long.push(...list.getEntries()));
+    try { watch.observe({ type: "longtask", buffered: false }); } catch { /* not every browser */ }
     page.flightsimBusy();
     for (let k = 0; k < WARM_UP + frames; k += 1) {
       const begun = performance.now();
@@ -266,25 +294,46 @@
       const after = performance.now();
       if (!keep) throw new Error(`the picture changed after ${k} frames: not complete and settled`);
       kept += 1;
-      while (page.flightsimBusy()) await pass();
+      const how = await wait(pass);
       // The frame before this one is done.
       if (k >= WARM_UP) {
         cpu.push(after - begun);
         done.push(performance.now());
+        looks.push(how);
       }
       // From here, the wait is for this frame.
       page.flightsimBusy();
       gather();
       hidden ||= document.visibilityState !== "visible";
     }
-    while (page.flightsimBusy()) await turn();
+    looks.push(await wait(turn));
     done.push(performance.now());
+    long.push(...watch.takeRecords());
+    watch.disconnect();
     // The last frames' times arrive once the GPU has drawn them.
     for (let tries = 0; timed && timed.length < frames && tries < 20; tries += 1) {
       await turn();
       gather();
     }
     const intervals = done.slice(1).map((t, i) => t - done[i]);
+    // Interval i is timed frame i's: from the frame before being done to
+    // it being done.
+    const worst = intervals.reduce((w, t, i) => (t > intervals[w] ? i : w), 0);
+    const rounded = (ms) => Math.round(ms * 1000) / 1000;
+    const slowest = intervals.length === 0 ? null : {
+      frame: worst,
+      at_ms: rounded(done[worst + 1] - done[0]),
+      ms: rounded(intervals[worst]),
+      looks: looks[worst + 1].count,
+      longest_look_ms: rounded(looks[worst + 1].longest),
+      gpu_ms: byFrame.has(worst) ? rounded(byFrame.get(worst)) : null,
+      // Of the interval, the time in long tasks.
+      long_task_ms: rounded(long.reduce((sum, task) => {
+        const from = Math.max(task.startTime, done[worst]);
+        const to = Math.min(task.startTime + task.duration, done[worst + 1]);
+        return sum + Math.max(0, to - from);
+      }, 0)),
+    };
     return {
       hidden,
       times: timed ?? [],
@@ -295,6 +344,7 @@
         throughput_ms: distribution(intervals),
         cpu_ms: distribution(cpu),
         rounds: [],
+        slowest,
       },
     };
   }

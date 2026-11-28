@@ -98,65 +98,54 @@ browser_test(
 )
 
 # The benchmark of /bench on the bench worker's RTX 3060, alone
-# (--config=bench), every scene three times, of the page as shipped and
-# of the same built with -c opt; bench_worker_test.rs says how to
-# choose. In no suite: run it with `bazelisk run //gallery:bench_worker`,
-# which puts its report in perf/ (README, Performance).
-browser_test(
-    name = "bench_worker_test",
-    srcs = ["bench_worker_test.rs"],
-    crate_root = "bench_worker_test.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {
-        "BUILD": "own",
-        "SERVER": "$(rootpath //server:packed)",
-    },
-    pool = "bench",
-    # Each shard a few scenes (`SCENES`, which bench_worker.rs gives
-    # all at once): one Bazel run, one action at a time on the bench
-    # worker, each about 3 minutes, within a large test's 15.
-    shard_count = 20,
-    size = "large",
-    tags = [
-        "cpu:4",
-        "manual",
-    ],
-    deps = [
-        ":gallery",
-        "//browser",
-        "//perf",
-        "@crates//:serde_json",
-    ],
-)
-
-browser_test(
-    name = "bench_worker_opt_test",
-    srcs = ["bench_worker_test.rs"],
-    crate_root = "bench_worker_test.rs",
-    data = ["//server:opt"],
-    edition = "2024",
-    env = {
-        "BUILD": "opt",
-        "SERVER": "$(rootpath //server:opt)",
-    },
-    pool = "bench",
-    # Each shard a few scenes (`SCENES`, which bench_worker.rs gives
-    # all at once): one Bazel run, one action at a time on the bench
-    # worker, each about 3 minutes, within a large test's 15.
-    shard_count = 20,
-    size = "large",
-    tags = [
-        "cpu:4",
-        "manual",
-    ],
-    deps = [
-        ":gallery",
-        "//browser",
-        "//perf",
-        "@crates//:serde_json",
-    ],
-)
+# (--config=bench), of the page as shipped and of the same built with
+# -c opt; bench_worker_test.rs says how to choose. In no suite: run it
+# with `bazelisk run //gallery:bench_worker`, which puts its report in
+# perf/ (README, Performance).
+#
+# A shard is one scene of `SCENES`, which bench_worker.rs gives all at
+# once, at two sizes, one round: two page loads, 20 s, or 33 s for a
+# scene whose clouds are waited for to settle, within the 45 s a test
+# may take (tools/agents/budget.json). Bazel allows a test 50 shards, so
+# each build has two tests, `PART` 0 and 1 of the scenes, each of 50
+# shards: room for 100 scenes before a shard has two. One Bazel run of
+# all of them, one action at a time on the bench worker.
+[
+    browser_test(
+        name = "bench_worker%s_%d_test" % (suffix, part),
+        srcs = ["bench_worker_test.rs"],
+        crate_root = "bench_worker_test.rs",
+        data = ["//server:" + server],
+        edition = "2024",
+        env = {
+            "BUILD": build,
+            "PART": str(part),
+            "PARTS": "2",
+            "SERVER": "$(rootpath //server:%s)" % server,
+        },
+        pool = "bench",
+        shard_count = 50,
+        size = "large",
+        tags = [
+            "cpu:4",
+            "manual",
+        ],
+        deps = [
+            ":gallery",
+            "//browser",
+            "//perf",
+            "@crates//:serde_json",
+        ],
+    )
+    for suffix, server, build in [
+        ("", "packed", "own"),
+        ("_opt", "opt", "opt"),
+    ]
+    for part in [
+        0,
+        1,
+    ]
+]
 
 rust_binary(
     name = "bench_worker",

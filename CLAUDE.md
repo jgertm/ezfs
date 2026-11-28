@@ -89,7 +89,7 @@ slow.
   run `keeper down` or stop the keeper while other agents build: every
   checkout's remote actions fail with it. README, "The GPU worker".
 - Timing runs go to a worker of their own, one at a time: a
-  `browser_test` with `pool = "bench"` (`//gallery:bench_worker_test`), built
+  `browser_test` with `pool = "bench"` (`//gallery:bench_worker_*_test`), built
   with `--config=bench`. Nothing else goes there. README, "Timing runs".
 - A change to `tools/keeper/` that should replace the running keeper
   raises `GENERATION` in `tools/keeper/src/main.rs`; without that, the

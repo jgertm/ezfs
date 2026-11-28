@@ -805,7 +805,7 @@ minutes (`--bench-idle-minutes`), that runs one action at a time.
 `--config=bench` sends a build's remote work there: `.bazelrc` makes
 every remote call carry the header `x-flightsim-pool: bench`, which the
 keeper routes by. Only timing runs may go there, `browser_test`s that
-say `pool = "bench"`, today `//gallery:bench_worker_test` and its `_opt_`; one without the flag
+say `pool = "bench"`, today the `//gallery:bench_worker_*_test`s; one without the flag
 fails at once on the shared worker and says to add it, and anything
 else under the flag fails at once on the bench worker
 (`browser::check_pool`, from `FLIGHTSIM_POOL`, which each worker's
@@ -1013,25 +1013,27 @@ held `-c opt` at opt-level 1 too.
 
 **What the build changes**, measured on the bench worker alone
 (2026-11-28, `perf/rented-gpu-worker-…-fastbuild.json` and `…-opt.json`:
-12 scenes, at 1280 by 720 and 1920 by 1080, 300 frames, three rounds,
+all 58 scenes, at 1280 by 720 and 1920 by 1080, 300 frames, one round,
 the page as shipped at opt-level 1 against the same at opt-level 3):
 
 | | as shipped, opt-level 1 | `-c opt`, opt-level 3 | opt over shipped, geometric mean |
 |---|---|---|---|
-| GPU ms, median of a scene | 3.8 to 21.6 | the same | 1.00 at both sizes; no scene off by more than 2% |
-| page ms, median of a scene | 1.0 to 1.8 | 1.0 to 1.6 | 0.89 at 1280 by 720, 0.93 at 1920 by 1080 |
-| throughput ms, median of a scene | 4.7 to 21.7 | the same | 1.00 |
+| GPU ms, median of a scene | 1.8 to 27.2 | the same | 1.00 at both sizes; no scene off by more than 2.3% |
+| page ms, median of a scene | 0.8 to 2.1 | 0.8 to 2.3 | 1.00 at 1280 by 720, 0.98 at 1920 by 1080 |
+| throughput ms, median of a scene | 3.6 to 27.3 | the same | 1.01, 1.00 |
 
 So the GPU's work does not depend on the build, as it should not: the
-shaders are the same. The page's own work for a frame is a tenth less
-with `-c opt`, which is 0.1 to 0.4 ms, near the 0.1 ms that
-`performance.now()` is rounded to. Every scene is held up by the GPU
-and not by the page, so what is drawn in a second is the same. The dev
-server's page, with hot reload, was not timed; it is the shipped page
-at the same opt-level with naga besides, which is used when a shader
-is loaded and not in a frame. A device whose frame is slow at the dev
-server's page, a MacBook at 32 frames a second with 29.9 ms of GPU
-time, is slow on its GPU, and no build of the page changes that.
+shaders are the same. Nor does the page's own work for a frame, within
+the 0.1 ms that `performance.now()` is rounded to: on 12 of the scenes
+timed three times each it had come to 0.91, a tenth less with `-c opt`,
+0.1 to 0.4 ms, which over all 58 timed once is not seen. Every scene is
+held up by the GPU and not by the page, so what is drawn in a second
+is the same. The dev server's page, with hot reload, was not timed; it
+is the shipped page at the same opt-level with naga besides, which is
+used when a shader is loaded and not in a frame. A device whose frame
+is slow at the dev server's page, a MacBook at 32 frames a second with
+29.9 ms of GPU time, is slow on its GPU, and no build of the page
+changes that.
 
 **On a MacBook**, or any device: the dev server runs on the machine with
 the checkout, here called `<server>`, and the Mac opens it over the
@@ -1063,7 +1065,7 @@ network.
    the port, `ssh -N -L 8765:localhost:8765 <server>`, and open
    `http://localhost:8765/bench?opt` with the first two flags only.)
 3. Leave the window in front and the Mac alone until the table shows:
-   about half an hour for the 55 scenes at both sizes, once each. If the page is
+   about half an hour for the 58 scenes at both sizes, once each. If the page is
    hidden, the benchmark waits, and times again a scene it was hidden
    for. Above the table it says whether the timestamps were exact; with
    the flag they should be.
@@ -1111,15 +1113,20 @@ saved on the worker as any device's, and copied into `perf/` unchanged:
 
     bazelisk run //gallery:bench_worker                 # the page as built: perf/rented-gpu-worker-…-fastbuild.json
     bazelisk run //gallery:bench_worker -- --opt        # the optimised page: …-opt.json
-    bazelisk run //gallery:bench_worker -- --scenes kpao-runway --rounds 1 --dry-run   # a look, perf/ untouched
+    bazelisk run //gallery:bench_worker -- --scenes kpao-runway --dry-run   # a look, perf/ untouched
+    bazelisk run //gallery:bench_worker -- --rounds 3   # every scene three times, the median kept
 
 The bench worker runs it alone (The GPU worker, Timing runs): the tool
 builds with `--config=bench`, and each test looks twice a second for a
 Chrome on the worker that is not its own and prints how much of its run
 it shared the GPU with one, which there should be none of. Every scene
-three times by default, and the median kept: about an hour and a half
-for both builds. The test is sharded, 20 shards of a few scenes each,
-one action each, about 3 minutes; the tool runs it once, one Bazel run
+once by default: alone on the bench worker, three rounds of a scene
+came within 0.26% of each other (the median of 24 runs) and 2.7% at
+most, so a second and third round buy nothing but time, a page load of
+about 10 s each (`rounds` in `gallery/src/bench_worker.rs`). The test
+is sharded, a scene to a shard (20 s; 33 s for a scene with clouds,
+which settle more slowly), one action each, within the 45 s a test may
+take, in two tests for each build since Bazel allows a test 50 shards; the tool runs it once, one Bazel run
 that waits in the machine's queue of builds once, with every scene
 still to time, keeps each shard's report as the server wrote it as a
 part (`~/.local/state/flightsim/bench_worker/`), so that a run that
@@ -1137,12 +1144,24 @@ machine to another: compare two builds by turns on the same worker.
 What these measure, simplified:
 
 - The worker's headless Chrome now and then sees a frame's work done
-  hundreds of ms late, with the frame's GPU time as usual: so the
-  throughput's longest frame there means little, and its median and
-  95th percentile are what to read. The timed frames wait at the
-  browser's lowest task priority (`scheduler.postTask`), which made such
-  waits shorter and rarer than at the page's own; where they come from
-  is not known.
+  hundreds of ms late, with the frame's GPU time as usual: in 75 of the
+  116 runs of the shipped page one frame took over 100 ms (up to 1.6 s),
+  in every kind of scene, at either size, anywhere in the run (from the
+  2nd timed frame to the 290th, 0.07 to 5 s in). Each report says of
+  every run's slowest frame when it was, how many times the page looked
+  whether it was done and the longest it was away between two looks,
+  and how much of it the page's thread spent in long tasks (`slowest`,
+  `perf::Slowest`). In every such stall the page was away once for
+  nearly all of it (150 to 1,400 ms), and the thread was in no long
+  task: the thread was free, and the task the page waits with
+  (`scheduler.postTask` at the lowest priority, a message at the page's
+  own before it, which stalled the same, up to 1.3 s) was not run. What
+  holds it back is not known; it is not the GPU, whose time for that
+  frame is the same as for the others, nor the page's code. A slow
+  frame of the GPU's own looks otherwise: thousands of looks, none long,
+  and a GPU time to match (18 to 50 ms, at the start of a run or in a
+  cloud). So the throughput's longest frame on the worker means little,
+  and its median and 95th percentile are what to read.
 - `performance.now()` is rounded too, to 0.1 ms in a page that is not
   cross-origin isolated, and the throughput and page times with it.
 - The window's size is the device's own, so the "screen" size differs

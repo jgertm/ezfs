@@ -13,14 +13,16 @@
 //! An action on the worker may take at most 20 minutes, so
 //! `bench_worker` runs this for a few scenes at a time and joins them.
 //!
-//! Two tests: `bench_worker_test` times the page as the build has it,
-//! `bench_worker_opt_test` the page built with -c opt (`/?opt`, served
+//! Two tests for each build, `PART` 0 and 1 of the scenes:
+//! `bench_worker_<part>_test` times the page as the build has it,
+//! `bench_worker_opt_<part>_test` the page built with -c opt (`/?opt`, served
 //! by `//server:packed_opt`); `BUILD` in the environment says which.
 //!
 //! `SIZES` (`picture,screen`, either or both), `EXTRA` (settings added to
 //! every scene's own, as `clouds=&marine=none`), `SCENES` (all of the
 //! gallery's by default), `FRAMES` (300), `ROUNDS`
-//! (3: every scene is timed three times and the median kept) and
+//! (1: how many times every scene is timed, the median kept; why one is
+//! enough is at `rounds` in `src/bench_worker.rs`) and
 //! `WIDTH` and `HEIGHT`, the window, the "screen" size the scenes are
 //! drawn at as well as at the gallery's (1920 by 1080).
 
@@ -94,7 +96,7 @@ fn benchmarks_the_worker() {
         "this benchmarks the rented GPU worker: run it under --renderer=gpu"
     );
     let frames: u32 = setting("FRAMES", "300").parse().expect("FRAMES is a number");
-    let rounds: u32 = setting("ROUNDS", "3").parse().expect("ROUNDS is a number");
+    let rounds: u32 = setting("ROUNDS", "1").parse().expect("ROUNDS is a number");
     let width: u32 = setting("WIDTH", "1920").parse().expect("WIDTH is a number");
     let height: u32 = setting("HEIGHT", "1080").parse().expect("HEIGHT is a number");
     let scenes = env::var("SCENES").ok().filter(|scenes| !scenes.is_empty());
@@ -103,19 +105,24 @@ fn benchmarks_the_worker() {
     // scenes without their clouds.
     let extra = escaped(&setting("EXTRA", ""));
     // A shard times its part of `SCENES`, which a sharded run must name:
-    // the k-th of as many parts of nearly equal length as there are
-    // shards. A part with none passes and saves nothing.
+    // the k-th of as many parts as there are shards, whose lengths differ
+    // by one at most. A part with none passes and saves nothing.
     let shards: usize = setting("TEST_TOTAL_SHARDS", "1").parse().expect("a number of shards");
     let shard: usize = setting("TEST_SHARD_INDEX", "0").parse().expect("a shard");
     if let Ok(status) = env::var("TEST_SHARD_STATUS_FILE") {
         fs::write(status, "").expect("the shard status file");
     }
-    let scenes = if shards > 1 {
-        let all: Vec<&str> = scenes.as_deref().expect("SCENES: the scenes a sharded run divides").split(',').collect();
-        let per = all.len().div_ceil(shards);
-        let part = all.chunks(per).nth(shard).map(|part| part.join(","));
+    // And each of `PARTS` tests its part of them first: Bazel allows a
+    // test 50 shards.
+    let tests: usize = setting("PARTS", "1").parse().expect("a number of parts");
+    let test: usize = setting("PART", "0").parse().expect("a part");
+    let scenes = if shards > 1 || tests > 1 {
+        let every: Vec<&str> = scenes.as_deref().expect("SCENES: the scenes a sharded run divides").split(',').collect();
+        let all = &every[test * every.len() / tests..(test + 1) * every.len() / tests];
+        let (from, to) = (shard * all.len() / shards, (shard + 1) * all.len() / shards);
+        let part = (from < to).then(|| all[from..to].join(","));
         let Some(part) = part else {
-            println!("shard {shard} of {shards}: no scene left to it");
+            println!("part {test} of {tests}, shard {shard} of {shards}: no scene left to it");
             return;
         };
         Some(part)
@@ -207,6 +214,12 @@ fn benchmarks_the_worker() {
             r.cpu_ms.median,
             rounds.join(" ")
         );
+        if let Some(w) = r.slowest {
+            println!(
+                "    slowest frame {} at {:.0} ms: {:.1} ms, {} looks, the longest away {:.1} ms, in long tasks {:.1} ms, GPU {:?} ms",
+                w.frame, w.at_ms, w.ms, w.looks, w.longest_look_ms, w.long_task_ms, w.gpu_ms
+            );
+        }
     }
     // The worker's Chrome has WebGPU's developer features: its times
     // are as fine as the GPU's clock, and every frame of a run is timed.
