@@ -408,10 +408,10 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64) -> Vec<Offer> {
     });
     offers.retain(|offer| offer.rtt_ms.is_none_or(|rtt| rtt <= max_rtt_ms));
     // Cheapest for what it can run at once: setup.sh runs an action for
-    // every CPU and for every GiB of the GPU's memory, two to twelve.
+    // every CPU and for every 1.5 GiB of the GPU's memory, two to twelve.
     // (Its thread limit, which may allow fewer, is not known before
     // renting.)
-    let per_slot = |offer: &Offer| offer.price / offer.cpus.min(offer.gpu_mib / 1024.0).floor().clamp(2.0, 12.0);
+    let per_slot = |offer: &Offer| offer.price / offer.cpus.min(offer.gpu_mib / 1536.0).floor().clamp(2.0, 12.0);
     offers.sort_by(|a, b| (a.rtt_ms.is_none(), per_slot(a)).partial_cmp(&(b.rtt_ms.is_none(), per_slot(b))).expect("prices are numbers"));
     offers
 }

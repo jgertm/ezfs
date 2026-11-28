@@ -682,11 +682,13 @@ about 13 ms otherwise.
   each in 22 s (median); 6, 15.2 a minute in 23 s; 12, 21.9 a minute in
   30 s. The GPU's time is not what limits it: a scene draws for 0.3 s
   of its 15 or more; loading the page and the terrain is CPU. Its
-  memory is: a page holds up to 560 MiB of its own and Chrome some
-  more, and twelve at once on a card of 8 GiB ran it out (2026-11-28).
-  Chrome then tells the page "Out of Memory" and draws black, so
-  `setup.sh` also runs no more than one action for every GiB the GPU
-  has, and the page reports a GPU error or a lost device as a panic,
+  memory is: a page counts up to 560 MiB as its own, and its Chrome
+  holds 0.8 to 1.5 GiB by `nvidia-smi` (each Chrome on the worker
+  prints the GPU's memory, used and by process, as it ends). Twelve at
+  once on a card of 8 GiB ran it out, and then twelve on one of 12 GiB
+  (2026-11-28). Chrome then tells the page "Out of Memory", so
+  `setup.sh` also runs no more than one action for every 1.5 GiB the
+  GPU has, and the page reports a GPU error or a lost device as a panic,
   which fails the scene or the test.
 - **The driver's cache.** Every scene and test starts a Chrome with a
   new home directory, and so with no compiled pipelines: compiling the

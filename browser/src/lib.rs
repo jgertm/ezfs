@@ -829,6 +829,21 @@ impl Drop for Chrome {
         if thread::panicking() && !self.console.is_empty() {
             eprintln!("The page's console:\n{}", self.console.join("\n"));
         }
+        // On the worker, how full the GPU's memory is as this Chrome
+        // ends, and whose it is: the worker runs an action for every GiB
+        // of it (tools/keeper/src/setup.sh), and a page told "Out of
+        // Memory" says nothing of who had the rest.
+        if self.renderer == Renderer::Gpu {
+            for (what, query) in [
+                ("The GPU's memory, used and in all", "--query-gpu=memory.used,memory.total"),
+                ("of it, by process", "--query-compute-apps=pid,used_memory"),
+            ] {
+                match Command::new("nvidia-smi").args([query, "--format=csv,noheader"]).output() {
+                    Ok(said) => eprintln!("{what}: {}", String::from_utf8_lossy(&said.stdout).trim().replace('\n', "; ")),
+                    Err(e) => eprintln!("{what}: nvidia-smi: {e}"),
+                }
+            }
+        }
         // A Chrome that compiled for the GPU what it was not given
         // leaves it for the next. Not one whose test failed. It is
         // killed like any other, not asked to close: its caches are

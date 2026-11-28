@@ -35,16 +35,21 @@ fi
 # was an action for every two CPUs, at most eight.)
 inflight=$cpus
 inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
-# And no more than the GPU's memory holds: an action for every GiB. A
-# page holds up to 560 MiB of its own (the largest budget in
-# gallery/BUILD.bazel) and Chrome some more. Twelve at a time on a card
-# of 8 GiB ran it out, 2026-11-28: Chrome reported "Out of Memory" to
-# the page and the pictures came out black.
+# And no more than the GPU's memory holds: an action for every 1.5 GiB.
+# A Chrome that draws a batch of the gallery holds 0.8 to 1.5 GiB of the
+# GPU's memory by nvidia-smi, which browser/src/lib.rs prints as each
+# Chrome ends (measured 2026-11-28: nine Chromes of 776 to 1,470 MiB,
+# 11,910 of 12,288 MiB used with one suite running): several times what
+# the page counts as its own, at most 560 MiB (the largest budget in
+# gallery/BUILD.bazel). Twelve at a time on a card of 8 GiB ran it out,
+# and Chrome reported "Out of Memory" to the page and the pictures came
+# out black; then an action for every GiB did on a card of 12 GiB, once
+# clouds and the lights of the night had made the pages larger.
 vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
 case "$vram" in
   ''|*[!0-9]*) echo "nvidia-smi does not say how much memory the GPU has" >&2; exit 3 ;;
 esac
-held=$(( vram / 1024 ))
+held=$(( vram / 1536 ))
 inflight=$(( held < inflight ? held : inflight ))
 
 # The container counts threads against a limit (pids.max), and every
