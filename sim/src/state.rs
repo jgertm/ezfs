@@ -176,6 +176,186 @@ impl State {
     }
 }
 
+impl State {
+    /// At rest where it is put, held by `c` (its brakes): on whatever
+    /// ground is there, sloping or not, its weight, the idling
+    /// propeller's thrust and the air's forces balanced by its gear and
+    /// its tyres, and its engine idling steadily. `parked` stands it as
+    /// on level ground with its tyres relaxed and its engine at a guess,
+    /// which is not at rest on a slope, nor against a propeller whose
+    /// thrust is still changing: started there it lurches on its gear
+    /// and tyres while they take up the load, at 0.05 m/s on the 0.7% of
+    /// Palo Alto's runway 31 and at tenths of a metre a second on steeper
+    /// ground.
+    ///
+    /// Solved on the simulation's own forces (`dynamics::rates`) by
+    /// Newton's method, for the height of the centre of gravity above
+    /// the ground under it, the pitch and roll, the tyres' deflections
+    /// (those of a small move of the whole aircraft along the ground
+    /// since they were relaxed: along, across and a turn about the
+    /// vertical) and the engine's speed. Where it stands and which way it
+    /// points are as asked. Between solves the states that relax (the
+    /// propeller's induced velocity, the circulations, a turbine's gas
+    /// generator) are let settle where it stands. A governed propeller's
+    /// blades are at their low stop, where an idling governor leaves
+    /// them. If nothing holds it (no brakes on a slope) there is no rest,
+    /// and it is left where the forces were least.
+    pub fn at_rest(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64, c: &Controls) -> State {
+        let parked = State::parked(ac, earth, lat, lon, heading);
+        let ground = (earth.ground)(lat, lon);
+        let gravity = normal_gravity(to_ecef(Geodetic { lat, lon, height: ground })).length();
+        let stance = stance(ac, gravity);
+        // The ground's slope under the wheels, to start from.
+        let here = geodesy::local(parked.pos);
+        let (sin, cos) = heading.sin_cos();
+        let (forward, right) = (DVec3::new(cos, sin, 0.0), DVec3::new(-sin, cos, 0.0));
+        let rise = |along: DVec3, half: f64| {
+            let at = |d: f64| {
+                let p = here.offset(along * d);
+                (earth.ground)(p.lat, p.lon)
+            };
+            (at(half) - at(-half)) / (2.0 * half)
+        };
+        let length = ac.contacts.iter().map(|k| k.pos.x.abs()).fold(0.5, f64::max);
+        let width = ac.contacts.iter().map(|k| k.pos.y.abs()).fold(0.5, f64::max);
+        let (up_ahead, up_right) = (rise(forward, length).atan(), rise(right, width).atan());
+        let start = [
+            stance.height / (up_ahead.cos() * up_right.cos()),
+            stance.pitch + up_ahead,
+            stance.roll - up_right,
+            0.0,
+            0.0,
+            0.0,
+            parked.engine_speed,
+        ];
+        let level = ned_frame(lat, lon);
+        let pose = |x: &[f64; N], base: &State| {
+            let mut tyres = [DVec2::ZERO; MAX_CONTACTS];
+            for (tyre, k) in tyres.iter_mut().zip(&ac.contacts) {
+                *tyre = DVec2::new(x[3] - x[5] * k.pos.y, x[4] + x[5] * k.pos.x);
+            }
+            State {
+                pos: to_ecef(Geodetic { lat, lon, height: ground + x[0] }),
+                att: level * DQuat::from_euler(EulerRot::ZYX, heading, x[1], x[2]),
+                tyres,
+                engine_speed: x[6],
+                ..*base
+            }
+        };
+        // What is left of the accelerations: body axes, m/s^2 and
+        // rad/s^2, and the shaft's, rad/s^2.
+        let residual = |s: &State| {
+            let r = crate::dynamics::rates(ac, earth, s, c);
+            let a = s.att.conjugate() * r.acceleration;
+            let w = r.angular_acceleration;
+            [a.x, a.y, a.z, w.x, w.y, w.z, r.shaft_acceleration]
+        };
+        let size = |r: &[f64; N]| r.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+
+        let mut x = start;
+        let blade_pitch = ac.rotor.governor.map_or(0.0, |g| g.low_stop(true, c.throttle));
+        let mut base = State { blade_pitch, ..parked };
+        base.core = crate::dynamics::rates(ac, earth, &base, c).evaluation.core_target;
+        for _ in 0..8 {
+            let mut r = residual(&pose(&x, &base));
+            if size(&r) < REST {
+                break;
+            }
+            for _ in 0..40 {
+                if size(&r) < REST {
+                    break;
+                }
+                let mut jacobian = [[0.0; N]; N];
+                for j in 0..N {
+                    let mut moved = x;
+                    moved[j] += NUDGE[j];
+                    let column = residual(&pose(&moved, &base));
+                    for i in 0..N {
+                        jacobian[i][j] = (column[i] - r[i]) / NUDGE[j];
+                    }
+                }
+                let Some(dx) = solve(jacobian, r) else { break };
+                // A short step, and halved until it helps: a tyre that
+                // slides or a wheel that lifts bends the forces, and a
+                // long step can carry it to a balance on its main wheels
+                // with the nose in the air, which is a rest no aircraft
+                // keeps.
+                let mut scale = (0..N).map(|i| STRIDE[i] / dx[i].abs()).fold(1.0, f64::min);
+                let better = loop {
+                    let tried: [f64; N] = std::array::from_fn(|i| x[i] - scale * dx[i]);
+                    let left = residual(&pose(&tried, &base));
+                    if size(&left) < size(&r) {
+                        break Some((tried, left));
+                    }
+                    scale *= 0.5;
+                    if scale < 1e-3 {
+                        break None;
+                    }
+                };
+                let Some((tried, left)) = better else { break };
+                (x, r) = (tried, left);
+            }
+            // The air's states settle where it stands, a second of them,
+            // and the gas generator goes to what the engine asks of it.
+            let settled = (0..SETTLE).fold(pose(&x, &base), |s, _| {
+                let e = crate::dynamics::rates(ac, earth, &s, c).evaluation;
+                crate::dynamics::relaxed(ac, &s, &e, crate::dynamics::DT)
+            });
+            let e = crate::dynamics::rates(ac, earth, &settled, c).evaluation;
+            base = State { core: e.core_target, ..settled };
+        }
+        let s = pose(&x, &base);
+        // A wheel off the ground has no deflection.
+        let loads = crate::dynamics::rates(ac, earth, &s, c).ground;
+        let mut tyres = s.tyres;
+        for (i, tyre) in tyres.iter_mut().enumerate() {
+            if !crate::ground::touching(&loads, i) {
+                *tyre = DVec2::ZERO;
+            }
+        }
+        State { tyres, ..s }
+    }
+}
+
+/// What `State::at_rest` solves for, and how far each is nudged to see
+/// what it does: m, rad, m, rad/s.
+const N: usize = 7;
+const NUDGE: [f64; N] = [1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-4];
+/// The longest step Newton's method takes in each.
+const STRIDE: [f64; N] = [0.01, 0.01, 0.01, 0.002, 0.002, 0.002, 50.0];
+
+/// Accelerations below which an aircraft counts as at rest, m/s^2 and
+/// rad/s^2.
+const REST: f64 = 1e-6;
+
+/// Steps of `dynamics::DT` the air's states are let settle for.
+const SETTLE: usize = 250;
+
+/// Solves `a x = b` by Gaussian elimination with partial pivoting.
+fn solve(mut a: [[f64; N]; N], mut b: [f64; N]) -> Option<[f64; N]> {
+    for col in 0..N {
+        let pivot = (col..N).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        if a[pivot][col].abs() < 1e-12 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        for row in col + 1..N {
+            let k = a[row][col] / a[col][col];
+            for j in col..N {
+                a[row][j] -= k * a[col][j];
+            }
+            b[row] -= k * b[col];
+        }
+    }
+    let mut x = [0.0; N];
+    for row in (0..N).rev() {
+        let sum: f64 = (row + 1..N).map(|j| a[row][j] * x[j]).sum();
+        x[row] = (b[row] - sum) / a[row][row];
+    }
+    Some(x)
+}
+
 /// How an aircraft stands on level ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stance {

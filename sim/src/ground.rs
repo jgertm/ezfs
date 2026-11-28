@@ -63,6 +63,9 @@ pub struct GroundLoads {
     /// is being fed, m/s, and the rate at which it relaxes, 1/s.
     pub tyre_feed: [DVec2; MAX_CONTACTS],
     pub tyre_decay: [DVec2; MAX_CONTACTS],
+    /// Which contacts touch the ground. Not to be told from the feed
+    /// and the decay, which a wheel standing still has none of.
+    pub touching: [bool; MAX_CONTACTS],
 }
 
 /// The aircraft's motion as seen from the ground beneath it.
@@ -213,6 +216,7 @@ pub fn ground_loads(
             loads.on_ground = true;
             loads.tyre_feed[i] = touch.feed;
             loads.tyre_decay[i] = touch.decay;
+            loads.touching[i] = true;
         }
     }
     loads
@@ -220,5 +224,5 @@ pub fn ground_loads(
 
 /// Which contacts touch the ground.
 pub fn touching(loads: &GroundLoads, i: usize) -> bool {
-    loads.tyre_feed[i] != DVec2::ZERO || loads.tyre_decay[i] != DVec2::ZERO
+    loads.touching[i]
 }

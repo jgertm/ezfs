@@ -367,13 +367,15 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
             ..on_runway
         }
     } else {
-        let parked = State::parked(ac, earth, lat, lon, heading);
-        // Carried, it rolls the way it faces.
-        let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, start.speed).vel;
-        Flight {
-            state: State { vel: if start.carried { rolling } else { parked.vel }, ..parked },
-            ..on_runway
-        }
+        // On its parking brake, at rest; carried, it rolls the way it
+        // faces, standing on its wheels as `flight::carry` stands it.
+        let state = if start.carried {
+            let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, start.speed).vel;
+            State { vel: rolling, ..State::parked(ac, earth, lat, lon, heading) }
+        } else {
+            State::at_rest(ac, earth, lat, lon, heading, &session::flight::PARKED)
+        };
+        Flight { state, ..on_runway }
     };
     Flight {
         camera: start.camera,

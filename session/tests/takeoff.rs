@@ -169,3 +169,68 @@ fn the_pc21_takes_off_raises_its_gear_and_climbs() -> Result<(), String> {
     Ok(())
 }
 
+
+/// Courchevel's runway, the steepest the simulator may meet: 18.6%
+/// (AIP France, AD 2 LFLJ, as Wikipedia's "Courchevel Altiport" gives
+/// it).
+const STEEPEST: f64 = 0.186;
+
+/// Frame times as a browser gives them, s: a first frame as long as the
+/// page flies (`app` `MAX_FRAME`, as a page that has just loaded has),
+/// then uneven ones, a sixtieth, a thirtieth, a short one and a long one.
+fn frame_time(n: usize) -> f64 {
+    if n == 0 { 0.1 } else { [1.0 / 60.0, 1.0 / 30.0, 0.007, 0.1, 0.021][n % 5] }
+}
+
+/// Standing on its parking brake at the start of a runway, the engine
+/// idling, it does not move: not when it is put there, not as the first
+/// long frame steps it, not over a minute of uneven frames. On the
+/// level, and on a runway as steep as any, facing up it and down it.
+/// `//app:start_test` once saw the page's aircraft at 0.10 m/s just
+/// after a start: it was put down as on level ground with its tyres
+/// relaxed, on 0.7% and against its propeller, and lurched on its gear
+/// for a second (`sim::State::at_rest`).
+///
+/// The PC-21 is held to 14%, not to Courchevel's slope: on its brakes
+/// (`mu_brake` 0.25) at ground idle it slides down a slope steeper than
+/// about 16%, and facing up one steeper than about 15% it sits back onto
+/// its tail, its main wheels being 0.37 m behind its centre of gravity
+/// and 1.46 m below it (README, World, "Landing gear").
+#[test]
+fn it_stands_still_on_its_parking_brake() {
+    let site = runway_31();
+    let start = site.on_centreline(30.0 - site.length / 2.0);
+    let origin = sim::geodesy::local(sim::geodesy::to_ecef(start));
+    let (sin, cos) = site.heading.sin_cos();
+    let cases: Vec<(&str, f64)> = [("c172sp", STEEPEST), ("pc21", 0.14)]
+        .into_iter()
+        .flat_map(|(id, steepest)| [(id, 0.0), (id, steepest), (id, -steepest)])
+        .collect();
+    let failures = laps::parallel::map(&cases, |_, &(id, rise)| {
+        let ac = aircraft(id);
+        // A plane through the start rising `rise` along the runway's
+        // heading: negative, it falls ahead.
+        let ground = |lat: f64, lon: f64| {
+            let p = sim::geodesy::to_ecef(sim::Geodetic { lat, lon, height: start.height });
+            let ned = origin.frame.conjugate() * (p - sim::geodesy::to_ecef(origin.geodetic));
+            -30.0 + rise * (ned.x * cos + ned.y * sin)
+        };
+        let earth = &Earth { ground: &ground, ..*EARTH };
+        let world = &World { aircraft: &ac, earth, site: &site };
+        let mut flight = Flight::on_runway(&ac, earth, &site);
+        let put = flight.state.pos;
+        let (mut time, mut n, mut fastest) = (0.0, 0, 0.0f64);
+        while time < 60.0 {
+            let dt = frame_time(n);
+            let inputs = input::Inputs { keys: &input::Keys::new(), pad: None, pad_before: None };
+            flight = session::flight::tick(&ac, earth, &flight, &inputs, dt);
+            (time, n) = (time + dt, n + 1);
+            fastest = fastest.max(seen(world, &flight).ground_speed);
+        }
+        let moved = flight.state.pos.distance(put);
+        let fine = fastest < 1e-3 && moved < 1e-3 && flight.parking_brake && !flight.state.crashed;
+        (!fine).then(|| format!("{id} on {:+.1}%: at up to {fastest:.4} m/s, {moved:.4} m from where it was put", rise * 100.0))
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}

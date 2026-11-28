@@ -82,12 +82,30 @@ impl Default for Switches {
     }
 }
 
+/// The controls of an aircraft on its parking brake, as `tick` sets
+/// them: brakes full on, throttle closed.
+pub const PARKED: Controls = Controls {
+    pitch: 0.0,
+    roll: 0.0,
+    yaw: 0.0,
+    throttle: 0.0,
+    brake: 1.0,
+    trim: 0.0,
+    flaps: 0.0,
+    cutoff: false,
+    gear: 0.0,
+    airbrake: 0.0,
+    roll_trim: 0.0,
+    yaw_trim: 0.0,
+};
+
 impl Flight {
-    /// Lined up at the start of the runway.
+    /// Lined up at the start of the runway, at rest on its parking
+    /// brake.
     pub fn on_runway(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         let start = site.on_centreline(30.0 - site.length / 2.0);
         Flight {
-            state: State::parked(ac, earth, start.lat, start.lon, site.heading),
+            state: State::at_rest(ac, earth, start.lat, start.lon, site.heading, &PARKED),
             controls: Controls::default(),
             camera: Camera::Chase,
             paused: false,

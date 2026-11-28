@@ -2205,7 +2205,16 @@ hidden in the code: the module named says the same.
   two in series for a two-stage one, with linear damping, not a gas
   spring. Retractable gear carries load only down and locked; its drag
   goes in proportion to its position, without the doors'. A gear-up
-  landing is a crash.
+  landing is a crash. A wheel's brake is one friction coefficient
+  (`mu_brake`), fitted to a landing roll, that serves for the parking
+  brake too: a real parking brake holds by its torque up to the tyre's
+  static friction, which is higher. So the PC-21 at ground idle on its
+  parking brake slides down a slope steeper than about 16%. Facing up
+  one steeper than about 15% its brakes hold and it sits back onto its
+  tail, its main wheels being 0.37 m behind its centre of gravity and
+  1.46 m below it in its flight model. The 172 holds
+  on the steepest runway there is, Courchevel's 18.6%
+  (`//session:takeoff_test`).
 - **Controls.** The elevator floats on its hinge moments without
   inertia or friction. The ailerons and rudder sit where their trims put
   them, but do not float with the flow at them: a rudder's float in a
