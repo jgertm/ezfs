@@ -111,6 +111,11 @@ struct App {
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
+    /// The print (`resting`) of the still picture last drawn, and how
+    /// many frames in a row have had it.
+    rested: Option<(u64, u32)>,
+    /// Set once the GPU has drawn the last frame it was given.
+    drawing: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Where the heightfield for the terrain's shadows was made around,
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
@@ -168,6 +173,8 @@ struct Measuring {
     /// Pixels to read, and whether they have been asked for.
     probe: Vec<(u32, u32)>,
     probe_asked: bool,
+    /// Whether `data-probe` is set.
+    probe_read: bool,
 }
 
 type Shared = Rc<RefCell<App>>;
@@ -529,7 +536,43 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     app.hud.set("tiles", &selection.draws.len().to_string());
     let keeps = settled && !stepping;
-    if complete || !app.still {
+    // A still picture that has settled, with nothing left to measure,
+    // is drawn twice more and then left on the canvas: drawing it again
+    // every frame changes nothing in it and keeps the GPU from whoever
+    // else has it (a screenshot of a scene with clouds waited seven
+    // seconds behind the page's own frames; twelve pages share the
+    // worker's card). Anything that would change the picture is in
+    // `resting`'s print of it, and has it drawn again.
+    let print = (app.still && keeps && !app.driven).then(|| {
+        resting(
+            &view,
+            app.exposure.ev100,
+            app.hide_aircraft,
+            app.renderer.size(),
+            clouds.is_some(),
+            &format!("{:?}", (&selection.draws, &standing.draws, &standing.casters, &spanning.draws)),
+        )
+    });
+    let measuring = !app.measuring.published
+        || (!app.measuring.probe.is_empty() && !app.measuring.probe_read)
+        || app.measuring.frames.is_some()
+        || app.measuring.bench.is_some();
+    let (rest, rested) = match (print, app.rested) {
+        (Some(print), Some((was, frames))) if print == was => (frames >= 2 && !measuring, Some((print, frames + 1))),
+        (Some(print), _) => (false, Some((print, 0))),
+        (None, _) => (false, None),
+    };
+    app.rested = rested;
+    // No new frame while the GPU is still drawing the last. A display
+    // holds a page to that by itself; a headless Chrome does not, and a
+    // page whose frame takes the GPU longer than the browser's tick (a
+    // sky of clouds on a shared card: 100 ms) piled up seconds of
+    // frames, behind which the meter's reading, the count, and the
+    // screenshot all waited. Only the drawing waits: the flight, the
+    // controls and the loading above go on at every tick. A page whose
+    // frames are asked for one by one (`driven`) is paced by who asks.
+    let behind = !app.driven && app.drawing.as_ref().is_some_and(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
+    if (complete || !app.still) && !rest && !behind {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
@@ -557,10 +600,13 @@ fn frame(app: &mut App, now: f64) -> bool {
             aircraft_cloud_light: cloud_light,
             ..view
         });
+        // Nothing was drawn if the surface was not ready.
+        app.drawing = (!stats.passes.is_empty() && !app.driven).then(|| app.renderer.when_drawn());
         if let Some(luminances) = &stats.probed {
             let (width, height) = app.renderer.size();
             let reading = measure::probe(&app.measuring.probe, luminances, probe_view, width, height);
             set_body(&app.window, "data-probe", serde_json::to_string(&reading).ok().as_deref());
+            app.measuring.probe_read = true;
         }
         if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
@@ -644,6 +690,34 @@ fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) ->
         app.clouds_shown = shown;
     }
     (setup, report.map_or(1.0, |r| r.sunlight as f32))
+}
+
+/// A print of everything a frame is drawn from, for telling whether the
+/// next would be the same picture: where the camera and the aircraft
+/// are and how each part of it lies, the sun, the moon, the time, the
+/// wind, the exposure, the picture's size, and what of the world is
+/// drawn (`drawn`, as text).
+fn resting(view: &View, ev100: f32, hidden: bool, size: (u32, u32), clouds: bool, drawn: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut print = std::collections::hash_map::DefaultHasher::new();
+    let mut number = |x: f64| x.to_bits().hash(&mut print);
+    for v in [view.camera_pos, view.aircraft_pos] {
+        v.to_array().into_iter().for_each(&mut number);
+    }
+    for q in [view.camera_rot, view.aircraft_rot] {
+        q.to_array().into_iter().for_each(|x| number(x as f64));
+    }
+    for node in &view.aircraft_nodes {
+        node.to_cols_array().into_iter().for_each(|x| number(x as f64));
+    }
+    for v in [view.sun.direction, view.sun.illuminance, view.moon.direction, view.moon.illuminance, view.night] {
+        v.to_array().into_iter().for_each(|x| number(x as f64));
+    }
+    for x in [view.fov_y as f64, view.utc, view.wind.x, view.wind.y, ev100 as f64, view.moon_disc as f64] {
+        number(x);
+    }
+    (hidden, size, clouds, drawn).hash(&mut print);
+    print.finish()
 }
 
 /// Tells the page and its tools that the picture is no longer settled:
@@ -1538,6 +1612,8 @@ async fn run() -> Result<(), JsValue> {
         frames: hud::FrameCounter::default(),
         settled: false,
         completed: false,
+        rested: None,
+        drawing: None,
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,

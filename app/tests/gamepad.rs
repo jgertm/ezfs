@@ -37,7 +37,7 @@ const FAKE_PAD: &str = "
     navigator.getGamepads = () => [window.fake, null, null, null];
     true";
 
-const PATIENCE: Duration = Duration::from_secs(300);
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Runs statements in the page.
 fn run(chrome: &mut Chrome, statements: &str) -> io::Result<()> {

@@ -338,6 +338,15 @@ impl Chrome {
                 });
             }
         }
+        // Chrome and every process it starts are one group, which goes
+        // with it (`Drop`): a GPU or renderer process that outlives the
+        // browser holds the test's output open, and the action that ran
+        // the test does not end until it lets go (one took 330 s more
+        // than its 12 s test, 2026-11-28).
+        // SAFETY: between fork and exec only the system call is made.
+        unsafe {
+            command.pre_exec(|| if libc::setpgid(0, 0) == 0 { Ok(()) } else { Err(io::Error::last_os_error()) });
+        }
         let mut child = command
             .args(match renderer {
                 Renderer::Software => SOFTWARE_WEBGPU,
@@ -678,8 +687,7 @@ static LAUNCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 /// The store is one directory on the worker, outside any action. A
 /// Chrome is given a copy of it when it starts. One that ends with
 /// more than it was given (the page's shaders changed, or the store
-/// was empty) is asked to close, so that it writes its caches out, and
-/// they become the store. Readers and the writer hold a lock on a file
+/// was empty) leaves its caches as the store. Readers and the writer hold a lock on a file
 /// beside it. A store grown past `MOST` is started again.
 mod kept {
     use std::fs;
@@ -815,19 +823,18 @@ impl Drop for Chrome {
             eprintln!("The page's console:\n{}", self.console.join("\n"));
         }
         // A Chrome that compiled for the GPU what it was not given
-        // leaves it for the next: asked to close, so that it writes its
-        // caches out, and its caches kept. Not one whose test failed.
+        // leaves it for the next. Not one whose test failed. It is
+        // killed like any other, not asked to close: its caches are
+        // whole on disk as it goes (each entry is written as it is
+        // made), and a Chrome asked to close took five minutes over it
+        // now and then, its GPU process not letting go, with the test's
+        // action waiting on it (2026-11-28, three times in seven).
         let profile = self.scratch.join("profile");
         let leaves = self.given.is_some_and(|given| !thread::panicking() && kept::grew(&profile, given));
-        if leaves {
-            let session = std::mem::take(&mut self.session);
-            self.sent += 1;
-            let _ = self.socket.send(Message::text(json!({"id": self.sent, "method": "Browser.close", "params": {}}).to_string()));
-            self.session = session;
-            let asked = Instant::now();
-            while asked.elapsed() < Duration::from_secs(3) && matches!(self.child.try_wait(), Ok(None)) {
-                thread::sleep(Duration::from_millis(20));
-            }
+        // The whole group: Chrome's other processes with it.
+        // SAFETY: the group is the one this Chrome was started as.
+        unsafe {
+            libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL);
         }
         let _ = self.child.kill();
         let _ = self.child.wait();

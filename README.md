@@ -687,6 +687,16 @@ about 13 ms otherwise.
   build action that made the caches would be on every scene's critical
   path whenever a shader changed, and its output would be one worker's;
   the store costs nothing then and fills itself on a new worker.
+- **One frame at a time.** A headless Chrome lets a page submit frames
+  faster than the GPU draws them; a display does not. A scene with
+  clouds, whose frame takes the worker's card 100 ms, had seconds of
+  frames queued, and the meter's readings, the count of its shading
+  and the screenshot each waited behind them: 23.6 s for a scene that
+  now takes 8.5 s. The page draws no new frame while the GPU has the
+  last (`app/src/lib.rs`, `behind`); the flight, the controls and the
+  loading still run at every tick. And a still picture that has settled
+  and been measured is left on the canvas, not drawn again every tick
+  (`resting`): twelve pages share the card.
 - **Compiling the wasm** is not worth a build step: 0.13 s to read it
   in, 0.19 s of first compiles spread over the load, and 1.5 s of
   optimising on other threads while the page runs; a load with all of
