@@ -78,6 +78,36 @@ rust_binary(
     crate_root = "src/main.rs",
     data = [
         "//app:opt_page",
+        "//web:bench_scenes",
+        "//web:packed_site",
+    ],
+    edition = "2024",
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
+    visibility = ["//gallery:__pkg__"],
+    deps = [
+        "//perf",
+        "@crates//:axum",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:tar",
+        "@crates//:tokio",
+        "@crates//:tokio-stream",
+        "@crates//:tower-http",
+    ],
+)
+
+# //server:packed with the gallery's scenes, gallery/scenes.json, which
+# /bench goes through: what //gallery:bench_test and the bench worker's
+# tests of the page as shipped start. //server:packed itself has not
+# got them, so that a scene added does not change what every gallery
+# draw starts (web/BUILD.bazel, bench_scenes).
+rust_binary(
+    name = "bench",
+    srcs = ["src/main.rs"],
+    compile_data = ["//web:terrain_tars"],
+    crate_root = "src/main.rs",
+    data = [
+        "//web:bench_scenes",
         "//web:packed_site",
     ],
     edition = "2024",

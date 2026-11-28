@@ -33,10 +33,23 @@ load("//app:reload.bzl", "as_shipped", "hot")
     }.items()
 ]
 
+# The scenes the benchmark page, /bench, goes through:
+# gallery/scenes.json. Only the servers that serve /bench have it (the
+# dev server, //server:opt and //server:bench), not //server:packed,
+# which the gallery's draws start: it changes with every scene added,
+# and with it every draw's inputs, which redrew all the gallery's
+# batches for one new scene.
+filegroup(
+    name = "bench_scenes",
+    srcs = [":shipped_gallery_gallery_scenes"],
+    visibility = ["//server:__pkg__"],
+)
+
 # Everything the browser loads, at its workspace-relative path.
 filegroup(
     name = "site",
     srcs = [
+        ":bench_scenes",
         ":site_without_terrain",
         ":shipped_assets_bridges",
         ":shipped_assets_buildings_bay_area",
@@ -227,8 +240,6 @@ filegroup(
         ":shipped_assets_clouds_noise",
         # Whose work it is all made from: the Credits menu.
         ":shipped_credits",
-        # The scenes the benchmark page goes through: gallery/scenes.json.
-        ":shipped_gallery_gallery_scenes",
         ":shipped_render_shaders",
     ],
     visibility = ["//visibility:public"],

@@ -12,6 +12,10 @@ load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 #
 # Add scenes as the simulator learns to draw new things: one that shows
 # the new thing at its best, and one where it is most likely to go wrong.
+# Add them at the end of the list: the scenes are drawn eight to an
+# action in its order, and one inserted early moves every scene after it
+# into another batch, all of which are drawn again (README, "Testing in
+# a browser").
 #
 # A scene is of the world, drawn without the aircraft flown: no nose and
 # propeller across it from the cockpit, nothing in front of the chase
@@ -86,9 +90,9 @@ rust_binary(
 browser_test(
     name = "bench_test",
     srcs = ["bench_test.rs"],
-    data = ["//server:packed"],
+    data = ["//server:bench"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:bench)"},
     tags = ["cpu:4"],
     deps = [
         ":gallery",
@@ -165,7 +169,7 @@ browser_test(
         ],
     )
     for suffix, server, build in [
-        ("", "packed", "own"),
+        ("", "bench", "own"),
         ("_opt", "opt", "opt"),
     ]
     for part in [

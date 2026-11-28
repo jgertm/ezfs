@@ -218,6 +218,17 @@ memory a frame is drawn from, not what the page happens to hold. The
 price is that a scene whose own description changes has its batch
 drawn again. Bazel draws batches side by side.
 
+A batch is drawn again only when its own scenes or the page change.
+The list of every scene, `gallery/scenes.json`, which `/bench` goes
+through, is served only by the servers that serve `/bench` (the dev
+server, `//server:opt`, `//server:bench`), not by `//server:packed`,
+which the draws start: when it was, one scene added changed every
+draw's inputs, and all twelve batches were drawn again (109 s on the
+worker, 2026-11-28); now one is (34 s). Batches are the scenes in the
+order of the list, so a new scene goes at the end of it: inserted
+early, it moves every scene after it into another batch, and ten of
+the twelve were drawn again (98 s).
+
 ### Two renderers
 
 What draws is chosen by one flag, `--//gallery:renderer`
