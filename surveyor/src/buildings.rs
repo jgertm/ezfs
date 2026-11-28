@@ -429,13 +429,23 @@ impl Plans {
         for entry in &index.landmarks {
             let Some(level) = entry.levels.last() else { continue };
             let file = meshes.iter().find(|m| m.to_string_lossy().ends_with(&level.path)).ok_or(format!("{}: no mesh {}", entry.name, level.path))?;
-            let model = landmark::mesh::Model::decode(&std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?)?;
-            let mesh = model.mesh();
-            let at: Vec<[f64; 2]> = mesh.vertices.iter().map(|v| {
-                let g = geodesy::from_ecef(mesh.origin + v.position.as_dvec3());
-                [g.lat.to_degrees(), g.lon.to_degrees()]
-            }).collect();
-            for t in mesh.indices.chunks(3) {
+            // A level is one mesh, or one mesh placed many times (a row
+            // of cranes): each copy keeps its own ground.
+            let level = landmark::mesh::PlacedLevel::decode(&std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?)?;
+            let mesh = level.model.mesh();
+            let copies = level.placements.len().max(1);
+            let (vertices, indices) = (&mesh.vertices, &mesh.indices);
+            let mut at: Vec<[f64; 2]> = Vec::with_capacity(copies * vertices.len());
+            for copy in 0..copies {
+                let placement = level.placements.get(copy).copied();
+                for v in vertices {
+                    let position = placement.map_or(v.position, |p| p.point(v.position));
+                    let g = geodesy::from_ecef(mesh.origin + position.as_dvec3());
+                    at.push([g.lat.to_degrees(), g.lon.to_degrees()]);
+                }
+            }
+            let placed: Vec<u32> = (0..copies as u32).flat_map(|copy| indices.iter().map(move |i| i + copy * vertices.len() as u32)).collect();
+            for t in placed.chunks(3) {
                 let tri = [at[t[0] as usize], at[t[1] as usize], at[t[2] as usize]];
                 let n = plans.triangles.len();
                 let (lo, hi) = (tri.iter().fold([f64::INFINITY; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]), tri.iter().fold([f64::NEG_INFINITY; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]));
