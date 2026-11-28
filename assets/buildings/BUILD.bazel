@@ -14,7 +14,8 @@ buildings(
     ],
     geoid18 = "@geoids//:geoid18",
     landmark_index = "//assets/landmarks",
-    landmarks = ["landmark_osm.json"],
+    # What each landmark stands for in the map: its ways and relations.
+    landmarks = ["//assets/landmarks:ownership"],
     lidar = [
         "@noaa_lidar//:sf_bay_2025",
         "@noaa_lidar//:sf_bay_2025_bridges",
