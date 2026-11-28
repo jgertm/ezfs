@@ -45,6 +45,7 @@
 pub mod class;
 pub mod grid;
 pub mod lighting;
+mod packing;
 pub mod rules;
 pub mod simplify;
 pub mod tile;
