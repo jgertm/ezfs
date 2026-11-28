@@ -1,10 +1,13 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # What drawing costs: the counts a frame is made of, the timings a real
 # GPU reports for them, and the model that predicts one from the other.
 rust_library(
     name = "perf",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = ["src/ratio.rs"],
+    ),
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
@@ -31,4 +34,16 @@ filegroup(
         allow_empty = True,
     ),
     visibility = ["//visibility:public"],
+)
+
+# Compares two benchmarks scene by scene: `bazelisk run //perf:ratio --
+# perf/a.json perf/b.json` (README, "Performance").
+rust_binary(
+    name = "ratio",
+    srcs = ["src/ratio.rs"],
+    edition = "2024",
+    deps = [
+        ":perf",
+        "@crates//:clap",
+    ],
 )

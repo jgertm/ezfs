@@ -97,17 +97,24 @@ browser_test(
     ],
 )
 
-# Times scenes on the renderer's GPU, the RTX 3060 of the bench worker
-# under `gpu`, alone (--config=bench), and prints the GPU time of their
-# frames: gpu_time_test.rs says how to choose them. In no suite: it is
-# for measuring a change by hand.
+# The benchmark of /bench on the bench worker's RTX 3060, alone
+# (--config=bench), every scene three times, of the page as shipped and
+# of the same built with -c opt; bench_worker_test.rs says how to
+# choose. In no suite: run it with `bazelisk run //gallery:bench_worker`,
+# which puts its report in perf/ (README, Performance).
 browser_test(
-    name = "gpu_time",
-    srcs = ["gpu_time_test.rs"],
+    name = "bench_worker_test",
+    srcs = ["bench_worker_test.rs"],
+    crate_root = "bench_worker_test.rs",
     data = ["//server:packed"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {
+        "BUILD": "own",
+        "SERVER": "$(rootpath //server:packed)",
+    },
     pool = "bench",
+    # A few scenes at a time (bench_worker.rs): about 5 minutes alone.
+    size = "large",
     tags = [
         "cpu:4",
         "manual",
@@ -116,6 +123,46 @@ browser_test(
         ":gallery",
         "//browser",
         "//perf",
+        "@crates//:serde_json",
+    ],
+)
+
+browser_test(
+    name = "bench_worker_opt_test",
+    srcs = ["bench_worker_test.rs"],
+    crate_root = "bench_worker_test.rs",
+    data = ["//server:opt"],
+    edition = "2024",
+    env = {
+        "BUILD": "opt",
+        "SERVER": "$(rootpath //server:opt)",
+    },
+    pool = "bench",
+    # A few scenes at a time (bench_worker.rs): about 5 minutes alone.
+    size = "large",
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        ":gallery",
+        "//browser",
+        "//perf",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_binary(
+    name = "bench_worker",
+    srcs = ["src/bench_worker.rs"],
+    # The scenes there are: gallery/scenes.json.
+    data = [":gallery_scenes"],
+    edition = "2024",
+    deps = [
+        "//perf",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
     ],
 )
 

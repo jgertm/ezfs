@@ -594,6 +594,14 @@ pub struct Predicted {
     /// Absent if the benchmark was not run at both sizes.
     pub screen_gpu_ms: Option<f64>,
     pub screen: Option<(u32, u32)>,
+    /// Whether the budget holds it: a device one flies on, not a machine
+    /// benchmarked from outside, the rented GPU worker (`perf::Host`).
+    #[serde(default = "held")]
+    pub budgeted: bool,
+}
+
+fn held() -> bool {
+    true
 }
 
 /// What drawing a scene takes. See the top of this file.
@@ -653,6 +661,7 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
             gpu_ms: hundredths(gpu_ms),
             screen_gpu_ms: factor.map(|factor| hundredths(gpu_ms * factor)),
             screen: factor.and(perf::model::screen_size(report)),
+            budgeted: report.host.is_none(),
         })
     });
     Record {
@@ -745,16 +754,16 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
             limit(&format!("fragment_work of {}", draw.name), Some(work), budget.fragment_work);
         }
     }
-    for predicted in &record.predicted {
+    for predicted in record.predicted.iter().filter(|predicted| predicted.budgeted) {
         let (ms, size) = match (predicted.screen_gpu_ms, predicted.screen) {
             (Some(ms), Some((width, height))) => (ms, format!("{width}x{height}")),
             _ => (predicted.gpu_ms, format!("{}x{}", record.width, record.height)),
         };
         limit(&format!("gpu_ms predicted for {} at {size}", predicted.device), Some(ms), budget.gpu_ms);
     }
-    if record.predicted.is_empty() {
+    if !record.predicted.iter().any(|predicted| predicted.budgeted) {
         check.notes.push(
-            "gpu_ms: not checked. No benchmark in perf/ predicts this scene's GPU time: \
+            "gpu_ms: not checked. No benchmark of a device in perf/ predicts this scene's GPU time: \
              open /bench on the dev server from the device to budget for (README, \"Performance\")."
                 .into(),
         );
@@ -944,18 +953,22 @@ mod tests {
                 result: perf::Measured {
                     counts,
                     frames: 1,
-                    frame_ms: ms,
+                    gpu_ms: Some(ms),
+                    throughput_ms: ms,
                     cpu_ms: ms,
-                    gpu_ms: vec![],
-                    gpu_total_ms: Some(ms),
+                    rounds: vec![ms.median],
                 },
             }
         };
         Report {
             time: "2026-11-24T10:00:00.000Z".into(),
             user_agent: "test".into(),
+            browser: "test".into(),
             adapter: None,
             device_pixel_ratio: 1.0,
+            host: None,
+            build: perf::Build { compilation_mode: "opt".into(), opt_level: "3".into(), wasm_opt: None, hot_reload: false },
+            timestamp_quantum_ms: None,
             runs: vec![
                 run("a", perf::Size::Picture, 1_000_000),
                 run("b", perf::Size::Picture, 2_000_000),
@@ -1028,9 +1041,15 @@ mod tests {
         let over = check(&slow, &BUDGET).over;
         assert!(over.len() == 1 && over[0].starts_with("gpu_ms predicted for laptop at 40x25: 36"), "{over:?}");
 
+        // The rented worker is predicted for and not held to the budget.
+        let mut rented = benchmark(6e-6);
+        rented.host = Some(perf::Host { name: "worker".into(), gpu: "a GPU".into(), driver: "1".into(), browser: "Chrome".into() });
+        let worker = record(&counts(Some(1.2)), &DrawnOn::default(), &[("worker".to_string(), rented)]);
+        assert!(!worker.predicted[0].budgeted && check(&worker, &BUDGET).over.is_empty());
+
         // A benchmark with no GPU times predicts nothing.
         let mut untimed = benchmark(2e-6);
-        untimed.runs.iter_mut().for_each(|run| run.result.gpu_total_ms = None);
+        untimed.runs.iter_mut().for_each(|run| run.result.gpu_ms = None);
         assert_eq!(record(&counts(Some(1.2)), &DrawnOn::default(), &[("phone".to_string(), untimed)]).predicted, []);
     }
 

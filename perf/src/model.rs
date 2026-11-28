@@ -165,7 +165,7 @@ pub fn fit(report: &Report) -> Option<Model> {
     let samples: Vec<([f64; TERMS], f64)> = report
         .runs
         .iter()
-        .filter_map(|run| Some((terms(&run.result.counts)?, run.result.gpu_total_ms?.median)))
+        .filter_map(|run| Some((terms(&run.result.counts)?, run.result.gpu_ms?.median)))
         .collect();
     if samples.is_empty() {
         return None;
@@ -195,7 +195,7 @@ pub fn fit(report: &Report) -> Option<Model> {
 pub fn screen_factor(report: &Report) -> Option<f64> {
     let time = |scene: &str, size: Size| {
         let run = report.runs.iter().find(|run| run.scene == scene && run.size == size)?;
-        Some(run.result.gpu_total_ms?.median)
+        Some(run.result.gpu_ms?.median)
     };
     let mut ratios: Vec<f64> = report
         .runs
@@ -283,7 +283,7 @@ mod tests {
                 .runs
                 .into_iter()
                 .map(|mut run| {
-                    let ms = run.result.gpu_total_ms.as_mut().unwrap();
+                    let ms = run.result.gpu_ms.as_mut().unwrap();
                     ms.median = (ms.median * 10.0).round() / 10.0;
                     run
                 })
@@ -335,7 +335,7 @@ mod tests {
         assert!(model.rms_error < 1e-6, "{model:?}");
         for run in &same_draws {
             let predicted = model.predict(&run.result.counts).unwrap();
-            assert!(close(predicted, run.result.gpu_total_ms.unwrap().median, 1e-6));
+            assert!(close(predicted, run.result.gpu_ms.unwrap().median, 1e-6));
         }
     }
 

@@ -451,8 +451,8 @@ to 0.1 ms as Chrome otherwise rounds them.
 
 These are the rented worker's numbers, an RTX 3060 in a data centre,
 not those of any machine anyone flies on, and they never go into
-`perf/`, which holds what `/bench` measured on real devices and is what
-the budget's predictions are made from. They are for seeing what a
+`perf/`: what is there is what `/bench` measured, on devices and once
+on the worker (Performance, below). They are for seeing what a
 change costs from one clip to the next, filmed the same way. Their
 limits:
 
@@ -803,7 +803,7 @@ minutes (`--bench-idle-minutes`), that runs one action at a time.
 `--config=bench` sends a build's remote work there: `.bazelrc` makes
 every remote call carry the header `x-flightsim-pool: bench`, which the
 keeper routes by. Only timing runs may go there, `browser_test`s that
-say `pool = "bench"`, today `//gallery:gpu_time`; one without the flag
+say `pool = "bench"`, today `//gallery:bench_worker_test` and its `_opt_`; one without the flag
 fails at once on the shared worker and says to add it, and anything
 else under the flag fails at once on the bench worker
 (`browser::check_pool`, from `FLIGHTSIM_POOL`, which each worker's
@@ -928,40 +928,125 @@ The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A
 comment there says how to raise one on purpose.
 
-**Timings**, on the device you fly on. With the dev server running, open
+**Timings**, on the device you fly on, from `/bench` on the dev server
+(`web/bench.html`). It draws every scene of the gallery with the flight
+frozen, at the size of the gallery's pictures (1280 by 720) and at the
+size of the window when the run began, and posts the result to the
+server, which saves it as `perf/<adapter>-<build>.json`.
 
-    http://<server>:8765/bench
+**How it times.** Each scene is the page itself, opened `driven` (as the
+clips are, Clips above): it draws a frame only when the benchmark calls
+`flightsimFrame()`, so nothing waits for the display, its refresh or
+`requestAnimationFrame`, and a 60 Hz display caps nothing. Once the
+picture is complete and settled, ten frames are drawn and not timed,
+then 300 are timed (`?frames=`), one after another: each frame is given
+to the GPU while the one before is still being drawn, and the page then
+waits only for that one to be done, so the GPU always has the next frame
+and never more than two are in hand. The canvas is drawn into as fast as
+that; the browser shows it at its own pace, which holds up nothing.
 
-in that device's browser, with the window as large as you fly with, and
-leave it in front until it shows a table: about three minutes. It draws
-every scene of the gallery with the flight frozen, 300 frames each, at
-the size of the gallery's pictures and at the size of the window, and
-posts the result to the server, which saves it as `perf/<adapter>.json`.
-Commit that file. `?frames=`, `?scenes=a,b` and `?sizes=picture` or
-`screen` shorten the run.
+What the table and the file hold, for each scene and size (`perf::Measured`):
 
-What the table and the file hold, for each scene and size:
+- **GPU ms**, the measure: the GPU's time for each frame, from WebGPU's
+  timestamp queries, from the start of its first pass to the end of its
+  last: the same timing the clips have (`flightsimGpuTimes`,
+  `render::Stats::gpu_ms`). Median, 95th percentile and longest. It
+  leaves out the browser's compositor and the page's own code. Not the
+  sum of the passes: a GPU that puts off a pass's work until it has the
+  whole frame, as Apple's do, stamps passes that overlap.
+- **Throughput ms**: the time from one frame's work being done on the
+  GPU to the next's (`queue.onSubmittedWorkDone`, through
+  `flightsimBusy`), and **fps**, 1000 over its median, uncapped. Every
+  browser with WebGPU has it, timestamp queries or not. It is the GPU's
+  time where the GPU is slower than the page, and the page's where the
+  page is.
+- **Page ms**: what the page's own code took for a frame, in
+  `flightsimFrame()`: the terrain's and the landmarks' choice of what to
+  draw, the clouds' setup and the renderer's encoding and submitting of
+  the passes. The flight is frozen, so the flight model's step is in it
+  only as the step of a paused flight.
+- **Rounds**: with `?rounds=3` every scene is timed three times, round
+  after round through the whole list, and the result is the round with
+  the median time; each round's median is kept beside it.
+- For the report as a whole: the browser and its full version; the
+  adapter as WebGPU names it; the build of the page (`build`: Bazel's
+  compilation mode, Rust's opt-level and wasm-opt's level, which is
+  none: wasm-opt is not run); where the bench ran, for the rented worker
+  (`host`: its GPU and driver as Chrome names them, and Chrome's
+  version); and `timestamp_quantum_ms`, the step every GPU time is a
+  whole number of. Browsers round timestamps so that a page cannot use
+  them to spy on the machine: Chrome to 0.1 ms, unless it was started
+  with `--enable-webgpu-developer-features`. The page finds the step
+  from the times themselves (`quantum`) and says so above the table;
+  0.1 ms is 2% of a 5 ms frame.
 
-- **GPU ms** is the real measure: the time the GPU spent on each render
-  pass, from WebGPU timestamp queries, as median, 95th percentile and
-  longest. Browsers round timestamps so that a page cannot use them to
-  spy on the machine: Chrome to 0.1 ms unless
-  `chrome://flags/#enable-webgpu-developer-features` is on. It leaves out
-  the browser's compositor and the page's own code. The total for a frame
-  is the time from the start of its first pass to the end of its last,
-  not the sum of the passes: a GPU that puts off a pass's work until it
-  has the whole frame, as Apple's do, stamps the passes so that they
-  overlap, and the split between them means little there. Browsers without
-  `timestamp-query` report none.
-- **Frame ms** is the time from one frame to the next. The browser
-  starts a frame at most once per refresh of the display, so 16.7 on a
-  60 Hz display says only "at least 60 a second".
-- **Page ms** is what the simulator's own code took per frame.
-- The counts above, the canvas size, the device pixel ratio, the adapter
-  as WebGPU names it, and the user agent.
+`?scenes=a,b`, `?sizes=picture` or `screen`, `?frames=` and `?rounds=`
+shorten or lengthen the run; `?opt` times the optimised page (below).
 
-The page shows the frame rate, the frame time and the GPU time of the
-passes beside each other while flying, too.
+Until 2026-11-27 the benchmark timed frames as the page draws them in
+flight, one per `requestAnimationFrame`, so a frame started only at the
+display's refresh: its frame time said 16.7 ms on a 60 Hz display
+whatever the frame cost, and between frames the GPU sat idle for
+whatever was left of the refresh, long enough for a GPU that saves power,
+as Apple's do, to run slower, and its timestamps with it. Its GPU times
+were per pass, and rounded to 0.1 ms in Chrome. A report from then does
+not read as one now: delete it and benchmark again.
+
+**The builds of the page.** Three can be timed, and each report says
+which it timed (`build`: Bazel's compilation mode, Rust's opt-level,
+wasm-opt's level, none, and whether the page has hot reload):
+
+| Server | Page | Rust | Shaders |
+|---|---|---|---|
+| `tools/ibazel run //server`, the dev server | with hot reload, and naga | opt-level 1 (`fastbuild`) | fetched one by one |
+| `bazelisk run //server:packed`, what the gallery and the tests load | as shipped, no naga | opt-level 1 (`fastbuild`) | compiled in |
+| `bazelisk run //server:opt`, at `/?opt` and `/bench?opt` | as shipped, built with `-c opt` | opt-level 3 | compiled in |
+
+`//server:opt` serves the shipped page at `/` too. Its optimised page is
+built with `-c opt` by itself (`//app:opt_page`), so nothing else is
+built again for it: `-c opt` for the whole server would build all the
+terrain again under another output path. The opt-levels are
+`opt_level` in `MODULE.bazel`; until 2026-11-28 a flag in `.bazelrc`
+held `-c opt` at opt-level 1 too.
+
+**On a MacBook**, or any device: the dev server runs on the machine with
+the checkout, here called `<server>`, and the Mac opens it over the
+network.
+
+1. On `<server>`, in the checkout that is to keep the result (the main
+   checkout, on `main`): delete any report from before 2026-11-27 (the
+   old format no longer reads, and the build fails on it), and start the
+   server with both pages:
+
+       rm -f perf/google-inc-apple-angle-apple-angle-metal-renderer-apple-m1-or-similar.json
+       bazelisk run //server:opt
+
+2. On the Mac: plug in the power, turn Low Power Mode off, quit Chrome
+   (or leave it: the command below starts a Chrome of its own), and in
+   Terminal:
+
+       open -na "Google Chrome" --args \
+           --user-data-dir="$HOME/.flightsim-bench-chrome" \
+           --enable-webgpu-developer-features \
+           --unsafely-treat-insecure-origin-as-secure=http://<server>:8765 \
+           --start-fullscreen \
+           "http://<server>:8765/bench?opt"
+
+   `--user-data-dir` makes it a Chrome of its own, which it must be for
+   the flags to count; `--enable-webgpu-developer-features` gives the
+   GPU's timestamps unrounded; and WebGPU is only offered to a secure
+   page, which `http://<server>` is not, hence the next flag. (Or forward
+   the port, `ssh -N -L 8765:localhost:8765 <server>`, and open
+   `http://localhost:8765/bench?opt` with the first two flags only.)
+3. Leave the window in front and the Mac alone until the table shows:
+   about 20 minutes for the 42 scenes at both sizes. If the page is
+   hidden, the benchmark waits, and times again a scene it was hidden
+   for. Above the table it says whether the timestamps were exact; with
+   the flag they should be.
+4. The server prints where it saved the report, and so does the page:
+   `perf/apple-…-opt.json`. On `<server>`, `git add perf/*.json`, commit
+   and push. Then, for the page as the dev server has it, the same with
+   `/bench` in place of `/bench?opt`: another file, `…-fastbuild.json`.
 
 **Predictions.** Once a `perf/*.json` is in the repository, the build
 fits a model to it,
@@ -972,15 +1057,16 @@ by least squares with no coefficient below zero (`perf/src/model.rs`),
 and every scene's record gains the GPU time its counts come to on that
 device: at the picture's size, and filling the device's window, which is
 the first times how much longer that device took at its window's size in
-the benchmark. The budget's `gpu_ms`, 16.6, is held against the second.
+the benchmark. The budget's `gpu_ms`, 16.6, is held against the second,
+for devices one flies on: the rented worker's are predicted too, and
+not held to it (`budgeted`).
 So a change that would cost the laptop its 60 frames a second fails a
 test on a server that has no GPU. With no file in `perf/` that part is
 skipped, and the test says so in its output.
 
-What the server does not measure: time. `//gallery:bench_test` runs the
-whole benchmark in headless Chrome, one scene and three frames, to keep
-the page, the timing and the saving working; its numbers are of a CPU
-pretending to be a GPU and are thrown away.
+`//gallery:bench_test` runs the whole benchmark in the pinned Chrome,
+two scenes and three frames each, to keep the page, the timing and the
+saving working; its numbers are thrown away.
 
 What nothing measures yet: fragment shading is counted by sample, so the
 extra a GPU pays where many small triangles share a pixel is not in the
@@ -988,21 +1074,53 @@ model's terms; the loops of passes other than the scene's, the sky
 view's and the haze's marches and the clouds', count once however often
 they run, which for the clouds' march is why its samples are counted
 besides (and the budget holds them, `march_steps` and `light_steps`); and
-the model has never been checked against a real GPU, because no
-benchmark has been committed.
+the model has been fitted to the rented worker alone, not yet to a device
+one flies on.
 
-**Timing a change on the worker.** `//gallery:gpu_time`, a manual
-browser test, runs the benchmark page on the renderer's GPU, the bench
-worker's RTX 3060 under `gpu`, and prints each scene's GPU time; it
-keeps nothing (`gallery/gpu_time_test.rs` has the settings):
+**The rented worker** is benchmarked the same way, by the same page,
+from a manual browser test that runs on it (`gallery/bench_worker_test.rs`)
+and tells the page what it is (`host`). The report is the dev server's,
+saved on the worker as any device's, and copied into `perf/` unchanged:
 
-    bazelisk test //gallery:gpu_time --config=bench --test_output=streamed --test_arg=--nocapture \
-        --test_env=SCENES=kpao-runway,roads-101-pattern --test_env=FRAMES=300
+    bazelisk run //gallery:bench_worker                 # the page as built: perf/rented-gpu-worker-…-fastbuild.json
+    bazelisk run //gallery:bench_worker -- --opt        # the optimised page: …-opt.json
+    bazelisk run //gallery:bench_worker -- --scenes kpao-runway --rounds 1 --dry-run   # a look, perf/ untouched
 
-The bench worker runs it alone (The GPU worker, Timing runs), but a
+The bench worker runs it alone (The GPU worker, Timing runs): the tool
+builds with `--config=bench`, and each test looks twice a second for a
+Chrome on the worker that is not its own and prints how much of its run
+it shared the GPU with one, which there should be none of. Every scene
+three times by default, and the median kept: about an hour and a half
+for both builds. The tool runs the test for three scenes at a time, one
+after another, keeps each report the server wrote as a part
+(`~/.local/state/flightsim/bench_worker/`), times only the scenes no
+part has yet, so that a run that stops goes on where it stopped, and
+joins the parts into one (`perf::join`; `--fresh` starts again). A
 rented machine's times still wander by a millisecond or more from one
-run to the next, and from one machine to another: compare two builds
-by turns on the same worker, and by the least of several runs' medians.
+machine to another: compare two builds by turns on the same worker.
+
+**Comparing two benchmarks**, scene by scene, at the sizes both drew:
+
+    bazelisk run //perf:ratio -- perf/a.json perf/b.json                    # GPU ms: b over a, each scene, and the geometric mean
+    bazelisk run //perf:ratio -- perf/a.json perf/b.json --measure cpu      # the page's own time: two builds of the page
+    bazelisk run //perf:ratio -- perf/a.json perf/b.json --measure throughput
+
+What these measure, simplified:
+
+- The worker's headless Chrome now and then sees a frame's work done
+  hundreds of ms late, with the frame's GPU time as usual: so the
+  throughput's longest frame there means little, and its median and
+  95th percentile are what to read. The timed frames wait at the
+  browser's lowest task priority (`scheduler.postTask`), which made such
+  waits shorter and rarer than at the page's own; where they come from
+  is not known.
+- `performance.now()` is rounded too, to 0.1 ms in a page that is not
+  cross-origin isolated, and the throughput and page times with it.
+- The window's size is the device's own, so the "screen" size differs
+  from device to device, and only the picture's size is the same on
+  all: `//perf:ratio` sets only the same sizes against each other.
+- A browser that runs a hidden page's work slowly is waited for, not
+  measured; one that slows a page in front is not detected.
 
 `--test_env=SIZES=picture` times the gallery's size alone, and
 `--test_env=EXTRA=...` adds settings to every scene's own:
@@ -1183,6 +1301,8 @@ other test and every scene the page as shipped. Before this the tests
 and the gallery ran the hot-reload build alone, and the other, built
 only with `-c opt`, had stopped starting: its list of shaders was three
 short.
+`bazelisk run //server:opt` serves the page as shipped and, at `/?opt`,
+the same built with `-c opt` (Performance).
 
 ## Rendering
 
@@ -2439,7 +2559,7 @@ hidden in the code: the module named says the same.
       13, 4.6 mm at 12 and so on: a marking's edge is within 1.2 mm of
       where the standard puts it.
     - What the airport costs is timed only on the GPU worker, which
-      others share (`//gallery:gpu_time`; Performance). With the clouds
+      others share (then `//gallery:gpu_time`, now `//gallery:bench_worker`; Performance). With the clouds
       in, the least of three runs' medians with the GPU at full clock
       (2026-11-27): the start on the runway takes 4.6 ms of its RTX
       3060 a frame at 1280 by 720, where the airport's own sheet of

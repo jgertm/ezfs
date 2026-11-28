@@ -24,8 +24,12 @@
 //! ```text
 //! { "time": "2026-11-24T10:00:00.000Z",        when the browser finished
 //!   "user_agent": "...",
+//!   "browser": "Google Chrome 143.0.7499.40",  name and full version
 //!   "adapter": { "vendor", "architecture", "device", "description" } | null,
 //!   "device_pixel_ratio": 2,
+//!   "host": { "name", "gpu", "driver", "browser" } | null,
+//!   "build": { "compilation_mode": "opt", "opt_level": "3", "wasm_opt": null, "hot_reload": false },
+//!   "timestamp_quantum_ms": 0.1 | null,
 //!   "runs": [ {
 //!     "scene": "kpao-runway",                  a scene of gallery/BUILD.bazel
 //!     "size": "picture" | "screen",            the gallery's size, or the window's
@@ -35,17 +39,18 @@
 //!                                 "pixels", "samples", "bytes_written" } ],
 //!                   "draws":  [ { "name", "pass", "operations",
 //!                                 "texture_reads", "coverage" | null,
-//!                                 "march_steps"?, "light_steps"? } ] },
+//!                                 "march_steps"?, "light_steps"?, "work"? } ] },
 //!       "frames": 300,
-//!       "frame_ms": { "count", "median", "p95", "max" },
-//!       "cpu_ms":   { ... },
-//!       "gpu_ms":   [ { "name": "scene", "ms": { ... } } ],
-//!       "gpu_total_ms": { ... } | null
+//!       "gpu_ms":        { "count", "median", "p95", "max" } | null,
+//!       "throughput_ms": { ... },
+//!       "cpu_ms":        { ... },
+//!       "rounds": [ 4.1, 4.0, 4.2 ]
 //!     } } ] }
 //! ```
 //!
 //! The fields are described on the types below.
 
+pub mod compare;
 pub mod model;
 
 use serde::{Deserialize, Serialize};
@@ -224,34 +229,44 @@ pub fn distribution(samples: &[f64]) -> Option<Distribution> {
     })
 }
 
-/// The GPU time of one pass.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PassTime {
-    pub name: String,
-    pub ms: Distribution,
-}
-
 /// What the page measured while it drew one scene over and over with
-/// the flight frozen.
+/// the flight frozen, frame after frame as fast as the GPU took them:
+/// no frame waited for the display (`web/bench.html`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Measured {
     pub counts: Counts,
-    /// How many frames were asked for.
+    /// How many frames were timed, after those left out to warm up.
     pub frames: u32,
-    /// Time from one frame to the next, ms. The browser starts a frame
-    /// at most once per refresh of the display, so on a 60 Hz display
-    /// 16.7 here says only that the frame was ready in time.
-    pub frame_ms: Distribution,
-    /// Time the page's own code took to prepare and submit a frame, ms.
+    /// The GPU's time for each frame, ms: from WebGPU's timestamp
+    /// queries, the start of the frame's first pass to the end of its
+    /// last (`render::Stats::gpu_ms`). None where the browser has none,
+    /// WebGPU without `timestamp-query`. `Report::timestamp_quantum_ms`
+    /// says whether the browser rounded them.
+    pub gpu_ms: Option<Distribution>,
+    /// The time from one frame's work being done on the GPU to the
+    /// next's, ms, with the next frame already given to the GPU when the
+    /// one before it is done (`queue.onSubmittedWorkDone`): what the
+    /// device draws in a second, uncapped, is 1000 over it. Every
+    /// browser with WebGPU has it. It is the GPU's time where the GPU is
+    /// slower than the page, and the page's where the page is slower.
+    pub throughput_ms: Distribution,
+    /// The time the page's own code took to prepare and submit a frame,
+    /// ms (`flightsimFrame`).
     pub cpu_ms: Distribution,
-    /// GPU time of each pass, ms, from timestamp queries. Empty where
-    /// the browser has none: WebGPU without `timestamp-query`.
-    /// Browsers round the timestamps, Chrome to 0.1 ms.
-    pub gpu_ms: Vec<PassTime>,
-    /// GPU time of all passes of a frame together, ms.
-    pub gpu_total_ms: Option<Distribution>,
+    /// Each round's median, ms, of `gpu_ms` or, where there is none, of
+    /// `throughput_ms`, in the order they ran: the scene is timed once
+    /// in each round, and this result is of the round whose median is
+    /// the median of these.
+    pub rounds: Vec<f64>,
+}
+
+impl Measured {
+    /// The median frame: the GPU's time where it was measured, the
+    /// throughput where it was not.
+    pub fn median_ms(&self) -> f64 {
+        self.gpu_ms.unwrap_or(self.throughput_ms).median
+    }
 }
 
 /// The size a scene was drawn at.
@@ -286,6 +301,40 @@ pub struct Adapter {
     pub description: String,
 }
 
+/// Where the benchmark ran, as the tool that ran it there says, for a
+/// machine whose browser cannot say it of itself: the rented GPU worker
+/// (`gallery/bench_worker_test.rs`). Absent for a device whose own
+/// browser opened `/bench`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Host {
+    /// What the machine is: "rented GPU worker (vast.ai)".
+    pub name: String,
+    /// The GPU and its driver as Chrome names them (`chrome://gpu`).
+    pub gpu: String,
+    pub driver: String,
+    /// The browser and its version, as it gives them over DevTools.
+    pub browser: String,
+}
+
+/// The build of the page that was timed, as the page says of itself
+/// (`data-build`, from //app:app_wasm).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Build {
+    /// Bazel's: "fastbuild", the default; "opt", which `?opt` loads
+    /// from `//server:opt`.
+    pub compilation_mode: String,
+    /// Rust's `-C opt-level` for the page's crates.
+    pub opt_level: String,
+    /// The level wasm-opt was run at on the page's wasm. None: it is not
+    /// run.
+    pub wasm_opt: Option<String>,
+    /// Whether the page is the dev server's, with hot reload and naga
+    /// (`tools/ibazel run //server`), or as shipped (`app/reload.bzl`).
+    pub hot_reload: bool,
+}
+
 /// A benchmark of one device: the gallery's scenes, timed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -294,10 +343,23 @@ pub struct Report {
     /// ISO 8601, UTC.
     pub time: String,
     pub user_agent: String,
+    /// The browser's name and full version, where it says them
+    /// (`navigator.userAgentData`), which the user agent no longer does;
+    /// the user agent otherwise.
+    pub browser: String,
     /// None where the browser would not say.
     pub adapter: Option<Adapter>,
     /// Device pixels per CSS pixel.
     pub device_pixel_ratio: f64,
+    pub host: Option<Host>,
+    pub build: Build,
+    /// The step that every GPU time of the report is a whole number of,
+    /// ms, where they all are of one of 1, 0.5, 0.1, 0.05 or 0.01 ms, as
+    /// the page found (`quantum` in `web/bench.html`): 0.1 where
+    /// the browser rounded its timestamps to 100 µs, as Chrome does
+    /// without its WebGPU developer features. None where the times are
+    /// as fine as the GPU's clock, or where there are none.
+    pub timestamp_quantum_ms: Option<f64>,
     pub runs: Vec<Run>,
 }
 
@@ -320,6 +382,32 @@ pub fn parse(json: &[u8]) -> Result<Report, String> {
     Ok(report)
 }
 
+/// One report of the parts of one benchmark, each of other scenes of
+/// the same device, browser and build: the GPU worker's, timed in
+/// shards (`gallery/bench_worker_test.rs`). The runs in the order of
+/// the parts, the time the last part's, the timestamps' step the one
+/// they all had.
+pub fn join(parts: Vec<Report>) -> Result<Report, String> {
+    let mut parts = parts.into_iter();
+    let mut whole = parts.next().ok_or("no report to join")?;
+    for part in parts {
+        let same = (&part.user_agent, &part.browser, &part.adapter, &part.host, &part.build, part.device_pixel_ratio)
+            == (&whole.user_agent, &whole.browser, &whole.adapter, &whole.host, &whole.build, whole.device_pixel_ratio);
+        if !same {
+            return Err(format!("parts of different benchmarks: {} and {}", slug(&whole), slug(&part)));
+        }
+        if part.timestamp_quantum_ms != whole.timestamp_quantum_ms {
+            return Err("parts whose timestamps were rounded differently".into());
+        }
+        if part.runs.iter().any(|run| whole.runs.iter().any(|other| other.scene == run.scene && other.size == run.size)) {
+            return Err("parts that timed the same scene".into());
+        }
+        whole.time = whole.time.max(part.time);
+        whole.runs.extend(part.runs);
+    }
+    Ok(whole)
+}
+
 /// The longest name `slug` gives, characters.
 const SLUG_LENGTH: usize = 80;
 
@@ -327,17 +415,23 @@ const SLUG_LENGTH: usize = 80;
 /// itself: lower-case letters, digits and single hyphens, nothing else,
 /// so that it names a file in one directory whatever the browser sent.
 pub fn slug(report: &Report) -> String {
-    let words: Vec<&str> = report
-        .adapter
-        .iter()
-        .flat_map(|a| [&a.vendor, &a.architecture, &a.device, &a.description])
+    // A host that is named is named first: its adapter is a GPU that a
+    // device of one's own may have too.
+    let adapter = report.adapter.iter().flat_map(|a| [&a.vendor, &a.architecture, &a.device, &a.description]);
+    let fields: Vec<&String> = report.host.iter().map(|host| &host.name).chain(adapter).collect();
+    let words: Vec<&str> = fields
+        .into_iter()
         .flat_map(|field| field.split(|c: char| !c.is_ascii_alphanumeric()))
         .filter(|word| !word.is_empty())
         .collect();
     let mut name = words.join("-").to_ascii_lowercase();
     name.truncate(SLUG_LENGTH);
     let name = name.trim_end_matches('-');
-    if name.is_empty() { "unknown".into() } else { name.into() }
+    let name = if name.is_empty() { "unknown" } else { name };
+    // One file for each build of the page on a device.
+    let mode: String = report.build.compilation_mode.chars().filter(char::is_ascii_alphanumeric).collect();
+    let reload = if report.build.hot_reload { "-reload" } else { "" };
+    format!("{name}-{}{reload}", if mode.is_empty() { "unknown" } else { &mode })
 }
 
 #[cfg(test)]
@@ -406,16 +500,10 @@ pub(crate) mod tests {
             result: Measured {
                 counts,
                 frames: 1,
-                frame_ms: spread(16.7),
+                gpu_ms: gpu_ms.map(spread),
+                throughput_ms: spread(gpu_ms.unwrap_or(16.7)),
                 cpu_ms: spread(1.0),
-                gpu_ms: gpu_ms
-                    .iter()
-                    .map(|&ms| PassTime {
-                        name: "scene".into(),
-                        ms: spread(ms),
-                    })
-                    .collect(),
-                gpu_total_ms: gpu_ms.map(spread),
+                rounds: vec![gpu_ms.unwrap_or(16.7)],
             },
         }
     }
@@ -424,10 +512,18 @@ pub(crate) mod tests {
         Report {
             time: "2026-11-24T10:00:00.000Z".into(),
             user_agent: "test".into(),
+            browser: "test".into(),
             adapter,
             device_pixel_ratio: 2.0,
+            host: None,
+            build: build("opt"),
+            timestamp_quantum_ms: None,
             runs,
         }
+    }
+
+    pub fn build(mode: &str) -> Build {
+        Build { compilation_mode: mode.into(), opt_level: "3".into(), wasm_opt: None, hot_reload: false }
     }
 
     #[test]
@@ -513,6 +609,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn parts_of_one_benchmark_are_joined_and_others_are_not() {
+        let at = |scene: &str| run(scene, Size::Picture, counts(1, 1, 1, None), Some(1.0));
+        let first = report(None, vec![at("a"), at("b")]);
+        let second = Report { time: "2026-11-24T11:00:00.000Z".into(), ..report(None, vec![at("c")]) };
+        let whole = join(vec![first.clone(), second.clone()]).unwrap();
+        let scenes: Vec<&str> = whole.runs.iter().map(|run| run.scene.as_str()).collect();
+        assert_eq!(scenes, ["a", "b", "c"]);
+        assert_eq!(whole.time, "2026-11-24T11:00:00.000Z");
+        assert!(join(vec![first.clone(), first.clone()]).is_err());
+        let other = Report { build: build("fastbuild"), ..second.clone() };
+        assert!(join(vec![first.clone(), other]).is_err());
+        let rounded = Report { timestamp_quantum_ms: Some(0.1), ..second };
+        assert!(join(vec![first, rounded]).is_err());
+        assert!(join(vec![]).is_err());
+    }
+
+    #[test]
     fn a_slug_names_a_file_and_nothing_else() {
         let adapter = |vendor: &str, description: &str| {
             Some(Adapter {
@@ -523,12 +636,28 @@ pub(crate) mod tests {
             })
         };
         let name = |adapter| slug(&report(adapter, vec![]));
-        assert_eq!(name(adapter("apple", "Apple M2 Pro")), "apple-apple-m2-pro");
-        assert_eq!(name(adapter("../..", "/etc/passwd\0")), "etc-passwd");
-        assert_eq!(name(adapter("", " -- ")), "unknown");
-        assert_eq!(name(adapter("Ünïcode", "…")), "n-code");
-        assert_eq!(name(None), "unknown");
+        assert_eq!(name(adapter("apple", "Apple M2 Pro")), "apple-apple-m2-pro-opt");
+        assert_eq!(name(adapter("../..", "/etc/passwd\0")), "etc-passwd-opt");
+        assert_eq!(name(adapter("", " -- ")), "unknown-opt");
+        assert_eq!(name(adapter("Ünïcode", "…")), "n-code-opt");
+        assert_eq!(name(None), "unknown-opt");
         let long = name(adapter("x", &"ab ".repeat(100)));
-        assert!(long.len() <= SLUG_LENGTH && !long.ends_with('-'), "{long}");
+        assert!(long.len() <= SLUG_LENGTH + 4 && !long.contains("--"), "{long}");
+        // Each build its own file, whatever it says it is.
+        let debug = Report { build: build("fast/../build"), ..report(adapter("apple", "M1"), vec![]) };
+        assert_eq!(slug(&debug), "apple-m1-fastbuild");
+        let reloading = Report { build: Build { hot_reload: true, ..build("fastbuild") }, ..report(adapter("apple", "M1"), vec![]) };
+        assert_eq!(slug(&reloading), "apple-m1-fastbuild-reload");
+        // A host is named by itself and its GPU, whatever the adapter.
+        let hosted = Report {
+            host: Some(Host {
+                name: "rented GPU worker (vast.ai)".into(),
+                gpu: "NVIDIA GeForce RTX 3060".into(),
+                driver: "NVIDIA 580.65.06".into(),
+                browser: "HeadlessChrome/143.0.7499.40".into(),
+            }),
+            ..report(adapter("nvidia", "ampere"), vec![])
+        };
+        assert_eq!(slug(&hosted), "rented-gpu-worker-vast-ai-nvidia-ampere-opt");
     }
 }

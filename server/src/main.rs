@@ -446,6 +446,7 @@ mod tests {
         let report = perf::Report {
             time: "2026-11-24T10:00:00.000Z".into(),
             user_agent: "test".into(),
+            browser: "test".into(),
             adapter: Some(perf::Adapter {
                 vendor: "../../outside".into(),
                 architecture: "/etc".into(),
@@ -453,10 +454,13 @@ mod tests {
                 description: "A GPU (TM) 9000".into(),
             }),
             device_pixel_ratio: 1.0,
+            host: None,
+            build: perf::Build { compilation_mode: "fastbuild".into(), opt_level: "1".into(), wasm_opt: None, hot_reload: false },
+            timestamp_quantum_ms: None,
             runs: vec![],
         };
         let file = save_benchmark(&dir, &report, "{}\n").unwrap();
-        assert_eq!(file, dir.join("outside-etc-a-gpu-tm-9000.json"));
+        assert_eq!(file, dir.join("outside-etc-a-gpu-tm-9000-fastbuild.json"));
         assert_eq!(fs::read_to_string(&file).unwrap(), "{}\n");
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     }

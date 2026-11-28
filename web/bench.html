@@ -10,32 +10,46 @@
   them, and sends the result to the dev server, which keeps it in perf/.
 
   Each scene is the simulator itself, loaded in a frame with the scene's
-  address from gallery/scenes.json and `bench=<frames>` added. It reports
-  through an attribute of its <body>: see app/src/measure.rs. What is
-  posted is a `perf::Report`: see perf/src/lib.rs.
+  address from gallery/scenes.json and `driven` added: it draws no frame
+  of its own accord, only when this page calls `flightsimFrame()` (see
+  `animate` in app/src/lib.rs). So frames are drawn one after another as
+  fast as the GPU takes them, and nothing waits for the display, its
+  refresh or requestAnimationFrame: a 60 Hz display caps nothing here.
+  The GPU's time for each frame comes from WebGPU's timestamp queries
+  (`flightsimGpuTimes()`, the same the gallery's clips are timed with),
+  and the throughput from when the GPU says each frame's work is done
+  (`flightsimBusy()`, queue.onSubmittedWorkDone). What is posted is a
+  `perf::Report`: see perf/src/lib.rs.
 
   The address takes:
     frames=300            how many frames to time for each scene
     scenes=a,b            only these scenes, by name
     sizes=picture,screen  the gallery's picture size, the window's, or both
+    rounds=1              how many times to time every scene; each result
+                          is the round with the median time
     timeout=600           seconds a scene may take before it is given up
     extra=clouds%3D       more settings for every scene, after its own: with
                           clouds=&marine=none, the scenes without their clouds
+    opt                   time the page built with -c opt (/?opt), which
+                          //server:opt serves, not the build's own
+    host={...}            what the machine is, for one whose browser cannot
+                          say: a `perf::Host` as JSON (the GPU worker's test)
 -->
 <style>
   html, body { margin: 0; min-height: 100%; background: #0b1622; }
   body { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #e8eef4; }
-  /* The scene being timed fills the window, so that "screen" is the screen. */
+  /* The scene being timed fills the window. */
   #scene { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
   #progress { position: fixed; top: 16px; left: 16px; max-width: 60vw; padding: 8px 12px;
               border-radius: 6px; background: rgba(8, 16, 26, 0.8); }
-  #report { display: none; max-width: 1200px; margin: 0 auto; padding: 24px 16px; }
+  #report { display: none; max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
   body.done #report { display: block; }
   body.done #scene, body.done #progress { display: none; }
   h1 { font-size: 18px; margin: 0 0 12px; }
   p { max-width: 80ch; color: #9db0c2; }
-  p b, #outcome { color: #e8eef4; }
-  #outcome.failed { color: #ffb02e; }
+  p b, #outcome, #timestamps { color: #e8eef4; }
+  #outcome.failed, #timestamps.rounded { color: #ffb02e; }
+  .wide { overflow-x: auto; }
   table { border-collapse: collapse; margin: 16px 0; font-variant-numeric: tabular-nums; }
   th, td { padding: 3px 10px; text-align: right; white-space: nowrap; }
   th { color: #9db0c2; font-weight: 400; border-bottom: 1px solid #2a3a4b; }
@@ -51,31 +65,34 @@
 <div id="report">
   <h1>flightsim benchmark</h1>
   <div id="device"></div>
+  <p id="timestamps"></p>
   <p id="outcome"></p>
+  <div class="wide">
   <table id="results">
     <thead>
       <tr>
         <th>scene</th><th>size, pixels</th>
-        <th>GPU ms</th><th>p95</th><th>max</th><th id="passes">per pass</th>
-        <th>frame ms</th><th>p95</th><th>max</th><th>page ms</th>
+        <th>GPU ms</th><th>p95</th><th>max</th>
+        <th>throughput ms</th><th>p95</th><th>max</th><th>fps</th>
+        <th>page ms</th><th>rounds</th>
         <th>triangles</th><th>draws</th><th>shaded</th><th>MiB</th>
       </tr>
     </thead>
     <tbody></tbody>
   </table>
-  <p><b>GPU ms is the measure.</b> It is the time the GPU spent on the render passes of a frame, from
-    timestamp queries: the median over the frames timed, then the 95th percentile and the longest. A frame
-    at 60 a second has 16.7 ms for these, the page's own work and the browser's compositing together.
-    Browsers round the timestamps, Chrome to 0.1 ms. Where the column is empty the browser has no
-    timestamp queries (WebGPU without <code>timestamp-query</code>), and there is no real
-    measure of this device.</p>
-  <p><b>Frame ms says less than it seems to.</b> It is the time from one frame to the next, and a browser
-    starts a frame at most once per refresh of the display: 16.7 on a 60 Hz display says only that the
-    frame was ready in time, not by how much. Above the display's interval it is real, and it is too slow.</p>
-  <p>Page ms is what the simulator's own code took to prepare a frame. Shaded is how many times over
-    the picture the scene's pass shaded it. Each scene is drawn at the size of the gallery's pictures,
-    which the build's budgets are set against, and at the size of this window: make the window as large
-    as you fly with before running this.</p>
+  </div>
+  <p><b>GPU ms is the measure.</b> It is the time the GPU spent on a frame, from timestamp queries: from
+    the start of its first render pass to the end of its last. The median over the frames timed, then the
+    95th percentile and the longest. Where the column is empty the browser has no timestamp queries
+    (WebGPU without <code>timestamp-query</code>), and throughput is all there is.</p>
+  <p><b>Throughput ms</b> is the time from one frame's work being done on the GPU to the next's, with
+    the next frame always waiting for the GPU: fps is 1000 over its median, uncapped. It is the GPU's time
+    where the GPU is slower than the page, and the page's where the page is slower.</p>
+  <p>Frames are drawn one after another as fast as they are done, not at the display's pace: nothing
+    here is capped at the display's refresh. Page ms is what the simulator's own code took to prepare a
+    frame. Shaded is how many times over the picture the scene's pass shaded it. Each scene is drawn at
+    the size of the gallery's pictures, which the build's budgets are set against, and at the size of
+    this window, taken when the run began.</p>
 </div>
 
 <script type="module">
@@ -83,15 +100,39 @@
   const frames = Number(params.get("frames") ?? 300);
   const wanted = params.get("scenes")?.split(",");
   const sizes = (params.get("sizes") ?? "picture,screen").split(",");
+  const rounds = Math.max(1, Number(params.get("rounds") ?? 1));
   const timeout = Number(params.get("timeout") ?? 600) * 1000;
   const extra = params.get("extra") ? `&${params.get("extra")}` : "";
+  const host = params.has("host") ? JSON.parse(params.get("host")) : null;
+  const opt = params.has("opt");
+  // Which build of the page was timed, as each scene's page says.
+  let build = null;
 
-  // The frame a scene is loaded in. Each scene gets a new one: see `time`.
+  // The frames drawn before timing starts, and not timed: the GPU comes
+  // back slowly from waiting for the terrain, and the first frame after
+  // takes several times as long as those after it. As many as the
+  // clips leave out (`WARM_UP` in gallery/src/lib.rs).
+  const WARM_UP = 10;
+
+  // The frame a scene is loaded in. Each scene gets a new one: see `load`.
   let view = document.getElementById("scene");
   const progress = document.getElementById("progress");
   const rows = document.querySelector("#results tbody");
 
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  // A task of its own, which a browser does not hold back as it does
+  // timers: what to wait with for the GPU, as the clips do (film.js).
+  const turn = () => new Promise((done) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => done();
+    channel.port2.postMessage(0);
+  });
+  // The same at the lowest priority, where the browser has priorities:
+  // what the timed frames wait with. Waiting at the page's own priority,
+  // task after task, holds back the browser's own work on the page's
+  // thread, the GPU's answers among it: on the worker, a frame's work
+  // was then seen done up to 1.3 s late, now and then.
+  const pass = globalThis.scheduler?.postTask ? () => scheduler.postTask(() => {}, { priority: "background" }) : turn;
 
   // The adapter the simulator will be given: it asks in the same way.
   async function adapterInfo() {
@@ -115,33 +156,147 @@
     };
   }
 
-  // Loads a scene in the frame and waits for the simulator to have timed
-  // it. The result is a `perf::Measured`.
-  async function time(scene, size, gallery) {
-    const pixels = size === "picture" ? `&pixels=${gallery.width}x${gallery.height}` : "";
-    const address = new URL(`/${scene.query}${extra}&bench=${frames}${pixels}`, location.href);
+  // The browser and its full version: the user agent gives only the
+  // major version now, the client hints the rest, where there are any.
+  async function browserName() {
+    const hints = await navigator.userAgentData?.getHighEntropyValues?.(["fullVersionList"]).catch(() => null);
+    const brands = (hints?.fullVersionList ?? []).filter((b) => !/not.a.brand/i.test(b.brand));
+    const brand = brands.find((b) => b.brand !== "Chromium") ?? brands[0];
+    return brand ? `${brand.brand} ${brand.version}` : navigator.userAgent;
+  }
+
+  // Summarises measurements as `perf::distribution` does; null if none.
+  function distribution(samples) {
+    const sorted = [...samples].sort((a, b) => a - b);
+    const n = sorted.length;
+    if (n === 0) return null;
+    const rounded = (ms) => Math.round(ms * 1000) / 1000;
+    return {
+      count: n,
+      median: rounded((sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2),
+      p95: rounded(sorted[Math.max(Math.ceil(n * 95 / 100), 1) - 1]),
+      max: rounded(sorted[n - 1]),
+    };
+  }
+
+  // The step every one of `times`, ms, is a whole number of, of those a
+  // browser might round its timestamps to; null if they are finer than
+  // all of these, or there are none. Chrome rounds to 100 µs unless its
+  // WebGPU developer features are on, and a time is the difference of
+  // two timestamps, so it is then a whole number of 0.1 ms.
+  function quantum(times) {
+    if (times.length === 0) return null;
+    // A nanosecond's leeway: the times come from nanoseconds as floats.
+    const whole = (t, step) => Math.abs(Math.round(t / step) * step - t) < 1e-6;
+    return [1, 0.5, 0.1, 0.05, 0.01].find((step) => times.every((t) => whole(t, step))) ?? null;
+  }
+
+  // Loads a scene in a new frame and waits for its page to be driven.
+  async function load(scene, pixels) {
+    const address = new URL(`/${scene.query}${extra}&driven${opt ? "&opt" : ""}&pixels=${pixels[0]}x${pixels[1]}`, location.href);
     // A new frame for every scene. A frame that is given a new address
     // keeps showing the scene before until the new page arrives, and
-    // that scene's finished result would be taken for this one's: every
-    // scene after the first would be over at once, with the first one's
-    // numbers.
+    // that scene's functions would be taken for this one's.
     const fresh = view.cloneNode(false);
     fresh.src = address.href;
     view.replaceWith(fresh);
     view = fresh;
     const start = performance.now();
     while (performance.now() - start < timeout) {
-      await sleep(100);
-      // Until this scene's own page is in the frame there is nothing of
-      // it to read.
-      const body = view.contentWindow?.location.search === address.search && view.contentDocument?.body;
+      await sleep(50);
+      const page = view.contentWindow;
+      const body = page?.location.search === address.search && view.contentDocument?.body;
       if (!body) continue;
-      if (body.dataset.bench) return JSON.parse(body.dataset.bench);
+      if (typeof page.flightsimFrame === "function") {
+        const said = body.dataset.build;
+        if (!said) throw new Error("the page does not say which build it is");
+        if (build !== null && said !== JSON.stringify(build)) throw new Error(`another build of the page: ${said}`);
+        build = JSON.parse(said);
+        return { page, body, start };
+      }
       // The simulator shows what stopped it in its status panel.
       const status = view.contentDocument.getElementById("status")?.textContent;
       if (status && !body.classList.contains("loading")) throw new Error(status);
     }
-    throw new Error(`not done after ${timeout / 1000} s`);
+    throw new Error(`not loaded after ${timeout / 1000} s`);
+  }
+
+  // Draws until the picture is complete and settled, with its counts
+  // published (`data-stats`), waiting between frames for the GPU to
+  // have drawn what it has: the terrain's tiles arrive meanwhile. Says
+  // how many frames the page kept, which numbers its GPU times.
+  async function settle({ page, body, start }) {
+    let kept = 0;
+    for (;;) {
+      if (performance.now() - start > timeout) throw new Error(`not settled after ${timeout / 1000} s`);
+      const keep = page.flightsimFrame();
+      kept += keep ? 1 : 0;
+      if (keep && body.dataset.stats) return kept;
+      do { await turn(); } while (page.flightsimBusy());
+    }
+  }
+
+  // Times one scene at one size: WARM_UP frames and then `frames`, one
+  // after another. Each frame is given to the GPU while it is still
+  // drawing the one before, and is followed by a wait only for that one
+  // to be done: the GPU always has the next frame, and the page never
+  // more than two ahead of it, so nothing queues up and nothing is idle
+  // for long. A frame whose picture is not complete and settled means
+  // the scene changed while it was timed, and the run fails.
+  async function time(scene, size, pixels) {
+    const loaded = await load(scene, pixels);
+    const { page, body } = loaded;
+    const first = await settle(loaded);
+    const counts = JSON.parse(body.dataset.stats);
+    const timed = page.flightsimGpuTimes() === null ? null : [];
+    let kept = first;
+    const cpu = [], done = [];
+    let hidden = false;
+    const gather = () => {
+      if (!timed) return;
+      for (const [n, ms] of page.flightsimGpuTimes()) {
+        // Of the frames kept from the warm-up's end: numbered from 0.
+        if (n >= first + WARM_UP && n < first + WARM_UP + frames) timed.push(ms);
+      }
+    };
+    page.flightsimBusy();
+    for (let k = 0; k < WARM_UP + frames; k += 1) {
+      const begun = performance.now();
+      const keep = page.flightsimFrame();
+      const after = performance.now();
+      if (!keep) throw new Error(`the picture changed after ${k} frames: not complete and settled`);
+      kept += 1;
+      while (page.flightsimBusy()) await pass();
+      // The frame before this one is done.
+      if (k >= WARM_UP) {
+        cpu.push(after - begun);
+        done.push(performance.now());
+      }
+      // From here, the wait is for this frame.
+      page.flightsimBusy();
+      gather();
+      hidden ||= document.visibilityState !== "visible";
+    }
+    while (page.flightsimBusy()) await turn();
+    done.push(performance.now());
+    // The last frames' times arrive once the GPU has drawn them.
+    for (let tries = 0; timed && timed.length < frames && tries < 20; tries += 1) {
+      await turn();
+      gather();
+    }
+    const intervals = done.slice(1).map((t, i) => t - done[i]);
+    return {
+      hidden,
+      times: timed ?? [],
+      result: {
+        counts,
+        frames,
+        gpu_ms: timed ? distribution(timed) : null,
+        throughput_ms: distribution(intervals),
+        cpu_ms: distribution(cpu),
+        rounds: [],
+      },
+    };
   }
 
   const cell = (text, className) => {
@@ -150,22 +305,24 @@
     if (className) td.className = className;
     return td;
   };
-  const ms = (value) => (value === undefined || value === null ? "" : value.toFixed(1));
+  const ms = (value) => (value === undefined || value === null ? "" : value.toFixed(2));
+  const median = (result) => (result.gpu_ms ?? result.throughput_ms).median;
 
   function showRun(scene, size, result) {
     const { counts } = result;
     const sum = (key) => counts.passes.reduce((total, pass) => total + pass[key], 0);
     const scenePass = counts.passes[0]?.name;
     const shaded = counts.draws.filter((draw) => draw.pass === scenePass).map((draw) => draw.coverage);
-    const gpu = result.gpu_total_ms;
+    const gpu = result.gpu_ms, through = result.throughput_ms;
     const row = document.createElement("tr");
     row.append(
       cell(scene.name),
       cell(`${size} ${counts.width}×${counts.height}`),
       cell(ms(gpu?.median)), cell(ms(gpu?.p95)), cell(ms(gpu?.max)),
-      cell(result.gpu_ms.map((pass) => `${pass.name} ${ms(pass.ms.median)}`).join(", ")),
-      cell(ms(result.frame_ms.median)), cell(ms(result.frame_ms.p95)), cell(ms(result.frame_ms.max)),
+      cell(ms(through.median)), cell(ms(through.p95)), cell(ms(through.max)),
+      cell((1000 / through.median).toFixed(0)),
       cell(ms(result.cpu_ms.median)),
+      cell(result.rounds.map(ms).join(" ")),
       cell(sum("triangles").toLocaleString("en")),
       cell(String(sum("draw_calls"))),
       cell(shaded.includes(null) ? "" : shaded.reduce((a, b) => a + b, 0).toFixed(2)),
@@ -177,7 +334,7 @@
   function showFailure(scene, size, error) {
     const row = document.createElement("tr");
     const why = cell(`${size}: ${error.message}`, "failed");
-    why.colSpan = 13;
+    why.colSpan = 14;
     row.append(cell(scene.name), why);
     rows.append(row);
   }
@@ -186,32 +343,98 @@
     const gallery = await (await fetch("/gallery/scenes.json")).json();
     const scenes = gallery.scenes.filter((scene) => !wanted || wanted.includes(scene.name));
     const adapter = await adapterInfo();
+    const browser = await browserName();
     document.getElementById("device").textContent =
-      [adapter?.vendor, adapter?.architecture, adapter?.device, adapter?.description].filter(Boolean).join(" · ")
+      [adapter?.vendor, adapter?.architecture, adapter?.device, adapter?.description, browser, opt ? "page -c opt" : "page as built"].filter(Boolean).join(" · ")
       || "The browser does not say what its graphics adapter is.";
+    // The window's size, once: a window resized during the run does not
+    // change what the rest of it draws.
+    const ratio = window.devicePixelRatio;
+    const pixels = {
+      picture: [gallery.width, gallery.height],
+      screen: [Math.round(window.innerWidth * ratio), Math.round(window.innerHeight * ratio)],
+    };
 
-    const runs = [];
-    const total = scenes.length * sizes.length;
-    for (const scene of scenes) {
-      for (const size of sizes) {
-        progress.textContent =
-          `${runs.length + 1} of ${total}: ${scene.title}, ${size} size, ${frames} frames`;
-        try {
-          const result = await time(scene, size, gallery);
-          runs.push({ scene: scene.name, size, result });
-          showRun(scene, size, result);
-        } catch (error) {
-          showFailure(scene, size, error);
+    // Every round goes through every scene, so that whatever slows the
+    // machine for a while slows one round of a scene and not all.
+    const measured = new Map();
+    const failed = new Map();
+    const total = rounds * scenes.length * sizes.length;
+    let count = 0;
+    for (let round = 0; round < rounds; round += 1) {
+      for (const scene of scenes) {
+        for (const size of sizes) {
+          const key = `${scene.name} ${size}`;
+          count += 1;
+          if (failed.has(key)) continue;
+          for (let attempt = 0; ; attempt += 1) {
+            progress.textContent = `${count} of ${total}: ${scene.title}, ${size} size, ` +
+              `${frames} frames${rounds > 1 ? `, round ${round + 1} of ${rounds}` : ""}`;
+            // A hidden page's frames are not the GPU's whole attention.
+            while (document.visibilityState !== "visible") {
+              progress.textContent = "Waiting for this page to be in front again";
+              await sleep(500);
+            }
+            try {
+              const timing = await time(scene, size, pixels[size]);
+              if (timing.hidden && attempt < 3) continue;
+              if (!measured.has(key)) measured.set(key, { scene, size, timings: [] });
+              measured.get(key).timings.push(timing);
+            } catch (error) {
+              failed.set(key, { scene, size, error });
+            }
+            break;
+          }
         }
       }
     }
     view.src = "about:blank";
 
+    // For each scene and size, the round with the median time, with
+    // every round's median beside it.
+    const runs = [];
+    const times = [];
+    for (const scene of scenes) {
+      for (const size of sizes) {
+        const key = `${scene.name} ${size}`;
+        const entry = measured.get(key);
+        if (failed.has(key) || !entry) {
+          showFailure(scene, size, failed.get(key)?.error ?? new Error("not timed"));
+          continue;
+        }
+        const ordered = [...entry.timings].sort((a, b) => median(a.result) - median(b.result));
+        const chosen = ordered[Math.floor((ordered.length - 1) / 2)];
+        const result = { ...chosen.result, rounds: entry.timings.map((t) => median(t.result)) };
+        times.push(...chosen.times);
+        runs.push({ scene: scene.name, size, result });
+        showRun(scene, size, result);
+      }
+    }
+
+    if (runs.length === 0) {
+      const first = [...failed.values()][0];
+      throw new Error(`no scene could be timed: ${first ? `${first.scene.name}, ${first.error.message}` : "none asked for"}`);
+    }
+    const step = quantum(times);
+    const stamps = document.getElementById("timestamps");
+    if (times.length === 0) {
+      stamps.textContent = "No GPU times: this browser has no WebGPU timestamp queries.";
+    } else if (step !== null) {
+      stamps.textContent = `The GPU times are rounded to ${step} ms: the browser rounds its timestamps. ` +
+        "In Chrome, start it with --enable-webgpu-developer-features for exact ones (README, Performance).";
+      stamps.className = "rounded";
+    } else {
+      stamps.textContent = "The GPU times are exact: the timestamps are not rounded.";
+    }
     const report = {
       time: new Date().toISOString(),
       user_agent: navigator.userAgent,
+      browser,
       adapter,
-      device_pixel_ratio: window.devicePixelRatio,
+      device_pixel_ratio: ratio,
+      host,
+      build,
+      timestamp_quantum_ms: step,
       runs,
     };
     const outcome = document.getElementById("outcome");

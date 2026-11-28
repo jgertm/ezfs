@@ -2,6 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 load("//gallery:renderer.bzl", "browser_test")
+load(":optimised.bzl", "optimised")
 load(":reload.bzl", "hot_reload_flag")
 
 # Whether the page is built with hot reload: reload.bzl. Off unless
@@ -15,6 +16,16 @@ hot_reload_flag(
 config_setting(
     name = "reloading",
     flag_values = {":hot_reload": "True"},
+)
+
+config_setting(
+    name = "opt",
+    values = {"compilation_mode": "opt"},
+)
+
+config_setting(
+    name = "dbg",
+    values = {"compilation_mode": "dbg"},
 )
 
 rust_shared_library(
@@ -34,11 +45,29 @@ rust_shared_library(
         "//conditions:default": [],
     }),
     rustc_env = select({
-        ":reloading": {},
+        ":reloading": {"FLIGHTSIM_HOT_RELOAD": "true"},
         "//conditions:default": {
+            "FLIGHTSIM_HOT_RELOAD": "false",
             "PREPARED_SHADERS": "$(execpath //render:prepared)",
             # Where the shaders are, for `include_str!`.
             "SHADERS": "$${pwd}/render/shaders",
+        },
+    }) | select({
+        # Which build this is, which the page tells the benchmark
+        # (perf::Build). The optimisation levels are those of
+        # `opt_level` in MODULE.bazel, which no build setting gives a
+        # rule.
+        ":opt": {
+            "FLIGHTSIM_COMPILATION_MODE": "opt",
+            "FLIGHTSIM_OPT_LEVEL": "3",
+        },
+        ":dbg": {
+            "FLIGHTSIM_COMPILATION_MODE": "dbg",
+            "FLIGHTSIM_OPT_LEVEL": "0",
+        },
+        "//conditions:default": {
+            "FLIGHTSIM_COMPILATION_MODE": "fastbuild",
+            "FLIGHTSIM_OPT_LEVEL": "1",
         },
     }),
     crate_name = "app",
@@ -80,6 +109,16 @@ rust_wasm_bindgen(
     target = "web",
     visibility = ["//visibility:public"],
     wasm_file = ":app_wasm",
+)
+
+# The page built with -c opt whatever the build's own mode, at
+# app/opt/: what page.html loads with ?opt. Only the page is built
+# again; the data the site serves is the build's own. //server:opt
+# serves it.
+optimised(
+    name = "opt_page",
+    page = ":app",
+    visibility = ["//visibility:public"],
 )
 
 # A second aircraft for :aircraft_test: the 172S's files under another

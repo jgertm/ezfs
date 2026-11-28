@@ -247,8 +247,11 @@
 
   // The app clears the body's loading class once it is ready to draw.
   async function start() {
-    const { default: init } = await import(`/app/app/app.js?build=${build}`);
-    await init({ module_or_path: download(`/app/app/app_bg.wasm?build=${build}`) });
+    // `?opt` loads the page built with -c opt, where the server has it
+    // (//server:opt; README, Performance); otherwise the build's own.
+    const code = new URLSearchParams(location.search).has("opt") ? "/app/opt" : "/app/app";
+    const { default: init } = await import(`${code}/app.js?build=${build}`);
+    await init({ module_or_path: download(`${code}/app_bg.wasm?build=${build}`) });
   }
   start().catch(async (error) => {
     const now = await served();

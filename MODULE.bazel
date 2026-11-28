@@ -92,6 +92,16 @@ rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2024",
     extra_target_triples = ["wasm32-unknown-unknown"],
+    # Light optimisation in development builds: at opt-level 0 the wasm
+    # is several times larger and slow to download and compile on every
+    # reload. Full optimisation with -c opt. Set here, by compilation
+    # mode: a flag added to every build in .bazelrc came after rules_rust's
+    # own and held -c opt at 1 too.
+    opt_level = {
+        "dbg": "0",
+        "fastbuild": "1",
+        "opt": "3",
+    },
     versions = ["1.99.1"],
 )
 use_repo(rust, "rust_toolchains")

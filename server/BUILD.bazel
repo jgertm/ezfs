@@ -72,6 +72,34 @@ rust_binary(
     ],
 )
 
+# //server:packed with the page as shipped built with -c opt as well, at
+# /?opt and /bench?opt: `bazelisk run //server:opt`, to fly or benchmark
+# the optimised page (README, Performance), and what
+# //gallery:bench_worker_opt_test starts.
+rust_binary(
+    name = "opt",
+    srcs = ["src/main.rs"],
+    compile_data = ["//web:terrain_tars"],
+    crate_root = "src/main.rs",
+    data = [
+        "//app:opt_page",
+        "//web:packed_site",
+    ],
+    edition = "2024",
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
+    visibility = ["//gallery:__pkg__"],
+    deps = [
+        "//perf",
+        "@crates//:axum",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:tar",
+        "@crates//:tokio",
+        "@crates//:tokio-stream",
+        "@crates//:tower-http",
+    ],
+)
+
 rust_test(
     name = "server_test",
     size = "small",

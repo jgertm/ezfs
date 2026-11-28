@@ -2,8 +2,8 @@
 //! `/bench` in the pinned headless Chrome, one scene of the gallery, and
 //! the result saved by the server.
 //!
-//! Chrome draws on the CPU here, so the times mean nothing and only a
-//! few frames are asked for. What is checked is that every part works:
+//! The times are not what is tested, and only a few frames are asked
+//! for. What is checked is that every part works:
 //! the page finds the gallery's scenes, the simulator times its frames,
 //! the table is shown, and the server keeps exactly what was measured,
 //! in the directory it was told to and nowhere else.
@@ -55,12 +55,16 @@ fn the_benchmark_runs_and_is_saved() {
     assert_eq!((result.counts.width, result.counts.height), (1280, 720));
     assert_eq!(result.counts.backend, "WebGPU");
     assert!(result.counts.triangles() > 100_000 && result.counts.overdraw().is_some());
-    assert_eq!((result.frames, result.frame_ms.count, result.cpu_ms.count), (3, 3, 3));
-    // Pass times are there or not as the adapter has timestamp queries;
-    // where they are, there is one for each pass.
-    println!("GPU pass times: {:?}", result.gpu_ms);
-    assert_eq!(result.gpu_total_ms.is_some(), !result.gpu_ms.is_empty());
-    assert!(result.gpu_ms.is_empty() || result.gpu_ms.len() == result.counts.passes.len());
+    // Three frames timed, each drawn and done; the GPU's time of each
+    // where there are timestamp queries, and on the worker exact ones.
+    assert_eq!((result.frames, result.throughput_ms.count, result.cpu_ms.count), (3, 3, 3));
+    assert_eq!(result.rounds.len(), 1);
+    println!("GPU ms: {:?}, throughput ms: {:?}", result.gpu_ms, result.throughput_ms);
+    if browser::Renderer::of_test().expect("a renderer") == browser::Renderer::Gpu {
+        assert_eq!(result.gpu_ms.map(|ms| ms.count), Some(3));
+        assert_eq!(report.timestamp_quantum_ms, None);
+    }
+    assert!(report.host.is_none() && !report.browser.is_empty());
 
     // The page shows the run in its table.
     let rows = chrome.evaluate("document.querySelectorAll('#results tbody tr').length").expect("the table");

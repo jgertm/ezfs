@@ -167,9 +167,6 @@ struct Measuring {
     counted: Option<Vec<DrawStats>>,
     /// Whether `data-stats` is set.
     published: bool,
-    /// How many frames to time, and the timing under way.
-    frames: Option<u32>,
-    bench: Option<measure::Bench>,
     /// Pixels to read, and whether they have been asked for.
     probe: Vec<(u32, u32)>,
     probe_asked: bool,
@@ -225,6 +222,17 @@ fn pixel_size(window: &Window, canvas: &HtmlCanvasElement) -> (u32, u32) {
     )
 }
 
+/// The build of this page as `perf::Build` has it, from //app:app_wasm.
+const BUILD: &str = concat!(
+    r#"{"compilation_mode":""#,
+    env!("FLIGHTSIM_COMPILATION_MODE"),
+    r#"","opt_level":""#,
+    env!("FLIGHTSIM_OPT_LEVEL"),
+    r#"","wasm_opt":null,"hot_reload":"#,
+    env!("FLIGHTSIM_HOT_RELOAD"),
+    "}"
+);
+
 /// Sets or, with None, removes an attribute of the page's `<body>`.
 fn set_body(window: &Window, name: &str, value: Option<&str>) {
     if let Some(body) = window.document().and_then(|d| d.body()) {
@@ -269,7 +277,6 @@ fn clock(window: &Window) -> f64 {
 /// page would keep: complete and settled, with no step that was asked
 /// for still to take.
 fn frame(app: &mut App, now: f64) -> bool {
-    let begun = clock(&app.window);
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
     let steps = app.stepped.map(|_| steps_left(&app.window));
     let dt = match (app.stepped, steps) {
@@ -594,9 +601,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         )
     });
     let measuring = !app.measuring.published
-        || (!app.measuring.probe.is_empty() && !app.measuring.probe_read)
-        || app.measuring.frames.is_some()
-        || app.measuring.bench.is_some();
+        || (!app.measuring.probe.is_empty() && !app.measuring.probe_read);
     let (rest, rested) = match (print, app.rested) {
         (Some(print), Some((was, frames))) if print == was => (frames >= 2 && !measuring, Some((print, frames + 1))),
         (Some(print), _) => (false, Some((print, 0))),
@@ -662,8 +667,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                 app.hud.set("gpu-ms", &format!("{shown:.1}"));
             }
             if settled {
-                let cpu_ms = clock(&app.window) - begun;
-                measure(app, &stats, elapsed * 1000.0, cpu_ms, counting);
+                measure(app, &stats, counting);
             }
         }
     }
@@ -765,11 +769,10 @@ fn resting(view: &View, ev100: f32, hidden: bool, size: (u32, u32), clouds: bool
 fn unsettle(app: &mut App) {
     app.settled = false;
     set_body(&app.window, "data-settled", Some("false"));
-    let Measuring { overdraw, frames, .. } = app.measuring;
+    let Measuring { overdraw, .. } = app.measuring;
     let probe = std::mem::take(&mut app.measuring.probe);
     app.measuring = Measuring {
         overdraw,
-        frames,
         probe,
         ..Measuring::default()
     };
@@ -802,7 +805,7 @@ fn repicture(app: &mut App) {
 /// Tells the tools that measure the page what a frame of the complete
 /// picture took: see `measure.rs`. `counting` says whether the count of
 /// the scene's shading is to be waited for.
-fn measure(app: &mut App, stats: &render::Stats, frame_ms: f64, cpu_ms: f64, counting: bool) {
+fn measure(app: &mut App, stats: &render::Stats, counting: bool) {
     let measuring = &mut app.measuring;
     // The count is of the scene's pass, whose draws' coverage is not
     // known otherwise.
@@ -817,19 +820,6 @@ fn measure(app: &mut App, stats: &render::Stats, frame_ms: f64, cpu_ms: f64, cou
     if !measuring.published {
         measuring.published = true;
         set_body(&app.window, "data-stats", serde_json::to_string(&counts).ok().as_deref());
-    }
-    // Time frames from here on, and say so once there are enough.
-    let Some(frames) = measuring.frames else {
-        return;
-    };
-    let bench = measuring.bench.take().unwrap_or_else(|| measure::Bench::new(frames));
-    let bench = measure::record(bench, &measure::Frame { frame_ms, cpu_ms, stats });
-    if bench.done(app.renderer.times_passes()) {
-        let result = measure::result(&bench, counts).and_then(|result| serde_json::to_string(&result).ok());
-        set_body(&app.window, "data-bench", result.as_deref());
-        measuring.frames = None;
-    } else {
-        measuring.bench = Some(bench);
     }
 }
 
@@ -1537,6 +1527,8 @@ fn show_page(document: &web_sys::Document) {
 async fn run() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
+    // Which build this is, for the tools that time it: `perf::Build`.
+    set_body(&window, "data-build", Some(BUILD));
     let canvas: HtmlCanvasElement = document
         .get_element_by_id("view")
         .ok_or("no #view canvas")?
@@ -1677,7 +1669,6 @@ async fn run() -> Result<(), JsValue> {
         gpu_ms: None,
         measuring: Measuring {
             overdraw: start.overdraw,
-            frames: start.bench,
             probe: start.probe.clone(),
             ..Measuring::default()
         },
@@ -1791,7 +1782,6 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.renderer.drop_kept_clouds();
     app.measuring = Measuring {
         overdraw: start.overdraw,
-        frames: start.bench,
         probe: start.probe.clone(),
         ..Measuring::default()
     };

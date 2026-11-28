@@ -27,6 +27,10 @@ path = "src/film.rs"
 name = "clips"
 path = "src/clips.rs"
 
+[[bin]]
+name = "bench_worker"
+path = "src/bench_worker.rs"
+
 [dependencies]
 base64 = { workspace = true }
 browser = { path = "../browser" }

@@ -13,6 +13,7 @@
 //! | `camera` | `chase` or `cockpit` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
 //! | `bare` | present: no panels over the picture | absent |
+//! | `opt` | present: `index.html` loads the page's optimised build, `/app/opt/`, which `//server:opt` serves (README, Performance); nothing here | absent |
 //! | `still` | present: nothing is drawn until the terrain is complete | absent |
 //! | `stepped` | present: the flight moves only when asked, a tenth of a second for each step counted in the body's `data-steps`: for tests that fly the page. As `stepped=60`, a step is that fraction of a second, a sixtieth | absent |
 //! | `carried` | present: the aircraft is not flown but carried straight on at `speed`, at its height and in its attitude (`session::flight::carry`); on the ground it rolls at `speed`. For the gallery's clips | absent |
@@ -23,7 +24,6 @@
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
-//! | `bench` | a number of frames to time once the terrain is complete: see `measure.rs` | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
 //! | `wind` | where the wind blows from, degrees true, and its speed, kt, as `270,15`; `0,0` for a calm | `DEFAULT_WIND`: 5 kt from 300 |
@@ -80,8 +80,6 @@ pub struct Start {
     pub pixels: Option<(u32, u32)>,
     /// Count how much of the picture each draw shades.
     pub overdraw: bool,
-    /// How many frames to time.
-    pub bench: Option<u32>,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
     /// The date, UTC: year, month, day.
@@ -122,7 +120,6 @@ impl Default for Start {
             hide_aircraft: false,
             pixels: None,
             overdraw: false,
-            bench: None,
             pad: false,
             date: None,
             time: None,
@@ -174,9 +171,6 @@ pub const MAX_HAZE_HEIGHT: f64 = 10_000.0;
 const MIN_STEP_RATE: u32 = 10;
 const MAX_STEP_RATE: u32 = 1000;
 
-/// The most frames `bench` may ask for.
-const MAX_FRAMES: u32 = 100_000;
-
 /// Reads a query string, with or without its leading `?`.
 pub fn parse(query: &str) -> Result<Start, String> {
     let number = |key: &str, value: &str| {
@@ -216,6 +210,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "paused" => start.paused = true,
             "bare" => start.bare = true,
+            "opt" => {}
             "still" => start.still = true,
             "stepped" if value.is_empty() => start.stepped = Some(crate::MAX_FRAME),
             "stepped" => {
@@ -234,10 +229,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "overdraw" => start.overdraw = true,
             "pad" => start.pad = true,
-            "bench" => {
-                let frames = value.parse().ok().filter(|frames| (1..=MAX_FRAMES).contains(frames));
-                start.bench = Some(frames.ok_or_else(|| format!("bench={value}: a number of frames"))?);
-            }
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
             "wind" => {
