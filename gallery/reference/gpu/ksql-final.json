@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2045458,
-  "draw_calls": 260,
+  "triangles": 2045602,
+  "draw_calls": 261,
   "memory_mib": 300,
   "bytes_written": 157861896,
   "overdraw": 1.336,
   "fragment_operations": 5595410693,
-  "shadow_triangles": 8186,
+  "shadow_triangles": 8282,
   "shadow_draw_calls": 7,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 1588,
+      "triangles": 1684,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 248,
-      "triangles": 2037267,
+      "draw_calls": 249,
+      "triangles": 2037315,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600

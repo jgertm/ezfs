@@ -7,8 +7,8 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2404091,
-  "draw_calls": 239,
+  "triangles": 2404139,
+  "draw_calls": 240,
   "memory_mib": 304,
   "bytes_written": 157861896,
   "overdraw": 1.204,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 229,
-      "triangles": 2381426,
+      "draw_calls": 230,
+      "triangles": 2381474,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
