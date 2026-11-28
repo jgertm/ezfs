@@ -159,9 +159,12 @@ fn each_level_paves_what_the_description_does_and_paints_its_marks() {
     let (pavement, levels) = (pavement(), levels());
     let described: f64 = pavement.areas.iter().map(|a| a.area()).sum();
     let marks: f64 = pavement.marks.iter().map(|m| landmark::pavement::twice_area(&m.corners) / 2.0).sum();
-    for (level, tolerance) in levels.iter().zip(TOLERANCES) {
+    for (k, (level, tolerance)) in levels.iter().zip(TOLERANCES).enumerate() {
         let (paved, paint) = areas(&pavement, level);
-        let made = drawn(&pavement, tolerance, tolerance == TOLERANCES[0]);
+        // A level that is the coarser one's mesh draws that one's
+        // outline; one that is the finer one's, the finer one's.
+        let source = (0..=k).find(|&j| levels[j].chunks == level.chunks).unwrap();
+        let made = drawn(&pavement, TOLERANCES[source], source == 0);
         let meant: f64 = made.areas.iter().map(|a| a.area()).sum();
         let painted: f64 = made.marks.iter().map(|m| landmark::pavement::twice_area(&m.corners) / 2.0).sum();
         println!(
@@ -185,10 +188,12 @@ fn what_a_level_leaves_out_fades_in_the_level_before() {
     let levels = levels();
     for (k, level) in levels.iter().enumerate() {
         let fades: Vec<f32> = level.chunks.iter().flat_map(|c| c.vertices.iter().map(|v| v.fade)).filter(|f| *f > 0.0).collect();
-        match TOLERANCES.get(k + 1) {
-            // Gone by the time the next level is drawn: where a pixel is
-            // its tolerance.
-            Some(&next) => assert!(fades.iter().all(|&f| (f as f64 - next).abs() < next * 1e-3), "level {k}: {fades:?}"),
+        // Gone by the time a level that leaves it out is drawn: where a
+        // pixel is the next different level's tolerance (a level that is
+        // the finer one, sharing its file, fades for the one after).
+        let next = (k + 1..levels.len()).find(|&j| levels[j].chunks != level.chunks);
+        match next {
+            Some(j) => assert!(fades.iter().all(|&f| (f as f64 - TOLERANCES[j]).abs() < TOLERANCES[j] * 1e-3), "level {k}: {fades:?}"),
             None => assert!(fades.is_empty(), "the coarsest level fades {} vertices", fades.len()),
         }
     }
@@ -268,6 +273,11 @@ fn every_triangle_of_pavement_covers_its_middle() {
         for chunk in &level.chunks {
             for t in chunk.indices[..chunk.paint as usize].chunks_exact(3) {
                 let v = [t[0], t[1], t[2]].map(|i| chunk.vertices[i as usize]);
+                // A fringe outside the outline, pushed out by the vertex
+                // shader, is meant to be bare in its middle.
+                if v.iter().any(|v| v.push != [0.0; 3]) {
+                    continue;
+                }
                 let e: [f32; 4] = std::array::from_fn(|k| (v[0].edges[k] + v[1].edges[k] + v[2].edges[k]) / 3.0);
                 let (first, second) = (e[0] >= 0.0 && e[2] >= 0.0, e[1] >= 0.0 && e[3] >= 0.0);
                 let covered = if v[0].union { first || second } else { first && second };
@@ -278,5 +288,71 @@ fn every_triangle_of_pavement_covers_its_middle() {
             }
         }
         assert_eq!(bare, 0, "level {n}: {bare} of {total} triangles of pavement leave their middle bare");
+    }
+}
+
+#[test]
+fn fringes_are_blurred_and_the_pavement_has_no_seams() {
+    type At = [u32; 3];
+    for (n, level) in levels().iter().enumerate() {
+        let mut unlined = 0;
+        let mut open = 0;
+        let mut total = 0;
+        for chunk in &level.chunks {
+            let at = |i: u32| chunk.vertices[i as usize].position.map(f32::to_bits);
+            let mut sides: std::collections::HashMap<(At, At), u32> = std::collections::HashMap::new();
+            let mut outline: std::collections::HashSet<(At, At)> = std::collections::HashSet::new();
+            let key = |a: At, b: At| if a <= b { (a, b) } else { (b, a) };
+            for t in chunk.indices[..chunk.paint as usize].chunks_exact(3) {
+                let v = [t[0], t[1], t[2]].map(|i| chunk.vertices[i as usize]);
+                if v.iter().any(|v| v.push != [0.0; 3]) {
+                    // A fringe fades by the lines of the side it is out of.
+                    if v.iter().all(|v| v.edges.iter().all(|&e| e >= 4000.0)) {
+                        unlined += 1;
+                    }
+                    // Its inner side is the outline's.
+                    let inner: Vec<u32> = (0..3).filter(|&k| v[k].push == [0.0; 3]).map(|k| t[k]).collect();
+                    if inner.len() == 2 {
+                        outline.insert(key(at(inner[0]), at(inner[1])));
+                    }
+                    continue;
+                }
+                // A sliver of no area (a corner of the clipping) draws
+                // nothing, and is no side's other.
+                let p = v.map(|v| glam::Vec3::from_array(v.position));
+                if (p[1] - p[0]).cross(p[2] - p[0]).length() < 2e-6 {
+                    continue;
+                }
+                for k in 0..3 {
+                    *sides.entry(key(at(t[k]), at(t[(k + 1) % 3]))).or_default() += 1;
+                }
+            }
+            // Every side of the pavement's own triangles is another's, to
+            // the last bit, or the outline's, or on the chunk's edge.
+            let on_edge = |a: At| {
+                let g = chunk.vertices.iter().find(|v| v.position.map(f32::to_bits) == a).unwrap().grid;
+                g.iter().any(|&c| c.abs() < 1e-3 || (c - 256.0).abs() < 1e-3)
+            };
+            if std::env::var_os("SHOW").is_some() {
+                let grid = |a: At| chunk.vertices.iter().find(|v| v.position.map(f32::to_bits) == a).unwrap().grid;
+                for (side, _) in sides.iter().filter(|(side, count)| **count == 1 && !outline.contains(*side) && !(on_edge(side.0) && on_edge(side.1))).take(8) {
+                    println!("open: {:?} {:?}", grid(side.0), grid(side.1));
+                }
+            }
+            // Shorter than a centimetre, a gap is under a pixel from
+            // anywhere a camera can be.
+            let length = |(a, b): &(At, At)| (glam::Vec3::from_array(a.map(f32::from_bits)) - glam::Vec3::from_array(b.map(f32::from_bits))).length();
+            total += sides.len();
+            open += sides.iter().filter(|(side, count)| **count == 1 && !outline.contains(*side) && !(on_edge(side.0) && on_edge(side.1)) && length(side) >= 0.01).count();
+        }
+        assert_eq!(unlined, 0, "level {n}: {unlined} triangles of fringe with no line to fade by");
+        // What is left: where the outline runs along a line of the
+        // lattice, unblurred, and points a few millimetres apart worked
+        // out two ways near a corner of the lattice.
+        println!("level {n}: {open} sides of {total} that no other has, inside the pavement");
+        // The coarsest level is drawn from 18 km, where a pixel is 25 m.
+        if n + 1 < TOLERANCES.len() {
+            assert!(open * 1000 <= total, "level {n}: {open} sides of the pavement's triangles that no other has, inside it");
+        }
     }
 }

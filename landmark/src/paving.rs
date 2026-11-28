@@ -439,11 +439,6 @@ impl Normals {
     }
 }
 
-/// How many pieces of pavement the lines near them would leave bare
-/// somewhere, drawn whole instead: their edges unblurred. Said by
-/// `pave`.
-static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 /// What a vertex of a piece is on: where it is pushed from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum On {
@@ -461,6 +456,9 @@ struct Point {
     uv: DVec2,
     on: On,
     next: On,
+    /// The segment as first given that the side from it to the next
+    /// corner lies on, ends in order; none for the side itself.
+    seg: Option<[DVec2; 2]>,
 }
 
 /// A triangle of a lattice of `stride` cells: the cell `(a, b)` in
@@ -479,20 +477,30 @@ impl Cell {
     }
 }
 
-/// Clips a convex polygon to the half-plane left of `a -> b`.
+/// A segment's ends in order, whichever way it was given.
+fn ordered(a: DVec2, b: DVec2) -> [DVec2; 2] {
+    if (a.x, a.y) <= (b.x, b.y) { [a, b] } else { [b, a] }
+}
+
+/// Clips a polygon to the half-plane left of `a -> b`. Where a side
+/// crosses the line, the point is worked out from the segment the side
+/// was first given on and the line, both ends in order: pieces either
+/// side of a line, clipped in any order, have the same point to the
+/// last bit.
 fn clip(poly: &[Point], a: DVec2, b: DVec2) -> Vec<Point> {
     let e = b - a;
     let side = |p: DVec2| e.perp_dot(p - a);
+    let [la, lb] = ordered(a, b);
+    let line = lb - la;
     let mut out = Vec::with_capacity(poly.len() + 1);
     for n in 0..poly.len() {
         let (cur, nxt) = (poly[n], poly[(n + 1) % poly.len()]);
         let (sc, sn) = (side(cur.uv), side(nxt.uv));
         let (ci, ni) = (sc >= 0.0, sn >= 0.0);
+        let segment = cur.seg.unwrap_or_else(|| ordered(cur.uv, nxt.uv));
         let cross = || {
-            // From the lesser end, so that a side two pieces share is
-            // cut at the same point by both: to the last bit where they
-            // cut it whole, to a few where one cut it before.
-            let ((p, sp), (q, sq)) = if (cur.uv.x, cur.uv.y) <= (nxt.uv.x, nxt.uv.y) { ((cur.uv, sc), (nxt.uv, sn)) } else { ((nxt.uv, sn), (cur.uv, sc)) };
+            let [p, q] = segment;
+            let (sp, sq) = (line.perp_dot(p - la), line.perp_dot(q - la));
             let t = sp / (sp - sq);
             let on = match cur.next {
                 On::Side(r, i) => On::Side(r, i),
@@ -504,10 +512,10 @@ fn clip(poly: &[Point], a: DVec2, b: DVec2) -> Vec<Point> {
             out.push(nxt);
         } else if ci && !ni {
             let (uv, on) = cross();
-            out.push(Point { uv, on, next: On::Inside });
+            out.push(Point { uv, on, next: On::Inside, seg: Some([la, lb]) });
         } else if !ci && ni {
             let (uv, on) = cross();
-            out.push(Point { uv, on, next: cur.next });
+            out.push(Point { uv, on, next: cur.next, seg: Some(segment) });
             out.push(nxt);
         }
     }
@@ -667,32 +675,6 @@ impl Sides {
         best
     }
 
-    /// The side nearest a point, within `REACH`.
-    fn nearest(&self, p: DVec2) -> Option<usize> {
-        let (c0, r0) = self.bucket_of(p);
-        let mut best: Option<(usize, f64)> = None;
-        let rings = (REACH / self.bucket).ceil() as i64;
-        for ring in 0..=rings {
-            if best.is_some_and(|(_, d)| d < (ring as f64 - 1.0) * self.bucket) {
-                break;
-            }
-            for r in r0 - ring..=r0 + ring {
-                for c in c0 - ring..=c0 + ring {
-                    if (r - r0).abs() != ring && (c - c0).abs() != ring {
-                        continue;
-                    }
-                    for &n in self.in_bucket(c, r) {
-                        let d = self.distance(n as usize, p);
-                        if d <= REACH && best.is_none_or(|(_, b)| d < b) {
-                            best = Some((n as usize, d));
-                        }
-                    }
-                }
-            }
-        }
-        best.map(|(n, _)| n)
-    }
-
     fn distance(&self, n: usize, p: DVec2) -> f64 {
         let s = &self.sides[n];
         let e = s.b - s.a;
@@ -705,6 +687,28 @@ impl Sides {
         let (first, count) = *self.rings.iter().find(|(first, count)| (*first..first + count).contains(&n)).expect("a side of a ring");
         let k = n - first;
         (first + (k + count - 1) % count, first + (k + 1) % count)
+    }
+
+    /// The side the segment `a`, `b` lies on, its ends within `within`
+    /// of the side's line and inside its length, running its way.
+    fn along(&self, a: DVec2, b: DVec2, within: f64) -> Option<usize> {
+        let (c, r) = self.bucket_of((a + b) / 2.0);
+        (r - 1..=r + 1).flat_map(|r| (c - 1..=c + 1).map(move |c| (c, r))).flat_map(|(c, r)| self.in_bucket(c, r).iter().copied()).map(|n| n as usize).find(|&n| {
+            let side = &self.sides[n];
+            let e = side.b - side.a;
+            let length = e.length();
+            let on = |p: DVec2| {
+                let t = (p - side.a).dot(e) / (length * length);
+                (-1e-9..=1.0 + 1e-9).contains(&t) && (p - side.a).perp_dot(e).abs() / length < within
+            };
+            length > 0.0 && on(a) && on(b) && (b - a).dot(e) > 0.0
+        })
+    }
+
+    /// The ring and corner a side starts at.
+    fn tag(&self, n: usize) -> On {
+        let r = self.rings.iter().rposition(|(first, _)| *first <= n).expect("a side of a ring");
+        On::Side(r as u32, (n - self.rings[r].0) as u32)
     }
 
     /// The side from corner `i` of ring `r` to the next.
@@ -897,13 +901,43 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
     laps::lap("paving: the ground");
 
     let finest = tolerances[0];
-    let levels: Vec<Drawn> = tolerances.iter().enumerate().map(|(k, &t)| drawn(pavement, t, k == 0 || t <= finest)).collect();
+    let mut levels: Vec<Drawn> = tolerances.iter().enumerate().map(|(k, &t)| drawn(pavement, t, k == 0 || t <= finest)).collect();
     laps::lap("paving: the outlines of each level");
     let east = DVec3::from_array(plan.east);
     let north = DVec3::from_array(plan.north);
 
     let mut out = Vec::new();
+    let rings_of = |drawn: &Drawn| -> Vec<u32> {
+        let mut first = Vec::new();
+        let mut r = 0u32;
+        for area in &drawn.areas {
+            first.push(r);
+            r += 1 + area.holes.len() as u32;
+        }
+        first
+    };
     for (k, &tolerance) in tolerances.iter().enumerate() {
+        // A level no coarser lattice than the finest holds to half its
+        // tolerance is the finer level itself, outline, paint and all,
+        // and the finer level takes its mesh: the two are one file
+        // (`modeller airport`).
+        let same_as_finer = k > 0 && {
+            let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
+            let mut stride = COARSEST_STRIDE;
+            let mut fits = false;
+            while stride > 1 {
+                let pieces = pieces(&levels[k], levels.get(k + 1), gone_at, &rings_of(&levels[k]), stride, &to_uv, &to_plan)?;
+                if lift(&lattice, &pieces, stride).1 <= tolerance / 2.0 {
+                    fits = true;
+                    break;
+                }
+                stride /= 2;
+            }
+            !fits
+        };
+        if same_as_finer {
+            levels[k] = levels[k - 1].clone();
+        }
         let drawn = &levels[k];
         let next = levels.get(k + 1);
         let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
@@ -919,7 +953,7 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
 
         // The coarsest lattice whose triangles stray from the finest
         // ground by no more than half the tolerance, once lifted.
-        let mut stride = if k == 0 { 1 } else { COARSEST_STRIDE };
+        let mut stride = if k == 0 || same_as_finer { 1 } else { COARSEST_STRIDE };
         let (stride, pieces, lifts, error) = loop {
             let pieces = pieces(drawn, next, gone_at, &ring_of_area, stride, &to_uv, &to_plan)?;
             if stride == 1 {
@@ -931,6 +965,20 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             }
             stride /= 2;
         };
+        let mut pieces = mended(pieces);
+        // A side of a triangle that lies on a side of the outline, to a
+        // millimetre, is that side, however it was cut: it has the
+        // outline's line and fringe.
+        for piece in pieces.iter_mut().filter(|p| matches!(p.of, Source::Area)) {
+            for k in 0..piece.points.len() {
+                let (a, b) = (to_plan(piece.points[k].uv), to_plan(piece.points[(k + 1) % piece.points.len()].uv));
+                if piece.points[k].next == On::Inside {
+                    if let Some(n) = sides.along(a, b, 1e-3) {
+                        piece.points[k].next = sides.tag(n);
+                    }
+                }
+            }
+        }
         laps::lap("paving: cut along the lattice");
 
         let height = |uv: DVec2, cell: Cell| -> f64 {
@@ -955,121 +1003,30 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             origin: DVec3,
         }
         let mut chunks: HashMap<TileId, Building> = HashMap::new();
-        // The lines each piece's distances are to, and whether it is
-        // inside either pair; first for every piece, so that a corner of
-        // the outline a piece drawn whole has is pushed by none.
+        // The lines each triangle's distances are to, from the outline's
+        // sides and corners it has, and whether it is inside either pair.
         type Lines = [Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2];
-        let choices: Vec<(Lines, bool, bool)> = laps::parallel::map(&pieces, |_, piece| {
-            let plan_of = to_plan;
-            let centroid = piece.points.iter().map(|p| plan_of(p.uv)).sum::<DVec2>() / piece.points.len() as f64;
-            // The lines its distances are to.
-            let mut turned_in = false;
-            let mut return_lines: Option<[Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2]> = None;
-            let lines: [Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2] = match piece.of {
-                Source::Mark(_) => [None, None],
-                Source::Area => {
-                    let mut candidates: Vec<usize> = Vec::new();
-                    for p in &piece.points {
-                        for on in [p.on, p.next] {
-                            match on {
-                                On::Corner(r, i) => candidates.extend([sides.before(r, i), sides.of(r, i)]),
-                                On::Side(r, i) => candidates.push(sides.of(r, i)),
-                                On::Inside => {}
-                            }
-                        }
-                    }
-                    candidates.sort_unstable();
-                    candidates.dedup();
-                    candidates.sort_by(|&a, &b| sides.distance(a, centroid).total_cmp(&sides.distance(b, centroid)));
-                    // A piece that touches no outline is blurred by the
-                    // nearest side only where that side's line has the
-                    // whole piece inside it, and the side is nearest
-                    // along its length, not at an end.
-                    let plans: Vec<DVec2> = piece.points.iter().map(|p| plan_of(p.uv)).collect();
-                    let clear = |n: usize| {
-                        let side = &sides.sides[n];
-                        let e = side.b - side.a;
-                        let t = (centroid - side.a).dot(e) / e.length_squared().max(1e-18);
-                        (0.0..=1.0).contains(&t) && plans.iter().all(|p| (*p - side.a).dot(side.inward) >= 0.0)
-                    };
-                    let first = candidates.first().copied().or_else(|| sides.nearest(centroid).filter(|&n| clear(n)));
-                    let distance = |n: usize, p: DVec2| (p - sides.sides[n].a).dot(sides.sides[n].inward);
-                    let cuts = |n: usize| plans.iter().any(|p| distance(n, *p) < -1e-6);
-                    // A second side where it meets the first at a corner
-                    // of the piece's, or, where the first's line runs
-                    // through the piece, its neighbour there: the corner
-                    // turns in, and the pavement is inside either.
-                    let second = first.and_then(|f| {
-                        let (before, after) = sides.around(f);
-                        if cuts(f) {
-                            [before, after].into_iter().min_by(|&x, &y| sides.distance(x, centroid).total_cmp(&sides.distance(y, centroid)))
-                        } else {
-                            candidates.iter().copied().find(|&c| (c == before || c == after) && c != f && sides.sides[c].inward.dot(sides.sides[f].inward).abs() < 0.9)
-                        }
-                    });
-                    turned_in = match (first, second) {
-                        (Some(f), Some(c)) => {
-                            let (into, out) = if sides.around(f).1 == c { (f, c) } else { (c, f) };
-                            let (a, b) = (&sides.sides[into], &sides.sides[out]);
-                            (a.b - a.a).perp_dot(b.b - b.a) < 0.0
-                        }
-                        _ => false,
-                    };
-                    // Each with the side that faces it across the
-                    // pavement where the piece is, unless that side's line
-                    // runs through the piece: its own line, so that the
-                    // strip between is exact however the two lie.
-                    let lines = [first, second].map(|n| {
-                        n.map(|n| {
-                            let side = &sides.sides[n];
-                            let e = side.b - side.a;
-                            let foot = side.a + e * ((centroid - side.a).dot(e) / e.length_squared().max(1e-18)).clamp(0.0, 1.0);
-                            let facing = sides.hit(foot, side.inward, n).map(|(_, f)| f).filter(|&f| !cuts(f));
-                            (n, facing)
-                        })
-                    });
-                    // What the shader makes of the middle where a pixel
-                    // is a point: if it is not covered, the piece is
-                    // drawn whole, unblurred.
-                    let inside = |line: &Option<(usize, Option<usize>)>, p: DVec2| line.is_none_or(|(n, f)| distance(n, p) >= -0.01 && f.is_none_or(|f| distance(f, p) >= -0.01));
-                    let covered = if turned_in { plans.iter().all(|&p| inside(&lines[0], p)) || plans.iter().all(|&p| inside(&lines[1], p)) } else { plans.iter().all(|&p| inside(&lines[0], p) && inside(&lines[1], p)) };
-                    // Failing that, the nearest side it touches alone
-                    // whose line has all of it inside: its other edges
-                    // drawn as the pixels' samples fall.
-                    let alone = || candidates.iter().copied().chain(first).find(|&n| !cuts(n)).map(|n| (sides.sides[n].a, sides.sides[n].inward, None));
-                    if !covered {
-                        turned_in = false;
-                        let one = alone();
-                        return_lines = Some([one, None]);
-                    }
-                    if let Some(lines) = return_lines {
-                        lines
-                    } else {
-                        lines.map(|l| l.map(|(n, f)| (sides.sides[n].a, sides.sides[n].inward, f.map(|f| (sides.sides[f].a, sides.sides[f].inward)))))
-                    }
-                }
-            };
-            let whole = matches!(piece.of, Source::Area) && lines[0].is_none() && lines[1].is_none() && return_lines.is_some();
-            (lines, turned_in, whole)
-        });
-        let frozen: std::collections::HashSet<(u64, u64)> = pieces
-            .iter()
-            .zip(&choices)
-            .filter(|(_, (_, _, whole))| *whole)
-            .flat_map(|(piece, _)| piece.points.iter().filter(|p| p.on != On::Inside).map(|p| (p.uv.x.to_bits(), p.uv.y.to_bits())))
-            .collect();
-        WHOLE.fetch_add(choices.iter().filter(|(_, _, whole)| *whole).count(), std::sync::atomic::Ordering::Relaxed);
-        let made: Vec<Vec<Placed>> = laps::parallel::map(&pieces, |n, piece| {
+        let choices: Vec<(Lines, bool, bool)> = laps::parallel::map(&pieces, |_, piece| choose(piece, &sides, &to_plan));
+        // A triangle with a side on the outline always has that side's
+        // line: what is bare touches the outline at a corner alone, and
+        // is not stretched, so it covers what it is.
+        let edged_bare = pieces.iter().zip(&choices).filter(|(piece, (_, _, bare))| *bare && piece.points.iter().any(|p| matches!(p.next, On::Side(..)))).count();
+        if edged_bare > 0 {
+            return Err(format!("pavement at {tolerance} m: {edged_bare} triangles with a side on the outline have no line"));
+        }
+        // Each piece's polygons: the piece, and for pavement a fringe
+        // outside each side of it on the outline, whose outer corners the
+        // vertex shader pushes out by a pixel's footprint. The pavement's
+        // own triangles are never stretched: one that touches the outline
+        // at a corner alone would be stretched into the grass whole.
+        let made: Vec<Vec<Vec<Placed>>> = laps::parallel::map(&pieces, |n, piece| {
             let [c0, ..] = piece.cell.corners(stride);
             let (tile, shift) = lattice.tile_of(c0);
             let normals = &normals[&tile];
             let local_of = |uv: DVec2| uv + shift;
             let plan_of = to_plan;
             let (lines, turned_in, _) = choices[n];
-            piece
-                .points
-                .iter()
-                .map(|p| {
+            let vertex = |p: &Point, pushed: bool| {
                     let uv = p.uv;
                     let (lat, lon) = lattice.degrees(uv);
                     let h = height(uv, piece.cell);
@@ -1077,15 +1034,14 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                     let at = plan_of(uv);
                     let local = local_of(uv);
                     // Where it is pushed, in the plan, and how far at most.
-                    let (push, cap) = match (piece.of, p.on) {
-                        (Source::Area, On::Corner(r, i)) => {
-                            let (s1, s2) = (&sides.sides[sides.before(r, i)], &sides.sides[sides.of(r, i)]);
-                            (mitre(-s1.inward, -s2.inward), s1.gap.min(s2.gap) / 2.0)
-                        }
-                        (Source::Area, On::Side(r, i)) => {
+                    let (push, cap) = match (piece.of, p.next) {
+                        // A fringe's outer corner, out square to its side.
+                        (Source::Area, On::Side(r, i)) if pushed => {
                             let s = &sides.sides[sides.of(r, i)];
                             (-s.inward, s.gap / 2.0)
                         }
+                        (Source::Area, _) => (DVec2::ZERO, 0.0),
+                        _ => match (piece.of, p.on) {
                         (Source::Mark(m), On::Corner(_, i)) => {
                             let c = drawn.marks[m].corners.map(DVec2::from_array);
                             let out = |k: usize| -(c[(k + 1) % 4] - c[k]).perp().normalize_or_zero();
@@ -1096,8 +1052,8 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                             (-(c[(i as usize + 1) % 4] - c[i as usize]).perp().normalize_or_zero(), FAR as f64)
                         }
                         _ => (DVec2::ZERO, 0.0),
+                        },
                     };
-                    let (push, cap) = if frozen.contains(&(uv.x.to_bits(), uv.y.to_bits())) && matches!(piece.of, Source::Area) { (DVec2::ZERO, 0.0) } else { (push, cap) };
                     let (edges, slopes) = match piece.of {
                         Source::Mark(m) => {
                             let c = drawn.marks[m].corners.map(DVec2::from_array);
@@ -1141,16 +1097,28 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                         union: turned_in,
                     }
                     .with_position(ecef)
-                })
-                .collect()
+            };
+            let mut polygons = vec![piece.points.iter().map(|p| vertex(p, false)).collect::<Vec<Placed>>()];
+            if matches!(piece.of, Source::Area) {
+                for k in 0..piece.points.len() {
+                    let (a, b) = (piece.points[k], piece.points[(k + 1) % piece.points.len()]);
+                    if let On::Side(..) = a.next {
+                        // Both outer corners pushed square to this side.
+                        let b_out = Point { next: a.next, ..b };
+                        polygons.push(vec![vertex(&a, false), vertex(&b, false), vertex(&b_out, true), vertex(&a, true)]);
+                    }
+                }
+            }
+            polygons
         });
-        for (piece, vertices) in pieces.iter().zip(made) {
+        for (piece, polygons) in pieces.iter().zip(made) {
             let [c0, ..] = piece.cell.corners(stride);
             let (tile, _) = lattice.tile_of(c0);
             let chunk = chunks.entry(tile).or_insert_with(|| {
                 let (lat, lon) = tile.sample_position(128, 128);
                 Building { vertices: Vec::new(), seen: HashMap::new(), paved: Vec::new(), paint: Vec::new(), origin: geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, pavement.height)) }
             });
+            for vertices in polygons {
             let indices: Vec<u32> = vertices
                 .into_iter()
                 .map(|v| {
@@ -1170,6 +1138,7 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                     into.extend(tri);
                 }
             }
+            }
         }
         let mut tiles: Vec<TileId> = chunks.keys().copied().collect();
         tiles.sort();
@@ -1185,9 +1154,10 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             })
             .collect();
         laps::lap("paving: vertices");
-        let whole = WHOLE.swap(0, std::sync::atomic::Ordering::Relaxed);
-        if whole > 0 {
-            eprintln!("pavement at {tolerance} m: {whole} of {} pieces drawn whole, their edges unblurred: the lines near them would leave some of them bare", pieces.len());
+        if same_as_finer {
+            let finer: &mut Paving = &mut out[k - 1];
+            finer.chunks = chunks.clone();
+            finer.error = error;
         }
         out.push(Paving { tolerance, error, chunks });
     }
@@ -1204,6 +1174,211 @@ impl Vertex {
     fn with_position(self, ecef: DVec3) -> Placed {
         Placed { vertex: self, positioned: ecef }
     }
+}
+
+/// The pavement's triangles with no corner of one on the side of
+/// another (a T-junction, where the two need not meet when drawn): a
+/// triangle with corners on its sides is the polygon of them all, fanned
+/// once from its middle. Cells cut from the area's own triangles have corners on their
+/// sides that their neighbours, clipped from the outline, do not.
+fn mended(mut pieces: Vec<Piece>) -> Vec<Piece> {
+    let key = |p: DVec2| (p.x.to_bits(), p.y.to_bits());
+    // Points worked out two ways that are the same within a hundred
+    // thousandth of a cell, a tenth of a millimetre at the finest, are
+    // one: the first met.
+    let mut welded: HashMap<(i64, i64), DVec2> = HashMap::new();
+    for piece in pieces.iter_mut().filter(|p| matches!(p.of, Source::Area)) {
+        for p in piece.points.iter_mut() {
+            let q = ((p.uv.x * 1e5).round() as i64, (p.uv.y * 1e5).round() as i64);
+            p.uv = *welded.entry(q).or_insert(p.uv);
+        }
+    }
+    // A side whose ends are both on one side of the outline is that side:
+    // the outline runs along a line of the lattice there.
+    let along = |on: On| match on {
+        On::Side(r, i) => vec![(r, i)],
+        On::Corner(r, i) => vec![(r, i), (r, i.wrapping_sub(1))],
+        On::Inside => vec![],
+    };
+    for piece in pieces.iter_mut().filter(|p| matches!(p.of, Source::Area)) {
+        for k in 0..piece.points.len() {
+            let (a, b) = (piece.points[k], piece.points[(k + 1) % piece.points.len()]);
+            if a.next == On::Inside {
+                if let Some(&(r, i)) = along(a.on).iter().find(|side| along(b.on).contains(side)) {
+                    // Only if it runs the side's way, the pavement on its left.
+                    if !matches!((a.on, b.on), (On::Corner(_, x), On::Corner(_, y)) if x == y) {
+                        piece.points[k].next = On::Side(r, i);
+                    }
+                }
+            }
+        }
+    }
+    let mut corners: HashMap<(u64, u64), Point> = HashMap::new();
+    let mut by_cell: HashMap<(i64, i64), Vec<DVec2>> = HashMap::new();
+    for piece in pieces.iter().filter(|p| matches!(p.of, Source::Area)) {
+        for p in &piece.points {
+            if corners.insert(key(p.uv), Point { next: On::Inside, seg: None, ..*p }).is_none() {
+                by_cell.entry((p.uv.x.floor() as i64, p.uv.y.floor() as i64)).or_default().push(p.uv);
+            }
+        }
+    }
+    let between = |a: DVec2, b: DVec2| -> Vec<DVec2> {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let e = b - a;
+        let length = e.length_squared();
+        let mut found: Vec<(f64, DVec2)> = Vec::new();
+        for cy in lo.y.floor() as i64..=hi.y.floor() as i64 {
+            for cx in lo.x.floor() as i64..=hi.x.floor() as i64 {
+                for &p in by_cell.get(&(cx, cy)).map_or(&[][..], |v| v.as_slice()) {
+                    let t = (p - a).dot(e) / length;
+                    if t > 1e-9 && t < 1.0 - 1e-9 && e.perp_dot(p - a).abs() / length.sqrt() < 1e-9 {
+                        found.push((t, p));
+                    }
+                }
+            }
+        }
+        found.sort_by(|x, y| x.0.total_cmp(&y.0));
+        found.into_iter().map(|(_, p)| p).collect()
+    };
+    let mut out = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if !matches!(piece.of, Source::Area) {
+            out.push(piece);
+            continue;
+        }
+        // Its corners and the others' on its sides, in order round it.
+        let mut ring: Vec<Point> = Vec::new();
+        let mut cut = false;
+        for k in 0..3 {
+            let (a, b) = (piece.points[k], piece.points[(k + 1) % 3]);
+            ring.push(a);
+            for uv in between(a.uv, b.uv) {
+                cut = true;
+                ring.push(Point { next: a.next, seg: None, ..corners[&key(uv)] });
+            }
+        }
+        if !cut {
+            out.push(piece);
+            continue;
+        }
+        // Once, fanned from its middle: each side as it was, cut.
+        let middle = Point { uv: ring.iter().map(|p| p.uv).sum::<DVec2>() / ring.len() as f64, on: On::Inside, next: On::Inside, seg: None };
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let points = vec![a, Point { next: On::Inside, ..b }, middle];
+            if polygon_area(&points) > 1e-10 {
+                out.push(Piece { cell: piece.cell, points, of: piece.of, kind: piece.kind, fade: piece.fade });
+            }
+        }
+    }
+    out
+}
+
+/// The lines a triangle of pavement is blurred by: the outline's sides
+/// it has, and the sides at the outline's corners it has, each with the
+/// side facing it across the pavement where the line does not run
+/// through the triangle; whether it is inside either pair (a corner
+/// where the outline turns in); and whether no line could be found that
+/// has it inside, so that it is drawn as the pixels' samples fall.
+fn choose(piece: &Piece, sides: &Sides, to_plan: &(dyn Fn(DVec2) -> DVec2 + Sync)) -> ([Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2], bool, bool) {
+    if matches!(piece.of, Source::Mark(_)) {
+        return ([None, None], false, false);
+    }
+    let plans: Vec<DVec2> = piece.points.iter().map(|p| to_plan(p.uv)).collect();
+    let middle = plans.iter().sum::<DVec2>() / plans.len() as f64;
+    let distance = |n: usize, p: DVec2| (p - sides.sides[n].a).dot(sides.sides[n].inward);
+    let cuts = |n: usize| plans.iter().any(|p| distance(n, *p) < -1e-3);
+    // Its sides on the outline, then the outline's sides at its corners.
+    let mut on_sides: Vec<usize> = piece.points.iter().filter_map(|p| match p.next { On::Side(r, i) => Some(sides.of(r, i)), _ => None }).collect();
+    on_sides.dedup();
+    let mut at_corners: Vec<usize> = Vec::new();
+    for p in &piece.points {
+        match p.on {
+            On::Corner(r, i) => at_corners.extend([sides.before(r, i), sides.of(r, i)]),
+            On::Side(r, i) => at_corners.push(sides.of(r, i)),
+            On::Inside => {}
+        }
+    }
+    at_corners.retain(|n| !on_sides.contains(n));
+    at_corners.sort_unstable();
+    at_corners.dedup();
+    if on_sides.is_empty() && at_corners.is_empty() {
+        return ([None, None], false, false);
+    }
+    let convex = |f: usize, c: usize| {
+        let (into, out) = if sides.around(f).1 == c { (f, c) } else { (c, f) };
+        let (a, b) = (&sides.sides[into], &sides.sides[out]);
+        (a.b - a.a).perp_dot(b.b - b.a) >= 0.0
+    };
+    let adjacent = |f: usize, c: usize| {
+        let (before, after) = sides.around(f);
+        c == before || c == after
+    };
+    // The first line: a side it has, or the corner's side nearest it.
+    let mut candidates: Vec<usize> = on_sides.iter().chain(&at_corners).copied().collect();
+    candidates.sort_by(|&a, &b| {
+        let on = |n: usize| !on_sides.contains(&n);
+        (on(a), sides.distance(a, middle)).partial_cmp(&(on(b), sides.distance(b, middle))).unwrap()
+    });
+    let first = candidates[0];
+    // Across from it: another side it has that is not beside the first
+    // (a strip narrower than the triangle), or the side a ray finds.
+    let facing = on_sides
+        .iter()
+        .copied()
+        .find(|&n| n != first && !adjacent(first, n) && sides.sides[n].inward.dot(sides.sides[first].inward) < -0.5)
+        .or_else(|| {
+            let side = &sides.sides[first];
+            let e = side.b - side.a;
+            let foot = side.a + e * ((middle - side.a).dot(e) / e.length_squared().max(1e-18)).clamp(0.0, 1.0);
+            sides.hit(foot, side.inward, first).map(|(_, f)| f)
+        })
+        .filter(|&f| !cuts(f));
+    // A second line where it has a corner of the first's.
+    let second = candidates.iter().copied().find(|&c| c != first && Some(c) != facing && adjacent(first, c));
+    let either = second.is_some_and(|c| !convex(first, c));
+    let pair = |n: Option<usize>| n.map(|n| (sides.sides[n].a, sides.sides[n].inward, None::<(DVec2, DVec2)>));
+    let with_facing = |n: usize| (sides.sides[n].a, sides.sides[n].inward, facing.map(|f| (sides.sides[f].a, sides.sides[f].inward)));
+    let inside = |p: DVec2, n: usize, f: Option<usize>| distance(n, p) >= -1e-3 && f.is_none_or(|f| distance(f, p) >= -1e-3);
+    let covers = |second: Option<usize>, either: bool| {
+        plans.iter().chain(std::iter::once(&middle)).all(|&p| {
+            let a = inside(p, first, facing);
+            let b = second.is_none_or(|c| inside(p, c, None));
+            if either && second.is_some() { a || b } else { a && b }
+        })
+    };
+    if covers(second, either) {
+        return ([Some(with_facing(first)), pair(second)], either && second.is_some(), false);
+    }
+    if covers(None, false) {
+        return ([Some(with_facing(first)), None], false, false);
+    }
+    // A side of the outline it has bounds the pavement: alone, whatever
+    // of the triangle lies beyond it (a sliver of the clipping) fades.
+    if on_sides.contains(&first) {
+        return ([pair(Some(first)), None], false, false);
+    }
+    // A side it has, or one beside those, alone: the nearest whose line
+    // has all of it inside.
+    let mut near: Vec<usize> = candidates.iter().flat_map(|&n| {
+        let (before, after) = sides.around(n);
+        [n, before, after]
+    }).collect();
+    near.sort_by(|&a, &b| sides.distance(a, middle).total_cmp(&sides.distance(b, middle)));
+    if let Some(n) = near.into_iter().find(|&n| !cuts(n)) {
+        return ([pair(Some(n)), None], false, false);
+    }
+    // Where the outline turns in at a corner it has and either side's
+    // line runs through it: inside either.
+    for p in &piece.points {
+        if let On::Corner(r, i) = p.on {
+            let (a, b) = (sides.before(r, i), sides.of(r, i));
+            if !convex(a, b) && plans.iter().chain(std::iter::once(&middle)).all(|&q| inside(q, a, None) || inside(q, b, None)) {
+                return ([pair(Some(a)), pair(Some(b))], true, false);
+            }
+        }
+    }
+    ([None, None], false, true)
 }
 
 /// The pieces of a level: its areas, then its marks in their order,
@@ -1231,7 +1406,7 @@ fn pieces(
         }
     }
     for (m, mark) in drawn.marks.iter().enumerate() {
-        let corners: Vec<Point> = (0..4).map(|i| Point { uv: to_uv(DVec2::from_array(mark.corners[i])), on: On::Corner(0, i as u32), next: On::Side(0, i as u32) }).collect();
+        let corners: Vec<Point> = (0..4).map(|i| Point { uv: to_uv(DVec2::from_array(mark.corners[i])), on: On::Corner(0, i as u32), next: On::Side(0, i as u32), seg: None }).collect();
         let fade = match next {
             Some(next) if !next.marks.contains(mark) => gone_at,
             _ => 0.0,
@@ -1240,7 +1415,76 @@ fn pieces(
             out.push(Piece { cell, points, of: Source::Mark(m), kind: mark.kind, fade });
         }
     }
-    Ok(out)
+    // Every piece as triangles, each side of each tagged with whether it
+    // is an outline's: lines are chosen triangle by triangle.
+    Ok(out
+        .into_iter()
+        .flat_map(|piece| {
+            let n = piece.points.len();
+            (1..n - 1)
+                .map(|k| {
+                    let (a, b, c) = (piece.points[0], piece.points[k], piece.points[k + 1]);
+                    let points = vec![
+                        Point { next: if k == 1 { a.next } else { On::Inside }, ..a },
+                        b,
+                        Point { next: if k + 1 == n - 1 { c.next } else { On::Inside }, ..c },
+                    ];
+                    Piece { cell: piece.cell, points, of: piece.of, kind: piece.kind, fade: piece.fade }
+                })
+                .filter(|t| polygon_area(&t.points) > 1e-10)
+                .collect::<Vec<_>>()
+        })
+        .collect())
+}
+
+/// A point where a ring's side crosses a line of the lattice of `s`
+/// cells, from the side's ends in the same order whichever way it was
+/// clipped; at a ring's corner, that corner. A corner of the lattice is
+/// the corner, exactly.
+fn snap(p: &mut Point, rings: &[Vec<Point>], first_ring: u32, s: f64) {
+    let near = |v: f64| (v / s - (v / s).round()).abs() < 1e-7;
+    match p.on {
+        On::Side(r, i) => {
+            let ring = &rings[(r - first_ring) as usize];
+            let (ia, ib) = (i as usize, (i as usize + 1) % ring.len());
+            let (mut a, mut b) = (ring[ia].uv, ring[ib].uv);
+            if (b.x, b.y) < (a.x, a.y) {
+                std::mem::swap(&mut a, &mut b);
+            }
+            let d = b - a;
+            let at = if near(p.uv.x) && d.x != 0.0 {
+                let c = (p.uv.x / s).round() * s;
+                let t = (c - a.x) / d.x;
+                Some((t, DVec2::new(c, a.y + t * d.y)))
+            } else if near(p.uv.y) && d.y != 0.0 {
+                let c = (p.uv.y / s).round() * s;
+                let t = (c - a.y) / d.y;
+                Some((t, DVec2::new(a.x + t * d.x, c)))
+            } else if near(p.uv.x - p.uv.y) && d.x != d.y {
+                let c = ((p.uv.x - p.uv.y) / s).round() * s;
+                let t = (c - (a.x - a.y)) / (d.x - d.y);
+                Some((t, a + d * t))
+            } else {
+                None
+            };
+            if let Some((t, q)) = at.filter(|(_, q)| q.distance(p.uv) < 1e-6) {
+                if t <= 1e-9 || t >= 1.0 - 1e-9 {
+                    let k = if (ring[ia].uv - q).length() < (ring[ib].uv - q).length() { ia } else { ib };
+                    p.uv = ring[k].uv;
+                    p.on = On::Corner(r, k as u32);
+                } else {
+                    p.uv = q;
+                }
+            }
+        }
+        On::Inside => {
+            let round = (p.uv / s).round() * s;
+            if round.distance(p.uv) < 1e-7 * s {
+                p.uv = round;
+            }
+        }
+        On::Corner(..) => {}
+    }
 }
 
 /// An area cut along the lattice of `stride` cells: a triangle of the
@@ -1257,7 +1501,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
         .enumerate()
         .map(|(r, ring)| {
             let r = first_ring + r as u32;
-            (0..ring.len()).map(|i| Point { uv: to_uv(DVec2::from_array(ring[i])), on: On::Corner(r, i as u32), next: On::Side(r, i as u32) }).collect()
+            (0..ring.len()).map(|i| Point { uv: to_uv(DVec2::from_array(ring[i])), on: On::Corner(r, i as u32), next: On::Side(r, i as u32), seg: None }).collect()
         })
         .collect();
     // The triangles of the lattice a side of a ring passes through, or
@@ -1302,7 +1546,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
                 }
                 let x = (ca as f64 + if upper { 1.0 / 3.0 } else { 2.0 / 3.0 }) * s;
                 if crossings.partition_point(|&c| c < x) % 2 == 1 {
-                    let points = cell.corners(stride).map(|(u, v)| Point { uv: DVec2::new(u as f64, v as f64), on: On::Inside, next: On::Inside }).to_vec();
+                    let points = cell.corners(stride).map(|(u, v)| Point { uv: DVec2::new(u as f64, v as f64), on: On::Inside, next: On::Inside, seg: None }).to_vec();
                     out.push(Piece { cell, points, of: Source::Area, kind: area.kind, fade: 0.0 });
                 }
             }
@@ -1318,7 +1562,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
             return Ok(Vec::new());
         }
         if wanted >= whole * (1.0 - 1e-9) {
-            return Ok(vec![c.iter().map(|uv| Point { uv: *uv, on: On::Inside, next: On::Inside }).collect()]);
+            return Ok(vec![c.iter().map(|uv| Point { uv: *uv, on: On::Inside, next: On::Inside, seg: None }).collect()]);
         }
         let outline = &inside[0];
         let holes: Vec<&Vec<Point>> = inside[1..].iter().filter(|h| h.len() >= 3 && area_of(h) < -1e-12 * whole).collect();
@@ -1394,6 +1638,15 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
             }
         }
         eprintln!("{} triangles of the lattice cut from the area's triangles", failed.len());
+    }
+    // Where the outline crosses a line of the lattice, the point is
+    // worked out once from the side's own ends, whichever piece has it,
+    // so that pieces either side share it to the last bit; a crossing at
+    // a corner of the outline is that corner.
+    for piece in out.iter_mut() {
+        for p in piece.points.iter_mut() {
+            snap(p, &rings, first_ring, s);
+        }
     }
     Ok(out)
 }
@@ -1516,7 +1769,7 @@ mod tests {
         [[lo, lo], [hi, lo], [hi, hi], [lo, hi]]
             .iter()
             .enumerate()
-            .map(|(i, p)| Point { uv: DVec2::from_array(*p), on: On::Corner(0, i as u32), next: On::Side(0, i as u32) })
+            .map(|(i, p)| Point { uv: DVec2::from_array(*p), on: On::Corner(0, i as u32), next: On::Side(0, i as u32), seg: None })
             .collect()
     }
 
@@ -1555,11 +1808,11 @@ mod tests {
     fn a_ring_clipped_to_a_triangle_triangulates_to_its_area() {
         // An L in a lattice triangle: rings clipped and triangulated.
         let ring = vec![
-            Point { uv: DVec2::new(0.1, 0.05), on: On::Corner(0, 0), next: On::Side(0, 0) },
-            Point { uv: DVec2::new(0.9, 0.05), on: On::Corner(0, 1), next: On::Side(0, 1) },
-            Point { uv: DVec2::new(0.9, 0.5), on: On::Corner(0, 2), next: On::Side(0, 2) },
-            Point { uv: DVec2::new(0.6, 0.5), on: On::Corner(0, 3), next: On::Side(0, 3) },
-            Point { uv: DVec2::new(0.6, 0.2), on: On::Corner(0, 4), next: On::Side(0, 4) },
+            Point { uv: DVec2::new(0.1, 0.05), on: On::Corner(0, 0), next: On::Side(0, 0), seg: None },
+            Point { uv: DVec2::new(0.9, 0.05), on: On::Corner(0, 1), next: On::Side(0, 1), seg: None },
+            Point { uv: DVec2::new(0.9, 0.5), on: On::Corner(0, 2), next: On::Side(0, 2), seg: None },
+            Point { uv: DVec2::new(0.6, 0.5), on: On::Corner(0, 3), next: On::Side(0, 3), seg: None },
+            Point { uv: DVec2::new(0.6, 0.2), on: On::Corner(0, 4), next: On::Side(0, 4), seg: None },
         ];
         let lower = Cell { a: 0, b: 0, upper: false }.corners(1).map(|(u, v)| DVec2::new(u as f64, v as f64));
         let clipped = clip(&clip(&clip(&ring, lower[0], lower[1]), lower[1], lower[2]), lower[2], lower[0]);

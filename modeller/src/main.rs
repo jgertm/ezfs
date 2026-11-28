@@ -325,10 +325,18 @@ fn run(command: Command) -> Result<(), String> {
                     }
                     let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf)?;
                     let pavings = landmark_paving::pave(&paved, &ground, &tolerances)?;
-                    let mut written = Vec::new();
-                    for ((paving, out), path) in pavings.iter().zip(&pavement_out).zip(pavement_path) {
+                    let mut written: Vec<Option<index::Paved>> = Vec::new();
+                    for (n, ((paving, out), path)) in pavings.iter().zip(&pavement_out).zip(pavement_path).enumerate() {
                         let bytes = paving.encode();
                         fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+                        // A level whose mesh is the finer one's, triangle
+                        // for triangle, names the finer one's file: it is
+                        // fetched once and held once.
+                        if let Some(finer) = n.checked_sub(1).filter(|&m| pavings[m].chunks == paving.chunks && pavings[m].error == paving.error) {
+                            eprintln!("pavement at {} m: the same as at {} m, which it shares", paving.tolerance, pavings[finer].tolerance);
+                            written.push(written[finer].clone());
+                            continue;
+                        }
                         eprintln!(
                             "pavement at {} m: {} triangles, {} vertices in {} chunks, {:.3} m above the finest ground at most, {} bytes",
                             paving.tolerance,
