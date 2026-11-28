@@ -955,15 +955,16 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             origin: DVec3,
         }
         let mut chunks: HashMap<TileId, Building> = HashMap::new();
-        let made: Vec<Vec<Placed>> = laps::parallel::map(&pieces, |_, piece| {
-            let [c0, ..] = piece.cell.corners(stride);
-            let (tile, shift) = lattice.tile_of(c0);
-            let normals = &normals[&tile];
-            let local_of = |uv: DVec2| uv + shift;
+        // The lines each piece's distances are to, and whether it is
+        // inside either pair; first for every piece, so that a corner of
+        // the outline a piece drawn whole has is pushed by none.
+        type Lines = [Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2];
+        let choices: Vec<(Lines, bool, bool)> = laps::parallel::map(&pieces, |_, piece| {
             let plan_of = to_plan;
             let centroid = piece.points.iter().map(|p| plan_of(p.uv)).sum::<DVec2>() / piece.points.len() as f64;
             // The lines its distances are to.
             let mut turned_in = false;
+            let mut return_lines: Option<[Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2]> = None;
             let lines: [Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2] = match piece.of {
                 Source::Mark(_) => [None, None],
                 Source::Area => {
@@ -1032,17 +1033,39 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                     // drawn whole, unblurred.
                     let inside = |line: &Option<(usize, Option<usize>)>, p: DVec2| line.is_none_or(|(n, f)| distance(n, p) >= -0.01 && f.is_none_or(|f| distance(f, p) >= -0.01));
                     let covered = if turned_in { plans.iter().all(|&p| inside(&lines[0], p)) || plans.iter().all(|&p| inside(&lines[1], p)) } else { plans.iter().all(|&p| inside(&lines[0], p) && inside(&lines[1], p)) };
-                    if !covered {
-                        WHOLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    }
+                    // Failing that, the nearest side it touches alone
+                    // whose line has all of it inside: its other edges
+                    // drawn as the pixels' samples fall.
+                    let alone = || candidates.iter().copied().chain(first).find(|&n| !cuts(n)).map(|n| (sides.sides[n].a, sides.sides[n].inward, None));
                     if !covered {
                         turned_in = false;
-                        [None, None]
+                        let one = alone();
+                        return_lines = Some([one, None]);
+                    }
+                    if let Some(lines) = return_lines {
+                        lines
                     } else {
                         lines.map(|l| l.map(|(n, f)| (sides.sides[n].a, sides.sides[n].inward, f.map(|f| (sides.sides[f].a, sides.sides[f].inward)))))
                     }
                 }
             };
+            let whole = matches!(piece.of, Source::Area) && lines[0].is_none() && lines[1].is_none() && return_lines.is_some();
+            (lines, turned_in, whole)
+        });
+        let frozen: std::collections::HashSet<(u64, u64)> = pieces
+            .iter()
+            .zip(&choices)
+            .filter(|(_, (_, _, whole))| *whole)
+            .flat_map(|(piece, _)| piece.points.iter().filter(|p| p.on != On::Inside).map(|p| (p.uv.x.to_bits(), p.uv.y.to_bits())))
+            .collect();
+        WHOLE.fetch_add(choices.iter().filter(|(_, _, whole)| *whole).count(), std::sync::atomic::Ordering::Relaxed);
+        let made: Vec<Vec<Placed>> = laps::parallel::map(&pieces, |n, piece| {
+            let [c0, ..] = piece.cell.corners(stride);
+            let (tile, shift) = lattice.tile_of(c0);
+            let normals = &normals[&tile];
+            let local_of = |uv: DVec2| uv + shift;
+            let plan_of = to_plan;
+            let (lines, turned_in, _) = choices[n];
             piece
                 .points
                 .iter()
@@ -1074,6 +1097,7 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                         }
                         _ => (DVec2::ZERO, 0.0),
                     };
+                    let (push, cap) = if frozen.contains(&(uv.x.to_bits(), uv.y.to_bits())) && matches!(piece.of, Source::Area) { (DVec2::ZERO, 0.0) } else { (push, cap) };
                     let (edges, slopes) = match piece.of {
                         Source::Mark(m) => {
                             let c = drawn.marks[m].corners.map(DVec2::from_array);
