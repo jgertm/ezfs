@@ -4627,45 +4627,57 @@ outline:
 |---|---|---|---|
 | 16 | 300 m | 0.4 m | its outline to 0.4 m, its roof as the map has it |
 | 15 | 600 m | 0.8 m | its outline to 0.8 m, its roof |
-| 14 to 11 | 1.2 to 9.8 km | 1.6 to 12.8 m | a block, a pitched roof flat halfway up its rise |
-| 10 | 20 km | 25.6 m | a block, if at least a quarter of the tolerance high |
+| 14 | 1.2 km | 1.6 m | a block, a pitched roof flat halfway up its rise |
+| 13 to 11 | 2.4 to 9.8 km | 4.8 to 19.2 m | a block |
+| 10 | 20 km | 38.4 m | a block, if at least a quarter of the tolerance high |
 
-The tolerance halves with the tile's side, so that a tile is about as
-many tolerances across as the picture is pixels high where it is first
-drawn: with a fixed tile and finer tolerances most of a tile was finer
-than the picture needed, and the scenes over cities four times over their
-budget of triangles. A **block** is buildings no further apart than twice
+From level 14 the tolerance halves with the tile's side; under it, a
+level of blocks is half again coarser (`lod::BLOCK_SPACING`), so that
+blocks are drawn from further out. Every shape is within its level's
+tolerance of the buildings, once the file has rounded it: outlines are
+simplified to 0.82 of it, what a corner's rounding to a quarter of it
+can add taken off (`lod::SIMPLIFY`). A building that its rectangle of
+least area is within that of, both ways, is that rectangle: a house's
+jogs are less than a pixel. A building, or block, no taller than the
+tolerance has no walls, its roof alone being within the tolerance of it
+(`Part::walls`). A **block** is buildings no further apart than twice
 the tolerance with every top within the tolerance of the block's, the
-mean of its members' by area: their outlines filled onto cells of a
-quarter of the tolerance, gaps closed, traced and simplified to the
-tolerance (`shape::merge`); every point within a tolerance and a quarter
-of a member. A tower stands alone above the
-houses round it. A level's blocks are made from the level below's.
-Only levels 15 and 16, drawn within 1.1 km, cast shadows, into the three
-cascades the bridges cast into (to 900 m).
+mean of its members' by area: their outlines filled onto cells of an
+eighth of the tolerance, closed by a disc of the tolerance (gaps up to
+twice it, every point filled within it of a member; 5-7-11 chamfer
+distances), traced, and simplified to 0.7 of it. A tower stands alone
+above the houses round it. A level's blocks are made from the level
+below's. Only levels 15 and 16, drawn within 1.1 km, cast shadows, into
+the three cascades the bridges cast into (to 900 m).
 
-**Tiles** (`building::tile` has the format). A building is an outline in
-corners of an eighth of the tolerance, varints, a fan where it is convex
-and its roof's triangles where it is not, its heights and its light; the
-page makes its walls, roof and windows (`building::mesh`), its corners
-shared, each face's normal worked out where it is drawn. The four tiles:
+**Tiles** (`building::tile` has the format, `BLD2`). Each field of every
+building is written before the next, as the roads' tables are: the
+anchor in quanta of the tile's plane, the corners in a frame turned to
+the building's longest wall (its walls then step along an axis), a
+parallelogram as three corners, a building that is the same as in the
+parent tile (level 16's where level 15 simplified nothing away) as a
+reference to it. Roofs' triangles, fade, look and walls are worked out
+when the tile is read. The four blocks:
 
-| Level | Tiles | Buildings | Triangles | Bytes |
-|---|---|---|---|---|
-| 10 | 4 | 2,585 | 115,884 | 0.2 MB |
-| 11 | 16 | 17,524 | 517,980 | 1.0 MB |
-| 12 | 62 | 49,234 | 1,362,772 | 2.5 MB |
-| 13 | 207 | 113,378 | 3,166,160 | 5.7 MB |
-| 14 | 679 | 240,231 | 5,976,341 | 11.4 MB |
-| 15 | 2,340 | 487,745 | 9,723,110 | 20.8 MB |
-| 16 | 8,090 | 487,745 | 11,546,873 | 24.5 MB |
-| all | 11,398 | | 32,409,120 | 66.2 MB |
+| Level | Tiles | Buildings | Of the parent's | Triangles | Bytes |
+|---|---|---|---|---|---|
+| 10 | 4 | 1,270 | | 22,086 | 0.0 MB |
+| 11 | 16 | 8,808 | | 115,653 | 0.2 MB |
+| 12 | 62 | 34,482 | | 423,100 | 0.8 MB |
+| 13 | 207 | 73,166 | | 1,952,703 | 1.9 MB |
+| 14 | 679 | 240,235 | | 6,746,929 | 5.9 MB |
+| 15 | 2,340 | 487,736 | | 10,273,188 | 10.5 MB |
+| 16 | 8,090 | 487,736 | 249,127 | 11,819,686 | 7.6 MB |
+| all | 11,398 | | | 31,353,345 | 26.9 MB |
 
-and the region's 3.6 million buildings would be about seven times that, some 490 MB, the terrain's 230 MB and the roads' 283 MB beside it: most of it levels 15 and 16, which a view fetches only within 1.1 km. The build: one read of the
-map for every block (11 s), each of Microsoft's files (under 10 s), then
-each block's heights (12 to 37 s, most of it the lidar) and tiles (under
-10 s); an edit to the generator, `building::lod` or `mesh`, makes the
-tiles again and nothing else.
+The region's 3.6 million buildings would be 7.3 times that, 197 MB, beside
+the terrain's 230 MB and the roads' 283 MB. It was 66 MB in the first
+format: the anchor as three f32 (5.4 MB of level 16 alone), the light as
+a f32 the page can work out, the roofs' triangles, and level 16 written
+whole. The build: one read of the map for every block (11 s), each of
+Microsoft's files (under 10 s), then each block's heights (the lidar's
+coarser levels only, under 10 s) and tiles (under 15 s); an edit to the
+generator makes the tiles again and nothing else.
 
 **Look.** Walls and roofs of the albedos of T. R. Oke's "Boundary Layer
 Climates" (table 8.2) by kind, varied a quarter either way by `noise` of
@@ -4674,14 +4686,27 @@ panes a storey high and 3 m apart, glass where they are, by kind; lit by
 the sun and the sky and in the shadows as landmarks are.
 
 **At night** the land's light (Night) is, for buildings, the light of
-their footprints by kind. The grid of each tile of roads carries that
-share apart. Within 8 km of the camera, fading out by 12 km, as far as
-blocks are drawn, the buildings send it out of their windows, a block's
-light shared among its buildings by floor area, a share of the panes lit
-by `noise` (`BUILDING_WINDOWS`); and the ground's points leave it out
-where the page draws buildings (`road::grid::BUILDINGS_WORD`). Beyond,
-the ground's points carry it as before, so the satellite's check of the
-totals and the sky's glow are unchanged.
+their footprints by kind, which the grid of each tile of roads carries
+apart. A lit window is as bright as its room behind the glass, lit to
+its standard (`rules::WINDOW_LUMINANCE`: 500 lx for offices, shops and
+schools by EN 12464-1, 300 for industry, 100 for homes by the IES
+handbook; a room's mean reflectance of 0.5; glass of 0.65): 52 cd/m² for
+an office, 10 for a home. Those luminances are scaled for each block so
+that its lit windows send out, as diffuse sources (`π L A`), what the
+land's light gives its buildings: 0.14 in San Francisco's block, 0.19,
+0.26 and 0.28 in the others. The land's light is about a fifth of what
+the standards would light every window with, a third of them lit. So in
+San Francisco a lit office window is 7.2 cd/m², a home's 1.4; seen from
+further than its panes resolve (a pane 2 m wide is two pixels at 670 m,
+a bay of 3 m one at 2 km), a wall is its mean, the lit share (0.35) and
+the glass's share (0.39 for an office) of that: 0.98 cd/m², under the
+2.8 cd/m² the same lumens have as points over the ground. Within 8 km
+of the camera, fading out by 12 km, the windows send it out and the
+ground's points leave it out where the page draws buildings
+(`road::grid::BUILDINGS_WORD`); beyond, the ground's points carry it as
+before, so the satellite's check of the totals and the sky's glow are
+unchanged. A block's total is the land's; a building's is not its own
+footprint's: a tower's many floors send out more, a house's less.
 
 **Tests** (`assets/buildings/buildings_test.rs`): the skyline; Microsoft's
 heights against the map's; each of Palo Alto, Cupertino, Daly City and
@@ -4690,8 +4715,12 @@ detached house the American Community Survey counts (2020-2024, table
 B25024: 25,807 for 16,814, 17,845 for 12,765, 26,343 for 17,711, 21,288
 for 10,584); nothing on water or a runway, every foot on the terrain; the
 Salesforce Tower standing once; every height's basis; the tree's digests
-and budget. Two gallery scenes besides the others that show them:
-`downtown-san-francisco` and `downtown-san-francisco-night`.
+and budget, the four blocks within their share of 200 MB for the region.
+Three gallery scenes besides the others that show them:
+`downtown-san-francisco`, `downtown-san-francisco-night`, and
+`downtown-from-treasure-island`, from where and when Commons' "San
+Francisco from Treasure Island" (The wub, 18 July 2023, CC BY 4.0) was
+taken, to set beside it.
 
 ## Night
 

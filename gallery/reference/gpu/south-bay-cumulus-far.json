@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2131412,
-  "draw_calls": 255,
-  "memory_mib": 358,
+  "triangles": 1827879,
+  "draw_calls": 254,
+  "memory_mib": 339,
   "bytes_written": 175626248,
-  "overdraw": 1.352,
-  "fragment_operations": 6786079442,
+  "overdraw": 1.326,
+  "fragment_operations": 6738160850,
   "shadow_triangles": 127520,
   "shadow_draw_calls": 5,
   "passes": [
@@ -98,8 +98,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 242,
-      "triangles": 2003884,
+      "draw_calls": 241,
+      "triangles": 1700351,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -305,18 +305,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1468,
+      "operations": 1453,
       "texture_reads": 12,
       "coverage": 0.001,
-      "work": 1718.0
+      "work": 1704.0
     },
     {
       "name": "bridges",
       "pass": "scene",
       "operations": 1698,
       "texture_reads": 12,
-      "coverage": 0.063,
-      "work": 1995.0
+      "coverage": 0.037,
+      "work": 1992.0
     },
     {
       "name": "lights",
@@ -369,8 +369,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.09,
-      "screen_gpu_ms": 13.98,
+      "gpu_ms": 7.18,
+      "screen_gpu_ms": 12.41,
       "screen": [
         1920,
         1080
@@ -380,8 +380,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.09,
-      "screen_gpu_ms": 13.97,
+      "gpu_ms": 7.19,
+      "screen_gpu_ms": 12.4,
       "screen": [
         1920,
         1080
