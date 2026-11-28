@@ -8,6 +8,7 @@ path = "lib.rs"
 
 [dependencies]
 geodesy = { path = "../../geodesy" }
+laps = { path = "../../laps" }
 lights = { path = "../../lights" }
 glam = { workspace = true }
 miniz_oxide = { workspace = true }

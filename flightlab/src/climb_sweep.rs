@@ -58,7 +58,7 @@ struct Point {
 fn sweep(ac: &Aircraft, altitude_ft: f64, throttle: f64, speeds: &[f64]) -> Vec<Option<Point>> {
     let height = altitude_ft * FOOT;
     let day = Day { elevation: height - 1000.0, ..Day::STANDARD };
-    let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
+    let threads = laps::parallel::threads();
     let mut out: Vec<(usize, Option<Point>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..threads)
             .map(|k| {

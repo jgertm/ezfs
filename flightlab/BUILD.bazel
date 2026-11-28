@@ -9,6 +9,7 @@ rust_library(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        "//laps",
         "//sim",
         "@crates//:clap",
         "@crates//:glam",
@@ -26,6 +27,7 @@ rust_binary(
     edition = "2024",
     deps = [
         ":flightlab",
+        "//laps",
         "//sim",
         "@crates//:clap",
     ],

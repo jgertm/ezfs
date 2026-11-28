@@ -48,26 +48,13 @@ const KERB: f64 = 1.5;
 const ROADWAY: f64 = 0.7;
 
 pub fn locals(axis: &Axis, returns: &[Return]) -> Vec<Local> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let chunk = returns.len().div_ceil(threads).max(1);
-    std::thread::scope(|scope| {
-        let workers: Vec<_> = returns
-            .chunks(chunk)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|r| {
-                            let (station, offset) = axis.locate(r.lat, r.lon);
-                            Local { station, offset, height: r.height, class: r.class, intensity: r.intensity }
-                        })
-                        .filter(|l| l.offset.abs() <= REACH)
-                        .collect::<Vec<Local>>()
-                })
-            })
-            .collect();
-        workers.into_iter().flat_map(|w| w.join().expect("a worker panicked")).collect()
+    laps::parallel::map(returns, |_, r| {
+        let (station, offset) = axis.locate(r.lat, r.lon);
+        Some(Local { station, offset, height: r.height, class: r.class, intensity: r.intensity }).filter(|l| l.offset.abs() <= REACH)
     })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Returns sorted into stretches `step` long centred on `first`,
@@ -836,15 +823,7 @@ fn dashes(line: &[(f64, f64)]) -> Option<Dashes> {
     }
     // Tens of thousands of periods, each a pass over the line's
     // returns: on every core, each period's statistic its own.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let periods: Vec<(f64, f64)> = std::thread::scope(|scope| {
-        let statistic = &statistic;
-        let folding: Vec<_> = tried
-            .chunks(tried.len().div_ceil(threads).max(1))
-            .map(|chunk| scope.spawn(move || chunk.iter().map(|&period| (period, statistic(period))).collect::<Vec<_>>()))
-            .collect();
-        folding.into_iter().flat_map(|thread| thread.join().expect("a thread of periods")).collect()
-    });
+    let periods: Vec<(f64, f64)> = laps::parallel::map(&tried, |_, &period| (period, statistic(period)));
     let usual = median(periods.iter().map(|p| p.1).collect())?;
     let highest = periods.iter().map(|p| p.1).fold(0.0, f64::max);
     if highest < 8.0 * usual.max(1.0) {

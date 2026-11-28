@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/format", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/radome", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "lights", "modeller", "model", "noise", "paver", "perf", "render", "road", "scene", "server", "session", "sim", "sky", "surveyor", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "building", "clouds", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/format", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/radome", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "modeller", "model", "noise", "paver", "perf", "render", "road", "scene", "server", "session", "sim", "sky", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -35,6 +35,8 @@ naga = { version = "30", features = ["wgsl-in"] }
 # OpenStreetMap extracts (surveyor/).
 osmpbf = "0.3"
 png = "0.18"
+# The build tools' one pool of threads (laps/).
+rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"

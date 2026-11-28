@@ -10,6 +10,7 @@ path = "src/bench.rs"
 [dependencies]
 clap = { workspace = true }
 glam = { workspace = true }
+laps = { path = "../laps" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sim = { path = "../sim" }

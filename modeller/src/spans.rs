@@ -128,40 +128,28 @@ pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: 
     }
 
     // Each piece at each level that holds it: those where its fading
-    // ends at a pixel larger than the level's tolerance. In threads.
-    // A queue the threads take pieces from one at a time: a few long
-    // decks take as long as thousands of short ones.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let made: Vec<std::sync::Mutex<(Vec<DVec3>, BTreeMap<u8, Model>)>> = pieces.iter().map(|_| std::sync::Mutex::new((Vec::new(), BTreeMap::new()))).collect();
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            let (decks, pieces, made, next) = (&decks, &pieces, &made, &next);
-            scope.spawn(move || {
-                loop {
-                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(piece) = pieces.get(n) else { break };
-                    let p = &decks[piece.deck].1;
-                    let mut out = made[n].lock().expect("one thread a piece");
-                    for level in bridges::ROOT_LEVEL..=bridges::LEAF_LEVEL {
-                        let tolerance = bridges::tolerance(level);
-                        if level != bridges::LEAF_LEVEL && (piece.fade[1] as f64) <= tolerance {
-                            continue;
-                        }
-                        // How much of the sky each vertex sees past the deck,
-                        // as the landmarks have it (`landmark::occlusion`).
-                        let model = landmark::occlusion::bake_on(&girder::model_part(&p.bridge, &p.plan, tolerance, piece.window), 1).rounded();
-                        if level == bridges::LEAF_LEVEL {
-                            out.0 = corners(&model.mesh());
-                        }
-                        out.1.insert(level, model);
-                    }
-                }
-            });
+    // ends at a pixel larger than the level's tolerance. One piece at a
+    // time to a thread: a few long decks take as long as thousands of
+    // short ones.
+    let made: Vec<(Vec<DVec3>, BTreeMap<u8, Model>)> = laps::parallel::map_singly(&pieces, |_, piece| {
+        let p = &decks[piece.deck].1;
+        let mut out = (Vec::new(), BTreeMap::new());
+        for level in bridges::ROOT_LEVEL..=bridges::LEAF_LEVEL {
+            let tolerance = bridges::tolerance(level);
+            if level != bridges::LEAF_LEVEL && (piece.fade[1] as f64) <= tolerance {
+                continue;
+            }
+            // How much of the sky each vertex sees past the deck,
+            // as the landmarks have it (`landmark::occlusion`).
+            let model = landmark::occlusion::bake(&girder::model_part(&p.bridge, &p.plan, tolerance, piece.window)).rounded();
+            if level == bridges::LEAF_LEVEL {
+                out.0 = corners(&model.mesh());
+            }
+            out.1.insert(level, model);
         }
+        out
     });
-    for (piece, made) in pieces.iter_mut().zip(made) {
-        let (corners, models) = made.into_inner().expect("no thread panicked");
+    for (piece, (corners, models)) in pieces.iter_mut().zip(made) {
         piece.corners = corners;
         piece.models = models;
     }

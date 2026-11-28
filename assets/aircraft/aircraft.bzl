@@ -244,6 +244,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             # core (flightlab::fitting::outcomes): Bazel is told, so that
             # it does not start as many other tests beside them.
             tags = ["cpu:8"] if src.name.startswith("performance") else [],
+            env = {"FLIGHTSIM_THREADS": "8"} if src.name.startswith("performance") else {},
             deps = [
                 "//flightlab",
                 "//model",

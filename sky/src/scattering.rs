@@ -67,29 +67,9 @@ fn to_ground(r: f64, mu: f64) -> Option<f64> {
     (disc >= 0.0 && mu < 0.0).then(|| (-r * mu - disc.sqrt()).max(0.0))
 }
 
-/// `f` of 0 to n, in order, over the machine's threads.
+/// `f` of 0 to n, in order, over the tool's threads (`laps::parallel`).
 fn parallel<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(1, |t| t.get()).min(16).min(n.max(1));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut out: Vec<(usize, T)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if i >= n {
-                            return done;
-                        }
-                        done.push((i, f(i)));
-                    }
-                })
-            })
-            .collect();
-        workers.into_iter().flat_map(|w| w.join().expect("a worker")).collect()
-    });
-    out.sort_by_key(|(i, _)| *i);
-    out.into_iter().map(|(_, t)| t).collect()
+    laps::parallel::map_range(n, f)
 }
 
 /// The atmosphere of a medium, ready to integrate light through.

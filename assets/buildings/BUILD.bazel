@@ -69,6 +69,8 @@ rust_test(
         "//assets/terrain",
     ],
     edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"FLIGHTSIM_THREADS": "8"},
     tags = ["cpu:8"],
     deps = [
         "//building",

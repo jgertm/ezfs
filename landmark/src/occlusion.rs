@@ -46,14 +46,10 @@ const LIFT: f32 = 0.002;
 
 /// The model with how much of the sky each vertex sees past the model
 /// itself in each ring's `sky`, which replaces the `light` the
-/// generator gave it.
+/// generator gave it. On the tool's threads (`laps::parallel`), with
+/// whatever else they are given; the result does not depend on how
+/// many there are.
 pub fn bake(model: &Model) -> Model {
-    bake_on(model, std::thread::available_parallelism().map_or(1, |n| n.get()).min(32))
-}
-
-/// `bake` on `threads` threads: one, for whoever bakes many models at
-/// once on threads of its own. The result does not depend on how many.
-pub fn bake_on(model: &Model, threads: usize) -> Model {
     let mesh = model.mesh();
     let up = (geodesy::local(model.origin).frame * DVec3::NEG_Z).as_vec3();
     let triangles: Vec<[Vec3; 3]> =
@@ -82,24 +78,7 @@ pub fn bake_on(model: &Model, threads: usize) -> Model {
         let vertex = &mesh.vertices[distinct[n] as usize];
         sky_seen(&bvh, &triangles, vertex.position, vertex.normal, up, &directions)
     };
-    let chunk = distinct.len().div_ceil(threads.max(1)).max(1);
-    let mut of_distinct = vec![1.0f32; distinct.len()];
-    if threads <= 1 {
-        for (i, value) in of_distinct.iter_mut().enumerate() {
-            *value = seen(i);
-        }
-    } else {
-        std::thread::scope(|scope| {
-            for (n, part) in of_distinct.chunks_mut(chunk).enumerate() {
-                let seen = &seen;
-                scope.spawn(move || {
-                    for (i, value) in part.iter_mut().enumerate() {
-                        *value = seen(n * chunk + i);
-                    }
-                });
-            }
-        });
-    }
+    let of_distinct = laps::parallel::map_range(distinct.len(), seen);
     let sky: Vec<f32> = which.iter().map(|&n| of_distinct[n as usize]).collect();
     // The mesh's vertices are the rings' in order: `Model::mesh`.
     let mut baked = model.clone();

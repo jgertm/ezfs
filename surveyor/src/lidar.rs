@@ -158,9 +158,9 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
 /// What `take` adds for the points of a file, in the file's order.
 ///
 /// A COPC file is an octree of chunks, each compressed by itself: only
-/// the chunks whose boxes `wanted` passes are read, on `CHUNK_THREADS`
-/// threads that take them one at a time from a queue, chunks being of
-/// very different sizes; each chunk's returns are kept by themselves
+/// the chunks whose boxes `wanted` passes are read, on the tool's
+/// threads (`laps::parallel`), one at a time, chunks being of very
+/// different sizes; each chunk's returns are kept by themselves
 /// and put together in the order the chunks are in the file, which is
 /// the order reading the whole file gives them in. Any other LAS or
 /// LAZ file is read whole, on one thread.
@@ -196,46 +196,39 @@ fn taken(
         .collect();
     chunks.sort_by_key(|entry| entry.offset);
     let read_chunk = |entry: &las::copc::Entry| -> Result<Vec<Return>, String> {
-        READER.with_borrow_mut(|held| {
-            // A reader a thread, kept from chunk to chunk of a file.
-            if held.as_ref().is_none_or(|(of, _)| of != path) {
-                *held = Some((path.to_path_buf(), las::CopcReader::from_path(path).map_err(|e| describe(&e))?));
-            }
-            let (_, reader) = held.as_mut().expect("just made");
+        READERS.with_borrow_mut(|held| {
+            // A reader a thread for each of the last few files it read
+            // chunks of: a thread goes on to another file's chunks when
+            // it comes free.
+            let at = match held.iter().position(|(of, _)| of == path) {
+                Some(at) => at,
+                None => {
+                    if held.len() == READERS_KEPT {
+                        held.remove(0);
+                    }
+                    held.push((path.to_path_buf(), las::CopcReader::from_path(path).map_err(|e| describe(&e))?));
+                    held.len() - 1
+                }
+            };
             let mut returns = Vec::new();
-            take(&reader.read_entry(entry).map_err(|e| describe(&e))?, &mut returns)?;
+            take(&held[at].1.read_entry(entry).map_err(|e| describe(&e))?, &mut returns)?;
             Ok(returns)
         })
     };
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let read: Vec<std::sync::Mutex<Option<Result<Vec<Return>, String>>>> = chunks.iter().map(|_| std::sync::Mutex::new(None)).collect();
-    std::thread::scope(|scope| {
-        for _ in 0..CHUNK_THREADS.min(chunks.len()) {
-            let (read_chunk, chunks, read, next) = (&read_chunk, &chunks, &read, &next);
-            scope.spawn(move || {
-                loop {
-                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(chunk) = chunks.get(n) else { break };
-                    *read[n].lock().expect("one thread a chunk") = Some(read_chunk(chunk));
-                }
-            });
-        }
-    });
     let mut returns = Vec::new();
-    for chunk in read {
-        returns.append(&mut chunk.into_inner().expect("no reader panicked").expect("every chunk was read")?);
+    for chunk in laps::parallel::map_singly(&chunks, |_, entry| read_chunk(entry)) {
+        returns.append(&mut chunk?);
     }
     Ok(returns)
 }
 
 thread_local! {
-    /// The file a thread is reading chunks of, and its reader.
-    static READER: std::cell::RefCell<Option<(PathBuf, las::CopcReader<'static, std::io::BufReader<std::fs::File>>)>> = const { std::cell::RefCell::new(None) };
+    /// The files a thread has read chunks of lately, and their readers.
+    static READERS: std::cell::RefCell<Vec<(PathBuf, las::CopcReader<'static, std::io::BufReader<std::fs::File>>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The threads one file's chunks are read on. Files are read at once
-/// too, a thread each (`near`).
-const CHUNK_THREADS: usize = 8;
+/// How many files' readers a thread keeps open.
+const READERS_KEPT: usize = 4;
 
 /// The returns of a survey's files within `reach` metres of `line`, a
 /// line of WGS 84 positions close enough together to be straight
@@ -255,14 +248,9 @@ fn about(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool, geoid18:
     let bounds = Bounds { south, west, north, east }.grown(0.1);
     let geoid18 = &source::load(geoid18, bounds)?.ok_or(format!("{}: does not reach the survey", geoid18.display()))?;
 
-    // A file is a few seconds of decompression: one thread each.
-    let files: Vec<Result<_, String>> = std::thread::scope(|scope| {
-        let threads: Vec<_> = paths
-            .iter()
-            .map(|path| scope.spawn(move || read(path, line, reach, strip, geoid18)))
-            .collect();
-        threads.into_iter().map(|t| t.join().expect("a reader panicked")).collect()
-    });
+    // A file is a few seconds of decompression, its chunks shared out
+    // over the threads with every other file's (`taken`).
+    let files: Vec<Result<_, String>> = laps::parallel::map_singly(paths, |_, path| read(path, line, reach, strip, geoid18));
     let mut survey: Option<Survey> = None;
     for (file, path) in files.into_iter().zip(paths) {
         let (crs, adjustment, mut returns) = file?;
@@ -403,10 +391,7 @@ fn selected_to(
         let returns = taken(path, &header, &near, &take, spacing)?;
         Ok((name, crs.adjustment, returns, covers))
     };
-    let files: Vec<Result<_, String>> = std::thread::scope(|scope| {
-        let threads: Vec<_> = paths.iter().map(|path| scope.spawn(move || read(path))).collect();
-        threads.into_iter().map(|t| t.join().expect("a reader panicked")).collect()
-    });
+    let files: Vec<Result<_, String>> = laps::parallel::map_singly(paths, |_, path| read(path));
     let mut survey: Option<Survey> = None;
     let mut covered = Vec::new();
     for (file, path) in files.into_iter().zip(paths) {

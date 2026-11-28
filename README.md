@@ -1268,6 +1268,41 @@ third of their time to that on 2026-11-28. Nothing is compiled or made
 here outside the queue. A timing run (`test --config=bench`) skips the
 queue by itself: it waits on a worker of its own.
 
+## Threads
+
+Every pool of every build tool is one, `laps::parallel`: rayon's pool,
+made once, of `FLIGHTSIM_THREADS` threads, or of every core when the
+variable is not set, as it is not for the build's actions. Work shared
+out from inside work already shared out (the lidar's chunks inside its
+files, the occlusion baker inside a bridge's decks, a block's buildings
+inside its tiles) goes on the same threads, which take it as they come
+free; nothing starts threads of its own. Before, some tools took every
+core again inside each of their threads: an uncached regional rebuild
+peaked at 3,220 threads and a load of 189 on 40 cores, one
+`modeller_buildings` at 736 threads. The results do not depend on how
+many threads there are: every regional file was the same, byte for
+byte, at 4, 8, 16 and 40 threads, and before and after the change.
+
+A test that tells Bazel it takes N cores (`tags = ["cpu:N"]`) gives its
+pool as many: `env = {"FLIGHTSIM_THREADS": "N"}`.
+
+The build's actions do not declare their cores. Tried on 2026-11-28
+with each step's number from how it scales alone, an uncached regional
+rebuild took 191 s, against 179 s with every tool on every core and 182
+s with this pool and nothing declared. The rebuild is as long as its
+critical path (the regional extracts, the Dumbarton, the bridges'
+survey, the bridges, the roads, the buildings' tiles), and Bazel, not
+knowing it, started the steps beside it first: the Dumbarton waited 33
+s for its 16 cores. How each step of the path scales alone, on 40 cores,
+wall seconds:
+
+| Step | 4 threads | 8 | 16 | 40 |
+|---|---|---|---|---|
+| Cutting the regional extracts | 19 | 10 | 12 | 11 |
+| Measuring the Dumbarton | 32 | 19 | 13 | 11 |
+| Finding the bridges | 40 | 25 | 20 | 17 |
+| Making the bridges | 157 | 90 | 56 | 41 |
+
 ## Profiling the build
 
 What is slow in a build or a test run is found, not guessed at.

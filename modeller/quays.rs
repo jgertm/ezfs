@@ -173,7 +173,7 @@ fn make(s: &Survey, f: &Frame, kind: Kind, tolerance: f64) -> Result<PlacedLevel
             }
         }
     }
-    let mut model = landmark_format::occlusion::bake_on(&model, 1);
+    let mut model = landmark_format::occlusion::bake(&model);
     model.origin = p.origin();
     Ok(PlacedLevel { model, placements })
 }

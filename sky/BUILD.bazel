@@ -13,6 +13,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
+        "//laps",
         "//sim",
         "@crates//:glam",
         "@crates//:serde",
@@ -87,6 +88,7 @@ rust_test(
     ],
     edition = "2024",
     env = {
+        "FLIGHTSIM_THREADS": "16",
         "CIE": "$(rootpath @sky_data//:cie_1931)",
         "OZONE": "$(rootpath @sky_data//:ozone)",
         "SUN": "$(rootpath @sky_data//:tsis1_hsrs)",

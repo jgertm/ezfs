@@ -133,6 +133,8 @@ rust_test(
     name = "shore_test",
     size = "small",
     # Its tiles are read on every core.
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"FLIGHTSIM_THREADS": "8"},
     tags = ["cpu:8"],
     srcs = ["shore_test.rs"],
     data = [

@@ -8,6 +8,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
+        "//laps",
         "//lights",
         "//road",
         "//scene",

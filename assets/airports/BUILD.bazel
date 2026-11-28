@@ -112,6 +112,8 @@ rust_test(
     name = "kpao_pavement_test",
     size = "small",
     # Its point checks run on every core.
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"FLIGHTSIM_THREADS": "8"},
     tags = ["cpu:8"],
     srcs = ["kpao_pavement_test.rs"],
     data = [

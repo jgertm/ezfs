@@ -645,6 +645,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "glam",
+ "laps",
  "serde",
  "serde_json",
  "sim",
@@ -1058,6 +1059,7 @@ dependencies = [
  "earcutr",
  "geodesy",
  "glam",
+ "laps",
  "lights",
  "miniz_oxide 0.9.1",
  "scene",
@@ -1073,6 +1075,7 @@ version = "0.1.0"
 dependencies = [
  "geodesy",
  "glam",
+ "laps",
  "lights",
  "miniz_oxide 0.9.1",
  "scene",
@@ -1080,6 +1083,13 @@ dependencies = [
  "serde_json",
  "sha2",
  "terrain",
+]
+
+[[package]]
+name = "laps"
+version = "0.1.0"
+dependencies = [
+ "rayon",
 ]
 
 [[package]]
@@ -1912,6 +1922,7 @@ dependencies = [
  "clap",
  "geodesy",
  "glam",
+ "laps",
  "miniz_oxide 0.9.1",
  "serde",
  "serde_json",

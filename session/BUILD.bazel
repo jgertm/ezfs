@@ -35,6 +35,8 @@ rust_test(
         "//assets/aircraft/pc21:flight",
     ],
     edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"FLIGHTSIM_THREADS": "8"},
     tags = ["cpu:8"],
     deps = [
         ":session",

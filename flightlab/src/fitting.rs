@@ -81,7 +81,7 @@ impl Outcome {
 /// Measures every check that `keep` passes, several at a time.
 pub fn outcomes(ac: &Aircraft, checks: &[Check], flown: bool, keep: impl Fn(&Check) -> bool) -> Vec<Outcome> {
     let chosen: Vec<&Check> = checks.iter().filter(|c| keep(c)).collect();
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(chosen.len().max(1));
+    let threads = laps::parallel::threads().min(chosen.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(vec![None; chosen.len()]);
     std::thread::scope(|scope| {

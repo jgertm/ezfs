@@ -45,10 +45,7 @@ fn main() -> Result<(), String> {
         return Err("radome levels need matching paths and increasing tolerances".into());
     }
     let levels = laps::parallel::map(&args.tolerances, |i, &tolerance| -> Result<_, String> {
-        let model = occlusion::bake_on(
-            &radome::model(s.plan, s.ground, s.dimensions, tolerance)?,
-            1,
-        );
+        let model = occlusion::bake(&radome::model(s.plan, s.ground, s.dimensions, tolerance)?);
         let bytes = model.encode();
         fs::write(&args.out[i], &bytes).map_err(|e| e.to_string())?;
         Ok(Level {
