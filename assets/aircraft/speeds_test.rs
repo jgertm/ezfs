@@ -5,11 +5,15 @@
 //! - every speed: one of each kind, of a known provenance (published,
 //!   reported, by rule, from the model); one with `compare` within its
 //!   tolerance of that other source's figure.
-//! - best climb (Vy): within 10 % of the speed at which the model climbs
-//!   fastest, at full throttle, flaps up, at sea level on a standard day
-//!   and its reference loading (`measure::best_climb`). The curve of
-//!   climb against speed is flat at its top, so that a few knots either
-//!   way cost little. A Vy from the model is that speed, to the knot.
+//! - best climb (Vy): flown at it, the model climbs within 2 % of the
+//!   fastest it climbs at any speed, at full throttle, flaps up, at sea
+//!   level on a standard day and its reference loading
+//!   (`measure::best_climb`). The curve of climb against speed is flat
+//!   at its top, so that the speed of the fastest climb is ill
+//!   determined and a few knots either way cost little: what a pilot
+//!   flying the handbook's Vy must get is the climb, and that is what is
+//!   held. A Vy from the model is the speed of its fastest climb, to
+//!   the knot.
 //! - rotation (Vr): no less than the model's stall with the flap the
 //!   speed is flown with, as 14 CFR 23.51(a) has it (VR not less than
 //!   VS1), and no more than 1.3 times it.
@@ -212,9 +216,19 @@ fn agrees(entry: &Value, f: &Flown) -> Findings {
             .map(|(speed, rate)| (speed / KNOT, rate / FEET_PER_MINUTE))
             .expect("a climb that trims");
         let modelled = speed_provenance(entry, "best_climb") == "model";
+        let at_vy = day.earth(|earth| {
+            let t = measure::climb(&f.ac, earth, height, published * KNOT, 1.0, 0.0);
+            t.converged.then(|| measure::rate_of_climb(&t) / FEET_PER_MINUTE)
+        });
         findings.check(
-            if modelled { (published - best).abs() <= 1.0 } else { (published - best).abs() <= 0.10 * best },
-            format!("{}: Vy {:.0} {} is {published:.1} KCAS; the model climbs fastest at {best:.0} KEAS, {rate:.0} ft/min", f.id, vy.low, vy.unit),
+            if modelled { (published - best).abs() <= 1.0 } else { at_vy.is_some_and(|at_vy| at_vy >= 0.98 * rate) },
+            format!(
+                "{}: Vy {:.0} {} is {published:.1} KCAS, where the model climbs at {} ft/min; it climbs fastest at {best:.0} KEAS, {rate:.0} ft/min",
+                f.id,
+                vy.low,
+                vy.unit,
+                at_vy.map_or("no trimmed climb,".into(), |r| format!("{r:.0}")),
+            ),
         );
         let rotation = f.calibrated(&vr.unit, vr.low, 0.0);
         let margin = rotation / stall_takeoff;

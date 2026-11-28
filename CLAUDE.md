@@ -76,7 +76,11 @@ slow.
 - One build or test runs at a time on this machine, whichever checkout
   or agent starts it: `tools/bazel` queues `build`, `test` and
   `coverage` on one lock and says whose build it waits for. Give a
-  `timeout` room for the wait, and do not go round the queue.
+  `timeout` room for the wait. Only a run whose work is on the GPU
+  worker goes round it, with `FLIGHTSIM_NO_QUEUE=1`: a gallery draw or
+  a browser test whose targets a queued build has just built in the
+  same checkout, so that nothing is compiled or made here outside the
+  queue. A timing run (`test --config=bench`) skips it by itself.
 - The gallery and the browser tests draw with the renderer of
   `--//gallery:renderer` (`--renderer`): `gpu`, the default, Chrome on an
   RTX 30-series card rented from vast.ai through Bazel's remote execution, or

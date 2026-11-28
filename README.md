@@ -1260,8 +1260,13 @@ every 15 s whose it waits for, and then has the machine to itself. The
 tools and the tests use every core there is, so two builds at once
 each took twice as long, and tests timed out for it. Queries and `run`
 do not wait. A `timeout` around a build covers its wait in the queue.
-`FLIGHTSIM_NO_QUEUE=1` goes round it, for a person who knows the
-machine is theirs.
+`FLIGHTSIM_NO_QUEUE=1` goes round it: for a run whose work is on the GPU
+worker and whose targets a queued build has just built in the same
+checkout (a gallery draw, a browser test), which would otherwise hold
+the machine for minutes while using none of it; three agents lost a
+third of their time to that on 2026-11-28. Nothing is compiled or made
+here outside the queue. A timing run (`test --config=bench`) skips the
+queue by itself: it waits on a worker of its own.
 
 ## Profiling the build
 

@@ -50,11 +50,21 @@ esac
 # test or coverage run waits here for the one before it, saying whose
 # it waits for, and then runs alone. Queries, `run` (which may be a
 # server that never ends) and everything else do not wait.
-# FLIGHTSIM_NO_QUEUE=1 skips the queue.
+# FLIGHTSIM_NO_QUEUE=1 skips the queue: for a run whose work is on the
+# GPU worker and whose targets a queued build has already built here (a
+# gallery draw, a browser test), which would hold the machine for
+# minutes while using none of it. So does a timing run
+# (`test --config=bench`): it goes to a worker of its own, one at a
+# time, and waits there.
 queued=0
 case $command in
   build | test | coverage) [[ -n ${FLIGHTSIM_NO_QUEUE:-} ]] || queued=1 ;;
 esac
+if [[ $command == test ]]; then
+  for arg in "${rest[@]}"; do
+    [[ $arg == --config=bench ]] && queued=0
+  done
+fi
 
 # Runs Bazel: in the queue if `queued`, in this process's place if not.
 run_bazel() {
