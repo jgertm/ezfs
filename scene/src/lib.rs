@@ -64,6 +64,14 @@ pub use volume::{Obb, Volume};
 /// and the bridges choose their levels by it.
 pub const FLAT_ENOUGH: f64 = 1.0;
 
+/// The lowest any surface is, m above the WGS 84 ellipsoid: the shore of
+/// the Dead Sea, about 430 m below sea level, the lowest dry land, with
+/// the EGM2008 geoid at most 107 m below the ellipsoid anywhere (south
+/// of India). Below sea level elsewhere there is only water, at sea
+/// level. What the horizon and the shadows' sweep take the ground to go
+/// no lower than.
+pub const LOWEST: f64 = -430.0 - 107.0;
+
 /// A part whose thickness comes to less than this share of a pixel is
 /// not drawn. Mirrored in `render/shaders/landmark.wgsl`.
 pub const GONE: f64 = 1.0 / 16.0;

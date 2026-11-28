@@ -20,11 +20,8 @@ use render::shadow::{self, CASCADES};
 use scene::{Cull, Eye, Sweep, View};
 use sim::geodesy;
 
-/// The lowest any surface is, m above the ellipsoid: the shore of the
-/// Dead Sea, about 430 m below sea level, the lowest dry land, and the
-/// EGM2008 geoid at most 107 m below the ellipsoid anywhere (south of
-/// India). Below sea level elsewhere there is only water, at sea level.
-pub const LOWEST: f64 = -430.0 - 107.0;
+/// The lowest a shadow can be received: `scene::LOWEST`.
+use scene::LOWEST;
 
 /// What the renderer adds to a caster's sphere when it tests it against
 /// a cascade, in texels (`prepare_casters` in render/src/gpu.rs), and a

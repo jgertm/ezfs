@@ -12,6 +12,7 @@
 use geodesy::WGS84;
 use glam::{DQuat, DVec3};
 
+use crate::LOWEST;
 use crate::volume::Volume;
 
 /// What a camera sees, for deciding what to draw.
@@ -188,18 +189,61 @@ impl View {
     }
 }
 
-/// Whether some of a sphere is this side of the horizon seen from `eye`:
-/// nearer than the eye's horizon plus the distance from which the top of
-/// the sphere could peek over it. The earth is taken at its smallest
-/// radius, to err on the side of drawing. Right from the ground to orbit:
-/// below the smallest radius the reach is nothing, and far out it is all
-/// of the earth's near side.
-/// `distance` is from the eye to the volume's centre.
+/// Whether some of a sphere could be this side of the horizon seen from
+/// `eye`, `distance` from its centre: whether the line from the eye to
+/// some point of it can pass over the earth.
+///
+/// The earth is taken as a ball about its centre inside everything such
+/// a line could meet: the smallest the WGS 84 ellipsoid is over the
+/// stretch of the earth the line passes over, which is between the
+/// directions of the eye and of the sphere seen from the earth's centre
+/// (`smallest_radius`), less the depth of the lowest ground there is
+/// (`LOWEST`). A line passes over that ball only if the sphere is no
+/// farther than the eye's horizon plus the distance from which the
+/// sphere's top could peek over it. So it errs on the side of drawing at
+/// any latitude, from the ground to orbit: under the ball's surface the
+/// reach is nothing, and far out it is all of the near side. The page
+/// draws the ground without refraction, so the horizon is the geometric
+/// one; and a coarse tile's chord sags under the curve it spans, but
+/// where it is drawn its samples are a few pixels apart, which is
+/// centimetres of sag at the horizon, well inside the ground's depth
+/// below the ellipsoid that the ball allows for nearly everywhere.
 fn this_side_of_the_horizon(eye: DVec3, distance: f64, volume: &Volume) -> bool {
-    let earth = WGS84.a * (1.0 - WGS84.f);
+    let earth = smallest_radius(eye, volume.centre, volume.radius) + LOWEST;
     let reach = |from_centre: f64| (from_centre * from_centre - earth * earth).max(0.0).sqrt();
     let top = volume.centre.length() + volume.radius;
     distance - volume.radius <= reach(eye.length()) + reach(top)
+}
+
+/// The smallest the WGS 84 ellipsoid's radius is over the stretch of the
+/// earth a line from `eye` to some point within `radius` of `centre`
+/// passes over: at the highest latitude, north or south, of the great
+/// circle's arc between the two as seen from the earth's centre, and
+/// further by the angle the sphere spans from there. The line goes from
+/// the eye's direction to the point's and no further round, so nothing
+/// outside that stretch is under it.
+fn smallest_radius(eye: DVec3, centre: DVec3, radius: f64) -> f64 {
+    let (major, minor) = (WGS84.a, WGS84.a * (1.0 - WGS84.f));
+    let at_latitude = |latitude: f64| {
+        let sin2 = latitude.sin().powi(2);
+        1.0 / ((1.0 - sin2) / (major * major) + sin2 / (minor * minor)).sqrt()
+    };
+    let (u, v) = (eye.normalize_or(DVec3::Z), centre.normalize_or(DVec3::Z));
+    let mut highest = u.z.abs().max(v.z.abs());
+    let normal = u.cross(v);
+    if normal.length() > 1e-12 {
+        let normal = normal.normalize();
+        // The great circle's highest point, and its lowest: on the arc
+        // between u and v if each is on the near side of both ends.
+        let top = (DVec3::Z - normal * normal.z).normalize_or_zero();
+        for w in [top, -top] {
+            if u.cross(w).dot(normal) >= 0.0 && w.cross(v).dot(normal) >= 0.0 {
+                highest = highest.max(w.z.abs());
+            }
+        }
+    }
+    let spread = (radius / centre.length().max(radius)).clamp(0.0, 1.0).asin();
+    at_latitude((highest.clamp(0.0, 1.0).asin() + spread).min(std::f64::consts::FRAC_PI_2))
 }
 
 #[cfg(test)]
@@ -238,30 +282,60 @@ mod tests {
 
     #[test]
     fn the_horizon_hides_what_is_beyond_it_from_the_ground_to_orbit() {
-        // About the pole, where the earth's radius is the smallest it is
-        // taken at. From 2 m up, a point on the ground 20 km off is
-        // hidden and a mountain top there is not.
-        let from = at(90.0, 0.0, 2.0);
-        let view = View { cull: Cull::All, horizon: Some(from), eye: from, focal: 1000.0 };
-        assert!(!view.sees(&Volume::sphere(at(89.82, 0.0, 0.0), 1.0)));
-        assert!(view.sees(&Volume::sphere(at(89.82, 0.0, 50.0), 1.0)));
-        // From 100 km up the horizon is 1130 km off.
+        // The ground is taken to be as low as the Dead Sea's shore: from
+        // 2 m up, the horizon is 83 km off, and a point on the ground
+        // peeks over it from 83 km more, or a little more where the
+        // ellipsoid there stands higher than at the eye.
+        for (lat, lon) in [(90.0, 0.0), (37.0, -122.0), (0.0, 179.9), (-60.0, 30.0)] {
+            let from = at(lat, lon, 2.0);
+            let view = View { cull: Cull::All, horizon: Some(from), eye: from, focal: 1000.0 };
+            // 150 km and 230 km along the earth, towards the equator or
+            // east.
+            let along = |km: f64, east: bool| {
+                let degrees = km / 111.2;
+                if east {
+                    let g = geodesy::from_ecef(from);
+                    at(lat.clamp(-89.0, 89.0), g.lon.to_degrees() + degrees / g.lat.cos().max(0.017), 0.0)
+                } else if lat > 0.0 {
+                    at(lat - degrees, lon, 0.0)
+                } else {
+                    at(lat + degrees, lon, 0.0)
+                }
+            };
+            for east in [false, true] {
+                if lat == 90.0 && east {
+                    continue;
+                }
+                assert!(view.sees(&Volume::sphere(along(150.0, east), 1.0)), "{lat} {lon} {east}");
+                assert!(!view.sees(&Volume::sphere(along(230.0, east), 1.0)), "{lat} {lon} {east}");
+                // A mountain top 3 km up there is seen.
+                let top = along(230.0, east);
+                assert!(view.sees(&Volume::sphere(top + top.normalize() * 3000.0, 1.0)), "{lat} {lon} {east}");
+            }
+        }
+        // From 100 km up the horizon is 1130 km off, and more.
         let high = at(90.0, 0.0, 100_000.0);
-        let view = View { horizon: Some(high), ..view };
+        let view = View { cull: Cull::All, horizon: Some(high), eye: high, focal: 1000.0 };
         assert!(view.sees(&Volume::sphere(at(81.0, 0.0, 0.0), 1.0)));
-        assert!(!view.sees(&Volume::sphere(at(79.0, 0.0, 0.0), 1.0)));
-        // From the moon's distance, the near side: as far as the equator,
-        // where the earth is wider than it is taken to be.
+        assert!(!view.sees(&Volume::sphere(at(78.0, 0.0, 0.0), 1.0)));
+        // From the moon's distance, the near side.
         let far = at(90.0, 0.0, 384_000_000.0);
         let view = View { horizon: Some(far), ..view };
         assert!(view.sees(&Volume::sphere(at(1.0, 58.0, 0.0), 1.0)));
         assert!(!view.sees(&Volume::sphere(at(-10.0, 58.0, 0.0), 1.0)));
-        // Elsewhere the earth is wider than its smallest radius, and the
-        // test errs towards drawing: from 2 m up over the bay, ground
-        // 300 km off is not hidden.
-        let bay = at(37.0, -122.0, 2.0);
-        let view = View { horizon: Some(bay), ..view };
-        assert!(view.sees(&Volume::sphere(at(39.7, -122.0, 0.0), 1.0)));
+        // Whatever the line passes over, the ball is inside the earth: no
+        // point of the ellipsoid less `LOWEST` on the way is under it.
+        let eye = at(37.0, -122.0, 10_000.0);
+        for target in [at(40.0, -110.0, 0.0), at(-20.0, 100.0, 0.0), at(80.0, 60.0, 0.0), at(37.0, 58.0, 0.0)] {
+            let ball = smallest_radius(eye, target, 0.0) + LOWEST;
+            for n in 0..=100 {
+                // The ellipsoid's radius under the line, less `LOWEST`.
+                let d = eye.lerp(target, n as f64 / 100.0).normalize();
+                let (a, b) = (WGS84.a, WGS84.a * (1.0 - WGS84.f));
+                let ground = 1.0 / ((d.x * d.x + d.y * d.y) / (a * a) + d.z * d.z / (b * b)).sqrt() + LOWEST;
+                assert!(ball <= ground + 1e-6, "{ball} over {ground}");
+            }
+        }
     }
 
     #[test]
