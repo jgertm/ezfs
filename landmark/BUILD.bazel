@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 rust_library(
     name = "landmark",
@@ -35,4 +35,21 @@ filegroup(
     name = "format_sources",
     srcs = ["src/index.rs", "src/mesh.rs", "src/occlusion.rs", "src/plan.rs"],
     visibility = ["//landmark/format:__pkg__"],
+)
+
+# What choosing the landmarks costs a frame: the page's list and ten
+# thousand made up, walked as a tree and tested one by one. Printed, by
+# hand (traversal_bench.rs says how).
+rust_binary(
+    name = "traversal_bench",
+    srcs = ["traversal_bench.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":landmark",
+        "//geodesy",
+        "//scene",
+        "@crates//:clap",
+        "@crates//:glam",
+    ],
 )
