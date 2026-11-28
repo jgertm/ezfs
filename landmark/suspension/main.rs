@@ -1,6 +1,9 @@
 //! Measure stepped tower sections from mapped building parts. The deck
 //! and all cable endpoints share one ECEF tangent frame.
 mod braced;
+mod frame;
+use frame::footprint_centre;
+mod self_anchored;
 use clap::Parser;
 use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
@@ -34,6 +37,8 @@ struct Args {
     positions: PathBuf,
     #[arg(long)]
     ownership: PathBuf,
+    #[arg(long)]
+    summary: Option<PathBuf>,
     #[arg(long, value_delimiter = ',')]
     out: Vec<PathBuf>,
     #[arg(long, value_delimiter = ',')]
@@ -161,13 +166,23 @@ fn survey(map: &Extract, profile: Profile, d: &Dimensions) -> Result<Bridge, Str
             .iter()
             .map(|&(a, b)| plan.of(earth(a, b, 0.)).truncate().distance(centre))
             .fold(0., f64::max);
-        let footprint: Vec<_> = outline.iter().map(|&(lat, lon)| plan.of(earth(lat, lon, 0.)).truncate().to_array()).collect();
+        let footprint: Vec<_> = outline
+            .iter()
+            .map(|&(lat, lon)| plan.of(earth(lat, lon, 0.)).truncate().to_array())
+            .collect();
         let mut parts = vec![];
         for w in &map.ways {
-            if w.tags.contains_key("building:part") && w.nodes.len() > 3 && w.nodes.first() == w.nodes.last() {
+            if w.tags.contains_key("building:part")
+                && w.nodes.len() > 3
+                && w.nodes.first() == w.nodes.last()
+            {
                 let p = line(w.id)?;
-                let vertices = &p[..p.len()-1];
-                let centre = vertices.iter().map(|&(lat,lon)| plan.of(earth(lat,lon,0.)).truncate()).sum::<DVec2>() / vertices.len() as f64;
+                let vertices = &p[..p.len() - 1];
+                let centre = vertices
+                    .iter()
+                    .map(|&(lat, lon)| plan.of(earth(lat, lon, 0.)).truncate())
+                    .sum::<DVec2>()
+                    / vertices.len() as f64;
                 if landmark::airport::inside(&footprint, centre) {
                     bridge.osm_ways.insert(w.id);
                 }
@@ -447,9 +462,12 @@ fn main() -> Result<(), String> {
         Stepped(Dimensions),
         #[serde(rename = "cross_braced")]
         Braced(braced::Design),
+        #[serde(rename = "self_anchored")]
+        SelfAnchored(self_anchored::Design),
     }
     let design: Design = serde_json::from_str(&read(&args.data)?).map_err(|e| e.to_string())?;
     match design {
+        Design::SelfAnchored(d) => self_anchored::build(args, map, d),
         Design::Braced(d) => braced::build(args, map, d),
         Design::Stepped(d) => stepped(args, map, d),
     }

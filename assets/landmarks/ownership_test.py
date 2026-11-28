@@ -17,7 +17,8 @@ class OwnershipTest(unittest.TestCase):
         self.assertEqual(ownership("cow_palace")["osm_ways"], [29397734])
         self.assertEqual(ownership("pier80")["osm_ways"], [24311406, 288651147])
         self.assertEqual(ownership("kgo"), {"osm_ways": [], "osm_relations": []})
-        self.assertEqual(ownership("bay_west")["osm_ways"], [432712476, 432712479])
+        self.assertEqual(ownership("bay_west")["osm_ways"], [236374789, *range(432712476, 432712480)])
+        self.assertEqual(ownership("bay_east")["osm_ways"], [237735191])
         self.assertTrue({1329971884, 1330832681} < set(ownership("golden_gate")["osm_ways"]))
         self.assertIn(42127704, ownership("dumbarton")["osm_ways"])
 

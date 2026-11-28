@@ -115,6 +115,7 @@ landmark_index(
         ":pier80",
         ":golden_gate",
         ":bay_west",
+        ":bay_east",
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
         "//assets/airports:ksql",
@@ -131,7 +132,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":golden_gate_positions", ":bay_west_positions"],
+    positions = [":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
     bounds = [
         "36.5625",
         "-123.046875",
@@ -347,6 +348,7 @@ rust_test(
 suspension_bridge(
     name = "bay_west",
     data = "bay_west.json",
+    report_sources = True,
     map = "//assets/bridges:bay_bridge_map",
     profile = "//assets/bridges:bay_west_profile",
 )
@@ -355,6 +357,26 @@ filegroup(
     name = "bay_west_positions",
     srcs = [":bay_west"],
     output_group = "positions",
+)
+
+suspension_bridge(
+    name = "bay_east",
+    data = "//assets/bridges:bay_east.json",
+    map = "//assets/bridges:bay_bridge_map",
+    profile = "//assets/bridges:bay_east_profile",
+    report_sources = True,
+)
+
+filegroup(
+    name = "bay_east_positions",
+    srcs = [":bay_east"],
+    output_group = "positions",
+)
+
+filegroup(
+    name = "bay_structures",
+    srcs = [":bay_west", ":bay_east"],
+    output_group = "structures",
 )
 
 rust_test(

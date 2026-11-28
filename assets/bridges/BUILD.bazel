@@ -25,7 +25,7 @@ spans(
         "@noaa_lidar//:sf_bay_2025_bridges",
     ],
     cable_spans = "cable_spans.json",
-    profiles = [":golden_gate_profile", ":bay_west_profile"],
+    profiles = [":golden_gate_profile", ":bay_west_profile", ":bay_east_profile"],
     survey = "sf_bay_2025",
     terrain = "//assets/terrain:bay_area",
     year = 2025,
@@ -67,6 +67,7 @@ rust_test(
         ":bridges",
         ":report",
         ":summaries",
+        "//assets/geoid:egm2008",
         "//assets/roads",
         "//assets/terrain",
     ],
@@ -106,5 +107,16 @@ genrule(
     # OPAC, west crossing seismic evaluation, Fig. 4. Upper and lower
     # slab surfaces are 137/352 of the dimensioned 66 ft cable spacing.
     tags = ["cpu:8"],
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["bay_east.json"])
+
+genrule(
+    name = "bay_east_profile",
+    srcs = [":bay_bridge_map", "bay_east.json", "//assets/geoid:egm2008"],
+    tools = ["//landmark/suspension:published_profile"],
+    outs = ["bay_east.profile.json"],
+    cmd = "$(location //landmark/suspension:published_profile) --map $(location :bay_bridge_map) --data $(location bay_east.json) --geoid $(location //assets/geoid:egm2008) --out $@",
     visibility = ["//visibility:public"],
 )

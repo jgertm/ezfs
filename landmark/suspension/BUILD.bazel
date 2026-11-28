@@ -1,9 +1,18 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 rust_binary(
     name = "suspension",
-    srcs = ["main.rs", "braced.rs"],
+    srcs = ["main.rs", "braced.rs", "self_anchored.rs", "frame.rs"],
     crate_root = "main.rs",
     edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "//laps", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
+    visibility = ["//visibility:public"],
+)
+
+rust_binary(
+    name = "published_profile",
+    srcs = ["profile.rs", "frame.rs"],
+    crate_root = "profile.rs",
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "//terrain", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
     visibility = ["//visibility:public"],
 )

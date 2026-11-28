@@ -1,0 +1,26 @@
+{
+  "tower_form": "self_anchored",
+  "name": "San Francisco–Oakland Bay Bridge, eastern suspension span",
+  "tower": 237735191, "axis_mark": 1000066952,
+  "ways": [236348361, 237731428, 1000067342],
+  "way_offsets":{"236348361":0.42,"237731428":-0.42,"1000067342":-0.42},
+  "deck_section": [[-190,57.413],[434.385,48.672]],
+  "crown":160, "saddle":154, "base_width":16, "crown_width":8.3,
+  "shaft_gap":3, "pedestal_width":22, "pedestal_height":13,
+  "link_elevations":[17,22,32,43,53,64,77,88,100,111,122,134,142,147],
+  "main_span":385, "back_span":180, "midspan_sag":[7,26],
+  "cable_diameter":0.78, "hanger_diameter":0.075, "pitch":10,
+  "half_deck_width":36, "loop_radius":10, "crossbeam_interval":30,
+  "crossbeam_width":10, "crossbeam_depth":5.5, "deck_gap":14,
+  "cable_fixtures":400, "fixture":{"kind":"roadway","lumens":12000,"kelvin":4000},
+  "tower_beacon":"06-030864",
+  "cable_beacon":{"id":"06-030865","lat":37.81609444,"lon":-122.35741944},
+  "retired":["06-000109","06-001195","06-001198"],
+  "sources":[
+    "Toll Bridge Program Oversight Committee, as-built elevation and plan Fig 1.1-2 and p.1-5: 160 m crown, 180/385 m spans, 10 m hangers, one continuous cable and west deviation saddles. Crown-to-saddle and midspan ordinates scaled on the 160 m elevation. https://files.mtc.ca.gov/library/pub/28860.pdf",
+    "Design figures 13–17: elevations 55.173/54.333 m at the tower, 72 m between external hangers, 10 x 5.5 m crossbeams, 30 m pitch. Shaft widths and link elevations scaled on the 160 m transverse elevation. Mean deck grade 1.4 percent from the as-built elevation. https://files.mtc.ca.gov/library/pub/non/5254.pdf",
+    "Caltrans/BATA lighting fact sheet: 400 luminaires on the SAS cable. Uniform stations and the roadway fixture photometry approximate the individual light assemblies. https://mtc.ca.gov/sites/default/files/SFOBB_lighting_fact_sheet.pdf",
+    "Nominal 75 mm Type 1 suspender rope/sockets: Caltrans project binder E7. The model uses this typical section throughout. https://files.mtc.ca.gov/A354_report/A354/Appendix_E_Rod_Project_Binders/E7.pdf",
+    "Original east-span superstructure removed by 2017, on the former southern alignment. https://www.mtc.ca.gov/news/last-old-bay-bridge-truss-removed"
+  ]
+}

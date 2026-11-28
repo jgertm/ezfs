@@ -997,6 +997,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             ground,
             crossings,
             surveyed,
+            profile_source: None,
             floor: None,
             inventory: None,
         })
@@ -1082,15 +1083,28 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         spans[n].inventory = Some(Matched { record: record.clone(), distance, why, under_clearance: *clearance, under_reference: reference.clone() });
     }
     #[derive(serde::Deserialize)]
-    struct DeckProfile { ways: Vec<i64>, profile: Vec<[f64;3]>, #[serde(default)] portals: Vec<[f64;3]>, lower_way: Option<i64>, #[serde(default)] deck_separation: f64 }
+    struct DeckProfile {
+        ways: Vec<i64>,
+        profile: Vec<[f64; 3]>,
+        #[serde(default)]
+        portals: Vec<[f64; 3]>,
+        lower_way: Option<i64>,
+        #[serde(default)]
+        deck_separation: f64,
+        source: Option<String>,
+        #[serde(default)]
+        way_offsets: std::collections::BTreeMap<i64, f64>,
+    }
     for path in given.profiles {
         let measured: DeckProfile = serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e|e.to_string())?;
         for span in spans.iter_mut().filter(|span|span.ways.iter().any(|w|measured.ways.contains(&w.id) || Some(w.id) == measured.lower_way)) {
             let axis = Axis::new(&span.axis.iter().map(|p|Geodetic::from_degrees(p[0],p[1],0.)).collect::<Vec<_>>(),0.);
             let drop = if span.ways.iter().any(|w| Some(w.id) == measured.lower_way) { measured.deck_separation } else { 0. };
+            let offset = span.ways.iter().find_map(|w| measured.way_offsets.get(&w.id)).copied().unwrap_or(0.);
+            span.profile_source = measured.source.clone();
             span.surveyed = measured.profile.iter().filter_map(|&[lat,lon,h]| {
                 let (s,_) = axis.locate(lat.to_radians(),lon.to_radians());
-                (span.mapped[0]<=s && s<=span.mapped[1]).then_some([s,h - drop])
+                (span.mapped[0]<=s && s<=span.mapped[1]).then_some([s,h - drop + offset])
             }).collect();
             for &[lat, lon, height] in &measured.portals {
                 let g = Geodetic::from_degrees(lat, lon, 0.);
@@ -1211,7 +1225,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         }
     }
     notes.push(format!("{} decks with a record of the inventory", spans.iter().filter(|s| s.inventory.is_some()).count()));
-    notes.push(format!("{} decks with heights from lidar", spans.iter().filter(|s| !s.surveyed.is_empty()).count()));
+    notes.push(format!("{} decks with heights from lidar", spans.iter().filter(|s| !s.surveyed.is_empty() && s.profile_source.is_none()).count()));
 
     spans.sort_by_key(|s| s.id);
     Ok((

@@ -784,6 +784,10 @@ def _suspension_impl(ctx):
     lights = ctx.actions.declare_file(name + ".lights.json")
     ownership = ctx.actions.declare_file(name + ".ownership.json")
     args.add("--ownership", ownership)
+    summary = []
+    if ctx.attr.report_sources:
+        summary = [ctx.actions.declare_file(name + ".structures.json")]
+        args.add("--summary", summary[0])
     positions = ctx.actions.declare_file(name + ".positions.json")
     args.add("--positions", positions)
     args.add("--lights", lights)
@@ -799,18 +803,19 @@ def _suspension_impl(ctx):
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [ctx.file.map, ctx.file.profile, ctx.file.data],
-        outputs = [entry, lights, positions, ownership] + meshes,
+        outputs = [entry, lights, positions, ownership] + meshes + summary,
         mnemonic = "SuspensionBridge",
     )
     return [
         DefaultInfo(files = depset(meshes + [lights])),
-        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry]), positions = depset([positions])),
+        OutputGroupInfo(structures = depset(summary), ownership = depset([ownership]), entry = depset([entry]), positions = depset([positions])),
         LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [lights]),
     ]
 
 suspension_bridge = rule(
     implementation = _suspension_impl,
     attrs = {
+        "report_sources": attr.bool(),
         "profile": attr.label(allow_single_file = True, mandatory = True),
         "map": attr.label(allow_single_file = True, mandatory = True),
         "data": attr.label(allow_single_file = True, mandatory = True),

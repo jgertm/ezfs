@@ -187,6 +187,9 @@ pub struct Span {
     /// ellipsoid, m, every `Spans::step` metres where a survey's bridge
     /// deck returns had it. Empty where no survey reaches.
     pub surveyed: Vec<[f64; 2]>,
+    /// Citation when these samples come from a published elevation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_source: Option<String>,
     /// Floor-beam envelope from a published double-deck cross section, metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<Floor>,

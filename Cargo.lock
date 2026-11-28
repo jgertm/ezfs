@@ -1952,6 +1952,7 @@ dependencies = [
  "lights",
  "serde",
  "serde_json",
+ "terrain",
 ]
 
 [[package]]

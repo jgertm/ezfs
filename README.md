@@ -2195,20 +2195,23 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
-- **San Francisco–Oakland Bay Bridge.** The 2010 laser flight reached the
-  outer towers of the western crossing. W2 supplies the measured crown
-  height for both matching towers. W6's own returns stop partway up.
-  The cable and truss sections stop at the survey gap around W3, the
-  central anchorage and W5. The regional carriageways interpolate across
-  that gap. The original survey predates the modern east tower. It
-  supplies neither its self-anchored cable nor the current skyway profile.
-  The portal ribs are visible geometry on the terrain surface. The rock
-  and the lower roadway inside the tunnel are solid in the terrain model.
-  Each west tower shaft and truss member uses a solid rectangular section.
-  The shared grey metal material represents the historic aluminium finish.
-  Hanger groups use one rope. The surveyed roadway lamp positions use the
-  same approximate downward photometry as Dumbarton. Lower-deck lights
-  and the *Bay Lights* artwork are omitted.
+- **San Francisco–Oakland Bay Bridge.** On the west crossing the 2010
+  lidar gives both outer pier caps and W2's crown. W6 takes W2's shaft
+  height above its own measured cap. W3 and W5 take the 44 ft additional
+  rise in the historical drawings. The central anchorage uses its mapped
+  footprint and the published hood elevation. The roadway interpolates
+  through the lidar gap. The inner side cables use the measured outer side
+  curvature. Truss members and grouped suspenders have simple sections.
+  The tunnel mouths have ribs, but the island terrain still fills the bore.
+  The eastern tower and its looped cable use drawings. Its tower shaft
+  bevels, shear links and deviation saddles have simplified sections.
+  The regional skyway and its approaches outside the suspension structure
+  follow the ordinary bridge grade and pier rules. The west upper roadway
+  lamps use the measured pitch to fill gaps between laser returns. The
+  400 east cable fixtures use uniform stations and typical roadway
+  photometry. Lower-deck lamps, east approach pole arrays and the west
+  *Bay Lights* artwork are omitted. Bridge tiles receive no light from
+  these fixtures. Lamp heads and their light on the steel are visible.
 
 - **Golden Gate Bridge.** Each stepped portal part is a rectangular section
   around the mapped outline. Each hanger pair is represented by one member.
@@ -3597,23 +3600,44 @@ and the two Yerba Buena Island portals. The surveyor converts its stated
 datums with GEOID18 and NADCON5. The 2025 Bay–Delta survey stops short of
 all five towers. [OPAC elevation, typical tower and section](https://www.opacengineers.com/features/SFO-WBCseismic).
 
-The inner pair of west towers and the present east tower await coverage
-from a later survey with a stated height datum. At the two outer west
-towers, the densest horizontal layer near the bottom locates the pier cap.
-W2's 99th-percentile return fixes its crown. The historic record gives W6
-the same tower design. Its pier is independently measured. Paired main
-cables are fitted to returns near both cable planes. Each span has a fixed
-saddle elevation and a parabolic fit to agreeing five-metre bins. The cable
-ends at the last supported bin. The coarser meshes simplify its curvature
-and omit the hangers and web members. The generator also builds the five
-X-braced panels and the portal arch from the published sections.
-[HAER CA-32, pages 18–24](https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca1300/ca1352/data/ca1352data.pdf).
+The four western towers stand at their OpenStreetMap footprints. Both outer
+pier caps and W2's crown come from the laser. W6's crown takes W2's rise.
+The Historic American Engineering Record gives 458 ft for the outer towers
+and 502 ft for the inner towers. The build adds that 44 ft difference at
+W3 and W5. Both main parabolas fit the observed cable returns subject to
+their two saddle elevations. Each inner side cable terminates at its own
+face of W4. Its concrete base follows the mapped rectangle and its two
+steel hoods flank the open roadways. The hoods are 170 ft long. The
+65 measured roadway heads establish the approximately 46 m pitch in each
+row. The build fills 53 missing stations between them.
+[HAER CA-32, pp. 18–24](https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca1300/ca1352/data/ca1352data.pdf)
+and [the anchorage hood drawing](https://www.loc.gov/pictures/item/ca1352.photos.192976p/).
 
-The FAA lists red lighting at W2 and no lighting at W6. W2's FAA obstacle
-height is higher than the laser crown, so its beacon uses the latter.
-Returns on the inboard lamp arms fix the roadway head positions. The
-existing `downtown-san-francisco` view shows the crossing and Salesforce
-Tower together.
+The 160 m modern east tower is a four-shaft pylon. A single cable starts
+in one east deck anchorage, crosses its saddle, turns around the west bent,
+crosses the other saddle and finishes in the other east anchorage.
+The main and back spans are 385 m and 180 m. The hangers splay to the outer
+girders every 10 m. The regional bridge builder and suspension generator
+read the same longitudinal section, converted from mean sea level using
+EGM2008. The two carriageways differ in elevation by 0.84 m at the tower.
+Caltrans counts 400 lights on the main cable. Both crossings' build-time
+`*.structures.json` summaries identify the source of each tower height.
+Build `//assets/landmarks:bay_structures` to read them.
+[As-built elevation and plan, figure 1.1-2](https://files.mtc.ca.gov/library/pub/28860.pdf),
+[design sections, figures 13–17](https://files.mtc.ca.gov/library/pub/non/5254.pdf)
+and [Caltrans lighting fact sheet](https://mtc.ca.gov/sites/default/files/SFOBB_lighting_fact_sheet.pdf).
+
+The regional FAA set places red beacons on W2, W3 and W5. Their mapped
+footprints fall within the records' 100 ft horizontal accuracy. The FAA gives
+W2 the same 520 ft elevation as the two inner towers. Its laser crown is
+16 m lower, so that beacon follows the crown. W6's record is unlit.
+On the east crossing the 536 ft obstacle matches the new tower. The
+317 ft record lies over the north carriageway and is represented by one
+beacon on the nearby cable. This assignment is inferred from position
+and height. Three old obstacle coordinates follow the removed cantilever
+alignment. The gallery's `downtown-san-francisco` scene shows both west
+suspensions with Salesforce Tower beyond.
+[Caltrans account of the original span's removal](https://dot.ca.gov/news-releases/news-release-2018-067).
 
 ### Golden Gate Bridge
 

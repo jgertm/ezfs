@@ -99,6 +99,9 @@ pub struct Summary {
     pub depth: Sourced<f64>,
     /// Where its heights are from: `measured` where lidar had them.
     pub heights: Basis,
+    /// The engineering drawing when a published profile supplies the deck.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_source: Option<String>,
     /// The roadway's height on the axis at each end, as made (eased to
     /// what it meets, `girder::eased`) and as what it meets, above the
     /// ellipsoid, m.
@@ -687,7 +690,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         fall
     };
     let falls = [crossfall_at(0), crossfall_at(1)];
-    let basis = if surveyed { bridge::Basis::Surveyed } else { bridge::Basis::Rule };
+    let basis = if span.profile_source.is_some() { bridge::Basis::Interpolated } else if surveyed { bridge::Basis::Surveyed } else { bridge::Basis::Rule };
 
     // The description: sections evenly spaced (`Bridge::frame` takes
     // them so), and two of road each side.
@@ -728,7 +731,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         attribution: spans.attribution.clone(),
         sources: Sources {
             osm: OsmSource { snapshot: spans.snapshot.clone(), ways: span.ways.iter().map(|w| w.id).chain(span.approaches.iter().flatten().copied()).collect() },
-            lidar: LidarSource { survey: if surveyed { spans.survey.clone().unwrap_or_default() } else { String::new() }, crs: String::new(), returns: 0 },
+            lidar: LidarSource { survey: if surveyed && span.profile_source.is_none() { spans.survey.clone().unwrap_or_default() } else { String::new() }, crs: String::new(), returns: 0 },
         },
         length,
         step: even_step,
@@ -872,7 +875,8 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         spans: sourced(stations.len() as u32 + 1, count_source.basis, count_source.source.clone()),
         piers: stations,
         depth,
-        heights: if surveyed { Basis::Measured } else { Basis::Rule },
+        profile_source: span.profile_source.clone(),
+        heights: if span.profile_source.is_some() { Basis::Inventory } else if surveyed { Basis::Measured } else { Basis::Rule },
         ends: {
             let eased = girder::eased(&description, &plan);
             [[eased.height(0.0), planned_ends[0].value], [eased.height(length), planned_ends[1].value]]

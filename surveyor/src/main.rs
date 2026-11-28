@@ -166,6 +166,9 @@ enum Command {
     Obstacles {
         #[arg(long)]
         masts: Vec<PathBuf>,
+        /// JSON keyed by FAA obstacle number. An ECEF triple places the
+        /// tower crown, {"on_cable":[x,y,z]} places one cable light, and
+        /// {"retired":"source"} records removal of the original structure.
         #[arg(long)]
         positions: Vec<PathBuf>,
         /// South, west, north and east edges, degrees.
@@ -474,9 +477,18 @@ fn run(command: Command) -> Result<(), String> {
                     }
                 }
             }
+            // A tower keeps FAA's levels. A light on a suspension cable
+            // has no shaft below it. A documented removal has no fixtures.
+            #[derive(serde::Deserialize)]
+            #[serde(untagged)]
+            enum Position {
+                Tower([f64; 3]),
+                Cable { on_cable: [f64; 3] },
+                Retired { retired: String },
+            }
             let mut tops = std::collections::BTreeMap::new();
             for file in positions {
-                let points: std::collections::BTreeMap<String, [f64; 3]> =
+                let points: std::collections::BTreeMap<String, Position> =
                     serde_json::from_str(&read(&file)?).map_err(|e| e.to_string())?;
                 for (id, point) in points {
                     if tops.insert(id.clone(), point).is_some() || surveyed.contains_key(&id) {
@@ -495,7 +507,20 @@ fn run(command: Command) -> Result<(), String> {
                         light.mount = 0.0;
                     }
                 }
-                if let Some(top) = tops.remove(&obstacle.number) {
+                if let Some(position) = tops.remove(&obstacle.number) {
+                    let top = match position {
+                        Position::Tower(point) => point,
+                        Position::Cable { on_cable } => {
+                            levels.truncate(1);
+                            on_cable
+                        }
+                        Position::Retired { retired } => {
+                            if retired.is_empty() {
+                                return Err(format!("missing removal source for {}", obstacle.number));
+                            }
+                            continue;
+                        }
+                    };
                     let g = geodesy::from_ecef(glam::DVec3::from_array(top));
                     for light in &mut levels {
                         let height = g.height - obstacle.agl + f64::from(light.mount);
@@ -506,6 +531,8 @@ fn run(command: Command) -> Result<(), String> {
                 }
                 fixtures.extend(levels);
             }
+            // Future FAA snapshots can drop a retired record altogether.
+            tops.retain(|_, position| !matches!(position, Position::Retired { .. }));
             if !tops.is_empty() {
                 return Err(format!("missing FAA obstacles: {:?}", tops.keys()));
             }

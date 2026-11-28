@@ -1,9 +1,10 @@
 {
   "tower_form": "cross_braced",
   "name": "San Francisco–Oakland Bay Bridge, western crossing",
-  "towers": [432712476, 432712479],
-  "obstacles": ["06-000110", null],
-  "spans": [[-353.568, 704.088], [-704.088, 353.568]],
+  "towers": [432712476, 432712477, 432712478, 432712479],
+  "obstacles": ["06-000110", "06-001197", "06-001196", null],
+  "side_span": 353.568, "inner_rise": 13.4112,
+  "anchorage": 236374789, "housing_length": 51.816, "housing_height": 14.4, "housing_width": 2.48, "cable_entry": 10.5,
   "spacing": 20.1168, "base_spacing": 25.2984, "shaft": [6.096, 9.144],
   "saddle_rise": 126.6444, "surveyed_crown": 0,
   "panels": [[0.04,0.17],[0.17,0.29],[0.46,0.64],[0.64,0.80],[0.80,0.96]],
@@ -14,6 +15,7 @@
   "lamp_rise": [11.5,12.9], "fixture": {"kind":"roadway","lumens":12000,"kelvin":3000},
   "attribution": ["USGS and San Francisco State University, 2010 ARRA Golden Gate lidar, via NOAA Digital Coast", "Historic American Engineering Record CA-32, Library of Congress", "OPAC Consulting Engineers, West Bay Crossing, for Caltrans"],
   "sources": [
+    "HAER CA-32 pp. 18–19 gives 458 ft outer and 502 ft inner towers. OPAC Fig. 1 gives the 170 ft central hood. Housing height, width and cable entry scaled to its length from the original outside elevation: https://www.loc.gov/pictures/item/ca1352.photos.192976p/",
     "HAER CA-32 pp. 19–23: outer towers of the same design, shaft dimensions, 83 ft base spacing, two lower and three upper X panels, 2.25 in hanger ropes. https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca1300/ca1352/data/ca1352data.pdf",
     "West crossing retrofit, Figs. 1, 3 and 4: 2310/1160 ft spans, 28¾ in cables, 66 ft cable spacing, 415 ft 6 in rise to saddle. Panel joints and member width scaled from the dimensioned tower elevation. The truss depth is 35 ft; the web section is represented by its 0.8 m transverse width scaled from Fig. 4. https://www.opacengineers.com/features/SFO-WBCseismic",
     "Pier caps: central 98% of 2010 laser returns on the cap plane in the tower frame. HAER pp. 19, 23–24: cap 40 ft above low water, 79 ft wide tunnel segmental arch, 21 ft rise, 35 ft walls, 3–6 ft ribs. The visible face uses the 3 ft crown thickness.",

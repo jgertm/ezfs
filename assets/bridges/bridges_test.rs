@@ -389,3 +389,36 @@ fn the_west_bay_bridge_has_two_stacked_roadways() {
     assert!((separation - 137.0/352.0*66.0*0.3048).abs()<0.3,
             "upper {upper}, lower {lower}, separation {separation}");
 }
+
+/// The two main slabs are at the engineering drawing's grade at T1.
+#[test]
+fn east_bay_suspension_decks_follow_the_published_elevation() {
+    let sea = terrain::Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap();
+    let frame = landmark::plan::Plan::at(Geodetic::from_degrees(37.815265, -122.358506, 0.));
+    for (id, height) in [(236348361, 55.173), (237731428, 54.333)] {
+        let span = spans().get(id).unwrap();
+        // Locate the point along each distinct mapped carriageway nearest
+        // to the tower instead of testing the open space between the decks.
+        let (_, lat, lon) = (0..=span.length as usize)
+            .map(|s| {
+                let (lat, lon) = on_axis(span, s as f64);
+                let g = Geodetic::from_degrees(lat, lon, 0.);
+                (frame.of(geodesy::to_ecef(g)).truncate().length(), lat, lon)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        let tops = surfaces(id, lat, lon);
+        assert!(
+            tops.iter()
+                .any(|z| (z - sea.height(lat, lon) - height).abs() < 0.5),
+            "{id} {tops:?}"
+        );
+        assert!(
+            summaries()[&id]
+                .profile_source
+                .as_deref()
+                .unwrap()
+                .contains("TBPOC")
+        );
+    }
+}
