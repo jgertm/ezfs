@@ -1,0 +1,4 @@
+# Tools for looking at the build itself, pinned by checksum in
+# multitool.lock.json and fetched by rules_multitool:
+# `bazelisk run @multitool//tools/<name> -- ...`. README, "Profiling".
+exports_files(["multitool.lock.json"])

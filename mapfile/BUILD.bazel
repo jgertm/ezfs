@@ -1,0 +1,13 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+# Passes over an OpenStreetMap file, for the tools that read one.
+rust_library(
+    name = "mapfile",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//laps",
+        "@crates//:osmpbf",
+    ],
+)

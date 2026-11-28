@@ -12,6 +12,7 @@ rust_binary(
     deps = [
         "//geodesy",
         "//landmark",
+        "//laps",
         "//road",
         "//session",
         "//terrain",

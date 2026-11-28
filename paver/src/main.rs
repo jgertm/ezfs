@@ -125,7 +125,9 @@ fn run(cli: Cli) -> Result<(), String> {
         .collect::<Result<Vec<_>, String>>()?;
 
     let region = network::Region { root_level: cli.root_level, roots: &roots, block_level: cli.block_level, blocks: &blocks };
+    laps::lap("start");
     let (mut ways, spans, mut counts) = osm::ways(&cli.osm, jurisdiction, &region)?;
+    laps::lap("reading the map");
     for bridge in &bridges {
         counts.landmark_ways += network::join(&mut ways, bridge, &spans);
     }
@@ -137,14 +139,20 @@ fn run(cli: Cli) -> Result<(), String> {
         counts.bridge_ways = network::carry(&mut ways, &spans, &decks, &made, &landmarks);
         counts.decks = made.len();
     }
+    laps::lap("the bridges joined");
     network::chain(&mut ways);
+    laps::lap("the ways chained");
 
     // Each level's tiles, then which exist: those with a line, and
     // every tile above one, since a tile exists only if its parent
     // does. The roots always do.
     let mut made: BTreeMap<TileId, RoadTile> = BTreeMap::new();
-    for level in cli.root_level..=cli.leaf {
-        for (id, lines) in network::cut(&ways, level, &region) {
+    // A level's tiles are cut from the ways alone: each level on a
+    // thread of its own.
+    let levels: Vec<u8> = (cli.root_level..=cli.leaf).collect();
+    let cuts = laps::parallel::map(&levels, |_, &level| network::cut(&ways, level, &region));
+    for (level, cut) in levels.iter().copied().zip(cuts) {
+        for (id, lines) in cut {
             made.insert(id, RoadTile { lines, ..RoadTile::empty(id) });
         }
         for paved in &pavements {
@@ -155,6 +163,7 @@ fn run(cli: Cli) -> Result<(), String> {
             }
         }
     }
+    laps::lap("the tiles cut");
     if let Some(tile) = made.values().find(|tile| overlapping(tile)) {
         return Err(format!("areas of pavement overlap in tile {}/{}/{}: the shader takes them not to", tile.id.level, tile.id.x, tile.id.y));
     }
@@ -182,16 +191,13 @@ fn run(cli: Cli) -> Result<(), String> {
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
 
+    laps::lap("overlaps looked for, parents added");
     // Deflating is most of the work: on every core.
     let all: Vec<&RoadTile> = made.values().collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let encoded: Vec<(Vec<u8>, road::grid::Table)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = all
-            .chunks(all.len().div_ceil(threads).max(1))
-            .map(|chunk| scope.spawn(move || chunk.iter().map(|tile| tile.encode_with_table()).collect::<Vec<_>>()))
-            .collect();
-        handles.into_iter().flat_map(|handle| handle.join().expect("encoding does not panic")).collect()
-    });
+    // From a queue: the coarse tiles, which come first, are each as
+    // much work as hundreds of fine ones.
+    let encoded: Vec<(Vec<u8>, road::grid::Table)> = laps::parallel::map(&all, |_, tile| tile.encode_with_table());
+    laps::lap("the tiles encoded");
     // Every tile's table is held to what the shader can take, here,
     // where each is worked out: none leaves a thing out of a cell's
     // list, and none is over `road::grid::MOST_BYTES`.
@@ -221,6 +227,7 @@ fn run(cli: Cli) -> Result<(), String> {
         pages::write(&cli.out.join(directory(root)), root, cli.block_level - 1, &paging, &below)?;
     }
 
+    laps::lap("the files and pages written");
     let report = report::Report::new(jurisdiction, osm::snapshot(&cli.osm)?, counts, &ways, &all, &files, &tables);
     let mut json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     json.push('\n');

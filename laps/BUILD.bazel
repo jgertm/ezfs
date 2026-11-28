@@ -1,0 +1,17 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# What the build's tools share for their own speed: phase timings and
+# work spread over the cores.
+rust_library(
+    name = "laps",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "laps_test",
+    size = "small",
+    crate = ":laps",
+    edition = "2024",
+)

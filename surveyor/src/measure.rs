@@ -828,12 +828,23 @@ fn dashes(line: &[(f64, f64)]) -> Option<Dashes> {
     // Fine enough that a stripe does not slip half a metre over the
     // surveyed length.
     let length = line.iter().map(|r| r.0).fold(f64::NEG_INFINITY, f64::max) - line.iter().map(|r| r.0).fold(f64::INFINITY, f64::min);
-    let mut periods = Vec::new();
+    let mut tried = Vec::new();
     let mut period = 3.0;
     while period <= 40.0 {
-        periods.push((period, statistic(period)));
+        tried.push(period);
         period += (0.25 * period / length.max(1.0)).max(0.001);
     }
+    // Tens of thousands of periods, each a pass over the line's
+    // returns: on every core, each period's statistic its own.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let periods: Vec<(f64, f64)> = std::thread::scope(|scope| {
+        let statistic = &statistic;
+        let folding: Vec<_> = tried
+            .chunks(tried.len().div_ceil(threads).max(1))
+            .map(|chunk| scope.spawn(move || chunk.iter().map(|&period| (period, statistic(period))).collect::<Vec<_>>()))
+            .collect();
+        folding.into_iter().flat_map(|thread| thread.join().expect("a thread of periods")).collect()
+    });
     let usual = median(periods.iter().map(|p| p.1).collect())?;
     let highest = periods.iter().map(|p| p.1).fold(0.0, f64::max);
     if highest < 8.0 * usual.max(1.0) {

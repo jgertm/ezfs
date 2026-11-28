@@ -3,10 +3,9 @@
 //! build's tools, which hold what they make to that ground: a deck meets
 //! the road drawn on it, and clears the road drawn under it.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, RwLock};
 
 use terrain::{Tile, TileId};
 
@@ -16,7 +15,9 @@ pub struct Ground {
     blocks: HashMap<TileId, PathBuf>,
     block_level: u8,
     leaf_level: u8,
-    loaded: RefCell<HashMap<TileId, Option<Rc<Tile>>>>,
+    /// Read as they are asked about, by any thread: the build's tools
+    /// ask of many decks at once.
+    loaded: RwLock<HashMap<TileId, Option<Arc<Tile>>>>,
 }
 
 impl Ground {
@@ -35,24 +36,25 @@ impl Ground {
             blocks.insert(TileId { level, x, y }, dir.clone());
         }
         let block_level = block_level.ok_or("no terrain blocks")?;
-        Ok(Ground { blocks, block_level, leaf_level, loaded: RefCell::new(HashMap::new()) })
+        Ok(Ground { blocks, block_level, leaf_level, loaded: RwLock::new(HashMap::new()) })
     }
 
-    fn tile(&self, id: TileId) -> Option<Rc<Tile>> {
-        if let Some(tile) = self.loaded.borrow().get(&id) {
+    fn tile(&self, id: TileId) -> Option<Arc<Tile>> {
+        if let Some(tile) = self.loaded.read().expect("no reader panics").get(&id) {
             return tile.clone();
         }
         let tile = self.blocks.get(&id.ancestor(self.block_level)).and_then(|dir| {
             let path: PathBuf = dir.join(id.path());
             let bytes = std::fs::read(&path).ok()?;
-            terrain::decode(&bytes).ok().map(Rc::new)
+            terrain::decode(&bytes).ok().map(Arc::new)
         });
-        self.loaded.borrow_mut().insert(id, tile.clone());
-        tile
+        // Two threads may read the same tile at once: the first to
+        // finish is kept, and both have the same tile.
+        self.loaded.write().expect("no writer panics").entry(id).or_insert(tile).clone()
     }
 
     /// The finest tile there is at a point given in degrees.
-    pub fn finest(&self, lat: f64, lon: f64) -> Option<Rc<Tile>> {
+    pub fn finest(&self, lat: f64, lon: f64) -> Option<Arc<Tile>> {
         (self.block_level..=self.leaf_level).rev().find_map(|level| self.tile(TileId::containing(level, lat, lon)))
     }
 

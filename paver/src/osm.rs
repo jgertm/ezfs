@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use osmpbf::{BlobDecode, BlobReader, Element, ElementReader};
+use osmpbf::{BlobDecode, BlobReader, Element};
 use road::Jurisdiction;
 use road::rules::{self, Described, Omitted};
 
@@ -61,11 +61,6 @@ pub fn snapshot(path: &Path) -> Result<i64, String> {
     Err(describe(path, "no header"))
 }
 
-fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
-    a.append(&mut b);
-    a
-}
-
 /// Metres along a line of latitudes and longitudes, on the ellipsoid.
 pub fn length(points: &[(f64, f64)]) -> f64 {
     points
@@ -82,10 +77,7 @@ pub fn length(points: &[(f64, f64)]) -> f64 {
 /// `network::join` takes up where a landmark's deck ends), and counts.
 /// Reads the file twice: it holds nodes before the ways that use them.
 pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<(Vec<Way>, Vec<Way>, Counts), String> {
-    let read = || ElementReader::from_path(path).map_err(|e| describe(path, e));
-    let raw: Vec<Raw> = read()?
-        .par_map_reduce(
-            |element| {
+    let raw: Vec<Raw> = mapfile::gather(path, |element, out| out.extend((|element| {
                 let Element::Way(way) = element else { return Vec::new() };
                 let tags: Vec<(&str, &str)> = way.tags().collect();
                 let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
@@ -98,39 +90,36 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
                     .then(|| rules::describe(&|key| if key == "bridge" { None } else { tag(key) }, jurisdiction).ok().flatten())
                     .flatten();
                 vec![Raw { id: way.id(), nodes: way.refs().collect(), described, span }]
-            },
-            Vec::new,
-            merge,
-        )
-        .map_err(|e| describe(path, e))?;
+            })(element)))?;
 
+    // The file's blocks are read on threads and come back in any order:
+    // in the order of the ways' ids, so that sums over them (the
+    // lengths the report gives) are the same from run to run.
+    let mut raw = raw;
+    raw.sort_by_key(|way| way.id);
     let mut wanted: Vec<i64> = raw.iter().flat_map(|way| way.nodes.iter().copied()).collect();
     wanted.sort_unstable();
     wanted.dedup();
-    let mut places: Vec<(i64, f64, f64)> = read()?
-        .par_map_reduce(
-            |element| {
+    let mut places: Vec<(i64, f64, f64)> = mapfile::gather(path, |element, out| out.extend((|element| {
                 let (id, lat, lon) = match element {
                     Element::Node(n) => (n.id(), n.lat(), n.lon()),
                     Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),
                     _ => return Vec::new(),
                 };
                 if wanted.binary_search(&id).is_ok() { vec![(id, lat, lon)] } else { Vec::new() }
-            },
-            Vec::new,
-            merge,
-        )
-        .map_err(|e| describe(path, e))?;
+            })(element)))?;
     places.sort_unstable_by_key(|place| place.0);
     drop(wanted);
     let place = |id: i64| places.binary_search_by_key(&id, |p| p.0).ok().map(|n| (places[n].1, places[n].2));
 
     let mut counts = Counts::default();
     let (mut ways, mut spans) = (Vec::new(), Vec::new());
-    for way in raw {
-        // A regional file's ways may run out of it: such a way is cut
-        // short at the last node the file has.
-        let (nodes, mut points): (Vec<i64>, Vec<(f64, f64)>) = way.nodes.iter().filter_map(|&id| Some((id, place(id)?))).unzip();
+    // Where each way's nodes are, looked up among tens of millions: on
+    // every core.
+    // A regional file's ways may run out of it: such a way is cut
+    // short at the last node the file has.
+    let located: Vec<(Vec<i64>, Vec<(f64, f64)>)> = laps::parallel::map(&raw, |_, way| way.nodes.iter().filter_map(|&id| Some((id, place(id)?))).unzip());
+    for (way, (nodes, mut points)) in raw.into_iter().zip(located) {
         if points.len() < 2 {
             continue;
         }

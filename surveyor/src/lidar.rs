@@ -77,11 +77,19 @@ fn thin(line: &[(f64, f64)], spacing: f64) -> Vec<(f64, f64)> {
     kept
 }
 
-/// The returns of one file within `reach` metres of `line`.
-fn read(path: &Path, line: &[Geodetic], reach: f64, geoid18: &Source) -> Result<(String, Nad83, Vec<Return>), String> {
+/// The returns of one file within `reach` metres of `line`; or, without
+/// `strip`, in the box that holds everything that is, for a line that
+/// goes to and fro over an area, where measuring to each of its pieces
+/// turns nothing away.
+///
+/// Of a COPC file only the chunks whose boxes come within reach of the
+/// line are read (`taken`): a road is a strip across a tile of a few
+/// square kilometres, and reading the whole of each tile was most of a
+/// measurement's time.
+fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Source) -> Result<(String, Nad83, Vec<Return>), String> {
     let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-    let mut reader = las::Reader::from_path(path).map_err(|e| describe(&e))?;
-    let (crs, name) = crs(path, reader.header())?;
+    let header = las::Reader::from_path(path).map_err(|e| describe(&e))?.header().clone();
+    let (crs, name) = crs(path, &header)?;
 
     // The line in the file's own grid, to turn most returns away
     // before any conversion. A grid distance is a ground distance to a
@@ -101,22 +109,19 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, geoid18: &Source) -> Result<
         (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
         |(w, e, s, n), &(x, y)| (w.min(x - reach), e.max(x + reach), s.min(y - reach), n.max(y + reach)),
     );
-    let bounds = reader.header().bounds();
+    let bounds = header.bounds();
     if bounds.min.x > east || bounds.max.x < west || bounds.min.y > north || bounds.max.y < south {
         return Ok((name, crs.adjustment, Vec::new()));
     }
 
-    let mut returns = Vec::new();
-    loop {
-        let points = reader.read_points(1 << 20).map_err(|e| describe(&e))?;
-        if points.is_empty() {
-            break;
-        }
+    // The returns of some points that are within reach, added to `returns`.
+    let (grid, crs_ref) = (&grid, &crs);
+    let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
         for ((((x, y), z), class), intensity) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()) {
-            if x < west || x > east || y < south || y > north || distance_squared(&grid, x, y) > reach * reach {
+            if x < west || x > east || y < south || y > north || (strip && distance_squared(grid, x, y) > reach * reach) {
                 continue;
             }
-            let (lat, lon) = crs.projection.inverse(x, y);
+            let (lat, lon) = crs_ref.projection.inverse(x, y);
             // NAVD 88 to the height above NAD 83's ellipsoid, by the
             // geoid model NOAA made these NAVD 88 heights with.
             let geoid = geoid18
@@ -131,14 +136,107 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, geoid18: &Source) -> Result<
                 intensity,
             });
         }
-    }
-    Ok((name, crs.adjustment, returns))
+        Ok(())
+    };
+
+    // The chunks with a point that could be within reach: those whose
+    // box is no further from the line than the reach, reckoned from
+    // the box's middle with half its diagonal to spare.
+    let near = |b: &las::Bounds| {
+        if b.min.x > east || b.max.x < west || b.min.y > north || b.max.y < south {
+            return false;
+        }
+        let spare = (b.max.x - b.min.x).hypot(b.max.y - b.min.y) / 2.0;
+        distance_squared(grid, (b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0) <= (reach + spare).powi(2)
+    };
+    Ok((name, crs.adjustment, taken(path, &header, &near, &take)?))
 }
+
+/// What `take` adds for the points of a file, in the file's order.
+///
+/// A COPC file is an octree of chunks, each compressed by itself: only
+/// the chunks whose boxes `wanted` passes are read, on `CHUNK_THREADS`
+/// threads that take them one at a time from a queue, chunks being of
+/// very different sizes; each chunk's returns are kept by themselves
+/// and put together in the order the chunks are in the file, which is
+/// the order reading the whole file gives them in. Any other LAS or
+/// LAZ file is read whole, on one thread.
+fn taken(
+    path: &Path,
+    header: &las::Header,
+    wanted: &(dyn Fn(&las::Bounds) -> bool + Sync),
+    take: &(dyn Fn(&las::PointData, &mut Vec<Return>) -> Result<(), String> + Sync),
+) -> Result<Vec<Return>, String> {
+    let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let Some(info) = header.copc_info_vlr() else {
+        let mut reader = las::Reader::from_path(path).map_err(|e| describe(&e))?;
+        let mut returns = Vec::new();
+        loop {
+            let points = reader.read_points(1 << 20).map_err(|e| describe(&e))?;
+            if points.is_empty() {
+                break;
+            }
+            take(&points, &mut returns)?;
+        }
+        return Ok(returns);
+    };
+    let mut chunks: Vec<las::copc::Entry> = las::CopcReader::from_path(path)
+        .map_err(|e| describe(&e))?
+        .hierarchy_entries()
+        .filter(|entry| entry.point_count > 0 && wanted(&entry.key.bounds(&info)))
+        .collect();
+    chunks.sort_by_key(|entry| entry.offset);
+    let read_chunk = |entry: &las::copc::Entry| -> Result<Vec<Return>, String> {
+        READER.with_borrow_mut(|held| {
+            // A reader a thread, kept from chunk to chunk of a file.
+            if held.as_ref().is_none_or(|(of, _)| of != path) {
+                *held = Some((path.to_path_buf(), las::CopcReader::from_path(path).map_err(|e| describe(&e))?));
+            }
+            let (_, reader) = held.as_mut().expect("just made");
+            let mut returns = Vec::new();
+            take(&reader.read_entry(entry).map_err(|e| describe(&e))?, &mut returns)?;
+            Ok(returns)
+        })
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let read: Vec<std::sync::Mutex<Option<Result<Vec<Return>, String>>>> = chunks.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..CHUNK_THREADS.min(chunks.len()) {
+            let (read_chunk, chunks, read, next) = (&read_chunk, &chunks, &read, &next);
+            scope.spawn(move || {
+                loop {
+                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(chunk) = chunks.get(n) else { break };
+                    *read[n].lock().expect("one thread a chunk") = Some(read_chunk(chunk));
+                }
+            });
+        }
+    });
+    let mut returns = Vec::new();
+    for chunk in read {
+        returns.append(&mut chunk.into_inner().expect("no reader panicked").expect("every chunk was read")?);
+    }
+    Ok(returns)
+}
+
+thread_local! {
+    /// The file a thread is reading chunks of, and its reader.
+    static READER: std::cell::RefCell<Option<(PathBuf, las::CopcReader<'static, std::io::BufReader<std::fs::File>>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The threads one file's chunks are read on. Files are read at once
+/// too, a thread each (`near`).
+const CHUNK_THREADS: usize = 8;
 
 /// The returns of a survey's files within `reach` metres of `line`, a
 /// line of WGS 84 positions close enough together to be straight
 /// between. Every file must be in the same coordinate system.
 pub fn near(paths: &[PathBuf], line: &[Geodetic], reach: f64, geoid18: &Path) -> Result<Survey, String> {
+    about(paths, line, reach, true, geoid18)
+}
+
+/// `near`; without `strip`, every return of the box around what is near.
+fn about(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool, geoid18: &Path) -> Result<Survey, String> {
     let (south, north) = line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(s, n), g| {
         (s.min(g.lat.to_degrees()), n.max(g.lat.to_degrees()))
     });
@@ -152,7 +250,7 @@ pub fn near(paths: &[PathBuf], line: &[Geodetic], reach: f64, geoid18: &Path) ->
     let files: Vec<Result<_, String>> = std::thread::scope(|scope| {
         let threads: Vec<_> = paths
             .iter()
-            .map(|path| scope.spawn(move || read(path, line, reach, geoid18)))
+            .map(|path| scope.spawn(move || read(path, line, reach, strip, geoid18)))
             .collect();
         threads.into_iter().map(|t| t.join().expect("a reader panicked")).collect()
     });
@@ -186,7 +284,8 @@ pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east
         })
         .map(|(x, y)| geodesy::from_ecef(plan.on_ellipsoid(glam::DVec2::new(x, y), 0.0)))
         .collect();
-    let mut survey = near(paths, &line, step / 2.0 + 1.0, geoid18)?;
+    // The rectangle's own test follows: no need to measure to the line.
+    let mut survey = about(paths, &line, step / 2.0 + 1.0, false, geoid18)?;
     survey.returns.retain(|r| {
         let p = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
         (west..=east).contains(&p.x) && (south..=north).contains(&p.y)
@@ -198,34 +297,52 @@ pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east
 /// `region`, and the part of the earth each file covers: south, west,
 /// north and east, degrees. Every file must be in the same coordinate
 /// system.
-pub fn of_class(paths: &[PathBuf], class: u8, geoid18: &Path, region: Bounds) -> Result<(Survey, Vec<Bounds>), String> {
+///
+/// Of a COPC file, only the chunks are read that `wanted` passes, given
+/// the part of the earth a chunk's box covers and some more: the class
+/// of a return is known only once its chunk is decompressed, and what
+/// is nowhere near anything asked about need not be.
+pub fn of_class(
+    paths: &[PathBuf],
+    class: u8,
+    geoid18: &Path,
+    region: Bounds,
+    wanted: &(dyn Fn(Bounds) -> bool + Sync),
+) -> Result<(Survey, Vec<Bounds>), String> {
     let geoid18 = &source::load(geoid18, region.grown(0.1))?.ok_or(format!("{}: does not reach the region", geoid18.display()))?;
     let read = |path: &Path| -> Result<(String, Nad83, Vec<Return>, Bounds), String> {
         let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-        let mut reader = las::Reader::from_path(path).map_err(|e| describe(&e))?;
-        let (crs, name) = crs(path, reader.header())?;
-        let b = reader.header().bounds();
-        let corners = [(b.min.x, b.min.y), (b.max.x, b.min.y), (b.min.x, b.max.y), (b.max.x, b.max.y)].map(|(x, y)| {
-            let (lat, lon) = crs.projection.inverse(x, y);
-            (lat.to_degrees(), lon.to_degrees())
-        });
-        let covers = Bounds {
-            south: corners.iter().map(|c| c.0).fold(f64::INFINITY, f64::min),
-            west: corners.iter().map(|c| c.1).fold(f64::INFINITY, f64::min),
-            north: corners.iter().map(|c| c.0).fold(f64::NEG_INFINITY, f64::max),
-            east: corners.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max),
-        };
-        let mut returns = Vec::new();
-        loop {
-            let points = reader.read_points(1 << 20).map_err(|e| describe(&e))?;
-            if points.is_empty() {
-                break;
+        let header = las::Reader::from_path(path).map_err(|e| describe(&e))?.header().clone();
+        let (crs, name) = crs(path, &header)?;
+        let b = header.bounds();
+        // The part of the earth a box of the file's grid covers: its
+        // corners', which is all of it but a sliver where a side bows.
+        let crs_ref = &crs;
+        let covered = |b: &las::Bounds| {
+            let corners = [(b.min.x, b.min.y), (b.max.x, b.min.y), (b.min.x, b.max.y), (b.max.x, b.max.y)].map(|(x, y)| {
+                let (lat, lon) = crs_ref.projection.inverse(x, y);
+                (lat.to_degrees(), lon.to_degrees())
+            });
+            Bounds {
+                south: corners.iter().map(|c| c.0).fold(f64::INFINITY, f64::min),
+                west: corners.iter().map(|c| c.1).fold(f64::INFINITY, f64::min),
+                north: corners.iter().map(|c| c.0).fold(f64::NEG_INFINITY, f64::max),
+                east: corners.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max),
             }
+        };
+        let covers = covered(&b);
+        // A chunk's box with the sliver and more to spare: a thousandth
+        // of a degree, a hundred metres.
+        let near = |b: &las::Bounds| {
+            let c = covered(b);
+            wanted(Bounds { south: c.south - 0.001, west: c.west - 0.001, north: c.north + 0.001, east: c.east + 0.001 })
+        };
+        let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
             for ((((x, y), z), c), intensity) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()) {
                 if c != class {
                     continue;
                 }
-                let (lat, lon) = crs.projection.inverse(x, y);
+                let (lat, lon) = crs_ref.projection.inverse(x, y);
                 let (lat_d, lon_d) = (lat.to_degrees(), lon.to_degrees());
                 if lat_d < region.south || lat_d > region.north || lon_d < region.west || lon_d > region.east {
                     continue;
@@ -234,7 +351,9 @@ pub fn of_class(paths: &[PathBuf], class: u8, geoid18: &Path, region: Bounds) ->
                 let wgs = geodesy::nad83_to_wgs84(Geodetic { lat, lon, height: z + geoid });
                 returns.push(Return { lat: wgs.lat, lon: wgs.lon, height: wgs.height, class: c, intensity });
             }
-        }
+            Ok(())
+        };
+        let returns = taken(path, &header, &near, &take)?;
         Ok((name, crs.adjustment, returns, covers))
     };
     let files: Vec<Result<_, String>> = std::thread::scope(|scope| {

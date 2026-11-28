@@ -260,6 +260,12 @@ fn bounds(edges: &[f64]) -> Result<Bounds, String> {
 /// far edge on any deck with two lanes a side.
 const STRIP: [f64; 2] = [2.0, 7.0];
 
+/// `value`, its working out ended as the phase `name`.
+fn lapped<T>(name: &str, value: T) -> T {
+    laps::lap(name);
+    value
+}
+
 fn run(command: Command) -> Result<(), String> {
     match command {
         Command::OsmExtract { bounds: edges, out, osm } => write(&out, &osm::extract(&osm, bounds(&edges)?)?),
@@ -282,20 +288,26 @@ fn run(command: Command) -> Result<(), String> {
             out,
             lidar,
         } => {
+            laps::lap("start");
             let extract = Extract::from_json(&read(&osm)?)?;
             let inventory = inventory
                 .map(|path| landmark::nbi::Record::from_json(&read(&path)?))
                 .transpose()?;
             let mapped = measure::mapped_axis(&extract, &carriageways, step)?;
+            laps::lap("the map");
             // The map may be some metres off, along and across.
             let line = mapped.extended(approach + 100.0, step).points();
             let survey = lidar::near(&lidar, &line, measure::REACH + 15.0, &geoid18)?;
             if survey.adjustment != Nad83::Adjustment2011 {
                 return Err(format!("{}: a bridge is placed only by a survey in NAD 83(2011)", survey.crs));
             }
+            laps::lap("reading the lidar");
             let (axis, length) = measure::surveyed_axis(&mapped, &survey.returns, step, approach)?;
+            laps::lap("the surveyed axis");
             let locals = measure::locals(&axis, &survey.returns);
+            laps::lap("the returns along the axis");
             let (sections, unsurveyed) = measure::sections(&locals, &axis, length, step)?;
+            laps::lap("the sections");
             let ways = carriageways
                 .iter()
                 .chain(&paths)
@@ -318,10 +330,10 @@ fn run(command: Command) -> Result<(), String> {
                 },
                 length,
                 step,
-                piers: measure::piers(&locals, &sections),
-                poles: pole_class.map(|class| measure::poles(&locals, &sections, class)).unwrap_or_default(),
-                barriers: measure::barriers(&locals, &sections, step),
-                markings: measure::markings(&locals, &sections, step),
+                piers: lapped("the piers", measure::piers(&locals, &sections)),
+                poles: lapped("the poles", pole_class.map(|class| measure::poles(&locals, &sections, class)).unwrap_or_default()),
+                barriers: lapped("the barriers", measure::barriers(&locals, &sections, step)),
+                markings: lapped("the markings", measure::markings(&locals, &sections, step)),
                 sections,
                 unsurveyed,
                 ways,
@@ -335,14 +347,20 @@ fn run(command: Command) -> Result<(), String> {
             let extract = Extract::from_json(&read(&osm)?)?;
             let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
             let geoid = source::load(&geoid18, around)?.ok_or(format!("{}: does not reach the airport", geoid18.display()))?;
+            laps::lap("start");
             let (plan, bounds, reference) = airport::frame(&facility, &extract, &geoid)?;
+            laps::lap("the frame");
             let returns = lidar::within(&lidar, &plan, bounds, &geoid18)?;
+            laps::lap("reading the lidar");
             if returns.adjustment != Nad83::Adjustment2011 {
                 return Err(format!("{}: an airport is placed only by a survey in NAD 83(2011)", returns.crs));
             }
             let grid = grid::Grid::new(plan, bounds, airport::CELL, &returns.returns);
+            laps::lap("the grid");
             let given = airport::Given { facility, extract: &extract, geoid18: &geoid, survey };
-            write(&out, &airport::measure(given, plan, reference, &grid, returns.crs, returns.returns.len() as u64)?)
+            let measured = airport::measure(given, plan, reference, &grid, returns.crs, returns.returns.len() as u64)?;
+            laps::lap("measuring");
+            write(&out, &measured)
         }
         Command::AirportHeights { airport, geoid18, survey, out, lidar } => {
             use landmark::airport::{Airport, Heights, RunwayHeights};

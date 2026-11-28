@@ -964,6 +964,44 @@ JavaScript, read the console, take a screenshot. To update Chrome, change
 the version and checksum in `third_party/chrome/MODULE.bazel`; to update
 its libraries, rerun `third_party/chrome/resolve.py`.
 
+## Profiling the build
+
+What is slow in a build or a test run is found, not guessed at.
+
+- **Which action.** Every `bazelisk build`, `test` and `run` leaves
+  Bazel's trace profile in `~/.local/state/flightsim/profiles/`
+  (`tools/bazel`). `python3 tools/agents/slow_actions.py` lists the
+  actions that ran or waited over 30 s in the last day, slowest first,
+  with how often each ran and in which checkouts.
+- **Which phase.** The build's tools (`surveyor`, `paver`) say how long
+  each phase took when `FLIGHTSIM_LAPS` is set (`laps::lap`): run the
+  action's command by hand from Bazel's execution root
+  (`bazelisk aquery '<target>'` prints it; `bazelisk info
+  execution_root`) with `FLIGHTSIM_LAPS=1`. A handbook check that takes
+  over 2 s says so in its test's log (`flightlab::fitting`), and a
+  browser test's wait of over a second prints the page's own marks
+  (`browser::Chrome::wait_for`).
+- **Which function.** The tools the asset actions run are built
+  optimised and stripped; for a sampling profiler build them with
+  symbols, `bazelisk build -c opt //surveyor
+  --@rules_rust//rust/settings:extra_rustc_flag=-Copt-level=3
+  --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=1
+  --@rules_rust//rust/settings:extra_rustc_flag=-Cstrip=none`, and run
+  `bazel-out/k8-opt/bin/surveyor/surveyor` under the profiler. `samply`
+  is pinned for that (`bazelisk run @multitool//tools/samply -- record
+  ...`, `third_party/multitool/multitool.lock.json`); it needs
+  `kernel.perf_event_paranoid` at 1 or lower. `perf record -g` works at
+  2. For the page, `draw --profile` (`gallery/src/draw.rs`) samples a
+  scene's first load with Chrome's own profiler.
+- **Whether the output changed.** A faster tool must make the same
+  files: compare the hand-run output with the built one (`cmp`, `diff
+  -rq`) before and after.
+
+What the tools share for their own speed is in `laps/` (phase timings,
+`parallel::map` over the cores in the items' order, maps keyed by a
+map's ids) and `mapfile/` (passes over an OpenStreetMap file, block by
+block on every core, gathered in the file's order).
+
 ## Hot reload
 
 `tools/ibazel` rebuilds on every save and tells the server, which tells

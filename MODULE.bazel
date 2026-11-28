@@ -126,3 +126,12 @@ python.toolchain(
 # the aircraft models.
 blender = use_extension("//tools/blender:repo.bzl", "blender")
 use_repo(blender, "blender")
+
+# Tools for looking at the build itself (a sampling profiler), pinned by
+# checksum in third_party/multitool/multitool.lock.json:
+# `bazelisk run @multitool//tools/samply -- ...`.
+bazel_dep(name = "rules_multitool", version = "1.11.1")
+
+multitool = use_extension("@rules_multitool//multitool:extension.bzl", "multitool")
+multitool.hub(lockfile = "//third_party/multitool:multitool.lock.json")
+use_repo(multitool, "multitool")

@@ -48,31 +48,59 @@ const LIFT: f32 = 0.002;
 /// itself in each ring's `sky`, which replaces the `light` the
 /// generator gave it.
 pub fn bake(model: &Model) -> Model {
+    bake_on(model, std::thread::available_parallelism().map_or(1, |n| n.get()).min(32))
+}
+
+/// `bake` on `threads` threads: one, for whoever bakes many models at
+/// once on threads of its own. The result does not depend on how many.
+pub fn bake_on(model: &Model, threads: usize) -> Model {
     let mesh = model.mesh();
     let up = (geodesy::local(model.origin).frame * DVec3::NEG_Z).as_vec3();
     let triangles: Vec<[Vec3; 3]> =
         mesh.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|n| mesh.vertices[t[n] as usize].position)).collect();
     let bvh = Bvh::new(&triangles);
     let directions = hemisphere();
-    let seen = |at: usize| {
-        let vertex = &mesh.vertices[at];
+    // Vertices at one place facing one way see the same sky, and a
+    // swept shape has many: where one sweep ends and the next begins,
+    // each has a ring of them. The sky is worked out once for each
+    // place and facing, in the order they first come.
+    let mut first: std::collections::HashMap<([u32; 3], [u32; 3]), u32> = std::collections::HashMap::new();
+    let mut distinct: Vec<u32> = Vec::new();
+    let which: Vec<u32> = mesh
+        .vertices
+        .iter()
+        .enumerate()
+        .map(|(at, vertex)| {
+            let key = (vertex.position.to_array().map(f32::to_bits), vertex.normal.to_array().map(f32::to_bits));
+            *first.entry(key).or_insert_with(|| {
+                distinct.push(at as u32);
+                distinct.len() as u32 - 1
+            })
+        })
+        .collect();
+    let seen = |n: usize| {
+        let vertex = &mesh.vertices[distinct[n] as usize];
         sky_seen(&bvh, &triangles, vertex.position, vertex.normal, up, &directions)
     };
-    // Spread over the machine's cores; the result does not depend on
-    // how.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(32);
-    let chunk = mesh.vertices.len().div_ceil(threads).max(1);
-    let mut sky = vec![1.0f32; mesh.vertices.len()];
-    std::thread::scope(|scope| {
-        for (n, part) in sky.chunks_mut(chunk).enumerate() {
-            let seen = &seen;
-            scope.spawn(move || {
-                for (i, value) in part.iter_mut().enumerate() {
-                    *value = seen(n * chunk + i);
-                }
-            });
+    let chunk = distinct.len().div_ceil(threads.max(1)).max(1);
+    let mut of_distinct = vec![1.0f32; distinct.len()];
+    if threads <= 1 {
+        for (i, value) in of_distinct.iter_mut().enumerate() {
+            *value = seen(i);
         }
-    });
+    } else {
+        std::thread::scope(|scope| {
+            for (n, part) in of_distinct.chunks_mut(chunk).enumerate() {
+                let seen = &seen;
+                scope.spawn(move || {
+                    for (i, value) in part.iter_mut().enumerate() {
+                        *value = seen(n * chunk + i);
+                    }
+                });
+            }
+        });
+    }
+    let sky: Vec<f32> = which.iter().map(|&n| of_distinct[n as usize]).collect();
     // The mesh's vertices are the rings' in order: `Model::mesh`.
     let mut baked = model.clone();
     let mut next = 0;
@@ -140,6 +168,9 @@ struct Node {
 
 const LEAF: usize = 4;
 
+/// The most nodes a ray has still to look in at once: see `Bvh::hits`.
+const DEEPEST: usize = 64;
+
 impl Bvh {
     fn new(triangles: &[[Vec3; 3]]) -> Bvh {
         let mut bvh = Bvh { nodes: Vec::new(), order: (0..triangles.len() as u32).collect() };
@@ -187,8 +218,15 @@ impl Bvh {
             return false;
         }
         let inverse = dir.recip();
-        let mut stack = vec![0usize];
-        while let Some(n) = stack.pop() {
+        // The nodes still to look in: at most one for each level of the
+        // tree, which halves its triangles at each, so `DEEPEST` holds
+        // more triangles than 32 bits count. On the stack: a ray that
+        // asked the allocator for its list made every thread wait on it.
+        let mut stack = [0usize; DEEPEST];
+        let mut held = 1;
+        while held > 0 {
+            held -= 1;
+            let n = stack[held];
             let node = &self.nodes[n];
             // The slab test.
             let a = (node.low - start) * inverse;
@@ -204,8 +242,9 @@ impl Bvh {
                     return true;
                 }
             } else {
-                stack.push(n + 1);
-                stack.push(node.start as usize);
+                stack[held] = n + 1;
+                stack[held + 1] = node.start as usize;
+                held += 2;
             }
         }
         false

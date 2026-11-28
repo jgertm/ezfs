@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/theoremlp/rules_multitool/main/lockfile.schema.json",
+  "samply": {
+    "binaries": [
+      {
+        "kind": "archive",
+        "url": "https://github.com/mstange/samply/releases/download/samply-v0.13.1/samply-x86_64-unknown-linux-musl.tar.xz",
+        "file": "samply-x86_64-unknown-linux-musl/samply",
+        "sha256": "691f48f3b3ece38d6fc0d93ce2143fd8ca5621fe627ebc4c13f1f0081fcb6480",
+        "os": "linux",
+        "cpu": "x86_64"
+      }
+    ]
+  }
+}

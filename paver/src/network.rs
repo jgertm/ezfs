@@ -67,7 +67,7 @@ impl Region<'_> {
 /// follow; a one-way is not.
 pub fn chain(ways: &mut Vec<Way>) {
     // How many ways touch each node, and which ways end there.
-    let mut touching: HashMap<i64, (u32, Vec<usize>)> = HashMap::new();
+    let mut touching: laps::ids::IdMap<(u32, Vec<usize>)> = Default::default();
     for (index, way) in ways.iter().enumerate() {
         let last = way.nodes.len() - 1;
         for (n, &node) in way.nodes.iter().enumerate() {

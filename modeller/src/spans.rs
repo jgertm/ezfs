@@ -150,7 +150,7 @@ pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: 
                         }
                         // How much of the sky each vertex sees past the deck,
                         // as the landmarks have it (`landmark::occlusion`).
-                        let model = landmark::occlusion::bake(&girder::model_part(&p.bridge, &p.plan, tolerance, piece.window)).rounded();
+                        let model = landmark::occlusion::bake_on(&girder::model_part(&p.bridge, &p.plan, tolerance, piece.window), 1).rounded();
                         if level == bridges::LEAF_LEVEL {
                             out.0 = corners(&model.mesh());
                         }

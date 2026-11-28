@@ -1,11 +1,12 @@
 //! Cuts a place out of an OpenStreetMap file, and counts what a region
 //! has mapped that could be a landmark.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use laps::ids::IdSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use landmark::osm::{ATTRIBUTION, Bounds, Extract, Kind, Member, Node, Relation, Tags, Way};
-use osmpbf::{BlobDecode, BlobReader, Element, ElementReader, RelMemberType};
+use osmpbf::{BlobDecode, BlobReader, Element, RelMemberType};
 use serde::Serialize;
 
 fn describe(path: &Path, e: impl std::fmt::Display) -> String {
@@ -63,44 +64,33 @@ fn iso8601(seconds: i64) -> String {
 /// Reads the file three times, because it holds nodes before the ways
 /// that use them and ways before the relations that use those.
 pub fn extract(path: &Path, bounds: Bounds) -> Result<Extract, String> {
-    let read = || ElementReader::from_path(path).map_err(|e| describe(path, e));
     // The nodes in the box.
-    let inside: HashSet<i64> = read()?
-        .par_map_reduce(
-            |element| match element {
+    let inside: IdSet = mapfile::gather(path, |element, out| out.extend((|element| match element {
                 Element::Node(n) if bounds.contains(n.lat(), n.lon()) => vec![n.id()],
                 Element::DenseNode(n) if bounds.contains(n.lat(), n.lon()) => vec![n.id()],
                 _ => Vec::new(),
-            },
-            Vec::new,
-            merge,
-        )
-        .map_err(|e| describe(path, e))?
+            })(element)))?
         .into_iter()
         .collect();
 
     // The ways through them, and the relations of either.
-    let mut ways: Vec<Way> = read()?
-        .par_map_reduce(
-            |element| match element {
+    let mut ways: Vec<Way> = mapfile::gather(path, |element, out| out.extend((|element| match element {
                 Element::Way(w) if w.refs().any(|id| inside.contains(&id)) => vec![Way {
                     id: w.id(),
                     nodes: w.refs().collect(),
                     tags: tags(w.tags()),
                 }],
                 _ => Vec::new(),
-            },
-            Vec::new,
-            merge,
-        )
-        .map_err(|e| describe(path, e))?;
+            })(element)))?;
     ways.sort_by_key(|w| w.id);
-    let way_ids: HashSet<i64> = ways.iter().map(|w| w.id).collect();
-    let wanted: HashSet<i64> = ways.iter().flat_map(|w| w.nodes.iter().copied()).collect();
+    let way_ids: IdSet = ways.iter().map(|w| w.id).collect();
+    let wanted: IdSet = ways.iter().flat_map(|w| w.nodes.iter().copied()).collect();
 
-    let (mut nodes, mut relations) = read()?
-        .par_map_reduce(
-            |element| {
+    let (mut nodes, mut relations) = mapfile::fold(
+        path,
+        || (Vec::new(), Vec::new()),
+        |element, held: &mut (Vec<Node>, Vec<Relation>)| {
+            let (mut nodes, mut relations): (Vec<Node>, Vec<Relation>) = (|element| {
                 let node = |id, lat, lon, tags: Tags| {
                     ((inside.contains(&id) && !tags.is_empty()) || wanted.contains(&id))
                         .then(|| Node { id, lat, lon, tags })
@@ -133,11 +123,12 @@ pub fn extract(path: &Path, bounds: Bounds) -> Result<Extract, String> {
                     }
                     Element::Way(_) => (Vec::new(), Vec::new()),
                 }
-            },
-            || (Vec::new(), Vec::new()),
-            |a: (Vec<Node>, Vec<Relation>), b| (merge(a.0, b.0), merge(a.1, b.1)),
-        )
-        .map_err(|e| describe(path, e))?;
+            })(element);
+            held.0.append(&mut nodes);
+            held.1.append(&mut relations);
+        },
+        |a, b| (merge(a.0, b.0), merge(a.1, b.1)),
+    )?;
     nodes.sort_by_key(|n| n.id);
     relations.sort_by_key(|r| r.id);
 
@@ -237,7 +228,6 @@ fn count<'a>(kind: Kind, tags: impl Iterator<Item = (&'a str, &'a str)>) -> BTre
 }
 
 pub fn census(path: &Path, bounds: Option<Bounds>) -> Result<Census, String> {
-    let read = || ElementReader::from_path(path).map_err(|e| describe(path, e));
     let within = |lat: f64, lon: f64| bounds.is_none_or(|b| b.contains(lat, lon));
     let add = |mut a: BTreeMap<String, Count>, b: BTreeMap<String, Count>| {
         for (key, n) in b {
@@ -249,12 +239,8 @@ pub fn census(path: &Path, bounds: Option<Bounds>) -> Result<Census, String> {
     // A way is in the region if its first node is; a relation if its
     // first way or node is. So the nodes of the region first, then the
     // ways, as in `extract`.
-    let ids = |keep: &(dyn Fn(&Element) -> Option<i64> + Sync)| -> Result<HashSet<i64>, String> {
-        Ok(read()?
-            .par_map_reduce(|e| keep(&e).into_iter().collect::<Vec<i64>>(), Vec::new, merge)
-            .map_err(|e| describe(path, e))?
-            .into_iter()
-            .collect())
+    let ids = |keep: &(dyn Fn(&Element) -> Option<i64> + Sync)| -> Result<IdSet, String> {
+        Ok(mapfile::gather(path, |e, out| out.extend(keep(&e)))?.into_iter().collect())
     };
     let nodes = ids(&|e| match e {
         Element::Node(n) if within(n.lat(), n.lon()) => Some(n.id()),
@@ -265,9 +251,11 @@ pub fn census(path: &Path, bounds: Option<Bounds>) -> Result<Census, String> {
         Element::Way(w) if w.refs().next().is_some_and(|id| nodes.contains(&id)) => Some(w.id()),
         _ => None,
     })?;
-    let tags = read()?
-        .par_map_reduce(
-            |element| match element {
+    let tags = mapfile::fold(
+        path,
+        BTreeMap::new,
+        |element, held: &mut BTreeMap<String, Count>| {
+            let counted: BTreeMap<String, Count> = (|element| match element {
                 Element::Node(n) if nodes.contains(&n.id()) => count(Kind::Node, n.tags()),
                 Element::DenseNode(n) if nodes.contains(&n.id()) => count(Kind::Node, n.tags()),
                 Element::Way(w) if ways.contains(&w.id()) => count(Kind::Way, w.tags()),
@@ -281,11 +269,13 @@ pub fn census(path: &Path, bounds: Option<Bounds>) -> Result<Census, String> {
                     count(Kind::Relation, r.tags())
                 }
                 _ => BTreeMap::new(),
-            },
-            BTreeMap::new,
-            add,
-        )
-        .map_err(|e| describe(path, e))?;
+            })(element);
+            if !counted.is_empty() {
+                *held = add(std::mem::take(held), counted);
+            }
+        },
+        |a, b| add(a, b),
+    )?;
     // Free-text values would make the file as long as the map: keep the
     // values that occur ten times, and every `key=*`.
     let common: BTreeSet<String> = tags

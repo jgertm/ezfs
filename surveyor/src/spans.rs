@@ -23,7 +23,7 @@ use geodesy::Geodetic;
 use landmark::ground::Ground;
 use landmark::nbi::Record;
 use landmark::span::{Crossing, End, Matched, Span, Spans, Under, Way, FORMAT};
-use osmpbf::{Element, ElementReader};
+use osmpbf::Element;
 use road::rules::{self, Described, Omitted};
 use road::{Class, Jurisdiction};
 use source::Bounds;
@@ -77,11 +77,6 @@ impl Mapped {
     }
 }
 
-fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
-    a.append(&mut b);
-    a
-}
-
 /// The width of a waterway where it has no `width` tag, m: chosen.
 /// OpenStreetMap's "Key:waterway": a stream is one "an active, able-
 /// bodied person can jump over", a river wider.
@@ -97,17 +92,13 @@ fn water_width(what: &str) -> f64 {
 /// Reads every way of interest with a node in `region`, oriented as
 /// its traffic runs.
 fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<Mapped>, String> {
-    let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-    let reader = || ElementReader::from_path(path).map_err(|e| describe(&e));
     struct Raw {
         id: i64,
         nodes: Vec<i64>,
         kind: Kind,
         name: String,
     }
-    let raw: Vec<Raw> = reader()?
-        .par_map_reduce(
-            |element| {
+    let raw: Vec<Raw> = mapfile::gather(path, |element, out| out.extend((|element| {
                 let Element::Way(way) = element else { return Vec::new() };
                 let tags: Vec<(&str, &str)> = way.tags().collect();
                 let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
@@ -136,37 +127,30 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
                     }
                 };
                 vec![Raw { id: way.id(), nodes: way.refs().collect(), kind, name }]
-            },
-            Vec::new,
-            merge,
-        )
-        .map_err(|e| describe(&e))?;
+            })(element)))?;
+    laps::lap("  the map's ways");
     let mut wanted: Vec<i64> = raw.iter().flat_map(|w| w.nodes.iter().copied()).collect();
     wanted.sort_unstable();
     wanted.dedup();
-    let mut places: Vec<(i64, f64, f64)> = reader()?
-        .par_map_reduce(
-            |element| {
+    laps::lap("  their nodes' numbers sorted");
+    let mut places: Vec<(i64, f64, f64)> = mapfile::gather(path, |element, out| out.extend((|element| {
                 let (id, lat, lon) = match element {
                     Element::Node(n) => (n.id(), n.lat(), n.lon()),
                     Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),
                     _ => return Vec::new(),
                 };
                 if wanted.binary_search(&id).is_ok() { vec![(id, lat, lon)] } else { Vec::new() }
-            },
-            Vec::new,
-            merge,
-        )
-        .map_err(|e| describe(&e))?;
+            })(element)))?;
+    laps::lap("  the map's nodes");
     places.sort_unstable_by_key(|p| p.0);
     drop(wanted);
     let place = |id: i64| places.binary_search_by_key(&id, |p| p.0).ok().map(|n| (places[n].1, places[n].2));
     let inside = |&(lat, lon): &(f64, f64)| lat >= region.south && lat <= region.north && lon >= region.west && lon <= region.east;
-    let mut out = Vec::new();
-    for way in raw {
+    // Each way's nodes are looked up among tens of millions: on every core.
+    let mut out: Vec<Mapped> = laps::parallel::map(&raw, |_, way| {
         let (mut nodes, mut points): (Vec<i64>, Vec<(f64, f64)>) = way.nodes.iter().filter_map(|&id| Some((id, place(id)?))).unzip();
         if points.len() < 2 || !points.iter().any(inside) {
-            continue;
+            return None;
         }
         if let Kind::Road { described, .. } = &way.kind
             && described.reversed
@@ -174,8 +158,11 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
             nodes.reverse();
             points.reverse();
         }
-        out.push(Mapped { id: way.id, kind: way.kind, nodes, points, name: way.name });
-    }
+        Some(Mapped { id: way.id, kind: way.kind.clone(), nodes, points, name: way.name.clone() })
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     out.sort_by_key(|w| w.id);
     Ok(out)
 }
@@ -612,7 +599,9 @@ pub struct Given<'a> {
 
 pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
     let mut notes = Vec::new();
+    laps::lap("start");
     let ways = read(given.osm, given.jurisdiction, given.region)?;
+    laps::lap("reading the map");
     let chains = chains(&ways);
     let mut decks = decks(&ways, chains);
     notes.push(format!("{} bridge ways, {} decks", ways.iter().filter(|w| w.is_bridge()).count(), decks.len()));
@@ -673,12 +662,19 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         .flat_map(|w| w.nodes.iter().copied().filter(|n| all_deck_nodes.contains(n)))
         .collect();
 
+    laps::lap("the decks and what lies under them");
     // Lidar: the returns classified as bridge deck.
     let (deck_returns, covered) = if given.lidar.is_empty() {
         (Vec::new(), Vec::new())
     } else {
-        let (survey, covered) = lidar::of_class(given.lidar, lidar::class::BRIDGE_DECK, given.geoid18, given.region)?;
-        notes.push(format!("{} returns classified as bridge deck in {} files", survey.returns.len(), covered.len()));
+        // Only where a deck's returns are looked for: `survey_cells`.
+        let cells: HashSet<(i32, i32)> = decks.iter().flat_map(|deck| survey_cells(deck, length(deck))).collect();
+        let near = |b: Bounds| {
+            let (low, high) = (seg_cell(b.south, b.west), seg_cell(b.north, b.east));
+            (low.0..=high.0).any(|i| (low.1..=high.1).any(|j| cells.contains(&(i, j))))
+        };
+        let (survey, covered) = lidar::of_class(given.lidar, lidar::class::BRIDGE_DECK, given.geoid18, given.region, &near)?;
+        notes.push(format!("{} returns classified as bridge deck near decks, in {} files", survey.returns.len(), covered.len()));
 
         (survey.returns, covered)
     };
@@ -687,6 +683,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         returns_grid.entry(seg_cell(r.lat.to_degrees(), r.lon.to_degrees())).or_default().push(n as u32);
     }
 
+    laps::lap("the lidar's bridge decks");
     // The inventory, by the cells of a coarse grid.
     let (records, refused) = crate::nbi::records(given.inventory, given.year)?;
     notes.push(format!("{} records of the inventory, {refused} that do not decode", records.len()));
@@ -717,8 +714,9 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         }
     }
 
-    let mut spans = Vec::new();
-    for (n, deck) in decks.iter().enumerate() {
+    laps::lap("the inventory and the roads near decks");
+    // Each deck by itself, on every core.
+    let measured: Vec<Result<Span, String>> = laps::parallel::map(&decks, |n, deck| {
         let mapped_length = length(deck);
         // The road on the ground the deck's ends run on into, followed
         // as far as `APPROACH` or the first junction: the deck may be
@@ -928,7 +926,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             Vec::new()
         };
 
-        spans.push(Span {
+        Ok(Span {
             id: id_of[n],
             name: ways[deck.chain.ways[0].0].name.clone(),
             ways: deck_ways,
@@ -952,9 +950,11 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             crossings,
             surveyed,
             inventory: None,
-        });
-    }
+        })
+    });
+    let mut spans: Vec<Span> = measured.into_iter().collect::<Result<_, String>>()?;
 
+    laps::lap("each deck measured");
     // The inventory's records, each to the deck it agrees with best.
     let mut candidates: Vec<(f64, usize, usize, f64, String)> = Vec::new();
     let mut by_cell: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
@@ -1051,6 +1051,27 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
     ))
 }
 
+/// The cells of the returns' grid a deck's own returns are looked for
+/// in: those at its points and every 20 m of its axis, and the cells
+/// around each. The lidar is read only where these are (`measure`).
+fn survey_cells(deck: &Deck, length: f64) -> Vec<(i32, i32)> {
+    let count = (length / 20.0).ceil() as usize;
+    // Between points far apart, the cells along.
+    let along = (0..=count).map(|k| {
+        let g = deck.axis.position(length * k as f64 / count.max(1) as f64, 0.0);
+        (g.lat.to_degrees(), g.lon.to_degrees())
+    });
+    deck.points
+        .iter()
+        .copied()
+        .chain(along)
+        .flat_map(|(lat, lon)| {
+            let c = seg_cell(lat, lon);
+            (-1..=1).flat_map(move |i| (-1..=1).map(move |j| (c.0 + i, c.1 + j)))
+        })
+        .collect()
+}
+
 /// The deck's heights on its axis every `step` metres where returns
 /// classified as bridge deck have it: the median of those within a step
 /// along and the deck's half width across, of the cluster nearest the
@@ -1060,26 +1081,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
 /// none are kept: the survey does not have this deck.
 fn surveyed(deck: &Deck, returns: &[lidar::Return], grid: &HashMap<(i32, i32), Vec<u32>>, ground: &[f64], step: f64, length: f64) -> Vec<[f64; 2]> {
     let half = deck.described.width / 2.0;
-    let mut near: Vec<u32> = Vec::new();
-    for &(lat, lon) in &deck.points {
-        let c = seg_cell(lat, lon);
-        for i in -1..=1 {
-            for j in -1..=1 {
-                near.extend(grid.get(&(c.0 + i, c.1 + j)).into_iter().flatten());
-            }
-        }
-    }
-    // Between points far apart, the cells along.
-    let count = (length / 20.0).ceil() as usize;
-    for k in 0..=count {
-        let g = deck.axis.position(length * k as f64 / count.max(1) as f64, 0.0);
-        let c = seg_cell(g.lat.to_degrees(), g.lon.to_degrees());
-        for i in -1..=1 {
-            for j in -1..=1 {
-                near.extend(grid.get(&(c.0 + i, c.1 + j)).into_iter().flatten());
-            }
-        }
-    }
+    let mut near: Vec<u32> = survey_cells(deck, length).into_iter().flat_map(|cell| grid.get(&cell).into_iter().flatten().copied()).collect();
     near.sort_unstable();
     near.dedup();
     let bins = (length / step).floor() as usize + 1;
