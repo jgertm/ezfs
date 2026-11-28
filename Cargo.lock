@@ -1024,6 +1024,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "landmark_format"
+version = "0.1.0"
+dependencies = [
+ "geodesy",
+ "glam",
+ "miniz_oxide 0.9.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "terrain",
+]
+
+[[package]]
 name = "las"
 version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

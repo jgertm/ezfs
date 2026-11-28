@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+rust_library(
+    name = "format",
+    srcs = ["lib.rs", "//landmark:format_sources"],
+    crate_name = "landmark_format",
+    crate_root = "lib.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//terrain",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:sha2",
+    ],
+)

@@ -27,3 +27,11 @@ rust_test(
 )
 
 exports_files(["defs.bzl"])
+
+# The same wire format and occlusion baker, compiled without the legacy
+# shape generators for a tool that makes another kind of landmark.
+filegroup(
+    name = "format_sources",
+    srcs = ["src/index.rs", "src/mesh.rs", "src/occlusion.rs", "src/plan.rs"],
+    visibility = ["//landmark/format:__pkg__"],
+)
