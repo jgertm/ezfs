@@ -673,6 +673,9 @@ fn frame(app: &mut App, now: f64) -> bool {
             aircraft_drawn: !app.hide_aircraft,
             clouds,
             aircraft_cloud_light: cloud_light,
+            // A still picture's clouds settle faster: what a frame of it
+            // marches is the same whenever it is marched.
+            clouds_back_to_back: app.still && complete,
             ..view
         });
         // Nothing was drawn if the surface was not ready.

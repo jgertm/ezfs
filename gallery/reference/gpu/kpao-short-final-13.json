@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2152709,
-  "draw_calls": 284,
-  "memory_mib": 322,
-  "bytes_written": 175626248,
+  "triangles": 2152706,
+  "draw_calls": 281,
+  "memory_mib": 293,
+  "bytes_written": 157861896,
   "overdraw": 1.57,
-  "fragment_operations": 6978606266,
+  "fragment_operations": 6338725330,
   "shadow_triangles": 36114,
   "shadow_draw_calls": 13,
   "passes": [
@@ -31,14 +31,6 @@
       "pixels": 65536,
       "samples": 1,
       "bytes_written": 524288
-    },
-    {
-      "name": "cloud weather",
-      "draw_calls": 1,
-      "triangles": 1,
-      "pixels": 262144,
-      "samples": 1,
-      "bytes_written": 2097152
     },
     {
       "name": "sun shadow",
@@ -105,22 +97,6 @@
       "bytes_written": 88473600
     },
     {
-      "name": "clouds",
-      "draw_calls": 1,
-      "triangles": 1,
-      "pixels": 57600,
-      "samples": 1,
-      "bytes_written": 921600
-    },
-    {
-      "name": "cloud resolve",
-      "draw_calls": 1,
-      "triangles": 1,
-      "pixels": 921600,
-      "samples": 1,
-      "bytes_written": 14745600
-    },
-    {
       "name": "meter",
       "draw_calls": 1,
       "triangles": 1,
@@ -150,13 +126,6 @@
       "pass": "aerial perspective",
       "operations": 1843,
       "texture_reads": 24,
-      "coverage": 1.0
-    },
-    {
-      "name": "cloud weather",
-      "pass": "cloud weather",
-      "operations": 265,
-      "texture_reads": 0,
       "coverage": 1.0
     },
     {
@@ -335,32 +304,16 @@
       "work": 15.0
     },
     {
-      "name": "clouds",
-      "pass": "clouds",
-      "operations": 4015,
-      "texture_reads": 60,
-      "coverage": 1.0,
-      "march_steps": 0.0,
-      "light_steps": 0.0
-    },
-    {
-      "name": "cloud resolve",
-      "pass": "cloud resolve",
-      "operations": 370,
-      "texture_reads": 7,
-      "coverage": 1.0
-    },
-    {
       "name": "meter",
       "pass": "meter",
-      "operations": 733,
+      "operations": 745,
       "texture_reads": 17,
       "coverage": 1.0
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 58,
+      "operations": 60,
       "texture_reads": 2,
       "coverage": 1.0
     }
@@ -369,8 +322,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T07:17:23.234Z",
-      "gpu_ms": 5.91,
-      "screen_gpu_ms": 9.95,
+      "gpu_ms": 5.65,
+      "screen_gpu_ms": 9.52,
       "screen": [
         1920,
         1080
@@ -380,8 +333,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T07:35:17.704Z",
-      "gpu_ms": 5.9,
-      "screen_gpu_ms": 9.94,
+      "gpu_ms": 5.64,
+      "screen_gpu_ms": 9.51,
       "screen": [
         1920,
         1080

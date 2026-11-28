@@ -12,7 +12,7 @@
   "memory_mib": 318,
   "bytes_written": 175626248,
   "overdraw": 1.3,
-  "fragment_operations": 6701964986,
+  "fragment_operations": 6703808210,
   "shadow_triangles": 125564,
   "shadow_draw_calls": 7,
   "passes": [
@@ -353,14 +353,14 @@
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 733,
+      "operations": 745,
       "texture_reads": 17,
       "coverage": 1.0
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 58,
+      "operations": 60,
       "texture_reads": 2,
       "coverage": 1.0
     }

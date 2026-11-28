@@ -8,11 +8,16 @@
 // as `exposed` in common.wgsl stores it, with the clouds laid over it.
 
 struct Tone {
-    // x: the exposure the scene was stored with, `render::exposure`.
+    // x: the exposure the scene was stored with, `render::exposure`; y:
+    // 1 if there are clouds to lay over the scene, 0 for a clear sky.
     exposure: vec4f,
 }
 
 @group(1) @binding(1) var<uniform> tone: Tone;
+
+fn clouds_drawn() -> bool {
+    return tone.exposure.y > 0.5;
+}
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {

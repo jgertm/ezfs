@@ -351,6 +351,10 @@ pub struct View {
     /// The white of a city's light, linear sRGB of luminance 1: what the
     /// glow field holds lumens of (`Renderer::set_glow_field`).
     pub city_light: Vec3,
+    /// Whether the picture is still and complete: nothing moves, and
+    /// the clouds' turns may be marched back to back, several a frame,
+    /// to settle sooner (`Renderer::render`).
+    pub clouds_back_to_back: bool,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the

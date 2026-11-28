@@ -12,6 +12,11 @@
 // The clouds at a pixel of the picture: the light they add, exposed,
 // and their transmittance.
 fn clouds_at(pixel: vec2i) -> vec4f {
+    // A clear sky's clouds are not drawn, and their target is a texel
+    // (`clouds_drawn`, which the tone curve and the meter each have).
+    if !clouds_drawn() {
+        return vec4f(0.0, 0.0, 0.0, 1.0);
+    }
     let w = textureLoad(clouds_packed, pixel, 0);
     return vec4f(unpack2x16float(w.x), unpack2x16float(w.y));
 }

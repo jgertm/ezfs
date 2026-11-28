@@ -137,3 +137,9 @@ fn highlight() -> vec4f {
     let lit = log2(max(lights / 49.0, 1e-12)) - log2(frame.exposure.x);
     return vec4f(bytes(sum / f32(HIGHLIGHT_POINTS)), bytes(lit));
 }
+
+// Whether the clouds were drawn this frame: not for a clear sky
+// (composite.wgsl).
+fn clouds_drawn() -> bool {
+    return cloud_any();
+}

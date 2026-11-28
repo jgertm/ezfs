@@ -1593,8 +1593,16 @@ they are free to change, and have not been yet.
     spread over the pixel, weighed as a bilinear filter would and by how
     near the distance each stopped at is to the pixel's own, which keeps
     an edge against something nearer sharp. The picture settles in 128
-    frames, eight rays a pixel (`Renderer::clouds_settled`), which a
-    still waits for; settled, while the camera, the exposure and the
+    turns, eight rays a pixel (`Renderer::clouds_settled`), which a
+    still waits for. A still picture that is complete, with nothing
+    moved since the frame before, has its turns marched back to back,
+    sixteen to a frame, each with its own uniform and submit as a frame
+    of its own would have them, so that it settles in eight frames
+    rather than 128: the same rays, and the same clouds kept, but for
+    the exposure, which the meter settles on from what it read along
+    the way (`View::clouds_back_to_back`). A clear sky runs none of the
+    clouds' passes, and their targets are a texel each, in memory and
+    in what a frame writes; settled, while the camera, the exposure and the
     time stay exactly as they were, the clouds kept are kept as they
     are, and the march's turns count from when keeping began, so that a
     still is the same picture whenever it is taken. With the camera or

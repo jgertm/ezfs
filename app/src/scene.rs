@@ -274,6 +274,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         // Set by the page, from the weather: lib.rs.
         clouds: None,
         aircraft_cloud_light: 1.0,
+        clouds_back_to_back: false,
         bridges: Vec::new(),
         // The world's are added by the page: lights.rs.
         lamps,

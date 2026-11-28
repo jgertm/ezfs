@@ -1617,7 +1617,11 @@ struct Held {
 
 /// Creates the targets of `TARGETS` that `which` picks, the surface
 /// being `width` by `height`.
-fn create_targets(device: &wgpu::Device, width: u32, height: u32, which: impl Fn(&TargetDesc) -> bool) -> Vec<Held> {
+/// The targets only the clouds draw into, and their history: a texel
+/// each when the sky has none (`Renderer::set_clouded`).
+const CLOUD_TARGETS: [Target; 3] = [Target::CloudMarch, Target::Clouds, Target::CloudHistory];
+
+fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool, which: impl Fn(&TargetDesc) -> bool) -> Vec<Held> {
     TARGETS
         .iter()
         .filter(|desc| which(desc))
@@ -1631,7 +1635,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, which: impl Fn
             } else {
                 wgpu::TextureUsages::empty()
             };
-            let (w, h) = target_size(desc.target, width, height);
+            let (w, h) = if !clouded && CLOUD_TARGETS.contains(&desc.target) { (1, 1) } else { target_size(desc.target, width, height) };
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(desc.label),
                 size: wgpu::Extent3d {
@@ -1691,8 +1695,13 @@ struct Targets {
     meter_group: wgpu::BindGroup,
 }
 
-fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer, tables: &Tables) -> Targets {
-    let held = create_targets(device, config.width, config.height, |desc| desc.size.is_none());
+fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer, tables: &Tables, clouded: bool) -> Targets {
+    let held = create_targets(device, config.width, config.height, clouded, |desc| desc.size.is_none());
+    bind_targets(device, layouts, held, tone, tables)
+}
+
+/// The bind groups that read the targets the size of the surface.
+fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone: &wgpu::Buffer, tables: &Tables) -> Targets {
     let weather = &tables.held.iter().find(|h| h.target == Target::CloudWeather).expect("the weather map").view;
     let view = |target: Target| &held.iter().find(|h| h.target == target).expect("a target").view;
     let scene = view(Target::Scene);
@@ -1856,7 +1865,7 @@ fn tables(
     cascades: &wgpu::Buffer,
     clouds: &wgpu::Buffer,
 ) -> Tables {
-    let held = create_targets(device, 1, 1, |desc| desc.size.is_some());
+    let held = create_targets(device, 1, 1, true, |desc| desc.size.is_some());
     let noise = |label, size| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -2410,6 +2419,10 @@ struct KeptClouds {
 /// How many frames the clouds take to settle: `Renderer::clouds_settled`.
 const CLOUDS_SETTLE: u32 = 16 * 8;
 
+/// How many of the clouds' turns a still picture's frame marches, back
+/// to back: a whole round of the 16 a pixel's own ray comes in.
+const CLOUDS_BACK_TO_BACK: u32 = 16;
+
 /// How far the camera may move from one frame to the next, m, and the
 /// clock run, s, for the frame before's clouds to be kept: beyond, it
 /// has jumped.
@@ -2417,6 +2430,12 @@ const KEPT_REACH: f64 = 2000.0;
 const KEPT_TIME: f64 = 2.0;
 
 impl KeptClouds {
+    /// Whether `now` is from the same place, looking the same way, at the
+    /// same time, as this one: the exposure aside.
+    fn same_place(&self, now: &KeptClouds) -> bool {
+        self.camera == now.camera && self.right == now.right && self.up == now.up && self.forward == now.forward && self.utc == now.utc
+    }
+
     /// Whether `now` sees exactly what this one did: the same camera, the
     /// same exposure, the same time.
     fn same_view(&self, now: &KeptClouds) -> bool {
@@ -2729,7 +2748,10 @@ pub struct Renderer {
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
-    probing: Option<(Readback, Vec<(u32, u32)>, f32)>,
+    probing: Option<(Readback, Vec<(u32, u32)>, f32, bool)>,
+    /// Whether the sky has clouds, for which the cloud targets are the
+    /// picture's size and the cloud passes run: `set_clouded`.
+    clouded: bool,
     tables: Tables,
     aircraft: Aircraft,
     /// One instance for each star, and how many.
@@ -2994,7 +3016,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer);
-        let targets = targets(&device, &layouts, &config, &tone_buffer, &tables);
+        let targets = targets(&device, &layouts, &config, &tone_buffer, &tables, false);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let bridges = bridges(&device, &layouts.bridges_group);
         let renderer = Renderer {
@@ -3031,6 +3053,7 @@ impl Renderer {
             frame: 0,
             clouds_kept: None,
             clouds_kept_for: 0,
+            clouded: false,
             probe_asked: None,
             probing: None,
             pipelines,
@@ -3081,7 +3104,7 @@ impl Renderer {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        self.targets = targets(&self.device, &self.layouts, &self.config, &self.tone_buffer, &self.tables);
+        self.targets = targets(&self.device, &self.layouts, &self.config, &self.tone_buffer, &self.tables, self.clouded);
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
     }
@@ -3106,6 +3129,35 @@ impl Renderer {
         }
         self.clouds_kept = None;
         Ok(())
+    }
+
+    /// Makes the clouds' targets the picture's size, for a sky with
+    /// clouds, or a texel, for a clear one. Only those three are made
+    /// again, and the old freed at once: making every target again on
+    /// a change of weather held two sets of them on the GPU together,
+    /// and ran a worker's card out of memory.
+    fn set_clouded(&mut self, clouded: bool) {
+        self.clouded = clouded;
+        let made = create_targets(&self.device, self.config.width, self.config.height, clouded, |desc| CLOUD_TARGETS.contains(&desc.target));
+        let mut held: Vec<Held> = std::mem::take(&mut self.targets.held);
+        for new in made {
+            let slot = held.iter_mut().find(|h| h.target == new.target).expect("every cloud target is held");
+            let old = std::mem::replace(slot, new);
+            old.texture.destroy();
+        }
+        self.targets = bind_targets(&self.device, &self.layouts, held, &self.tone_buffer, &self.tables);
+        self.drop_kept_clouds();
+    }
+
+    /// Copies the clouds resolved into what is kept of them, for the
+    /// next frame's, or turn's, to start from.
+    fn keep_clouds(&self, encoder: &mut wgpu::CommandEncoder) {
+        let texture = |target: Target| &self.targets.held.iter().find(|h| h.target == target).expect("a target").texture;
+        encoder.copy_texture_to_texture(
+            texture(Target::Clouds).as_image_copy(),
+            texture(Target::CloudHistory).as_image_copy(),
+            wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
+        );
     }
 
     /// Forgets the clouds kept from the frames before: after a cut, a
@@ -3363,7 +3415,9 @@ impl Renderer {
             let y = y.min(self.config.height - 1);
             let first = PROBE_ROWS * i as u64;
             copy(Target::Scene, x, y, first);
-            copy(Target::Clouds, x, y, first + 1);
+            if self.clouded {
+                copy(Target::Clouds, x, y, first + 1);
+            }
         }
         buffer
     }
@@ -3386,8 +3440,8 @@ impl Renderer {
     /// The probed pixels that have arrived since this was last called,
     /// if they did: luminance, cd/m², as linear sRGB.
     fn probed(&mut self) -> Option<Vec<Vec3>> {
-        let (read, pixels, exposure) = self.probing.as_ref()?;
-        let exposure = *exposure;
+        let (read, pixels, exposure, clouded) = self.probing.as_ref()?;
+        let (exposure, clouded) = (*exposure, *clouded);
         let pixels = match read.poll() {
             Read::Waiting => return None,
             Read::Done(bytes) => Some(
@@ -3399,7 +3453,9 @@ impl Renderer {
                         let halves = |r: &[u8], c: usize| half(u16::from_le_bytes([r[2 * c], r[2 * c + 1]]));
                         let scene = Vec3::new(halves(row(0), 0), halves(row(0), 1), halves(row(0), 2));
                         let words = |r: &[u8]| -> [u32; 4] { std::array::from_fn(|w| u32::from_le_bytes(r[4 * w..4 * w + 4].try_into().expect("four bytes"))) };
-                        composite(scene, words(row(1))) / exposure
+                        // Without clouds the clouds' texel is not drawn.
+                        let clear = [0, f32_to_half(1.0) as u32 * 65536, 0, 0];
+                        composite(scene, if clouded { words(row(1)) } else { clear }) / exposure
                     })
                     .collect(),
             ),
@@ -3794,7 +3850,16 @@ impl Renderer {
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
-        self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&uniform.exposure));
+        // The sky's clouds: their targets the picture's size or a texel,
+        // their passes run or not.
+        let clouded = view.clouds.is_some();
+        if clouded != self.clouded {
+            self.set_clouded(clouded);
+        }
+        // The tone curve's: the exposure, and whether there are clouds to
+        // lay over the scene (composite.wgsl).
+        let tone = [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, 0.0, 0.0];
+        self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
         let wind = crate::water::wind(view.wind.x, view.wind.y);
         self.queue.write_buffer(&self.water_buffer, 0, bytemuck::bytes_of(&wind));
         let speed = view.wind.length();
@@ -3819,6 +3884,8 @@ impl Renderer {
         // wind has carried it from since.
         let carried = view.clouds.as_ref().map_or(glam::DVec3::ZERO, |s| s.wind);
         let settled = self.clouds_settled();
+        let steady = self.clouds_kept.as_ref().is_some_and(|was| was.continues(&kept) && was.same_place(&kept));
+        let (right, up, forward, exposure) = (kept.right, kept.up, kept.forward, kept.exposure);
         let previous = self.clouds_kept.as_ref().filter(|was| was.continues(&kept)).map(|was| crate::clouds::Previous {
             right: was.right,
             up: was.up,
@@ -3834,6 +3901,30 @@ impl Renderer {
         // so that a still has the same rays whenever it began.
         self.clouds_kept_for = if previous.is_some() { self.clouds_kept_for.saturating_add(1) } else { 0 };
         self.clouds_kept = Some(kept);
+        // A still picture, complete and with nothing moved since the
+        // frame before, has its clouds' turns marched back to back, each
+        // as a frame of its own would march it: the same uniform, the
+        // same scene behind (the last frame's, which is this one's), and
+        // the clouds kept from the turn before. It settles in a few frames
+        // instead of CLOUDS_SETTLE, the same picture.
+        let mut previous = previous;
+        if view.clouds_back_to_back && clouded && steady && !settled {
+            let extra = (CLOUDS_BACK_TO_BACK - 1).min(CLOUDS_SETTLE.saturating_sub(self.clouds_kept_for + 1));
+            for _ in 0..extra {
+                let turn = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light, self.clouds_kept_for as u64, previous);
+                self.queue.write_buffer(&self.clouds_buffer, 0, bytemuck::bytes_of(&turn));
+                let mut encoder = self.device.create_command_encoder(&Default::default());
+                for draw in [Draw::Clouds, Draw::CloudResolve] {
+                    let desc = pass_of(draw);
+                    let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
+                    self.draw(&mut pass, &self.pipelines, draw, Some(view), desc.layer);
+                }
+                self.keep_clouds(&mut encoder);
+                self.queue.submit([encoder.finish()]);
+                self.clouds_kept_for += 1;
+                previous = Some(crate::clouds::Previous { right, up, forward, exposure, moved: [0.0; 3], frozen: false });
+            }
+        }
         let clouds = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light, self.clouds_kept_for as u64, previous);
         self.queue.write_buffer(&self.clouds_buffer, 0, bytemuck::bytes_of(&clouds));
         self.queue.write_buffer(&self.waves_buffer, 0, bytemuck::bytes_of(self.waves.1.as_ref()));
@@ -3878,6 +3969,11 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut count_buffers = None;
         for (i, desc) in frame_passes().enumerate() {
+            // A clear sky draws no clouds: neither their weather map, nor
+            // their march, nor what is kept of them.
+            if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
+                continue;
+            }
             // The count goes just before the pass it counts, after the
             // tables it reads are made; the pass then draws over it.
             if counted && desc.name == counted_pass().name {
@@ -3920,12 +4016,7 @@ impl Renderer {
             drop(pass);
             // The clouds kept, for the next frame's to start from.
             if desc.draws.contains(&Draw::CloudResolve) {
-                let texture = |target: Target| &self.targets.held.iter().find(|h| h.target == target).expect("a target").texture;
-                encoder.copy_texture_to_texture(
-                    texture(Target::Clouds).as_image_copy(),
-                    texture(Target::CloudHistory).as_image_copy(),
-                    wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
-                );
+                self.keep_clouds(&mut encoder);
             }
         }
         // The meter's pixel, unless the last is still on its way.
@@ -3975,7 +4066,7 @@ impl Renderer {
         }
         if let Some((buffer, count)) = probe {
             self.probe_asked = None;
-            self.probing = Some((Readback::start(buffer), count, uniform.exposure[0]));
+            self.probing = Some((Readback::start(buffer), count, uniform.exposure[0], self.clouded));
         }
         if let Some(buffer) = meter_buffer {
             self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
@@ -4175,8 +4266,8 @@ impl Renderer {
     /// Copies the clouds' march, which holds the samples it took, into
     /// a new buffer to be read with the counts.
     fn copy_march(&self, encoder: &mut wgpu::CommandEncoder) -> (wgpu::Buffer, u32, u32) {
-        let (width, height) = target_size(Target::CloudMarch, self.config.width, self.config.height);
         let texture = &self.targets.held.iter().find(|h| h.target == Target::CloudMarch).expect("a target").texture;
+        let (width, height) = (texture.width(), texture.height());
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("march"),
             size: march_row_bytes(width) as u64 * height as u64,
