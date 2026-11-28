@@ -1,5 +1,6 @@
 //! Measure stepped tower sections from mapped building parts. The deck
 //! and all cable endpoints share one ECEF tangent frame.
+mod braced;
 use clap::Parser;
 use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
@@ -223,44 +224,54 @@ fn section(mat: u8) -> Template {
     }
     t
 }
-fn mesh(b: &Bridge, d: &Dimensions, t: f64) -> Model {
-    let mut m = Model {
+fn empty(b: &Bridge, steel: u8, t: f64) -> Model {
+    Model {
         origin: b.plan.origin(),
         tolerance: t as f32,
         lines: vec![],
-        templates: vec![
-            section(material::INTERNATIONAL_ORANGE),
-            section(material::CONCRETE),
-        ],
+        templates: vec![section(steel), section(material::CONCRETE)],
         sweeps: vec![],
+    }
+}
+fn member(
+    m: &mut Model,
+    right: DVec3,
+    a: DVec3,
+    z: DVec3,
+    w: f64,
+    h: f64,
+    concrete: bool,
+    cap: bool,
+) {
+    let axis = (z - a).normalize();
+    let u = (right - axis * right.dot(axis)).normalize();
+    let v = u.cross(axis).normalize();
+    let ring = |p: DVec3, half: [f32; 2]| Ring {
+        anchor: (p - m.origin).as_vec3(),
+        right: u.as_vec3(),
+        up: v.as_vec3(),
+        half,
+        along: (p - a).length() as f32,
+        light: 1.,
+        shape: vec![],
+        sky: vec![],
     };
+    let wh = [(w / 2.) as f32, (h / 2.) as f32];
+    let mut rings = vec![ring(a, wh), ring(z, wh)];
+    if cap {
+        rings.insert(0, ring(a, [0., 0.]));
+        rings.push(ring(z, [0., 0.]));
+    }
+    m.sweeps.push(Sweep {
+        template: concrete as u16,
+        reach: (a.distance(z) / 2.) as f32,
+        rings,
+    });
+}
+fn mesh(b: &Bridge, d: &Dimensions, t: f64) -> Model {
+    let mut m = empty(b, material::INTERNATIONAL_ORANGE, t);
     let right = b.plan.east() * b.right.x + b.plan.north() * b.right.y;
-    let mut beam = |a: DVec3, z: DVec3, w: f64, h: f64, concrete: bool, cap: bool| {
-        let axis = (z - a).normalize();
-        let u = (right - axis * right.dot(axis)).normalize();
-        let v = u.cross(axis).normalize();
-        let ring = |p: DVec3, half: [f32; 2]| Ring {
-            anchor: (p - m.origin).as_vec3(),
-            right: u.as_vec3(),
-            up: v.as_vec3(),
-            half,
-            along: (p - a).length() as f32,
-            light: 1.,
-            shape: vec![],
-            sky: vec![],
-        };
-        let wh = [(w / 2.) as f32, (h / 2.) as f32];
-        let mut rings = vec![ring(a, wh), ring(z, wh)];
-        if cap {
-            rings.insert(0, ring(a, [0., 0.]));
-            rings.push(ring(z, [0., 0.]));
-        }
-        m.sweeps.push(Sweep {
-            template: concrete as u16,
-            reach: (a.distance(z) / 2.) as f32,
-            rings,
-        });
-    };
+    let mut beam = |a, z, w, h, concrete, cap| member(&mut m, right, a, z, w, h, concrete, cap);
     if t < d.cable_spacing / 2. {
         for p in &b.parts {
             beam(
@@ -410,7 +421,21 @@ fn mesh(b: &Bridge, d: &Dimensions, t: f64) -> Model {
 fn main() -> Result<(), String> {
     let args = Args::parse();
     let map = Extract::from_json(&read(&args.map)?)?;
-    let d: Dimensions = serde_json::from_str(&read(&args.data)?).map_err(|e| e.to_string())?;
+    #[derive(Deserialize)]
+    #[serde(tag = "tower_form")]
+    enum Design {
+        #[serde(rename = "stepped")]
+        Stepped(Dimensions),
+        #[serde(rename = "cross_braced")]
+        Braced(braced::Design),
+    }
+    let design: Design = serde_json::from_str(&read(&args.data)?).map_err(|e| e.to_string())?;
+    match design {
+        Design::Braced(d) => braced::build(args, map, d),
+        Design::Stepped(d) => stepped(args, map, d),
+    }
+}
+fn stepped(args: Args, map: Extract, d: Dimensions) -> Result<(), String> {
     let profile: Profile =
         serde_json::from_str(&read(&args.profile)?).map_err(|e| e.to_string())?;
     let b = survey(&map, profile, &d)?;
@@ -452,14 +477,26 @@ fn main() -> Result<(), String> {
         sources: vec!["Roadway fixture count from the bridge description, uniformly spaced along the surveyed deck. The regional FAA obstacle set supplies the tower fixtures.".into()],
         lights: lamps,
     };
+    finish(args, b.plan, set, |t| mesh(&b, &d, t))
+}
+fn finish(
+    args: Args,
+    plan: Plan,
+    set: lights::Set,
+    make: impl Fn(f64) -> Model + Sync,
+) -> Result<(), String> {
     let bytes = serde_json::to_vec(&set).map_err(|e| e.to_string())?;
     write(&args.lights, &bytes)?;
-    let lights = Some(Lights::of(&set, std::str::from_utf8(&bytes).map_err(|e| e.to_string())?, args.lights_path));
+    let lights = Some(Lights::of(
+        &set,
+        std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
+        args.lights_path,
+    ));
     if args.path.len() != args.tolerances.len() || args.out.len() != args.path.len() {
         return Err("inconsistent outputs".into());
     }
     let results = laps::parallel::map(&args.tolerances, |i, &t| -> Result<_, String> {
-        let model = landmark::occlusion::bake(&mesh(&b, &d, t));
+        let model = landmark::occlusion::bake(&make(t));
         let bytes = model.encode();
         write(&args.out[i], &bytes)?;
         let tris = model.mesh();
@@ -480,23 +517,23 @@ fn main() -> Result<(), String> {
     let mut high = -low;
     for (_, mesh) in &results {
         for v in &mesh.vertices {
-            let p = b.plan.of(mesh.origin + v.position.as_dvec3());
+            let p = plan.of(mesh.origin + v.position.as_dvec3());
             low = low.min(p);
             high = high.max(p);
         }
     }
     let extent = (high - low) / 2.;
-    let centre = b.plan.position((high + low) / 2.);
+    let centre = plan.position((high + low) / 2.);
     let radius = extent.length();
     let tile = index::owner(centre, radius);
     let entry = Entry {
-        name: d.name,
-        attribution,
+        name: set.name,
+        attribution: set.attribution,
         centre: centre.to_array(),
         half: [
-            b.plan.east() * extent.x,
-            b.plan.north() * extent.y,
-            b.plan.up() * extent.z,
+            plan.east() * extent.x,
+            plan.north() * extent.y,
+            plan.up() * extent.z,
         ]
         .map(|v| v.to_array()),
         radius,

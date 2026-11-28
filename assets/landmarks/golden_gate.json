@@ -1,4 +1,5 @@
 {
+ "tower_form":"stepped",
  "name":"Golden Gate Bridge",
  "obstacles":["06-000771","06-000108"], "towers":[1329971884,1330832681],
  "above_road":152.4, "side_span":[342.9,342.9],

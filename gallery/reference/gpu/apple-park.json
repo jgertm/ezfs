@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2184615,
-  "draw_calls": 249,
+  "triangles": 2185215,
+  "draw_calls": 250,
   "memory_mib": 296,
   "bytes_written": 157861896,
-  "overdraw": 1.571,
-  "fragment_operations": 9074821176,
+  "overdraw": 1.572,
+  "fragment_operations": 9076233068,
   "shadow_triangles": 258224,
   "shadow_draw_calls": 8,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 236,
-      "triangles": 1926386,
+      "draw_calls": 237,
+      "triangles": 1926986,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -276,7 +276,7 @@
       "pass": "scene",
       "operations": 1448,
       "texture_reads": 12,
-      "coverage": 0.062,
+      "coverage": 0.063,
       "work": 1523.0
     },
     {
@@ -285,7 +285,7 @@
       "operations": 1407,
       "texture_reads": 12,
       "coverage": 0.009,
-      "work": 1602.0
+      "work": 1603.0
     },
     {
       "name": "lights",

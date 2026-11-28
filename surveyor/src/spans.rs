@@ -997,6 +997,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             ground,
             crossings,
             surveyed,
+            floor: None,
             inventory: None,
         })
     });
@@ -1081,15 +1082,25 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         spans[n].inventory = Some(Matched { record: record.clone(), distance, why, under_clearance: *clearance, under_reference: reference.clone() });
     }
     #[derive(serde::Deserialize)]
-    struct DeckProfile { ways: Vec<i64>, profile: Vec<[f64;3]> }
+    struct DeckProfile { ways: Vec<i64>, profile: Vec<[f64;3]>, #[serde(default)] portals: Vec<[f64;3]>, lower_way: Option<i64>, #[serde(default)] deck_separation: f64 }
     for path in given.profiles {
         let measured: DeckProfile = serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e|e.to_string())?;
-        for span in spans.iter_mut().filter(|span|span.ways.iter().any(|w|measured.ways.contains(&w.id))) {
+        for span in spans.iter_mut().filter(|span|span.ways.iter().any(|w|measured.ways.contains(&w.id) || Some(w.id) == measured.lower_way)) {
             let axis = Axis::new(&span.axis.iter().map(|p|Geodetic::from_degrees(p[0],p[1],0.)).collect::<Vec<_>>(),0.);
+            let drop = if span.ways.iter().any(|w| Some(w.id) == measured.lower_way) { measured.deck_separation } else { 0. };
             span.surveyed = measured.profile.iter().filter_map(|&[lat,lon,h]| {
                 let (s,_) = axis.locate(lat.to_radians(),lon.to_radians());
-                (span.mapped[0]<=s && s<=span.mapped[1]).then_some([s,h])
+                (span.mapped[0]<=s && s<=span.mapped[1]).then_some([s,h - drop])
             }).collect();
+            for &[lat, lon, height] in &measured.portals {
+                let g = Geodetic::from_degrees(lat, lon, 0.);
+                for (i, &s) in span.mapped.iter().enumerate() {
+                    if geodesy::to_ecef(g).distance(geodesy::to_ecef(axis.position(s, 0.))) < 1.0 {
+                        span.ends[i] = End::Portal { height: height - drop };
+                        span.surveyed.push([s, height - drop]);
+                    }
+                }
+            }
             span.surveyed.sort_by(|a,b|a[0].total_cmp(&b[0]));
         }
     }
@@ -1099,7 +1110,16 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
     let outlines: Vec<_> = ways.iter().filter(|w| matches!(w.kind, Kind::CableDeck) && w.nodes.first()==w.nodes.last()).collect();
     let supports: Vec<_> = ways.iter().filter(|w| matches!(w.kind, Kind::Support)).collect();
     #[derive(serde::Deserialize)]
+    struct Floor {
+        deck: i64,
+        width: f64,
+        paved_width: f64,
+        depth: f64,
+    }
+    #[derive(serde::Deserialize)]
     struct Published {
+        #[serde(default)] floors: Vec<Floor>,
+        #[serde(default)] floor_source: String,
         outlines: Vec<i64>,
         pylons: Vec<i64>,
         forward: String,
@@ -1115,6 +1135,14 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         (points.iter().map(|p|p.0).sum::<f64>()/n,points.iter().map(|p|p.1).sum::<f64>()/n)
     };
     for (span, deck) in spans.iter_mut().zip(&decks) {
+        for layout in &published {
+            if let Some(floor) = layout.floors.iter().find(|floor| floor.deck == span.id) {
+                span.floor = Some(landmark::span::Floor {
+                    width: floor.width, paved_width: floor.paved_width, depth: floor.depth,
+                    source: layout.floor_source.clone(),
+                });
+            }
+        }
         let bounds = |points: &[[f64;2]]| points.iter().fold([90f64,180f64,-90f64,-180f64], |b,p| [b[0].min(p[0]),b[1].min(p[1]),b[2].max(p[0]),b[3].max(p[1])]);
         let b = bounds(&span.axis);
         let near: Vec<_> = outlines.iter().copied().filter(|w| w.points.iter().any(|&(lat,lon)| lat>=b[0]-0.001 && lat<=b[2]+0.001 && lon>=b[1]-0.001 && lon<=b[3]+0.001)).collect();

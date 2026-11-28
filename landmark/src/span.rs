@@ -83,6 +83,8 @@ pub enum End {
     /// The road on the ground, which is drawn up to here: the terrain's
     /// height at the end, on the axis, above the ellipsoid, m.
     Ground { height: f64 },
+    /// Pavement surveyed at a tunnel mouth, below the surface terrain.
+    Portal { height: f64 },
     /// Another deck, where a ramp leaves a viaduct in the air: that
     /// deck's id and its station there, on the line of its mapped
     /// bridge.
@@ -134,6 +136,14 @@ pub struct Matched {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Floor {
+    pub width: f64,
+    pub paved_width: f64,
+    pub depth: f64,
+    pub source: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Span {
     /// Its first way's id: unique in the file.
     pub id: i64,
@@ -177,6 +187,9 @@ pub struct Span {
     /// ellipsoid, m, every `Spans::step` metres where a survey's bridge
     /// deck returns had it. Empty where no survey reaches.
     pub surveyed: Vec<[f64; 2]>,
+    /// Floor-beam envelope from a published double-deck cross section, metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor: Option<Floor>,
     pub inventory: Option<Matched>,
 }
 

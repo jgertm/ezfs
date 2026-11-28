@@ -2195,6 +2195,21 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **San Francisco–Oakland Bay Bridge.** The 2010 laser flight reached the
+  outer towers of the western crossing. W2 supplies the measured crown
+  height for both matching towers. W6's own returns stop partway up.
+  The cable and truss sections stop at the survey gap around W3, the
+  central anchorage and W5. The regional carriageways interpolate across
+  that gap. The original survey predates the modern east tower. It
+  supplies neither its self-anchored cable nor the current skyway profile.
+  The portal ribs are visible geometry on the terrain surface. The rock
+  and the lower roadway inside the tunnel are solid in the terrain model.
+  Each west tower shaft and truss member uses a solid rectangular section.
+  The shared grey metal material represents the historic aluminium finish.
+  Hanger groups use one rope. The surveyed roadway lamp positions use the
+  same approximate downward photometry as Dumbarton. Lower-deck lights
+  and the *Bay Lights* artwork are omitted.
+
 - **Golden Gate Bridge.** Each stepped portal part is a rectangular section
   around the mapped outline. Each hanger pair is represented by one member.
   The side cables follow parabolas with a level tangent at the outer tie.
@@ -3559,6 +3574,37 @@ bands and pedestals. The coarse mesh retains the legs and pedestals.
 South to north, the measured heights above ground are 95.47, 95.39
 and 95.23 m. The gallery scene is `kgo-towers`. The independent site
 description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
+
+### San Francisco–Oakland Bay Bridge
+
+The existing regional tiles carry both roadways. The western upper slab
+uses the median laser return in five-metre stations. The lower slab follows
+7.83 m below. OPAC's dimensioned cross section puts the upper floor beams
+1.66 m below their pavement and the lower beams 2.12 m below theirs.
+That leaves 6.17 m of open space above the lower roadway. At the western
+tunnel mouth the upper floor meets the surveyed pavement under the hill.
+The 2010 Golden Gate survey covers the outer parts of the western crossing
+and the two Yerba Buena Island portals. The surveyor converts its stated
+datums with GEOID18 and NADCON5. The 2025 Bay–Delta survey stops short of
+all five towers. [OPAC elevation, typical tower and section](https://www.opacengineers.com/features/SFO-WBCseismic).
+
+The inner pair of west towers and the present east tower await coverage
+from a later survey with a stated height datum. At the two outer west
+towers, the densest horizontal layer near the bottom locates the pier cap.
+W2's 99th-percentile return fixes its crown. The historic record gives W6
+the same tower design. Its pier is independently measured. Paired main
+cables are fitted to returns near both cable planes. Each span has a fixed
+saddle elevation and a parabolic fit to agreeing five-metre bins. The cable
+ends at the last supported bin. The coarser meshes simplify its curvature
+and omit the hangers and web members. The generator also builds the five
+X-braced panels and the portal arch from the published sections.
+[HAER CA-32, pages 18–24](https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca1300/ca1352/data/ca1352data.pdf).
+
+The FAA lists red lighting at W2 and no lighting at W6. W2's FAA obstacle
+height is higher than the laser crown, so its beacon uses the latter.
+Returns on the inboard lamp arms fix the roadway head positions. The
+existing `downtown-san-francisco` view shows the crossing and Salesforce
+Tower together.
 
 ### Golden Gate Bridge
 

@@ -8,6 +8,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "apple_park_map": "37.328,-122.013,37.339,-122.004",
+        "bay_bridge_map": "37.782,-122.397,37.826,-122.323",
         "cow_palace_map": "37.704,-122.423,37.710,-122.415",
         "dumbarton_map": "37.480,-122.160,37.530,-122.080",
         "golden_gate_map": "37.806,-122.484,37.834,-122.472",
@@ -112,6 +113,7 @@ landmark_index(
         ":cow_palace",
         ":pier80",
         ":golden_gate",
+        ":bay_west",
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
         "//assets/airports:ksql",
@@ -128,7 +130,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":golden_gate_positions"],
+    positions = [":golden_gate_positions", ":bay_west_positions"],
     bounds = [
         "36.5625",
         "-123.046875",
@@ -339,4 +341,26 @@ rust_test(
     data = [":landmarks", ":obstacles", "//assets/bridges:golden_gate_profile"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
+)
+
+suspension_bridge(
+    name = "bay_west",
+    data = "bay_west.json",
+    map = "//assets/bridges:bay_bridge_map",
+    profile = "//assets/bridges:bay_west_profile",
+)
+
+filegroup(
+    name = "bay_west_positions",
+    srcs = [":bay_west"],
+    output_group = "positions",
+)
+
+rust_test(
+    name = "bay_west_test",
+    size = "small",
+    srcs = ["bay_west_test.rs"],
+    data = [":landmarks", "//assets/geoid:egm2008"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "//lights", "//terrain", "@crates//:glam"],
 )

@@ -371,3 +371,21 @@ fn the_golden_gate_has_a_measured_deck_and_an_open_main_span() {
         assert!(made.piers.len()>2,"the approaches still have supports");
     }
 }
+
+/// OPAC's cross section for Caltrans (Fig. 4) gives the two slab
+/// surfaces separated by 137 / 352 of its dimensioned 66 ft width.
+/// Check both *regional meshes* at the same point in the W2 side span.
+#[test]
+fn the_west_bay_bridge_has_two_stacked_roadways() {
+    let (lat, lon) = (37.79006, -122.38656);
+    let road = |id| surfaces(id, lat, lon).into_iter().reduce(f64::max).unwrap();
+    let (upper, lower) = (road(23874736), road(661905446));
+    let underside = surfaces(23874736, lat, lon)[0];
+    let headroom = underside - lower;
+    assert!((headroom - (137.0 - 29.0) / 352.0 * 66.0 * 0.3048).abs() < 0.3,
+            "upper underside {underside}, lower roadway {lower}, headroom {headroom}");
+    let separation = upper-lower;
+    // About two drawing pixels, plus the modeled pavement's crossfall.
+    assert!((separation - 137.0/352.0*66.0*0.3048).abs()<0.3,
+            "upper {upper}, lower {lower}, separation {separation}");
+}

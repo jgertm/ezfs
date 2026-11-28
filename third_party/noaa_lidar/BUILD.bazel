@@ -2,6 +2,7 @@
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
     "sf_bay_2025_pier80": ["01530988", "01531008", "01730988", "01731008"],
+    "golden_2010_bay_west": ["1047", "1048", "1076"],
     "golden_2010_bridge": ["0878", "0879", "0880"],
     "golden_2010_arena": ["0977", "0978"],
     "sf_bay_2025_salesforce": ["01331148"],

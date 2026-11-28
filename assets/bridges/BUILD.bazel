@@ -25,7 +25,7 @@ spans(
         "@noaa_lidar//:sf_bay_2025_bridges",
     ],
     cable_spans = "cable_spans.json",
-    profiles = [":golden_gate_profile"],
+    profiles = [":golden_gate_profile", ":bay_west_profile"],
     survey = "sf_bay_2025",
     terrain = "//assets/terrain:bay_area",
     year = 2025,
@@ -91,6 +91,20 @@ genrule(
     tools = ["//surveyor:surveyor_cable_deck"],
     outs = ["golden_gate.profile.json"],
     cmd = "$(location //surveyor:surveyor_cable_deck) --map $(location :golden_gate_map) --axis 595194543 --ways 595194543,537838948 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:golden_2010_bridge)",
+    tags = ["cpu:8"],
+    visibility = ["//visibility:public"],
+)
+
+osm_extract(name = "bay_bridge_map", visibility = ["//visibility:public"])
+
+genrule(
+    name = "bay_west_profile",
+    srcs = [":bay_bridge_map", "@noaa_lidar//:golden_2010_bay_west", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    tools = ["//surveyor:surveyor_cable_deck"],
+    outs = ["bay_west.profile.json"],
+    cmd = "$(location //surveyor:surveyor_cable_deck) --map $(location :bay_bridge_map) --axis 23874736,8921938,1343738800,120813417,202485364 --ways 23874736 --lower-way 661905446 --deck-separation 7.83 --tunnel 11415208 --cable-offset 10.0584 --towers 432712476,432712479 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:golden_2010_bay_west)",
+    # OPAC, west crossing seismic evaluation, Fig. 4. Upper and lower
+    # slab surfaces are 137/352 of the dimensioned 66 ft cable spacing.
     tags = ["cpu:8"],
     visibility = ["//visibility:public"],
 )

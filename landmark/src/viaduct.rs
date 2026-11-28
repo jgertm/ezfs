@@ -204,6 +204,9 @@ fn described(tags: &std::collections::BTreeMap<String, String>, jurisdiction: Ju
 /// module's table. The paver cuts the ways it carries to the same.
 pub fn edges(span: &Span, spans: &Spans) -> Result<([f64; 2], Sourced<f64>), String> {
     let jurisdiction = Jurisdiction::named(&spans.jurisdiction)?;
+    if let Some(floor) = &span.floor {
+        return Ok(([-floor.width / 2., floor.width / 2.], sourced(floor.width, Basis::Measured, &floor.source)));
+    }
     let mut low = f64::INFINITY;
     let mut high = f64::NEG_INFINITY;
     let mut paths_only = true;
@@ -421,7 +424,13 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         return Err(format!("deck {}: {:.2} m long", span.id, m1 - m0));
     }
     let line = Line::new(&span.axis);
-    let ways: Vec<(Described, &crate::span::Way)> = span.ways.iter().map(|w| Ok((described(&w.tags, jurisdiction)?, w))).collect::<Result<_, String>>()?;
+    let ways: Vec<(Described, &crate::span::Way)> = span.ways.iter().map(|w| {
+        let mut road = described(&w.tags, jurisdiction)?;
+        if let Some(floor) = &span.floor {
+            road.width = floor.paved_width;
+        }
+        Ok((road, w))
+    }).collect::<Result<_, String>>()?;
     let first = ways[0].0;
     let railway = first.class.is_railway();
     let paths_only = ways.iter().all(|(d, _)| matches!(d.class, Class::Footway | Class::Cycleway | Class::Path));
@@ -436,6 +445,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
     let mapped_end = |n: usize| -> (Sourced<f64>, bool) {
         let station = span.mapped[n];
         match &span.ends[n] {
+            End::Portal { height } => (sourced(*height, Basis::Measured, "lidar pavement at the mapped tunnel mouth"), false),
             End::Ground { height } => (sourced(*height, Basis::Measured, "the terrain the road is drawn on, at the deck's end"), true),
             End::Deck { span: other, .. } => match planned.get(other).and_then(|p| height_on(p, point(station, ground(station)))) {
                 Some(h) => (sourced(h, Basis::Rule, format!("the roadway of deck {other}, which this one leaves or joins in the air")), false),
@@ -505,7 +515,10 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         cuts.extend(&piers);
         cuts.push(length);
         let longest = cuts.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
-        let (depth, material) = depth_of(span, longest);
+        let (mut depth, material) = depth_of(span, longest);
+        if let Some(floor) = &span.floor {
+            depth = sourced(floor.depth, Basis::Measured, &floor.source);
+        }
         if !span.suspended.is_empty() {
             piers.retain(|p| !span.suspended.iter().any(|r| r[0] <= s0+*p && s0+*p <= r[1]));
             piers.extend(span.supports.iter().copied().filter(|p| s0 < *p && *p < s1).map(|p| p-s0));
@@ -799,7 +812,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
 
     // A slab (the inventory's design 01) is the whole width deep: no body
     // under cantilevers.
-    let overhang = if is_slab(span) { 0.0 } else { ((edges[1] - edges[0]) / 8.0).min(2.5) };
+    let overhang = if span.floor.is_some() || is_slab(span) { 0.0 } else { ((edges[1] - edges[0]) / 8.0).min(2.5) };
     let shape = Shape { overhang, edge: 0.3, root: 0.45 };
     let piers: Vec<Pier> = stations
         .iter()

@@ -11,6 +11,11 @@
     "pylons": [432712476, 432712477, 432712478, 432712479],
     "forward": "east",
     "end_spans_m": [353.568, 353.568],
+    "floors": [
+      {"deck":23874736, "width":21.146, "paved_width":17.716, "depth":1.657},
+      {"deck":661905446, "width":21.146, "paved_width":18.059, "depth":2.115}
+    ],
+    "floor_source": "OPAC Consulting Engineers, West Bay Crossing Fig. 4: outside edges 370, clear pavement widths 310/316 and floor depths 29/37 pixels relative to the dimensioned 352 pixels / 66 feet. https://www.opacengineers.com/featuredpix/BBSeismic-05.jpg",
     "source": "OPAC Consulting Engineers, West Bay Crossing seismic retrofit, 1160-foot side spans, https://www.opacengineers.com/features/SFO-WBCseismic"
   },
   {
