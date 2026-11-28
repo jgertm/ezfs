@@ -1047,6 +1047,13 @@ What is slow in a build or a test run is found, not guessed at.
   files: compare the hand-run output with the built one (`cmp`, `diff
   -rq`) before and after.
 
+**The budget.** `tools/agents/budget.json` says how long an action may
+run: 45 s, or what its own entry allows, with the reason. `python3
+tools/agents/slow_actions.py --budget tools/agents/budget.json` holds
+the profiles to it and fails on any action over, not counting what the
+action waited for. Agents run it on their own builds before they hand
+work back, and the supervisor of the agents over everyone's.
+
 **What is made again.** Bazel runs an asset's action again when the
 tool that makes it came out different, byte for byte, or its inputs
 did. A change to a crate that a tool does not use leaves the tool the

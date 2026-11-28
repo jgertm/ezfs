@@ -6,6 +6,14 @@ to ~/.local/state/flightsim/profiles/. This reads them and prints each
 action that took longer than --over seconds, slowest first, with how
 often it ran and in which checkouts: the things worth making faster, or
 worth making run less often.
+
+With --budget it holds them to `tools/agents/budget.json` instead: an
+action may take the default there, or what its own entry allows, which
+says why. It prints what went over and exits 1. An agent runs it on its
+own checkout's last builds before it hands work back (--checkout), and
+whoever watches the agents runs it over everything. An action over its
+budget is profiled and made faster, or given an entry with its reason
+(README, "Profiling the build"), never left.
 """
 
 import argparse
@@ -13,6 +21,8 @@ import collections
 import gzip
 import json
 import pathlib
+import re
+import sys
 import time
 
 DIR = pathlib.Path.home() / ".local/state/flightsim/profiles"
@@ -30,9 +40,11 @@ def actions(path):
             events = json.load(file).get("traceEvents", [])
     except (OSError, ValueError, EOFError):
         return
+    # Kept back by Bazel here, or in the GPU worker's queue: both are
+    # waiting for something else.
     locks = collections.defaultdict(list)
     for event in events:
-        if event.get("ph") == "X" and event.get("cat") == "action resource lock":
+        if event.get("ph") == "X" and event.get("cat") in ("action resource lock", "Remote execution queuing time"):
             locks[event.get("tid")].append((event["ts"], event.get("dur", 0)))
     for event in events:
         if event.get("ph") != "X" or event.get("cat") != "action processing":
@@ -42,18 +54,43 @@ def actions(path):
         yield event.get("name", "?"), (length - waited) / 1e6, waited / 1e6
 
 
+def held(profiles, budget):
+    """Prints the actions over `budget` in `profiles`; 1 if there are any."""
+    allowed = [(re.compile(entry["match"]), entry["seconds"], entry["why"]) for entry in budget["allowed"]]
+    worst = {}
+    for path in profiles:
+        for name, ran, _ in actions(path):
+            limit = next((seconds for pattern, seconds, _ in allowed if pattern.search(name)), budget["seconds"])
+            if ran > limit and ran > worst.get(name, (0, 0))[0]:
+                worst[name] = (ran, limit)
+    print(f"{len(profiles)} profiles held to the budget: {len(worst)} actions over")
+    for name, (ran, limit) in sorted(worst.items(), key=lambda item: -item[1][0]):
+        print(f"{ran:8.0f} s, allowed {limit:g} s  {name[:150]}")
+    return 1 if worst else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dir", type=pathlib.Path, default=DIR, help="where the profiles are")
     parser.add_argument("--over", type=float, default=30.0, help="list actions that took longer than this, seconds")
     parser.add_argument("--hours", type=float, default=24.0, help="read profiles written in the last so many hours")
     parser.add_argument("--top", type=int, default=40, help="how many to list")
+    parser.add_argument("--budget", type=pathlib.Path, help="hold the actions to this budget (tools/agents/budget.json) and exit 1 if any is over")
+    parser.add_argument("--checkout", help="only the profiles of this checkout, by its directory's name")
+    parser.add_argument("--last", type=int, help="only the last so many profiles")
     args = parser.parse_args()
 
     since = time.time() - args.hours * 3600
     runs = collections.defaultdict(list)
     waits = collections.defaultdict(float)
     profiles = [path for path in sorted(args.dir.glob("*.profile.gz")) if path.stat().st_mtime >= since]
+    if args.checkout:
+        # <time>-<checkout>-<command>-<pid>.profile.gz
+        profiles = [path for path in profiles if path.name.split("-", 1)[1].rsplit("-", 2)[0] == args.checkout]
+    if args.last:
+        profiles = profiles[-args.last :]
+    if args.budget:
+        sys.exit(held(profiles, json.loads(args.budget.read_text())))
     for path in profiles:
         for name, ran, waited in actions(path):
             if ran > args.over or waited > args.over:

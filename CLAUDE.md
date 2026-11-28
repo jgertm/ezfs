@@ -39,6 +39,31 @@ types, including supersonic ones. Design for that.
 - Document as you go: conventions and the world model in `README.md`, file
   formats next to the code that reads them.
 
+## Speed
+
+The builds and the tests are fast (everything in about a minute) and
+are kept so. README, "Profiling the build", has how to find what is
+slow.
+
+- Before handing work back, hold your builds to the budget:
+  `python3 tools/agents/slow_actions.py --budget tools/agents/budget.json
+  --checkout "$(basename "$PWD")" --last 5`. An action over it is
+  profiled and made faster. If it cannot be, say why in your report:
+  an entry in `tools/agents/budget.json`, with its reason, is the
+  user's to agree to.
+- A test or a tool that works through many things does it on every
+  core (`laps::parallel::map`, or scoped threads) and says so to Bazel
+  (`tags = ["cpu:8"]`); a build tool says where its time goes
+  (`laps::lap`).
+- A browser test loads the page once and sets further scenes in it
+  (`window.flightsimScene`); it waits with `chrome.patience()`, never
+  for minutes, and never for the picture to settle when it is not the
+  picture it tests.
+- What nothing is built from (a picture to look at, a count to read)
+  is `manual`.
+- A tool made faster must make the same files: compare before and
+  after. A failure is found out, not retried.
+
 ## Running
 
 - `bazelisk test //...` runs everything, in about a minute when nothing

@@ -1,0 +1,51 @@
+{
+  "about": "How long an action of the build may run, seconds, not counting what it waits for (Bazel's own queue, the GPU worker's). tools/agents/slow_actions.py --budget holds the profiles to it. An entry is for an action that has been profiled and has a reason to take longer than the default; say the reason. README, 'Profiling the build'.",
+  "seconds": 45,
+  "allowed": [
+    {
+      "match": "^Making the bridges",
+      "seconds": 90,
+      "why": "0.9 billion occlusion rays at 1 microsecond each over 6,061 decks, on every core; no exact shortcut found (2026-11-28)."
+    },
+    {
+      "match": "^Drawing //gallery:gallery_drawn",
+      "seconds": 90,
+      "why": "Eight scenes in one page on the GPU worker: a page load of 8 s, then 1 to 5 s a scene, twice that with twelve actions at once."
+    },
+    {
+      "match": "^Testing //app:start_test",
+      "seconds": 90,
+      "why": "Three real page loads and 11 s of flight in real time, in three Chromes at once: what it tests."
+    },
+    {
+      "match": "^Testing //app:|^Testing //gallery:bench_test",
+      "seconds": 60,
+      "why": "A page load is 8 s alone and up to twice that with twelve actions on the worker; these load two or three."
+    },
+    {
+      "match": "^Filming |^Rendering ",
+      "seconds": 120,
+      "why": "Clips and Blender pictures, built only when asked for by name."
+    },
+    {
+      "match": "^Finding the water in",
+      "seconds": 120,
+      "why": "The global relief, 933 million samples decoded on one core; runs when the tiler or the relief changes."
+    },
+    {
+      "match": "^Finding the coastline",
+      "seconds": 90,
+      "why": "The region's coast from OpenStreetMap and the elevation tiles; runs when the tiler changes."
+    },
+    {
+      "match": "^Testing //assets/aircraft/pc21:flight_performance_test|^Testing //assets:aircraft_speeds_test",
+      "seconds": 60,
+      "why": "Handbook flights: a trim is 0.2 to 0.7 s and a sustained turn is eleven rounds of six; 17 s alone, more beside the other tests."
+    },
+    {
+      "match": "^Compiling Rust",
+      "seconds": 60,
+      "why": "The landmark crate is 15 s alone (8.5 s in LLVM) and 30 s on a busy machine."
+    }
+  ]
+}
