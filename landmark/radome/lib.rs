@@ -82,20 +82,28 @@ fn section(material: u8) -> Template {
 
 /// A pair of opposed edges is a quad. Bringing the second to a point
 /// makes one triangle; LMK1 omits the collapsed triangle.
-fn panel(model: &mut Model, template: u16, lower: [DVec3; 2], upper: [DVec3; 2]) {
+// A facet belongs to the solid shell. Its projected size is the shell's,
+// so subpixel widening must not pull adjacent triangle edges apart.
+fn panel(model: &mut Model, radius: f64, template: u16, lower: [DVec3; 2], upper: [DVec3; 2]) {
     let edge = lower[1] - lower[0];
     let right = edge.normalize().as_vec3();
     let normal = edge.cross(upper[1] - lower[0]).normalize().as_vec3();
     let ring = |ends: [DVec3; 2]| {
         let centre = (ends[0] + ends[1]) * 0.5;
+        let half_edge = ends[0].distance(ends[1]) * 0.5;
+        let fraction = (half_edge / radius) as f32;
         Ring {
             anchor: centre.as_vec3(),
             right,
             up: normal,
-            half: [(ends[0].distance(ends[1]) * 0.5) as f32, 0.],
+            half: if half_edge == 0. {
+                [0., 0.]
+            } else {
+                [radius as f32; 2]
+            },
             along: 0.,
             light: 1.,
-            shape: vec![],
+            shape: vec![[-fraction, 0.], [fraction, 0.]],
             sky: vec![],
         }
     };
@@ -147,13 +155,19 @@ pub fn model(plan: Plan, ground: DVec3, d: Dimensions, tolerance: f64) -> Result
         let a = world(outline[0]);
         for pair in outline[1..].windows(2) {
             let c = world(pair[1]);
-            panel(&mut model, 0, [a, world(pair[0])], [c, c]);
+            panel(&mut model, radius, 0, [a, world(pair[0])], [c, c]);
         }
         if d.pedestal_height > 0. {
             for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
                 if a.z == cut && b.z == cut {
                     let rim = [world(a), world(b)];
-                    panel(&mut model, 1, rim.map(|p| p - up * d.pedestal_height), rim);
+                    panel(
+                        &mut model,
+                        radius,
+                        1,
+                        rim.map(|p| p - up * d.pedestal_height),
+                        rim,
+                    );
                 }
             }
         }

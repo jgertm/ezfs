@@ -2195,6 +2195,15 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Mount Tamalpais.** The pinned lidar surveys stop short of West Peak.
+  Its skyline uses the centre and diameter of the mapped dome on the
+  regional terrain. The shell uses the height-to-diameter
+  ratio of the published 56.5 ft S57-73 type. The pedestal is assumed to be
+  half the mapped diameter from the landscape photograph; trees obscure its
+  foot. The regional lights use the FAA obstacle file. The neighbouring
+  structures and East Peak lookout are unresolved.
+  [Landscape photograph](https://gotbooks.miracosta.edu/gonp/3Dbayarea/html/MtTamalpais.htm).
+
 - **Alcatraz.** The cellhouse roof is a measured transverse section repeated
   along its ridge. The warden’s ruined house has an open courtyard and
   measured wall crests. Its masonry is represented as 45 cm thick. Window
@@ -2275,10 +2284,6 @@ hidden in the code: the module named says the same.
   its landmark they illuminate. The roadway in a regional bridge tile
   stays dark beneath its own lamps. Decorative floodlighting, sidewalk
   lamps and marine navigation lights are omitted.
-
-- **Mount Tamalpais.** Terrain covers West Peak. The pinned point clouds
-  do not cover the summit, and the regional landmark set has no West Peak
-  radome. The radome generator’s dimensional fixture is a type example.
 
 - **Port of Oakland.** The crane stations and boom attitudes are a snapshot
   of the August 31, 2025 lidar. Rail-mounted machines move, and the Port

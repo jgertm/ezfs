@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -20,6 +20,7 @@ regional_maps(
         "pier80_map": "37.7475,-122.385,37.753,-122.375",
         "palo_alto_map": "37.435,-122.135,37.470,-122.100",
         "san_mateo_map": "37.565,-122.27,37.625,-122.145",
+        "west_peak_map": "37.919,-122.604,37.927,-122.591",
         "salesforce_map": "37.7886,-122.3982,37.7911,-122.3955",
     },
     visibility = ["//visibility:public"],
@@ -115,6 +116,7 @@ landmark_index(
         ":apple_park",
         ":salesforce_tower",
         ":cow_palace",
+        ":west_peak",
         ":alcatraz_cellhouse",
         ":alcatraz_towers",
         ":pier80",
@@ -484,4 +486,28 @@ rust_test(
     data = [":landmarks", ":alcatraz.lights.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam"],
+)
+
+osm_extract(name = "west_peak_map")
+
+# Exterior shell proportions: Canada W8485-226456/A, Annex B, page 30.
+# Pedestal height is approximate; the public landscape photograph shows about
+# half a shell diameter between the mounting ring and the tree-lined ridge.
+# https://gotbooks.miracosta.edu/gonp/3Dbayarea/html/MtTamalpais.htm
+genrule(
+    name = "west_peak_survey",
+    srcs = [":west_peak_map", "//assets/terrain:bay_area"],
+    tools = ["//surveyor:surveyor_dome"],
+    outs = ["west_peak.survey.json"],
+    cmd = "$(location //surveyor:surveyor_dome) --name 'Mount Tamalpais West Peak' --map $(location :west_peak_map) --way 1017512831 --type-diameter 17.2212 --type-shell-height 12.5717808 --pedestal-fraction 0.5 --leaf-level 13 --out $@ $(locations //assets/terrain:bay_area)",
+)
+radome(name = "west_peak", survey = ":west_peak_survey", tolerances = ["0.25", "1", "6"], tags = ["cpu:8"])
+
+rust_test(
+    name = "west_peak_test",
+    srcs = ["west_peak_test.rs"],
+    data = [":landmarks"],
+    edition = "2024",
+    size = "small",
+    deps = ["//geodesy", "//landmark"],
 )

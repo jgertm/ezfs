@@ -16,6 +16,7 @@ class OwnershipTest(unittest.TestCase):
         self.assertEqual(ownership("salesforce_tower")["osm_ways"], [431972186, *range(1053143796, 1053143806)])
         self.assertEqual(ownership("cow_palace")["osm_ways"], [29397734])
         self.assertEqual(ownership("alcatraz_cellhouse")["osm_ways"], [27996789, 128245373])
+        self.assertEqual(ownership("west_peak"), {"osm_ways": [1017512831], "osm_relations": []})
         self.assertEqual(ownership("alcatraz_towers")["osm_ways"], [99202294, 660870452])
         self.assertEqual(ownership("pier80")["osm_ways"], [24311406, 288651147])
         self.assertEqual(ownership("kgo"), {"osm_ways": [], "osm_relations": []})
