@@ -109,6 +109,8 @@ struct App {
     frames: hud::FrameCounter,
     /// Whether the page has been told that the picture is complete.
     settled: bool,
+    /// Whether the picture has been complete yet, for the page's marks.
+    completed: bool,
     /// Where the heightfield for the terrain's shadows was made around,
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
@@ -374,9 +376,13 @@ fn frame(app: &mut App, now: f64) -> bool {
     );
 
     // Give one waiting tile its mesh; more would make the frame late.
-    // While paused nothing moves, so a late frame costs nothing.
-    // Nor does it when frames are drawn only as a tool asks for them.
-    let meshes = if flight.paused || app.driven { MESHES_WHILE_PAUSED } else { 1 };
+    // While paused nothing moves, so a late frame costs nothing. Nor
+    // does it when frames are drawn only as a tool asks for them, in a
+    // still picture, which is not drawn until it is complete, or before
+    // the picture has first been complete: then the world is still
+    // coming in, and a tile a frame is seconds of waiting for it.
+    let unhurried = flight.paused || app.driven || app.still || !app.completed;
+    let meshes = if unhurried { MESHES_WHILE_PAUSED } else { 1 };
     for tile in selection.mesh.iter().take(meshes).filter_map(|&id| cache.tiles.get(id)) {
         let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid);
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
@@ -417,6 +423,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.bridges.borrow().is_idle()
         && paved.complete
         && app.roads.borrow().is_idle();
+    if complete && !app.completed {
+        app.completed = true;
+        mark(&app.window, "complete");
+    }
     drop(cache);
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
@@ -457,6 +467,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;
+        mark(&app.window, "settled");
         set_body(&app.window, "data-settled", Some("true"));
     } else if !settled && app.settled {
         unsettle(app);
@@ -1514,6 +1525,7 @@ async fn run() -> Result<(), JsValue> {
         last_frame: None,
         frames: hud::FrameCounter::default(),
         settled: false,
+        completed: false,
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,

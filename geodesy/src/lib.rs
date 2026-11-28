@@ -77,13 +77,18 @@ impl Ellipsoid {
     }
 
     pub fn to_ecef(&self, g: Geodetic) -> DVec3 {
-        let (sin_lat, cos_lat) = g.lat.sin_cos();
-        let (sin_lon, cos_lon) = g.lon.sin_cos();
-        let n = self.normal_radius(g.lat);
+        self.on_graticule(g.lat.sin_cos(), self.normal_radius(g.lat), g.lon.sin_cos(), g.height)
+    }
+
+    /// `to_ecef`, for the points of a grid of parallels and meridians:
+    /// with the sine and cosine of the latitude and its
+    /// `normal_radius`, which are a parallel's, and the sine and cosine
+    /// of the longitude, which are a meridian's, each worked out once.
+    pub fn on_graticule(&self, (sin_lat, cos_lat): (f64, f64), n: f64, (sin_lon, cos_lon): (f64, f64), height: f64) -> DVec3 {
         DVec3::new(
-            (n + g.height) * cos_lat * cos_lon,
-            (n + g.height) * cos_lat * sin_lon,
-            (n * (1.0 - self.e2()) + g.height) * sin_lat,
+            (n + height) * cos_lat * cos_lon,
+            (n + height) * cos_lat * sin_lon,
+            (n * (1.0 - self.e2()) + height) * sin_lat,
         )
     }
 

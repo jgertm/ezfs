@@ -84,10 +84,22 @@ fn spacing(id: TileId) -> f64 {
 /// and a skirt hanging from its edges.
 pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
     let id = tile.id;
-    let position = |i: usize, j: usize| {
-        let (lat, lon) = id.sample_position(i, j);
-        geodesy::to_ecef(Geodetic::from_degrees(lat, lon, tile.at(i, j)))
-    };
+    // The samples are on a grid of parallels and meridians: what is a
+    // parallel's and what is a meridian's is worked out once for each,
+    // not for every sample (`Ellipsoid::on_graticule`).
+    let parallels: Vec<(f64, (f64, f64), f64)> = (0..GRID)
+        .map(|j| {
+            let lat = id.sample_position(0, j).0;
+            (lat, lat.to_radians().sin_cos(), WGS84.normal_radius(lat.to_radians()))
+        })
+        .collect();
+    let meridians: Vec<(f64, (f64, f64))> = (0..GRID)
+        .map(|i| {
+            let lon = id.sample_position(i, 0).1;
+            (lon, lon.to_radians().sin_cos())
+        })
+        .collect();
+    let position = |i: usize, j: usize| WGS84.on_graticule(parallels[j].1, parallels[j].2, meridians[i].1, tile.at(i, j));
     let positions: Vec<DVec3> = (0..GRID * GRID).map(|n| position(n % GRID, n / GRID)).collect();
     let origin = positions[grid_vertex(GRID / 2, GRID / 2)];
 
@@ -100,7 +112,7 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
             let east = at((i + 1).min(GRID - 1), j) - at(i.saturating_sub(1), j);
             let north = at(i, (j + 1).min(GRID - 1)) - at(i, j.saturating_sub(1));
             let normal = east.cross(north).normalize_or_zero().as_vec3();
-            let (lat, lon) = id.sample_position(i, j);
+            let (lat, lon) = (parallels[j].0, meridians[i].0);
             vertices[grid_vertex(i, j)] = TerrainVertex::new(
                 (at(i, j) - origin).as_vec3().to_array(),
                 normal.to_array(),

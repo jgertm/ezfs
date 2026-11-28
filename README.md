@@ -668,7 +668,15 @@ about 13 ms otherwise.
   Chrome then tells the page "Out of Memory" and draws black, so
   `setup.sh` also runs no more than one action for every GiB the GPU
   has, and the page reports a GPU error or a lost device as a panic,
-  which fails the scene or the test. (Until then it was one for every two CPUs, which
+  which fails the scene or the test.
+- **The driver's cache.** Every scene and test starts a Chrome with a
+  new home directory, and so with no compiled pipelines: compiling the
+  page's took about 4 s of each. Chrome on the worker now has the
+  NVIDIA driver keep them in `/var/cache/flightsim/nvidia`
+  (`browser/src/lib.rs`, `DRIVER_CACHE`), which outlives the action; the
+  driver keys them by what they were compiled from, so no picture
+  changes. A scene at Palo Alto loaded in 13.0 s without it and 9.0 s
+  with it (2026-11-28). (Until then it was one for every two CPUs, which
   most hosts held to 3.) Offers are tried by price for each action they
   can run at once, by their CPUs, not by price alone; the thread limit,
   which on many hosts allows only 3 (1280 threads), is known only once

@@ -308,6 +308,16 @@ impl Chrome {
 
         let mut command = Command::new(chrome);
         if renderer == Renderer::Gpu {
+            // The driver keeps the pipelines it has compiled, by what
+            // they were compiled from, in a directory that outlives the
+            // action: compiling the page's pipelines is seconds of every
+            // Chrome that starts with none, and each starts with a new
+            // home directory. A cache changes no picture.
+            fs::create_dir_all(DRIVER_CACHE)?;
+            command
+                .env("__GL_SHADER_DISK_CACHE", "1")
+                .env("__GL_SHADER_DISK_CACHE_PATH", DRIVER_CACHE)
+                .env("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1");
             let cpus = worker_cpus()?;
             // SAFETY: between fork and exec only the system call is made,
             // on a set built before the fork.
@@ -567,7 +577,16 @@ impl Chrome {
                 // A test's output says where its time went.
                 if start.elapsed() > Duration::from_secs(1) {
                     let short: String = expression.chars().take(70).collect();
-                    eprintln!("waited {:.1} s for {short}", start.elapsed().as_secs_f64());
+                    // And where the page says its own start went: the
+                    // marks it left, seconds after navigation.
+                    let marks = self
+                        .evaluate(
+                            "performance.getEntriesByType('mark').map(m => `${m.name.replace('flightsim:', '')} ${(m.startTime / 1000).toFixed(1)}`).join(', ')",
+                        )
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_default();
+                    eprintln!("waited {:.1} s for {short} (the page's marks: {marks})", start.elapsed().as_secs_f64());
                 }
                 return Ok(value);
             }
@@ -622,6 +641,9 @@ impl Chrome {
             .map_err(io::Error::other)
     }
 }
+
+/// Where the NVIDIA driver keeps compiled pipelines on the worker.
+const DRIVER_CACHE: &str = "/var/cache/flightsim/nvidia";
 
 impl Drop for Chrome {
     fn drop(&mut self) {

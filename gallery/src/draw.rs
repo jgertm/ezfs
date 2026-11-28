@@ -69,7 +69,16 @@ fn main() -> io::Result<()> {
     let served = start.elapsed().as_secs_f64();
     let (mut chrome, gpu) = gallery::launch(cli.width, cli.height, renderer)?;
     let launched = start.elapsed().as_secs_f64() - served;
+    // Under the sampling profiler if asked: where a load's CPU time
+    // goes, in a Chrome that has loaded nothing yet, as every scene's
+    // and every test's is.
+    if cli.profile {
+        chrome.devtools("Profiler.enable", serde_json::json!({}))?;
+        chrome.devtools("Profiler.setSamplingInterval", serde_json::json!({"interval": 1000}))?;
+        chrome.devtools("Profiler.start", serde_json::json!({}))?;
+    }
     let picture = gallery::draw(&mut chrome, &server, &cli.query)?;
+    let profile = if cli.profile { Some(chrome.devtools("Profiler.stop", serde_json::json!({}))?) } else { None };
     // A picture of one colour is no picture, and must not become an
     // output: it fails here, with what Chrome and the page said.
     if flat(&picture.png) {
@@ -79,15 +88,8 @@ fn main() -> io::Result<()> {
             picture.phases, picture.counts
         )));
     }
-    if cli.profile {
-        // A second load in the same Chrome, with its pipelines compiled,
-        // under the sampling profiler: where a load's CPU time goes.
-        chrome.devtools("Profiler.enable", serde_json::json!({}))?;
-        chrome.devtools("Profiler.setSamplingInterval", serde_json::json!({"interval": 1000}))?;
-        chrome.devtools("Profiler.start", serde_json::json!({}))?;
-        let again = gallery::draw(&mut chrome, &server, &cli.query)?;
-        let profile = chrome.devtools("Profiler.stop", serde_json::json!({}))?;
-        eprintln!("a second load: {:?}", again.phases);
+    if let Some(profile) = profile {
+        eprintln!("the load: {:?}", picture.phases);
         let mut by_name: std::collections::BTreeMap<String, u64> = Default::default();
         let mut total = 0;
         for node in profile["profile"]["nodes"].as_array().into_iter().flatten() {
@@ -101,7 +103,7 @@ fn main() -> io::Result<()> {
         let mut top: Vec<_> = by_name.into_iter().collect();
         top.sort_by_key(|(_, hits)| std::cmp::Reverse(*hits));
         eprintln!("{total} ms sampled");
-        for (name, hits) in top.iter().take(30) {
+        for (name, hits) in top.iter().take(45) {
             eprintln!("  {hits:>6} ms {}", name.chars().take(110).collect::<String>());
         }
     }
