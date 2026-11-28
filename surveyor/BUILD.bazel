@@ -162,3 +162,12 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS + ["@crates//:tiff"],
 )
+
+rust_binary(
+    name = "surveyor_girder_elevation",
+    visibility = ["//assets/bridges:__pkg__"],
+    srcs = ["src/girder_elevation.rs", "src/axis.rs"],
+    crate_root = "src/girder_elevation.rs",
+    edition = "2024",
+    deps = DEPS,
+)

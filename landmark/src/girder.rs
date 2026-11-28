@@ -158,6 +158,14 @@ pub struct Pier {
     /// How many columns, and how thick each is, m: rules.
     pub columns: u32,
     pub diameter: f64,
+    /// Cap depth from a drawn bent, including single legs of a shared portal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap_depth: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap_across: Option<[f64; 2]>,
+    /// A rectangular painted-steel leg on a tower bent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steel_column: bool,
     /// The height the columns and the footing go down to, above the
     /// ellipsoid, m: `EMBED` below what was surveyed beside the deck.
     pub bottom: f64,
@@ -166,6 +174,8 @@ pub struct Pier {
 /// A stretch of superstructure of one depth.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Unit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_width: Option<f64>,
     /// From and to, m.
     pub stations: [f64; 2],
     pub material: Material,
@@ -598,6 +608,7 @@ fn piers_and_units(bridge: &Bridge) -> (Vec<Placed>, Vec<Unit>) {
         let longest = spans.iter().copied().fold(0.0, f64::max);
         let structure = inventory.map(|i| &i.main);
         let unit = Unit {
+            box_width: None,
             stations: [all[0].station, all[all.len() - 1].station],
             material: material(structure),
             longest_span: longest,
@@ -638,7 +649,7 @@ fn piers_and_units(bridge: &Bridge) -> (Vec<Placed>, Vec<Unit>) {
         let [from, to] = stretches[n];
         piers.extend(equal(from, to, count).into_iter().map(|station| rule(station, &source, None)));
         let span = (to - from) / count as f64;
-        units.push(Unit { stations: [from, to], material: material(structure), longest_span: span, depth: depth(structure, span) });
+        units.push(Unit { box_width: None, stations: [from, to], material: material(structure), longest_span: span, depth: depth(structure, span) });
     }
     units.extend(main.map(|(unit, _)| unit));
     units.sort_by(|a, b| a.stations[0].total_cmp(&b.stations[0]));
@@ -936,6 +947,9 @@ pub fn plan(bridge: &Bridge, ends: Option<[Sourced<f64>; 2]>) -> Result<Plan, St
             let span = (stations[n + 1] - stations[n]).max(stations[n + 2] - stations[n + 1]);
             let (edges, _) = across(bridge, p.station);
             Pier {
+                cap_depth: None,
+                cap_across: None,
+                steel_column: false,
                 station: p.station,
                 basis: p.basis,
                 source: p.source,
@@ -1305,7 +1319,8 @@ impl Maker<'_> {
             face.light = face.points.iter().map(|p| sky(p.x, rise(crossfall, p.x) - p.y, left, right)).collect();
             face
         };
-        let (web_left, web_right) = (left + shape.overhang, right - shape.overhang);
+        let overhang = unit.box_width.map_or(shape.overhang, |w| (right - left - w) / 2.);
+        let (web_left, web_right) = (left + overhang, right - overhang);
         let mut faces = vec![lit(flat(DVec2::new(web_left, -depth), DVec2::new(web_right, -depth), body))];
         if plain {
             faces.push(lit(flat(DVec2::new(web_right, -depth), top(right), body)));
@@ -1334,8 +1349,12 @@ impl Maker<'_> {
     /// trapezium's side.
     fn plain_error(&self, unit: &Unit) -> f64 {
         let shape = self.plan.shape.value;
-        let side = DVec2::new(-shape.overhang, -unit.depth.value);
-        DVec2::new(-shape.overhang, -shape.root).perp_dot(side).abs() / side.length()
+        let overhang = unit.box_width.map_or(shape.overhang, |w| {
+            let ([left, right], _) = across(self.bridge, (unit.stations[0] + unit.stations[1]) / 2.);
+            (right - left - w) / 2.
+        });
+        let side = DVec2::new(-overhang, -unit.depth.value);
+        DVec2::new(-overhang, -shape.root).perp_dot(side).abs() / side.length()
     }
 
     /// The stations the deck has rings at: every section's, the ends,
@@ -1577,16 +1596,22 @@ impl Maker<'_> {
                     n => (0..n).map(|k| web_left + (web_right - web_left) * (0.22 + 0.56 * k as f64 / (n - 1) as f64)).collect(),
                 };
                 let count = sides(d / 2.0, self.tolerance);
+                let faces = if pier.steel_column {
+                    rectangle(DVec2::splat(-d / 2.), DVec2::splat(d / 2.), material::PAINTED_STEEL)
+                } else {
+                    vec![circle(d / 2., count, material::CONCRETE)]
+                };
                 for &offset in &offsets {
-                    self.upright(station, offset, &[circle(d / 2.0, count, material::CONCRETE)], foot, soffit + 0.1, false);
+                    self.upright(station, offset, &faces, foot, soffit + 0.1, false);
                 }
                 // A beam across their heads, under the soffit.
-                if pier.columns > 1 && !self.left_out(0.8 * d) {
+                let cap = pier.cap_depth.unwrap_or(0.8 * d);
+                if (pier.columns > 1 || pier.cap_depth.is_some()) && !self.left_out(cap) {
                     let frame = self.bridge.frame(station);
                     let way = frame.right;
                     let (right_axis, up_axis) = axes(way, frame.up);
-                    let low = soffit - 0.8 * d;
-                    let beam: Vec<Place> = [web_left + 0.3, web_right - 0.3]
+                    let low = soffit - cap;
+                    let beam: Vec<Place> = pier.cap_across.unwrap_or([web_left + 0.3, web_right - 0.3])
                         .iter()
                         .map(|&offset| Place {
                             centre: frame.position + way * offset + frame.up * (low - deck),
@@ -1594,7 +1619,7 @@ impl Maker<'_> {
                             up: up_axis,
                             along: offset,
                             light: sky(offset, deck - low, left, right),
-                            faces: rectangle(DVec2::new(-0.6 * d, 0.0), DVec2::new(0.6 * d, 0.8 * d + 0.1), material::CONCRETE),
+                            faces: rectangle(DVec2::new(-0.6 * d, 0.0), DVec2::new(0.6 * d, cap + 0.1), if pier.steel_column { material::PAINTED_STEEL } else { material::CONCRETE }),
                         })
                         .collect();
                     let reach = (web_right - web_left) / 2.0;

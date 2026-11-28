@@ -25,7 +25,7 @@ spans(
         "@noaa_lidar//:sf_bay_2025_bridges",
     ],
     cable_spans = "cable_spans.json",
-    profiles = [":golden_gate_profile", ":bay_west_profile", ":bay_east_profile"],
+    profiles = [":golden_gate_profile", ":bay_west_profile", ":bay_east_profile", ":san_mateo_east.profile.json", ":san_mateo_west.profile.json"],
     survey = "sf_bay_2025",
     terrain = "//assets/terrain:bay_area",
     year = 2025,
@@ -67,18 +67,24 @@ rust_test(
         ":bridges",
         ":report",
         ":summaries",
+        ":san_mateo_check_survey",
+        ":san_mateo.lights.json",
+        "@geoids//:geoid18",
         "//assets/geoid:egm2008",
         "//assets/roads",
         "//assets/terrain",
     ],
+    env = {"GEOID18": "$(rootpath @geoids//:geoid18)"},
     edition = "2024",
     deps = [
         "//assets/roads:built",
         "//assets/terrain:built",
         "//geodesy",
         "//landmark",
+        "//lights",
         "//road",
         "//terrain",
+        "//tiler:source",
         "@crates//:glam",
         "@crates//:serde_json",
     ],
@@ -118,5 +124,32 @@ genrule(
     tools = ["//landmark/suspension:published_profile"],
     outs = ["bay_east.profile.json"],
     cmd = "$(location //landmark/suspension:published_profile) --map $(location :bay_bridge_map) --data $(location bay_east.json) --geoid $(location //assets/geoid:egm2008) --out $@",
+    visibility = ["//visibility:public"],
+)
+
+osm_extract(name = "san_mateo_map", visibility = ["//visibility:public"])
+
+[
+    genrule(
+        name = name,
+        srcs = [":san_mateo_map", tiles, "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+        tools = ["//surveyor:surveyor_cable_deck"],
+        outs = [out],
+        cmd = "$(location //surveyor:surveyor_cable_deck) --map $(location :san_mateo_map) --axis 42248740 --ways 42248740,156047241 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations %s)" % tiles,
+        tags = ["cpu:8"],
+    )
+    for name, tiles, out in [
+        ("san_mateo_shores", "@noaa_lidar//:sf_bay_2025_san_mateo", "san_mateo.shores.json"),
+        ("san_mateo_check_survey", "@noaa_lidar//:sf_bay_2010_san_mateo", "san_mateo.check.json"),
+    ]
+]
+
+genrule(
+    name = "san_mateo_elevation",
+    srcs = [":san_mateo_map", ":san_mateo_shores", "san_mateo.json", "@geoids//:geoid18"],
+    outs = ["san_mateo_east.profile.json", "san_mateo_west.profile.json", "san_mateo.lights.json"],
+    tools = ["//surveyor:surveyor_girder_elevation"],
+    tags = ["cpu:8"],
+    cmd = "$(location //surveyor:surveyor_girder_elevation) --map $(location :san_mateo_map) --drawing $(location san_mateo.json) --shores $(location :san_mateo_shores) --geoid18 $(location @geoids//:geoid18) --profile $(location san_mateo_east.profile.json) --profile $(location san_mateo_west.profile.json) --lights $(location san_mateo.lights.json)",
     visibility = ["//visibility:public"],
 )

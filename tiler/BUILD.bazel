@@ -33,7 +33,7 @@ rust_library(
     # The tiler does not use everything the reader offers, nor does
     # anyone else.
     rustc_flags = ["-Adead_code"],
-    visibility = ["//surveyor:__pkg__"],
+    visibility = ["//assets/bridges:__pkg__", "//surveyor:__pkg__"],
     deps = ["@crates//:tiff"],
 )
 

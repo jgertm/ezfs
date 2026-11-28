@@ -143,6 +143,33 @@ pub struct Floor {
     pub source: String,
 }
 
+/// Repeated bays from a published elevation, in this axis's stations.
+/// Each end is a support or an abutment. Dimensions are metres.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GirderRun {
+    pub stations: [f64; 2],
+    pub bays: u32,
+    #[serde(flatten)]
+    pub section: GirderSection,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GirderSection {
+    pub width: f64,
+    /// Width of the box below its cantilevered slab, when drawn.
+    pub box_width: Option<f64>,
+    pub depth: f64,
+    pub steel: bool,
+    pub columns: u32,
+    pub column_width: f64,
+    pub steel_columns: bool,
+    pub cap_depth: f64,
+    /// Drawn limits across this carriageway of the shared portal cap.
+    pub cap_across: Option<[f64; 2]>,
+    /// Concrete pedestal width and top above the WGS 84 ellipsoid.
+    pub pedestal: Option<[f64; 2]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Span {
     /// Its first way's id: unique in the file.
@@ -193,6 +220,10 @@ pub struct Span {
     /// Floor-beam envelope from a published double-deck cross section, metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<Floor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub girder_runs: Vec<GirderRun>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lamp_posts: Vec<crate::girder::Pole>,
     pub inventory: Option<Matched>,
 }
 

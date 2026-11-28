@@ -998,6 +998,8 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             crossings,
             surveyed,
             profile_source: None,
+            girder_runs: vec![],
+            lamp_posts: vec![],
             floor: None,
             inventory: None,
         })
@@ -1084,6 +1086,11 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
     }
     #[derive(serde::Deserialize)]
     struct DeckProfile {
+        // Stations in this file start at the first mapped bridge node.
+        #[serde(default)]
+        girder_runs: Vec<landmark::span::GirderRun>,
+        #[serde(default)]
+        lamp_posts: Vec<landmark::girder::Pole>,
         ways: Vec<i64>,
         profile: Vec<[f64; 3]>,
         #[serde(default)]
@@ -1101,6 +1108,14 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             let axis = Axis::new(&span.axis.iter().map(|p|Geodetic::from_degrees(p[0],p[1],0.)).collect::<Vec<_>>(),0.);
             let drop = if span.ways.iter().any(|w| Some(w.id) == measured.lower_way) { measured.deck_separation } else { 0. };
             let offset = span.ways.iter().find_map(|w| measured.way_offsets.get(&w.id)).copied().unwrap_or(0.);
+            span.lamp_posts = measured.lamp_posts.clone();
+            for pole in &mut span.lamp_posts {
+                pole.station += span.mapped[0];
+            }
+            span.girder_runs = measured.girder_runs.clone();
+            for run in &mut span.girder_runs {
+                run.stations = run.stations.map(|s| s + span.mapped[0]);
+            }
             span.profile_source = measured.source.clone();
             span.surveyed = measured.profile.iter().filter_map(|&[lat,lon,h]| {
                 let (s,_) = axis.locate(lat.to_radians(),lon.to_radians());

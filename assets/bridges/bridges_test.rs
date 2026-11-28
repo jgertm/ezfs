@@ -422,3 +422,143 @@ fn east_bay_suspension_decks_follow_the_published_elevation() {
         );
     }
 }
+
+/// Hold the *built* underside to FHWA 35 0054, item 39, and the open
+/// space between its supports to item 48. NOAA's Q TIDAL mark ties
+/// local MHW to NAVD88 at this crossing.
+#[test]
+fn san_mateo_leaves_its_shipping_channel_open() {
+    let geoid = source::load(
+        std::path::Path::new(&std::env::var("GEOID18").unwrap()),
+        source::Bounds {
+            south: 37.57,
+            west: -122.27,
+            north: 37.60,
+            east: -122.22,
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let decks = named("San Mateo - Hayward Bridge", Class::Motorway);
+    assert_eq!(decks.len(), 2);
+    for s in decks {
+        let plan = &summaries()[&s.id];
+        let record = &s.inventory.as_ref().unwrap().record;
+        let channel = plan
+            .piers
+            .windows(2)
+            .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
+            .unwrap();
+        assert!((channel[1] - channel[0] - record.max_span).abs() < 0.1);
+        let half_channel = record.navigation_horizontal_clearance.expect("NBI item 40") / 2.;
+        let published = record.navigation_vertical_clearance.expect("NBI item 39");
+        for offset in [-half_channel, 0., half_channel] {
+            let (lat, lon) = on_axis(s, plan.deck[0] + (channel[0] + channel[1]) / 2. + offset);
+            let z = surfaces(s.id, lat, lon);
+            let underside = geodesy::wgs84_to_nad83(Geodetic::from_degrees(lat, lon, z[0]));
+            let navd = underside.height
+                - geoid
+                    .at(underside.lat.to_degrees(), underside.lon.to_degrees())
+                    .unwrap();
+            let clearance = navd - (4.801 - 2.932);
+            // NBI reports decimetres. The source benchmark's published
+            // vertical uncertainty is 0.052 m and the mesh has finite LOD.
+            assert!(
+                (clearance - published).abs() < 0.25,
+                "way {} at {offset} m: underside clearance {clearance} m, NBI {published} m",
+                s.id
+            );
+        }
+        let mut gaps: Vec<_> = plan.piers.windows(2).map(|p| p[1] - p[0]).collect();
+        gaps.sort_by(f64::total_cmp);
+        let expected = if s.id == 42248740 { 30. } else { 90. } * 0.3048;
+        assert!((gaps[gaps.len() / 2] - expected).abs() < 0.1);
+    }
+}
+
+#[test]
+fn san_mateo_approaches_agree_with_the_earlier_survey() {
+    let measured: serde_json::Value =
+        serde_json::from_slice(&fs::read("assets/bridges/san_mateo.check.json").unwrap()).unwrap();
+    // Test pavement well inside both shores, away from easing where
+    // the terrestrial roads meet the drawn terrain. Use the point of
+    // each independent five-metre bin, including its lateral offset.
+    for (a, b) in [(-122.2619, -122.2606), (-122.1574, -122.1561)] {
+        let mut residuals = Vec::new();
+        for p in measured["profile"].as_array().unwrap().iter().step_by(4) {
+            let (lat, lon, h) = (
+                p[0].as_f64().unwrap(),
+                p[1].as_f64().unwrap(),
+                p[2].as_f64().unwrap(),
+            );
+            if lon < a || lon > b {
+                continue;
+            }
+            let top = surfaces(42248740, lat, lon)
+                .into_iter()
+                .reduce(f64::max)
+                .unwrap();
+            residuals.push((top - h).abs());
+        }
+        residuals.sort_by(f64::total_cmp);
+        assert!(residuals.len() >= 3, "{a}..{b}: {residuals:?}");
+        eprintln!(
+            "approach {a}..{b}: 2010 median {:.3} m from mesh ({} samples)",
+            residuals[residuals.len() / 2],
+            residuals.len()
+        );
+        // Dewberry's 21 checks on the older flight give 0.12 m at 95%.
+        // The 2025 survey gives 0.0345 m RMSE (0.068 m at 95%).
+        assert!(
+            residuals[residuals.len() / 2] < 0.12 + 0.068,
+            "{residuals:?}"
+        );
+    }
+}
+
+/// September 2025 lidar, class 90: three successive west-approach
+/// standards and four at the east end, measured along the eastbound way.
+/// Compare the emitted points with the tops above the actual deck mesh.
+#[test]
+fn san_mateo_lamps_follow_the_surveyed_standards() {
+    let lamps: lights::Set =
+        serde_json::from_slice(&fs::read("assets/bridges/san_mateo.lights.json").unwrap()).unwrap();
+    assert!(lamps.lights.iter().all(|l| l.what == "roadway"));
+    let deck = spans().get(42248740).unwrap();
+    for (station, mount, offset) in [
+        (173.2, 12.3, -5.8),
+        (211.1, 12.3, -5.8),
+        (249.2, 12.3, -5.8),
+        (10732.2, 12.5, 5.9),
+        (10777.7, 12.5, 5.9),
+        (10823.5, 12.5, 5.9),
+        (10869.5, 12.5, 5.9),
+    ] {
+        // The regional axis also includes the approach road before the
+        // first bridge node, where the lidar stations begin.
+        let along = deck.mapped[0] + station;
+        let (lat, lon) = on_axis(deck, along);
+        let (next_lat, next_lon) = on_axis(deck, along + 1.);
+        let road = surfaces(deck.id, lat, lon)
+            .into_iter()
+            .reduce(f64::max)
+            .unwrap();
+        let g = Geodetic::from_degrees(lat, lon, road + mount);
+        let at = geodesy::to_ecef(g);
+        let ahead = geodesy::to_ecef(Geodetic::from_degrees(next_lat, next_lon, g.height)) - at;
+        let right = ahead.cross(landmark::bridge::up(g)).normalize();
+        let head = at + right * offset;
+        let distance = lamps
+            .lights
+            .iter()
+            .map(|l| DVec3::from(l.at).distance(head))
+            .reduce(f64::min)
+            .unwrap();
+        // The object class includes arm and shaft. With the nominal pitch,
+        // the surveyed stations are within a metre of the repeated spacing.
+        assert!(
+            distance < 1.,
+            "lamp at {station} m misses by {distance:.2} m"
+        );
+    }
+}

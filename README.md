@@ -2195,6 +2195,16 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **San Mateo–Hayward Bridge.** Lidar covers the two shore approaches.
+  The channel elevation uses the local tide benchmark and the published
+  navigation clearance. Vertical curves join that elevation to the shore
+  survey. The unsurveyed low trestle follows its measured eastern height.
+  The two box girders use their typical section throughout, including at
+  their deeper channel supports. The model simplifies the pile caps,
+  omits marine fenders, and repeats the measured lamp spacing across the
+  water. Sodium fixture photometry stands in for a fixture inventory.
+  The FAA lists the bridge as unlit for aircraft.
+
 - **San Francisco–Oakland Bay Bridge.** On the west crossing the 2010
   lidar gives both outer pier caps and W2's crown. W6 takes W2's shaft
   height above its own measured cap. W3 and W5 take the 44 ft additional
@@ -2205,6 +2215,8 @@ hidden in the code: the module named says the same.
   The tunnel mouths have ribs, but the island terrain still fills the bore.
   The eastern tower and its looped cable use drawings. Its tower shaft
   bevels, shear links and deviation saddles have simplified sections.
+  The white rectangles visible in daylight between the two eastern
+  carriageways are the 10 m wide steel crossbeams joining the boxes.
   The regional skyway and its approaches outside the suspension structure
   follow the ordinary bridge grade and pier rules. The west upper roadway
   lamps use the measured pitch to fill gaps between laser returns. The
@@ -4204,6 +4216,17 @@ does at San Francisquito Creek. Each is a
 girder bridge of the landmarks' generator (`landmark/src/girder.rs`),
 from a description put together for it; the page draws them all in one
 draw.
+
+At San Mateo, each carriageway takes its pier layout from runs of repeated
+bays in the published elevation. The original concrete trestle has 30 ft
+bays on six piles. Its 2003 twin has 90 ft bays on three. The two road
+axes share the 750 ft navigation span and the 375 ft bays beside it.
+The surveyor converts mean high water to NAVD88 from NOAA station
+9414458 and to WGS 84 using GEOID18 and the NAD83(2011) transformation.
+The bridge index and tile format carry the resulting ordinary deck meshes.
+[Engineering elevation and pier sections](https://pubs.usgs.gov/pp/1552b/report.pdf#page=131),
+[Caltrans widening design](https://doi.org/10.15554/pcij.01012005.26.43),
+[NOAA tide benchmark](https://tidesandcurrents.noaa.gov/benchmarks/9414458.html).
 
 **The steps**, each a build action:
 

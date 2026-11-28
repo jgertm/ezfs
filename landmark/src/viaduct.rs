@@ -207,6 +207,10 @@ fn described(tags: &std::collections::BTreeMap<String, String>, jurisdiction: Ju
 /// module's table. The paver cuts the ways it carries to the same.
 pub fn edges(span: &Span, spans: &Spans) -> Result<([f64; 2], Sourced<f64>), String> {
     let jurisdiction = Jurisdiction::named(&spans.jurisdiction)?;
+    if !span.girder_runs.is_empty() {
+        let width = span.girder_runs.iter().map(|run| run.section.width).fold(0., f64::max);
+        return Ok(([-width / 2., width / 2.], sourced(width, Basis::Inventory, "widest drawn carriageway section")));
+    }
     if let Some(floor) = &span.floor {
         return Ok(([-floor.width / 2., floor.width / 2.], sourced(floor.width, Basis::Measured, &floor.source)));
     }
@@ -509,8 +513,30 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
             }
         }
     };
+    let run_at = |station: f64| {
+        let runs = &span.girder_runs;
+        let i = runs.partition_point(|run| run.stations[1] < station);
+        runs.get(i.min(runs.len().saturating_sub(1)))
+    };
     let layout = |[s0, s1]: [f64; 2]| {
         let length = s1 - s0;
+        if let Some(first) = span.girder_runs.first() {
+            let mut cuts = vec![0.];
+            for run in &span.girder_runs {
+                for i in 0..=run.bays {
+                    let s = run.stations[0] + (run.stations[1] - run.stations[0]) * f64::from(i) / f64::from(run.bays);
+                    if s > s0 + 0.5 && s < s1 - 0.5 && s - s0 - cuts.last().unwrap() > 0.5 {
+                        cuts.push(s - s0);
+                    }
+                }
+            }
+            let piers = cuts[1..].to_vec();
+            cuts.push(length);
+            let longest = cuts.windows(2).map(|w| w[1] - w[0]).fold(0., f64::max);
+            let source = "published girder elevation and cross sections";
+            return (piers, cuts, longest, sourced(first.section.depth, Basis::Inventory, source),
+                Material::Concrete, sourced(0, Basis::Inventory, source));
+        }
         let keep_out: Vec<[f64; 2]> = span.crossings.iter().map(|c| [c.station - c.reach - s0, c.station + c.reach - s0]).collect();
         let (count, source) = span_count([s0, s1]);
         let mut piers = piers_for(length, count, &keep_out);
@@ -537,7 +563,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
     // The girders are as deep as the mapped bridge's spans ask: a deck
     // carried on over the road beyond has spans of `typical` there.
     let (_, _, _, depth, material, _) = layout([m0, m1]);
-    let rule_needs: Vec<Need> = asked.iter().map(|(n, under, clear)| Need { at: span.crossings[*n].station, reach: span.crossings[*n].reach, height: under + clear.value + depth.value }).collect();
+    let rule_needs: Vec<Need> = asked.iter().map(|(n, under, clear)| Need { at: span.crossings[*n].station, reach: span.crossings[*n].reach, height: under + clear.value + run_at(span.crossings[*n].station).map_or(depth.value, |run| run.section.depth) }).collect();
     // A surveyed deck is held to its survey, and from the ends of that
     // comes down to its road at the grade as one by rule does.
     let needs: Vec<Need> = if surveyed {
@@ -659,7 +685,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
                     profile[n] + (profile[n + 1] - profile[n]) * (k - n as f64)
                 })
                 .fold(f64::INFINITY, f64::min);
-            Cleared { station: c.station, way: c.way, what: c.what.clone(), under: *under, soffit: low - depth.value, clearance: clear.clone() }
+            Cleared { station: c.station, way: c.way, what: c.what.clone(), under: *under, soffit: low - run_at(c.station).map_or(depth.value, |run| run.section.depth), clearance: clear.clone() }
         })
         .collect();
     // The steepest grade over 5 m or the whole deck, if shorter.
@@ -705,7 +731,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         sections.push(Section {
             station: d,
             position: point(d + s0, h).to_array(),
-            edges: on.then_some(edges),
+            edges: on.then(|| run_at(d + s0).map_or(edges, |run| [-run.section.width / 2., run.section.width / 2.])),
             crossfall: on.then_some(fall),
             beside: on.then_some(Beside { height: ground(d.clamp(0.0, length) + s0), water: 0.0 }),
             basis: if on { basis } else { bridge::Basis::Ground },
@@ -788,6 +814,25 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         }
     }
     barriers.push(edge_barrier(edges[1] - if paths_only { RAILING_FOOT } else { BARRIER_FOOT } / 2.0));
+    // Edge rails follow the section at a change of deck width. Retain
+    // the last station on the old section and the first on the new one.
+    if !span.girder_runs.is_empty() {
+        let last = barriers.len() - 1;
+        for (i, side) in [(0, 0), (last, 1)] {
+            let edge = &mut barriers[i];
+            let sign = if side == 0 { 1. } else { -1. };
+            let mut stations = vec![railed[0], railed[1]];
+            for pair in span.girder_runs.windows(2).filter(|p| p[0].section.width != p[1].section.width) {
+                let k = ((pair[0].stations[1] - s0) / even_step).floor();
+                stations.extend([k * even_step, (k + 1.) * even_step]);
+            }
+            stations.sort_by(f64::total_cmp);
+            edge.line = stations.into_iter().filter(|s| railed[0] <= *s && *s <= railed[1]).map(|s| {
+                let width = run_at(s + s0).unwrap().section.width;
+                [s, sign * (edge.foot - width) / 2.]
+            }).collect();
+        }
+    }
     let strips = girder::strips(&description, &barriers);
 
     // Paint: the ways' lines, where the ground has them.
@@ -822,18 +867,42 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         .enumerate()
         .map(|(n, &station)| {
             let span_beside = (cuts[n + 1] - cuts[n]).max(cuts[n + 2] - cuts[n + 1]);
+            // At the joint choose the larger bent from its two adjacent
+            // sections. Both road directions then carry the same portal.
+            let run = span.girder_runs.iter().filter(|r| {
+                r.stations[0] - 0.01 <= station + s0 && station + s0 <= r.stations[1] + 0.01
+            }).max_by(|a,b| a.section.column_width.total_cmp(&b.section.column_width)
+                .then(a.section.steel_columns.cmp(&b.section.steel_columns)));
             Pier {
+                cap_depth: run.map(|r| r.section.cap_depth),
+                cap_across: run.and_then(|r| r.section.cap_across),
+                steel_column: run.is_some_and(|r| r.section.steel_columns),
                 station,
-                basis: Basis::Rule,
+                basis: if run.is_some() { Basis::Inventory } else { Basis::Rule },
                 source: count_source.source.clone(),
-                footing: None::<Footing>,
-                columns: if edges[1] - edges[0] - 2.0 * shape.overhang >= 8.0 { 2 } else { 1 },
-                diameter: (span_beside / 18.0).clamp(if paths_only { 0.5 } else { 0.9 }, 3.5),
+                footing: run.and_then(|r| r.section.pedestal).map(|[width, top]| Footing {
+                    along: [station - width / 2., station + width / 2.],
+                    across: [-width / 2., width / 2.],
+                    top,
+                    basis: Basis::Inventory,
+                }),
+                columns: run.map_or_else(|| if edges[1] - edges[0] - 2.0 * shape.overhang >= 8.0 { 2 } else { 1 }, |r| r.section.columns),
+                diameter: run.map_or((span_beside / 18.0).clamp(if paths_only { 0.5 } else { 0.9 }, 3.5), |r| r.section.column_width),
                 bottom: ground(station + s0) - girder::EMBED,
             }
         })
         .collect();
-    let units = vec![Unit { stations: structure, material, longest_span: longest, depth: depth.clone() }];
+    let units = if span.girder_runs.is_empty() {
+        vec![Unit { box_width: None, stations: structure, material, longest_span: longest, depth: depth.clone() }]
+    } else {
+        span.girder_runs.iter().map(|r| Unit {
+            box_width: r.section.box_width,
+            stations: r.stations.map(|s| (s - s0).clamp(structure[0], structure[1])),
+            material: if r.section.steel { Material::PaintedSteel } else { Material::Concrete },
+            longest_span: (r.stations[1] - r.stations[0]) / f64::from(r.bays),
+            depth: sourced(r.section.depth, Basis::Inventory, "published section"),
+        }).collect()
+    };
     let plan = Plan {
         format: girder::FORMAT,
         name: description.name.clone(),
@@ -844,8 +913,8 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
         barriers,
         strips,
         markings,
-        poles: Vec::new(),
-        pole_shape: sourced(girder::PoleShape { foot: 0.25, top: 0.14, arm: 0.1, lamp: [0.7, 0.3, 0.12] }, Basis::Rule, "no poles"),
+        poles: span.lamp_posts.iter().cloned().map(|mut p| { p.station -= s0; p }).collect(),
+        pole_shape: sourced(girder::PoleShape { foot: 0.25, top: 0.14, arm: 0.1, lamp: [0.7, 0.3, 0.12] }, Basis::Rule, if span.lamp_posts.is_empty() { "no poles" } else { "typical tapered lighting standard and tubular arm" }),
         abutments: [ground(s0 + structure[0]) - girder::EMBED, ground(s0 + structure[1]) - girder::EMBED],
         fills: fills
             .iter()

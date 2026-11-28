@@ -1024,6 +1024,18 @@ name = "golden-gate-marine",
             time = "17:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "san-mateo-hayward",
+            title = "The San Mateo–Hayward Bridge",
+            about = "The channel span from the south, looking along the concrete trestles toward Hayward.",
+            lat = 37.58055,
+            lon = -122.25175,
+            agl = 100,
+            heading = 22,
+            pitch = -8,
+            time = "19:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

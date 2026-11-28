@@ -1,0 +1,40 @@
+{
+  "name": "San Mateo–Hayward Bridge",
+  "carriageways": [42248740, 156047241],
+  "channel": [37.583888889, -122.252222222],
+  "benchmark_navd88_m": 4.801, "benchmark_above_mhw_m": 2.932,
+  "channel_clearance_ft": 135, "channel_width_ft": 500,
+  "channel_run": 4,
+  "pedestals_above_mhw": {"steel":[5.1,5.7]},
+  "high_rise": [
+    {"bays":4, "pitch_ft":55, "section":"shore"},
+    {"bays":10, "pitch_ft":208, "section":"approach"},
+    {"bays":7, "pitch_ft":292, "section":"steel"},
+    {"bays":1, "pitch_ft":375, "section":"steel"},
+    {"bays":1, "pitch_ft":750, "section":"steel"},
+    {"bays":1, "pitch_ft":375, "section":"steel"},
+    {"bays":7, "pitch_ft":292, "section":"steel"},
+    {"bays":10, "pitch_ft":208, "section":"approach"}
+  ],
+  "trestles":[{"pitch_ft":30,"section":"original"},{"pitch_ft":90,"section":"widening"}],
+  "sections": {
+    "shore":    {"width":12.95,"depth":0.75,"steel":false,"columns":1,"cap_across":[-6.5,1.45],"column_width":2.9,"steel_columns":false,"cap_depth":2.9},
+    "approach": {"width":12.95,"box_width":3.06,"depth":3.75,"steel":true,"columns":1,"cap_across":[-6.5,1.45],"column_width":2.9,"steel_columns":false,"cap_depth":2.9},
+    "steel":    {"width":12.95,"box_width":3.06,"depth":3.75,"steel":true,"columns":1,"cap_across":[-6.5,1.45],"column_width":2.9,"steel_columns":true,"cap_depth":2.9},
+    "original": {"width":16.4592,"depth":0.60,"steel":false,"columns":6,"column_width":0.6096,"steel_columns":false,"cap_depth":0.61},
+    "widening": {"width":17.07,"depth":1.27,"steel":false,"columns":3,"column_width":1.0668,"steel_columns":false,"cap_depth":2.13}
+  },
+  "lighting": {
+    "high_rise":{"foot":-6.5,"pitch":38.0,"phase":21.2,"offset":-5.8,"mount":12.3},
+    "trestle":{"foot":8.3,"pitch":45.8,"phase":15.6,"offset":5.9,"mount":12.5},
+    "fixture":{"kind":"zonal_roadway","flux":[2852,9051.5,5563.5,290,166.5,662],"kelvin":1887}
+  },
+  "sources": [
+    "USGS Professional Paper 1552-B, pp. 123–127, figs. 215–219: steel elevation, span groups, original T girder and two-legged portal piers. Each half of the common high-rise has one leg. Portal and cap thickness scaled to the 80 ft cross section in fig. 218. Pedestal width and exposed height scaled on fig. 218, using the drawn waterline as mean tide (5.7 m above MHW). The 220 ft landing has four spans. https://pubs.usgs.gov/pp/1552b/report.pdf",
+    "Caltrans bridge 35-0054, orthotropic deck transverse section in the 2009 Western Bridge Engineers Seminar, slide 16: a typical steel box is 128/871 of the NBI's 25.9 m deck width deep and 103/871 of the width across. Use the typical section through the channel haunches. https://www.wsdot.wa.gov/eesc/bridge/WBES/2009/D/3D2/3D2.pdf",
+    "FHWA NBI 2025 item 52 gives 25.9 m across both carriageways at the channel. BATA gives 135 ft clearance and 750 ft between piers. Coast Guard Light List VI, 5156, locates the channel RACON. https://mtc.ca.gov/operations/programs-projects/bridges/san-mateo-hayward-bridge",
+    "NOAA 9414458, 1983–2001 epoch, bench mark 1 (941 4458 Q TIDAL) is 2.932 m above MHW. OPUS BBCQ91 gives 4.801 m NAVD88 using GEOID18. https://tidesandcurrents.noaa.gov/benchmarks/9414458.html and https://www.ngs.noaa.gov/OPUS/getDatasheet.jsp?PID=BBCQ91",
+    "Asnaashari, Grafton & Johnnie, PCI Journal 50(1), figs. 4–6 and table 1: the 2003 trestle uses 90 ft bays, three 42 in cylinder piles and a 7 ft cap. Original trestle: USGS fig. 215 and NOAA library 38101 table 2.2 (30 ft). California Highways and Public Works, Jan–Feb 1963, specifies six 24 in piles per original bent. Old cap depth approximated by the pile width. https://libraryarchives.metro.net/DPGTL/Californiahighways/chpw_1963_janfeb.pdf https://doi.org/10.15554/pcij.01012005.26.43",
+    "September 2025 NOAA Bay–Delta lidar, class 90 peaks relative to class 17: high-rise stations 173.2, 211.1 and 249.2 m; eastbound trestle stations 10732.2, 10777.7, 10823.5 and 10869.5 m, with a parallel row on the westbound deck. Repeat these spacings across the unsurveyed water. High-rise has paired heads, Caltrans slide 16. Fixture approximated by the same 250 W sodium photometry as Golden Gate; Janoff, TRR 1172, documents the sodium conversion."
+  ]
+}
