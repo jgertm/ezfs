@@ -2279,6 +2279,14 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Coit Tower.** From the terrace to the crown the 2025 lidar measures
+  52.09 m. A separate 2010 flight measures 52.16 m. The city quotes 210 ft
+  (64.0 m) and its preservation report quotes 182 ft (55.5 m). Their base
+  elevations are unspecified. The model follows the measured exterior. The
+  shallow flutes disappear with distance. It omits the entrance relief, glazing
+  and interior. White architectural floodlighting uses representative reflected
+  luminance. Individual fixtures and special-event colours are unresolved.
+
 - **Sutro Tower.** The three antenna silhouettes and the legs and platforms
   follow the June 2010 scan. It predates the antenna replacements. The model
   uses regular lattice panels where the scan cannot resolve individual members.
@@ -3749,6 +3757,21 @@ the height of the terrain the page draws there at its finest
 (`Plan::ends`, read from the built tiles by `girder_bridge`'s
 `terrain`): the roadway meets the road on the causeway in height as
 well as in plan, where it stood 0.2 to 0.4 m off before.
+
+### Coit Tower
+
+The Bay-Delta lidar captures the two open galleries separately. In each
+half-metre slice the surveyor measures how the returns cluster around eight
+piers. The clear chord and the thickness of each gallery wall come from that
+slice. A robust fit to the median radius of successive metre-high sections
+gives the taper. The repeated variation in radius gives the depth and phase of
+the 24 flutes described in the National Register nomination. The mapped base,
+shaft and four base parts belong to the landmark. The other buildings on
+Telegraph Hill come from the regional building tiles.
+[National Register nomination](https://npgallery.nps.gov/NRHP/GetAsset/5b02a09a-bc9f-404c-b635-da88f5a1cd8b),
+[city height](https://sfrecpark.org/m/newsflash/Archive/Item/539?arcId=520),
+[preservation report](https://commissions.sfplanning.org/hpcpackets/2017-015688FED.pdf),
+[exterior photograph](https://www.loc.gov/item/2011632122/).
 
 ### Sutro Tower
 

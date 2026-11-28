@@ -129,7 +129,9 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 20;
+    pub const COUNT: u8 = 21;
+    /// Pale concrete illuminated by architectural floodlights after dusk.
+    pub const FLOODLIT_CONCRETE: u8 = 20;
     /// Integrally coloured imitation travertine under architectural floodlighting.
     pub const BUFF_STONE: u8 = 19;
     /// Pale, rough mineral cladding or concrete.

@@ -264,9 +264,11 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    if material == 19u {
+    if material == 19u || material == 20u {
         let night = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
-        luminance += vec3f(3.0, 1.6, 0.55) * night * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
+        // White architectural floodlighting uses a representative reflected luminance.
+        let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), material == 20u);
+        luminance += flood * night * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
     }
 #endif
     let seen = luminance * in.through + in.added;

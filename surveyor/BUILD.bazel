@@ -224,3 +224,12 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS + ["@crates//:tiff"],
 )
+
+rust_binary(
+    name = "surveyor_fluted",
+    srcs = ["src/fluted.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/fluted.rs",
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = DEPS,
+)

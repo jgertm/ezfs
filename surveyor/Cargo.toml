@@ -30,3 +30,7 @@ path = "src/arcades.rs"
 [[bin]]
 name = "surveyor_tripods"
 path = "src/tripods.rs"
+
+[[bin]]
+name = "surveyor_fluted"
+path = "src/fluted.rs"

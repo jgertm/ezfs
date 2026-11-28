@@ -8,6 +8,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "coit_map": "37.8017,-122.4063,37.8028,-122.4050",
         "sutro_map": "37.7544,-122.4535,37.7564,-122.4515",
         "alcatraz_map": "37.824,-122.427,37.830,-122.419",
         "palace_map": "37.8001,-122.4514,37.8054,-122.4452",
@@ -122,6 +123,7 @@ landmark_index(
         ":transamerica_pyramid",
         ":cow_palace",
         ":west_peak",
+        ":coit",
         ":palace",
         ":palace_columns",
         ":alcatraz_cellhouse",
@@ -594,6 +596,30 @@ rust_test(
     srcs = ["sutro_test.rs"],
     data = [":landmarks", ":obstacles", "//assets/geoid:egm2008"],
     deps = ["//geodesy", "//landmark", "//lights", "//terrain", "@crates//:glam"],
+    edition = "2024",
+    size = "small",
+)
+
+osm_extract(name = "coit_map")
+
+# National Register, section 7: 24 flutes. Both observation galleries
+# have eight repeating pier stations in the 2025 cloud.
+# https://npgallery.nps.gov/NRHP/GetAsset/5b02a09a-bc9f-404c-b635-da88f5a1cd8b
+genrule(
+    name = "coit_survey",
+    srcs = ["//assets/terrain:bay_area", ":coit_map", "@noaa_lidar//:sf_bay_2025_coit", "@geoids//:geoid18"],
+    outs = ["coit.survey.json"],
+    tools = ["//surveyor:surveyor_fluted"],
+    cmd = "$(location //surveyor:surveyor_fluted) --map $(location :coit_map) --tower 28824850 --shaft 451331530 --base 451331532,451331533,451331534,451331535 --flutes 24 --arches 8 --geoid18 $(location @geoids//:geoid18) --out $@ --lidar $(location @noaa_lidar//:sf_bay_2025_coit) --leaf-level 13 $(locations //assets/terrain:bay_area)",
+    tags = ["cpu:8"],
+)
+rotundas(name = "coit", survey = ":coit.survey.json", tolerances = ["0.04", "0.6", "2.4"], tags = ["cpu:8"])
+
+rust_test(
+    name = "coit_test",
+    srcs = ["coit_test.rs"],
+    data = [":landmarks", ":coit.survey.json"],
+    deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
     edition = "2024",
     size = "small",
 )

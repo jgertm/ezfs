@@ -45,6 +45,9 @@ fn main() -> Result<(), String> {
         for course in &array.courses {
             terraces::add(&mut m, array.plan, course)?;
         }
+        for shaft in &array.shafts {
+            terraces::shaft(&mut m, array.plan, shaft)?;
+        }
         for arch in &array.arches {
             terraces::arch(&mut m, array.plan, arch)?;
         }
@@ -173,6 +176,8 @@ struct Campus {
     columns: Vec<[f64; 5]>,
     #[serde(default)]
     arches: Vec<terraces::Arch>,
+    #[serde(default)]
+    shafts: Vec<terraces::Shaft>,
     map_credit: String,
 }
 
@@ -182,6 +187,9 @@ struct Tower {
     height: f64,
     facets: Option<usize>,
     surfaces: Vec<([f64; 2], [f64; 2], u8)>,
+    /// Close a tier only when its openings are below this level’s tolerance.
+    #[serde(default)]
+    openings: Vec<(f64, f64, f64, f64, u8)>,
     /// Endpoints, width and the largest tolerance that resolves the member.
     struts: Vec<(DVec3, DVec3, f64, f64)>,
 }
@@ -307,11 +315,17 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
         rotunda::revolve_faceted(&mut m, &pole, DVec3::ZERO, &section, sides);
     }
     for t in &campus.towers {
-        let section: Vec<_> = t
+        let mut section: Vec<_> = t
             .surfaces
             .iter()
             .map(|&(a, b, mat)| edge(a, b, mat))
             .collect();
+        section.extend(
+            t.openings
+                .iter()
+                .filter(|o| o.3 <= tolerance)
+                .map(|&(r, low, high, _, mat)| edge([r, low], [r, high], mat)),
+        );
         if let Some(facets) = t.facets {
             rotunda::revolve_faceted(&mut m, &campus.plan, t.base, &section, facets);
         } else {

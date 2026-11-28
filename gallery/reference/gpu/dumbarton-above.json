@@ -12,7 +12,7 @@
   "memory_mib": 174,
   "bytes_written": 157861896,
   "overdraw": 1.177,
-  "fragment_operations": 23785194860,
+  "fragment_operations": 23785839980,
   "shadow_triangles": 178812,
   "shadow_draw_calls": 9,
   "passes": [
@@ -274,10 +274,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1468,
+      "operations": 1472,
       "texture_reads": 12,
       "coverage": 0.175,
-      "work": 1803.0
+      "work": 1807.0
     },
     {
       "name": "bridges",

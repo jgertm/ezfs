@@ -14,6 +14,8 @@ pub struct Course {
     pub bottom: f64,
     pub top: f64,
     pub material: u8,
+    /// An arcade pier retains its section until the opening closes.
+    pub opening: Option<f64>,
 }
 
 pub fn add(m: &mut Model, plan: Plan, course: &Course) -> Result<(), String> {
@@ -25,7 +27,15 @@ fn prism(
     course: &Course,
     point: impl Fn(DVec2, f64) -> DVec3,
 ) -> Result<(), String> {
-    let Some(mut outline) = shape::simplify(&course.outline, m.tolerance as f64) else {
+    if course.opening.is_some_and(|w| w <= m.tolerance as f64) {
+        return Ok(());
+    }
+    let tolerance = if course.opening.is_some() {
+        0.
+    } else {
+        m.tolerance as f64
+    };
+    let Some(mut outline) = shape::simplify(&course.outline, tolerance) else {
         return Ok(());
     };
     if shape::signed_area2(&outline) < 0. {
@@ -111,6 +121,7 @@ pub struct Arch {
     clear: f64,
     crown: f64,
     spring: f64,
+    material: Option<u8>,
 }
 
 /// A semicircular clear opening springing between two measured pier stations.
@@ -138,9 +149,61 @@ pub fn arch(m: &mut Model, plan: Plan, a: &Arch) -> Result<(), String> {
         outline,
         bottom: -a.width / 2.,
         top: a.width / 2.,
-        material: landmark_format::mesh::material::BUFF_STONE,
+        opening: a.material.map(|_| a.clear),
+        material: a
+            .material
+            .unwrap_or(landmark_format::mesh::material::BUFF_STONE),
     };
     prism(m, &course, |uv, w| {
         plan.position((midpoint + axis * uv.x - axis.perp() * w).extend(uv.y)) - plan.origin()
+    })
+}
+
+/// A circular shaft with a measured taper and regularly cut vertical flutes.
+#[derive(Deserialize)]
+pub struct Shaft {
+    centre: DVec2,
+    bottom: f64,
+    top: f64,
+    radii: [f64; 2],
+    flutes: usize,
+    amplitude: f64,
+    phase: f64,
+    material: u8,
+}
+
+pub fn shaft(m: &mut Model, plan: Plan, s: &Shaft) -> Result<(), String> {
+    let radius = s.radii[0];
+    let tol = m.tolerance as f64;
+    let fluted = 2. * s.amplitude > tol;
+    let n = if fluted {
+        s.flutes * 6
+    } else {
+        (std::f64::consts::PI / (1. - (tol / radius).min(1.)).acos())
+            .ceil()
+            .max(8.) as usize
+    };
+    let outline = (0..n)
+        .map(|i| {
+            let t = std::f64::consts::TAU * i as f64 / n as f64 + s.phase;
+            let r = if fluted {
+                radius + s.amplitude * ((t - s.phase) * s.flutes as f64).cos()
+            } else {
+                radius
+            };
+            (DVec2::from_angle(t) * r).to_array()
+        })
+        .collect();
+    let course = Course {
+        outline,
+        bottom: s.bottom,
+        top: s.top,
+        material: s.material,
+        opening: None,
+    };
+    prism(m, &course, |xy, z| {
+        let t = (z - s.bottom) / (s.top - s.bottom);
+        let r = radius + t * (s.radii[1] - radius);
+        plan.position((s.centre + xy * r / radius).extend(z)) - plan.origin()
     })
 }

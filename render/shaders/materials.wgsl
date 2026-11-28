@@ -179,7 +179,12 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case 16u: { return Surface(vec3f(0.869, 0.069, 0.0), 0.0, 0.6, 0.04); }
         // The Alcatraz light station survey calls the concrete tower white.
         // A pale, rough surface with representative weathering and reflectance.
-        case 17u: { return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
+#if PLACED
+        case 17u, 20u: {
+#else
+        case 17u: {
+#endif
+            return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
 #if PLACED
         // Buff architectural stone is carried only by the landmark draw.
         case 19u: { return Surface(vec3f(0.66, 0.48, 0.30) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
