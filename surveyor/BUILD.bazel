@@ -124,3 +124,23 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = DEPS,
 )
+
+rust_binary(
+    name = "surveyor_halls",
+    srcs = ["src/halls.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs"],
+    crate_root = "src/halls.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + ["@crates//:tiff"],
+)
+
+rust_test(
+    name = "nadcon_test",
+    size = "small",
+    srcs = ["nadcon_test.rs", "src/nadcon.rs"],
+    crate_root = "nadcon_test.rs",
+    data = ["@geoids//:nadcon5_2007_2011"],
+    env = {"NADCON5": "$(rootpath @geoids//:nadcon5_2007_2011)"},
+    edition = "2024",
+    deps = ["//tiler:source", "@crates//:tiff"],
+)

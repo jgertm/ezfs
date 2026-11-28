@@ -11,3 +11,9 @@ alias(
 )
 
 exports_files(["credits.toml"])
+
+alias(
+    name = "nadcon5_2007_2011",
+    actual = "@nadcon5_2007_2011//file",
+    visibility = ["//visibility:public"],
+)

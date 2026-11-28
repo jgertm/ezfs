@@ -2190,6 +2190,11 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Cow Palace.** Each hall has a constant cross-section along the
+  ridge. The model omits the separate box office, roof ribs, entrance
+  lettering and event lighting. The pale painted-metal material
+  approximates the light roof in the operator’s aerial photograph.
+  The base uses median nearby ground.
 - **Salesforce Tower.** The facade represents the curving envelope. The
   150 ft crown uses the existing emissive facade material at a steady
   luminance. The shaft uses the zinc material to approximate its metal
@@ -2598,11 +2603,11 @@ hidden in the code: the module named says the same.
     span included: every survey of the bay stops about a kilometre
     from each shore. The deck's height there is interpolated and may
     be 1.75 m off; its piers there are not known at all.
-  - The lidar survey of 2010 is in NAD 83(NSRS2007) and is read as
+  - The 2010 Dumbarton bridge check reads NAD 83(NSRS2007) as
     NAD 83(2011) (`surveyor/src/datum.rs`): up to about a decimetre
     along the ground and a couple of centimetres in height. The
     National Geodetic Survey publishes the difference as grids
-    (NADCON 5), which are not in the build. That survey only checks
+    (NADCON 5). The bridge check only uses
     the heights of a near-level deck; the surveyor refuses to place
     anything by it.
   - OpenStreetMap's positions have no epoch and no stated accuracy.
@@ -3478,6 +3483,25 @@ bands and pedestals. The coarse mesh retains the legs and pedestals.
 South to north, the measured heights above ground are 95.47, 95.39
 and 95.23 m. The gallery scene is `kgo-towers`. The independent site
 description gives 315 ft (96.01 m) for each tower. [Site visit and photographs](https://www.fybush.com/sites/2005/site-051014.html).
+
+### Cow Palace
+
+The 2025 Bay–Delta lidar stops short of the arena. Two Golden Gate
+tiles from May 2010 cover its OpenStreetMap footprint. The hall
+surveyor takes the horizontal coordinates from NAD83(NSRS2007) to
+NAD83(2011) using the NADCON5 biquadratic grid. GEOID18 at the
+corrected position takes NAVD88 heights to the 2011 ellipsoid before
+the surveyor transforms the returns to WGS 84.
+
+The highest one percent of roof returns give the ridge axis. Two-metre
+strips across the middle of the ridge measure the roof section, using
+the median height in each strip. The two steepest steps away from the
+ridge locate the exhibition halls. In each hall the median of the
+strips' first and 99th percentile end positions above half the local
+roof rise gives its length, excluding the lower entrance.
+The modeller extrudes each section and retains the measured points
+needed to keep the vertical chord error within the level's tolerance.
+[NOAA Golden Gate lidar](https://www.fisheries.noaa.gov/inport/item/49640).
 
 ### Salesforce Tower
 

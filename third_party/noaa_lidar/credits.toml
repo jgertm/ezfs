@@ -31,3 +31,13 @@ licence_source = "https://www.fisheries.noaa.gov/inport/item/64802"
 licence_checked = "2026-11-28"
 url = "https://www.fisheries.noaa.gov/inport/item/64802"
 use = "The building and park dimensions at Apple Park in Cupertino."
+
+[[source]]
+name = "2010 ARRA Lidar: Golden Gate (CA)"
+provider = "U.S. Geological Survey and San Francisco State University, via NOAA Digital Coast"
+licence = "No licence stated"
+licence_statement = "NOAA lists access constraints as \"None\" and states \"These data depict the heights at the time of the survey and are only accurate for that time.\""
+licence_source = "https://www.fisheries.noaa.gov/inport/item/49640"
+licence_checked = "2026-11-28"
+url = "https://www.fisheries.noaa.gov/inport/item/49640"
+use = "Measures the Cow Palace arena and its roof."

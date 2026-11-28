@@ -29,3 +29,10 @@ http_file(
     integrity = "sha256-+ppAesfuP1o2lACOS80JzpzCUEUvDDsRcApJYDQKvOI=",
     url = "https://cdn.proj.org/us_noaa_g2018u0.tif",
 )
+
+http_file(
+    name = "nadcon5_2007_2011",
+    downloaded_file_path = "nadcon.tif",
+    integrity = "sha256-Vg1l6HGv3P7T1zYHT1s7gssv100l+YjMVWgk7O6vzpY=",
+    url = "https://cdn.proj.org/us_noaa_nadcon5_nad83_2007_nad83_2011_conus.tif",
+)

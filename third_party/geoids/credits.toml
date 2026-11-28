@@ -21,3 +21,13 @@ licence_source = "https://raw.githubusercontent.com/OSGeo/PROJ-data/master/us_no
 licence_checked = "2026-11-27"
 url = "https://geodesy.noaa.gov/GEOID/GEOID18/"
 use = "Takes US elevation data from NAVD 88 heights to heights above the ellipsoid, during the build."
+
+[[source]]
+name = "NADCON5 NAD83(NSRS2007) to NAD83(2011), CONUS"
+provider = "NOAA National Geodetic Survey, as packaged by PROJ"
+licence = "Public domain"
+licence_statement = "The grid's TIFF copyright tag reads \"Derived from work by NOAA. Public Domain\"."
+licence_source = "https://cdn.proj.org/us_noaa_nadcon5_nad83_2007_nad83_2011_conus.tif"
+licence_checked = "2026-11-28"
+url = "https://geodesy.noaa.gov/NCAT/"
+use = "Transforms Golden Gate lidar horizontal coordinates into the frame of GEOID18."

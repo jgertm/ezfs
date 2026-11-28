@@ -28,11 +28,11 @@ pub enum Nad83 {
     /// moved in three years and by the readjustment, up to about a
     /// decimetre along the San Andreas system and a couple of
     /// centimetres in height. The National Geodetic Survey publishes
-    /// the difference as grids (NADCON 5) and not as a formula; they
-    /// are not in the build. A survey in this frame may check heights
-    /// of something near level, as the 2010 survey checks a bridge
-    /// deck, and must not place anything. README, "What is still
-    /// simplified".
+    /// the difference as grids (NADCON5). The hall surveyor applies
+    /// the horizontal adjustment before using GEOID18. An unadjusted
+    /// survey can check heights on near-level surfaces, as the 2010
+    /// bridge check does. Placement requires the adjustment. README,
+    /// "What is still simplified".
     Nsrs2007,
 }
 
