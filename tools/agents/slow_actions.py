@@ -32,8 +32,9 @@ def actions(path):
     """(name, seconds running, seconds waiting) of each action in a profile.
 
     Waiting is the time the action held a thread while Bazel kept it
-    back for want of local CPUs or memory ("action resource lock"): not
-    the action's own slowness, but something else's.
+    back for want of local CPUs or memory ("action resource lock"),
+    while it queued on the GPU worker, or while its new inputs were
+    carried there: not the action's own slowness, but something else's.
     """
     try:
         with gzip.open(path, "rt") as file:
@@ -41,10 +42,16 @@ def actions(path):
     except (OSError, ValueError, EOFError):
         return
     # Kept back by Bazel here, or in the GPU worker's queue: both are
-    # waiting for something else.
+    # waiting for something else. So is carrying inputs the worker has
+    # not seen to it, which is as long as what changed is large and
+    # happens once for each change: a test's first run after a new
+    # terrain or page took 53 s of fetching and 44 s of running.
     locks = collections.defaultdict(list)
     for event in events:
-        if event.get("ph") == "X" and event.get("cat") in ("action resource lock", "Remote execution queuing time"):
+        carried = event.get("cat") == "Remote execution file fetching" or (
+            event.get("cat") == "Remote execution upload time" and event.get("name") == "upload missing inputs"
+        )
+        if event.get("ph") == "X" and (carried or event.get("cat") in ("action resource lock", "Remote execution queuing time")):
             locks[event.get("tid")].append((event["ts"], event.get("dur", 0)))
     for event in events:
         if event.get("ph") != "X" or event.get("cat") != "action processing":
