@@ -35,7 +35,12 @@ fi
 # was an action for every two CPUs, at most eight.)
 inflight=$cpus
 inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
-# And no more than the GPU's memory holds: an action for every 1.5 GiB.
+# And no more than the GPU's memory holds: an action for every 1.25 GiB
+# (1,280 MiB). Since the renderer frees what it drops and an action is
+# one Chrome, the worst action, a shard of //app:start_test, holds 988
+# MiB and the driver 43 MiB for it besides (measured 2026-11-28 with
+# FLIGHTSIM_GPU_PEAK, browser/src/lib.rs); a fifth over that for other
+# hosts' drivers and a world that grows. Before then it was 1.5 GiB:
 # A Chrome that draws a batch of the gallery holds 0.8 to 1.5 GiB of the
 # GPU's memory by nvidia-smi, which browser/src/lib.rs prints as each
 # Chrome ends (measured 2026-11-28: nine Chromes of 776 to 1,470 MiB,
@@ -49,7 +54,7 @@ vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/
 case "$vram" in
   ''|*[!0-9]*) echo "nvidia-smi does not say how much memory the GPU has" >&2; exit 3 ;;
 esac
-held=$(( vram / 1536 ))
+held=$(( vram / 1280 ))
 inflight=$(( held < inflight ? held : inflight ))
 
 # The container counts threads against a limit (pids.max), and every

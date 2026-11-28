@@ -686,7 +686,7 @@ about 13 ms otherwise.
   memory is (GPU memory, below). Twelve at once on a card of 8 GiB ran
   it out, and then twelve on one of 12 GiB (2026-11-28). Chrome then
   tells the page "Out of Memory", so `setup.sh` also runs no more than
-  one action for every 1.5 GiB the GPU has, and the page reports a GPU
+  one action for every 1.25 GiB the GPU has, and the page reports a GPU
   error or a lost device as a panic, which fails the scene or the test.
 - **GPU memory.** Each Chrome on the worker prints the GPU's memory,
   used and by process, as it ends; with `FLIGHTSIM_GPU_PEAK` set it
