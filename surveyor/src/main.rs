@@ -3,18 +3,20 @@
 // others, so that a change to one command's code changes one tool and
 // only what that tool makes is made again. What a tool leaves out is
 // not dead code.
-#![cfg_attr(not(all(tool_map, tool_records, tool_bridge, tool_airport, tool_obstacles, tool_spans)), allow(dead_code, unused_imports))]
+#![cfg_attr(not(all(tool_map, tool_records, tool_bridge, tool_airport, tool_obstacles, tool_spans, tool_buildings)), allow(dead_code, unused_imports))]
 
 //! Measures landmarks from source data. See `landmark/defs.bzl` for the
 //! rules that run it, and `landmark` for what it writes.
 
 #[cfg(tool_airport)]
 mod airport;
+#[cfg(tool_buildings)]
+mod buildings;
 #[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod axis;
-#[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts))]
+#[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts, tool_buildings))]
 mod datum;
-#[cfg(any(tool_obstacles, tool_airport))]
+#[cfg(any(tool_obstacles, tool_airport, tool_buildings))]
 mod dof;
 #[cfg(tool_records)]
 mod faa;
@@ -24,7 +26,7 @@ mod grid;
 mod pictures;
 #[cfg(tool_masts)]
 mod masts;
-#[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts))]
+#[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts, tool_buildings))]
 mod lidar;
 #[cfg(any(tool_bridge, tool_airport))]
 mod measure;
@@ -268,6 +270,79 @@ enum Command {
         #[arg(long)]
         classes: PathBuf,
         #[arg(required = true)]
+        lidar: Vec<PathBuf>,
+    },
+    #[cfg(tool_buildings)]
+    /// Every block's building footprints from an OpenStreetMap file, and
+    /// the runways near them (surveyor/src/buildings.rs).
+    BuildingFootprints {
+        /// An OpenStreetMap file, .osm.pbf.
+        #[arg(long)]
+        osm: PathBuf,
+        /// The blocks, `level,x,y`, each with its `--out` in the same order.
+        #[arg(long, required = true)]
+        block: Vec<String>,
+        #[arg(long, required = true)]
+        out: Vec<PathBuf>,
+        #[arg(long)]
+        runways: PathBuf,
+        /// Cities whose bounds to write to `--places`, by their names in the map.
+        #[arg(long, value_delimiter = ',')]
+        place: Vec<String>,
+        #[arg(long)]
+        places: Option<PathBuf>,
+    },
+    #[cfg(tool_buildings)]
+    /// One of Microsoft's files of building footprints, gzipped GeoJSON
+    /// lines, as footprints.
+    MicrosoftBuildings {
+        /// The file's number among those of the region, for the ids.
+        #[arg(long)]
+        number: u32,
+        #[arg(long)]
+        out: PathBuf,
+        input: PathBuf,
+    },
+    #[cfg(tool_buildings)]
+    /// A block's buildings with their heights and feet settled.
+    BuildingHeights {
+        /// The block, `level,x,y`.
+        #[arg(long)]
+        block: String,
+        /// Its footprints from the map (`building-footprints`).
+        #[arg(long)]
+        osm: PathBuf,
+        #[arg(long)]
+        runways: PathBuf,
+        /// Microsoft's footprints (`microsoft-buildings`).
+        #[arg(long)]
+        microsoft: Vec<PathBuf>,
+        /// The FAA's Digital Obstacle File of the state.
+        #[arg(long)]
+        obstacles: PathBuf,
+        /// What the landmarks stand for: `osm_ways` and `osm_relations`, JSON.
+        #[arg(long)]
+        landmarks: Vec<PathBuf>,
+        /// The list of landmarks, `landmarks.json`, and their meshes.
+        #[arg(long)]
+        landmark_index: Option<PathBuf>,
+        #[arg(long)]
+        landmark_mesh: Vec<PathBuf>,
+        /// The block directories of the terrain set the page draws.
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        #[arg(long)]
+        leaf_level: u8,
+        #[arg(long)]
+        geoid18: PathBuf,
+        /// The class of a survey's returns from roofs.
+        #[arg(long, default_value_t = 6)]
+        roof_class: u8,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        report: PathBuf,
+        /// Lidar files of one survey, LAS or LAZ.
         lidar: Vec<PathBuf>,
     },
     #[cfg(tool_spans)]
@@ -638,6 +713,67 @@ fn run(command: Command) -> Result<(), String> {
             let survey = lidar::within(&lidar, &plan, [-east, -north, east, north], &geoid18)?;
             let grid = grid::Grid::new(plan, [-east, -north, east, north], cell, &survey.returns);
             pictures::write(&grid, &intensity, &height, &classes)
+        }
+        #[cfg(tool_buildings)]
+        Command::BuildingFootprints { osm, block, out, runways, place, places } => {
+            if block.len() != out.len() {
+                return Err("a --out for each --block".into());
+            }
+            let blocks: Vec<terrain::TileId> = block.iter().map(|b| buildings::block(b)).collect::<Result<_, _>>()?;
+            let (footprints, found, cities) = buildings::footprints(&osm, &blocks, &place)?;
+            for (path, list) in out.iter().zip(&footprints) {
+                fs::write(path, building::record::encode_footprints(list)).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            if let Some(path) = places {
+                write(&path, &cities)?;
+            }
+            write(&runways, &found)
+        }
+        #[cfg(tool_buildings)]
+        Command::MicrosoftBuildings { number, out, input } => {
+            let list = buildings::microsoft(&input, number)?;
+            fs::write(&out, building::record::encode_footprints(&list)).map_err(|e| format!("{}: {e}", out.display()))
+        }
+        #[cfg(tool_buildings)]
+        Command::BuildingHeights { block, osm, runways, microsoft, obstacles, landmarks, landmark_index, landmark_mesh, terrain, leaf_level, geoid18, roof_class, out, report, lidar } => {
+            let bytes = |p: &Path| fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+            let block = buildings::block(&block)?;
+            let mut taken = buildings::Landmarks::default();
+            for path in &landmarks {
+                let more: buildings::Landmarks = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+                taken.osm_ways.extend(more.osm_ways);
+                taken.osm_relations.extend(more.osm_relations);
+            }
+            let mut ms = Vec::new();
+            for path in &microsoft {
+                ms.extend(building::record::decode_footprints(&bytes(path)?).map_err(|e| format!("{}: {e}", path.display()))?);
+            }
+            let text = String::from_utf8_lossy(&bytes(&obstacles)?).into_owned();
+            let obstacles: Vec<dof::Obstacle> = text.lines().map(dof::parse).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
+            let ground = landmark::ground::Ground::new(&terrain, leaf_level)?;
+            laps::lap("buildings: read");
+            let given = buildings::Given {
+                block,
+                osm: building::record::decode_footprints(&bytes(&osm)?).map_err(|e| format!("{}: {e}", osm.display()))?,
+                microsoft: ms,
+                runways: serde_json::from_str(&read(&runways)?).map_err(|e| format!("{}: {e}", runways.display()))?,
+                obstacles,
+                landmarks: taken,
+                plans: match &landmark_index {
+                    Some(path) => {
+                        let index: landmark::index::Index = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+                        buildings::Plans::new(&index, &landmark_mesh)?
+                    }
+                    None => buildings::Plans::default(),
+                },
+                ground: &ground,
+                lidar: &lidar,
+                geoid18: &geoid18,
+                roof_class,
+            };
+            let (made, done) = buildings::heights(given)?;
+            fs::write(&out, building::record::encode_buildings(&made)).map_err(|e| format!("{}: {e}", out.display()))?;
+            write(&report, &done)
         }
         #[cfg(tool_spans)]
         Command::Spans { bounds: edges, jurisdiction, terrain, leaf_level, inventory, year, geoid18, survey, step, landmark, profile, cable_spans, out, osm: map, lidar } => {

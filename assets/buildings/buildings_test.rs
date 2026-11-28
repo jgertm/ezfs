@@ -1,0 +1,275 @@
+//! Holds the buildings as built to the real world: San Francisco's
+//! skyline to its published heights, Microsoft's heights to the map's
+//! where both have one, the buildings of a few cities to the census's
+//! count of their homes, nothing in the bay or on a runway, the
+//! landmarks standing once, and the tree the page reads to its digests
+//! and its budget. README, "Buildings".
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use building::record::{Footprint, decode_buildings, decode_footprints};
+use building::shape::{self, Plane};
+use building::tile::{Root, Tile};
+use building::{Basis, Building, Source};
+use terrain::TileId;
+
+const WORK: &str = "assets/buildings/bay_area_work";
+const BLOCKS: [&str; 4] = ["10_327_726", "10_327_727", "10_329_724", "10_329_725"];
+
+fn buildings() -> &'static Vec<Building> {
+    static ALL: OnceLock<Vec<Building>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        BLOCKS
+            .iter()
+            .flat_map(|b| {
+                let path = format!("{WORK}/{b}.buildings");
+                decode_buildings(&fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()
+            })
+            .collect()
+    })
+}
+
+fn middle(rings: &[Vec<[f64; 2]>]) -> [f64; 2] {
+    let plane = Plane::new(rings[0][0]);
+    plane.from_plane(shape::centroid(&rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect::<Vec<_>>()))
+}
+
+/// Metres between two points, degrees.
+fn apart(a: [f64; 2], b: [f64; 2]) -> f64 {
+    Plane::new(a).to_plane(b).iter().map(|v| v * v).sum::<f64>().sqrt()
+}
+
+/// The tallest building standing on a point, or whose middle is within
+/// 25 m of it.
+fn tallest_at(p: [f64; 2]) -> Option<&'static Building> {
+    buildings()
+        .iter()
+        .filter(|b| (b.rings[0][0][0] - p[0]).abs() < 0.003 && (b.rings[0][0][1] - p[1]).abs() < 0.003)
+        .filter(|b| shape::contains(&b.rings, p) || apart(middle(&b.rings), p) < 25.0)
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+}
+
+/// The twenty tallest buildings of San Francisco but the Salesforce
+/// Tower (a landmark of its own): their heights as "List of tallest
+/// buildings in San Francisco", Wikipedia, read 2026-11-28, gives them
+/// (to the architectural top, spires included, antennas not), and a
+/// point in each, from its outline in the map.
+const SKYLINE: [(&str, f64, f64, f64); 20] = [
+    ("Transamerica Pyramid", 37.79517, -122.40260, 260.0),
+    ("181 Fremont", 37.78979, -122.39536, 246.9),
+    ("555 California Street", 37.79209, -122.40378, 237.4),
+    ("345 California Center", 37.79262, -122.40045, 211.8),
+    ("Millennium Tower", 37.79048, -122.39622, 196.6),
+    ("The Avery", 37.78777, -122.39453, 188.4),
+    ("Park Tower at Transbay", 37.79043, -122.39426, 184.5),
+    ("One Rincon Hill", 37.78576, -122.39219, 184.4),
+    ("101 California Street", 37.79287, -122.39786, 183.0),
+    ("Salesforce West", 37.79051, -122.39724, 183.0),
+    ("575 Market Street", 37.78957, -122.40046, 174.7),
+    ("Four Embarcadero Center", 37.79532, -122.39617, 173.7),
+    ("One Embarcadero Center", 37.79449, -122.39962, 173.4),
+    ("44 Montgomery Street", 37.78969, -122.40184, 172.3),
+    ("Spear Tower", 37.79324, -122.39452, 172.0),
+    ("One Sansome Street", 37.79046, -122.40121, 168.0),
+    ("The Harrison", 37.78640, -122.39202, 165.0),
+    ("One Front Street", 37.79168, -122.39875, 164.0),
+    ("McKesson Plaza", 37.78878, -122.40266, 161.2),
+    ("First Market Tower", 37.79039, -122.39924, 161.2),
+];
+
+#[test]
+fn the_skyline_stands_at_its_published_heights() {
+    let mut report = String::new();
+    let mut worst: f64 = 0.0;
+    for (name, lat, lon, published) in SKYLINE {
+        let b = tallest_at([lat, lon]).unwrap_or_else(|| panic!("{name}: missing"));
+        let off = (b.top() - published) / published;
+        report += &format!("{name}: {:.1} m by {:?}, published {published} m, {:+.1}%\n", b.top(), b.basis, 100.0 * off);
+        worst = worst.max(off.abs());
+    }
+    eprintln!("{report}");
+    // One Rincon Hill's is the worst: the map has its south tower at
+    // 195 m, 5.7% over the list's 184.4 m.
+    assert!(worst < 0.06, "a tower more than 6% from its published height:\n{report}");
+}
+
+#[test]
+fn the_salesforce_tower_stands_once() {
+    // 415 Mission Street: the landmark's, and no ordinary building's.
+    let at = [37.78978, -122.39696];
+    assert!(tallest_at(at).is_none_or(|b| b.top() < 30.0), "an ordinary building at the Salesforce Tower: {:?}", tallest_at(at).map(|b| (b.source, b.top())));
+    let index = fs::read_to_string("assets/landmarks/landmarks.json").unwrap();
+    assert!(index.contains("\"Salesforce Tower\""));
+    // Its way, and the Cow Palace's, are not among the buildings.
+    for id in [431972186, 29397734] {
+        assert!(buildings().iter().all(|b| b.source != Source::Way(id)), "way {id} is a landmark's");
+    }
+}
+
+fn footprints(name: &str) -> Vec<Footprint> {
+    let path = format!("{WORK}/{name}.footprints");
+    decode_footprints(&fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()
+}
+
+/// Microsoft's heights against the map's in San Francisco, whose came
+/// from the city's lidar: the median of Microsoft's less the map's, by
+/// the map's height. What `building::rules::TRUSTED` rests on; a new
+/// release of Microsoft's that changes it is noticed here.
+#[test]
+fn microsoft_s_heights_are_low_the_taller_the_building() {
+    let map: Vec<Footprint> = footprints("10_327_726").into_iter().filter(|f| f.height.is_some() && !f.part).collect();
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (n, f) in map.iter().enumerate() {
+        let m = middle(&f.rings);
+        cells.entry(((m[0] / 0.0005).floor() as i64, (m[1] / 0.0005).floor() as i64)).or_default().push(n);
+    }
+    let mut by: [Vec<f64>; 4] = Default::default();
+    for n in 0..4 {
+        for m in footprints(&format!("microsoft_{n}")) {
+            let Some(h) = m.height else { continue };
+            let c = middle(&m.rings);
+            if !(37.70..37.83).contains(&c[0]) || !(-122.52..-122.35).contains(&c[1]) {
+                continue;
+            }
+            let key = ((c[0] / 0.0005).floor() as i64, (c[1] / 0.0005).floor() as i64);
+            let near = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (key.0 + i, key.1 + j))).flat_map(|k| cells.get(&k).into_iter().flatten());
+            for &o in near {
+                if apart(middle(&map[o].rings), c) < 4.0 {
+                    let theirs = map[o].height.unwrap() as f64;
+                    let class = match theirs {
+                        t if t < 10.0 => 0,
+                        t if t < 20.0 => 1,
+                        t if t < 40.0 => 2,
+                        _ => 3,
+                    };
+                    by[class].push(h as f64 - theirs);
+                    break;
+                }
+            }
+        }
+    }
+    let median = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let found: Vec<(usize, f64)> = by.iter_mut().map(|v| (v.len(), median(v))).collect();
+    eprintln!("Microsoft less the map, by the map's height (under 10 m, 10 to 20, 20 to 40, over 40): {found:?}");
+    assert!(found[0].0 > 10_000 && (-2.0..0.5).contains(&found[0].1), "{found:?}");
+    assert!(found[1].0 > 1_000 && (-6.0..-2.0).contains(&found[1].1), "{found:?}");
+    assert!(found[2].1 < -5.0 && found[3].1 < -20.0, "{found:?}");
+}
+
+#[derive(serde::Deserialize)]
+struct Place {
+    name: String,
+    outlines: Vec<Vec<[f64; 2]>>,
+}
+
+#[derive(serde::Deserialize)]
+struct Runway {
+    line: Vec<[f64; 2]>,
+    width: f64,
+}
+
+/// The homes of four cities as the American Community Survey counts
+/// them, 2020-2024 five-year estimates, table B25024 "Units in
+/// Structure" (as Census Reporter serves it, read 2026-11-28): units in
+/// detached houses, each a building of its own, and every unit.
+const CENSUS: [(&str, u32, u32); 4] = [("Palo Alto", 16_814, 29_241), ("Cupertino", 12_765, 22_158), ("Daly City", 17_711, 35_922), ("Mountain View", 10_584, 39_458)];
+
+#[test]
+fn cities_have_at_least_a_building_for_every_house() {
+    let places: Vec<Place> = serde_json::from_str(&fs::read_to_string(format!("{WORK}/places.json")).unwrap()).unwrap();
+    for (name, detached, units) in CENSUS {
+        let place = places.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("{name}: no bounds"));
+        let (lo, hi) = place.outlines.iter().flatten().fold(([f64::MAX; 2], [f64::MIN; 2]), |(l, h), p| ([l[0].min(p[0]), l[1].min(p[1])], [h[0].max(p[0]), h[1].max(p[1])]));
+        let outlines: Vec<Vec<[f64; 2]>> = place.outlines.clone();
+        let count = buildings()
+            .iter()
+            .filter(|b| {
+                let m = middle(&b.rings);
+                m[0] > lo[0] && m[0] < hi[0] && m[1] > lo[1] && m[1] < hi[1] && outlines.iter().any(|o| shape::contains(std::slice::from_ref(o), m))
+            })
+            .count() as u32;
+        eprintln!("{name}: {count} buildings, {detached} detached houses, {units} homes");
+        // Every detached house is a building; with sheds, garages, flats
+        // and the rest no more than twice as many as homes plus houses.
+        assert!(count >= detached, "{name}: {count} buildings for {detached} detached houses");
+        assert!(count <= 2 * (units + detached), "{name}: {count} buildings for {units} homes");
+    }
+}
+
+/// The terrain set's block directories, as the page draws them.
+fn ground() -> &'static landmark::ground::Ground {
+    static GROUND: OnceLock<landmark::ground::Ground> = OnceLock::new();
+    GROUND.get_or_init(|| {
+        let dirs: Vec<PathBuf> = fs::read_dir("assets/terrain").unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir() && p.file_name().unwrap().to_string_lossy().starts_with("bay_area_8_")).collect();
+        landmark::ground::Ground::new(&dirs, 13).unwrap()
+    })
+}
+
+#[test]
+fn nothing_stands_in_the_bay_or_on_a_runway() {
+    let runways: Vec<Runway> = serde_json::from_str(&fs::read_to_string(format!("{WORK}/runways.json")).unwrap()).unwrap();
+    assert!(runways.len() >= 4, "the runways of San Francisco's and Palo Alto's airports at least");
+    for b in buildings() {
+        let m = middle(&b.rings);
+        let water = ground().water(m[0], m[1]).expect("terrain under every building");
+        assert!(water <= 0.5, "{:?} stands in water at {m:?}", b.source);
+        for r in &runways {
+            let plane = Plane::new(m);
+            let line: Vec<[f64; 2]> = r.line.iter().map(|&q| plane.to_plane(q)).collect();
+            for w in line.windows(2) {
+                let (a, d) = (w[0], [w[1][0] - w[0][0], w[1][1] - w[0][1]]);
+                let t = ((-a[0] * d[0] - a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0.0, 1.0);
+                assert!((a[0] + t * d[0]).hypot(a[1] + t * d[1]) >= r.width / 2.0, "{:?} stands on a runway at {m:?}", b.source);
+            }
+        }
+        // And on the ground: its foot is the terrain's under it.
+        let ground = ground().height(m[0], m[1]).unwrap();
+        assert!(ground - b.base > -0.01 && ground - b.base < 60.0, "{:?}: foot {} under ground {ground}", b.source, b.base);
+    }
+}
+
+#[test]
+fn every_height_says_where_it_came_from() {
+    let mut by: HashMap<Basis, usize> = HashMap::new();
+    for b in buildings() {
+        *by.entry(b.basis).or_default() += 1;
+        assert!(b.height > 0.0 && b.height < 400.0 && b.rise >= 0.0, "{:?}: {} m", b.source, b.height);
+    }
+    eprintln!("{by:?}");
+    let all = buildings().len();
+    // The map's own heights, Microsoft's, or the lidar for most: the
+    // rule for no more than a fifth.
+    assert!(by.get(&Basis::Rule).copied().unwrap_or(0) * 5 < all, "{by:?}");
+}
+
+/// The tree as the page reads it: every tile its parent names, under
+/// the digest named, within the budget of a tile, and the set within
+/// that of a region.
+#[test]
+fn the_tree_is_whole_and_within_its_budget() {
+    let root = Root::from_json(&fs::read_to_string("assets/buildings/buildings.json").unwrap()).unwrap();
+    assert_eq!(root.roots.len(), BLOCKS.len());
+    let mut stack: Vec<landmark::bridges::Node> = root.roots.clone();
+    let (mut files, mut bytes, mut largest) = (0, 0u64, 0u64);
+    while let Some(node) = stack.pop() {
+        let path = root.path(node.id());
+        let file = fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(landmark::index::digest(&file), node.digest, "{path}");
+        let tile = Tile::decode(&file).unwrap();
+        assert_eq!(tile.id, node.id());
+        files += 1;
+        bytes += file.len() as u64;
+        largest = largest.max(file.len() as u64);
+        stack.extend(tile.children);
+    }
+    eprintln!("{files} tiles, {bytes} bytes, the largest {largest}");
+    assert!(largest < 300_000, "a tile of {largest} bytes");
+    assert!(bytes < 120_000_000, "{bytes} bytes for the blocks built");
+    let _ = TileId { level: 0, x: 0, y: 0 };
+}

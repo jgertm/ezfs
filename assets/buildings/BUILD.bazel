@@ -1,0 +1,77 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//building:defs.bzl", "buildings")
+
+# The ordinary buildings of the bay area, by rule, from data: README,
+# "Buildings". For now the level-10 tiles over San Francisco and over
+# the peninsula from Palo Alto to Cupertino.
+buildings(
+    name = "bay_area",
+    blocks = [
+        "10,327,726",
+        "10,327,727",
+        "10,329,724",
+        "10,329,725",
+    ],
+    geoid18 = "@geoids//:geoid18",
+    landmark_index = "//assets/landmarks",
+    landmarks = ["landmark_osm.json"],
+    lidar = [
+        "@noaa_lidar//:sf_bay_2025",
+        "@noaa_lidar//:sf_bay_2025_bridges",
+        "@noaa_lidar//:sf_bay_2025_palo_alto",
+        "@noaa_lidar//:sf_bay_2025_pier80",
+        "@noaa_lidar//:sf_bay_2025_salesforce",
+    ],
+    microsoft = [
+        "@microsoft_buildings//:us_023010203",
+        "@microsoft_buildings//:us_023010212",
+        "@microsoft_buildings//:us_023010221",
+        "@microsoft_buildings//:us_023010230",
+    ],
+    obstacles = "@faa_dof//:california",
+    osm = "@openstreetmap//:norcal",
+    # Where the tests count buildings against the census.
+    places = [
+        "Cupertino",
+        "Daly City",
+        "Mountain View",
+        "Palo Alto",
+    ],
+    terrain = "//assets/terrain:bay_area",
+    terrain_leaf_level = 13,
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "report",
+    srcs = [":bay_area"],
+    output_group = "report",
+)
+
+filegroup(
+    name = "work",
+    srcs = [":bay_area"],
+    output_group = "work",
+)
+
+# The buildings as built against the real world: README, "Buildings".
+rust_test(
+    name = "buildings_test",
+    size = "small",
+    srcs = ["buildings_test.rs"],
+    data = [
+        ":bay_area",
+        ":work",
+        "//assets/landmarks",
+        "//assets/terrain",
+    ],
+    edition = "2024",
+    tags = ["cpu:8"],
+    deps = [
+        "//building",
+        "//landmark",
+        "//terrain",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)

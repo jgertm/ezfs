@@ -1,0 +1,47 @@
+"""Microsoft's Global ML Building Footprints: buildings traced by a
+machine-learning model from aerial and satellite imagery, with heights
+estimated from the same imagery for many of them.
+https://github.com/microsoft/GlobalMLBuildingFootprints
+
+The dataset is published as one gzipped file of GeoJSON lines for each
+level-9 Bing Maps quadkey of each region, listed with their URLs in
+https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv
+under a directory named for the release. A line is a polygon with its
+`height` in metres (null or -1 where none was estimated) and the
+model's `confidence`.
+
+Its licence, as the repository's LICENSE file states it, misspelling
+and all: "Data in this repository has been licensed by Microsoft under
+CLDA Permissive 2.0." That is the Community Data License Agreement –
+Permissive, Version 2.0 (https://cdla.dev/permissive-2-0/).
+
+Pinned by checksum: the United States' files of the release of
+2026-02-03 for the quadkeys the regional buildings need
+(building/defs.bzl; README, "Buildings"). Microsoft replaces files with
+each release and promises no archive; if a pinned URL stops answering,
+take the quadkey's file from the current dataset-links.csv, pin its
+checksum, and run //assets/buildings:buildings_test, which holds
+Microsoft's heights to OpenStreetMap's in San Francisco, so that a
+release that changes them is noticed.
+"""
+
+module(name = "microsoft_buildings")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+_BASE = "https://minedbuildings.z5.web.core.windows.net/global-buildings"
+
+[
+    http_file(
+        name = "us_" + quadkey,
+        downloaded_file_path = quadkey + ".csv.gz",
+        integrity = integrity,
+        url = "{}/{}/global-buildings.geojsonl/RegionName=UnitedStates/quadkey={}/{}".format(_BASE, release, quadkey, part),
+    )
+    for quadkey, release, part, integrity in [
+        ("023010203", "2026-02-03", "part-00185-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-yfTgZd5wmxziWpmxkDGzo8yeQN+0r3IDC1Yu3gazAqU="),
+        ("023010212", "2026-02-03", "part-00072-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-+vptt2oLHgAtmIobdwGUBXkz9ECPFrUQWhY8NNkf1fE="),
+        ("023010221", "2026-02-03", "part-00099-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-udw5C71BHz43KwCGBy2dqZPECkqJXVRHneofmRNvxjo="),
+        ("023010230", "2026-02-03", "part-00091-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-EosR8ll9dVA5rHcebYM58qeHUHdzZKkh99ZYj6faJ1M="),
+    ]
+]

@@ -1,0 +1,13 @@
+# Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
+[[source]]
+name = "Global ML Building Footprints"
+provider = "Microsoft"
+licence = "Community Data License Agreement – Permissive, Version 2.0"
+licence_statement = "\"Data in this repository has been licensed by Microsoft under CLDA Permissive 2.0.\" (sic: the CDLA Permissive 2.0, https://cdla.dev/permissive-2-0/)"
+licence_source = "https://github.com/microsoft/GlobalMLBuildingFootprints/blob/main/LICENSE"
+licence_checked = "2026-11-28"
+url = "https://github.com/microsoft/GlobalMLBuildingFootprints"
+use = "Footprints of buildings the map does not have, and the heights of most houses."

@@ -1,0 +1,5 @@
+{
+  "about": "A stand-in for the landmarks' own record of the OpenStreetMap elements each stands for, until that record is built (README, Buildings): the Salesforce Tower and the Cow Palace, whose ways their surveys name.",
+  "osm_ways": [431972186, 29397734],
+  "osm_relations": []
+}

@@ -75,6 +75,13 @@ local_path_override(
     path = "third_party/faa_dof",
 )
 
+# Buildings' footprints and heights from imagery: Microsoft's.
+bazel_dep(name = "microsoft_buildings")
+local_path_override(
+    module_name = "microsoft_buildings",
+    path = "third_party/microsoft_buildings",
+)
+
 # Headless Chrome with a software WebGPU, likewise. Tests drive the real
 # page with it; nothing has to be installed on the machine.
 bazel_dep(name = "chrome")

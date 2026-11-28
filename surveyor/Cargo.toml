@@ -8,9 +8,11 @@ clap = { workspace = true }
 csv = { workspace = true }
 geodesy = { path = "../geodesy" }
 glam = { workspace = true }
+building = { path = "../building" }
 landmark = { path = "../landmark" }
 lights = { path = "../lights" }
 las = { workspace = true }
+miniz_oxide = { workspace = true }
 osmpbf = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

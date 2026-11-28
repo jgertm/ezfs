@@ -315,6 +315,17 @@ pub fn of_class(
     selected(paths, geoid18, region, wanted, &|c, _, _| c == class)
 }
 
+/// `of_class` for several classes in one read of the files.
+pub fn of_classes(
+    paths: &[PathBuf],
+    classes: &[u8],
+    geoid18: &Path,
+    region: Bounds,
+    wanted: &(dyn Fn(Bounds) -> bool + Sync),
+) -> Result<(Survey, Vec<Bounds>), String> {
+    selected(paths, geoid18, region, wanted, &|c, _, _| classes.contains(&c))
+}
+
 /// As `of_class`, selecting returns in their native projected grid before
 /// transforming them. A survey can measure sparse ground and all steel in
 /// the same read of each compressed chunk.

@@ -22,6 +22,7 @@ credits(
         "@faa_nasr//:credits.toml",
         "@fhwa_nbi//:credits.toml",
         "@geoids//:credits.toml",
+        "@microsoft_buildings//:credits.toml",
         "@natural_earth//:credits.toml",
         "@noaa_etopo//:credits.toml",
         "@noaa_lidar//:credits.toml",

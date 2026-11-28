@@ -3,12 +3,14 @@
 // other's, so that a change to how a landmark is modelled does not have
 // every bridge of the region made again. What a tool leaves out is not
 // dead code.
-#![cfg_attr(not(all(tool_landmarks, tool_spans)), allow(dead_code, unused_imports))]
+#![cfg_attr(not(all(tool_landmarks, tool_spans, tool_buildings)), allow(dead_code, unused_imports))]
 
 //! Makes landmarks' shapes from their descriptions. See
 //! `landmark/defs.bzl` for the rules that run it, and `landmark::girder`,
 //! `landmark::mesh` and `landmark::index` for what it writes.
 
+#[cfg(tool_buildings)]
+mod buildings;
 #[cfg(tool_spans)]
 mod spans;
 
@@ -96,6 +98,38 @@ enum Command {
         out: Vec<PathBuf>,
         #[arg(long, value_delimiter = ',', required = true)]
         path: Vec<String>,
+    },
+    #[cfg(tool_buildings)]
+    /// A block's buildings filed into the tree the page draws them from.
+    Buildings {
+        /// The block, `level,x,y`.
+        #[arg(long)]
+        block: String,
+        /// Its buildings, from `surveyor building-heights`.
+        #[arg(long)]
+        buildings: PathBuf,
+        /// The block's directory, to write `<level>/<x>/<y>.bld` into.
+        #[arg(long)]
+        out: PathBuf,
+        /// Where to write the nodes of its root level's tiles, JSON.
+        #[arg(long)]
+        nodes: PathBuf,
+        #[arg(long)]
+        report: PathBuf,
+    },
+    #[cfg(tool_buildings)]
+    /// The root of the buildings' tree, `buildings.json`, from the blocks'.
+    BuildingsRoot {
+        /// Each block's nodes (`buildings`).
+        #[arg(long)]
+        nodes: Vec<PathBuf>,
+        /// Where the blocks' directories are served, from the site's root.
+        #[arg(long)]
+        dir: String,
+        #[arg(long)]
+        block_level: u8,
+        #[arg(long)]
+        out: PathBuf,
     },
     #[cfg(tool_spans)]
     /// Every deck of the map: planned, made at each level of the tree
@@ -300,6 +334,27 @@ fn run(command: Command) -> Result<(), String> {
                     lights: Some(lit),
                 },
             )
+        }
+        #[cfg(tool_buildings)]
+        Command::Buildings { block, buildings: path, out, nodes, report } => {
+            let numbers: Vec<u32> = block.split(',').map(|p| p.trim().parse::<u32>().map_err(|_| format!("{block}: not level,x,y"))).collect::<Result<_, _>>()?;
+            let &[level, x, y] = numbers.as_slice() else { return Err(format!("{block}: not level,x,y")) };
+            let block = terrain::TileId { level: level as u8, x, y };
+            let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let list = building::record::decode_buildings(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            laps::lap("buildings: read");
+            let (roots, made) = buildings::run(block, &list, &out, &|_| 0.0)?;
+            write(&nodes, &roots)?;
+            write(&report, &made)
+        }
+        #[cfg(tool_buildings)]
+        Command::BuildingsRoot { nodes, dir, block_level, out } => {
+            let blocks = nodes
+                .iter()
+                .map(|path| serde_json::from_str::<Vec<landmark::bridges::Node>>(&read(path)?).map_err(|e| format!("{}: {e}", path.display())))
+                .collect::<Result<Vec<_>, String>>()?;
+            let attribution = vec![landmark::osm::ATTRIBUTION.to_string(), building::tile::MICROSOFT.to_string()];
+            write(&out, &buildings::root(blocks, &dir, block_level, attribution))
         }
         #[cfg(tool_spans)]
         Command::Spans { spans: path, out, dir, root, summaries, report } => {

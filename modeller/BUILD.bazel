@@ -10,6 +10,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 # bridge of the region: most of a minute on every core, which a change
 # to the other commands must not start).
 TOOLS = {
+    "buildings": ["buildings.rs"],
     "landmarks": [],
     "spans": ["spans.rs"],
 }
@@ -20,6 +21,7 @@ CHECKED = [
 ]
 
 DEPS = [
+    "//building",
     "//geodesy",
     "//landmark",
     "//laps",

@@ -1,0 +1,18 @@
+# One target per quadkey's file, `us_<quadkey>`.
+QUADKEYS = [
+    "023010203",
+    "023010212",
+    "023010221",
+    "023010230",
+]
+
+[
+    alias(
+        name = "us_" + quadkey,
+        actual = "@us_{}//file".format(quadkey),
+        visibility = ["//visibility:public"],
+    )
+    for quadkey in QUADKEYS
+]
+
+exports_files(["credits.toml"])

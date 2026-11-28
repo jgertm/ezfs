@@ -41,6 +41,13 @@ TOOLS = {
     # obstacles
     "obstacles": ["dof.rs"],
     # spans
+    # building-footprints, microsoft-buildings, building-heights
+    "buildings": [
+        "buildings.rs",
+        "datum.rs",
+        "dof.rs",
+        "lidar.rs",
+    ],
     "spans": [
         "axis.rs",
         "datum.rs",
@@ -58,6 +65,7 @@ CHECKED = [
 ]
 
 DEPS = [
+    "//building",
     "//geodesy",
     "//landmark",
     "//laps",
@@ -70,6 +78,7 @@ DEPS = [
     "@crates//:csv",
     "@crates//:glam",
     "@crates//:las",
+    "@crates//:miniz_oxide",
     "@crates//:osmpbf",
     "@crates//:png",
     "@crates//:serde",
