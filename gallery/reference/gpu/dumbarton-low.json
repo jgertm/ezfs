@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2375890,
+  "triangles": 2374198,
   "draw_calls": 256,
-  "memory_mib": 311,
+  "memory_mib": 313,
   "bytes_written": 157861896,
   "overdraw": 1.078,
   "fragment_operations": 10784837074,
-  "shadow_triangles": 175368,
-  "shadow_draw_calls": 8,
+  "shadow_triangles": 175572,
+  "shadow_draw_calls": 9,
   "passes": [
     {
       "name": "sky view",
@@ -66,8 +66,8 @@
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 2,
-      "triangles": 43536,
+      "draw_calls": 3,
+      "triangles": 43740,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 243,
-      "triangles": 2200517,
+      "draw_calls": 242,
+      "triangles": 2198621,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -322,8 +322,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 9.83,
-      "screen_gpu_ms": 16.98,
+      "gpu_ms": 9.82,
+      "screen_gpu_ms": 16.97,
       "screen": [
         1920,
         1080
@@ -333,7 +333,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 9.83,
+      "gpu_ms": 9.82,
       "screen_gpu_ms": 16.96,
       "screen": [
         1920,
