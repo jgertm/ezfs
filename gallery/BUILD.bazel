@@ -97,6 +97,33 @@ browser_test(
     ],
 )
 
+# What the page fetches for a few scenes, each from a first visit, and
+# when its picture is complete: printed, for comparing a change to what
+# is fetched (loading_test.rs). In no suite.
+browser_test(
+    name = "loading_test",
+    srcs = ["loading_test.rs"],
+    data = [
+        ":gallery_scenes",
+        "//server:packed",
+    ],
+    edition = "2024",
+    env = {
+        "SCENES": "kpao-runway,bay-low-sunset,dumbarton-low,kpao-final-night,pacific-edge-of-space,roads-page-mill",
+        "SCENES_JSON": "$(rootpath :gallery_scenes)",
+        "SERVER": "$(rootpath //server:packed)",
+    },
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        ":gallery",
+        "//browser",
+        "@crates//:serde_json",
+    ],
+)
+
 # The benchmark of /bench on the bench worker's RTX 3060, alone
 # (--config=bench), of the page as shipped and of the same built with
 # -c opt; bench_worker_test.rs says how to choose. In no suite: run it
