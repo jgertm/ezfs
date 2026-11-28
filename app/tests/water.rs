@@ -46,7 +46,17 @@ fn vector(value: &Value) -> [f64; 3] {
 }
 
 fn probe(chrome: &mut Chrome, port: u16, size: (u32, u32), query: &str) -> io::Result<Vec<Point>> {
-    chrome.open(&format!("http://localhost:{port}/?paused&bare&still&pixels={}x{}&{query}", size.0, size.1))?;
+    // The first scene loads the page; each one after it is set in the
+    // page that is loaded (`window.flightsimScene`, app/src/lib.rs),
+    // which keeps the wasm, the renderer and the sea's tiles: two
+    // seconds, not six.
+    let search = format!("?paused&bare&still&pixels={}x{}&{query}", size.0, size.1);
+    let loaded = chrome.evaluate(&format!("location.port === '{port}' && typeof window.flightsimScene === 'function'"))?;
+    if loaded.as_bool() == Some(true) {
+        chrome.evaluate(&format!("window.flightsimScene({search:?})"))?;
+    } else {
+        chrome.open(&format!("http://localhost:{port}/{search}"))?;
+    }
     let reading = chrome.wait_for("document.body?.dataset.probe ?? false", chrome.patience())?;
     let reading: Value = serde_json::from_str(reading.as_str().expect("JSON")).expect("the probe's JSON");
     Ok(reading["points"]

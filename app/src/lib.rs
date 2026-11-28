@@ -1598,7 +1598,92 @@ async fn run() -> Result<(), JsValue> {
         let app = app.clone();
         move |paths| on_change(&app, paths)
     });
+    // Another scene in the page that is loaded: `window.flightsimScene(
+    // query)` is a promise of it, for the tests that look at several
+    // (app/tests/sky.rs) and need not load the page for each.
+    let scene = Closure::<dyn FnMut(String) -> js_sys::Promise>::new({
+        let app = app.clone();
+        move |query: String| {
+            let app = app.clone();
+            wasm_bindgen_futures::future_to_promise(async move {
+                rescene(&app, &query).await?;
+                Ok(JsValue::TRUE)
+            })
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimScene"), scene.as_ref());
+    }
+    scene.forget();
     animate(app);
+    Ok(())
+}
+
+/// Starts the page again as its address with `query` would start it,
+/// in the page that is loaded: the flight at the query's place, time
+/// and weather, the picture and what is measured of it begun afresh.
+/// The wasm, the renderer and its pipelines, and the terrain, landmarks,
+/// roads and bridges that are loaded stay. Another aircraft than the
+/// one flying, and frames drawn on request (`driven`), are refused, and
+/// whoever asks loads the page instead.
+async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
+    let start = start::parse(query).map_err(error)?;
+    let (terrain, (lat, lon)) = {
+        let app = shared.borrow();
+        let flying = &app.entries[app.entry].id;
+        if start.aircraft.as_ref().is_some_and(|id| id != flying) || (start.aircraft.is_none() && app.entry != 0) {
+            return Err(error("another aircraft"));
+        }
+        if start.driven != app.driven || start.manifest != app.start.manifest {
+            return Err(error("another way of drawing"));
+        }
+        (app.terrain.clone(), start::place(&start, &app.site))
+    };
+    tiles::load_at(&terrain, lat, lon).await?;
+    let app = &mut *shared.borrow_mut();
+    let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
+    let flight = with_earth(&app.geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
+        start::flight(&start, &app.base, earth, &app.site, utc)
+    });
+    app.renderer.set_atmosphere(&render_atmosphere(&app.atmosphere, &flight.weather));
+    app.renderer.set_stars(&render_stars(&app.stars, utc));
+    app.aircraft = app.base.clone();
+    app.visual = Visual::new(app.visual.model.clone(), &app.aircraft);
+    app.flight = flight;
+    app.menu = None;
+    app.still = start.still;
+    app.stepped = start.stepped;
+    app.hold_exposure = start.hold_exposure;
+    app.hide_aircraft = start.hide_aircraft;
+    app.pixels = start.pixels;
+    app.pad_readout = start.pad;
+    app.completed = false;
+    app.field = None;
+    app.heightfield = None;
+    app.marine = None;
+    app.marine_for = None;
+    app.last_frame = None;
+    app.exposure = render::metering::Exposure::default();
+    app.exposure_held = false;
+    app.picture_from = app.renderer.frame();
+    app.measuring = Measuring {
+        overdraw: start.overdraw,
+        frames: start.bench,
+        probe: start.probe.clone(),
+        ..Measuring::default()
+    };
+    app.settled = false;
+    set_body(&app.window, "data-settled", Some("false"));
+    set_body(&app.window, "data-stats", None);
+    set_body(&app.window, "data-probe", None);
+    if let Some(body) = app.window.document().and_then(|d| d.body()) {
+        let _ = body.class_list().toggle_with_force("bare", start.bare);
+    }
+    if let Some(performance) = app.window.performance() {
+        performance.clear_marks();
+    }
+    mark(&app.window, "scene");
+    app.start = start;
     Ok(())
 }
 
