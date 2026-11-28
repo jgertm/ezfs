@@ -31,6 +31,10 @@ LICENCES = {
     "Creative Commons Attribution 4.0 International": ("https://creativecommons.org/licenses/by/4.0/", True),
     "Creative Commons Attribution-ShareAlike 4.0 International": ("https://creativecommons.org/licenses/by-sa/4.0/", True),
     "Open Database License 1.0": ("https://opendatacommons.org/licenses/odbl/1-0/", False),
+    # CDLA-Permissive-2.0, section 3.1: who shares the data makes the
+    # agreement's text, or a link to it, available; changes need not be
+    # indicated.
+    "Community Data License Agreement – Permissive, Version 2.0": ("https://cdla.dev/permissive-2-0/", False),
     "No licence stated": (None, False),
 }
 

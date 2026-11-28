@@ -12,7 +12,7 @@
   "memory_mib": 215,
   "bytes_written": 157861896,
   "overdraw": 1.033,
-  "fragment_operations": 2791333023,
+  "fragment_operations": 2796530847,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -250,10 +250,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 5276,
+      "operations": 5291,
       "texture_reads": 27,
       "coverage": 0.376,
-      "work": 6680.0
+      "work": 6695.0
     },
     {
       "name": "aircraft",
@@ -282,10 +282,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1407,
+      "operations": 1693,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1093.0
+      "work": 1379.0
     },
     {
       "name": "lights",

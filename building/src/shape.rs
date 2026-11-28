@@ -175,12 +175,12 @@ pub fn triangulate(rings: &[Vec<[f64; 2]>]) -> Result<Vec<u32>, String> {
     Ok(triangles.into_iter().map(|i| i as u32).collect())
 }
 
-/// Several outlines as one, every point of it within `tolerance` of
-/// them: filled onto a grid of cells of a quarter of it, gaps up to
-/// twice the tolerance closed (grown by the tolerance, four cells, and
-/// shrunk by as much), and the edges of what is filled traced and
-/// simplified to three quarters of it. Outlines anticlockwise,
-/// courtyards clockwise.
+/// Several outlines as one, every point of it within a tolerance and a
+/// quarter of them: filled onto a grid of cells of a quarter of the
+/// tolerance, gaps up to twice the tolerance closed (grown by the
+/// tolerance, four cells, and shrunk by as much), and the edges of what
+/// is filled traced and simplified to the tolerance. Outlines
+/// anticlockwise, courtyards clockwise.
 pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>> {
     let cell = tolerance / 4.0;
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
@@ -253,7 +253,7 @@ pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>
         .into_iter()
         .filter_map(|ring| {
             let ring: Vec<[f64; 2]> = ring.into_iter().map(|(c, r)| [origin[0] + c as f64 * cell, origin[1] + r as f64 * cell]).collect();
-            simplify(&ring, 3.0 * cell)
+            simplify(&ring, 4.0 * cell)
         })
         .collect()
 }

@@ -4500,8 +4500,7 @@ outline:
 |---|---|---|---|
 | 16 | 300 m | 0.4 m | its outline to 0.4 m, its roof as the map has it |
 | 15 | 600 m | 0.8 m | its outline to 0.8 m, its roof |
-| 14 | 1.2 km | 1.6 m | to 1.6 m, a pitched roof flat halfway up its rise |
-| 13 to 11 | 2.4 to 9.8 km | 3.2 to 12.8 m | a block |
+| 14 to 11 | 1.2 to 9.8 km | 1.6 to 12.8 m | a block, a pitched roof flat halfway up its rise |
 | 10 | 20 km | 25.6 m | a block, if at least a quarter of the tolerance high |
 
 The tolerance halves with the tile's side, so that a tile is about as
@@ -4511,8 +4510,9 @@ than the picture needed, and the scenes over cities four times over their
 budget of triangles. A **block** is buildings no further apart than twice
 the tolerance with every top within the tolerance of the block's, the
 mean of its members' by area: their outlines filled onto cells of a
-quarter of the tolerance, gaps closed, and traced (`shape::merge`); every
-point within the tolerance of a member. A tower stands alone above the
+quarter of the tolerance, gaps closed, traced and simplified to the
+tolerance (`shape::merge`); every point within a tolerance and a quarter
+of a member. A tower stands alone above the
 houses round it. A level's blocks are made from the level below's.
 Only levels 15 and 16, drawn within 1.1 km, cast shadows, into the three
 cascades the bridges cast into (to 900 m).
@@ -4525,16 +4525,16 @@ shared, each face's normal worked out where it is drawn. The four tiles:
 
 | Level | Tiles | Buildings | Triangles | Bytes |
 |---|---|---|---|---|
-| 10 | 4 | 2,548 | 138,365 | 0.3 MB |
-| 11 | 16 | 17,084 | 600,968 | 1.1 MB |
-| 12 | 62 | 48,348 | 1,652,623 | 2.9 MB |
-| 13 | 207 | 111,760 | 3,782,346 | 6.3 MB |
-| 14 | 679 | 487,745 | 7,558,129 | 16.2 MB |
+| 10 | 4 | 2,585 | 115,884 | 0.2 MB |
+| 11 | 16 | 17,524 | 517,980 | 1.0 MB |
+| 12 | 62 | 49,234 | 1,362,772 | 2.5 MB |
+| 13 | 207 | 113,378 | 3,166,160 | 5.7 MB |
+| 14 | 679 | 240,231 | 5,976,341 | 11.4 MB |
 | 15 | 2,340 | 487,745 | 9,723,110 | 20.8 MB |
 | 16 | 8,090 | 487,745 | 11,546,873 | 24.5 MB |
-| all | 11,398 | | 35,002,414 | 72.0 MB |
+| all | 11,398 | | 32,409,120 | 66.2 MB |
 
-and the region's 3.6 million buildings would be about seven times that, some 530 MB, the terrain's 230 MB and the roads' 283 MB beside it: most of it levels 14 to 16, which a view fetches only near the camera. The build: one read of the
+and the region's 3.6 million buildings would be about seven times that, some 490 MB, the terrain's 230 MB and the roads' 283 MB beside it: most of it levels 15 and 16, which a view fetches only within 1.1 km. The build: one read of the
 map for every block (11 s), each of Microsoft's files (under 10 s), then
 each block's heights (12 to 37 s, most of it the lidar) and tiles (under
 10 s); an edit to the generator, `building::lod` or `mesh`, makes the

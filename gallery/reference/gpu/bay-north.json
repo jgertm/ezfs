@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2014381,
-  "draw_calls": 220,
-  "memory_mib": 285,
+  "triangles": 2135240,
+  "draw_calls": 218,
+  "memory_mib": 293,
   "bytes_written": 157861896,
   "overdraw": 1.25,
-  "fragment_operations": 7767097503,
+  "fragment_operations": 7780630277,
   "shadow_triangles": 1504,
   "shadow_draw_calls": 2,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 213,
-      "triangles": 2012872,
+      "draw_calls": 211,
+      "triangles": 2133731,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -250,10 +250,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 5276,
+      "operations": 5291,
       "texture_reads": 27,
       "coverage": 0.712,
-      "work": 11126.0
+      "work": 11141.0
     },
     {
       "name": "aircraft",
@@ -277,22 +277,22 @@
       "operations": 1448,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1536.0
+      "work": 1558.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1407,
+      "operations": 1693,
       "texture_reads": 12,
-      "coverage": 0.008,
-      "work": 1633.0
+      "coverage": 0.009,
+      "work": 1902.0
     },
     {
       "name": "lights",
       "pass": "scene",
       "operations": 50,
       "texture_reads": 0,
-      "coverage": 0.001,
+      "coverage": 0.0,
       "work": 50.0
     },
     {
@@ -322,8 +322,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.99,
-      "screen_gpu_ms": 13.81,
+      "gpu_ms": 8.35,
+      "screen_gpu_ms": 14.44,
       "screen": [
         1920,
         1080
@@ -333,8 +333,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.0,
-      "screen_gpu_ms": 13.8,
+      "gpu_ms": 8.36,
+      "screen_gpu_ms": 14.42,
       "screen": [
         1920,
         1080

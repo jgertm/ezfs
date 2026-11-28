@@ -10,8 +10,7 @@
 //! |---|---|---|---|
 //! | 16 | 300 m | 0.4 m | itself, its outline simplified to 0.4 m, its roof as the map says |
 //! | 15 | 600 m | 0.8 m | itself, simplified to 0.8 m |
-//! | 14 | 1.2 km | 1.6 m | itself, simplified to 1.6 m, a pitched roof drawn flat halfway up its rise |
-//! | 13 to 11 | 2.4 to 9.8 km | 3.2 to 12.8 m | a block: neighbours merged (`blocks`) |
+//! | 14 to 11 | 1.2 to 9.8 km | 1.6 to 12.8 m | a block: neighbours merged (`blocks`), a pitched roof flat halfway up its rise |
 //! | 10 | 20 km | 25.6 m | a block, if it stands at least a quarter of the tolerance high; otherwise nothing |
 //!
 //! **Blocks.** Two buildings of a tile are merged where they are no
@@ -23,7 +22,8 @@
 //! seen, and the skyline keeps its outline. A block's outline is its
 //! members' filled onto cells of a quarter of the tolerance, gaps up to
 //! the tolerance closed and the edges traced and simplified
-//! (`shape::merge`): within the tolerance of its members' outlines. Its
+//! (`shape::merge`): within a tolerance and a quarter of its members'
+//! outlines. Its
 //! foot is its lowest member's.
 //!
 //! **Gone.** A building or block is gone where it is less than a
@@ -42,7 +42,7 @@ use crate::{Building, Kind, Roof};
 pub const ROOT_LEVEL: u8 = 10;
 pub const LEAF_LEVEL: u8 = 16;
 /// The finest level at which buildings are merged into blocks.
-pub const BLOCKS: u8 = 13;
+pub const BLOCKS: u8 = 14;
 /// The coarsest level whose buildings cast shadows (`render::bridges`,
 /// "casts"): it is drawn within 1.1 km, and the cascades the bridges and
 /// buildings cast into reach 900 m.
