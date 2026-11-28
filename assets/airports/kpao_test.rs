@@ -2,6 +2,7 @@
 //! source against the others, the description against a second survey
 //! and against the terrain the simulator draws.
 
+use terrain::Surface;
 use std::fs;
 
 use built::index;

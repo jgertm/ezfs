@@ -2,6 +2,7 @@
 //! detail to the description they were made from, to each other, to
 //! facts the rules did not use, and to the terrain they stand in.
 
+use terrain::Surface;
 use std::collections::HashMap;
 use std::fs;
 

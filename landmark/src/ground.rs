@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
-use terrain::{Tile, TileId};
+use terrain::{Surface, Tile, TileId};
 
 /// A terrain set's block directories (`<name>_<block level>_<x>_<y>`,
 /// `terrain::index`), each with its tiles at `<level>/<x>/<y>.ter`.
@@ -39,7 +39,8 @@ impl Ground {
         Ok(Ground { blocks, block_level, leaf_level, loaded: RwLock::new(HashMap::new()) })
     }
 
-    fn tile(&self, id: TileId) -> Option<Arc<Tile>> {
+    /// A tile of the set, if it has it.
+    pub fn tile(&self, id: TileId) -> Option<Arc<Tile>> {
         if let Some(tile) = self.loaded.read().expect("no reader panics").get(&id) {
             return tile.clone();
         }
@@ -51,6 +52,11 @@ impl Ground {
         // Two threads may read the same tile at once: the first to
         // finish is kept, and both have the same tile.
         self.loaded.write().expect("no writer panics").entry(id).or_insert(tile).clone()
+    }
+
+    /// The set's finest level.
+    pub fn leaf_level(&self) -> u8 {
+        self.leaf_level
     }
 
     /// The finest tile there is at a point given in degrees.

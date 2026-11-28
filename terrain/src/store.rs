@@ -7,9 +7,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::address::TileId;
-use crate::index::{Index, Presence};
-use crate::tile::Tile;
+use crate::{Index, Presence, Surface, Tile, TileId};
 
 pub struct Tiles {
     pub index: Index,
@@ -88,8 +86,8 @@ impl Tiles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::testing::{complete, paged, set};
-    use crate::tile::GRID;
+    use crate::GRID;
+    use terrain_format::testing::{complete, paged, set};
 
     fn flat(id: TileId, metres: f32) -> Tile {
         Tile::from_metres(id, std::iter::repeat_n(metres, GRID * GRID))

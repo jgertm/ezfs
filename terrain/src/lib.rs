@@ -1,30 +1,12 @@
-//! Terrain tiles: how the earth's surface is cut up, what one tile holds,
-//! and how it is stored in a file. Also the geoid model that says where
-//! sea level is.
-//!
-//! Positions are WGS 84 latitude and longitude, and heights are above the
-//! WGS 84 ellipsoid, not above sea level.
-//!
-//! Tiles form a quadtree over latitude and longitude. Level 0 is two
-//! tiles, each 180 degrees square, side by side; every level below halves
-//! the tile size. A tile holds a square grid of heights whose outermost
-//! samples lie exactly on its edges, so neighbours share their edge
-//! samples. Which tiles exist is recorded in an index, a tree of pages
-//! under a small root; see `index` and `page`.
+//! Terrain tiles as the simulator and the build's tools read them: the
+//! format (`terrain_format`, re-exported here whole), what the ground is
+//! between a tile's samples (`Surface`), and the tiles loaded so far
+//! (`Tiles`).
 
-mod address;
-mod codec;
-mod geoid;
-mod index;
-mod pack;
-mod page;
+pub use terrain_format::*;
+
 mod store;
-mod tile;
+mod surface;
 
-pub use address::TileId;
-pub use codec::{DecodeError, decode, encode};
-pub use geoid::Geoid;
-pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};
-pub use page::{DIGEST_BYTES, Digest, MAX_DIGESTS, Page, PageError, extent as page_extent};
 pub use store::Tiles;
-pub use tile::{GRID, QUANTUM, Tile};
+pub use surface::Surface;

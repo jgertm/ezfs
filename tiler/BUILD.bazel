@@ -5,12 +5,15 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_binary(
     name = "tiler",
     srcs = glob(["src/**/*.rs"]),
+    # The format alone: what cuts tiles links nothing that reads
+    # the ground (//terrain).
+    aliases = {"//terrain:format": "terrain"},
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//laps",
         "//geodesy",
-        "//terrain",
+        "//terrain:format",
         "@crates//:clap",
         "@crates//:miniz_oxide",
         "@crates//:osmpbf",
@@ -48,10 +51,13 @@ rust_library(
         "src/pages.rs",
     ],
     crate_root = "src/indexing.rs",
+    # The format alone: what cuts tiles links nothing that reads
+    # the ground (//terrain).
+    aliases = {"//terrain:format": "terrain"},
     edition = "2024",
     visibility = ["//paver:__pkg__"],
     deps = [
-        "//terrain",
+        "//terrain:format",
         "@crates//:serde",
         "@crates//:serde_json",
     ],

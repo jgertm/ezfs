@@ -554,9 +554,8 @@ impl Index {
     }
 }
 
-/// Indexes made up for tests, here and elsewhere in the crate.
-#[cfg(test)]
-pub(crate) mod testing {
+/// Indexes made up for tests, here and elsewhere: `terrain`'s.
+pub mod testing {
     use super::*;
 
     /// A tile's made-up digest.

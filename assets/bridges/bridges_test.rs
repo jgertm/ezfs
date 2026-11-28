@@ -5,6 +5,7 @@
 //! running on under it, the grades to the rule, and the tree the page
 //! reads to its digests and its budget.
 
+use terrain::Surface;
 use std::collections::HashMap;
 use std::fs;
 use std::sync::OnceLock;

@@ -3361,6 +3361,11 @@ height and a water fraction, from none to all; where there is water the
 height is that of its surface. The file format is described in
 `terrain/src/codec.rs`.
 
+The format is a crate of its own, `//terrain:format`, which the tiler
+and the other tools that cut along the quadtree link; `//terrain` adds
+what the ground is between samples (`terrain::Surface`) and the tiles a
+page has loaded. A change to how the ground is read cuts no tile again.
+
 Tiles are published in sets. A set is the tiles under a list of root tiles
 down to a leaf level, and sets may not overlap, so coverage of any shape
 and depth is a list of sets: a coarse one for the whole world, regions

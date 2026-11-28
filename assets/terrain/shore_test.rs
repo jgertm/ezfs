@@ -1,6 +1,7 @@
 //! Checks what the built Bay Area tiles have as water against the real
 //! world: places, and the terrain as a whole.
 
+use terrain::Surface;
 use std::fs;
 
 use built::index;

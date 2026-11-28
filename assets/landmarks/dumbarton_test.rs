@@ -3,6 +3,7 @@
 //! survey against the first, and the terrain against all of them. Each
 //! tolerance says where it comes from.
 
+use terrain::Surface;
 use std::fs;
 
 use built::index;

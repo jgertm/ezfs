@@ -1,8 +1,23 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
+# The terrain's format: addresses, a tile and its file, the index, the
+# geoid. What the tiler (//tiler) and the other tools that cut along the
+# quadtree link, and nothing that only reads the ground: a change to
+# `terrain` below cuts no tile again.
 rust_library(
-    name = "terrain",
-    srcs = glob(["src/**/*.rs"]),
+    name = "format",
+    srcs = [
+        "src/address.rs",
+        "src/codec.rs",
+        "src/format.rs",
+        "src/geoid.rs",
+        "src/index.rs",
+        "src/pack.rs",
+        "src/page.rs",
+        "src/tile.rs",
+    ],
+    crate_name = "terrain_format",
+    crate_root = "src/format.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
@@ -11,6 +26,27 @@ rust_library(
         "@crates//:serde_json",
         "@crates//:sha2",
     ],
+)
+
+# The format, and the ground read from it: what the page, the simulator
+# and the tools that lay things on the ground link.
+rust_library(
+    name = "terrain",
+    srcs = [
+        "src/lib.rs",
+        "src/store.rs",
+        "src/surface.rs",
+    ],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":format"],
+)
+
+rust_test(
+    name = "format_test",
+    size = "small",
+    crate = ":format",
+    edition = "2024",
 )
 
 rust_test(

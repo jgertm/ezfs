@@ -1,5 +1,6 @@
 //! Checks the built Bay Area tiles against the real world.
 
+use terrain::Surface;
 use std::fs;
 
 use built::index;
