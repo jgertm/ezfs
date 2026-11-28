@@ -116,6 +116,10 @@ enum Command {
         nodes: PathBuf,
         #[arg(long)]
         report: PathBuf,
+        /// The roads' report (`paver`): the lumens a unit of the land's
+        /// weight of light comes to, which the windows send out.
+        #[arg(long)]
+        roads_report: PathBuf,
     },
     #[cfg(tool_buildings)]
     /// The root of the buildings' tree, `buildings.json`, from the blocks'.
@@ -336,14 +340,29 @@ fn run(command: Command) -> Result<(), String> {
             )
         }
         #[cfg(tool_buildings)]
-        Command::Buildings { block, buildings: path, out, nodes, report } => {
+        Command::Buildings { block, buildings: path, out, nodes, report, roads_report } => {
+            let roads: serde_json::Value = serde_json::from_str(&read(&roads_report)?).map_err(|e| format!("{}: {e}", roads_report.display()))?;
+            let per_weight = roads["light"]["per_weight"].as_f64().ok_or(format!("{}: no light.per_weight", roads_report.display()))?;
             let numbers: Vec<u32> = block.split(',').map(|p| p.trim().parse::<u32>().map_err(|_| format!("{block}: not level,x,y"))).collect::<Result<_, _>>()?;
             let &[level, x, y] = numbers.as_slice() else { return Err(format!("{block}: not level,x,y")) };
             let block = terrain::TileId { level: level as u8, x, y };
             let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let list = building::record::decode_buildings(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             laps::lap("buildings: read");
-            let (roots, made) = buildings::run(block, &list, &out, &|_| 0.0)?;
+            // The land's light of a building's footprint (the paver's
+            // rule), shared out within the block by floor area instead,
+            // the block's total kept: a tower's windows are its floors'.
+            let footprint = |b: &building::Building| {
+                let plane = building::shape::Plane::new(b.rings[0][0]);
+                building::shape::area(&b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect::<Vec<_>>())
+            };
+            let floors = |b: &building::Building| (b.height / building::rules::storey(b.kind)).max(1.0);
+            let weighed = |b: &building::Building| per_weight * building::rules::light_weight(b.kind) as f64 * footprint(b);
+            let total: f64 = list.iter().map(weighed).sum();
+            let by_floors: f64 = list.iter().map(|b| weighed(b) * floors(b)).sum();
+            let scale = if by_floors > 0.0 { total / by_floors } else { 0.0 };
+            let light = |b: &building::Building| (weighed(b) * floors(b) * scale) as f32;
+            let (roots, made) = buildings::run(block, &list, &out, &light)?;
             write(&nodes, &roots)?;
             write(&report, &made)
         }

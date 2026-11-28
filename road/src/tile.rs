@@ -129,14 +129,16 @@ pub const GLOW: usize = 64;
 pub const GLOW_MOST: [f32; 2] = [32.0, 8.0];
 
 /// A value of the land's light as a byte.
+/// Channel 2, the buildings' share of the other light, is in the other
+/// light's unit.
 pub fn glow_byte(value: f32, channel: usize) -> u8 {
-    ((value / GLOW_MOST[channel]).clamp(0.0, 1.0).sqrt() * 255.0).round() as u8
+    ((value / GLOW_MOST[channel.min(1)]).clamp(0.0, 1.0).sqrt() * 255.0).round() as u8
 }
 
 /// A byte of the land's light as its value.
 pub fn glow_value(byte: u8, channel: usize) -> f32 {
     let share = byte as f32 / 255.0;
-    share * share * GLOW_MOST[channel]
+    share * share * GLOW_MOST[channel.min(1)]
 }
 const HEADER: usize = 32;
 
@@ -242,9 +244,10 @@ pub struct RoadTile {
     pub areas: Vec<Area>,
     pub marks: Vec<Mark>,
     /// The light of the land under it: for each of `GLOW` by `GLOW`
-    /// cells, rows from the south, the bytes of `glow_byte`, street
-    /// lights first. None where the land sends up no light.
-    pub glow: Option<Vec<[u8; 2]>>,
+    /// cells, rows from the south, the bytes of `glow_byte`: the street
+    /// lights', the other light's, and of that the share the buildings
+    /// send out of their windows. None where the land sends up no light.
+    pub glow: Option<Vec<[u8; 3]>>,
 }
 
 /// Whether a point is inside rings, by the parity of the sides a ray
@@ -672,7 +675,7 @@ impl RoadTile {
                     .get(at..at + GLOW * GLOW)
                     .ok_or("corrupt: the table ends inside the land's light")?
                     .iter()
-                    .map(|word| [*word as u8, (word >> 8) as u8])
+                    .map(|word| [*word as u8, (word >> 8) as u8, (word >> 16) as u8])
                     .collect(),
             ),
         };
@@ -795,14 +798,14 @@ pub(crate) mod tests {
         let mut tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]]), street]);
         assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
         assert_eq!(RoadTile::jurisdiction(&tile.encode()), Ok(Jurisdiction::UsCa));
-        tile.glow = Some((0..GLOW * GLOW).map(|n| [(n % 251) as u8, (n % 7) as u8]).collect());
+        tile.glow = Some((0..GLOW * GLOW).map(|n| [(n % 251) as u8, (n % 7) as u8, (n % 5) as u8]).collect());
         assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
         assert!((glow_value(glow_byte(5.0, 0), 0) - 5.0).abs() < 0.2);
         let empty = RoadTile::empty(tile.id);
         assert_eq!(RoadTile::decode(&empty.encode()), Ok(empty));
         let mut apron = apron();
         assert_eq!(RoadTile::decode(&apron.encode()), Ok(apron.clone()));
-        apron.glow = Some(vec![[3, 4]; GLOW * GLOW]);
+        apron.glow = Some(vec![[3, 4, 2]; GLOW * GLOW]);
         assert_eq!(RoadTile::decode(&apron.encode()), Ok(apron));
     }
 

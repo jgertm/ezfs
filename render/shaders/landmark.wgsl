@@ -226,7 +226,7 @@ fn fs(in: VsOut) -> FsOut {
     // buildings their lit windows, on below their photocells' switch as
     // a landmark's lights are.
     let dark = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
-    luminance += glow * dark;
+    luminance += glow * dark * buildings_near(length(in.position));
 #else
     // Its own roadway lights, on below their photocells' switch: each a
     // full cutoff head (`lights::fixture::roadway`, roads.wgsl's

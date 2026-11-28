@@ -64,6 +64,10 @@ pub struct Roads {
     /// Whether tiles of `GLOW_LEVEL` have arrived since `upward` was
     /// last read.
     pub upward_changed: bool,
+    /// The tiles the buildings' tree has roots in: over them the page
+    /// draws the buildings, and their light near the camera is their
+    /// windows', not the ground's (`road::grid::BUILDINGS_WORD`).
+    pub buildings: Vec<TileId>,
 }
 
 pub type Shared = Rc<RefCell<Roads>>;
@@ -81,6 +85,7 @@ pub async fn open() -> Result<Shared, JsValue> {
         lit_by: None,
         upward: HashMap::new(),
         upward_changed: false,
+        buildings: Vec::new(),
     })))
 }
 
@@ -233,7 +238,11 @@ impl Roads {
             renderer.set_road_lighting(&road::lighting::table(j), lights::Colour::White { kelvin }.rgb());
             self.lit_by = Some(j);
         }
-        for (id, table) in self.arrived.drain(..) {
+        for (id, mut table) in self.arrived.drain(..) {
+            let covered = self.buildings.iter().any(|b| if id.level >= b.level { id.ancestor(b.level) == *b } else { b.ancestor(id.level) == id });
+            if covered && table.len() > road::grid::BUILDINGS_WORD {
+                table[road::grid::BUILDINGS_WORD] = 1;
+            }
             renderer.upload_roads(terrain_view::key(id), &table);
             self.held.insert(id, frame);
         }

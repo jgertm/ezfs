@@ -100,10 +100,11 @@ def _buildings_impl(ctx):
         args.add("--out", out.path)
         args.add("--nodes", node)
         args.add("--report", made)
+        args.add("--roads-report", ctx.file.roads_report)
         ctx.actions.run(
             executable = ctx.executable._modeller,
             arguments = [args],
-            inputs = [settled],
+            inputs = [settled, ctx.file.roads_report],
             outputs = [out, node, made],
             mnemonic = "BuildingTiles",
             progress_message = "Making the tiles of the buildings of %{label} in " + block,
@@ -154,6 +155,7 @@ the steps hand each other (`building::record`), the runways and the places, for 
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "lidar": attr.label_list(allow_files = [".laz", ".las"], doc = "One survey's files, NAD 83(2011), classifying buildings."),
         "root": attr.string(default = "buildings.json"),
+        "roads_report": attr.label(mandatory = True, allow_single_file = [".json"], doc = "The roads' report (`road_tiles`): the lumens of the land's light a unit of weight comes to."),
         "places": attr.string_list(doc = "Cities, by their names in the map, whose bounds the tests count buildings in (`places.json`)."),
         "_surveyor": attr.label(default = "//surveyor:surveyor_buildings", executable = True, cfg = "exec"),
         "_modeller": attr.label(default = "//modeller:modeller_buildings", executable = True, cfg = "exec"),

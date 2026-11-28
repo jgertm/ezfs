@@ -327,12 +327,14 @@ fn road_far_level(q: vec2f, level: u32) -> array<vec4f, 3> {
 const ROAD_GLOW = 64u;
 // Where the land's light begins in the table: `road::grid::GLOW_WORD`.
 const ROAD_GLOW_WORD = 10u;
+// Set by the page where it draws buildings: `road::grid::BUILDINGS_WORD`.
+const ROAD_BUILDINGS_WORD = 11u;
 const GLOW_MOST = vec2f(32.0, 8.0);
 
 // The land's light at one level of its grid, between its cells: the
-// street lights' illuminance, lx, and the other light's exitance,
-// lm/m².
-fn road_glow_level(q: vec2f, level: u32) -> vec2f {
+// street lights' illuminance, lx, the other light's exitance, lm/m²,
+// and the buildings' share of that.
+fn road_glow_level(q: vec2f, level: u32) -> vec3f {
     let side = ROAD_GLOW >> level;
     let before = (ROAD_GLOW * ROAD_GLOW * 4u - side * side * 4u) / 3u;
     let at = clamp(q / ROAD_SIDE * f32(side) - 0.5, vec2f(0.0), vec2f(f32(side) - 1.0));
@@ -347,24 +349,29 @@ fn road_glow_level(q: vec2f, level: u32) -> vec2f {
     return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
 }
 
-fn road_glow_cell(at: u32) -> vec2f {
-    let bytes = unpack4x8unorm(road_table[at]).xy;
-    return bytes * bytes * GLOW_MOST;
+// The street lights', the other light, and the buildings' share of it.
+fn road_glow_cell(at: u32) -> vec3f {
+    let bytes = unpack4x8unorm(road_table[at]).xyz;
+    return bytes * bytes * vec3f(GLOW_MOST, GLOW_MOST.y);
 }
 
 // The light seen as points at a fragment, lm/m² (`Ground::land`): the
 // street lights' light `street` (lx) that is seen as points, and the
 // land's light, which is the street lights of the classes too fine for
 // this tile and the rest, read at the level whose cells, four samples
-// across at the finest, are nearest the pixel's `longest` side.
-fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32) -> f32 {
+// across at the finest, are nearest the pixel's `longest` side. Where
+// the page draws buildings near the camera, their share goes out of
+// their windows instead (`buildings_near`, landmark.wgsl), and is left
+// out here: `distance` is the fragment's from the camera, m.
+fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: f32) -> f32 {
     var points = street;
     var land = 0.0;
     if road_table[ROAD_GLOW_WORD] != 0u {
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
         let glow = mix(road_glow_level(q, u32(floor(level))), road_glow_level(q, min(u32(floor(level)) + 1u, 6u)), fract(level));
         points += glow.x;
-        land = glow.y;
+        let drawn = select(0.0, buildings_near(distance), road_table[ROAD_BUILDINGS_WORD] != 0u);
+        land = max(glow.y - drawn * glow.z, 0.0);
     }
     return land + STREET_REFLECTANCE * points;
 }
@@ -489,8 +496,9 @@ fn road_paint_colour(paint: u32) -> vec3f {
 // `dqdx`, `dqdy` how that changes from pixel to pixel; `metres` is the
 // length of a unit east and north, m; `at` the fragment's place on the
 // lattice of noise, for the materials; `night` whether the street
-// lights and the land's light are on.
-fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool) -> Ground {
+// lights and the land's light are on; `distance` the fragment's from
+// the camera, m.
+fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool, distance: f32) -> Ground {
     let nothing = Road(0.0, Surface(vec3f(0.0), 0.0, 0.85, 0.04));
     var out = Ground(nothing, nothing, 0.0, 0.0);
     let spacing = metres.y;
@@ -503,7 +511,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     if road_table[0] == 0u {
         // Nothing paved, but perhaps the land's light.
         if night {
-            out.land = road_land_light(q, longest, spacing, 0.0);
+            out.land = road_land_light(q, longest, spacing, 0.0, distance);
         }
         return out;
     }
@@ -665,7 +673,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         // The pools where they are seen as pools; the rest, the far
         // field's included, as points.
         out.street = near_street.x * (1.0 - far);
-        out.land = road_land_light(q, longest, spacing, mix(near_street.y, far_street, far));
+        out.land = road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance);
     }
 
     // The areas. Which one the fragment is in: the cell's reference's,

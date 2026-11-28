@@ -38,6 +38,8 @@ filegroup(
     name = "report",
     srcs = [":roads"],
     output_group = "report",
+    # The buildings' windows send out the land's light it calibrates.
+    visibility = ["//assets/buildings:__pkg__"],
 )
 
 # The map around Palo Alto's airport with its names, which the tiles

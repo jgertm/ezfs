@@ -1735,6 +1735,7 @@ async fn run() -> Result<(), JsValue> {
         }
     }
     let lights = lights::open(&landmarks.borrow().index);
+    roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,

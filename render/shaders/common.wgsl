@@ -180,6 +180,19 @@ struct Cascades {
 // leaves a part out of a level of detail on the strength of it.
 const GONE = 0.0625;
 
+// How much of the buildings' own light at night goes out of their lit
+// windows rather than off the ground, at a distance from the camera, m
+// (README, "Buildings"): all of it within 8 km, none beyond 12 km, a
+// choice: as far as buildings are drawn as blocks of their own (levels
+// 12 and finer, `building::lod`), so that a skyline across a bay is lit.
+// The ground leaves out what the windows send (roads.wgsl), so that
+// neither counts it twice: near, a city's light is its windows; far, as
+// many points as before.
+const BUILDINGS_NEAR = 8000.0;
+fn buildings_near(distance: f32) -> f32 {
+    return 1.0 - smoothstep(BUILDINGS_NEAR, 1.5 * BUILDINGS_NEAR, distance);
+}
+
 // Mirrored in render/src/shadow.rs.
 const CASCADES = 5u;
 const CASCADE_SIZE = 2048.0;

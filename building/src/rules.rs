@@ -147,6 +147,25 @@ pub const WINDOW_ACROSS: [f32; 7] = [0.35, 0.45, 0.65, 0.25, 0.5, 0.0, 0.4];
 /// shader's `BUILDING_LIT`.
 pub const LIT: f32 = 0.35;
 
+/// How much light a square metre of a building's footprint sends out at
+/// night, relative to a shop's, by kind: the paver's weights for the
+/// land's light (`paver/src/land.rs`, `building`), which the check
+/// against VIIRS calibrates, the kinds folded as here. Times the
+/// region's lumens a unit of weight (its report's `per_weight`), a
+/// building's windows send out what the ground would have sent up for
+/// it.
+pub fn light_weight(kind: Kind) -> f32 {
+    match kind {
+        Kind::Commercial => 1.0,
+        Kind::Industrial => 0.6,
+        Kind::Civic => 0.3,
+        Kind::Flats => 0.1,
+        Kind::House => 0.03,
+        Kind::Shed => 0.01,
+        Kind::Other => 0.05,
+    }
+}
+
 /// The luminance of a lit window of a building, cd/m²: its windows'
 /// lumens (`Part::light`) sent out evenly over the lit share of the
 /// glass of its walls, as a diffuse source (exitance over π).

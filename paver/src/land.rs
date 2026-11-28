@@ -94,6 +94,8 @@ fn building(kind: &str) -> f32 {
 pub struct Land {
     pub leaf: u8,
     light: BTreeMap<TileId, Vec<f32>>,
+    /// Of `light`, what buildings' outlines add.
+    buildings: BTreeMap<TileId, Vec<f32>>,
     up: HashMap<TileId, Vec<bool>>,
 }
 
@@ -196,14 +198,17 @@ pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
         puts
     });
     let mut light: HashMap<TileId, Vec<f32>> = HashMap::new();
+    let mut lit_buildings: HashMap<TileId, Vec<f32>> = HashMap::new();
     let mut built: HashMap<TileId, Vec<f32>> = HashMap::new();
     for put in puts.into_iter().flatten() {
         light.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.light;
         if put.built > 0.0 {
             built.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.built;
+            lit_buildings.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.light;
         }
     }
     let light: BTreeMap<TileId, Vec<f32>> = light.into_iter().collect();
+    let buildings: BTreeMap<TileId, Vec<f32>> = lit_buildings.into_iter().collect();
     // Areas to shares of each cell, on every core, a cell's area worked
     // out once for each row.
     let built: Vec<(TileId, Vec<f32>)> = built.into_iter().collect();
@@ -249,7 +254,7 @@ pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
             .collect()
     });
     let up = near.into_iter().zip(up).filter(|(_, cells)| cells.iter().any(|&b| b)).collect();
-    Land { leaf, light, up }
+    Land { leaf, light, buildings, up }
 }
 
 impl Land {
@@ -353,35 +358,42 @@ pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut s
     // The other light: exitance at the finest level, then each level
     // above the mean of the four below.
     // On every core, a cell's area worked out once for each row.
-    let finest: Vec<(&TileId, &Vec<f32>)> = land.light.iter().collect();
-    let exitances = laps::parallel::map(&finest, |_, &(id, cells)| {
-        let areas: Vec<f64> = (0..GLOW).map(|row| cell_area(*id, id.south() + (row as f64 + 0.5) / GLOW as f64 * id.size())).collect();
-        cells.iter().enumerate().map(|(n, w)| (*w as f64 * totals.per_weight / areas[n / GLOW]) as f32).collect::<Vec<f32>>()
-    });
-    let mut other: HashMap<TileId, Vec<f32>> = finest.iter().map(|(id, _)| **id).zip(exitances).collect();
-    for level in (levels[0]..land.leaf).rev() {
-        let mut above: HashMap<TileId, Vec<f32>> = HashMap::new();
-        for (id, cells) in other.iter().filter(|(id, _)| id.level == level + 1) {
-            let parent = id.ancestor(level);
-            let (ox, oy) = ((id.x - 2 * parent.x) as usize * GLOW / 2, (id.y - 2 * parent.y) as usize * GLOW / 2);
-            let target = above.entry(parent).or_insert_with(|| vec![0.0; GLOW * GLOW]);
-            for (n, v) in cells.iter().enumerate() {
-                let (i, j) = (n % GLOW, n / GLOW);
-                target[(oy + j / 2) * GLOW + ox + i / 2] += v / 4.0;
+    // Both the whole of it and the buildings' share of it.
+    let exitance = |weights: &BTreeMap<TileId, Vec<f32>>| -> HashMap<TileId, Vec<f32>> {
+        let finest: Vec<(&TileId, &Vec<f32>)> = weights.iter().collect();
+        let exitances = laps::parallel::map(&finest, |_, &(id, cells)| {
+            let areas: Vec<f64> = (0..GLOW).map(|row| cell_area(*id, id.south() + (row as f64 + 0.5) / GLOW as f64 * id.size())).collect();
+            cells.iter().enumerate().map(|(n, w)| (*w as f64 * totals.per_weight / areas[n / GLOW]) as f32).collect::<Vec<f32>>()
+        });
+        let mut other: HashMap<TileId, Vec<f32>> = finest.iter().map(|(id, _)| **id).zip(exitances).collect();
+        for level in (levels[0]..land.leaf).rev() {
+            let mut above: HashMap<TileId, Vec<f32>> = HashMap::new();
+            for (id, cells) in other.iter().filter(|(id, _)| id.level == level + 1) {
+                let parent = id.ancestor(level);
+                let (ox, oy) = ((id.x - 2 * parent.x) as usize * GLOW / 2, (id.y - 2 * parent.y) as usize * GLOW / 2);
+                let target = above.entry(parent).or_insert_with(|| vec![0.0; GLOW * GLOW]);
+                for (n, v) in cells.iter().enumerate() {
+                    let (i, j) = (n % GLOW, n / GLOW);
+                    target[(oy + j / 2) * GLOW + ox + i / 2] += v / 4.0;
+                }
             }
+            other.extend(above);
         }
-        other.extend(above);
-    }
+        other
+    };
+    let other = exitance(&land.light);
+    let of_buildings = exitance(&land.buildings);
     for (id, tile) in tiles.iter_mut() {
         let street = streets.get(id);
         let light = other.get(id);
+        let buildings = of_buildings.get(id);
         if street.is_none() && light.is_none() {
             continue;
         }
-        let grid: Vec<[u8; 2]> = (0..GLOW * GLOW)
-            .map(|n| [glow_byte(street.map_or(0.0, |s| s[n]), 0), glow_byte(light.map_or(0.0, |l| l[n]), 1)])
+        let grid: Vec<[u8; 3]> = (0..GLOW * GLOW)
+            .map(|n| [glow_byte(street.map_or(0.0, |s| s[n]), 0), glow_byte(light.map_or(0.0, |l| l[n]), 1), glow_byte(buildings.map_or(0.0, |l| l[n]), 2)])
             .collect();
-        if grid.iter().any(|b| *b != [0, 0]) {
+        if grid.iter().any(|b| *b != [0, 0, 0]) {
             tile.glow = Some(grid);
         }
     }

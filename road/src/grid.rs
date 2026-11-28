@@ -74,7 +74,8 @@
 //! | 8              | where the areas begin                                |
 //! | 9              | the number of cells                                  |
 //! | 10             | where the land's light begins; 0 for none            |
-//! | 11-15          | zero                                                 |
+//! | 11             | zero; the page sets it to 1 where it draws buildings, whose own light is then theirs near the camera (README, "Buildings") |
+//! | 12-15          | zero                                                 |
 //! | 4 each         | cells: depths 0 to `DENSE` in full, each by rows from the south; then the divided cells' quarters, four together, south-west, south-east, north-west, north-east |
 //! | ...            | references: for each cell its segments', then its sides', then its marks' indices |
 //! | 8 each         | segments                                             |
@@ -82,7 +83,7 @@
 //! | 9 each         | marks                                                |
 //! | 1 each         | areas                                                |
 //! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
-//! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte and the other light's exitance in the next, as `tile::glow_byte` |
+//! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte, the other light's exitance in the next, and the buildings' share of that in the third, as `tile::glow_byte` |
 //!
 //! A cell:
 //!
@@ -543,12 +544,12 @@ impl Builder<'_> {
 }
 
 /// The land's light: each level's cells, one word each.
-fn glow_levels(glow: &[[u8; 2]]) -> Vec<u32> {
-    let mut level: Vec<[f32; 2]> = glow.iter().map(|b| [glow_value(b[0], 0), glow_value(b[1], 1)]).collect();
+fn glow_levels(glow: &[[u8; 3]]) -> Vec<u32> {
+    let mut level: Vec<[f32; 3]> = glow.iter().map(|b| [glow_value(b[0], 0), glow_value(b[1], 1), glow_value(b[2], 2)]).collect();
     let mut side = GLOW;
     let mut words = Vec::new();
     loop {
-        words.extend(level.iter().map(|v| glow_byte(v[0], 0) as u32 | (glow_byte(v[1], 1) as u32) << 8));
+        words.extend(level.iter().map(|v| glow_byte(v[0], 0) as u32 | (glow_byte(v[1], 1) as u32) << 8 | (glow_byte(v[2], 2) as u32) << 16));
         if side == 1 {
             return words;
         }
@@ -556,11 +557,12 @@ fn glow_levels(glow: &[[u8; 2]]) -> Vec<u32> {
         level = (0..half * half)
             .map(|n| {
                 let (row, column) = (n / half, n % half);
-                let mut mean = [0f32; 2];
+                let mut mean = [0f32; 3];
                 for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                     let child = level[(2 * row + dr) * side + 2 * column + dc];
-                    mean[0] += child[0] / 4.0;
-                    mean[1] += child[1] / 4.0;
+                    for k in 0..3 {
+                        mean[k] += child[k] / 4.0;
+                    }
                 }
                 mean
             })
@@ -571,6 +573,9 @@ fn glow_levels(glow: &[[u8; 2]]) -> Vec<u32> {
 
 /// Where the land's light begins in the table's header.
 pub const GLOW_WORD: usize = 10;
+
+/// The word of the header the page sets where it draws buildings.
+pub const BUILDINGS_WORD: usize = 11;
 
 /// Builds a tile's table: its roads, areas and marks, and the land's
 /// light after them.
@@ -1154,7 +1159,7 @@ mod tests {
     fn the_far_field_holds_the_lit_roads_light_and_the_land_its_own() {
         let mut tile = crossing();
         tile.lines[0].lit = true;
-        tile.glow = Some(vec![[glow_byte(4.0, 0), glow_byte(1.0, 1)]; GLOW * GLOW]);
+        tile.glow = Some(vec![[glow_byte(4.0, 0), glow_byte(1.0, 1), glow_byte(0.5, 2)]; GLOW * GLOW]);
         let metres = metres(&tile);
         let table = build(&tile);
         let street = lighting(Class::Street, tile.jurisdiction).unwrap();

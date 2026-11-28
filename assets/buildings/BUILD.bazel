@@ -30,6 +30,8 @@ buildings(
         "@microsoft_buildings//:us_023010230",
     ],
     obstacles = "@faa_dof//:california",
+    # The land's light the windows send out at night.
+    roads_report = "//assets/roads:report",
     osm = "@openstreetmap//:norcal",
     # Where the tests count buildings against the census.
     places = [
