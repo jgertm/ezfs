@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use geodesy::Geodetic;
-use landmark::ground::Ground;
+use landmark_ground::Ground;
 use landmark::nbi::Record;
 use landmark::span::{Crossing, End, Matched, Span, Spans, Under, Way, FORMAT};
 use osmpbf::Element;

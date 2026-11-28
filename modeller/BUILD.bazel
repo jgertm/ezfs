@@ -28,7 +28,7 @@ DEPS = [
     "//lights",
     "//road",
     "//session",
-    "//terrain",
+    "//terrain:format",
     "@crates//:clap",
     "@crates//:glam",
     "@crates//:serde",
@@ -42,8 +42,11 @@ DEPS = [
         crate_root = "src/main.rs",
         edition = "2024",
         rustc_flags = CHECKED + ["--cfg=tool_" + tool],
+        aliases = {"//terrain:format": "terrain"},
         visibility = ["//visibility:public"],
-        deps = DEPS,
+        # The ground and the pavement laid on it for the commands that
+        # read it: girder-bridge and airport.
+        deps = DEPS + (["//landmark:ground", "//landmark:paving"] if tool == "landmarks" else []),
     )
     for tool, files in TOOLS.items()
 ]
@@ -54,8 +57,9 @@ rust_binary(
     srcs = glob(["src/**/*.rs"]),
     edition = "2024",
     rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
+    aliases = {"//terrain:format": "terrain"},
     visibility = ["//visibility:public"],
-    deps = DEPS,
+    deps = DEPS + ["//landmark:ground", "//landmark:paving"],
 )
 
 # The mast generator is linked by this binary alone. A mast shape edit

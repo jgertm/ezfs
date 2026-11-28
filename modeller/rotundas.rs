@@ -81,6 +81,7 @@ fn main() -> Result<(), String> {
             inflated: u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as u64 + 8,
             digest: index::digest(&bytes),
             triangles: mesh.indices.len() as u64 / 3 * group.placements.len().max(1) as u64,
+            pavement: None,
         };
         Ok((level, mesh, group.placements))
     })

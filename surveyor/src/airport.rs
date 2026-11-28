@@ -4,7 +4,7 @@
 //! Everything is worked out in the airport's plan (`landmark::plan`),
 //! with the lidar's returns sorted into cells of half a metre.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 use geodesy::Geodetic;
 use glam::DVec2;
@@ -365,69 +365,10 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Resu
     Ok(Paved { mask: kept.settled().settled(), bright, bright_alone })
 }
 
-/// The outlines of a mask's set cells, in cells from the grid's
-/// south-west corner: closed lines along the cells' sides with the set
-/// cells on their left, so outer edges run anticlockwise and holes
-/// clockwise.
-fn borders(mask: &Mask) -> Vec<Vec<(i64, i64)>> {
-    // Each side of a set cell that faces an unset one, as a step from
-    // one corner to the next with the cell on its left.
-    let mut steps: HashMap<(i64, i64), Vec<(i64, i64)>> = HashMap::new();
-    for row in 0..mask.rows as i64 {
-        for column in 0..mask.columns as i64 {
-            if !mask.get(column, row) {
-                continue;
-            }
-            let mut step = |from: (i64, i64), to: (i64, i64)| steps.entry(from).or_default().push(to);
-            if !mask.get(column, row - 1) {
-                step((column, row), (column + 1, row));
-            }
-            if !mask.get(column + 1, row) {
-                step((column + 1, row), (column + 1, row + 1));
-            }
-            if !mask.get(column, row + 1) {
-                step((column + 1, row + 1), (column, row + 1));
-            }
-            if !mask.get(column - 1, row) {
-                step((column, row + 1), (column, row));
-            }
-        }
-    }
-    let mut starts: Vec<(i64, i64)> = steps.keys().copied().collect();
-    starts.sort();
-    let mut rings = Vec::new();
-    for start in starts {
-        while steps.get(&start).is_some_and(|to| !to.is_empty()) {
-            let mut ring = vec![start];
-            let (mut at, mut came) = (start, (0, 0));
-            loop {
-                let choices = steps.get_mut(&at).expect("a border closes");
-                // Where two cells touch by a corner two borders cross:
-                // turn left, which keeps each cell's border its own.
-                let pick = (0..choices.len())
-                    .max_by_key(|&n| {
-                        let go = (choices[n].0 - at.0, choices[n].1 - at.1);
-                        came.0 * go.1 - came.1 * go.0
-                    })
-                    .expect("a border closes");
-                let next = choices.swap_remove(pick);
-                came = (next.0 - at.0, next.1 - at.1);
-                at = next;
-                if at == start {
-                    break;
-                }
-                ring.push(at);
-            }
-            rings.push(ring);
-        }
-    }
-    rings
-}
-
 /// The mask's outlines as paved areas: each outer line with the holes
 /// inside it.
 fn traced(grid: &Grid, mask: &Mask, tolerance: f64) -> Vec<Pavement> {
-    let rings: Vec<Vec<[f64; 2]>> = borders(mask)
+    let rings: Vec<Vec<[f64; 2]>> = airport::borders(mask.columns, mask.rows, |c, r| mask.get(c, r))
         .into_iter()
         .map(|ring| {
             // The middles of the border's steps: a staircase at 45
@@ -1178,6 +1119,10 @@ mod tests {
         // The first string is the northernmost row.
         let cells = rows.iter().rev().flat_map(|row| row.chars().map(|c| c == '#')).collect();
         Mask { columns: rows[0].len(), rows: rows.len(), cells }
+    }
+
+    fn borders(mask: &Mask) -> Vec<Vec<(i64, i64)>> {
+        airport::borders(mask.columns, mask.rows, |c, r| mask.get(c, r))
     }
 
     #[test]

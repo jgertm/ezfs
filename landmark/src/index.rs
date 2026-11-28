@@ -105,6 +105,21 @@ pub struct Level {
     /// changes at that address.
     pub digest: String,
     pub triangles: u64,
+    /// What an airport lays on the ground at this level, drawn with it:
+    /// `landmark_paving`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pavement: Option<Paved>,
+}
+
+/// A level's pavement: where its file is served, its size, its digest
+/// as a level's, and how many triangles it has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Paved {
+    pub path: String,
+    pub bytes: u64,
+    pub inflated: u64,
+    pub digest: String,
+    pub triangles: u64,
 }
 
 /// The lights a landmark has: a `lights::Set`, JSON.
@@ -555,7 +570,7 @@ mod tests {
             lights: None,
             levels: [0.1, 0.4, 1.6, 6.4, 25.6]
                 .iter()
-                .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0 })
+                .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0, pavement: None })
                 .collect(),
         }
     }

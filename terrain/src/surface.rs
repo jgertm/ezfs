@@ -13,7 +13,7 @@ pub trait Surface {
     /// diagonal from its south-west corner to its north-east
     /// (`render::terrain::indices`), so that what the wheels stand on is
     /// the ground drawn and what is laid on it (an airport's pavement,
-    /// `landmark::paving`). Points outside the tile take the value at
+    /// `landmark_paving`). Points outside the tile take the value at
     /// the nearest edge.
     ///
     /// The page's triangles are flat in earth-centred axes and these are

@@ -39,6 +39,8 @@
 //! `runways`, `elevation` and
 //! `reference` hold nothing of OpenStreetMap's but `runways[].mapped`.
 
+use std::collections::HashMap;
+
 use glam::{DVec2, DVec3};
 use serde::{Deserialize, Serialize};
 
@@ -448,6 +450,66 @@ impl Line {
     pub fn reversed(&self) -> Line {
         Line { start: self.at(self.length, 0.0), along: -self.along, right: -self.right, length: self.length }
     }
+}
+
+/// The outlines of the set cells of a grid of `columns` by `rows`
+/// (`get` says which are set; any outside it are not), in cells from its
+/// south-west corner: closed lines along the cells' sides with the set
+/// cells on their left, so outer edges run anticlockwise and holes
+/// clockwise.
+pub fn borders(columns: usize, rows: usize, get: impl Fn(i64, i64) -> bool) -> Vec<Vec<(i64, i64)>> {
+    // Each side of a set cell that faces an unset one, as a step from
+    // one corner to the next with the cell on its left.
+    let mut steps: HashMap<(i64, i64), Vec<(i64, i64)>> = HashMap::new();
+    for row in 0..rows as i64 {
+        for column in 0..columns as i64 {
+            if !get(column, row) {
+                continue;
+            }
+            let mut step = |from: (i64, i64), to: (i64, i64)| steps.entry(from).or_default().push(to);
+            if !get(column, row - 1) {
+                step((column, row), (column + 1, row));
+            }
+            if !get(column + 1, row) {
+                step((column + 1, row), (column + 1, row + 1));
+            }
+            if !get(column, row + 1) {
+                step((column + 1, row + 1), (column, row + 1));
+            }
+            if !get(column - 1, row) {
+                step((column, row + 1), (column, row));
+            }
+        }
+    }
+    let mut starts: Vec<(i64, i64)> = steps.keys().copied().collect();
+    starts.sort();
+    let mut rings = Vec::new();
+    for start in starts {
+        while steps.get(&start).is_some_and(|to| !to.is_empty()) {
+            let mut ring = vec![start];
+            let (mut at, mut came) = (start, (0, 0));
+            loop {
+                let choices = steps.get_mut(&at).expect("a border closes");
+                // Where two cells touch by a corner two borders cross:
+                // turn left, which keeps each cell's border its own.
+                let pick = (0..choices.len())
+                    .max_by_key(|&n| {
+                        let go = (choices[n].0 - at.0, choices[n].1 - at.1);
+                        came.0 * go.1 - came.1 * go.0
+                    })
+                    .expect("a border closes");
+                let next = choices.swap_remove(pick);
+                came = (next.0 - at.0, next.1 - at.1);
+                at = next;
+                if at == start {
+                    break;
+                }
+                ring.push(at);
+            }
+            rings.push(ring);
+        }
+    }
+    rings
 }
 
 /// A closed line with the points left out that lie within `tolerance`

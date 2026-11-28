@@ -48,6 +48,7 @@ fn main() -> Result<(), String> {
             inflated: model.inflated_size() as u64,
             digest: index::digest(&bytes),
             triangles: mesh.indices.len() as u64 / 3,
+            pavement: None,
         };
         Ok((level, mesh))
     })

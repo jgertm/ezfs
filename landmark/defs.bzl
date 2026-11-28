@@ -548,19 +548,26 @@ def _aerodrome_impl(ctx):
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
     args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    pavings = []
+    if ctx.attr.terrain:
+        pavings = [ctx.actions.declare_file("%s.%d.pav" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+        args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+        args.add("--leaf-level", ctx.attr.leaf_level)
+        args.add_joined("--pavement-out", pavings, join_with = ",")
+        args.add_joined("--pavement-path", [paving.short_path for paving in pavings], join_with = ",")
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [ctx.file.airport],
-        outputs = [plan, entry, pavement, lights, runways] + meshes,
+        inputs = [ctx.file.airport] + ctx.files.terrain,
+        outputs = [plan, entry, pavement, lights, runways] + meshes + pavings,
         mnemonic = "Aerodrome",
         progress_message = "Making %{label}",
     )
     ownership = _ownership(ctx, plan, "airport")
     return [
-        DefaultInfo(files = depset(meshes + [runways, lights])),
+        DefaultInfo(files = depset(meshes + pavings + [runways, lights])),
         OutputGroupInfo(ownership = depset([ownership]), plan = depset([plan]), entry = depset([entry]), runways = depset([runways]), pavement = depset([pavement]), lights = depset([lights])),
-        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [lights]),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + pavings + [lights]),
     ]
 
 aerodrome = rule(
@@ -582,6 +589,8 @@ which `road_tiles` cuts into the tiles of roads, where the terrain's shader draw
             default = ["0.1", "0.4", "1.6", "6.4", "25.6"],
             doc = "How far each level of detail may be from the finest, m, finest first.",
         ),
+        "terrain": attr.label(doc = "The terrain set (`terrain_tiles`) the page draws the airport on: its pavement is laid on its finest ground, `<name>.<level>.pav` (landmark/src/paving.rs)."),
+        "leaf_level": attr.int(doc = "The terrain set's finest level."),
         "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
     },
 )

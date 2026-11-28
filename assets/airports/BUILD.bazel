@@ -7,6 +7,7 @@ airport_landmark(
     name = "kpao",
     ident = "PAO",
     lidar = "@noaa_lidar//:sf_bay_2025_palo_alto",
+    paved_as_mesh = True,
     survey = "sf_bay_2025",
 )
 
@@ -80,7 +81,6 @@ rust_test(
     name = "kpao_model_test",
     size = "small",
     srcs = ["kpao_model_test.rs"],
-    aliases = {"//assets/roads:built": "roads_built"},
     data = [
         ":kpao_airport",
         ":kpao_pavement",
@@ -89,16 +89,13 @@ rust_test(
         "//assets/aircraft/c172sp:flight",
         "//assets/geoid:egm2008",
         "//assets/landmarks",
-        "//assets/roads",
         "//assets/terrain",
     ],
     edition = "2024",
     deps = [
-        "//assets/roads:built",
         "//assets/terrain:built",
         "//geodesy",
         "//landmark",
-        "//road",
         "//session",
         "//sim",
         "//terrain",
@@ -106,26 +103,24 @@ rust_test(
     ],
 )
 
-# The pavement and paint in the tiles of roads, read as the shader reads
-# them, against the description they were cut from.
+# The pavement and paint as meshes laid on the ground, each level held to
+# the ground, the description and the terrain drawn under it.
 rust_test(
-    name = "kpao_pavement_test",
+    name = "kpao_paving_test",
     size = "small",
-    # Its point checks run on every core.
-    # Its pools have the threads its tag gives it (laps::parallel).
-    env = {"FLIGHTSIM_THREADS": "8"},
-    tags = ["cpu:8"],
-    srcs = ["kpao_pavement_test.rs"],
+    srcs = ["kpao_paving_test.rs"],
     data = [
+        ":kpao",
+        ":kpao_airport",
         ":kpao_pavement",
-        "//assets/roads",
+        "//assets/terrain:bay_area",
     ],
     edition = "2024",
     deps = [
-        "//assets/roads:built",
+        "//geodesy",
         "//landmark",
-        "//laps",
-        "//road",
+        "//landmark:ground",
+        "//landmark:paving",
         "//terrain",
         "@crates//:glam",
     ],

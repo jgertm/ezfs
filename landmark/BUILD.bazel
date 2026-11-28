@@ -3,7 +3,17 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 rust_library(
     name = "landmark",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = [
+            "src/ground.rs",
+            "src/paving.rs",
+        ],
+    ),
+    # The terrain's format alone: what reads the ground is `:ground`, so
+    # that a change to how heights are read reruns only the tools that
+    # read them, not every survey.
+    aliases = {"//terrain:format": "terrain"},
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
@@ -12,7 +22,7 @@ rust_library(
         "//lights",
         "//road",
         "//scene",
-        "//terrain",
+        "//terrain:format",
         "@crates//:earcutr",
         "@crates//:glam",
         "@crates//:miniz_oxide",
@@ -20,6 +30,47 @@ rust_library(
         "@crates//:serde_json",
         "@crates//:sha2",
     ],
+)
+
+# The ground as the page draws it, read from a built terrain set: for
+# the tools that lay things on it (a girder bridge's ends, the bridges
+# of the map, an airport's pavement).
+rust_library(
+    name = "ground",
+    srcs = ["src/ground.rs"],
+    crate_name = "landmark_ground",
+    crate_root = "src/ground.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//terrain"],
+)
+
+# An airport's pavement and paint as meshes laid on that ground: made by
+# `modeller airport`, read by the page.
+rust_library(
+    name = "paving",
+    srcs = ["src/paving.rs"],
+    crate_name = "landmark_paving",
+    crate_root = "src/paving.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":ground",
+        ":landmark",
+        "//geodesy",
+        "//laps",
+        "//terrain",
+        "@crates//:earcutr",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+    ],
+)
+
+rust_test(
+    name = "paving_test",
+    size = "small",
+    crate = ":paving",
+    edition = "2024",
 )
 
 rust_test(

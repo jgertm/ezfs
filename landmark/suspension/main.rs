@@ -545,6 +545,7 @@ fn finish(
             inflated: model.inflated_size() as u64,
             digest: index::digest(&bytes),
             triangles: tris.indices.len() as u64 / 3,
+            pavement: None,
         };
         Ok((level, tris))
     })

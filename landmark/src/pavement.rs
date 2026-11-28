@@ -1,23 +1,16 @@
 //! What an airport lays on the ground: its paved areas and the marks of
 //! paint on them, as flat shapes in its plan (`crate::plan`).
 //! `<name>.pavement.json`, written by `modeller` from the airport's
-//! plan (`crate::aerodrome::pavement`), and read by `paver`, which cuts
-//! it into the tiles of roads with the network (`road::tile`), and by
-//! the tests.
+//! plan (`crate::aerodrome::pavement`), and read by `landmark_paving`,
+//! which lays it on the ground as meshes, by `paver`, which cuts it into
+//! the tiles of roads with the network (`road::tile`), and by the tests.
 //!
-//! # Why not a mesh
+//! # Drawn as a mesh
 //!
-//! A runway is not a thing that stands on the terrain; it is what the
-//! terrain is made of there. The ground the page draws is a terrain
-//! tile of whatever level of detail the distance asks for, and the
-//! wheels roll on the finest tile loaded (README, "Terrain in the
-//! simulator"). A mesh of pavement laid over that would have to match
-//! every level's surface to the millimetre or float, sink and flicker.
-//! So pavement is drawn as roads are: the terrain's own shader asks,
-//! for each pixel of ground, what the tile of roads has there
-//! (`render/shaders/roads.wgsl`). The pavement is then on the drawn
-//! ground at every level of detail by construction, it is the surface
-//! the wheels are on, and it costs no triangles.
+//! An airport whose landmark is paved as a mesh has this laid on the
+//! ground by `landmark_paving` and drawn with the landmark; the rest
+//! still have it cut into the tiles of roads by `paver`. README,
+//! "Airports".
 //!
 //! # Shapes
 //!

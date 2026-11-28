@@ -72,7 +72,6 @@ DEPS = [
     "//lights",
     "//mapfile",
     "//road",
-    "//terrain",
     "//tiler:source",
     "@crates//:clap",
     "@crates//:csv",
@@ -93,7 +92,7 @@ DEPS = [
         edition = "2024",
         rustc_flags = CHECKED + ["--cfg=tool_" + tool],
         visibility = ["//visibility:public"],
-        deps = DEPS + (["//landmark/mast/description"] if tool in ["obstacles", "masts"] else []),
+        deps = DEPS + (["//landmark/mast/description"] if tool in ["obstacles", "masts"] else []) + (["//landmark:ground"] if tool == "spans" else []),
     )
     for tool, files in TOOLS.items()
 ]
@@ -105,7 +104,7 @@ rust_binary(
     edition = "2024",
     rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
     visibility = ["//visibility:public"],
-    deps = DEPS + ["//landmark/mast/description"],
+    deps = DEPS + ["//landmark/mast/description", "//landmark:ground"],
 )
 
 rust_test(

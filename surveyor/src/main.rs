@@ -791,7 +791,7 @@ fn run(command: Command) -> Result<(), String> {
         Command::Spans { bounds: edges, jurisdiction, terrain, leaf_level, inventory, year, geoid18, survey, step, landmark, profile, cable_spans, out, osm: map, lidar } => {
             let taken: Vec<i64> = landmark.iter().map(|path| Ok(Bridge::from_json(&read(path)?)?.sources.osm.ways)).collect::<Result<Vec<_>, String>>()?.concat();
             let region = bounds(&edges)?;
-            let ground = landmark::ground::Ground::new(&terrain, leaf_level)?;
+            let ground = landmark_ground::Ground::new(&terrain, leaf_level)?;
             let given = spans::Given {
                 osm: &map,
                 snapshot: mapfile::snapshot_date(&map)?,

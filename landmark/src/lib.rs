@@ -32,7 +32,6 @@ pub mod bridge;
 pub mod bridges;
 pub mod faa;
 pub mod girder;
-pub mod ground;
 pub mod index;
 pub mod mesh;
 pub mod nbi;

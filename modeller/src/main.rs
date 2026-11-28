@@ -98,6 +98,19 @@ enum Command {
         out: Vec<PathBuf>,
         #[arg(long, value_delimiter = ',', required = true)]
         path: Vec<String>,
+        /// The block directories of the terrain set the page draws the
+        /// airport on, and its finest level: the pavement is laid on its
+        /// ground (`landmark_paving`).
+        #[arg(long, value_delimiter = ',')]
+        terrain: Vec<PathBuf>,
+        #[arg(long, requires = "terrain")]
+        leaf_level: Option<u8>,
+        /// Where to write each level's pavement, in the tolerances'
+        /// order, and where each will be served.
+        #[arg(long, value_delimiter = ',', requires = "terrain")]
+        pavement_out: Vec<PathBuf>,
+        #[arg(long, value_delimiter = ',', requires = "terrain")]
+        pavement_path: Vec<String>,
     },
     #[cfg(tool_buildings)]
     /// A block's buildings filed into the tree the page draws them from.
@@ -213,7 +226,7 @@ fn run(command: Command) -> Result<(), String> {
             // draws, at the finest level of the terrain there.
             let ends = match leaf_level {
                 Some(leaf) => {
-                    let ground = landmark::ground::Ground::new(&terrain, leaf)?;
+                    let ground = landmark_ground::Ground::new(&terrain, leaf)?;
                     let at = |station: f64| -> Result<girder::Sourced<f64>, String> {
                         let g = geodesy::from_ecef(bridge.frame(station).position);
                         let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
@@ -251,6 +264,7 @@ fn run(command: Command) -> Result<(), String> {
                     inflated: model.inflated_size() as u64,
                     digest: index::digest(&bytes),
                     triangles: mesh.indices.len() as u64 / 3,
+                    pavement: None,
                 });
                 finest.get_or_insert(mesh);
             }
@@ -276,7 +290,7 @@ fn run(command: Command) -> Result<(), String> {
             )
         }
         #[cfg(tool_landmarks)]
-        Command::Airport { airport, plan, entry, pavement, lights, lights_path, runways, tolerances, out, path } => {
+        Command::Airport { airport, plan, entry, pavement, lights, lights_path, runways, tolerances, out, path, terrain, leaf_level, pavement_out, pavement_path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
             }
@@ -302,9 +316,44 @@ fn run(command: Command) -> Result<(), String> {
                     runways: airport.runways.iter().map(|r| session::airport::Runway { width: r.width, ends: [end(&r.ends[0]), end(&r.ends[1])] }).collect(),
                 },
             )?;
+            // What it lays on the ground, at each level, on the ground
+            // the page draws.
+            let pavings = match leaf_level {
+                Some(leaf) => {
+                    if pavement_out.len() != tolerances.len() || pavement_path.len() != tolerances.len() {
+                        return Err("as many --pavement-out and --pavement-path as --tolerances".into());
+                    }
+                    let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf)?;
+                    let pavings = landmark_paving::pave(&paved, &ground, &tolerances)?;
+                    let mut written = Vec::new();
+                    for ((paving, out), path) in pavings.iter().zip(&pavement_out).zip(pavement_path) {
+                        let bytes = paving.encode();
+                        fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+                        eprintln!(
+                            "pavement at {} m: {} triangles, {} vertices in {} chunks, {:.3} m above the finest ground at most, {} bytes",
+                            paving.tolerance,
+                            paving.triangles(),
+                            paving.chunks.iter().map(|c| c.vertices.len()).sum::<usize>(),
+                            paving.chunks.len(),
+                            paving.error,
+                            bytes.len()
+                        );
+                        written.push(Some(index::Paved {
+                            path,
+                            bytes: bytes.len() as u64,
+                            inflated: paving.inflated_size() as u64,
+                            digest: index::digest(&bytes),
+                            triangles: paving.triangles() as u64,
+                        }));
+                    }
+                    laps::lap("pavement written");
+                    written
+                }
+                None => vec![None; tolerances.len()],
+            };
             let mut levels = Vec::new();
             let mut finest = None;
-            for ((&tolerance, out), path) in tolerances.iter().zip(&out).zip(path) {
+            for (((&tolerance, out), path), paving) in tolerances.iter().zip(&out).zip(path).zip(pavings) {
                 let model = landmark::occlusion::bake(&aerodrome::model(&airport, &made, tolerance)?);
                 let bytes = model.encode();
                 fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -316,6 +365,7 @@ fn run(command: Command) -> Result<(), String> {
                     inflated: model.inflated_size() as u64,
                     digest: index::digest(&bytes),
                     triangles: mesh.indices.len() as u64 / 3,
+                    pavement: paving,
                 });
                 finest.get_or_insert(mesh);
             }

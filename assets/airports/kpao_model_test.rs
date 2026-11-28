@@ -9,7 +9,6 @@ use std::cell::RefCell;
 use std::fs;
 
 use built::index;
-use roads_built as roads;
 use glam::{DVec2, DVec3};
 use landmark::aerodrome::{Plan, character};
 use landmark::airport::{Airport, RoofKind};
@@ -21,7 +20,7 @@ use landmark::pavement::{Mark, Pavement, kind};
 use session::flight::Flight;
 use session::pilot::{self, FRAME, Wanted, World};
 use sim::{Aircraft, Earth};
-use terrain::{Geoid, TileId, Tiles};
+use terrain::{Geoid, Tiles};
 
 fn read(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -430,10 +429,9 @@ impl Ground {
 fn a_172_rolls_the_length_of_the_runway_on_pavement() {
     // From the page's own start, with the page's own frame step and
     // keys, over the terrain as built: the ground under each wheel is
-    // the finest tile there, which is the ground the pavement is drawn
-    // on (`landmark::pavement`). So a wheel is on the drawn runway
-    // exactly when its place is paved in the finest tile of roads there,
-    // which is what the terrain's shader draws.
+    // the finest tile there, which the finest level of the pavement's
+    // mesh lies on exactly (`landmark_paving`). So a wheel is on the
+    // drawn runway exactly when its place is paved in the description.
     let (airport, pavement) = (airport(), pavement());
     let aircraft = Aircraft::from_json(&read("assets/aircraft/c172sp/flight.json")).unwrap();
     let site = session::airport::Airport::from_json(&read("assets/airports/kpao.runways.json")).unwrap().site("31").unwrap();
@@ -445,13 +443,10 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
     // The start is on the published line, 30 m from the end of 31.
     let runway = airport.runways[0].line().reversed();
     let place = |flight: &Flight| runway.of(pavement.plan_of(flight.state.pos));
-    let tiles = RefCell::new(std::collections::HashMap::new());
-    let paved = |wheel: DVec3| {
-        let at = geodesy::from_ecef(wheel);
-        let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
-        let id = TileId::containing(13, lat, lon);
-        tiles.borrow_mut().entry(id).or_insert_with(|| roads::tile(id).expect("a tile of roads under the runway")).paved(lat, lon)
-    };
+    // What is paved where a wheel is: the description, which the finest
+    // level of the pavement's mesh is cut from exactly and lies on the
+    // finest ground exactly (`kpao_paving_test`).
+    let paved = |wheel: DVec3| pavement.paved(pavement.plan_of(wheel));
     let mut flight = pilot::wait(&world, Flight::on_runway(&aircraft, &earth, &site), 3.0);
     let (station, offset) = place(&flight);
     // Its parking brake holds it there.
@@ -486,7 +481,7 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
         // runway's at that: within its 70 ft.
         for wheel in wheels_at(&flight) {
             let p = pavement.plan_of(wheel);
-            assert_eq!(paved(wheel), Some(road::Surface::Asphalt), "a wheel off the pavement {station:.0} m along, {offset:.2} m off the line");
+            assert_eq!(paved(wheel), Some(kind::ASPHALT), "a wheel off the pavement {station:.0} m along, {offset:.2} m off the line");
             assert!(runway.of(p).1.abs() < airport.runways[0].width / 2.0);
         }
         let braking = rolled > 744.0 - 200.0;
@@ -509,7 +504,7 @@ fn a_172_rolls_the_length_of_the_runway_on_pavement() {
     // the runway's length.
     assert!((600.0..744.0).contains(&rolled), "stopped {rolled:.1} m along");
     // Past the end there is grass again by the far end of the pad.
-    assert_eq!(paved(pavement.plan.on_ellipsoid(runway.at(744.0 + 120.0, 0.0), pavement.height)), None);
+    assert_eq!(pavement.paved(runway.at(744.0 + 120.0, 0.0)), None);
 }
 
 #[test]
