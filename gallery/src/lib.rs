@@ -133,6 +133,31 @@ pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Pic
     })
 }
 
+/// Sets another scene in the page that `draw` loaded and takes its
+/// picture as `draw` does. A scene the page will not set in place
+/// (another aircraft: `rescene` in app/src/lib.rs says which) is loaded
+/// as a page of its own.
+pub fn draw_next(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Picture> {
+    let start = Instant::now();
+    match chrome.evaluate(&format!("window.flightsimScene({query:?})")) {
+        Ok(_) => {}
+        Err(e) if e.to_string().contains("another aircraft") || e.to_string().contains("another way of drawing") => return draw(chrome, server, query),
+        Err(e) => return Err(e),
+    }
+    let stats = chrome.wait_for("document.body?.dataset.stats", chrome.patience())?;
+    let settled = start.elapsed().as_secs_f64();
+    let counts = serde_json::from_str(stats.as_str().unwrap_or("")).map_err(io::Error::other)?;
+    // Two more frames: the one that reported is on screen.
+    chrome.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")?;
+    let png = chrome.screenshot()?;
+    Ok(Picture {
+        png,
+        counts,
+        seconds: start.elapsed().as_secs_f64(),
+        phases: vec![("the scene set in the page until settled", settled), ("two frames and the screenshot", start.elapsed().as_secs_f64() - settled)],
+    })
+}
+
 /// Run before the page's own scripts: a promise that the page keeps
 /// when it says its frames are there to be asked for (`driven`,
 /// app/src/start.rs).
@@ -586,7 +611,8 @@ pub struct Record {
     pub height: u32,
     pub triangles: u64,
     pub draw_calls: u32,
-    /// Render targets and meshes held on the GPU, MiB.
+    /// The render targets, and the meshes and tables the frame is drawn
+    /// from, MiB (`render::Stats::drawn_bytes`).
     pub memory_mib: u64,
     /// Bytes of render target a frame's passes write between them.
     pub bytes_written: u64,

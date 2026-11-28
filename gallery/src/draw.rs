@@ -1,5 +1,11 @@
-//! Draws one scene: run by the rules in `defs.bzl`, and by hand to look
-//! at a view that is not in the gallery.
+//! Draws scenes, one after another in one page: run by the rules in
+//! `defs.bzl`, and by hand to look at a view that is not in the gallery.
+//!
+//! The first scene loads the page. Each one after it is set in the
+//! page that is loaded (`window.flightsimScene`, app/src/lib.rs), which
+//! keeps Chrome, the wasm and the renderer and lets go of everything
+//! the scene before it loaded that this one does not use: a quarter of
+//! the time, and the same picture and counts as in a page of its own.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -13,16 +19,17 @@ enum Renderer {
     Gpu,
 }
 
-/// Draw one scene in headless Chrome and save its picture.
+/// Draw scenes in headless Chrome and save their pictures.
 #[derive(Parser)]
 struct Cli {
     /// The dev server's executable, with its runfiles beside it.
     #[arg(long)]
     server: PathBuf,
 
-    /// The page's query string, from its `?` on: see app/src/start.rs.
-    #[arg(long)]
-    query: String,
+    /// A scene: the page's query string, from its `?` on (see
+    /// app/src/start.rs). Once for each scene, with an `--out` each.
+    #[arg(long, required = true)]
+    query: Vec<String>,
 
     /// What draws: SwiftShader on the CPU, here, or the GPU, which is
     /// only on the GPU worker. The build gives `--//gallery:renderer`.
@@ -37,18 +44,18 @@ struct Cli {
     #[arg(long, default_value_t = 720)]
     height: u32,
 
-    /// Where to write the PNG.
-    #[arg(long)]
-    out: PathBuf,
+    /// Where to write each scene's PNG, in the scenes' order.
+    #[arg(long, required = true)]
+    out: Vec<PathBuf>,
 
-    /// Where to write what drawing took and what drew it: a
-    /// `gallery::Drawn` as JSON.
+    /// Where to write what drawing each scene took and what drew it, a
+    /// `gallery::Drawn` as JSON: for every scene or for none.
     #[arg(long)]
-    counts: Option<PathBuf>,
+    counts: Vec<PathBuf>,
 
-    /// Load the scene a second time under Chrome's sampling profiler and
-    /// print the functions the page's CPU time went to: for finding
-    /// what makes a scene slow to load.
+    /// Load the first scene under Chrome's sampling profiler and print
+    /// the functions the page's CPU time went to: for finding what
+    /// makes a scene slow to load.
     #[arg(long)]
     profile: bool,
 }
@@ -60,6 +67,9 @@ fn flat(png: &[u8]) -> bool {
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
+    if cli.out.len() != cli.query.len() || !(cli.counts.is_empty() || cli.counts.len() == cli.query.len()) {
+        return Err(io::Error::other("an --out for each --query, and a --counts for each or for none"));
+    }
     let renderer = match cli.renderer {
         Renderer::Software => browser::Renderer::Software,
         Renderer::Gpu => browser::Renderer::Gpu,
@@ -77,17 +87,8 @@ fn main() -> io::Result<()> {
         chrome.devtools("Profiler.setSamplingInterval", serde_json::json!({"interval": 1000}))?;
         chrome.devtools("Profiler.start", serde_json::json!({}))?;
     }
-    let picture = gallery::draw(&mut chrome, &server, &cli.query)?;
+    let picture = gallery::draw(&mut chrome, &server, &cli.query[0])?;
     let profile = if cli.profile { Some(chrome.devtools("Profiler.stop", serde_json::json!({}))?) } else { None };
-    // A picture of one colour is no picture, and must not become an
-    // output: it fails here, with what Chrome and the page said.
-    if flat(&picture.png) {
-        let said: Vec<&String> = gallery::problems(&chrome);
-        return Err(io::Error::other(format!(
-            "the picture is all of one colour. The page reported: {said:#?}\nphases: {:?}\ncounts: {:?}",
-            picture.phases, picture.counts
-        )));
-    }
     if let Some(profile) = profile {
         eprintln!("the load: {:?}", picture.phases);
         let mut by_name: std::collections::BTreeMap<String, u64> = Default::default();
@@ -107,32 +108,51 @@ fn main() -> io::Result<()> {
             eprintln!("  {hits:>6} ms {}", name.chars().take(110).collect::<String>());
         }
     }
-    let problems = gallery::problems(&chrome);
-    if !problems.is_empty() {
-        return Err(io::Error::other(format!("the page reported: {problems:#?}")));
-    }
-    fs::write(&cli.out, &picture.png)?;
-    let counts = &picture.counts;
     let drawn_on = gallery::DrawnOn::new(renderer, &gpu);
-    if let Some(file) = &cli.counts {
+    let first = [("server", served), ("Chrome until DevTools answers", launched)];
+    save(&cli, 0, &picture, &chrome, &drawn_on, &first)?;
+    for scene in 1..cli.query.len() {
+        let picture = gallery::draw_next(&mut chrome, &server, &cli.query[scene])?;
+        save(&cli, scene, &picture, &chrome, &drawn_on, &[])?;
+    }
+    Ok(())
+}
+
+/// Checks a scene's picture and writes it and its counts where the
+/// command line says the scene's go.
+fn save(cli: &Cli, scene: usize, picture: &gallery::Picture, chrome: &browser::Chrome, drawn_on: &gallery::DrawnOn, before: &[(&'static str, f64)]) -> io::Result<()> {
+    let query = &cli.query[scene];
+    // A picture of one colour is no picture, and must not become an
+    // output: it fails here, with what Chrome and the page said.
+    if flat(&picture.png) {
+        let said: Vec<&String> = gallery::problems(chrome);
+        return Err(io::Error::other(format!(
+            "{query}: the picture is all of one colour. The page reported: {said:#?}\nphases: {:?}\ncounts: {:?}",
+            picture.phases, picture.counts
+        )));
+    }
+    let problems = gallery::problems(chrome);
+    if !problems.is_empty() {
+        return Err(io::Error::other(format!("{query}: the page reported: {problems:#?}")));
+    }
+    fs::write(&cli.out[scene], &picture.png)?;
+    let counts = &picture.counts;
+    if let Some(file) = cli.counts.get(scene) {
         // Nothing that varies from run to run goes in here: the file is
         // a build output.
         let drawn = gallery::Drawn { counts: counts.clone(), drawn_on: drawn_on.clone() };
         fs::write(file, format!("{}\n", serde_json::to_string_pretty(&drawn)?))?;
     }
     println!(
-        "{:.1} s, {}k triangles, {} draws, {} MiB, {}, on {drawn_on}",
+        "{}: {:.1} s, {}k triangles, {} draws, {} MiB, {}, on {drawn_on}",
+        cli.out[scene].display(),
         picture.seconds,
         counts.triangles() / 1000,
         counts.draw_calls(),
         counts.memory_mib,
         counts.backend
     );
-    let phases: Vec<String> = [("server", served), ("Chrome until DevTools answers", launched)]
-        .into_iter()
-        .chain(picture.phases.iter().copied())
-        .map(|(name, seconds)| format!("{name} {seconds:.2} s"))
-        .collect();
-    println!("{}", phases.join(", "));
+    let phases: Vec<String> = before.iter().copied().chain(picture.phases.iter().copied()).map(|(name, seconds)| format!("{name} {seconds:.2} s")).collect();
+    println!("  {}", phases.join(", "));
     Ok(())
 }

@@ -2,14 +2,14 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
-    "driver": "NVIDIA 595.84.0.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
+    "driver": "NVIDIA 595.58.3.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 852303,
+  "triangles": 846101,
   "draw_calls": 207,
-  "memory_mib": 363,
+  "memory_mib": 224,
   "bytes_written": 133900292,
   "overdraw": 1.283,
   "fragment_operations": 15166817457,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 201,
-      "triangles": 852297,
+      "triangles": 846095,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600

@@ -3366,6 +3366,37 @@ impl Renderer {
         self.tiles.len()
     }
 
+    /// `Stats::drawn_bytes` for a view.
+    fn drawn_bytes(&self, view: &View, tile_vertex_bytes: u64) -> u64 {
+        use std::collections::BTreeSet;
+        let tiles: BTreeSet<u64> = view.terrain.iter().map(|draw| draw.key).filter(|key| self.tiles.contains_key(key)).collect();
+        let tables: BTreeSet<u64> = view.terrain.iter().filter_map(|draw| draw.roads.map(|roads| roads.key)).collect();
+        let landmarks: BTreeSet<u64> = view.landmarks.iter().chain(&view.casters).copied().collect();
+        let bridges: BTreeSet<u64> = view.bridges.iter().copied().collect();
+        let slot = crate::bridges::SLOT_BYTES;
+        held_bytes(&self.targets.held)
+            + held_bytes(&self.tables.held)
+            + self.aircraft.vertex_bytes
+            + self.aircraft.index_bytes
+            + self.stars.size()
+            + self.tile_index_bytes
+            + tiles.len() as u64 * tile_vertex_bytes
+            + tables.iter().filter_map(|key| self.roads.get(key)).map(wgpu::Buffer::size).sum::<u64>()
+            + landmarks.iter().filter_map(|key| self.landmarks.get(key)).map(|l| l.vertices.size() + l.indices.size()).sum::<u64>()
+            + bridges
+                .iter()
+                .filter_map(|key| self.bridges.held.get(key))
+                .map(|held| {
+                    // Its vertices, its indices twice (as held, and as
+                    // drawn in the order of the frame), parts and lines.
+                    held.vertices.1 as u64 * slot[crate::bridges::VERTICES]
+                        + 2 * held.indices.1 as u64 * slot[crate::bridges::INDICES]
+                        + held.parts.1 as u64 * slot[crate::bridges::PARTS]
+                        + held.lines.1 as u64 * slot[crate::bridges::LINES]
+                })
+                .sum::<u64>()
+    }
+
     /// Draws a frame and reports the work it took. Nothing is drawn, and
     /// no passes are reported, when the surface is not ready.
     pub fn render(&mut self, view: &View) -> Stats {
@@ -3386,6 +3417,7 @@ impl Renderer {
                 + self.bridges.indices.size()
                 + self.bridges.drawn.size(),
             table_bytes: self.roads.values().map(wgpu::Buffer::size).sum(),
+            drawn_bytes: self.drawn_bytes(view, tile_vertex_bytes),
             gpu_frame_ms: None,
             metered: None,
             probed: None,

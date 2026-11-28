@@ -118,6 +118,26 @@ impl Bridges {
         out
     }
 
+    /// Lets go of every tile that was not used in `frame`: see `prune`
+    /// in lib.rs.
+    pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
+        self.on_gpu.retain(|&id, last| {
+            let keep = *last == frame;
+            if !keep {
+                renderer.drop_bridges(key(id));
+            }
+            keep
+        });
+        let children = &mut self.children;
+        self.meshes.retain(|&id, (_, last)| {
+            let keep = *last == frame;
+            if !keep {
+                children.remove(&id);
+            }
+            keep
+        });
+    }
+
     /// Hands the renderer the tiles to draw that it has not, notes what
     /// was used in `frame`, and lets go of what has not been for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, selection: &Selection, frame: u64) {

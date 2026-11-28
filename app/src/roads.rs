@@ -150,6 +150,18 @@ impl Roads {
         out
     }
 
+    /// Drops every table that was not drawn in `frame`: see `prune` in
+    /// lib.rs.
+    pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
+        self.held.retain(|&id, last| {
+            let keep = *last == frame;
+            if !keep {
+                renderer.drop_roads(terrain_view::key(id));
+            }
+            keep
+        });
+    }
+
     /// Hands the renderer the tables that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[TileId], frame: u64) {

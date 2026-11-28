@@ -2,14 +2,14 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002486)), NVIDIA-595.104.2.0)",
-    "driver": "NVIDIA 595.104.2.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
+    "driver": "NVIDIA 595.58.3.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 2101341,
   "draw_calls": 261,
-  "memory_mib": 440,
+  "memory_mib": 284,
   "bytes_written": 133900292,
   "overdraw": 1.277,
   "fragment_operations": 5377809892,

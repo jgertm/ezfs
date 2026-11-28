@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
-    "driver": "NVIDIA 595.84.0.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
+    "driver": "NVIDIA 595.58.3.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2194347,
+  "triangles": 2118723,
   "draw_calls": 254,
-  "memory_mib": 437,
+  "memory_mib": 272,
   "bytes_written": 133900292,
   "overdraw": 1.444,
   "fragment_operations": 5500341220,
-  "shadow_triangles": 67596,
+  "shadow_triangles": 30546,
   "shadow_draw_calls": 16,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 2,
-      "triangles": 17300,
+      "triangles": 4950,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 3,
-      "triangles": 17842,
+      "triangles": 5492,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 18286,
+      "triangles": 5936,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 232,
-      "triangles": 2126745,
+      "triangles": 2088171,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -293,7 +293,7 @@
       "operations": 1317,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1544.0
+      "work": 1543.0
     },
     {
       "name": "stars",

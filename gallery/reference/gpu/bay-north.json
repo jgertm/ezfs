@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
-    "driver": "NVIDIA 595.84.0.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-595.58.3.0)",
+    "driver": "NVIDIA 595.58.3.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2052561,
+  "triangles": 2010059,
   "draw_calls": 223,
-  "memory_mib": 416,
+  "memory_mib": 264,
   "bytes_written": 133900292,
-  "overdraw": 1.252,
-  "fragment_operations": 8395298788,
+  "overdraw": 1.251,
+  "fragment_operations": 8393824228,
   "shadow_triangles": 43145,
   "shadow_draw_calls": 13,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 204,
-      "triangles": 2009410,
+      "triangles": 1966908,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 60825600
@@ -292,8 +292,8 @@
       "pass": "scene",
       "operations": 1317,
       "texture_reads": 12,
-      "coverage": 0.008,
-      "work": 1607.0
+      "coverage": 0.007,
+      "work": 1608.0
     },
     {
       "name": "stars",

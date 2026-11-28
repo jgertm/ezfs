@@ -407,6 +407,11 @@ pub struct Stats {
     pub index_bytes: u64,
     /// Bytes of the tables of roads held.
     pub table_bytes: u64,
+    /// Bytes of what this frame is drawn from: the render targets, and
+    /// the meshes and tables of the tiles, landmarks and bridges the
+    /// view names, each once. What a scene's record counts: unlike what
+    /// is held, it is the same whatever the page showed before.
+    pub drawn_bytes: u64,
     /// GPU time from the start of the first pass to the end of the last,
     /// ms, in a frame that reports pass times. Not their sum: on a GPU
     /// that defers a pass's work the passes' times overlap.
@@ -426,6 +431,11 @@ impl Stats {
 
     pub fn triangles(&self) -> u64 {
         self.passes.iter().map(|pass| pass.triangles).sum()
+    }
+
+    /// What the frame was drawn from, bytes: see `drawn_bytes`.
+    pub fn drawn_bytes(&self) -> u64 {
+        self.drawn_bytes
     }
 
     /// Everything the renderer holds on the GPU that is counted, bytes.

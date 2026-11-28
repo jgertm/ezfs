@@ -41,8 +41,13 @@ types, including supersonic ones. Design for that.
 
 ## Running
 
-- `bazelisk test //...` runs everything. The first run downloads about
-  4 GB of source data.
+- `bazelisk test //...` runs everything, in about a minute when nothing
+  is cached but the data. The first run downloads about 4 GB of source
+  data.
+- One build or test runs at a time on this machine, whichever checkout
+  or agent starts it: `tools/bazel` queues `build`, `test` and
+  `coverage` on one lock and says whose build it waits for. Give a
+  `timeout` room for the wait, and do not go round the queue.
 - The gallery and the browser tests draw with the renderer of
   `--//gallery:renderer` (`--renderer`): `gpu`, the default, Chrome on an
   RTX 30-series card rented from vast.ai through Bazel's remote execution, or
@@ -76,9 +81,10 @@ types, including supersonic ones. Design for that.
   8765. Under ibazel the server process survives rebuilds, so restart it
   by hand after changing the server itself.
 - The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
-  page in a pinned headless Chrome, one cached build action per scene.
+  page in a pinned headless Chrome, eight scenes to a cached build
+  action, set one after another in one loaded page.
   `bazelisk test //gallery/...` compares them with the renderer's
-  references; `bazelisk build //gallery:<scene>` draws one to look at
+  references; `bazelisk build //gallery:<scene>` draws one's batch to look at
   (`bazel-bin/gallery/<scene>.png`); `bazelisk run //gallery:accept`
   accepts new references for the renderer of the flag. Look at the
   pictures after any rendering change.

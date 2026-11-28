@@ -194,9 +194,19 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
 
 The gallery is a set of scenes, each a place, a height, a heading and a
 time (UTC; `DATE` and `TIME` in `gallery/defs.bzl` unless it says)
-with the flight paused there, listed in `gallery/BUILD.bazel`. Each scene
-is drawn by a build action: the real page, in a real browser, on WebGPU.
-Bazel draws scenes side by side and draws again only what changed.
+with the flight paused there, listed in `gallery/BUILD.bazel`. Scenes
+are drawn by build actions: the real page, in a real browser, on WebGPU,
+eight scenes to an action (`BATCH` in `gallery/defs.bzl`). The first
+scene of a batch loads the page; each one after it is set in the page
+that is loaded (`window.flightsimScene`), which keeps Chrome, the wasm
+and the renderer and, once the scene is complete, lets go of whatever
+the scene before it loaded that this one does not use. A scene so set
+takes 1 to 5 s where a page of its own took 8.5 s, and its picture and
+its record are the same, byte for byte, as from a page of its own
+(checked over the whole gallery, 2026-11-28): a record counts the
+memory a frame is drawn from, not what the page happens to hold. The
+price is that a scene whose own description changes has its batch
+drawn again. Bazel draws batches side by side.
 
 ### Two renderers
 
@@ -991,6 +1001,18 @@ by turns on the same worker, and by the least of several runs' medians.
 JavaScript, read the console, take a screenshot. To update Chrome, change
 the version and checksum in `third_party/chrome/MODULE.bazel`; to update
 its libraries, rerun `third_party/chrome/resolve.py`.
+
+## One build at a time on a machine
+
+`tools/bazel` runs one `build`, `test` or `coverage` at a time on the
+machine, across every checkout and every agent: each waits on one lock
+(`~/.local/state/flightsim/queue/lock`) for the one before it, saying
+every 15 s whose it waits for, and then has the machine to itself. The
+tools and the tests use every core there is, so two builds at once
+each took twice as long, and tests timed out for it. Queries and `run`
+do not wait. A `timeout` around a build covers its wait in the queue.
+`FLIGHTSIM_NO_QUEUE=1` goes round it, for a person who knows the
+machine is theirs.
 
 ## Profiling the build
 

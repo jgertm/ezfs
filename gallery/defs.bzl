@@ -3,9 +3,9 @@
 A scene is a place, a height above the ground and a heading, with the
 flight paused there. Drawing one means starting the dev server and the
 pinned headless Chrome, loading the page at the scene's address and
-taking its picture: slow where Chrome draws on the CPU, so each scene is
-its own action. Bazel then draws scenes side by side, and draws again
-only those whose inputs changed.
+taking its picture. Scenes are drawn a batch to an action, in one
+loaded page (`gallery`, below): Bazel draws batches side by side, and
+draws again only those with a scene whose inputs changed.
 
 Beside each picture goes a record of what drawing it took, which a test
 holds to the gallery's budget: see `gallery/src/lib.rs`.
@@ -43,7 +43,8 @@ def budget(
       shadow_triangles: of those triangles, the ones drawn into the
         landmarks' shadow maps.
       shadow_draw_calls: of those draw calls, the same.
-      memory_mib: render targets and meshes held on the GPU, MiB.
+      memory_mib: the render targets, and the meshes and tables a frame
+        is drawn from, MiB.
       bytes_written: bytes of render target a frame's passes write.
       overdraw: how many times over the picture is shaded.
       fragment_operations: shader operations a frame runs.
@@ -72,6 +73,9 @@ def budget(
         fragment_work = fragment_work,
         gpu_ms = gpu_ms,
     )
+
+# How many scenes are drawn in one action, at most: see `gallery`.
+BATCH = 8
 
 # When a scene is, unless it says: a spring morning in California, the
 # sun in the south-east and 50 degrees up. Every scene is fixed in time,
@@ -186,37 +190,38 @@ def _query(s):
     return "?paused&bare&still&overdraw" + _place(s)
 
 def _picture_impl(ctx):
-    png, counts = ctx.outputs.png, ctx.outputs.counts
+    pngs, counts = ctx.outputs.pngs, ctx.outputs.counts
     server = ctx.attr._server[DefaultInfo].files_to_run
     renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
-    args.add("--query", ctx.attr.query)
     args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
-    args.add("--out", png)
-    args.add("--counts", counts)
+    for query, png, count in zip(ctx.attr.queries, pngs, counts):
+        args.add("--query", query)
+        args.add("--out", png)
+        args.add("--counts", count)
     ctx.actions.run(
         executable = ctx.executable._draw,
         arguments = [args],
         # The server comes with the site it serves among its runfiles.
         tools = [server],
-        outputs = [png, counts],
+        outputs = pngs + counts,
         # Each renderer has its own mnemonic, which .bazelrc gives its
         # own strategy: GallerySceneSoftware runs here, sandboxed, and
         # GallerySceneGpu only on the GPU worker. The renderer is on the
         # command line, so the two are different actions and never
         # stand in for each other in a cache.
         mnemonic = renderer.mnemonic,
-        progress_message = "Drawing %{label} (" + renderer.name + ")",
+        progress_message = "Drawing %{label}, " + str(len(pngs)) + " scenes (" + renderer.name + ")",
         # Chrome talks to the server over the loopback interface.
         execution_requirements = {"requires-network": "1"},
         # Chrome's software rasteriser uses several cores at once. A
         # remote action takes nothing here.
         resource_set = _resources if renderer.name == "software" else None,
     )
-    return [DefaultInfo(files = depset([png, counts]))]
+    return [DefaultInfo(files = depset(pngs + counts))]
 
 # What is held to the references: the gpu renderer.
 _REFERENCES_ONLY = select({
@@ -229,11 +234,12 @@ def _resources(_os, _inputs):
 
 _picture = rule(
     implementation = _picture_impl,
-    doc = "Draws a scene: its picture, and the counts of what drawing it took.",
+    doc = """Draws scenes, one after another in one page: each one's picture,
+    and the counts of what drawing it took.""",
     attrs = {
-        "png": attr.output(mandatory = True),
-        "counts": attr.output(mandatory = True),
-        "query": attr.string(mandatory = True),
+        "pngs": attr.output_list(mandatory = True),
+        "counts": attr.output_list(mandatory = True),
+        "queries": attr.string_list(mandatory = True),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
@@ -430,13 +436,7 @@ def gallery(name, scenes, budget):
       budget: a `budget(...)` value, which every scene is held to.
     """
 
-    def draw(picture, query):
-        _picture(
-            name = picture + "_drawn",
-            query = query,
-            png = picture + ".png",
-            counts = picture + ".counts.json",
-        )
+    def draw(picture):
         _record(
             name = picture + "_record",
             counts = picture + ".counts.json",
@@ -485,8 +485,31 @@ def gallery(name, scenes, budget):
 
         return of
 
+    # Scenes are drawn in batches, each batch one action: one Chrome and
+    # one loaded page, the scenes set in it one after another
+    # (gallery/src/draw.rs). A scene in a page of its own took 8.5 s on
+    # the GPU worker, of which starting Chrome, compiling the page and
+    # creating its pipelines were nearly half. The price is that a
+    # scene whose query changes has its batch drawn again, not itself
+    # alone; any change to the page draws every scene again either way.
+    # A batch is of one aircraft, which the page does not change in
+    # place, and of neighbours in the list, which are often of one
+    # place and share its terrain.
+    batches = []
     for s in scenes:
-        draw(s.name, _query(s))
+        if not batches or len(batches[-1]) == BATCH or batches[-1][0].aircraft != s.aircraft:
+            batches.append([])
+        batches[-1].append(s)
+    for n, batch in enumerate(batches):
+        _picture(
+            name = "%s_drawn_%d" % (name, n),
+            queries = [_query(s) for s in batch],
+            pngs = [s.name + ".png" for s in batch],
+            counts = [s.name + ".counts.json" for s in batch],
+        )
+
+    for s in scenes:
+        draw(s.name)
         check(s.name, references(s.name))
 
         # The scene in motion, to look at. Built only when asked for:

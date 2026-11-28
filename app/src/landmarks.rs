@@ -133,6 +133,18 @@ impl Landmarks {
         out
     }
 
+    /// Drops every mesh that was not drawn in `frame`: see `prune` in
+    /// lib.rs.
+    pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
+        self.held.retain(|&level, last| {
+            let keep = *last == frame;
+            if !keep {
+                renderer.drop_landmark(key(level));
+            }
+            keep
+        });
+    }
+
     /// Hands the renderer the meshes that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[Level], frame: u64) {

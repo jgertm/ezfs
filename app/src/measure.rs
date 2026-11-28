@@ -28,7 +28,7 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
         backend: backend.into(),
         width: size.0,
         height: size.1,
-        memory_mib: (stats.memory_bytes() as f64 / (1 << 20) as f64).round() as u64,
+        memory_mib: (stats.drawn_bytes() as f64 / (1 << 20) as f64).round() as u64,
         passes: stats
             .passes
             .iter()

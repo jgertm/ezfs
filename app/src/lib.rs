@@ -442,11 +442,36 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.bridges.borrow().is_idle()
         && paved.complete
         && app.roads.borrow().is_idle();
+    let mut pruning = false;
     if complete && !app.completed {
         app.completed = true;
+        // A picture is of its own scene's world and nothing else: what
+        // was loaded on the way to it, or for a scene set in the page
+        // before it (`rescene`), is let go of, here, before the
+        // shadows' heights are taken from the terrain and before
+        // anything is measured. A scene then holds the same, and counts
+        // the same memory, whichever scenes the page showed before.
+        pruning = app.still;
         mark(&app.window, "complete");
     }
     drop(cache);
+    if pruning {
+        let keep: std::collections::HashSet<TileId> = selection.used.iter().chain(&needed).copied().collect();
+        let mut cache = app.terrain.borrow_mut();
+        for id in cache.tiles.loaded().collect::<Vec<_>>() {
+            if !keep.contains(&id) {
+                cache.tiles.remove(id);
+                app.last_used.remove(&id);
+                if app.meshes.remove(&id).is_some() {
+                    app.renderer.drop_tile(terrain_view::key(id));
+                }
+            }
+        }
+        drop(cache);
+        app.roads.borrow_mut().prune(&mut app.renderer, app.frame);
+        app.landmarks.borrow_mut().prune(&mut app.renderer, app.frame);
+        app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
+    }
     landmarks::request(&app.landmarks, standing.fetch.iter().copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());

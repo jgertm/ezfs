@@ -44,6 +44,47 @@ case $command in
     ;;
 esac
 
+# One build or test at a time on this machine, whichever checkout or
+# agent starts it: the tools and the tests use every core they find, so
+# two at once take twice as long each, and tests time out. A build,
+# test or coverage run waits here for the one before it, saying whose
+# it waits for, and then runs alone. Queries, `run` (which may be a
+# server that never ends) and everything else do not wait.
+# FLIGHTSIM_NO_QUEUE=1 skips the queue.
+queued=0
+case $command in
+  build | test | coverage) [[ -n ${FLIGHTSIM_NO_QUEUE:-} ]] || queued=1 ;;
+esac
+
+# Runs Bazel: in the queue if `queued`, in this process's place if not.
+run_bazel() {
+  if (( ! queued )); then
+    exec "$real" "$@"
+  fi
+  local queue=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/queue
+  mkdir -p "$queue"
+  exec 9>>"$queue/lock"
+  local waited=0
+  until flock --wait 15 9; do
+    waited=$((waited + 15))
+    echo "tools/bazel: waiting ${waited} s for another build to finish: $(cat "$queue/holder" 2>/dev/null || echo unknown)" >&2
+  done
+  echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder"
+  # Bazel does not get the lock's descriptor: its server outlives this
+  # and would hold the lock with it. A signal to this script is passed
+  # on, so that `timeout` still stops the build.
+  "$real" "$@" 9>&- &
+  local pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null' TERM
+  trap 'kill -INT "$pid" 2>/dev/null' INT
+  local status=0
+  while :; do
+    wait "$pid" && status=0 || status=$?
+    kill -0 "$pid" 2>/dev/null || break
+  done
+  exit "$status"
+}
+
 gpu=0
 case $command in
   build | test | run | coverage) gpu=1 ;;
@@ -56,7 +97,7 @@ for arg in "${rest[@]}"; do
   esac
 done
 if (( ! gpu )); then
-  exec "$real" "$@"
+  run_bazel "${startup[@]}" "$command" "${rest[@]}"
 fi
 
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/keeper
@@ -144,4 +185,4 @@ if ! answers; then
   answers || { echo "tools/bazel: the keeper did not start; see $state/log" >&2; exit 1; }
 fi
 
-exec "$real" "${startup[@]}" "$command" --config=gpu_worker "${rest[@]}"
+run_bazel "${startup[@]}" "$command" --config=gpu_worker "${rest[@]}"
