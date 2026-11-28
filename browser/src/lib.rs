@@ -564,6 +564,11 @@ impl Chrome {
                 || value == json!("")
                 || value == json!(0);
             if !falsy {
+                // A test's output says where its time went.
+                if start.elapsed() > Duration::from_secs(1) {
+                    let short: String = expression.chars().take(70).collect();
+                    eprintln!("waited {:.1} s for {short}", start.elapsed().as_secs_f64());
+                }
                 return Ok(value);
             }
             if start.elapsed() > limit {
@@ -572,7 +577,7 @@ impl Chrome {
                     self.console.join("\n")
                 )));
             }
-            thread::sleep(Duration::from_millis(250));
+            thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -620,6 +625,10 @@ impl Chrome {
 
 impl Drop for Chrome {
     fn drop(&mut self) {
+        // A failing test says what its page logged.
+        if thread::panicking() && !self.console.is_empty() {
+            eprintln!("The page's console:\n{}", self.console.join("\n"));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.scratch);

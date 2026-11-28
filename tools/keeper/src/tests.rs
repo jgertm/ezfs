@@ -330,6 +330,7 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
         price: 0.1,
         reliability: 0.99,
         cpus: 8.0,
+        gpu_mib: 12288.0,
         driver: driver.into(),
         place: String::new(),
         ip: String::new(),

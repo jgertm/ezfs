@@ -2564,6 +2564,15 @@ impl Renderer {
             })
             .await
             .map_err(|e| e.to_string())?;
+        // A device that is lost draws nothing from then on, and says
+        // nothing; nor does an error nobody asked for. Both are said, so
+        // that a picture drawn after either is not taken for the scene.
+        device.set_device_lost_callback(|reason, message| {
+            if !matches!(reason, wgpu::DeviceLostReason::Destroyed) {
+                panic!("the GPU device was lost ({reason:?}): {message}");
+            }
+        });
+        device.on_uncaptured_error(std::sync::Arc::new(|error| panic!("the GPU reported: {error}")));
         let timing = (!required_features.is_empty()).then(|| Timing::new(&device, &queue));
         let config = surface
             .get_default_config(&adapter, width.max(1), height.max(1))

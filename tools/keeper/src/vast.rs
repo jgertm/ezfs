@@ -44,6 +44,8 @@ pub struct Offer {
     /// The CPUs the instance gets (`cpu_cores_effective`): a share of
     /// the machine's, which is what its CPU quota will be.
     pub cpus: f64,
+    /// The GPU's memory, MiB (`gpu_ram`).
+    pub gpu_mib: f64,
     pub driver: String,
     pub place: String,
     /// The machine's public address.
@@ -169,6 +171,7 @@ impl Vast {
                 price: number(offer, "dph_total"),
                 reliability: number(offer, "reliability2"),
                 cpus: number(offer, "cpu_cores_effective"),
+                gpu_mib: number(offer, "gpu_ram"),
                 driver: offer["driver_version"].as_str().unwrap_or("?").to_string(),
                 place: offer["geolocation"].as_str().unwrap_or("?").to_string(),
                 ip: offer["public_ipaddr"].as_str().unwrap_or("").trim().to_string(),

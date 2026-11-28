@@ -661,9 +661,14 @@ about 13 ms otherwise.
   or `--max-inflight`. Measured on 2026-11-27 on a host of 14 CPUs and
   3328 threads, the gallery's 55 scenes: 3 at a time drew 8.1 a minute,
   each in 22 s (median); 6, 15.2 a minute in 23 s; 12, 21.9 a minute in
-  30 s. The GPU is not what limits it: a scene holds about 500 MiB of
-  its 12 GB and draws for 0.3 s of its 15 or more; loading the page and
-  the terrain is CPU. (Until then it was one for every two CPUs, which
+  30 s. The GPU's time is not what limits it: a scene draws for 0.3 s
+  of its 15 or more; loading the page and the terrain is CPU. Its
+  memory is: a page holds up to 560 MiB of its own and Chrome some
+  more, and twelve at once on a card of 8 GiB ran it out (2026-11-28).
+  Chrome then tells the page "Out of Memory" and draws black, so
+  `setup.sh` also runs no more than one action for every GiB the GPU
+  has, and the page reports a GPU error or a lost device as a panic,
+  which fails the scene or the test. (Until then it was one for every two CPUs, which
   most hosts held to 3.) Offers are tried by price for each action they
   can run at once, by their CPUs, not by price alone; the thread limit,
   which on many hosts allows only 3 (1280 threads), is known only once
