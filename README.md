@@ -3295,7 +3295,11 @@ The simulator flies over the terrain tiles described below. It fetches
 them as they are needed, starting from the two tiles that cover the world.
 
 - **Ground.** The flight model's ground is the finest tile loaded under
-  each wheel, and the wheels stand on its slope. Close to the ground the
+  each wheel, and the wheels stand on its slope. Between samples it is
+  the two triangles a cell the page draws the tile with at full detail
+  (`terrain::Tile::height`), not a bilinear surface: on Palo Alto's
+  pavement the two differ by up to 6 cm, within 900 m of it by up to
+  42 cm, and what is laid on the ground is laid on the triangles. Close to the ground the
   flight waits until the finest terrain under the aircraft has arrived.
 - **Drawing.** Each tile is a mesh placed on the ellipsoid. Every frame
   the quadtree is walked from the top and a tile is replaced by its
