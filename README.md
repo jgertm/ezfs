@@ -1481,20 +1481,18 @@ the profiles to it and fails on any action over, not counting what the
 action waited for. Agents run it on their own builds before they hand
 work back, and the supervisor of the agents over everyone's.
 
-An action can be over for want of the machine, not for its own
-slowness: when the regional assets are made again together, a dozen
-tools each take every core. So one that ran here while the machine's
-load (Bazel samples it into the profile) was above its cores, beside
-other actions of the build, is listed apart as having shared the
-machine, with an estimate of its time alone, and fails only if that is
-still over. The estimate is its time times the square root of cores
-over load, never less than an even split among the actions running
-beside it (`alone` in the script says why: of ten steps timed both
-ways, it put none faster alone than it is, but for one within 2 %). An
-action over on a quiet machine, or alone among the build's actions,
-fails as it did: the runaway `Making //assets/airports:kpao` of
-2026-11-28, 884 s at a load of 4, does; the regional steps made
-together that day at loads of 100 to 200 do not.
+The budget uses observed running time. Linux load average includes tasks
+waiting on I/O. Neither it nor the number of Bazel actions establishes
+how much CPU time one action lost. To investigate a contention overrun,
+time the same action on a quiet machine. Linux CPU pressure
+(`/proc/pressure/cpu`, the change in `some total` over the interval)
+measures the fraction of wall time when runnable work waited for CPU.
+
+Bazel closes a trace interval when an action is cancelled. For a
+successful build, `tools/bazel` leaves an empty `.profile.ok` beside
+the trace. In other traces the checker counts intervals with Bazel's
+own `actuallyCompleteAction` event and reports how many lack evidence
+of completion. A slim trace can merge short events, including this one.
 
 **What is made again.** Bazel runs an asset's action again when the
 tool that makes it came out different, byte for byte, or its inputs

@@ -39,7 +39,7 @@ case $command in
   build | test | run | coverage)
     profiles=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/profiles
     mkdir -p "$profiles"
-    find "$profiles" -name '*.profile.gz' -mtime +7 -delete 2>/dev/null || true
+    find "$profiles" \( -name '*.profile.gz' -o -name '*.profile.ok' \) -mtime +7 -delete 2>/dev/null || true
     rest=("--profile=$profiles/$(date -u +%Y%m%dT%H%M%S)-$(basename "$workspace")-$command-$$.profile.gz" "${rest[@]}")
     ;;
 esac
@@ -134,6 +134,17 @@ in_queue() {
   done
   rm -f "$tickets/$ticket"
   echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder$suffix"
+  local status=0
+  profiled "$@" || status=$?
+  : >"$queue/holder$suffix"
+  exec 9>&- 8>&-
+  return "$status"
+}
+
+# Bazel closes an action's trace interval even when interrupted. Its slim
+# profile may also merge short completion events. On success every action
+# finished, so record that fact beside our profile (zero bytes).
+profiled() {
   # Bazel does not get the lock's descriptor: its server outlives this
   # and would hold the lock with it. A signal to this script is passed
   # on, so that `timeout` still stops the build.
@@ -147,8 +158,16 @@ in_queue() {
     kill -0 "$pid" 2>/dev/null || break
   done
   trap - TERM INT
-  : >"$queue/holder$suffix"
-  exec 9>&- 8>&-
+  if (( status == 0 )); then
+    local arg
+    for arg in "$@"; do
+      [[ $arg == -- ]] && break
+      if [[ $arg == "--profile=$profiles/"*.profile.gz && -f ${arg#--profile=} ]]; then
+        local path=${arg#--profile=}
+        : >"${path%.gz}.ok"
+      fi
+    done
+  fi
   return "$status"
 }
 
@@ -156,6 +175,7 @@ in_queue() {
 # Called with the startup options, the command and its arguments.
 run_bazel() {
   if (( ! queued )); then
+    case $command in build | test | coverage) profiled "$@" && exit 0 || exit $? ;; esac
     exec "$real" "$@"
   fi
   if [[ $command != run ]]; then

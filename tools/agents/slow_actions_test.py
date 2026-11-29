@@ -1,73 +1,63 @@
-"""Profiles made up for the purpose, held to a budget by slow_actions."""
+"""Budget checks on Bazel trace events, including interrupted builds."""
 
 import contextlib
 import gzip
 import io
 import json
 import pathlib
-import tempfile
 import sys
+import tempfile
 import unittest
 
-# The script beside this one, by hand or in Bazel's runfiles.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import slow_actions  # noqa: E402
+import slow_actions
 
 BUDGET = {"seconds": 45, "allowed": []}
 
 
-def profile(directory, name, seconds, load, actions, remote=False):
-    """A profile with one action of `seconds`, the machine at `load` and
-    `actions` of the build's local actions running all the while."""
-    events = [{"ph": "X", "cat": "action processing", "name": name, "ts": 0, "dur": seconds * 1e6, "tid": 1}]
-    for t in range(0, seconds + 1):
-        events.append({"ph": "C", "name": "System load average", "ts": t * 1e6, "args": {"load": load}})
-        events.append({"ph": "C", "name": "action count (local)", "ts": t * 1e6, "args": {"action": actions}})
-    if remote:
-        events.append({"ph": "X", "cat": "Remote execution process wall time", "name": "x", "ts": 1e6, "dur": 1e6, "tid": 1})
-    path = pathlib.Path(directory) / f"{name}.profile.gz"
-    with gzip.open(path, "wt") as file:
-        json.dump({"traceEvents": events}, file)
-    return path
+def interval(category, name, start, seconds, thread=1):
+    return {"ph": "X", "cat": category, "name": name, "ts": start * 1e6, "dur": seconds * 1e6, "tid": thread}
 
 
-def hold(*paths):
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        failed = slow_actions.held(list(paths), BUDGET, 40)
-    return failed, out.getvalue()
+def check(events, success=False):
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "run.profile.gz"
+        with gzip.open(path, "wt") as file:
+            json.dump({"traceEvents": events}, file)
+        if success:
+            path.with_suffix(".ok").touch()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = slow_actions.held([path], BUDGET)
+        return status, output.getvalue()
 
 
-class Shared(unittest.TestCase):
-    def test_over_on_a_quiet_machine_fails(self):
-        with tempfile.TemporaryDirectory() as d:
-            failed, said = hold(profile(d, "alone", 60, load=30, actions=1))
-        self.assertEqual(failed, 1, said)
+class Budget(unittest.TestCase):
+    def test_cancelled_intervals_are_excluded_but_previous_work_counts(self):
+        events = [interval("action processing", "finished", 0, 60),
+                  interval("complete action execution", "actuallyCompleteAction", 59, .001),
+                  interval("action processing", "cancelled", 60, 90),
+                  interval("action processing", "also cancelled", 0, 90, thread=2)]
+        status, said = check(events)
+        self.assertEqual(status, 1, said)
+        self.assertIn("finished", said)
+        self.assertNotIn("cancelled", said)
+        self.assertIn("2 intervals", said)
 
-    def test_over_beside_others_on_a_loaded_machine_passes(self):
-        # 60 s at a load of 160 on 40 cores is 30 s alone.
-        with tempfile.TemporaryDirectory() as d:
-            failed, said = hold(profile(d, "crowded", 60, load=160, actions=8))
-        self.assertEqual(failed, 0, said)
-        self.assertIn("30 s alone", said)
+    def test_successful_slim_profile_counts_elapsed_time_at_any_load(self):
+        events = [interval("action processing", "crowded", 0, 60),
+                  {"ph": "C", "name": "System load average", "ts": 10, "args": {"load": 160}},
+                  {"ph": "C", "name": "action count (local)", "ts": 10, "args": {"actions": 8}}]
+        status, said = check(events, success=True)
+        self.assertEqual(status, 1, said)
+        self.assertIn("60 s", said)
+        self.assertIn("crowded", said)
 
-    def test_a_runaway_is_not_excused_by_its_own_load(self):
-        # Its own threads make the load; one other action beside it: at
-        # most half of its time is put down to sharing.
-        with tempfile.TemporaryDirectory() as d:
-            failed, said = hold(profile(d, "runaway", 200, load=400, actions=2))
-        self.assertEqual(failed, 1, said)
-        self.assertIn("100 s alone", said)
-
-    def test_too_slow_even_alone_fails(self):
-        with tempfile.TemporaryDirectory() as d:
-            failed, said = hold(profile(d, "slow", 200, load=80, actions=6))
-        self.assertEqual(failed, 1, said)
-
-    def test_the_load_here_does_not_excuse_work_on_the_worker(self):
-        with tempfile.TemporaryDirectory() as d:
-            failed, said = hold(profile(d, "remote", 60, load=160, actions=8, remote=True))
-        self.assertEqual(failed, 1, said)
+    def test_actual_waits_remain_excluded(self):
+        events = [interval("action processing", "remote", 0, 100),
+                  interval("Remote execution file fetching", "fetch", 1, 60)]
+        status, said = check(events, success=True)
+        self.assertEqual(status, 0, said)
 
 
 if __name__ == "__main__":
