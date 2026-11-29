@@ -1818,12 +1818,25 @@ they are free to change, and have not been yet.
     sea is short and young and the open Pacific's long. The spectrum's
     shape is theirs; how much slope it holds is held to Bréon and
     Henriot's measurement. Eleven octaves of wavelength, 512 m down to
-    25 cm, are each four plane waves at every corner of a cell of the
-    noise lattice four wavelengths across, their directions, wavenumbers
-    and phases from the corner's hash (stream `WAVE_PHASE`), mixed across
-    the cell so as to keep their variance; they move by the dispersion
-    relation at the time, so the same place at the same time has the
-    same waves from any camera (`waves::tests`). A band is drawn where a
+    25 cm, are each a tile baked in the build (`waves::tiles`,
+    `//assets/waves:tiles`): 256 texels square and eight of the band's
+    longest waves across, every plane wave of the octave that is
+    periodic over it (some 300) at the spectrum's amplitudes, with
+    phases from the stream `WAVE_PHASE`, twice over, spread evenly and
+    aligned with the wind, which the shader mixes for the spreading
+    where it is. A pixel reads three texels of a band instead of
+    summing 32 waves. Each band's tile is turned from the wind by its
+    own angle, a multiple of the golden angle, so no two bands repeat
+    along the same lines: a band's tile repeats every 16 of its
+    shortest waves, under the coarser bands' waves, and the sum of the
+    bands a pixel draws never repeats. The tile is read in regions of
+    the noise lattice 16 tiles across, each from a place of its own,
+    mixed over an eighth of a region at its faces so as to keep the
+    variance. A band slides downwind at its group speed and its phase
+    turns, the dispersion relation to first order about the band's
+    middle, within 1.5% downwind; so the same place at the same time
+    has the same waves from any camera (`waves::tests`), and the
+    waves' groups travel. A band is drawn where a
     pixel is under an eighth of its shortest waves and fades out by a
     half, and what is drawn is taken out of the slope variance the
     pixel is shaded with: where nothing is drawn the sea is exactly the
@@ -3148,9 +3161,21 @@ hidden in the code: the module named says the same.
     which is the weather's one wind down to the ground.
   - The statistics' slopes are a Gaussian fit: Bréon and Henriot's
     skewness and peakedness are left out (a few percent of the glitter).
-    The drawn waves' slopes are a sum of a few waves, near Gaussian, and
-    the mixing of a cell's corners leaves out the slope of the mixing
-    itself, small for cells four wavelengths across.
+    The drawn waves' slopes are a sum of some 300 waves a band, near
+    Gaussian, and the mixing of two regions at a face leaves out the
+    slope of the mixing itself, small over 16 of the band's longest
+    waves. A band's waves move as one wave of its middle wavenumber
+    would, to first order: those across the wind keep half their speed
+    and more, too slow.
+  - Drawn waves shade the sky they mirror darker than the statistics
+    do close to the horizon and brighter looking down: over a patch of
+    them, 10.3 m/s, -24% at 3° below the horizon, -13% at 6°, +5% at
+    20° (the waves summed as plane waves before the tiles: -22%, -10%,
+    +8%). `seen` moves the slopes towards the eye for the crests in
+    front, but the drawn waves' shadows on each other and the
+    statistics' masking are not the same at grazing views; the
+    patch's test holds 20° and 45° only, and `//app:water_test` holds
+    the page to within 15%.
   - Above about 15 m/s the slope and whitecap fits are carried beyond the
     winds they were measured in. Whitecaps are where the sea is highest,
     taken as Gaussian, not where waves break; they neither drift nor

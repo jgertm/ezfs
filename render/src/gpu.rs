@@ -347,6 +347,11 @@ const CLOUD_LOW: u32 = clouds::tables::LOW;
 const CLOUD_HIGH: u32 = clouds::tables::HIGH;
 const CLOUD_NOISE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// The waves' tiles (`waves::tiles`): layers of signed bytes.
+const WAVE_TILES_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
+const WAVE_TILE_LAYERS: u32 = (crate::waves::BANDS * crate::waves::tiles::LAYERS) as u32;
+const WAVE_TILE_SIDE: u32 = crate::waves::tiles::SIDE as u32;
+
 /// The weather map, texels to a side (`clouds::field::WeatherGrid`).
 const CLOUD_WEATHER_SIZE: u32 = clouds::field::WEATHER_SIZE;
 
@@ -1648,11 +1653,14 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             entries
         }
         // The terrain tile's uniform, and the table of its roads and what
-        // the roads' styles paint, read where the ground is shaded.
+        // the roads' styles paint, read where the ground is shaded; and
+        // the waves' tiles, read where it is water.
         Group::Tile => vec![
             uniform_entry(0, both),
             buffer_entry(1, fragment, wgpu::BufferBindingType::Storage { read_only: true }),
             uniform_entry(2, fragment),
+            filtered_entry(3, wgpu::TextureViewDimension::D2Array),
+            wgpu::BindGroupLayoutEntry { binding: 4, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
         ],
         // The aircraft's nodes and materials, read by the vertex shader.
         Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX)],
@@ -3229,6 +3237,11 @@ pub struct Renderer {
     /// What each style of road is painted with: `RoadStyles` in
     /// roads.wgsl.
     road_styles: wgpu::Buffer,
+    /// The waves' tiles (`set_wave_tiles`), and how they are read: round
+    /// and round, bilinearly.
+    wave_tiles: wgpu::Texture,
+    wave_tiles_view: wgpu::TextureView,
+    wave_sampler: wgpu::Sampler,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -3452,6 +3465,28 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let wave_tiles = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("wave tiles"),
+            size: wgpu::Extent3d { width: WAVE_TILE_SIDE, height: WAVE_TILE_SIDE, depth_or_array_layers: WAVE_TILE_LAYERS },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: WAVE_TILES_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let wave_tiles_view = wave_tiles.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let wave_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("wave tiles"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let landmark_group = group(Group::Landmark);
         let bridges_group = group(Group::Bridges);
         let tonemap_group = group(Group::Tonemap);
@@ -3584,6 +3619,9 @@ impl Renderer {
             pavement: HashMap::new(),
             no_roads,
             road_styles,
+            wave_tiles,
+            wave_tiles_view,
+            wave_sampler,
             tile_indices,
             tile_index_bytes,
             frame_buffer,
@@ -3659,6 +3697,18 @@ impl Renderer {
         old.held.iter().for_each(|held| held.texture.destroy());
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
+    }
+
+    /// Gives the waves their tiles: the file `waves::tiles` describes.
+    pub fn set_wave_tiles(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let tiles = crate::waves::tiles::Tiles::decode(bytes)?;
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.wave_tiles, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            tiles.bytes(),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(WAVE_TILE_SIDE * 4), rows_per_image: Some(WAVE_TILE_SIDE) },
+            wgpu::Extent3d { width: WAVE_TILE_SIDE, height: WAVE_TILE_SIDE, depth_or_array_layers: WAVE_TILE_LAYERS },
+        );
+        Ok(())
     }
 
     /// Gives the clouds their noise textures: the file `clouds::tables`
@@ -4090,6 +4140,8 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: roads.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: self.road_styles.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.wave_tiles_view) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wave_sampler) },
             ],
         })
     }
@@ -4119,7 +4171,7 @@ impl Renderer {
         }
         for (_, chunks) in self.pavement.values_mut() {
             for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
-                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, &self.no_roads, &self.road_styles);
+                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler));
                 chunk.roads = None;
             }
         }
@@ -4185,7 +4237,7 @@ impl Renderer {
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
                     count: chunk.indices.len() as u32,
                     grid_per_metre: chunk.grid_per_metre,
-                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles),
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler)),
                     uniform,
                     roads: None,
                 }
@@ -4197,8 +4249,8 @@ impl Renderer {
     }
 
     /// A bind group of the terrain's layout: a uniform, a table of
-    /// roads and the roads' styles.
-    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, styles: &wgpu::Buffer) -> wgpu::BindGroup {
+    /// roads, the roads' styles and the waves' tiles.
+    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("pavement"),
             layout,
@@ -4206,6 +4258,8 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: roads.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: styles.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(waves.0) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(waves.1) },
             ],
         })
     }
@@ -4221,7 +4275,7 @@ impl Renderer {
                 continue;
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, table, &self.road_styles);
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, table, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler));
             chunk.roads = wanted;
         }
     }
@@ -4568,6 +4622,7 @@ impl Renderer {
             + casting_bytes
             + held_bytes(&self.tables.held)
             + clouds
+            + (WAVE_TILE_SIDE * WAVE_TILE_SIDE * WAVE_TILE_LAYERS) as u64 * texel_bytes(WAVE_TILES_FORMAT)
             + (view.lamps.len() * size_of::<LampVertex>()) as u64
             + self.aircraft.vertex_bytes
             + self.aircraft.index_bytes

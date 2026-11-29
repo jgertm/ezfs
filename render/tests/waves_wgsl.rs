@@ -54,6 +54,11 @@ const RUN: &str = "
     const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
     if (messages.length) throw new Error(messages.map(m => `${m.lineNum}: ${m.message}`).join('; '));
     const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
+    // The waves' tiles, as the renderer uploads them (Renderer::set_wave_tiles).
+    const file = new Uint8Array(await (await fetch('/assets/waves/tiles.bin')).arrayBuffer());
+    const tiles = device.createTexture({size: [TILE_SIDE, TILE_SIDE, TILE_LAYERS], format: 'rgba8snorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+    device.queue.writeTexture({texture: tiles}, file.subarray(8), {bytesPerRow: TILE_SIDE * 4, rowsPerImage: TILE_SIDE}, [TILE_SIDE, TILE_SIDE, TILE_LAYERS]);
+    const sampler = device.createSampler({addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear'});
     const input = new Uint32Array(INPUT);
     const uniform = new Uint32Array(UNIFORM_WORDS);
     const size = input.length / IN_WORDS * OUT_WORDS * 4;
@@ -68,10 +73,15 @@ const RUN: &str = "
         {binding: 1, resource: {buffer: outBuffer}},
         {binding: 17, resource: {buffer: uniformBuffer}},
     ]});
+    const tileGroup = device.createBindGroup({layout: pipeline.getBindGroupLayout(1), entries: [
+        {binding: 3, resource: tiles.createView({dimension: '2d-array'})},
+        {binding: 4, resource: sampler},
+    ]});
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
+    pass.setBindGroup(1, tileGroup);
     pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS / 64));
     pass.end();
     encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
@@ -108,7 +118,8 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     let mut uniform = waves::uniform(10.0);
     waves::at_time(&mut uniform, utc);
     let bands = waves::bands(&waves::Spectrum::new(10.0, waves::row_omega(0)));
-    let phases = waves::phases(utc);
+    let motions = waves::motions(utc);
+    let tiles = waves::tiles::Tiles::decode(&std::fs::read(std::env::var("WAVE_TILES").expect("WAVE_TILES is set by the build"))?).map_err(io::Error::other)?;
     // The wind blows towards 30 degrees east of north.
     let wind = [0.5, 0.866_025_403_784_438_6];
 
@@ -139,7 +150,7 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
                 for b in 0..BANDS {
                     let mut weights = [0.0; BANDS];
                     weights[b] = 1.0;
-                    let w = waves::surface(&at, &bands, &weights, &phases);
+                    let w = waves::surface(&at, &bands, &weights, &motions, &tiles);
                     let slope = east * w.slope[0] + north * w.slope[1];
                     out[4 * b..4 * b + 4].copy_from_slice(&[slope.x, slope.y, slope.z, w.elevation]);
                 }
@@ -150,6 +161,8 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     let code = format!("{}{}{MAIN}", include_str!("../shaders/noise.wgsl"), include_str!("../shaders/waves.wgsl"));
     let uniform_words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&uniform));
     let script = RUN
+        .replace("TILE_SIDE", &waves::tiles::SIDE.to_string())
+        .replace("TILE_LAYERS", &(BANDS * waves::tiles::LAYERS).to_string())
         .replace("IN_WORDS", &IN.to_string())
         .replace("OUT_WORDS", &OUT.to_string())
         .replace("UNIFORM_WORDS", &serde_json::to_string(uniform_words).unwrap())
@@ -159,7 +172,8 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     let output: Vec<f64> = output.as_array().expect("an array").iter().map(|x| x.as_f64().expect("a number")).collect();
     assert_eq!(output.len(), expected.len() * OUT);
 
-    // Each band's size: its slope amplitude, and that over its wavenumber.
+    // Each band's size: its root slope variance, and that over its
+    // lowest wavenumber.
     let scale = |b: usize, i: usize| if i < 3 { bands[b].slope } else { bands[b].slope / waves::band_lowest(b) };
     // What f32 allows: the origin's place is a fraction of a 4096 m cell
     // and a point's offset from it a few cells, each held to its last
@@ -167,12 +181,13 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     // band's shortest waves turn that into a phase. From 20 km, a few
     // millimetres: a tenth of a radian on the 25 cm waves, which no pixel
     // 20 km away is small enough to draw.
-    let allowed = |n: usize, b: usize| 2e-3 + 2.0 * waves::band_lowest(b) * (distances[n] + waves::ORIGIN_CELL) * 2.4e-7;
+    // And the GPU's filtering, which may weigh the texels to 1/256.
+    let allowed = |n: usize, b: usize| 1e-2 + 2.0 * waves::band_lowest(b) * (distances[n] + waves::ORIGIN_CELL) * 2.4e-7;
     let mut worst: f64 = 0.0;
     for (n, (want, got)) in expected.iter().zip(output.chunks(OUT)).enumerate() {
         for i in 0..OUT {
             let off = (got[i] - want[i]).abs() / scale(i / 4, i % 4);
-            worst = worst.max(off / allowed(n, i / 4) * 2e-3);
+            worst = worst.max(off / allowed(n, i / 4));
             assert!(off < allowed(n, i / 4), "point {} from origin {}: band {}, {} {} against the crate's {}", n / 2, n % 2, i / 4, i % 4, got[i], want[i]);
         }
         if n % 2 == 1 {
@@ -183,6 +198,6 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
             }
         }
     }
-    println!("the waves within {:.0}% of what f32 allows of the crate's, on {}", worst / 2e-3 * 100.0, chrome.gpu()?.device);
+    println!("the waves within {:.0}% of what f32 and filtering allow of the crate's, on {}", worst * 100.0, chrome.gpu()?.device);
     Ok(())
 }

@@ -13,6 +13,8 @@ pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
 /// The clouds' noise textures: `clouds::tables`.
 pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin";
+/// The waves' tiles: `render::waves::tiles`.
+pub const WAVE_TILES: &str = "assets/waves/tiles.bin";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.

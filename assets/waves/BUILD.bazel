@@ -1,0 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+# The waves' tiles, made from the spectrum and `noise` when the simulator
+# is built: render/src/waves/tiles.rs says how, and what the file holds.
+genrule(
+    name = "tiles",
+    outs = ["tiles.bin"],
+    cmd = "$(execpath //render:wave_tiles) --out $@",
+    tools = ["//render:wave_tiles"],
+    visibility = ["//visibility:public"],
+)
+
+# The file is pinned by what it is: a change to the waves, or to how
+# they are made, changes this number, and is then a change to look at
+# and accept by writing the new number into the test.
+rust_test(
+    name = "tiles_test",
+    size = "small",
+    srcs = ["tiles_test.rs"],
+    data = [":tiles"],
+    edition = "2024",
+    env = {"WAVE_TILES": "$(rootpath :tiles)"},
+    deps = [
+        "//render",
+        "@crates//:sha2",
+    ],
+)

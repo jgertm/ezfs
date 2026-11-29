@@ -17,8 +17,15 @@
 //! the statistics, held within 7% pixel by pixel; and in 20 kt, where
 //! every pixel shows actual waves (render/src/waves.rs) and their mean
 //! over 32 columns at six places a few kilometres apart is held to the
-//! statistics within 15%: 12% is what the shader's few facets (up to 9%,
-//! `water::tests`) and a finite sample of waves come to. The sky the
+//! statistics within 15%. Drawn waves shade darker than the statistics
+//! low over the horizon and brighter looking down: by -24% at 3° below
+//! it, -13% at 6° and +5% at 20° over a patch in the crate (`waves`'s
+//! `a_patch_of_drawn_waves_shades_as_the_statistics_do` at those angles,
+//! 2026-11-29; the plane waves summed before the tiles, -22%, -10% and
+//! +8%), which README's World lists. The rows here come to 0.97 to 1.13
+//! of the statistics; six places leave the long waves' slopes a sample
+//! of six, and the mean of a row moves by up to 8% between six places
+//! and 24. The sky the
 //! camera sees, 3 m up, stands for the sky the water sees; and so low,
 //! the water probed is within a few hundred metres, where the haze in
 //! front of it changes it by under 3%.

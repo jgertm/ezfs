@@ -19,15 +19,15 @@
 //!
 //! **Bands.** The resolved waves are `BANDS` octaves of wavelength, from
 //! 512 m down to 0.25 m. Band b is drawn on the noise lattice's octave
-//! b + 1 of `ORIGIN_CELL`: cells four of its longest wavelengths across.
-//! At each corner of a cell the band is `COMPONENTS` plane waves, with
-//! directions, wavenumbers and phases from the corner's hash (stream
-//! `WAVE_PHASE`) and amplitudes from the spectrum; the corners' waves
-//! are mixed by the cell's fade weights, divided by the root of their
-//! squares' sum so that mixing keeps the variance (Heitz and Neyret,
-//! "High-Performance By-Example Noise using a Histogram-Preserving
-//! Blending Operator", HPG 2018). Waves move by the dispersion relation
-//! at the time: nothing is integrated from frame to frame.
+//! a tile baked in the build (`tiles`): every plane wave of the octave
+//! that is periodic over the tile, at amplitudes from the spectrum and
+//! phases from the stream `WAVE_PHASE`, read in regions of the noise
+//! lattice, each from a place of its own, and mixed near their faces so
+//! that mixing keeps the variance (Heitz and Neyret, "High-Performance
+//! By-Example Noise using a Histogram-Preserving Blending Operator",
+//! HPG 2018). Waves move by the dispersion relation at the time, to
+//! first order about each band's middle: nothing is integrated from
+//! frame to frame.
 //!
 //! **The split.** A band is drawn where a pixel's footprint is small
 //! enough to show its shortest waves, and fades out over two octaves of
@@ -46,9 +46,11 @@
 
 use std::f64::consts::PI;
 
-use noise::{Key, Point};
+use noise::Point;
 
 use crate::water::{self, Slopes};
+
+pub mod tiles;
 
 /// The standard acceleration of gravity, m/s² (CGPM 1901): what the
 /// waves' dispersion relation is worked out with everywhere. The true
@@ -198,19 +200,13 @@ pub const BANDS: usize = 11;
 pub const LONGEST: f64 = 512.0;
 
 /// The size of the noise lattice's cells that the renderer sends the
-/// camera's place on (`Frame::noise_cell` in common.wgsl), m. Band b is
-/// on its octave b + 1: cells of 2048 m down to 2 m.
+/// camera's place on (`Frame::noise_cell` in common.wgsl), m. Band b's
+/// regions are cells of its octave b - 4 (`tiles::region_cell`): 65.5
+/// km down to 64 m.
 pub const ORIGIN_CELL: f64 = 4096.0;
 
-/// The plane waves at each corner of a band's cell, the wavenumbers they
-/// choose from, and the directions.
-pub const COMPONENTS: usize = 4;
-pub const WAVENUMBERS: usize = 8;
-pub const DIRECTIONS: usize = 16;
-
-/// The longest wavelength of band b, m, and its wavenumbers, from
-/// k_b = 2π / λ_b up to twice that: the n-th of `WAVENUMBERS`, evenly
-/// in log k.
+/// The longest wavelength of band b, m, and its lowest wavenumber: its
+/// waves are from k_b = 2π / λ_b up to twice that.
 pub fn band_wavelength(band: usize) -> f64 {
     LONGEST / (1u64 << band) as f64
 }
@@ -219,66 +215,23 @@ pub fn band_lowest(band: usize) -> f64 {
     2.0 * PI / band_wavelength(band)
 }
 
-pub fn wavenumber(band: usize, n: usize) -> f64 {
-    band_lowest(band) * 2f64.powf((n as f64 + 0.5) / WAVENUMBERS as f64)
-}
-
-/// The m-th direction a wave may travel in, rad from the way the wind
-/// blows: across the half circle downwind. The spectrum's spreading is
-/// the same up and down the wind, and the waves are drawn travelling
-/// with it.
-pub fn direction(m: usize) -> f64 {
-    -PI / 2.0 + (m as f64 + 0.5) * PI / DIRECTIONS as f64
-}
-
-/// The cell size of band b's lattice, m: four of its longest
-/// wavelengths, the origin's cell over 2^(b + 1).
-pub fn band_cell(band: usize) -> f64 {
-    ORIGIN_CELL / (2u64 << band) as f64
-}
-
-/// The integer mix that spreads one corner's hash over its components:
-/// Wellons's "lowbias32" (https://nullprogram.com/blog/2018/07/31/) of
-/// the hash plus the component's number times the golden ratio's
-/// 32-bit fraction. Whole-number arithmetic, as in the shader.
-pub fn mix(hash: u32, component: u32) -> u32 {
-    let mut x = hash.wrapping_add(component.wrapping_mul(0x9E37_79B9));
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb_352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846c_a68b);
-    x ^ (x >> 16)
-}
-
-/// A component's draws from its mixed hash: which direction within its
-/// quarter of the half circle (2 bits), which wavenumber (3 bits), and a
-/// phase from its top 24 bits, 0 to 1 of a turn.
-pub fn draws(mixed: u32, component: usize) -> (usize, usize, f64) {
-    let m = component * (DIRECTIONS / COMPONENTS) + (mixed & 3) as usize;
-    let n = ((mixed >> 2) & 7) as usize;
-    let phase = (mixed >> 8) as f64 / 16_777_216.0;
-    (m, n, phase)
-}
-
-/// The key of band b's lattice: the octave b + 1 of `WAVE_PHASE`.
-pub fn band_key(band: usize) -> Key {
-    noise::WAVE_PHASE.key().octave(band as u32 + 1)
-}
-
-/// What one band is drawn with, for a wind sea: the variances of its
-/// slopes and elevation, the slope amplitude of each component and the
-/// spreading.
+/// What one band is drawn with, for a wind sea: the spectrum's
+/// variances of its slopes and elevation, the root of its slope
+/// variance, the spreading, and the variances as its tile draws them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Band {
     pub moments: Moments,
-    /// Each component's slope amplitude a k before spreading, √(2 σ²/M),
-    /// σ² the band's slope variance.
+    /// σ, σ² the band's slope variance: what the tile's fields, of unit
+    /// slope variance, are multiplied by.
     pub slope: f64,
-    /// Δ at the band's middle wavenumber.
+    /// Δ at the band's middle wavenumber, from 0 to 1.
     pub spreading: f64,
-    /// The elevation variance of the band as it is drawn: each component's
-    /// elevation is its slope amplitude over its wavenumber, so this is
-    /// the slope variance times the mean of 1 / k² over the wavenumbers.
+    /// The slope variances along and across the wind and the elevation
+    /// variance of the band as it is drawn: its tile's for that Δ
+    /// (`tiles::drawn`), the waves spread over the octave evenly in
+    /// log k.
+    pub upwind: f64,
+    pub crosswind: f64,
     pub elevation: f64,
 }
 
@@ -311,12 +264,16 @@ pub fn bands(spectrum: &Spectrum) -> [Band; BANDS] {
             elevation: unscaled.elevation * scale,
         };
         let total = moments.upwind + moments.crosswind;
-        let mean_inverse_square = (0..WAVENUMBERS).map(|n| wavenumber(b, n).powi(-2)).sum::<f64>() / WAVENUMBERS as f64;
+        let spreading = spectrum.spreading(k0 * 2f64.sqrt()).clamp(0.0, 1.0);
+        let [even, aligned] = tiles::drawn_by(b);
+        let mixed = |e: f64, a: f64| total * ((1.0 - spreading) * e + spreading * a);
         Band {
             moments,
-            slope: (2.0 * total / COMPONENTS as f64).sqrt(),
-            spreading: spectrum.spreading(k0 * 2f64.sqrt()),
-            elevation: total * mean_inverse_square,
+            slope: total.sqrt(),
+            spreading,
+            upwind: mixed(even.upwind, aligned.upwind),
+            crosswind: mixed(even.crosswind, aligned.crosswind),
+            elevation: mixed(even.elevation, aligned.elevation) / (k0 * k0),
         }
     })
 }
@@ -327,17 +284,6 @@ pub fn bands(spectrum: &Spectrum) -> [Band; BANDS] {
 pub struct Surface {
     pub slope: [f64; 2],
     pub elevation: f64,
-}
-
-/// The phase each wavenumber has reached at `utc`, from the origin of
-/// time, a turn being 1: (ω t / 2π) mod 1, worked out in f64.
-pub fn phases(utc: f64) -> [[f64; WAVENUMBERS]; BANDS] {
-    std::array::from_fn(|b| {
-        std::array::from_fn(|n| {
-            let turns = omega(wavenumber(b, n)) * utc / (2.0 * PI);
-            turns - turns.floor()
-        })
-    })
 }
 
 /// A local frame on the water: where the point is on the lattice of
@@ -351,10 +297,16 @@ pub struct At {
     pub wind: [f64; 2],
 }
 
+/// How each band's tile has moved at `utc`: `tiles::motion`.
+pub fn motions(utc: f64) -> [[f64; 4]; BANDS] {
+    std::array::from_fn(|b| tiles::motion(b, utc))
+}
+
 /// The resolved waves at a point, as the shader works them out: each
 /// band with its weight in `weights` (0 where it is not drawn), for the
-/// wind sea `bands` and the phases at the time.
-pub fn surface(at: &At, bands: &[Band; BANDS], weights: &[f64; BANDS], phases: &[[f64; WAVENUMBERS]; BANDS]) -> Surface {
+/// wind sea `bands` and the tiles' motions at the time, read from
+/// `tiles`.
+pub fn surface(at: &At, bands: &[Band; BANDS], weights: &[f64; BANDS], motions: &[[f64; 4]; BANDS], tiles: &tiles::Tiles) -> Surface {
     let downwind = at.east * at.wind[0] + at.north * at.wind[1];
     let across = at.north * at.wind[0] - at.east * at.wind[1];
     let mut out = Surface::default();
@@ -362,37 +314,41 @@ pub fn surface(at: &At, bands: &[Band; BANDS], weights: &[f64; BANDS], phases: &
         if weights[b] <= 0.0 {
             continue;
         }
-        let place = at.place.octave(b as u32 + 1);
-        let cell = band_cell(b);
-        let key = band_key(b);
-        let fade = place.frac.map(|t| t * t * t * (t * (t * 6.0 - 15.0) + 10.0));
+        let region = tiles::region_of(at.place, b);
+        let size = tiles::region_cell(b);
+        let key = tiles::region_key(b);
+        let upper = region.frac.map(tiles::zone);
+        let (sin, cos) = tiles::rotation(b).sin_cos();
+        let l = tiles::tile(b);
+        let m = motions[b];
+        let (even, aligned) = ((1.0 - bands[b].spreading).sqrt(), bands[b].spreading.sqrt());
+        let turned = |re: f64, im: f64| re * m[2] + im * m[3];
         let (mut slope, mut elevation, mut squares) = ([0.0; 2], 0.0, 0.0);
         for corner in 0..8 {
             let bit = |axis: usize| ((corner >> axis) & 1) as i32;
-            let c = [0, 1, 2].map(|axis| place.cell[axis].wrapping_add(bit(axis)));
-            let w: f64 = (0..3).map(|axis| if bit(axis) == 1 { fade[axis] } else { 1.0 - fade[axis] }).product();
-            let hash = noise::xxh32(key.0, &c.map(|x| x as u32));
-            // The point from the corner, m.
-            let from = glam::DVec3::from_array([0, 1, 2].map(|axis| (place.frac[axis] - bit(axis) as f64) * cell));
-            for j in 0..COMPONENTS {
-                let (m, n, phase) = draws(mix(hash, j as u32), j);
-                let phi = direction(m);
-                let k = wavenumber(b, n);
-                let d = downwind * phi.cos() + across * phi.sin();
-                let amplitude = bands[b].slope * (1.0 + bands[b].spreading * (2.0 * phi).cos()).max(0.0).sqrt();
-                let theta = 2.0 * PI * (k * from.dot(d) / (2.0 * PI) - phases[b][n] + phase);
-                let (sin, cos) = theta.sin_cos();
-                // η = (a k / k) cos θ; ∇η = -a k sin θ d.
-                elevation += w * amplitude / k * cos;
-                slope[0] -= w * amplitude * sin * d.dot(at.east);
-                slope[1] -= w * amplitude * sin * d.dot(at.north);
+            let w: f64 = (0..3).map(|axis| if bit(axis) == 1 { upper[axis] } else { 1.0 - upper[axis] }).product();
+            if w <= 0.0 {
+                continue;
             }
+            let c = [0, 1, 2].map(|axis| region.cell[axis].wrapping_add(bit(axis)) as u32);
+            let offset = tiles::corner_offset(noise::xxh32(key.0, &c));
+            // The point from the corner, m, in the wind's axes.
+            let from = glam::DVec3::from_array([0, 1, 2].map(|axis| (region.frac[axis] - bit(axis) as f64) * size));
+            let (u, v) = (from.dot(downwind), from.dot(across));
+            let q = [(cos * u - sin * v) / l + offset[0] + m[0], (sin * u + cos * v) / l + offset[1] + m[1]];
+            let e = tiles.sample(b, 0, q);
+            let a = tiles.sample(b, 1, q);
+            let h = tiles.sample(b, 2, q);
+            slope[0] += w * (even * turned(e[0], e[1]) + aligned * turned(a[0], a[1]));
+            slope[1] += w * (even * turned(e[2], e[3]) + aligned * turned(a[2], a[3]));
+            elevation += w * (even * turned(h[0], h[1]) + aligned * turned(h[2], h[3]));
             squares += w * w;
         }
-        let norm = weights[b] / squares.sqrt();
-        out.slope[0] += slope[0] * norm;
-        out.slope[1] += slope[1] * norm;
-        out.elevation += elevation * norm;
+        let norm = weights[b] * bands[b].slope / squares.sqrt();
+        let d = downwind * slope[0] + across * slope[1];
+        out.slope[0] += d.dot(at.east) * norm;
+        out.slope[1] += d.dot(at.north) * norm;
+        out.elevation += elevation * norm / band_lowest(b);
     }
     out
 }
@@ -414,8 +370,8 @@ pub fn residual(wind: f64, bands: &[Band; BANDS], weights: &[f64; BANDS]) -> Slo
     let (mut up, mut cross) = (0.0, 0.0);
     for b in 0..BANDS {
         let w2 = weights[b] * weights[b];
-        up += w2 * bands[b].moments.upwind;
-        cross += w2 * bands[b].moments.crosswind;
+        up += w2 * bands[b].upwind;
+        cross += w2 * bands[b].crosswind;
     }
     Slopes { upwind: total.upwind - up, crosswind: total.crosswind - cross }
 }
@@ -560,9 +516,8 @@ pub struct Uniform {
     pub misc: [f32; 4],
     pub rows: [[f32; 4]; 2 * ROWS * BANDS],
     pub outside: [[f32; 4]; 2],
-    pub wavenumbers: [[f32; 4]; BANDS * WAVENUMBERS / 4],
-    pub phases: [[f32; 4]; BANDS * WAVENUMBERS / 4],
-    pub directions: [[f32; 4]; DIRECTIONS / 2],
+    pub frames: [[f32; 4]; BANDS],
+    pub motion: [[f32; 4]; BANDS],
 }
 
 /// The parts of the uniform that change with the wind alone: worked out
@@ -572,9 +527,8 @@ pub fn uniform(wind: f64) -> Uniform {
         misc: [wind as f32, quantile_above(whitecaps(wind).max(1e-12)) as f32, FOAM_REFLECTANCE[1] as f32, FOAM_REFLECTANCE[0] as f32],
         rows: [[0.0; 4]; 2 * ROWS * BANDS],
         outside: [[0.0; 4]; 2],
-        wavenumbers: [[0.0; 4]; BANDS * WAVENUMBERS / 4],
-        phases: [[0.0; 4]; BANDS * WAVENUMBERS / 4],
-        directions: [[0.0; 4]; DIRECTIONS / 2],
+        frames: tiles::frames(),
+        motion: [[0.0; 4]; BANDS],
     };
     if wind <= 0.0 {
         u.misc[0] = 0.0;
@@ -584,33 +538,18 @@ pub fn uniform(wind: f64) -> Uniform {
         let bands = bands(&spectrum);
         for (b, band) in bands.iter().enumerate() {
             let i = 2 * (row * BANDS + b);
-            u.rows[i] = [band.slope as f32, band.spreading as f32, band.moments.upwind as f32, band.moments.crosswind as f32];
+            u.rows[i] = [band.slope as f32, band.spreading as f32, band.upwind as f32, band.crosswind as f32];
             u.rows[i + 1] = [band.elevation as f32, 0.0, 0.0, 0.0];
         }
         u.outside[row / 4][row % 4] = elevation_outside(&spectrum) as f32;
     }
-    for b in 0..BANDS {
-        for n in 0..WAVENUMBERS {
-            let i = b * WAVENUMBERS + n;
-            u.wavenumbers[i / 4][i % 4] = wavenumber(b, n) as f32;
-        }
-    }
-    for m in 0..DIRECTIONS {
-        let phi = direction(m);
-        u.directions[m / 2][2 * (m % 2)] = phi.cos() as f32;
-        u.directions[m / 2][2 * (m % 2) + 1] = phi.sin() as f32;
-    }
     u
 }
 
-/// The phases at `utc` written into the uniform.
+/// The tiles' motions at `utc` written into the uniform.
 pub fn at_time(u: &mut Uniform, utc: f64) {
-    let phases = phases(utc);
-    for b in 0..BANDS {
-        for n in 0..WAVENUMBERS {
-            let i = b * WAVENUMBERS + n;
-            u.phases[i / 4][i % 4] = phases[b][n] as f32;
-        }
+    for (b, m) in motions(utc).iter().enumerate() {
+        u.motion[b] = m.map(|v| v as f32);
     }
 }
 
@@ -693,6 +632,15 @@ mod tests {
         }
     }
 
+    /// The tiles the build made (`//assets/waves:tiles`).
+    fn tiles() -> &'static tiles::Tiles {
+        static TILES: std::sync::OnceLock<tiles::Tiles> = std::sync::OnceLock::new();
+        TILES.get_or_init(|| {
+            let path = std::env::var("WAVE_TILES").expect("WAVE_TILES is set by the build");
+            tiles::Tiles::decode(&std::fs::read(path).expect("the tiles")).expect("the tiles decode")
+        })
+    }
+
     fn at(origin: DVec3, p: DVec3) -> At {
         let up = p.normalize();
         let north = (DVec3::Z - up * up.z).normalize();
@@ -707,13 +655,13 @@ mod tests {
     #[test]
     fn the_same_place_and_time_give_the_same_waves_from_any_origin() {
         let b = bands(&Spectrum::new(8.0, 0.84));
-        let phases = phases(1_782_000_000.25);
+        let motions = motions(1_782_000_000.25);
         let ground = |lat: f64, lon: f64| geodesy::to_ecef(geodesy::Geodetic { lat: lat.to_radians(), lon: lon.to_radians(), height: -32.0 });
         for (lat, lon) in [(37.6, -122.2), (-33.9, 151.2), (0.0, 180.0), (89.9, 10.0)] {
             let p = ground(lat, lon);
             let (o1, o2) = (p + DVec3::new(3.0, -5.0, 2.0), ground(lat + 0.2, lon - 0.2));
-            let a = surface(&at(o1, p), &b, &[1.0; BANDS], &phases);
-            let c = surface(&at(o2, p), &b, &[1.0; BANDS], &phases);
+            let a = surface(&at(o1, p), &b, &[1.0; BANDS], &motions, tiles());
+            let c = surface(&at(o2, p), &b, &[1.0; BANDS], &motions, tiles());
             assert!((a.elevation - c.elevation).abs() < 1e-6 && (a.slope[0] - c.slope[0]).abs() < 1e-6, "{lat} {lon}: {a:?} {c:?}");
             assert!(a.elevation != 0.0);
         }
@@ -725,7 +673,7 @@ mod tests {
     fn the_drawn_waves_have_the_bands_variance() {
         let s = Spectrum::new(10.0, 0.84);
         let b = bands(&s);
-        let phases = phases(1_782_000_000.0);
+        let motions = motions(1_782_000_000.0);
         let origin = geodesy::to_ecef(geodesy::Geodetic { lat: 0.65, lon: -2.13, height: 0.0 });
         let a0 = at(origin, origin);
         for band in [3, 6, 9] {
@@ -733,13 +681,13 @@ mod tests {
             weights[band] = 1.0;
             let (mut up, mut cross, mut el) = (0.0, 0.0, 0.0);
             let n = 120;
-            let spacing = band_cell(band) * 37.0 / n as f64;
+            let spacing = tiles::tile(band) * 18.5 / n as f64;
             let downwind = a0.east * a0.wind[0] + a0.north * a0.wind[1];
             let across = a0.north * a0.wind[0] - a0.east * a0.wind[1];
             for i in 0..n {
                 for j in 0..n {
                     let p = origin + downwind * (i as f64 * spacing) + across * (j as f64 * spacing * 1.07);
-                    let w = surface(&at(origin, p), &b, &weights, &phases);
+                    let w = surface(&at(origin, p), &b, &weights, &motions, tiles());
                     let along = w.slope[0] * a0.wind[0] + w.slope[1] * a0.wind[1];
                     let side = -w.slope[0] * a0.wind[1] + w.slope[1] * a0.wind[0];
                     up += along * along;
@@ -750,6 +698,12 @@ mod tests {
             let count = (n * n) as f64;
             let m = b[band].moments;
             println!("band {band}: up {:.3e} of {:.3e}, across {:.3e} of {:.3e}, elevation {:.3e} of {:.3e}", up / count, m.upwind, cross / count, m.crosswind, el / count, b[band].elevation);
+            // As the tile draws them, and as the spectrum has them.
+            let d = &b[band];
+            println!("  as drawn: up {:.3e}, across {:.3e}, elevation {:.3e}", d.upwind, d.crosswind, d.elevation);
+            assert!((up / count / d.upwind - 1.0).abs() < 0.08, "band {band} upwind as drawn");
+            assert!((cross / count / d.crosswind - 1.0).abs() < 0.08, "band {band} crosswind as drawn");
+            assert!((el / count / d.elevation - 1.0).abs() < 0.08, "band {band} elevation as drawn");
             assert!((up / count / m.upwind - 1.0).abs() < 0.15, "band {band} upwind");
             assert!((cross / count / m.crosswind - 1.0).abs() < 0.15, "band {band} crosswind");
             assert!((el / count / b[band].elevation - 1.0).abs() < 0.15, "band {band} elevation");
@@ -774,7 +728,7 @@ mod tests {
     fn a_patch_of_drawn_waves_shades_as_the_statistics_do() {
         let n = water::index();
         let origin = geodesy::to_ecef(geodesy::Geodetic { lat: 0.65, lon: -2.13, height: 0.0 });
-        let phases = phases(1_782_000_000.0);
+        let motions = motions(1_782_000_000.0);
         let normalized = |a: DVec3| a.normalize();
         let mut worst: f64 = 0.0;
         let table = seen_table();
@@ -802,12 +756,12 @@ mod tests {
                     let drawn_along: f64 = (0..BANDS).map(|i| weights[i] * weights[i] * (b[i].moments.upwind * cos * cos + b[i].moments.crosswind * sin * sin)).sum();
                     let a0 = at(origin, origin);
                     let count = 36;
-                    let extent = first.map_or(1.0, |f| 6.0 * band_cell(f));
+                    let extent = first.map_or(1.0, |f| 3.0 * tiles::tile(f));
                     // A row of points a thread: each point mirrors the sky
                     // by brute force, and there are 1,296 of them in each
                     // of thirty patches. The rows' sums are added in order.
                     let rows: Vec<(f64, f64)> = std::thread::scope(|scope| {
-                        let (b, weights, rest, phases, table, sky) = (&b, &weights, &rest, &phases, &table, &sky);
+                        let (b, weights, rest, motions, table, sky) = (&b, &weights, &rest, &motions, &table, &sky);
                         let mirroring: Vec<_> = (0..count)
                             .map(|i| {
                                 scope.spawn(move || {
@@ -817,7 +771,7 @@ mod tests {
                             let p = origin + a0.east * x + a0.north * y;
                             let mut here = at(origin, p);
                             here.wind = [1.0, 0.0];
-                            let w = surface(&here, b, weights, phases);
+                            let w = surface(&here, b, weights, motions, tiles());
                             // The slope along the line of sight, towards the eye,
                             // moved to the one seen (`seen`).
                             let toward = DVec3::new(view.x / horizontal, view.y / horizontal, 0.0);

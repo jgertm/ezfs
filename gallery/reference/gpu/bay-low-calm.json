@@ -9,7 +9,7 @@
   "height": 720,
   "triangles": 1074362,
   "draw_calls": 193,
-  "memory_mib": 257,
+  "memory_mib": 265,
   "bytes_written": 157872648,
   "overdraw": 1.121,
   "fragment_operations": 3129758720,
@@ -277,8 +277,8 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4030,
-      "texture_reads": 25,
+      "operations": 4021,
+      "texture_reads": 28,
       "coverage": 0.562,
       "work": 4877.0,
       "triangles": 595584

@@ -75,8 +75,22 @@ rust_test(
     compile_data = [":shaders"],
     crate = ":render",
     crate_features = ["naga"],
+    data = ["//assets/waves:tiles"],
     edition = "2024",
+    env = {"WAVE_TILES": "$(rootpath //assets/waves:tiles)"},
     deps = ["//geodesy"],
+)
+
+# Writes the waves' tiles: //assets/waves:tiles, `waves::tiles`.
+rust_binary(
+    name = "wave_tiles",
+    srcs = ["bin/wave_tiles.rs"],
+    edition = "2024",
+    visibility = ["//assets/waves:__pkg__"],
+    deps = [
+        ":render",
+        "@crates//:clap",
+    ],
 )
 
 # render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
@@ -86,9 +100,15 @@ browser_test(
     name = "waves_wgsl_test",
     srcs = ["tests/waves_wgsl.rs"],
     compile_data = [":shaders"],
-    data = ["//server:packed"],
+    data = [
+        "//assets/waves:tiles",
+        "//server:packed",
+    ],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {
+        "SERVER": "$(rootpath //server:packed)",
+        "WAVE_TILES": "$(rootpath //assets/waves:tiles)",
+    },
     deps = [
         ":render",
         "//browser",

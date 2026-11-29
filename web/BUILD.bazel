@@ -27,6 +27,7 @@ load("//app:reload.bzl", "as_shipped", "hot")
         "shipped_assets_sky_atmosphere": "//assets/sky:atmosphere",
         "shipped_assets_sky_stars": "//assets/sky:stars",
         "shipped_assets_terrain": "//assets/terrain",
+        "shipped_assets_waves_tiles": "//assets/waves:tiles",
         "shipped_assets_aircraft_manifest": "//assets:aircraft_manifest",
         "shipped_credits": "//credits",
         "shipped_gallery_gallery_scenes": "//gallery:gallery_scenes",
@@ -234,6 +235,7 @@ filegroup(
         ":shipped_assets_sky_atmosphere",
         ":shipped_assets_sky_stars",
         ":shipped_assets_clouds_noise",
+        ":shipped_assets_waves_tiles",
         # Whose work it is all made from: the Credits menu.
         ":shipped_credits",
         ":shipped_render_shaders",

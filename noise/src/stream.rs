@@ -61,8 +61,10 @@ streams! {
     CLOUD_SHAPE = 2, version 2;
     /// Gusts: the air's velocity about the mean wind.
     TURBULENCE = 3, version 1;
-    /// The phases of the waves on water.
-    WAVE_PHASE = 4, version 1;
+    /// The phases of the waves on water. Version 2: the waves of each
+    /// band's tile and where its regions read it (`waves::tiles`), where
+    /// version 1 was plane waves at the corners of each band's cells.
+    WAVE_PHASE = 4, version 2;
     /// The mottling of bare ground.
     GROUND_DETAIL = 5, version 1;
     /// How built surfaces have weathered: the mottling of concrete and

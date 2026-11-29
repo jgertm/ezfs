@@ -1978,11 +1978,11 @@ async fn run() -> Result<(), JsValue> {
             None => Ok(None),
         }
     };
-    let (((entries, entry, text, model), shaders, (geoid, cloud_noise), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index))) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index))) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
-            futures_util::future::try_join(assets::load_bytes(assets::GEOID), assets::load_bytes(assets::CLOUD_NOISE)),
+            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_bytes(assets::CLOUD_NOISE), assets::load_bytes(assets::WAVE_TILES)),
             tiles::open(),
         ),
         futures_util::future::try_join5(
@@ -2038,6 +2038,7 @@ async fn run() -> Result<(), JsValue> {
     // renderer.
     clouds::tables::install(&cloud_noise).map_err(|e| error(format!("{}: {e}", assets::CLOUD_NOISE)))?;
     renderer.set_cloud_noise(&cloud_noise).map_err(error)?;
+    renderer.set_wave_tiles(&wave_tiles).map_err(|e| error(format!("{}: {e}", assets::WAVE_TILES)))?;
 
     mark(&window, "renderer");
     show_page(&document);
