@@ -125,7 +125,15 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
         assert!((s.camera[0] - 37.46).abs() < 0.01 && (s.camera[1] + 122.115).abs() < 0.01, "{:?}", s.camera);
         assert!(s.sim_rate > 0.0 && s.sim_rate < 1.1, "{}", s.sim_rate);
         assert!(s.messages.is_empty(), "{:?}", s.messages);
+        // The delay from submission to work done, of a frame that was
+        // drawn; and on the worker's GPU, which draws this in a few
+        // milliseconds, the full scale.
+        if let Some(done) = s.submit_to_done_ms {
+            assert!(done.median > 0.0 && done.worst >= done.median, "{done:?}");
+        }
+        assert_eq!(s.scale, 1.0, "{s:?}");
     }
+    assert!(seconds.iter().any(|s| s.submit_to_done_ms.is_some()), "no frame's work done timed: {seconds:?}");
     // The GPU's time where the worker's Chrome measures it, by pass,
     // once frames' times come back; and where it is not, why not.
     for s in &seconds {

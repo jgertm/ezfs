@@ -151,8 +151,10 @@ struct App {
     /// The print (`resting`) of the still picture last drawn, and how
     /// many frames in a row have had it.
     rested: Option<(u64, u32)>,
-    /// Set once the GPU has drawn the last frame it was given.
-    drawing: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The frames given to the GPU and not yet drawn.
+    drawing: Vec<InFlight>,
+    /// Chooses the render scale, for a flight without `scale` set.
+    scaler: Option<render::scale::Scaler>,
     /// When the last frame was given to the GPU, ms on the browser's
     /// clock, how many it has finished since `animate` last counted
     /// them, and whether the last call rendered one.
@@ -331,6 +333,29 @@ fn mark(window: &Window, name: &str) {
 /// The browser's clock, ms.
 fn clock(window: &Window) -> f64 {
     window.performance().map_or(0.0, |performance| performance.now())
+}
+
+/// The browser's clock, ms, wherever the page's code is called from.
+fn browser_now() -> f64 {
+    web_sys::window().map_or(0.0, |window| clock(&window))
+}
+
+/// A frame given to the GPU: when, how many were being drawn before it,
+/// and when the GPU said it had drawn it (`Renderer::on_drawn`), ms as
+/// f64 bits, 0 until then. From the two, the delay between a frame's
+/// submission and its work done, which telemetry reports: a browser that
+/// holds the work back shows there.
+struct InFlight {
+    given: f64,
+    ahead: usize,
+    done: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl InFlight {
+    fn done(&self) -> Option<f64> {
+        let bits = self.done.load(std::sync::atomic::Ordering::Acquire);
+        (bits != 0).then(|| f64::from_bits(bits))
+    }
 }
 
 /// Draws a frame, and says whether its picture is one a film of the
@@ -803,7 +828,24 @@ fn frame(app: &mut App, now: f64) -> bool {
     // controls and the loading above go on at every tick. A page whose
     // frames are asked for one by one (`driven`) is paced by who asks.
     let before = app.drawing.len();
-    app.drawing.retain(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
+    let timed = app.renderer.times_passes();
+    for frame in &app.drawing {
+        let Some(done) = frame.done() else { continue };
+        let delay = done - frame.given;
+        if let Some(sender) = app.telemetry.as_mut() {
+            sender.tally.done(delay);
+        }
+        // Without the GPU's own times, the scale is chosen from the
+        // delay, shared with the frames that were being drawn before it.
+        // Not before the picture has first been complete: until then
+        // tiles are arriving and the frames' times are not the scene's.
+        if !timed && !app.still && app.completed {
+            if let Some(scale) = app.scaler.as_mut().and_then(|s| s.frame(now, delay / (frame.ahead + 1) as f64)) {
+                app.renderer.set_scale(scale);
+            }
+        }
+    }
+    app.drawing.retain(|frame| frame.done().is_none());
     app.finished += (before - app.drawing.len()) as u32;
     let behind = !app.driven && !hud::draw_now(app.drawing.len(), app.still, now - app.given);
     app.rendered = false;
@@ -856,9 +898,20 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         // Nothing was drawn if the surface was not ready.
         if !stats.passes.is_empty() && !app.driven {
-            app.drawing.push(app.renderer.when_drawn());
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            app.renderer.on_drawn({
+                let done = done.clone();
+                move || done.store(browser_now().to_bits(), std::sync::atomic::Ordering::Release)
+            });
+            app.drawing.push(InFlight { given: clock(&app.window), ahead: app.drawing.len(), done });
             app.given = now;
             app.rendered = true;
+        }
+        // The render scale, from the GPU's own time where it is measured.
+        if let (Some(ms), false, true) = (stats.gpu_ms().filter(|_| timed), app.still, app.completed) {
+            if let Some(scale) = app.scaler.as_mut().and_then(|s| s.frame(now, ms)) {
+                app.renderer.set_scale(scale);
+            }
         }
         if let Some(luminances) = &stats.probed {
             let (width, height) = app.renderer.size();
@@ -2046,6 +2099,9 @@ async fn run() -> Result<(), JsValue> {
     if start.tuning != render::Tuning::default() {
         renderer.set_tuning(start.tuning).map_err(error)?;
     }
+    if let Some(scale) = start.scale {
+        renderer.set_scale(scale);
+    }
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
@@ -2145,6 +2201,10 @@ async fn run() -> Result<(), JsValue> {
         rescened: false,
         rested: None,
         drawing: Vec::new(),
+        // A flight's scale is chosen as it flies; a still picture, and a
+        // page whose frames are asked for (the gallery's clips, /bench),
+        // are drawn at the full size.
+        scaler: (start.scale.is_none() && !start.still && !start.driven).then(render::scale::Scaler::default),
         given: 0.0,
         finished: 0,
         rendered: false,
@@ -2282,6 +2342,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.flight = flight;
     app.menu = None;
     app.still = start.still;
+    app.scaler = (start.scale.is_none() && !start.still && !start.driven).then(render::scale::Scaler::default);
+    app.renderer.set_scale(start.scale.unwrap_or(1.0));
     app.stepped = start.stepped;
     app.hold_exposure = start.hold_exposure;
     app.hide_aircraft = start.hide_aircraft;

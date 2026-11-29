@@ -18,10 +18,15 @@
 // `bspline` reads a level (`glare::bspline`); none where it was not
 // drawn (`glare_drawn`).
 fn glare_at(pixel: vec2i) -> vec4f {
+    return glare_at_point(vec2f(pixel) + 0.5);
+}
+
+// The same anywhere in the picture: `point` in pixels from its corner.
+fn glare_at_point(point: vec2f) -> vec4f {
     if !glare_drawn() {
         return vec4f(0.0);
     }
-    let u = (vec2f(pixel) + 0.5) / 2.0 - 0.5;
+    let u = point / 2.0 - 0.5;
     let i = vec2i(floor(u));
     let f = u - vec2f(i);
     let f2 = f * f;

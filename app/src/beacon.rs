@@ -220,6 +220,7 @@ pub fn tick(app: &mut App, now: f64) {
             tiles_failed: failed as u32,
             camera: sender.camera,
             fetches: crate::gate::take(),
+            scale: app.renderer.scale() as f64,
             said: take_said(),
         },
     );

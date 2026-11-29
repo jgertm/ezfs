@@ -19,6 +19,7 @@ mod gpu;
 pub mod landmark;
 pub mod metering;
 pub mod pavement;
+pub mod scale;
 pub mod shader;
 pub mod shadow;
 pub mod terrain;

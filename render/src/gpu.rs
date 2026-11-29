@@ -2110,8 +2110,8 @@ struct Targets {
     glare_sum_group: wgpu::BindGroup,
 }
 
-fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer, tables: &Tables, clouded: bool) -> Targets {
-    let held = create_targets(device, config.width, config.height, clouded, |desc| desc.size.is_none());
+fn targets(device: &wgpu::Device, layouts: &Layouts, picture: (u32, u32), tone: &wgpu::Buffer, tables: &Tables, clouded: bool) -> Targets {
+    let held = create_targets(device, picture.0, picture.1, clouded, |desc| desc.size.is_none());
     bind_targets(device, layouts, held, tone, tables)
 }
 
@@ -3288,6 +3288,11 @@ pub struct Renderer {
     /// Whether the sky has clouds, for which the cloud targets are the
     /// picture's size and the cloud passes run: `set_clouded`.
     clouded: bool,
+    /// The size the scene is drawn at, pixels: the canvas's times the
+    /// render scale (`set_scale`), which the tone curve's pass scales up
+    /// to the canvas.
+    picture: (u32, u32),
+    scale: f32,
     tables: Tables,
     aircraft: Aircraft,
     /// One instance for each star, and how many.
@@ -3501,7 +3506,7 @@ impl Renderer {
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
-            size: 16,
+            size: 32,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -3589,7 +3594,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer);
-        let targets = targets(&device, &layouts, &config, &tone_buffer, &tables, false);
+        let targets = targets(&device, &layouts, (config.width, config.height), &tone_buffer, &tables, false);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let landmark_arena = bridges(&device, &layouts.bridges_group);
         let bridges = bridges(&device, &layouts.bridges_group);
@@ -3640,6 +3645,8 @@ impl Renderer {
             clouds_kept: None,
             clouds_kept_for: 0,
             clouded: false,
+            picture: (width.max(1), height.max(1)),
+            scale: 1.0,
             probe_asked: None,
             probing: None,
             pipelines,
@@ -3693,7 +3700,37 @@ impl Renderer {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, &self.config, &self.tone_buffer, &self.tables, self.clouded));
+        self.size_picture();
+    }
+
+    /// The size the scene is drawn at, pixels: `picture`.
+    pub fn picture_size(&self) -> (u32, u32) {
+        self.picture
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Draws the scene and its passes at `scale` of the canvas's size,
+    /// from `scale::LEAST` to 1, and the tone curve's pass scales the
+    /// picture up to the canvas: fewer pixels shaded where the GPU
+    /// cannot keep up. Anything drawn over the canvas (the HUD) is the
+    /// page's, at its own size.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale.clamp(crate::scale::LEAST, 1.0);
+        self.size_picture();
+    }
+
+    /// Makes the targets the picture's size, if it has changed.
+    fn size_picture(&mut self) {
+        let of = |side: u32| ((side as f32 * self.scale).round() as u32).clamp(1, side);
+        let picture = (of(self.config.width), of(self.config.height));
+        if picture == self.picture && self.targets.held.iter().any(|h| h.target == Target::Scene && h.texture.width() == picture.0 && h.texture.height() == picture.1) {
+            return;
+        }
+        self.picture = picture;
+        let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, picture, &self.tone_buffer, &self.tables, self.clouded));
         old.held.iter().for_each(|held| held.texture.destroy());
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
@@ -3740,7 +3777,7 @@ impl Renderer {
     /// and ran a worker's card out of memory.
     fn set_clouded(&mut self, clouded: bool) {
         self.clouded = clouded;
-        let made = create_targets(&self.device, self.config.width, self.config.height, clouded, |desc| CLOUD_TARGETS.contains(&desc.target));
+        let made = create_targets(&self.device, self.picture.0, self.picture.1, clouded, |desc| CLOUD_TARGETS.contains(&desc.target));
         let mut held: Vec<Held> = std::mem::take(&mut self.targets.held);
         for new in made {
             let slot = held.iter_mut().find(|h| h.target == new.target).expect("every cloud target is held");
@@ -3758,7 +3795,7 @@ impl Renderer {
         encoder.copy_texture_to_texture(
             texture(Target::Clouds).as_image_copy(),
             texture(Target::CloudHistory).as_image_copy(),
-            wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 },
+            wgpu::Extent3d { width: self.picture.0, height: self.picture.1, depth_or_array_layers: 1 },
         );
     }
 
@@ -4038,8 +4075,9 @@ impl Renderer {
             );
         };
         for (i, &(x, y)) in pixels.iter().enumerate() {
-            let x = x.min(self.config.width - 1);
-            let y = y.min(self.config.height - 1);
+            // Asked for on the canvas; read where the picture has it.
+            let x = (x * self.picture.0 / self.config.width).min(self.picture.0 - 1);
+            let y = (y * self.picture.1 / self.config.height).min(self.picture.1 - 1);
             let first = PROBE_ROWS * i as u64;
             copy(Target::Scene, x, y, first);
             if self.clouded {
@@ -4062,6 +4100,12 @@ impl Renderer {
             move || drawn.store(true, Ordering::Release)
         });
         drawn
+    }
+
+    /// Calls `done` once the GPU has drawn everything asked of it so
+    /// far: for the page to time it.
+    pub fn on_drawn(&self, done: impl FnOnce() + Send + 'static) {
+        self.queue.on_submitted_work_done(done);
     }
 
     /// The probed pixels that have arrived since this was last called,
@@ -4698,12 +4742,12 @@ impl Renderer {
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
-        let mut uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
+        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
         uniform.viewport[3] = self.tuning.bits() as f32;
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {
-            let pixel_degrees = (2.0 * (view.fov_y as f64 / 2.0).tan() / self.config.height as f64).to_degrees();
+            let pixel_degrees = (2.0 * (view.fov_y as f64 / 2.0).tan() / self.picture.1 as f64).to_degrees();
             glare_drawn(view, self.atmosphere.as_ref(), uniform.exposure[0] as f64, pixel_degrees)
         };
         uniform.glare_weights[0][0] = if glare_drawn { 1.0 } else { 0.0 };
@@ -4717,7 +4761,13 @@ impl Renderer {
         }
         // The tone curve's: the exposure, and whether there are clouds to
         // lay over the scene (composite.wgsl).
-        let tone = [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, 0.0];
+        // And the picture's size over the canvas's, which it scales up
+        // to where they differ.
+        let scaled = self.picture != (self.config.width, self.config.height);
+        let tone = [
+            [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, 0.0],
+            [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, 0.0],
+        ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
         let wind = crate::water::wind(view.wind.x, view.wind.y);
         self.queue.write_buffer(&self.water_buffer, 0, bytemuck::bytes_of(&wind));
@@ -4732,7 +4782,7 @@ impl Renderer {
             up: uniform.cam_up,
             forward: uniform.cam_forward,
             exposure: uniform.exposure[0],
-            size: (self.config.width, self.config.height),
+            size: self.picture,
             utc: view.utc,
             weather: view.clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
         };
@@ -4861,7 +4911,11 @@ impl Renderer {
             let mut pass = self.begin_pass(&mut encoder, Some(&surface), desc, wgpu::Color::BLACK, timestamps);
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
-                ..pass_stats(desc, self.config.format, self.config.width, self.config.height)
+                ..if desc.colors.contains(&Target::Surface) {
+                    pass_stats(desc, self.config.format, self.config.width, self.config.height)
+                } else {
+                    pass_stats(desc, self.config.format, self.picture.0, self.picture.1)
+                }
             };
             for &draw in desc.draws {
                 let Drawn { draw_calls, triangles } = self.draw(&mut pass, &self.pipelines, draw, Some(view), desc.layer);
@@ -4948,7 +5002,7 @@ impl Renderer {
         }
         if let Some(buffers) = count_buffers {
             self.counting.asked = false;
-            let (width, height) = (self.config.width, self.config.height);
+            let (width, height) = self.picture;
             let mut reading: Vec<(Readback, u32, u32, bool)> = buffers.into_iter().map(|b| (Readback::start(b), width, height, false)).collect();
             if let Some((buffer, w, h)) = march_buffer {
                 reading.push((Readback::start(buffer), w, h, true));
@@ -5049,7 +5103,7 @@ impl Renderer {
     fn count(&self, encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, view: &View) -> Vec<wgpu::Buffer> {
         let desc = counted_pass();
         let pipelines = self.counting.pipelines.as_ref().expect("built when the count was asked for");
-        let (width, height) = (self.config.width, self.config.height);
+        let (width, height) = self.picture;
         let resolved = *desc.resolve.first().expect("the counted pass is resolved");
         let counts = &self.targets.held.iter().find(|h| h.target == resolved).expect("a target").texture;
         (0..desc.draws.len().div_ceil(COUNT_CHANNELS.len()))
@@ -5360,7 +5414,7 @@ impl Renderer {
                                 view.sun.direction,
                                 view.camera_rot,
                                 (view.fov_y * 0.5).tan(),
-                                self.config.width as f32 / self.config.height as f32,
+                                self.picture.0 as f32 / self.picture.1 as f32,
                             )
                     })
                 }).partition(|key| self.landmarks[key].placed.is_some());

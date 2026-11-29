@@ -36,6 +36,7 @@
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
+//! | `scale` | the share of the canvas's size the scene is drawn at, from 0.5 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always. Without it a flight's scale is chosen from the GPU's time to hold 60 frames a second, or 30 (`render::scale`); a still picture is drawn at the full size | chosen |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
@@ -102,6 +103,8 @@ pub struct Start {
     pub paint_cover: render::PaintShown,
     /// What the renderer leaves out to find where a GPU's time goes.
     pub tuning: render::Tuning,
+    /// The render scale held, or None for one chosen (`render::scale`).
+    pub scale: Option<f32>,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
     /// Send the server telemetry (`beacon`).
@@ -154,6 +157,7 @@ impl Default for Start {
             overdraw: false,
             paint_cover: render::PaintShown::Lit,
             tuning: render::Tuning::default(),
+            scale: None,
             pad: false,
             telemetry: false,
             date: None,
@@ -304,6 +308,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "roads" => return Err(format!("roads={value}: far or off")),
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
             "terrain" => return Err(format!("terrain={value}: flat")),
+            "scale" if value == "off" => start.scale = Some(1.0),
+            "scale" => match value.parse::<f32>() {
+                Ok(scale) if (render::scale::LEAST..=1.0).contains(&scale) => start.scale = Some(scale),
+                _ => return Err(format!("scale={value}: a share from {} to 1, or off", render::scale::LEAST)),
+            },
             "water" if value == "flat" => start.tuning.water_flat = true,
             "water" => return Err(format!("water={value}: flat")),
             "shadows" if value == "off" => start.tuning.no_shadows = true,

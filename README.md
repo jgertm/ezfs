@@ -1379,6 +1379,30 @@ JavaScript, read the console, take a screenshot. To update Chrome, change
 the version and checksum in `third_party/chrome/MODULE.bazel`; to update
 its libraries, rerun `third_party/chrome/resolve.py`.
 
+### Render scale
+
+A flight's scene and all its passes are drawn at a share of the canvas's
+size, from a half to all of it, and the tone curve's pass scales the
+picture up to the canvas, mixing the four pixels around each of the
+canvas's bilinearly in linear light, the clouds laid over each first
+and the glare read where the canvas's pixel falls (`tonemap.wgsl`,
+`composited_between`). The HUD is the page's, over the canvas, at its
+own size. The share is chosen from the GPU's time for a frame
+(`render::scale`), from the time the picture is first complete, when
+the tiles have come and the frames' times are the scene's: the median
+of a second's frames, or of twenty if they come sooner, over nine tenths
+of a sixtieth of a second or under 55% of it, sets the scale to what
+would make it three quarters, the time taken as going with the pixels,
+in sixteenths;
+where even a half cannot hold 60 frames a second it holds 30, and comes
+back to 60 when it can. Where the browser does not time the GPU
+(Firefox without `timestamp-query`) the time is the delay from a
+frame's submission to its work done, shared with the frames ahead of it.
+`scale=0.75` holds a scale, `scale=off` the full size; a still picture
+(the gallery, the tests' pictures) and a page whose frames are asked
+for (`driven`: the clips, `/bench`) are drawn at the full size, where
+the tone curve reads each pixel as it was before the scale.
+
 ### Telemetry
 
 For seeing what a browser nobody here can look at does with the page.
@@ -1398,6 +1422,9 @@ it runs, about every second; the panel at the top right says
   the GPU finished, the frames the page rendered and the frames the
   browser called for; the median and longest interval between frames
   rendered; calls held back for frames in flight and the most in flight;
+  the median and longest delay from a frame's submission to the
+  browser's report of its work done (`onSubmittedWorkDone`), which is
+  the GPU's time plus whatever the browser holds back; the render scale;
   the page's own time a frame step by step (`render::Laps`); the GPU's
   time by pass where it is measured, and where it is not, why not;
   triangles, draws and bytes of the last frame; terrain tiles loaded,

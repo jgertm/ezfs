@@ -149,6 +149,16 @@ pub struct Second {
     /// The median and the longest time between frames rendered, ms;
     /// None with fewer than two.
     pub interval_ms: Option<Spread>,
+    /// The median and the longest delay between a frame's submission to
+    /// the GPU and the browser's report of its work done
+    /// (`onSubmittedWorkDone`), ms, over the frames done in the second;
+    /// None with none. The GPU's time and what the browser holds back.
+    #[serde(default)]
+    pub submit_to_done_ms: Option<Spread>,
+    /// The render scale at the second's end: the share of the canvas's
+    /// size the scene is drawn at (`render::scale`).
+    #[serde(default = "full")]
+    pub scale: f64,
     /// The page's own time for a frame rendered, ms, step by step
     /// (`render::Laps`), the mean over the frames; `total` is their sum.
     pub laps: BTreeMap<String, f64>,
@@ -196,6 +206,10 @@ pub struct Fetches {
     pub waiting: u32,
     pub on_wire: u32,
     pub longest_wait_ms: f64,
+}
+
+fn full() -> f64 {
+    1.0
 }
 
 /// The page's end, when it cannot go on.
@@ -255,6 +269,8 @@ pub struct Tally {
     pub gpu_frames: u32,
     /// Simulated seconds.
     pub simulated: f64,
+    /// Each frame's delay from its submission to its work done, ms.
+    pub done: Vec<f64>,
 }
 
 impl Tally {
@@ -265,6 +281,11 @@ impl Tally {
         self.frames_drawn += drawn;
         self.held_back += u32::from(!gave);
         self.most_in_flight = self.most_in_flight.max(in_flight as u32);
+    }
+
+    /// A frame the GPU has drawn, `delay` ms after it was given.
+    pub fn done(&mut self, delay: f64) {
+        self.done.push(delay);
     }
 
     /// A step of the flight by `dt` s, drawn or not.
@@ -305,6 +326,7 @@ pub struct Now {
     pub tiles_failed: u32,
     pub camera: [f64; 3],
     pub fetches: BTreeMap<String, Fetches>,
+    pub scale: f64,
     pub said: Vec<(String, String)>,
 }
 
@@ -340,6 +362,8 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         held_back: tally.held_back,
         most_in_flight: tally.most_in_flight,
         interval_ms: spread(&intervals).map(|s| Spread { median: round(s.median, 2), worst: round(s.worst, 2) }),
+        submit_to_done_ms: spread(&tally.done).map(|s| Spread { median: round(s.median, 2), worst: round(s.worst, 2) }),
+        scale: round(now.scale, 4),
         laps,
         gpu: (now.timestamp_query && tally.gpu_frames > 0).then(|| mean(&tally.gpu, tally.gpu_frames)),
         gpu_unmeasured: match (now.timestamp_query, tally.gpu_frames) {

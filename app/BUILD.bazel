@@ -223,7 +223,8 @@ rust_binary(
 # In the page in the pinned headless Chrome: the menus worked, the
 # keyboard reaching the flight in the 172 and in the PC-21 (whole flights
 # from the keyboard are //session:takeoff_test, with no browser), and the
-# credits, and the page in a browser without WebGPU. A test of more than
+# credits, and the page in a browser without WebGPU; a picture drawn at
+# a render scale against the full size's. A test of more than
 # one case runs each apart, an action and a Chrome to each
 # (gallery/renderer.bzl).
 [
@@ -253,6 +254,7 @@ rust_binary(
         ("keyboard", "//server:packed", None),
         ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
+        ("scale", "//server:packed", None),
     ]
 ]
 

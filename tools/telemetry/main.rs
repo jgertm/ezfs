@@ -107,6 +107,10 @@ fn table(records: &[Record]) -> String {
                     s.camera[2],
                     s.sim_rate,
                 );
+                // The render scale, and how long the frames' work took
+                // to be reported done.
+                let done = s.submit_to_done_ms.map_or("-".into(), |d| format!("{:.1}/{:.1} ms", d.median, d.worst));
+                let _ = writeln!(out, "      scale {:.3}, submitted to done {done}", s.scale);
                 // Each kind's fetches started, and those waiting and on
                 // the wire at the second's end.
                 if !s.fetches.is_empty() {

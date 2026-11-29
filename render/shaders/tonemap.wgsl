@@ -11,6 +11,10 @@ struct Tone {
     // x: the exposure the scene was stored with, `render::exposure`; y:
     // 1 if there are clouds to lay over the scene, 0 for a clear sky.
     exposure: vec4f,
+    // The picture's size over the canvas's, across and down, and in z 1
+    // where they differ (`Renderer::set_scale`): the scene drawn smaller
+    // and scaled up here.
+    picture: vec4f,
 }
 
 @group(1) @binding(1) var<uniform> tone: Tone;
@@ -118,9 +122,37 @@ fn night_vision(exposed: vec3f) -> vec3f {
 // comes back brighter than about 1000 times the exposure's middle grey,
 // which is far beyond white.
 
+// The scene's exposed light at a point of a picture drawn smaller than
+// the canvas, `point` in the picture's pixels: the clouds laid over each
+// of the four pixels around it, mixed bilinearly in linear light, and
+// the glare, which is smooth, where the point is.
+fn composited_between(point: vec2f) -> vec3f {
+    let u = point - 0.5;
+    let i = vec2i(floor(u));
+    let f = u - floor(u);
+    let last = vec2i(textureDimensions(scene)) - 1;
+    var light = vec3f(0.0);
+    var through = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let d = vec2i(k & 1, k >> 1u);
+        let pixel = clamp(i + d, vec2i(0), last);
+        let w = mix(1.0 - f.x, f.x, f32(d.x)) * mix(1.0 - f.y, f.y, f32(d.y));
+        let c = clouds_at(pixel);
+        light += w * laid_over(textureLoad(scene, pixel, 0).rgb, c);
+        through += w * c.a;
+    }
+    return light + glare_at_point(point).rgb * through;
+}
+
 @fragment
 fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
-    let display = tone_curve(night_vision(composited(vec2i(position.xy))));
+    var light: vec3f;
+    if tone.picture.z > 0.5 {
+        light = composited_between(position.xy * tone.picture.xy);
+    } else {
+        light = composited(vec2i(position.xy));
+    }
+    let display = tone_curve(night_vision(light));
     // The canvas takes encoded values as they are: WebGPU offers no sRGB
     // format for it (`Renderer::new`).
     return vec4f(srgb(display), 1.0);
