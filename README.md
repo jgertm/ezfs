@@ -5514,13 +5514,15 @@ lays them on the ground:
   Francisco's 28R final where tiles draw 584,236, by an offline count
   of the files against the camera (one level for the airport drew
   720,143), but took 49 draws more, over the gallery's budget.
-  Each chunk is cut along the coarsest lattice that holds it, and every
-  finer one, to half its level's tolerance (`paving::pave_levels`): the
-  ground at San Francisco's pavement's edge steps a metre and more
-  within a sample, along its seawalls and ramps, and with one lattice
-  for a whole level the worst place decided it, the 6.4 m level 382,820
-  triangles on the carved ground; chunk by chunk, 130,232. Chunks of
-  two lattices meet on the coarser one's lines, welded (`mended`). The
+  Each square of 32 cells, the coarsest lattice's cell, is cut along
+  the coarsest lattice that holds it, and every finer one, to half its
+  level's tolerance (`paving::pave_levels`): the ground at San
+  Francisco's pavement's edge steps a metre and more within a sample,
+  along its seawalls and ramps, and with one lattice for a whole level
+  the worst place decided it, the 6.4 m level 382,820 triangles on the
+  carved ground; chunk by chunk, a chunk a tile of the finest terrain,
+  130,232; square by square, 60,399. Squares of two lattices meet on
+  the coarser one's lines, welded (`mended`). The
   bench counts the chunks and triangles of each airport's levels drawn
   (`perf::Counts::pavement`).
 - *Night.* The street lights' pools and the land's light on the

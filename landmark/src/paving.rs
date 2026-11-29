@@ -18,9 +18,10 @@
 //!   finest ground there. So it is exactly the finest ground drawn, and
 //!   exactly what the wheels stand on.
 //! - **Coarser levels** are cut along a coarser lattice of the same
-//!   lines, every 2, 4, ... cells, chunk by chunk: the coarsest whose
-//!   triangles in the chunk stray from the finest ground by no more
-//!   than half the level's tolerance, as every finer one's do;
+//!   lines, every 2, 4, ... cells, square by square of the coarsest's
+//!   cells: the coarsest whose triangles in the square stray from the
+//!   finest ground by no more than half the level's tolerance, as every
+//!   finer one's do;
 //!   each corner is lifted so that no triangle is below the finest
 //!   ground anywhere (`lift`): a coarse level floats on the ground by a
 //!   fraction of a pixel where it is drawn, and never sinks into it.
