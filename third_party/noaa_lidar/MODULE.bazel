@@ -63,6 +63,8 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         url = "{}/{}/{}.copc.laz".format(_BASE, path, tile),
     )
     for survey, path, tile, integrity in [
+        ("sf_bay_2025", "14673/zone_3", "20250901_08130008", "sha256-L9YYAl/KsIvdi2/hhUpYz5yOblSZtwKZYPVmby+t4sQ="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_07930008", "sha256-kpNruX0i9qLUVSEXfxAUd+aLpgsiIHu2e06Eh95pkYg="),
         ("sclara_2020", "9329", "20200414_CA_SantaClaraCounty_A20_13509600", "sha256-Hk1hOvwmksLFp9GWgkNvnosI8QgiWdn7Cx9FHTPUkFA="),
         ("sf_bay_2025", "14673/zone_3", "20250831_01531068", "sha256-MqDIDWDp99tMTWKVUtoZ0NzkrJP6t4Nxlk/AqN0rCQI="),
         ("sf_bay_2025", "14673/zone_3", "20250831_06730988", "sha256-gjHCuS5YqriwciU16Om5rTsDEdD5saER7D7IzNDWZic="),

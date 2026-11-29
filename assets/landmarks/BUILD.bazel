@@ -9,6 +9,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "meta_map": "37.474,-122.169,37.489,-122.143",
         "nvidia_map": "37.365,-121.974,37.377,-121.958",
         "candlestick_map": "37.704,-122.394,37.719,-122.373",
         "diablo_map": "37.879,-121.918,37.884,-121.910",
@@ -159,6 +160,7 @@ landmark_index(
         ":diablo",
         ":lick",
         ":nvidia",
+        ":meta",
         ":umunhum",
         ":west_peak",
         ":coit",
@@ -996,6 +998,8 @@ rust_test(
 
 osm_extract(name = "nvidia_map")
 
+osm_extract(name = "meta_map")
+
 genrule(
     name = "nvidia_survey",
     srcs = [":nvidia_map", "@geoids//:geoid18", "@noaa_lidar//:sclara_2020_nvidia"],
@@ -1007,11 +1011,22 @@ genrule(
 
 roof_surfaces(name = "nvidia", survey = ":nvidia.survey.json", tags = ["cpu:8"])
 
+genrule(
+    name = "meta_survey",
+    srcs = [":meta_map", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_meta"],
+    outs = ["meta.survey.json"],
+    tools = ["//surveyor:surveyor_roofs"],
+    cmd = "$(location //surveyor:surveyor_roofs) --name 'Meta MPK 20 and 21' --map $(location :meta_map) --way 385196106,601936948 --garden 525534460,603507901 --kind park --pitch 9 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_meta)",
+    tags = ["cpu:8"],
+)
+
+roof_surfaces(name = "meta", survey = ":meta.survey.json", tags = ["cpu:8"])
+
 rust_test(
     name = "campus_roofs_test",
     size = "small",
     srcs = ["campus_roofs_test.rs"],
-    data = [":landmarks", ":ownership", ":nvidia.survey.json"],
+    data = [":landmarks", ":ownership", ":nvidia.survey.json", ":meta.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

@@ -102,6 +102,35 @@ fn nvidia_roof_glazing_and_voyager_height() {
     assert!((equivalent - 9. * 0.3048).abs() < 0.6);
     delivered("nvidia", &[material::GLAZING, material::AVIATION_WHITE]);
 }
+#[test]
+fn meta_planted_roofs() {
+    let s = survey("meta");
+    let r = &s["roofs"];
+    // CMG Landscape Architecture's nine-acre roof for MPK 20, and Meta's
+    // 3.6 planted acres for MPK 21. The latter's mapped park perimeter
+    // includes paths, structures and hardscape.
+    // https://asla-ncc.org/portfolio-items/facebook-mpk20/
+    // https://about.fb.com/news/2018/09/expanding-our-home-in-menlo-park/
+    // California DTSC's published point for the west campus lies on MPK 20.
+    // https://ceqanet.lci.ca.gov/2012082027
+    assert_eq!(distance_to_outline(&s, &r[0], 37.481056, -122.153732), 0.);
+    let acre = 4046.8564224;
+    assert!((area(&r[0]["garden"]) / acre - 9.).abs() < 0.5);
+    let covers = r[1]["canopy"].as_array().unwrap().len() as f64 * 4.;
+    assert!(covers < 3.6 * acre && 3.6 * acre < area(&r[1]["garden"]));
+    // MPK 21 is the westward extension on the owner's campus plan.
+    let west = |v: &Value| {
+        outline(v)
+            .iter()
+            .map(|p| p[0])
+            .fold(f64::INFINITY, f64::min)
+    };
+    assert!(west(&r[1]) < west(&r[0]));
+    delivered(
+        "meta",
+        &[material::FOLIAGE, material::FILL, material::PHOTOVOLTAIC],
+    );
+}
 fn delivered(id: &str, materials: &[u8]) {
     let s = survey(id);
     let index =

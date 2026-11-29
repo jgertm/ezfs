@@ -1375,6 +1375,18 @@ name = "golden-gate-marine",
             time = "00:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "meta-roof-parks",
+            title = "Meta headquarters",
+            about = "The rooftop parks at MPK 20 and 21 beside the bay.",
+            lat = 37.4780614,
+            lon = -122.1620727,
+            agl = 250,
+            heading = 53,
+            pitch = -23,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

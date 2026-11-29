@@ -2354,6 +2354,10 @@ Within 5% in luminance and 0.002 in u'v'.
   split at the 0.6 m sampling interval. The structural grid sets the scale of
   the roof facets. Panel seams, the side glazing and occupied office bays are
   representative. The separate shade structure uses the regional building.
+- At Meta the lidar supplies the rooftop canopy heights. The model groups
+  neighbouring returns into crowns and uses one garden surface beneath them.
+  Individual paths, species and the pattern of office occupancy are approximate.
+  Regional buildings supply the older campus across Bayfront Expressway.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4120,6 +4124,17 @@ triangle, compared with NVIDIA's 9 ft (2.74 m) skylights. Voyager reaches
 [Structural grid](https://www.aisc.org/awards-and-honors/ideas-awards-archive/nvidia-phase-ii-voyager/),
 [NVIDIA fact sheet](https://media.iprsoftware.com/219/files/20174/NVIDIA%20New%20Corporate%20Campus%20Fact%20Sheet.pdf)
 and [Gensler photographs](https://www.gensler.com/projects/nvidia)
+
+### Meta rooftop parks
+
+MPK 20 and MPK 21 follow their mapped building and park outlines. The
+September 2025 Bay-Delta survey supplies separate heights for the roofs
+and vegetation. MPK 20's mapped park covers 8.62 acres against nine acres
+in the landscape design. The park outline on MPK 21 covers 4.86 acres,
+including hardscape. Lidar resolves 3.12 acres of canopy there. Meta
+reports 3.6 planted acres.
+[Landscape plan and photographs](https://asla-ncc.org/portfolio-items/facebook-mpk20/)
+and [Meta's MPK 21 photographs](https://about.fb.com/news/2018/09/expanding-our-home-in-menlo-park/)
 
 ### Candlestick Point
 
