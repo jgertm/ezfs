@@ -2346,6 +2346,13 @@ hidden in the code: the module named says the same.
   The field shows the mapped clay and grass. Chalk and bases are omitted.
   The five floodlight banks have simplified steel supports. Event floodlights
   are off in the night view.
+- **Levi’s Stadium.** The seating and suite roof follow the 2020 survey.
+  The drawn field clears the regional terrain 0.91 m above the lidar turf.
+  The exterior represents the envelope of the stands. Open steel concourses,
+  individual seats, advertising, field lettering, live screens and
+  event lighting are omitted. The two dark display housings follow their mapped
+  outlines. The 2025 enlargement is outside the 2020 survey. Two regional FAA
+  records supply the red obstruction lights.
 - **Stanford.** The 2020 lidar resolves Hoover Tower's stepped exterior.
   The eight belfry openings share a measured clear span. One lower roof
   uses its mapped 21.9 m height. Stone ornament and individual tiles
@@ -3887,6 +3894,20 @@ each bank. The test checks the park's position, the height of the banks
 and the distances down both lines and to centre field. [Giants ballpark
 guide](https://www.mlb.com/giants/ballpark/information/guide) and
 [ballpark history](https://www.mlb.com/giants/history/ballpark).
+
+#### Levi’s Stadium
+
+Santa Clara County's 2020 lidar measures the seating and the SAP Tower on
+the west sideline. The tower has its own mapped outline and a green roof.
+The two end-zone screens use mapped footprints and top and bottom heights
+above nearby exterior ground. The 2020 stands and mapped housings describe
+the earlier display installation. [The 49ers’ 2025 screen replacement](https://www.anc.com/project/levis-stadium-san-francisco-49ers).
+The football field's mapped rectangle includes its six-foot white border.
+The end lines, sidelines and five-yard lines follow the interior of that
+rectangle. The test measures the white paint in the finished mesh against
+the league's 360 by 160 feet and checks the venue against the county's
+stadium inventory. [NFL Rule 1](https://operations.nfl.com/the-rules/nfl-rulebook/)
+and [the stadium's green roof](https://levisstadium.com/sustainability/).
 
 ### Hoover Tower and the Stanford linear accelerator
 

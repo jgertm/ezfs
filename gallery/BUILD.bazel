@@ -1207,6 +1207,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "levis-stadium",
+            title = "Levi’s Stadium",
+            about = "The open football bowl and west-side suite tower seen from the northeast.",
+            lat = 37.4052,
+            lon = -121.9675,
+            agl = 238,
+            heading = 224,
+            pitch = -33,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
