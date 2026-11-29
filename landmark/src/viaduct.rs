@@ -841,7 +841,9 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>) -> Resu
             }).collect();
         }
     }
-    let strips = girder::strips(&description, &barriers);
+    let strips = girder::strips(&description, &barriers, |id| {
+        span.ways.iter().any(|w| w.id == id && w.tags.get("surface").is_some_and(|v| matches!(v.as_str(), "concrete" | "concrete:plates" | "concrete:lanes")))
+    });
 
     // Paint: the ways' lines, where the ground has them.
     let mut markings = Vec::new();

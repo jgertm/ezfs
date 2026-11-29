@@ -2096,6 +2096,22 @@ they are free to change, and have not been yet.
     gives two texture coordinates in metres, along and across; painted
     lines are drawn from a table of offsets, stripes and colours by the
     share of each pixel they cover.
+    Regional decks take a concrete riding surface from the carriageway's
+    OpenStreetMap surface tag. Dumbarton uses the inventory's item 108A
+    (monolithic concrete). The decision applies to the traffic strip only.
+    The same measured or mapped stripes follow the deck in either material.
+    San Mateo's two concrete carriageways and the asphalt on the Golden Gate
+    and Richmond crossings illustrate the distinction. An unspecified road
+    still uses aged asphalt. [FHWA coding guide, item 108](https://www.fhwa.dot.gov/bridge/mtguide.pdf).
+
+    Golden Gate steel uses the district's International Orange, converted
+    approximately from its published CMYK. The Bay Bridge's grey western
+    steel and white eastern steel, Richmond's grey trusses and San Mateo's
+    painted girders use estimated reflectances. KGO and Sutro retain their
+    surveyed band boundaries and aviation orange and white. Coit retains its
+    modelled concrete flutes and its white floodlight. Paint gloss, concrete
+    tone and broad variations in the coats are estimates for all of them.
+    [District colour specification](https://www.goldengate.org/bridge/history-research/bridge-features/color-art-deco-styling/).
   - *Roads* are not landmarks: they are drawn by the terrain's shader
     (Roads, below).
   - *Ambient occlusion, baked.* The sky's light on a vertex is the share

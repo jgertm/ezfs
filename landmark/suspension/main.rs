@@ -19,6 +19,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// Rows in the landmark surface table. Paint follows the structure, including its cables.
+const DISTRICT_ORANGE: u8 = 52;
+const SILVER_GREY: u8 = 53;
+const STRUCTURAL_WHITE: u8 = 54;
+
 #[derive(Parser)]
 struct Args {
     #[arg(long)]
@@ -226,7 +231,7 @@ fn survey(map: &Extract, profile: Profile, d: &Dimensions) -> Result<Bridge, Str
                 material: if base {
                     material::CONCRETE
                 } else {
-                    material::INTERNATIONAL_ORANGE
+                    DISTRICT_ORANGE
                 },
             });
         }
@@ -303,7 +308,7 @@ fn member(
     });
 }
 fn mesh(b: &Bridge, d: &Dimensions, t: f64) -> Model {
-    let mut m = empty(b, material::INTERNATIONAL_ORANGE, t);
+    let mut m = empty(b, DISTRICT_ORANGE, t);
     let right = b.plan.east() * b.right.x + b.plan.north() * b.right.y;
     let mut beam = |a, z, w, h, concrete, cap| member(&mut m, right, a, z, w, h, concrete, cap);
     if t < d.cable_spacing / 2. {

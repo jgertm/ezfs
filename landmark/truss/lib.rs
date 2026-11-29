@@ -2,10 +2,12 @@
 //! lower and upper chords at both faces, in the surveyed tangent plane.
 use glam::DVec3;
 use landmark_format::{
-    mesh::{Model, material},
+    mesh::Model,
     plan::Plan,
 };
 use serde::Deserialize;
+
+const SILVER_GREY: u8 = 53;
 
 #[derive(Deserialize)]
 pub struct Bay {
@@ -27,7 +29,7 @@ pub fn model(plan: Plan, bays: &[Bay], width: f64, tolerance: f64) -> Model {
         plan.east(),
         plan.up(),
         tolerance,
-        material::PAINTED_STEEL,
+        SILVER_GREY,
     );
     for bay in bays {
         let panels = bay.lower.len() - 1;

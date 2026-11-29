@@ -137,6 +137,10 @@ fn the_lines_are_a_freeway_s_as_california_paints_them() {
     assert_eq!(plan.strips.iter().filter(|s| s.what == Use::Path).count(), 1);
     assert_eq!(plan.strips.last().map(|s| s.what), Some(Use::Verge));
     assert_eq!(plan.strips[3].what, Use::Path, "the path is on the south side, the right");
+    // FHWA item 108A=1: paint lies on the monolithic concrete riding surface.
+    let roadways: Vec<_> = plan.strips.iter().filter(|s| s.what == landmark::girder::Use::Road).collect();
+    assert_eq!(roadways.len(), 2);
+    assert!(roadways.iter().all(|s| s.concrete_road));
     assert_eq!(plan.markings.len(), 8);
     let lanes = bridge.inventory.as_ref().unwrap().lanes_on;
     assert_eq!(plan.markings.len() as u32, lanes + 2);

@@ -388,7 +388,7 @@ pub(super) fn build(args: Args, map: Extract, d: Design) -> Result<(), String> {
 }
 
 fn model(b: &Bridge, d: &Design, caps: &[f64; 4], cables: &[Cable], t: f64) -> Model {
-    let mut model = empty(b, material::GALVANIZED_STEEL, t);
+    let mut model = empty(b, SILVER_GREY, t);
     let transverse = b.plan.east() * b.right.x + b.plan.north() * b.right.y;
     let longitudinal = b.plan.east() * b.along.x + b.plan.north() * b.along.y;
     for (i, &s) in b.towers.iter().enumerate() {

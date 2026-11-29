@@ -164,7 +164,7 @@ const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
 const UNUSED = Finish(LOOK_WALLS[3], 0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF);
 const FINISHES = array<Finish, 77>(
     Finish(vec3f(.66,.48,.30), 0, .85, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 19 Palace travertine
-    Finish(vec3f(.73,.72,.69), 0, .9, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WHITE), // 20 Floodlit concrete
+    Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE), // 20 Floodlit concrete
     Finish(vec3f(.43,.13,.055), 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 21 Terracotta
     Finish(vec3f(.147,.042,.045), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 22 Cardinal seats
     Finish(vec3f(.032,.092,.070), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 23 Green seats
@@ -196,9 +196,14 @@ const FINISHES = array<Finish, 77>(
     Finish(LOOK_WALLS[18], 0, .9, .30, COURSES, vec4f(1.2,3.6,.025,.25), METRIC, CLOSED, OFF), // 49 Stadium concrete
     Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.2,14.0,0,0), CYLINDER, vec4f(1.-0.07/(14.0),1.-0.06/3.2,24,RECT), LIT_PANE), // 50 Apple Park, 14 m by 3.2 m glazing
     Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(7.0,2.*3.14159265*20.5/44.,0,0), CYLINDER, vec4f(1.-0.03/(2.*3.14159265*20.5/44.),1.-0.0/7.0,24,RECT), LIT_PANE), // 51 Theater, 44 full-height panes
-    UNUSED, UNUSED, UNUSED, UNUSED, // 52–55
-    UNUSED, UNUSED, UNUSED, UNUSED, // 56–59
-    UNUSED, UNUSED, UNUSED, UNUSED, // 60–63
+    Finish(vec3f(.869,.069,0), 0, .55, .12, PATCHES, vec4f(.045,0,0,0), SURVEY, CLOSED, OFF), // 52 District International Orange
+    Finish(vec3f(.46,.49,.50), .12, .60, .16, PATCHES, vec4f(.065,0,0,0), SURVEY, CLOSED, OFF), // 53 Silver-grey bridge coating
+    Finish(vec3f(.78,.79,.77), 0, .52, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 54 White painted structural steel
+    Finish(vec3f(.70,.10,.025), 0, .58, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 55 Aviation orange paint
+    Finish(vec3f(.80,.80,.78), 0, .58, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 56 Aviation white paint
+    UNUSED, UNUSED, UNUSED, // 57–59
+    UNUSED, // 60 Concrete riding surface: survey UVs for lane paint in landmark.wgsl
+    UNUSED, UNUSED, UNUSED, // 61–63
     UNUSED, UNUSED, UNUSED, UNUSED, // 64–67
     UNUSED, UNUSED, UNUSED, UNUSED, // 68–71
     UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
@@ -273,7 +278,7 @@ fn material_surface(
             // the face is level.
             let streak = (material_noise(foot, 13u) - 0.5) * material_visible(0.5, grain) * steep;
             let concrete = vec3f(0.31, 0.30, 0.28) * (1.0 + 0.3 * mottle + 0.3 * streak);
-            return Surface(concrete, 0.0, 0.9, 0.04);
+            return Surface(mix(concrete, paint.rgb, paint.a), 0.0, 0.9, 0.04);
         }
         case MATERIAL_PAINTED_STEEL: {
             let steel = vec3f(0.33, 0.34, 0.33) * (1.0 + 0.25 * mottle);

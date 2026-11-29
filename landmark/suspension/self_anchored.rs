@@ -72,7 +72,7 @@ fn shaft_template(side: f32, front: f32) -> Template {
                 u,
                 v,
                 normal: [nx / len, ny / len, 0.],
-                material: material::AVIATION_WHITE,
+                material: STRUCTURAL_WHITE,
                 light: 1.,
                 across: u,
             });
@@ -138,7 +138,7 @@ impl Span<'_> {
     fn model(&self, t: f64) -> Model {
         let b = self.b;
         let d = self.d;
-        let mut m = empty(b, material::AVIATION_WHITE, t);
+        let mut m = empty(b, STRUCTURAL_WHITE, t);
         let transverse = b.plan.east() * b.right.x + b.plan.north() * b.right.y;
         let along = b.plan.east() * b.along.x + b.plan.north() * b.along.y;
         let top = self.sea + d.crown;

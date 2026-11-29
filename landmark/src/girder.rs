@@ -206,6 +206,9 @@ pub struct Strip {
     pub left: Option<usize>,
     pub right: Option<usize>,
     pub what: Use,
+    /// The wearing surface, independent of the load-bearing deck beneath.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concrete_road: bool,
     /// Which way a road's traffic goes: 1 towards larger stations, -1
     /// towards smaller, 0 both.
     pub direction: i8,
@@ -710,7 +713,7 @@ fn is_track(highway: &str) -> bool {
     matches!(highway, "rail" | "light_rail" | "subway" | "narrow_gauge")
 }
 
-pub(crate) fn strips(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Strip> {
+pub(crate) fn strips(bridge: &Bridge, barriers: &[Barrier], concrete: impl Fn(i64) -> bool) -> Vec<Strip> {
     let (edges, _) = across(bridge, bridge.length / 2.0);
     let bounds: Vec<(Option<usize>, f64)> = std::iter::once((None, edges[0]))
         .chain(barriers.iter().enumerate().map(|(n, b)| (Some(n), mean_offset(b))))
@@ -719,7 +722,7 @@ pub(crate) fn strips(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Strip> {
     let mut strips: Vec<(Strip, [f64; 2])> = bounds
         .windows(2)
         .map(|w| {
-            let strip = Strip { left: w[0].0, right: w[1].0, what: Use::Verge, direction: 0, source: "nothing mapped runs here: bare deck".into() };
+            let strip = Strip { left: w[0].0, right: w[1].0, what: Use::Verge, concrete_road: false, direction: 0, source: "nothing mapped runs here: bare deck".into() };
             (strip, [w[0].1, w[1].1])
         })
         .collect();
@@ -727,7 +730,7 @@ pub(crate) fn strips(bridge: &Bridge, barriers: &[Barrier]) -> Vec<Strip> {
     for way in bridge.ways.iter().filter(|w| !is_path(&w.highway)) {
         if let Some((strip, _)) = strips.iter_mut().min_by(|a, b| off(a.1, way.offset).total_cmp(&off(b.1, way.offset))) {
             let what = if is_track(&way.highway) { Use::Track } else { Use::Road };
-            *strip = Strip { what, direction: way.direction, source: format!("OpenStreetMap way {}, {}", way.id, way.highway), ..strip.clone() };
+            *strip = Strip { what, concrete_road: what == Use::Road && concrete(way.id), direction: way.direction, source: format!("OpenStreetMap way {}, {}", way.id, way.highway), ..strip.clone() };
         }
     }
     // A mapped path belongs to the nearest strip wide enough to walk on
@@ -914,7 +917,11 @@ pub fn plan(bridge: &Bridge, ends: Option<[Sourced<f64>; 2]>) -> Result<Plan, St
     let width = edges[1] - edges[0];
     let shape = Shape { overhang: (width / 8.0).min(2.5), edge: 0.3, root: 0.45 };
     let barriers = barriers(bridge);
-    let strips = strips(bridge, &barriers);
+    // FHWA Recording and Coding Guide, item 108A, wearing surface (not item 107,
+    // structural deck). Codes 1–4 specify monolithic, integral or overlay concrete.
+    let concrete = bridge.inventory.as_ref().and_then(|r| r.items.get("SURFACE_TYPE_108A"))
+        .is_some_and(|s| matches!(s.trim(), "1" | "2" | "3" | "4"));
+    let strips = strips(bridge, &barriers, |_| concrete);
     let markings = markings(bridge, &barriers, &strips)?;
     let stations: Vec<f64> = std::iter::once(0.0).chain(placed.iter().map(|p| p.station)).chain(std::iter::once(bridge.length)).collect();
     let piers = placed
@@ -1276,9 +1283,11 @@ impl Maker<'_> {
             .map(|pair| {
                 let middle = (pair[0] + pair[1]) / 2.0;
                 let strip = barriers.iter().filter(|&&o| o < middle).count();
-                let surface = match self.plan.strips.get(strip).map(|s| s.what) {
-                    Some(Use::Road) => material::ROAD,
-                    Some(Use::Track) => material::BALLAST,
+                const CONCRETE_ROAD: u8 = 60; // Concrete receiving this deck’s lane markings.
+                let surface = match self.plan.strips.get(strip) {
+                    Some(s) if s.concrete_road => CONCRETE_ROAD,
+                    Some(s) if s.what == Use::Road => material::ROAD,
+                    Some(s) if s.what == Use::Track => material::BALLAST,
                     _ => material::CONCRETE,
                 };
                 flat(top(pair[0]), top(pair[1]), surface)

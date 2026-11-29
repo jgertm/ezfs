@@ -8,6 +8,9 @@ use landmark_format::{
 };
 use mast_description::Array;
 
+const ORANGE_PAINT: u8 = 55;
+const WHITE_PAINT: u8 = 56;
+
 fn section(material: u8) -> Template {
     let vertices = (0..4)
         .map(|i| {
@@ -45,7 +48,7 @@ pub fn model(array: &Array, tolerance: f64) -> Model {
         origin: array.plan.origin(),
         tolerance: tolerance as f32,
         lines: vec![],
-        templates: vec![section(material::AVIATION_ORANGE), section(material::AVIATION_WHITE), section(material::CONCRETE), pedestal_top],
+        templates: vec![section(ORANGE_PAINT), section(WHITE_PAINT), section(material::CONCRETE), pedestal_top],
         sweeps: vec![],
     };
     for mast in &array.masts {
