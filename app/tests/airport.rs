@@ -180,9 +180,14 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
         assert_eq!((&after["airport"], &after["runway"], &after["lat"], &after["lon"]), (&before["airport"], &before["runway"], &before["lat"], &before["lon"]), "{code}");
     }
 
-    // A reload starts where the menu last started.
-    chrome.evaluate("window.before_reload = true; setTimeout(() => location.reload(), 0); true")?;
-    chrome.wait_for("window.before_reload === undefined && performance.getEntriesByName('flightsim:complete').length > 0", chrome.patience())?;
+    // A reload starts where the menu last started. The page is opened
+    // again at its own address, which returns once the new page is
+    // there, and only then waited on: an evaluation in flight in a page
+    // as it reloads fails ("Inspected target navigated or closed"),
+    // which a reload from inside the page while waiting on it raced.
+    let address = chrome.evaluate("location.href")?;
+    chrome.open(address.as_str().expect("the page's address"))?;
+    complete(chrome)?;
     assert_at(chrome, "KHAF", "12", "reloaded")?;
 
     // A scene of the page loaded: Oakland, from 28L.
@@ -194,3 +199,4 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
 }
+
