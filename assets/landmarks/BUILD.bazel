@@ -11,6 +11,7 @@ regional_maps(
     boxes = {
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
+        "marin_civic_map": "37.996,-122.536,38.004,-122.525",
         "ames_map": "37.409,-122.071,37.422,-122.052",
         "shoreline_map": "37.422,-122.087,37.430,-122.073",
         "meta_map": "37.474,-122.169,37.489,-122.143",
@@ -169,6 +170,7 @@ landmark_index(
         ":ames",
         ":pa_towers",
         ":dish",
+        ":marin_civic",
         ":umunhum",
         ":west_peak",
         ":coit",
@@ -1070,6 +1072,7 @@ osm_extract(name = "dish_map")
 
 osm_extract(name = "pa_towers_map")
 
+osm_extract(name = "marin_civic_map")
 
 
 genrule(
@@ -1094,6 +1097,16 @@ genrule(
 
 rotundas(name = "dish", survey = ":dish.survey.json", tolerances = ["0.25", "1.6", "5.0"], tags = ["cpu:8"])
 
+genrule(
+    name = "marin_civic_survey",
+    srcs = [":marin_civic_map", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_marin_civic"],
+    outs = ["marin_civic.survey.json"],
+    tools = ["//surveyor:surveyor_civic"],
+    cmd = "$(location //surveyor:surveyor_civic) --name 'Marin County Civic Center' --map $(location :marin_civic_map) --way 48675078,899371041,90950767,90950771,90950775,90950776,90950778 --form civic-wings --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_marin_civic)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "marin_civic", survey = ":marin_civic.survey.json", tolerances = ["0.25", "1.6", "5.0"], tags = ["cpu:8"])
 
 
 
@@ -1101,7 +1114,7 @@ rust_test(
     name = "civic_test",
     size = "small",
     srcs = ["civic_test.rs"],
-    data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json"],
+    data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

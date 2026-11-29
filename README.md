@@ -2372,6 +2372,12 @@ Within 5% in luminance and 0.002 in u'v'.
   the surveyed facade into repeated bands. Balcony edges, piers and the
   window divisions are representative. Night windows use the regional lit fraction. Small rooftop
   fittings are grouped into the penthouse envelope.
+- At the Marin County Civic Center the lidar resolves the exterior library
+  roof to a diameter of 42 m. The county describes an 80 ft (24.38 m)
+  dome. These figures describe different extents in the exterior model.
+  The mapped spire completes the 2.87 m above the last lidar echo.
+  Each wing repeats a representative arcade bay and skylight. The
+  bridges across the ravines, ornament and landscaping are simplified.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4195,6 +4201,17 @@ including equipment at 241 ft (73.46 m). Alma’s mapped 14 floors agree
 with the planning commission’s description of a building over 140 ft.
 [City historic resource evaluation](https://www.cityofpaloalto.org/files/assets/public/v/1/planning-amp-development-services/historic-preservation/historic-inventory/universityavenue_525.pdf)
 and [commission minutes](https://www.cityofpaloalto.org/files/assets/public/v/1/agendas-minutes-reports/agendas-minutes/planning-and-transportation-commission/00-archived-agendas-minutes-and-reports/2012-agendas-minutes-staff-reports/oct24mins.pdf)
+
+### Marin County Civic Center
+
+The September 2025 Bay-Delta lidar supplies transverse sections along the
+two wings and radial sections of the blue library roof. The step down to
+the surrounding terrace places its outer lip 21 m from the crown. The
+highest steel returns stand 49.13 m above nearby grade and fall within
+0.91 m horizontally of the mapped spire centre. OpenStreetMap gives the
+gold spire a height of 52 m. The county gives 172 ft (52.43 m).
+[County architectural history](https://www.marincounty.gov/departments/cultural-services/frank-lloyd-wright/history-frank-lloyd-wright-marin)
+and [roof restoration photographs](https://rainbow415.com/projects/marin-county-civic-center/)
 
 ### Candlestick Point
 

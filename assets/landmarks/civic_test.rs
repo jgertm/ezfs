@@ -87,3 +87,17 @@ fn downtown_towers() {
     assert_eq!(m[1]["levels"], 14);
     assert!(m[1]["height"].as_f64().unwrap() > 140. * 0.3048);
 }
+#[test]
+fn county_wings() {
+    let s = delivered("marin_civic", material::SKY_BLUE_ROOF);
+    let m = &s["measurements"][0];
+    // County architectural history: 80-foot dome, 172-foot spire.
+    // Compare the mapped tip to the county dimension independently. The
+    // uppermost laser echo on the slender finial is a lower bound.
+    let h = m["spire_height"].as_f64().unwrap();
+    assert!((h - 172. * 0.3048).abs() < 0.5, "mapped spire {h} m");
+    assert!(m["spire_offset"].as_f64().unwrap() < 3.);
+    assert!(m["spire_lidar_height"].as_f64().unwrap() <= h);
+    assert_eq!(s["vaults"].as_array().unwrap().len(), 2);
+    assert!(s["arches"].as_array().unwrap().len() > 100);
+}
