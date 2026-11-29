@@ -23,10 +23,6 @@ road_tiles(
     # each begins and run on where it ends.
     spans = "//assets/bridges:bay_area",
     summaries = "//assets/bridges:summaries",
-    # The airports' runways, taxiways, aprons and paint.
-    # Palo Alto's is a mesh laid on the ground with its landmark
-    # (README, "Airports").
-    pavements = ["//assets/airports:ksql_pavement", "//assets/landmarks:pier80.pavement.json"],
     root_level = 7,
     roots = [
         "%d,%d" % (x, y)

@@ -37,15 +37,13 @@ def _road_tiles_impl(ctx):
     if ctx.file.spans:
         args.add("--spans", ctx.file.spans)
         args.add("--summaries", ctx.file.summaries)
-    for pavement in ctx.files.pavements:
-        args.add("--pavement", pavement)
     args.add("--out", dirs[0].dirname)
     args.add("--report", report)
     args.add(ctx.file.src)
     ctx.actions.run(
         executable = ctx.executable._paver,
         arguments = [args],
-        inputs = [ctx.file.src] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries + ctx.files.pavements,
+        inputs = [ctx.file.src] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries,
         outputs = dirs + [report],
         mnemonic = "RoadTiles",
         progress_message = "Cutting the roads of %{label}",
@@ -115,7 +113,6 @@ fine ones.""",
         "bridges": attr.label_list(allow_files = [".json"], doc = "Measured bridges (`bridge`, //landmark:defs.bzl) that are landmarks: the network leaves their decks to them and meets them at their ends."),
         "spans": attr.label(allow_single_file = [".json"], doc = "Every bridge of the map (`spans`, //landmark:defs.bzl)."),
         "summaries": attr.label(allow_single_file = [".json"], doc = "What was made of them: a `bridge_tiles`'s `summaries`. The roads stop where each deck begins, and run on where it ends."),
-        "pavements": attr.label_list(allow_files = [".json"], doc = "Airports' pavement and the paint on it (the `pavement` output group of `aerodrome`, //landmark:defs.bzl): laid in the tiles with the roads, and drawn by the same shader."),
         "_paver": attr.label(default = "//paver", executable = True, cfg = "exec"),
         "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
     },

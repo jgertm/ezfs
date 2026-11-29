@@ -1,6 +1,6 @@
 //! A tile of roads as the terrain's shader reads it: one table of
 //! 32-bit words (`render/shaders/roads.wgsl` is the reader, and
-//! `sample`, `area_at` and `mark_at` here its twins for tests).
+//! `sample` here its twin for tests).
 //!
 //! # Coordinates
 //!
@@ -12,19 +12,14 @@
 //!
 //! # Cells
 //!
-//! What a pixel needs is what comes within its footprint, and a pixel's
-//! footprint may be a few centimetres or a kilometre long. So the table
-//! is a quadtree of cells: at depth `d` a cell is `cell(d)` units on a
-//! side, and lists every road, side of an area and mark of paint that
-//! comes within `margin(d)` units of it, east or north. A fragment whose
-//! footprint reaches `h` units from its middle, east and north, reads
-//! the deepest cell holding it whose margin is at least `h`, and finds
-//! there everything that covers any of it. The cells of depths 0 to
-//! `DENSE` are all there; below that a cell is divided only where it
-//! lists more than `CROWDED` things (roads count only down to
-//! `ROADS_DEEPEST`), or where a finer depth has what it has not (an
-//! outline less straightened, a mark too small for it), down to
-//! `DEEPEST`.
+//! What a pixel needs is the roads that come within its footprint. So
+//! the table is a quadtree of cells: at depth `d` a cell is `cell(d)`
+//! units on a side, and lists every road that comes within `margin(d)`
+//! units of it, east or north. A fragment whose footprint reaches `h`
+//! units from its middle, east and north, reads the deepest cell holding
+//! it whose margin is at least `h`. The cells of depths 0 to `DENSE` are
+//! all there; below that a cell is divided only where it lists more than
+//! `CROWDED` roads, down to `ROADS_DEEPEST`.
 //!
 //! | depth | cell, units | margin, units | at level 13, m |
 //! |-------|-------------|---------------|----------------|
@@ -32,32 +27,11 @@
 //! | 1-4   | halving     | halving       |                |
 //! | 5     | 8           | 2             | 77 and 19      |
 //! | 6, 7  | 4, 2        | 2             |                |
-//! | 8-12  | halving     | as the cell   | 0.6 at 12      |
 //!
 //! Roads are listed from depth 5, with the margin of 2 units they have
 //! always had; a pixel larger than that reads them from the far field.
-//! Areas and marks are listed at every depth: a pixel that grazes the
-//! ground along a runway is long, and the runway's edges stay sharp
-//! across it however long it is.
-//!
-//! # Areas
-//!
-//! An area is drawn as its outline, not as triangles: a cell lists the
-//! sides of the outlines that come within its margin, and holds which
-//! area, if any, is at a point of its own, its reference. A fragment
-//! counts the sides that cross the line from the reference to itself,
-//! and each one crossed takes it into or out of that side's area:
-//! Nehab and Hoppe, "Random-access rendering of general vector
-//! graphics", ACM Transactions on Graphics 27(5), 2008. A cell inside
-//! an apron lists nothing of it and costs nothing. Areas do not
-//! overlap, so where a fragment is is the exclusive or of the areas'
-//! numbers it crossed into and out of, and of the reference's.
-//!
-//! The reference is one of `REFERENCES`, a point of the cell placed
-//! where no lattice point is, the first that is not within `CLEAR`
-//! units of a side the cell lists; the table says which. A side is the
-//! version of the area's outline that serves the cell's depth
-//! (`RoadTile`'s `Version`), straightened to `tolerance` of it.
+//! An airport's pavement and paint were once areas and marks here; they
+//! are meshes now (`landmark_paving`).
 //!
 //! # The table
 //!
@@ -69,19 +43,14 @@
 //! | 3              | where the segments of roads begin                    |
 //! | 4              | where the far field begins                           |
 //! | 5              | the number of segments                               |
-//! | 6              | where the sides of areas begin                       |
-//! | 7              | where the marks begin                                |
-//! | 8              | where the areas begin                                |
+//! | 6-8            | zero: where areas' sides, marks and areas were       |
 //! | 9              | the number of cells                                  |
 //! | 10             | where the land's light begins; 0 for none            |
 //! | 11             | zero; the page sets it to 1 where it draws buildings, whose own light is then theirs near the camera (README, "Buildings") |
 //! | 12-15          | zero                                                 |
 //! | 4 each         | cells: depths 0 to `DENSE` in full, each by rows from the south; then the divided cells' quarters, four together, south-west, south-east, north-west, north-east |
-//! | ...            | references: for each cell its segments', then its sides', then its marks' indices |
+//! | ...            | references: for each cell its segments' indices      |
 //! | 8 each         | segments                                             |
-//! | 5 each         | sides                                                |
-//! | 9 each         | marks                                                |
-//! | 1 each         | areas                                                |
 //! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
 //! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte, the other light's exitance in the next, and the buildings' share of that in the third, as `tile::glow_byte` |
 //!
@@ -90,9 +59,9 @@
 //! | word | content                                                      |
 //! |------|--------------------------------------------------------------|
 //! | 0    | where its references begin, counted from the first          |
-//! | 1    | bits 0-9 how many segments, 10-20 how many sides, 21-31 how many marks |
+//! | 1    | bits 0-9 how many segments                                   |
 //! | 2    | where its quarters begin, or 0 if it is not divided          |
-//! | 3    | bits 0-23 the area at its reference, 0 for none, else the area's index plus one; 24-25 which reference |
+//! | 3    | zero                                                         |
 //!
 //! A segment:
 //!
@@ -104,12 +73,6 @@
 //! | 5    | the distance along its way at its beginning, m, f32          |
 //! | 6    | bits 0-3 surface, 4-7 lanes, 8 one way, 9-11 style, 12-15 how many levels above the tile's its `min_level` is, 16-19 its class's rank, 20-25 and 26-31 its shoulders left and right in units of 0.2 m |
 //! | 7    | its chain, and in bit 31 whether it is lit (`lighting`)     |
-//!
-//! A side is its beginning and end as four f32, then its area's number;
-//! the area is on its left. A mark is its four corners, anticlockwise,
-//! as eight f32, then bits 0-3 its colour (`Paint`) and 4-7 how many
-//! levels above the tile's its `min_level` is. An area is bits 0-3 its
-//! surface and 4-7 how many levels above the tile's its `min_level` is.
 //!
 //! # The far field
 //!
@@ -125,12 +88,11 @@
 //! share that is dark pavement (asphalt) in the first word and the
 //! share that is light (concrete, gravel, ballast) in the second; in
 //! the third, the mean illuminance the cell's lit roads' heads shed on
-//! it, as `tile::glow_byte` encodes it. Areas are not in it: they are
-//! listed for pixels of any size.
+//! it, as `tile::glow_byte` encodes it.
 
 use crate::class::Surface;
 use crate::lighting::lighting;
-use crate::tile::{FINE, GLOW, RoadTile, UNITS, glow_byte, glow_value, in_quad};
+use crate::tile::{GLOW, RoadTile, UNITS, glow_byte, glow_value};
 
 /// Units of the shader's coordinates along a tile's side: the terrain
 /// grid's cells.
@@ -143,17 +105,14 @@ pub const REACH: f32 = 2.0;
 /// Cells along a side of the far field's finest grid.
 pub const FAR: usize = 64;
 
-/// Words to a segment, a side, a mark and a cell.
+/// Words to a segment and a cell.
 pub const SEGMENT_WORDS: usize = 8;
-pub const SIDE_WORDS: usize = 5;
-pub const MARK_WORDS: usize = 9;
 pub const CELL_WORDS: usize = 4;
 
 const HEADER: usize = 16;
 
-/// The deepest depth whose cells are all there, and the deepest.
+/// The deepest depth whose cells are all there.
 pub const DENSE: usize = 5;
-pub const DEEPEST: usize = 12;
 
 /// The deepest depth that roads alone divide a cell down to: cells of
 /// two samples, which a pixel that sees roads is no smaller than a
@@ -161,19 +120,10 @@ pub const DEEPEST: usize = 12;
 /// tables of a city would grow without end.
 pub const ROADS_DEEPEST: usize = 7;
 
-/// How many things a cell may list before it is divided, and the most
-/// of each kind it can list.
+/// How many segments a cell may list before it is divided, and the most
+/// it can list.
 const CROWDED: usize = 24;
-const MOST: [usize; 3] = [1023, 2047, 2047];
-
-/// Where a cell's reference may be, as shares of its side east and
-/// north: none is a multiple of a power of two, as lattice points are.
-pub const REFERENCES: [[f32; 2]; 4] = [[0.5123, 0.5071], [0.3137, 0.6713], [0.7071, 0.2929], [0.2071, 0.8142]];
-
-/// How far from every side a cell lists its reference must be, units:
-/// a centimetre at level 13, a hundred times what 32-bit arithmetic
-/// can put a point on the wrong side of a side by.
-pub const CLEAR: f32 = 1e-3;
+const MOST_ROADS: usize = 1023;
 
 /// The side of a cell at a depth, units.
 pub fn cell(depth: usize) -> f32 {
@@ -183,14 +133,6 @@ pub fn cell(depth: usize) -> f32 {
 /// How far beyond its edges a cell at a depth lists things, units.
 pub fn margin(depth: usize) -> f32 {
     if depth <= DENSE { 64.0 / (1u32 << depth) as f32 } else { cell(depth).min(REACH) }
-}
-
-/// How far the outline of an area may be straightened for the cells of
-/// a depth in a tile of a level, m: a 32nd of the cell's margin, which
-/// is half the footprint of the largest pixel it serves, and never less
-/// than 5 cm.
-pub fn tolerance(level: u8, depth: usize) -> f64 {
-    (margin(depth) as f64 * crate::tile::spacing(level) / 32.0).max(0.05)
 }
 
 /// The index of the first cell of a depth no deeper than `DENSE`.
@@ -214,8 +156,6 @@ pub struct Table {
     /// Things left out of a cell's list because it was full. None in
     /// any tile built so far.
     pub dropped: usize,
-    /// Cells with no reference clear of their sides: none so far.
-    pub unclear: usize,
 }
 
 struct Segment {
@@ -231,22 +171,6 @@ struct Segment {
     /// The lumens its heads shed on the ground for each metre of it, if
     /// it is lit.
     lumens_per_metre: f32,
-}
-
-/// A side of an area's outline in one version.
-struct Edge {
-    a: [f32; 2],
-    b: [f32; 2],
-    /// The area's index plus one.
-    area: u32,
-    /// Which of the area's versions.
-    version: usize,
-}
-
-struct Mark {
-    corners: [[f32; 2]; 4],
-    attributes: u32,
-    coarsest: usize,
 }
 
 /// Metres to a unit of the shader's coordinates at the tile's middle:
@@ -301,36 +225,6 @@ fn segments(tile: &RoadTile) -> Vec<Segment> {
     out
 }
 
-/// A point of the fine lattice in the shader's units.
-fn fine(p: [i32; 2]) -> [f32; 2] {
-    let scale = SIDE as f64 / (UNITS as f64 * FINE as f64);
-    [(p[0] as f64 * scale) as f32, (p[1] as f64 * scale) as f32]
-}
-
-fn edges(tile: &RoadTile) -> Vec<Edge> {
-    let mut out = Vec::new();
-    for (n, area) in tile.areas.iter().enumerate() {
-        for (version, rings) in area.versions.iter().enumerate() {
-            for ring in &rings.rings {
-                for k in 0..ring.len() {
-                    let (a, b) = (fine(ring[k]), fine(ring[(k + 1) % ring.len()]));
-                    if a != b {
-                        out.push(Edge { a, b, area: n as u32 + 1, version });
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-fn marks(tile: &RoadTile) -> Vec<Mark> {
-    tile.marks
-        .iter()
-        .map(|mark| Mark { corners: mark.corners.map(fine), attributes: mark.paint as u32 | above(tile, mark.min_level) << 4, coarsest: mark.coarsest as usize })
-        .collect()
-}
-
 /// Whether the segment from `a` to `b` meets the box from `lo` to
 /// `hi`: Liang and Barsky's clipping, "A new concept and method for
 /// line clipping", ACM Transactions on Graphics 3(1), 1984.
@@ -354,28 +248,6 @@ fn meets(a: [f32; 2], b: [f32; 2], lo: [f32; 2], hi: [f32; 2]) -> bool {
         }
     }
     t0 <= t1
-}
-
-/// Whether a convex quadrilateral meets a box: by the separating axes
-/// of both.
-fn quad_meets(corners: &[[f32; 2]; 4], lo: [f32; 2], hi: [f32; 2]) -> bool {
-    for axis in 0..2 {
-        if corners.iter().all(|c| c[axis] < lo[axis]) || corners.iter().all(|c| c[axis] > hi[axis]) {
-            return false;
-        }
-    }
-    let square = [lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]];
-    (0..4).all(|n| {
-        let (a, b) = (corners[n], corners[(n + 1) % 4]);
-        a == b || !square.iter().all(|s| (b[0] - a[0]) * (s[1] - a[1]) - (b[1] - a[1]) * (s[0] - a[0]) < 0.0)
-    })
-}
-
-/// The distance from a point to a segment.
-fn distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
-    let (d, e) = ([p[0] - a[0], p[1] - a[1]], [b[0] - a[0], b[1] - a[1]]);
-    let along = ((d[0] * e[0] + d[1] * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(1e-12)).clamp(0.0, 1.0);
-    (d[0] - e[0] * along).hypot(d[1] - e[1] * along)
 }
 
 /// Things sorted into squares of the plane, for finding what comes
@@ -423,39 +295,22 @@ impl Buckets {
         out
     }
 
-    /// Everything in the squares from `from` eastwards in the row of `y`.
-    fn east_of(&self, from: f32, y: f32, seen: &mut Vec<u32>, stamp: u32) -> Vec<u32> {
-        self.near([from, y], [f32::MAX, y], seen, stamp)
-    }
 }
 
 struct Builder<'a> {
     segments: &'a [Segment],
-    edges: &'a [Edge],
-    marks: &'a [Mark],
-    /// For each depth, the version of each area that serves it.
-    versions: Vec<Vec<Option<usize>>>,
     metres: [f32; 2],
     roads: Buckets,
-    sides: Buckets,
-    paint: Buckets,
-    seen: [Vec<u32>; 3],
+    seen: Vec<u32>,
     stamp: u32,
     dropped: usize,
-    unclear: usize,
 }
 
 /// A cell as it is built.
 #[derive(Clone, Default)]
 struct Cell {
-    lists: [Vec<u32>; 3],
+    roads: Vec<u32>,
     quarters: u32,
-    reference: u32,
-    /// Whether a finer depth has something here this one has not: a
-    /// side of an outline less straightened, a mark too small for this
-    /// one. Then the cell is divided, crowded or not, so that a pixel
-    /// small enough for that depth finds it.
-    finer: bool,
 }
 
 impl Builder<'_> {
@@ -468,76 +323,20 @@ impl Builder<'_> {
         if depth >= DENSE {
             let widest = self.segments.iter().map(|s| s.half_width).fold(0.0, f32::max);
             let grow = [widest / self.metres[0] * 1.02, widest / self.metres[1]];
-            for n in self.roads.near([low[0] - grow[0], low[1] - grow[1]], [high[0] + grow[0], high[1] + grow[1]], &mut self.seen[0], stamp) {
+            for n in self.roads.near([low[0] - grow[0], low[1] - grow[1]], [high[0] + grow[0], high[1] + grow[1]], &mut self.seen, stamp) {
                 let s = &self.segments[n as usize];
                 let g = [s.half_width / self.metres[0] * 1.02, s.half_width / self.metres[1]];
                 if meets(s.a, s.b, [low[0] - g[0], low[1] - g[1]], [high[0] + g[0], high[1] + g[1]]) {
-                    out.lists[0].push(n);
+                    out.roads.push(n);
                 }
             }
         }
-        let versions = &self.versions[depth];
-        for n in self.sides.near(low, high, &mut self.seen[1], stamp) {
-            let e = &self.edges[n as usize];
-            let area = e.area as usize - 1;
-            let mine = versions[area] == Some(e.version);
-            // Versions are finest first: one before this depth's serves
-            // a deeper depth.
-            let theirs = depth < DEEPEST && versions[area].is_none_or(|v| e.version < v);
-            if (mine || theirs) && meets(e.a, e.b, low, high) {
-                if mine {
-                    out.lists[1].push(n);
-                }
-                out.finer |= theirs;
-            }
-        }
-        for n in self.paint.near(low, high, &mut self.seen[2], stamp) {
-            let mark = &self.marks[n as usize];
-            if quad_meets(&mark.corners, low, high) {
-                if mark.coarsest <= depth {
-                    out.lists[2].push(n);
-                } else {
-                    out.finer = true;
-                }
-            }
-        }
-        // The reference: the first place clear of every side listed.
-        let place = |k: usize| [lo[0] + side * REFERENCES[k][0], lo[1] + side * REFERENCES[k][1]];
-        let edges = self.edges;
-        let clear = |p: [f32; 2]| out.lists[1].iter().all(|&n| distance(p, edges[n as usize].a, edges[n as usize].b) > CLEAR);
-        let found = (0..REFERENCES.len()).find(|&k| clear(place(k)));
-        self.unclear += found.is_none() as usize;
-        let which = found.unwrap_or(0);
-        let p = place(which);
-        // Which area holds it, by the parity of the sides of each that a
-        // ray from it eastwards crosses.
-        self.stamp += 1;
-        let mut parity = vec![false; versions.len()];
-        for n in self.sides.east_of(p[0], p[1], &mut self.seen[1], self.stamp) {
-            let e = &self.edges[n as usize];
-            if versions[e.area as usize - 1] != Some(e.version) {
-                continue;
-            }
-            if (e.a[1] > p[1]) != (e.b[1] > p[1]) {
-                let x = e.a[0] as f64 + (p[1] - e.a[1]) as f64 / (e.b[1] - e.a[1]) as f64 * (e.b[0] - e.a[0]) as f64;
-                if x > p[0] as f64 {
-                    parity[e.area as usize - 1] ^= true;
-                }
-            }
-        }
-        let area = parity.iter().position(|&odd| odd).map_or(0, |n| n as u32 + 1);
-        out.reference = area | (which as u32) << 24;
-        for (kind, list) in out.lists.iter_mut().enumerate() {
-            if list.len() > MOST[kind] {
-                if kind == 0 {
-                    // The widest stay.
-                    list.sort_by(|a, b| self.segments[*b as usize].half_width.total_cmp(&self.segments[*a as usize].half_width));
-                    list.truncate(MOST[0]);
-                    list.sort_unstable();
-                }
-                self.dropped += list.len() - MOST[kind];
-                list.truncate(MOST[kind]);
-            }
+        if out.roads.len() > MOST_ROADS {
+            // The widest stay.
+            out.roads.sort_by(|a, b| self.segments[*b as usize].half_width.total_cmp(&self.segments[*a as usize].half_width));
+            self.dropped += out.roads.len() - MOST_ROADS;
+            out.roads.truncate(MOST_ROADS);
+            out.roads.sort_unstable();
         }
         out
     }
@@ -577,7 +376,7 @@ pub const GLOW_WORD: usize = 10;
 /// The word of the header the page sets where it draws buildings.
 pub const BUILDINGS_WORD: usize = 11;
 
-/// Builds a tile's table: its roads, areas and marks, and the land's
+/// Builds a tile's table: its roads, and the land's
 /// light after them.
 pub fn build(tile: &RoadTile) -> Table {
     let mut table = paved(tile);
@@ -588,14 +387,12 @@ pub fn build(tile: &RoadTile) -> Table {
     table
 }
 
-/// The table of a tile's roads, areas and marks.
+/// The table of a tile's roads.
 fn paved(tile: &RoadTile) -> Table {
     let metres = metres(tile);
     let segments = segments(tile);
-    let edges = edges(tile);
-    let marks = marks(tile);
-    if segments.is_empty() && edges.is_empty() && marks.is_empty() {
-        return Table { words: empty(), dropped: 0, unclear: 0 };
+    if segments.is_empty() {
+        return Table { words: empty(), dropped: 0 };
     }
     let bounds = |points: &[[f32; 2]]| {
         let lo = points.iter().fold([f32::MAX; 2], |lo, p| [lo[0].min(p[0]), lo[1].min(p[1])]);
@@ -604,24 +401,11 @@ fn paved(tile: &RoadTile) -> Table {
     };
     let mut builder = Builder {
         segments: &segments,
-        edges: &edges,
-        marks: &marks,
-        versions: (0..=DEEPEST)
-            .map(|depth| {
-                tile.areas
-                    .iter()
-                    .map(|area| area.versions.iter().position(|version| version.coarsest as usize <= depth))
-                    .collect()
-            })
-            .collect(),
         metres,
         roads: Buckets::new(segments.iter().map(|s| bounds(&[s.a, s.b]))),
-        sides: Buckets::new(edges.iter().map(|e| bounds(&[e.a, e.b]))),
-        paint: Buckets::new(marks.iter().map(|m| bounds(&m.corners))),
-        seen: [vec![0; segments.len()], vec![0; edges.len()], vec![0; marks.len()]],
+        seen: vec![0; segments.len()],
         stamp: 0,
         dropped: 0,
-        unclear: 0,
     };
     // Every cell of the dense depths, then the quarters of those that
     // are crowded, four together, as they are made.
@@ -641,10 +425,8 @@ fn paved(tile: &RoadTile) -> Table {
     while next < cells.len() {
         let (depth, lo) = places[next];
         // Roads crowd a cell down to the finest grid roads had,
-        // `ROADS_DEEPEST`; sides and marks to the deepest.
-        let lists = &cells[next].lists;
-        let crowded = if depth < ROADS_DEEPEST { lists.iter().map(Vec::len).sum::<usize>() } else { lists[1].len() + lists[2].len() } > CROWDED;
-        if depth >= DENSE && depth < DEEPEST && (crowded || cells[next].finer) {
+        // `ROADS_DEEPEST`.
+        if depth >= DENSE && depth < ROADS_DEEPEST && cells[next].roads.len() > CROWDED {
             cells[next].quarters = cells.len() as u32;
             let half = cell(depth + 1);
             for [dx, dy] in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]] {
@@ -659,30 +441,15 @@ fn paved(tile: &RoadTile) -> Table {
     let mut references: Vec<u32> = Vec::new();
     let mut cell_words = Vec::with_capacity(cells.len() * CELL_WORDS);
     for cell in &cells {
-        let [roads, sides, paint] = cell.lists.each_ref().map(|list| list.len() as u32);
-        cell_words.extend([references.len() as u32, roads | sides << 10 | paint << 21, cell.quarters, cell.reference]);
-        references.extend(cell.lists.iter().flatten());
+        cell_words.extend([references.len() as u32, cell.roads.len() as u32, cell.quarters, 0]);
+        references.extend(&cell.roads);
     }
     let cells_at = HEADER;
     let references_at = cells_at + cell_words.len();
     let segments_at = references_at + references.len();
-    let sides_at = segments_at + segments.len() * SEGMENT_WORDS;
-    let marks_at = sides_at + edges.len() * SIDE_WORDS;
-    let areas_at = marks_at + marks.len() * MARK_WORDS;
-    let far_at = areas_at + tile.areas.len();
+    let far_at = segments_at + segments.len() * SEGMENT_WORDS;
     let mut words = empty();
-    words[..10].copy_from_slice(&[
-        1,
-        cells_at as u32,
-        references_at as u32,
-        segments_at as u32,
-        far_at as u32,
-        segments.len() as u32,
-        sides_at as u32,
-        marks_at as u32,
-        areas_at as u32,
-        cells.len() as u32,
-    ]);
+    words[..10].copy_from_slice(&[1, cells_at as u32, references_at as u32, segments_at as u32, far_at as u32, segments.len() as u32, 0, 0, 0, cells.len() as u32]);
     words.extend(cell_words);
     words.extend(references);
     for segment in &segments {
@@ -697,16 +464,8 @@ fn paved(tile: &RoadTile) -> Table {
             segment.chain,
         ]);
     }
-    for edge in &edges {
-        words.extend([edge.a[0].to_bits(), edge.a[1].to_bits(), edge.b[0].to_bits(), edge.b[1].to_bits(), edge.area]);
-    }
-    for mark in &marks {
-        words.extend(mark.corners.iter().flat_map(|c| [c[0].to_bits(), c[1].to_bits()]));
-        words.push(mark.attributes);
-    }
-    words.extend(tile.areas.iter().map(|area| area.surface as u32 | above(tile, area.min_level) << 4));
     words.extend(far_field(&segments, metres));
-    Table { words, dropped: builder.dropped, unclear: builder.unclear }
+    Table { words, dropped: builder.dropped }
 }
 
 /// The far field: for each level, each cell's eight shares and four
@@ -773,7 +532,7 @@ pub fn cell_at(words: &[u32], at: [f32; 2], reach: f32) -> (usize, usize, [f32; 
     let (column, row) = ((at[0] / side) as usize, (at[1] / side) as usize);
     let mut index = first_cell(depth) + row * (1 << depth) + column;
     let mut lo = [column as f32 * side, row as f32 * side];
-    while depth < DEEPEST && margin(depth + 1) >= reach {
+    while depth < ROADS_DEEPEST && margin(depth + 1) >= reach {
         let quarters = words[words[1] as usize + index * CELL_WORDS + 2] as usize;
         if quarters == 0 {
             break;
@@ -787,14 +546,11 @@ pub fn cell_at(words: &[u32], at: [f32; 2], reach: f32) -> (usize, usize, [f32; 
     (index, depth, lo)
 }
 
-/// The references a cell lists of one kind: 0 segments, 1 sides, 2
-/// marks.
-pub fn listed(words: &[u32], index: usize, kind: usize) -> &[u32] {
+/// The segments a cell lists.
+pub fn listed(words: &[u32], index: usize) -> &[u32] {
     let at = words[1] as usize + index * CELL_WORDS;
-    let counts = words[at + 1];
-    let count = |k: usize| [(counts & 1023) as usize, (counts >> 10 & 2047) as usize, (counts >> 21) as usize][k];
-    let first = words[2] as usize + words[at] as usize + (0..kind).map(count).sum::<usize>();
-    &words[first..first + count(kind)]
+    let first = words[2] as usize + words[at] as usize;
+    &words[first..first + (words[at + 1] & 1023) as usize]
 }
 
 /// What the shader finds at a point of a table, for a pixel with no
@@ -826,7 +582,7 @@ pub fn sample(words: &[u32], at: [f32; 2], reach: f32, metres: [f32; 2]) -> Opti
     }
     let (index, ..) = cell_at(words, held(at), reach.min(REACH));
     let mut best: Option<Hit> = None;
-    for reference in listed(words, index, 0) {
+    for reference in listed(words, index) {
         let segment = &words[words[3] as usize + *reference as usize * SEGMENT_WORDS..][..SEGMENT_WORDS];
         let float = |n: usize| f32::from_bits(segment[n]);
         let d = [(at[0] - float(0)) * metres[0], (at[1] - float(1)) * metres[1]];
@@ -846,58 +602,6 @@ pub fn sample(words: &[u32], at: [f32; 2], reach: f32, metres: [f32; 2]) -> Opti
         }
     }
     best
-}
-
-/// Whether the segment from `c` to `p` crosses the side from `a` to
-/// `b`, as the shader decides it: each of the four points is on one
-/// side of the other line or on the other, a point on a line counting
-/// as to its right, so that a corner on the way is crossed once or not
-/// at all and never twice.
-pub fn crosses(c: [f32; 2], p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> bool {
-    let orient = |u: [f32; 2], v: [f32; 2], w: [f32; 2]| (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]) > 0.0;
-    orient(a, b, c) != orient(a, b, p) && orient(c, p, a) != orient(c, p, b)
-}
-
-/// The area at a point as the shader finds it, for a pixel that
-/// reaches `reach` units: its index plus one, or 0.
-pub fn area_at(words: &[u32], at: [f32; 2], reach: f32) -> u32 {
-    if words[0] == 0 {
-        return 0;
-    }
-    let (index, depth, lo) = cell_at(words, held(at), reach);
-    let reference = words[words[1] as usize + index * CELL_WORDS + 3];
-    let which = REFERENCES[(reference >> 24) as usize & 3];
-    let side = cell(depth);
-    let c = [lo[0] + side * which[0], lo[1] + side * which[1]];
-    let mut area = reference & 0xff_ffff;
-    for reference in listed(words, index, 1) {
-        let s = &words[words[6] as usize + *reference as usize * SIDE_WORDS..][..SIDE_WORDS];
-        let float = |n: usize| f32::from_bits(s[n]);
-        if crosses(c, at, [float(0), float(1)], [float(2), float(3)]) {
-            area ^= s[4];
-        }
-    }
-    area
-}
-
-/// The surface of an area of a table, by its index plus one.
-pub fn surface_of(words: &[u32], area: u32) -> Option<Surface> {
-    (area > 0).then(|| Surface::from_u8((words[words[8] as usize + area as usize - 1] & 15) as u8)).flatten()
-}
-
-/// The colour of the uppermost mark at a point as the shader finds it,
-/// for a pixel that reaches `reach` units.
-pub fn mark_at(words: &[u32], at: [f32; 2], reach: f32) -> Option<crate::tile::Paint> {
-    if words[0] == 0 {
-        return None;
-    }
-    let (index, ..) = cell_at(words, held(at), reach);
-    listed(words, index, 2)
-        .iter()
-        .rev()
-        .map(|reference| &words[words[7] as usize + *reference as usize * MARK_WORDS..][..MARK_WORDS])
-        .find(|m| in_quad(&std::array::from_fn(|n| [f32::from_bits(m[2 * n]) as f64, f32::from_bits(m[2 * n + 1]) as f64]), [at[0] as f64, at[1] as f64]))
-        .and_then(|m| crate::tile::Paint::from_u8((m[8] & 15) as u8))
 }
 
 /// The shares of a far-field cell: `level` 0 is `FAR` cells a side.
@@ -950,26 +654,22 @@ pub fn glow(words: &[u32], level: usize, column: usize, row: usize) -> Option<[f
 mod tests {
     use super::*;
     use crate::class::Class;
-    use crate::tile::tests::{apron, line, tile};
-    use crate::tile::{FINE, Paint};
+    use crate::tile::tests::{line, tile};
 
     #[test]
     fn a_tile_without_roads_is_a_header() {
         let table = build(&tile(Vec::new()));
         assert_eq!(table.words, empty());
         assert_eq!(sample(&table.words, [10.0, 10.0], 0.0, [9.5, 9.5]), None);
-        assert_eq!(area_at(&table.words, [10.0, 10.0], 0.0), 0);
     }
 
     #[test]
     fn depths_nest() {
-        for depth in 0..DEEPEST {
+        for depth in 0..ROADS_DEEPEST {
             assert_eq!(cell(depth + 1) * 2.0, cell(depth));
             assert!(margin(depth + 1) <= margin(depth));
         }
         assert_eq!((margin(DENSE), cell(DENSE), first_cell(1), first_cell(2)), (REACH, 8.0, 1, 5));
-        assert!((tolerance(13, DENSE) - 0.6).abs() < 0.01, "{}", tolerance(13, DENSE));
-        assert_eq!(tolerance(13, DEEPEST), 0.05);
     }
 
     /// A street 10 m wide across the tile from west to east at a third
@@ -987,7 +687,7 @@ mod tests {
         let tile = crossing();
         let metres = metres(&tile);
         let table = build(&tile);
-        assert_eq!((table.dropped, table.unclear), (0, 0));
+        assert_eq!(table.dropped, 0);
         assert_eq!(table.words[5], 4, "segments");
         let unit = |lattice: f32| lattice * SIDE / UNITS as f32;
         for reach in [0.0, 0.3, 2.0] {
@@ -1033,105 +733,6 @@ mod tests {
             }
         }
         assert!(on > 300, "{on}");
-    }
-
-    /// Every side and mark a pixel's footprint meets is in the list it
-    /// reads, at points all over a tile and for pixels of every size.
-    #[test]
-    fn a_pixel_finds_everything_its_footprint_meets() {
-        let tile = apron();
-        let table = build(&tile);
-        assert_eq!((table.dropped, table.unclear), (0, 0));
-        let w = &table.words;
-        let sides = (w[7] - w[6]) as usize / SIDE_WORDS;
-        let marks = (w[8] - w[7]) as usize / MARK_WORDS;
-        assert_eq!((sides, marks), (12, 2));
-        let float = |at: usize| f32::from_bits(w[at]);
-        let mut checked = 0;
-        for reach in [0.001f32, 0.03, 0.2, 1.0, 3.0, 20.0] {
-            for j in 0..60 {
-                for i in 0..60 {
-                    let at = [52.0 + i as f32 * 0.37, 82.0 + j as f32 * 0.41];
-                    let (index, depth, _) = cell_at(w, at, reach);
-                    assert!(margin(depth) >= reach || depth == 0, "{reach}");
-                    let (lo, hi) = ([at[0] - reach, at[1] - reach], [at[0] + reach, at[1] + reach]);
-                    let listed_sides = listed(w, index, 1);
-                    let area = &tile.areas[0];
-                    let version = area.versions.iter().position(|v| v.coarsest as usize <= depth).unwrap();
-                    // The sides of the serving version come first in the table.
-                    let first = area.versions[..version].iter().map(|v| v.rings.iter().map(Vec::len).sum::<usize>()).sum::<usize>();
-                    let count = area.versions[version].rings.iter().map(Vec::len).sum::<usize>();
-                    for n in first..first + count {
-                        let at = w[6] as usize + n * SIDE_WORDS;
-                        if meets([float(at), float(at + 1)], [float(at + 2), float(at + 3)], lo, hi) {
-                            assert!(listed_sides.contains(&(n as u32)), "side {n} at {at:?} reach {reach}");
-                            checked += 1;
-                        }
-                    }
-                    for (n, mark) in tile.marks.iter().enumerate() {
-                        let at = w[7] as usize + n * MARK_WORDS;
-                        let corners = std::array::from_fn(|k| [float(at + 2 * k), float(at + 2 * k + 1)]);
-                        if mark.coarsest as usize <= depth && quad_meets(&corners, lo, hi) {
-                            assert!(listed(w, index, 2).contains(&(n as u32)), "mark {n}");
-                            checked += 1;
-                        }
-                    }
-                }
-            }
-        }
-        assert!(checked > 1000, "{checked}");
-    }
-
-    #[test]
-    fn a_pixel_is_in_the_area_it_is_in() {
-        // At points all over the apron and round it, the cell's
-        // reference and the sides crossed say what the outline does.
-        let tile = apron();
-        let table = build(&tile);
-        let to_fine = SIDE as f64 / (UNITS as f64 * FINE as f64);
-        let (mut paved, mut holes) = (0, 0);
-        for reach in [0.0001f32, 0.05, 0.5] {
-            for j in 0..160 {
-                for i in 0..160 {
-                    let at = [55.0 + i as f32 * 0.29, 85.0 + j as f32 * 0.37];
-                    let found = area_at(&table.words, at, reach);
-                    let (_, depth, _) = cell_at(&table.words, at, reach);
-                    let version = tile.areas[0].version(depth as u8).unwrap();
-                    let rings: Vec<Vec<[f64; 2]>> = version.rings.iter().map(|r| r.iter().map(|p| [p[0] as f64 * to_fine, p[1] as f64 * to_fine]).collect()).collect();
-                    let near = rings.iter().any(|r| (0..r.len()).any(|k| {
-                        let (a, b) = (r[k], r[(k + 1) % r.len()]);
-                        distance(at, [a[0] as f32, a[1] as f32], [b[0] as f32, b[1] as f32]) < 1e-3
-                    }));
-                    if near {
-                        continue;
-                    }
-                    let truth = crate::tile::inside(&rings, [at[0] as f64, at[1] as f64]);
-                    assert_eq!(found, truth as u32, "{at:?} reach {reach} depth {depth}");
-                    paved += truth as usize;
-                    holes += (!truth && crate::tile::inside(&rings[..1], [at[0] as f64, at[1] as f64])) as usize;
-                }
-            }
-        }
-        assert!(paved > 10_000 && holes > 300, "{paved} {holes}");
-        assert_eq!(surface_of(&table.words, 1), Some(Surface::Concrete));
-    }
-
-    #[test]
-    fn marks_are_where_they_are_drawn() {
-        let tile = apron();
-        let table = build(&tile);
-        let to_fine = SIDE as f64 / (UNITS as f64 * FINE as f64);
-        let mut white = 0;
-        for j in 0..1200 {
-            for i in 0..100 {
-                let at = [59.0 + i as f32 * 0.05, 90.0 + j as f32 * 0.005];
-                let fine = [at[0] as f64 / to_fine, at[1] as f64 / to_fine];
-                let truth = tile.marks.iter().rev().find(|m| in_quad(&m.corners.map(|c| [c[0] as f64, c[1] as f64]), fine)).map(|m| m.paint);
-                assert_eq!(mark_at(&table.words, at, 0.001), truth, "{at:?}");
-                white += (truth == Some(Paint::White)) as usize;
-            }
-        }
-        assert!(white > 50, "{white}");
     }
 
     #[test]

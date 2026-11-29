@@ -2426,8 +2426,10 @@ hidden in the code: the module named says the same.
   asphalt's look whatever the pavement under it is. The pavement lies
   on the terrain's ground, 3DEP's 10 m, which is within half a metre
   of the lidar's runway; the build does not yet carve the surveyed
-  runway into the terrain. San Carlos's pavement is still in the tiles
-  of roads. An airport's own lamps do not light its pavement.
+  runway into the terrain. San Carlos's pavement and Pier 80's apron
+  are meshes the same way (`paved`, `landmark/defs.bzl`, lays any
+  landmark's `pavement.json`); the tiles of roads hold roads alone. An
+  airport's own lamps do not light its pavement.
 - **San Mateo–Hayward Bridge.** Lidar covers the two shore approaches.
   The channel elevation uses the local tide benchmark and the published
   navigation clearance. Vertical curves join that elevation to the shore
@@ -3057,31 +3059,9 @@ hidden in the code: the module named says the same.
       3DEP's at 10 m and is within half a metre of the lidar's runway
       (`//assets/airports:kpao_test`). It is not the lidar's surface:
       a kerb, a crown or a drain 10 m samples do not hold is not there.
-    - Areas of pavement in a tile may not overlap: a fragment follows
-      which one it is in, and the paver refuses a tile where they do.
-      Two airports, or an airport and a car park drawn as an area,
-      must be apart or share their edge.
-    - How much of a pixel an area covers is worked out from the
-      nearest side and the nearest that faces it, as a font's distance
-      field is: exact for an edge and for a strip narrower than the
-      pixel, a little too full on the pixel at a sharp outer corner of
-      an apron.
-    - An area is put whole, with every version of its outline, into
-      every tile within a quarter of a tile of it, and the page works
-      out its cells from all of it: Palo Alto's outline is 3,931
-      corners, 33 kB of its level-13 tile, and the table on the GPU 1.3
-      MB. An airport with outlines ten times as long would want them
-      cut to the tile. The quadtree's tables are larger than the
-      roads' single grid was: up to 14 MiB more on the GPU in the
-      gallery's scenes.
-    - Ragged edges of an apron seen by long pixels are drawn from
-      outlines straightened by a 32nd of the pixel's reach: from an
-      eye 5 m over the runway, by 0.6 m 300 m ahead, and 2.4 m 600 m
-      ahead, so they shift a little as one taxis towards them.
-      Straight edges and markings do not.
-    - Corners of areas and marks are on a lattice of 2.3 mm at level
-      13, 4.6 mm at 12 and so on: a marking's edge is within 1.2 mm of
-      where the standard puts it.
+    - The pavement is a mesh of each landmark's (`landmark_paving`):
+      where two airports' pavements overlap, both are drawn, blended
+      one over the other.
     - What the airport costs is timed only on the GPU worker, which
       others share (then `//gallery:gpu_time`, now `//gallery:bench_worker`; Performance). With the clouds
       in, the least of three runs' medians with the GPU at full clock
@@ -4326,8 +4306,10 @@ metre.
 on the ground the page draws, content of the airport's landmark: fetched
 with its levels, culled chunk by chunk, chosen by the same projected
 error (`landmark/src/paving.rs`, which has the file; the page,
-`render/shaders/pavement.wgsl`). Palo Alto's is; San Carlos's is still
-cut into the tiles of roads (below) until it moves. The generator
+`render/shaders/pavement.wgsl`). Palo Alto's and San Carlos's are, and
+Pier 80's apron (`paved`, `landmark/defs.bzl`, lays any landmark's
+`pavement.json` so). The tiles of roads held pavement as outlines the
+terrain's shader drew until 2026-11-29; they hold roads alone now. The generator
 describes the pavement as flat shapes in the airport's plan
 (`<name>.pavement.json`, `landmark/src/pavement.rs`), areas of asphalt or
 concrete with holes and convex quadrilaterals of paint, and the build
@@ -4396,41 +4378,6 @@ lays them on the ground:
   pavement are the terrain's, from the tile of roads under it. An
   airport's own lamps do not light its pavement, nor a bridge's its
   roadway: to be done for both together.
-
-**The tiles of roads' pavement** (San Carlos, until it moves). The paver
-cuts the same description into the tiles of roads at every level beside
-the roads, and the terrain's own shader draws it:
-
-- An area is its outline, not triangles. Where a pixel is, is found by
-  counting the sides of outlines it crosses from a point of its cell
-  whose area the table holds (Nehab and Hoppe, "Random-access rendering
-  of general vector graphics", 2008); a cell inside the apron lists
-  none, and costs nothing.
-- An edge covers of a pixel what a box filter says it does, so a stripe
-  thinner than a pixel is fainter and neither aliases nor vanishes. For
-  an area, the share inside the nearest side and inside the nearest
-  that faces it: exact for an edge and for a strip of pavement narrower
-  than the pixel. For a mark, the product of its two pairs of opposite
-  sides' shares: exact for a stripe across it and along it.
-- A pixel reads the cell its footprint asks for, from a few centimetres
-  to the whole tile, so a pixel that grazes the runway 400 m ahead, 50 m
-  long and half a metre wide, finds the runway's edges and paint in one
-  list and keeps them sharp (`road/src/grid.rs`, "Cells").
-- Levels of detail come from the build: for each depth of a tile's
-  table the outline is straightened to a 32nd of the largest pixel that
-  depth serves, and paint smaller than that is left out. It
-  is in every level of the roads from 7, faded out before the level
-  above would be drawn instead, as a road is; a mark in the levels
-  whose smallest pixel can show it, and every mark at 13.
-- The roads lie under the pavement: a service road or a car park's aisle
-  inside the airport is under the apron the lidar has there, with no
-  lane lines showing through; where a mapped road leaves the pavement it
-  goes on as a road; and nothing mapped as a road shows on a runway,
-  which the roads' own test holds for their data and the order of
-  drawing for whatever the map gets wrong.
-
-`road`'s own tests read a tile as the shader does, against the outlines
-and marks it was cut from.
 
 **The generators** (`landmark/src/aerodrome.rs`, which lists every rule
 and its source). Markings are by FAA Advisory Circular 150/5340-1M: for
@@ -4546,11 +4493,11 @@ advice):
   or served to browsers, it is under the ODbL too, without technical
   restrictions on copying it. None is committed or served today; nor
   are the plans or `*.pavement.json`, which are derived from them.
-  What is served is the meshes, the list, `<name>.runways.json`, which
-  holds the FAA's runway ends and nothing of OpenStreetMap's, and the
-  tiles of roads, which carry an airport's pavement and paint (its
-  taxiway lines follow the map's) and are offered under the ODbL
-  already, above.
+  What is served is the meshes, an airport's pavement and paint among
+  them (its taxiway lines follow the map's), the list,
+  `<name>.runways.json`, which holds the FAA's runway ends and nothing
+  of OpenStreetMap's, and the tiles of roads, which are offered under
+  the ODbL already, above.
 - The lidar, the inventory and the FAA's airport data are in the
   public domain and ask for nothing. A description that must be free
   of the ODbL has to be made without the map: for a bridge, from the

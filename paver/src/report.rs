@@ -56,9 +56,6 @@ pub struct LevelCount {
     pub empty: u64,
     pub lines: u64,
     pub points: u64,
-    /// Areas of pavement and marks of paint: an airport's.
-    pub areas: u64,
-    pub marks: u64,
     /// File sizes, bytes.
     pub bytes: u64,
     pub largest: u64,
@@ -85,9 +82,7 @@ impl Report {
             let count = levels.entry(tile.id.level).or_default();
             count.largest_table = count.largest_table.max(table as u64);
             count.tiles += 1;
-            count.empty += (tile.lines.is_empty() && tile.areas.is_empty() && tile.marks.is_empty()) as u64;
-            count.areas += tile.areas.len() as u64;
-            count.marks += tile.marks.len() as u64;
+            count.empty += tile.lines.is_empty() as u64;
             count.lines += tile.lines.len() as u64;
             count.points += tile.lines.iter().map(|line| line.points.len() as u64).sum::<u64>();
             count.bytes += file.len() as u64;

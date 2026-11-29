@@ -1,22 +1,20 @@
-// Roads and railways, and an airport's pavement and paint, drawn on the
-// ground by the ground's own shader.
+// Roads and railways, drawn on the ground by the ground's own shader.
+// An airport's pavement and paint are meshes (pavement.wgsl).
 //
-// A road is a line with a width (the `road` crate); an area of pavement
-// an outline with holes; a mark of paint a convex quadrilateral. For
-// each fragment of terrain this works out how much of the pixel each
-// covers, and what is there: the material (materials.wgsl) and the
-// paint. So pavement lies on whatever ground is drawn, at any level of
-// detail, and an edge is the share of the pixel it covers: a stripe
-// thinner than a pixel is as much fainter, neither thicker nor gone.
+// A road is a line with a width (the `road` crate). For each fragment
+// of terrain this works out how much of the pixel roads cover, and
+// what is there: the material (materials.wgsl) and the paint. So a
+// road lies on whatever ground is drawn, at any level of detail, and
+// an edge is the share of the pixel it covers: a stripe thinner than
+// a pixel is as much fainter, neither thicker nor gone.
 //
 // At night it works out, too, the light of the street lights on the
 // ground and the land's own light (`road::lighting`, `road::grid`'s
 // far field and land's light).
 //
 // The table bound here is one tile of roads, laid out by
-// `road::grid`, which documents every word; its twins there, `sample`,
-// `area_at` and `mark_at`, are held to the same lines, outlines and
-// marks in tests.
+// `road::grid`, which documents every word; its twin there, `sample`,
+// is held to the same lines in tests.
 
 // What a style paints: `road::rules::Paint`.
 struct RoadStyle {
@@ -44,17 +42,15 @@ struct RoadStyles {
 @group(1) @binding(2) var<uniform> road_styles: RoadStyles;
 
 // `road::grid`: units along a tile's side, cells along the far field's
-// finest grid, words to a segment, a side, a mark and a cell, the
-// deepest depth whose cells are all there and the deepest, and the
-// margin roads are listed with.
+// finest grid, words to a segment and a cell, the deepest depth whose
+// cells are all there and the deepest, and the margin roads are listed
+// with.
 const ROAD_SIDE = 256.0;
 const ROAD_FAR = 64u;
 const ROAD_SEGMENT = 8u;
-const ROAD_SIDE_WORDS = 5u;
-const ROAD_MARK = 9u;
 const ROAD_CELL = 4u;
 const ROAD_DENSE = 5u;
-const ROAD_DEEPEST = 12u;
+const ROAD_DEEPEST = 7u;
 const ROAD_REACH = 2.0;
 
 // The reflectance of white and yellow traffic paint, as landmarks have
@@ -64,19 +60,17 @@ const ROAD_WHITE = vec3f(0.6, 0.6, 0.6);
 const ROAD_YELLOW = vec3f(0.55, 0.38, 0.03);
 const ROAD_RAIL = vec3f(0.5, 0.48, 0.45);
 
-// What the roads, or the areas, make of a fragment.
+// What the roads make of a fragment.
 struct Road {
-    // How much of the pixel is road, or paved, 0 to 1.
+    // How much of the pixel is road, 0 to 1.
     cover: f32,
     // What is there.
     surface: Surface,
 }
 
-// What is on the ground at a fragment: the roads, and an airport's
-// pavement with its paint, which lies over them.
+// What is on the ground at a fragment: the roads.
 struct Ground {
     road: Road,
-    paved: Road,
     // At night (0 where the lights are off): the illuminance the street
     // lights' pools shed here, lx, where the pixel is small beside them;
     // and the light that is seen as points, lm/m² (`land_points`): the
@@ -471,18 +465,8 @@ fn road_cell(q: vec2f, reach: f32) -> RoadCell {
     return RoadCell(index, depth, lo);
 }
 
-// Where a cell's reference may be, as shares of its side:
-// `road::grid::REFERENCES`.
-fn road_reference(which: u32) -> vec2f {
-    switch which {
-        case 1u: { return vec2f(0.3137, 0.6713); }
-        case 2u: { return vec2f(0.7071, 0.2929); }
-        case 3u: { return vec2f(0.2071, 0.8142); }
-        default: { return vec2f(0.5123, 0.5071); }
-    }
-}
-
-// The reflectance of a colour of paint on pavement: `road::tile::Paint`.
+// The reflectance of a colour of paint on an airport's pavement:
+// `landmark::pavement::kind`, less its two kinds of pavement.
 fn road_paint_colour(paint: u32) -> vec3f {
     switch paint {
         case 0u: { return ROAD_WHITE; }
@@ -491,7 +475,7 @@ fn road_paint_colour(paint: u32) -> vec3f {
     }
 }
 
-// The roads at a fragment, and the pavement of areas over them. `q` is
+// The roads at a fragment. `q` is
 // where it is in the table's tile, east and north, 0 to 256, and
 // `dqdx`, `dqdy` how that changes from pixel to pixel; `metres` is the
 // length of a unit east and north, m; `at` the fragment's place on the
@@ -500,7 +484,7 @@ fn road_paint_colour(paint: u32) -> vec3f {
 // the camera, m.
 fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool, distance: f32) -> Ground {
     let nothing = Road(0.0, Surface(vec3f(0.0), 0.0, 0.85, 0.04));
-    var out = Ground(nothing, nothing, 0.0, 0.0);
+    var out = Ground(nothing, 0.0, 0.0);
     let spacing = metres.y;
     let dx = dqdx * metres;
     let dy = dqdy * metres;
@@ -509,7 +493,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     let pixel = sqrt(abs(dx.x * dy.y - dx.y * dy.x)) + 1e-6;
     let longest = max(length(dx), length(dy));
     if road_table[0] == 0u {
-        // Nothing paved, but perhaps the land's light.
+        // No roads, but perhaps the land's light.
         if night {
             out.land = road_land_light(q, longest, spacing, 0.0, distance);
         }
@@ -527,18 +511,12 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     // where its pixel's middle is, which may be a hair outside, and is
     // still within the margin of the cell at the edge.
     let held = clamp(q, vec2f(0.0), vec2f(ROAD_SIDE - 1e-3));
-    // The cell for the areas and the marks, which serves the roads too
-    // where the pixel is small enough for them.
-    let cell = road_cell(held, reach);
 
     var near_cover = 0.0;
     var near_surface = nothing.surface;
     var near_street = vec2f(0.0);
     if far < 1.0 {
-        var roads_cell = cell;
-        if reach > ROAD_REACH {
-            roads_cell = road_cell(held, ROAD_REACH);
-        }
+        let roads_cell = road_cell(held, min(reach, ROAD_REACH));
         let words = road_table[1] + roads_cell.index * ROAD_CELL;
         let first = road_table[2] + road_table[words];
         let count = road_table[words + 1u] & 1023u;
@@ -676,128 +654,6 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         out.land = road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance);
     }
 
-    // The areas. Which one the fragment is in: the cell's reference's,
-    // changed by every side crossed on the way from there. How much of
-    // the pixel it covers: the share inside the nearest side, and
-    // inside the nearest that faces it, which together are exact
-    // across a strip of pavement narrower than the pixel.
-    let words = road_table[1] + cell.index * ROAD_CELL;
-    let counts = road_table[words + 1u];
-    let sides = (counts >> 10u) & 2047u;
-    let marks = counts >> 21u;
-    let first = road_table[2] + road_table[words] + (counts & 1023u);
-    let reference = road_table[words + 3u];
-    var area = reference & 0xffffffu;
-    if area == 0u && sides == 0u {
-        return out;
-    }
-    let c = cell.lo + road_cell_side(cell.depth) * road_reference(reference >> 24u);
-    let to = q - c;
-    // The nearest side and the nearest facing it: distance, distance
-    // inside (negative outside), the pixel's reach across it, its
-    // normal into its area, and its area.
-    var near = vec4f(1e9, 0.0, 1.0, 0.0);
-    var near_normal = vec2f(0.0);
-    var near_area = 0u;
-    var facing = vec4f(1e9, 0.0, 1.0, 0.0);
-    var facing_normal = vec2f(0.0);
-    for (var n = 0u; n < sides; n++) {
-        let s = road_table[6] + road_table[first + n] * ROAD_SIDE_WORDS;
-        let a = vec2f(road_float(s), road_float(s + 1u));
-        let b = vec2f(road_float(s + 2u), road_float(s + 3u));
-        let side_area = road_table[s + 4u];
-        // Crossed on the way from the reference: `road::grid::crosses`.
-        let ab = b - a;
-        let o1 = ab.x * (c.y - a.y) - ab.y * (c.x - a.x) > 0.0;
-        let o2 = ab.x * (q.y - a.y) - ab.y * (q.x - a.x) > 0.0;
-        let o3 = to.x * (a.y - c.y) - to.y * (a.x - c.x) > 0.0;
-        let o4 = to.x * (b.y - c.y) - to.y * (b.x - c.x) > 0.0;
-        if o1 != o2 && o3 != o4 {
-            area ^= side_area;
-        }
-        let d = (q - a) * metres;
-        let e = ab * metres;
-        let t = clamp(dot(d, e) / dot(e, e), 0.0, 1.0);
-        let distance = length(d - e * t);
-        // The area is on the left of a side.
-        let normal = vec2f(-e.y, e.x) * inverseSqrt(dot(e, e));
-        let signed = select(-distance, distance, dot(normal, d) > 0.0);
-        let across = abs(dot(dx, normal)) + abs(dot(dy, normal)) + 1e-6;
-        let found = vec4f(distance, signed, across, 0.0);
-        if distance < near.x {
-            if dot(normal, near_normal) < -0.5 {
-                facing = near;
-                facing_normal = near_normal;
-            }
-            near = found;
-            near_normal = normal;
-            near_area = side_area;
-        } else if distance < facing.x && dot(normal, near_normal) < -0.5 {
-            facing = found;
-            facing_normal = normal;
-        }
-    }
-    var cover = select(0.0, 1.0, area != 0u);
-    if near.x < 0.5 * near.z {
-        cover += clamp(0.5 + near.y / near.z, 0.0, 1.0) - select(0.0, 1.0, near.y > 0.0);
-    }
-    if facing.x < 0.5 * facing.z && dot(near_normal, facing_normal) < -0.5 {
-        cover += clamp(0.5 + facing.y / facing.z, 0.0, 1.0) - select(0.0, 1.0, facing.y > 0.0);
-    }
-    let paved_area = select(near_area, area, area != 0u);
-    if paved_area == 0u {
-        return out;
-    }
-    let attributes = road_table[road_table[8] + paved_area - 1u];
-    cover = clamp(cover, 0.0, 1.0) * road_fade(f32((attributes >> 4u) & 15u), pixel, spacing);
-    if cover <= 0.0 {
-        return out;
-    }
-    var material = MATERIAL_ROAD;
-    if (attributes & 15u) == 1u {
-        material = MATERIAL_CONCRETE;
-    }
-    let footprint = vec2f(length(dx), length(dy));
-    var surface = material_surface(material, q * metres, footprint, at, at, 0.0, vec4f(0.0));
-
-    // The paint on it, later marks over earlier: how much of the pixel
-    // each covers is the product of its two pairs of opposite sides'
-    // shares, which for a stripe is exact across it and along it.
-    var paint = vec4f(0.0);
-    let box = 0.5 * (abs(dx) + abs(dy));
-    for (var n = 0u; n < marks; n++) {
-        let m = road_table[7] + road_table[first + sides + n] * ROAD_MARK;
-        var corners: array<vec2f, 4>;
-        for (var k = 0u; k < 4u; k++) {
-            corners[k] = (vec2f(road_float(m + 2u * k), road_float(m + 2u * k + 1u)) - q) * metres;
-        }
-        // Nothing of a pixel further from the mark's box than half its
-        // reach: two sides meeting at a sharp corner would otherwise
-        // both half cover it a long way past.
-        let least = min(min(corners[0], corners[1]), min(corners[2], corners[3]));
-        let most = max(max(corners[0], corners[1]), max(corners[2], corners[3]));
-        if any(least > box) || any(most < -box) {
-            continue;
-        }
-        var shares: array<f32, 4>;
-        for (var k = 0u; k < 4u; k++) {
-            let a = corners[k];
-            let e = corners[(k + 1u) % 4u] - a;
-            let normal = vec2f(-e.y, e.x) * inverseSqrt(max(dot(e, e), 1e-12));
-            // The fragment is at the origin; inside is on the left.
-            let inside_by = -dot(a, normal);
-            let across = abs(dot(dx, normal)) + abs(dot(dy, normal)) + 1e-6;
-            shares[k] = clamp(0.5 + inside_by / across, 0.0, 1.0);
-        }
-        let mark_cover = max(shares[0] + shares[2] - 1.0, 0.0) * max(shares[1] + shares[3] - 1.0, 0.0)
-            * road_fade(f32((road_table[m + 8u] >> 4u) & 15u), pixel, spacing);
-        paint = paint * (1.0 - mark_cover) + vec4f(road_paint_colour(road_table[m + 8u] & 15u), 1.0) * mark_cover;
-    }
-    // Paint wears off in patches a few decimetres across, down to
-    // three quarters of what was laid.
-    let worn = 1.0 - 0.25 * material_noise(at, 14u) * material_visible(0.25, sqrt(footprint.x * footprint.y));
-    surface.color = surface.color * (1.0 - paint.a * worn) + paint.rgb * worn;
-    out.paved = Road(cover, surface);
     return out;
 }
 

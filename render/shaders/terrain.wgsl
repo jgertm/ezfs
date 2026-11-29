@@ -223,15 +223,6 @@ fn fs(in: VsOut) -> FsOut {
         own = mix(own, spot, on.road.cover);
         reflectance = mix(albedo, on.road.surface.color, on.road.cover);
     }
-    // An airport's pavement over both: a service road or a car park
-    // inside the airport is under the apron it is part of, and no road
-    // shows on a runway.
-    if on.paved.cover > 0.0 {
-        let spot = spot_light(on.paved.surface, normal, to_eye, in.position);
-        ground = mix(ground, lit(on.paved.surface, light, normal, to_eye, up, sunlit) + spot, on.paved.cover);
-        own = mix(own, spot, on.paved.cover);
-        reflectance = mix(reflectance, on.paved.surface.color, on.paved.cover);
-    }
     // The street lights' pools on whatever is there, taken as matt, and
     // the light seen as points (`Ground::land`), both in the lights' white.
     let city = road_styles.light_colour.rgb;

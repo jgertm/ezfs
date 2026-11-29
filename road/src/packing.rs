@@ -1,4 +1,5 @@
-//! Version 5 of the on-disk shader table. Its first 16 words are the
+//! The on-disk shader table, from version 5 of a tile on (version 6
+//! has no areas, sides or marks). Its first 16 words are the
 //! shader header, little endian. The header already gives every section
 //! boundary. Within each section, store one field for every record before
 //! the next field. A byte mask precedes each column, low bit first: the
@@ -10,21 +11,18 @@
 use crate::grid;
 
 const HEADER: usize = 16;
-/// At most one extra byte per column of all eight sections combined.
-pub const OVERHEAD: usize = grid::CELL_WORDS + 1 + grid::SEGMENT_WORDS + grid::SIDE_WORDS + grid::MARK_WORDS + 1 + 3 + 1;
+/// At most one extra byte per column of all five sections combined.
+pub const OVERHEAD: usize = grid::CELL_WORDS + 1 + grid::SEGMENT_WORDS + 3 + 1;
 
-fn sections(header: &[u32], length: usize) -> Option<[(usize, usize); 8]> {
+fn sections(header: &[u32], length: usize) -> Option<[(usize, usize); 5]> {
     let glow = header[grid::GLOW_WORD] as usize;
     let end = if glow == 0 { length } else { glow };
     let sections = match header[0] {
-        0 if end == HEADER => [(HEADER, 1), (HEADER, 1), (HEADER, 1), (HEADER, 1), (HEADER, 1), (HEADER, 1), (HEADER, 1), (length, 1)],
+        0 if end == HEADER => [(HEADER, 1), (HEADER, 1), (HEADER, 1), (HEADER, 1), (length, 1)],
         1 if header[1] as usize == HEADER => [
             (header[2] as usize, grid::CELL_WORDS),
             (header[3] as usize, 1),
-            (header[6] as usize, grid::SEGMENT_WORDS),
-            (header[7] as usize, grid::SIDE_WORDS),
-            (header[8] as usize, grid::MARK_WORDS),
-            (header[4] as usize, 1),
+            (header[4] as usize, grid::SEGMENT_WORDS),
             (end, 3),
             (length, 1),
         ],
