@@ -4893,6 +4893,29 @@ on each approach. The light piers, sequenced flashers, touchdown-zone
 and runway centreline fixtures, and the high-intensity beam patterns
 remain simplified. [FAA Order JO 6850.2C, chapter 2](https://www.faa.gov/documentLibrary/media/Order/FAA_Order_6850.2C.pdf).
 
+Its 1,259 lights drawn at night cover the picture sixteen times over
+from the 28R final (`ksfo-final-night`, not in the gallery: over the
+overdraw budget, 3.2). Each light's glare is drawn as far as CIE 146's
+disability glare stays above a hundredth of white, which in the dark is
+wide, and the lights' quads overlap where hundreds stand in a few
+degrees. Drawing the glare once for the picture, not light by light,
+is to be done. By day the final costs the RTX 3060 10.2 ms at 1280 by
+720, the pavement 8.7% of the picture.
+
+**How an airport is surveyed.** Each file of the survey is sorted into
+the airport's grid of half-metre cells by a build step of its own
+(`surveyor airport-tile`, `grid::Partial`), cached by itself: the file,
+the airport's record and map, which its frame is made from, and GEOID18.
+The survey (`surveyor airport`) adds the files' cells together. A cell's
+sums are integers, heights in millimetres, so the sum does not depend on
+the order or the grouping of the files: San Francisco's 42 tiles are 42
+steps of up to 11 s and a merge of 19 s, where one step took 100 s. A
+partial is of one airport's frame: another airport over the same tile
+makes its own. The airport's pavement is laid on the ground by the
+modeller (`landmark_paving`), its levels searched from the finest
+lattice outwards: San Francisco's, 820,052 triangles at its finest,
+take 202 CPU-seconds.
+
 **San Carlos (KSQL).** Runway 12/30 measures 2,621 by 75 feet in the
 FAA record. Nine tiles of NOAA's 2025 survey (347 MB) supply the
 ground and roof heights. The map supplies eight apron outlines and
