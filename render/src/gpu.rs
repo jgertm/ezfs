@@ -1820,6 +1820,7 @@ fn pipelines(
     counting: bool,
     paint: PaintShown,
     tuning: Tuning,
+    broken: Option<&str>,
 ) -> Result<Pipelines, String> {
     let mut built = HashMap::new();
     for &draw in draws {
@@ -1827,7 +1828,10 @@ fn pipelines(
         if draw == Draw::Pavement {
             defines.extend(paint.defines());
         }
-        let (source, cost) = source(shaders, draw, &defines)?;
+        let (mut source, cost) = source(shaders, draw, &defines)?;
+        if broken == Some(draw.name()) {
+            source.push_str("\nfn broken( {\n");
+        }
         let pass = pass_of(draw);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(draw.name()),
@@ -3374,6 +3378,11 @@ pub async fn webgpu() -> bool {
     wgpu::util::is_browser_webgpu_supported().await
 }
 
+/// What the renderer's start tells whoever starts it, as each step
+/// begins (true) and ends (false), with what it is or found:
+/// `adapter`, `device`, `pipeline <name>` for each draw.
+pub type Said<'a> = &'a dyn Fn(&str, bool, &str);
+
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -3384,10 +3393,32 @@ impl Renderer {
         atmosphere: &Atmosphere,
         stars: &[Star],
     ) -> Result<Renderer, String> {
+        Renderer::new_observed(target, width, height, shaders, model, atmosphere, stars, &|_, _, _| {}, None).await
+    }
+
+    /// `new`, saying each step of the start as it goes (`Said`). Each
+    /// pipeline is made in error scopes of its own and waited on, so
+    /// that a shader the browser cannot compile, or a pipeline it
+    /// refuses, fails the start here, by name, rather than as an
+    /// uncaptured error later. With `broken`, the draw of that name is
+    /// given a shader that does not compile: for a test of that.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn new_observed(
+        target: wgpu::SurfaceTarget<'static>,
+        width: u32,
+        height: u32,
+        shaders: &Shaders,
+        model: &model::Model,
+        atmosphere: &Atmosphere,
+        stars: &[Star],
+        said: Said<'_>,
+        broken: Option<&str>,
+    ) -> Result<Renderer, String> {
         // WebGPU, and nothing else: a browser without it is told so.
         if !webgpu().await {
             return Err(NO_WEBGPU.into());
         }
+        said("adapter", true, "high-performance");
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
         let adapter = instance
@@ -3399,6 +3430,7 @@ impl Renderer {
             .await
             .map_err(|e| e.to_string())?;
         let backend = adapter.get_info().backend;
+        said("adapter", false, &format!("{:?}", adapter.get_info()));
         // The device is given all the limits the adapter has. WebGPU
         // guarantees the scene's format, HDR_FORMAT, as a multisampled
         // target that resolves.
@@ -3411,6 +3443,7 @@ impl Renderer {
         // Pass times are measured where they can be, and done without
         // elsewhere: see `Timing`.
         let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        said("device", true, &format!("WebGPU's default limits; features: {required_features:?}"));
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 required_features,
@@ -3428,6 +3461,7 @@ impl Renderer {
             }
         });
         device.on_uncaptured_error(std::sync::Arc::new(|error| panic!("the GPU reported: {error}")));
+        said("device", false, "");
         let timing = (!required_features.is_empty()).then(|| Timing::new(&device, &queue));
         let config = surface
             .get_default_config(&adapter, width.max(1), height.max(1))
@@ -3565,7 +3599,34 @@ impl Renderer {
             })
             .collect();
 
-        let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false, PaintShown::Lit, Tuning::default())?;
+        // Every pipeline made, each in error scopes of its own, and then
+        // waited on in turn: the browser compiles them meanwhile, and
+        // the start says which it is waiting for, how long each took
+        // after the one before, and fails on one the browser cannot
+        // make, by its name.
+        let made: Vec<_> = DRAWS
+            .iter()
+            .map(|&draw| {
+                let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
+                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning::default(), broken);
+                // Popped as they were pushed, the last first.
+                let [validation, internal, memory] = scopes;
+                let popped = (memory.pop(), internal.pop(), validation.pop());
+                (draw, made, popped)
+            })
+            .collect();
+        let mut built = HashMap::new();
+        for (n, (draw, made, (memory, internal, validation))) in made.into_iter().enumerate() {
+            let step = format!("pipeline {}", draw.name());
+            said(&step, true, &format!("{} of {}", n + 1, DRAWS.len()));
+            let errors = [memory.await, internal.await, validation.await];
+            if let Some(error) = errors.into_iter().flatten().next() {
+                return Err(format!("{}: {error}", draw.name()));
+            }
+            built.extend(made?.pipelines);
+            said(&step, false, "");
+        }
+        let pipelines = Pipelines { pipelines: built };
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3835,7 +3896,7 @@ impl Renderer {
 
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
-        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover, self.tuning)?;
+        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover, self.tuning, None)?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.precompute();
@@ -4027,7 +4088,7 @@ impl Renderer {
         if self.counting.pipelines.is_none() {
             let draws = counted_pass().draws;
             self.counting.pipelines =
-                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true, self.paint_cover, self.tuning)?);
+                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true, self.paint_cover, self.tuning, None)?);
         }
         self.counting.asked = true;
         Ok(())

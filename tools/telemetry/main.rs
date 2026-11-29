@@ -12,7 +12,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 use clap::Parser;
-use telemetry::{Body, Record, Second};
+use telemetry::{Body, Phase, Record, Second};
 
 #[derive(Parser)]
 #[command(about = "Reads the telemetry the dev server kept from a page opened with ?telemetry")]
@@ -65,9 +65,82 @@ fn rate(n: u32, s: &Second) -> f64 {
     if s.seconds > 0.0 { n as f64 / s.seconds } else { 0.0 }
 }
 
+/// The page's start as it went, stage by stage, nested as they were,
+/// and where it got to.
+fn timeline(records: &[Record]) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for record in records {
+        let t = record.time / 1000.0;
+        match &record.body {
+            Body::Boot(boot) => {
+                let _ = writeln!(
+                    out,
+                    "{t:>8.2} s  boot: WebGPU {}, {}, window {}x{}, canvas {}x{} at {}; {}",
+                    if boot.webgpu { "there" } else { "missing" },
+                    if boot.secure_context { "secure context" } else { "not a secure context" },
+                    boot.window[0],
+                    boot.window[1],
+                    boot.canvas[0],
+                    boot.canvas[1],
+                    boot.device_pixel_ratio,
+                    boot.user_agent
+                );
+            }
+            Body::Stage(stage) => {
+                if stage.phase != Phase::Began {
+                    depth = depth.saturating_sub(1);
+                }
+                let indent = "  ".repeat(depth);
+                let took = stage.ms.map_or(String::new(), |ms| format!(" {ms:.0} ms"));
+                let what = match stage.phase {
+                    Phase::Began => "",
+                    Phase::Ended => " done",
+                    Phase::Failed => " FAILED",
+                };
+                let detail = if stage.detail.is_empty() { String::new() } else { format!(": {}", stage.detail) };
+                let _ = writeln!(out, "{t:>8.2} s  {indent}{}{what}{took}{detail}", stage.name);
+                if let Some(a) = &stage.adapter {
+                    let _ = writeln!(out, "{:>12}{indent}  adapter: {} {} {} {}; {} features", "", a.vendor, a.architecture, a.device, a.description, a.features.len());
+                }
+                if stage.phase == Phase::Began {
+                    depth += 1;
+                }
+            }
+            Body::End(end) => {
+                for m in &end.messages {
+                    let _ = writeln!(out, "{t:>8.2} s  STOPPED, {} x{}: {}", m.level, m.count, m.text);
+                }
+            }
+            _ => {}
+        }
+    }
+    let _ = writeln!(out, "{}", match telemetry::stopped(records) {
+        Ok(None) => "the start settled".to_string(),
+        Ok(Some(at)) => format!("the session ends with the start {at}"),
+        Err(why) => format!("the start {why}"),
+    });
+    out
+}
+
+/// The slowest stages of the start, by how long they took.
+fn slowest_stages(records: &[Record], n: usize) -> Vec<(String, f64)> {
+    let mut took: Vec<(String, f64)> = records
+        .iter()
+        .filter_map(|r| match &r.body {
+            Body::Stage(s) if s.phase != Phase::Began => Some((s.name.clone(), s.ms?)),
+            _ => None,
+        })
+        .filter(|(name, _)| name.starts_with("pipeline "))
+        .collect();
+    took.sort_by(|a, b| b.1.total_cmp(&a.1));
+    took.truncate(n);
+    took
+}
+
 /// The session's start, as sent, and a line for each second.
 fn table(records: &[Record]) -> String {
-    let mut out = String::new();
+    let mut out = timeline(records);
     for record in records {
         if let Body::Start(start) = &record.body {
             let _ = writeln!(out, "session {} started {}", record.session, telemetry::file_name(record.started, &record.session).trim_end_matches(".jsonl"));
@@ -127,7 +200,7 @@ fn table(records: &[Record]) -> String {
                     let _ = writeln!(out, "      {} x{}: {}", m.level, m.count, m.text);
                 }
             }
-            Body::Start(_) => {}
+            _ => {}
         }
     }
     out
@@ -153,7 +226,7 @@ fn summary(records: &[Record]) -> String {
     if let Some(record) = records.first() {
         let _ = writeln!(out, "session {}: {} seconds recorded", record.session, seconds.len());
     }
-    if let Some(Body::Start(start)) = records.first().map(|r| &r.body) {
+    if let Some(start) = records.iter().find_map(|r| if let Body::Start(s) = &r.body { Some(s) } else { None }) {
         let adapter = start.adapter.as_ref().map_or("not named".into(), |a| format!("{} {} {} {}", a.vendor, a.architecture, a.device, a.description));
         let _ = writeln!(out, "adapter: {adapter}\nbrowser: {}\ncanvas {}x{} at {} device pixels a CSS pixel; timestamp queries: {}", start.user_agent, start.canvas[0], start.canvas[1], start.device_pixel_ratio, if start.timestamp_query { "yes" } else { "no, so no GPU times" });
     }
@@ -188,6 +261,21 @@ fn summary(records: &[Record]) -> String {
         out.sort_by(|a, b| b.1.total_cmp(&a.1));
         out
     };
+    let _ = writeln!(out, "start: {}", match telemetry::stopped(records) {
+        Ok(None) => "settled".to_string(),
+        Ok(Some(at)) => format!("did not finish: the session ends {at}"),
+        Err(why) => why,
+    });
+    let pipelines: Vec<f64> = records.iter().filter_map(|r| match &r.body {
+        Body::Stage(s) if s.phase == Phase::Ended && s.name.starts_with("pipeline ") => s.ms,
+        _ => None,
+    }).collect();
+    if !pipelines.is_empty() {
+        let _ = writeln!(out, "pipelines: {} made in {:.0} ms; the slowest:", pipelines.len(), pipelines.iter().sum::<f64>());
+        for (name, ms) in slowest_stages(records, 5) {
+            let _ = writeln!(out, "  {ms:>8.0} ms  {name}");
+        }
+    }
     let _ = writeln!(out, "the page's steps, median ms a frame:");
     for (name, ms) in medians(&|s| Some(&s.laps)).into_iter().filter(|(name, _)| name != "total").take(12) {
         let _ = writeln!(out, "  {ms:>8.2}  {name}");
@@ -204,7 +292,7 @@ fn summary(records: &[Record]) -> String {
         let messages = match &record.body {
             Body::Second(s) => &s.messages,
             Body::End(end) => &end.messages,
-            Body::Start(_) => continue,
+            _ => continue,
         };
         for m in messages {
             *said.entry((m.level.clone(), m.text.clone())).or_default() += m.count;

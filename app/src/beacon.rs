@@ -5,10 +5,17 @@
 //! page's own origin, `/telemetry`, with `navigator.sendBeacon`, which
 //! sends it whatever the page does next; nothing else is sent, and
 //! nothing at all without the setting.
+//!
+//! The session begins as soon as the page's code runs (`boot`), before
+//! anything that could hang, and each stage of the start is sent as it
+//! begins and ends (`began`, `ended`, `failed`): a start that never
+//! finishes says where it stopped.
 
 use std::cell::RefCell;
 
-use telemetry::{Adapter, Body, End, Now, Record, Second, Start, Tally};
+use std::collections::HashMap;
+
+use telemetry::{Adapter, Body, Boot, End, Now, Phase, Record, Second, Stage, Start, Tally};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::Window;
@@ -24,11 +31,6 @@ const EVERY: f64 = 1000.0;
 /// A session of telemetry: the page's run, and what it has counted
 /// since the last record.
 pub struct Sender {
-    pub session: String,
-    /// When the page began, UTC POSIX ms, and on the page's clock.
-    started: f64,
-    origin: f64,
-    n: u64,
     pub tally: Tally,
     /// When the last record was sent, on the page's clock.
     last: f64,
@@ -39,14 +41,47 @@ pub struct Sender {
     /// Where the camera was in the last frame: degrees, and m above the
     /// ellipsoid.
     pub camera: [f64; 3],
+    /// Whether the first frame has been drawn.
+    pub first_frame: bool,
 }
 
 thread_local! {
     /// What went wrong since the last record: (level, text).
     static SAID: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
-    /// The session and the next record's number, for a record sent as
-    /// the page stops (`ended`).
-    static SESSION: RefCell<Option<(String, f64, f64, u64)>> = const { RefCell::new(None) };
+    /// The session: its name, when the page began (UTC POSIX ms, and on
+    /// the page's clock) and the next record's number. None without
+    /// telemetry.
+    static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
+    /// When each stage begun and not yet ended began, on the page's clock.
+    static BEGUN: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+}
+
+#[derive(Clone)]
+struct Session {
+    name: String,
+    started: f64,
+    origin: f64,
+    n: u64,
+}
+
+/// Whether a session is under way: whether the page sends telemetry.
+pub fn on() -> bool {
+    SESSION.with(|s| s.borrow().is_some())
+}
+
+/// Sends the session's next record, if there is a session.
+fn send(body: Body) {
+    let Some(window) = web_sys::window() else { return };
+    let Some(record) = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let session = s.as_mut()?;
+        let record = Record { format: telemetry::FORMAT, session: session.name.clone(), started: session.started, n: session.n, time: crate::clock(&window) - session.origin, body };
+        session.n += 1;
+        Some(record)
+    }) else {
+        return;
+    };
+    post(&window, &record);
 }
 
 /// Notes something that went wrong, for the next record.
@@ -89,27 +124,83 @@ pub fn listen(window: &Window) {
     let _ = window.add_event_listener_with_callback("unhandledrejection", rejected.as_ref().unchecked_ref());
     error.forget();
     rejected.forget();
-    std::panic::set_hook(Box::new(|info| {
-        console_error_panic_hook::hook(info);
-        ended(info.to_string());
-    }));
 }
 
 /// Sends the session's last record, with what stopped the page.
-fn ended(text: String) {
-    let Some((session, started, origin, n)) = SESSION.with(|s| s.borrow().clone()) else { return };
-    let Some(window) = web_sys::window() else { return };
+pub fn stopped(text: String) {
     let mut said = take_said();
     said.push(("panic".into(), text));
-    let record = Record {
-        format: telemetry::FORMAT,
-        session,
-        started,
-        n,
-        time: crate::clock(&window) - origin,
-        body: Body::End(End { messages: telemetry::messages(&said) }),
+    send(Body::End(End { messages: telemetry::messages(&said) }));
+}
+
+/// Begins the session, as soon as the page's code runs: what it knows
+/// then, and the adapter asked for on the side, as `adapter info`.
+pub fn boot(window: &Window, build: &str, canvas: (u32, u32)) {
+    let boot = Boot {
+        user_agent: window.navigator().user_agent().unwrap_or_default(),
+        secure_context: window.is_secure_context(),
+        webgpu: js_sys::Reflect::get(&window.navigator(), &"gpu".into()).is_ok_and(|g| !g.is_undefined()),
+        window: [
+            window.inner_width().ok().and_then(|w| w.as_f64()).unwrap_or(0.0) as u32,
+            window.inner_height().ok().and_then(|h| h.as_f64()).unwrap_or(0.0) as u32,
+        ],
+        canvas: [canvas.0, canvas.1],
+        device_pixel_ratio: window.device_pixel_ratio(),
+        build: serde_json::from_str(build).unwrap_or(serde_json::Value::Null),
+        settings: window.location().search().unwrap_or_default(),
     };
-    post(&window, &record);
+    let started = js_sys::Date::now();
+    let mut record = Record { format: telemetry::FORMAT, session: String::new(), started, n: 0, time: 0.0, body: Body::Boot(boot) };
+    record.session = telemetry::session_id(&serde_json::to_string(&record).unwrap_or_default());
+    post(window, &record);
+    SESSION.with(|s| *s.borrow_mut() = Some(Session { name: record.session, started, origin: crate::clock(window), n: 1 }));
+    let window = window.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        began("adapter info", "navigator.gpu.requestAdapter, high-performance");
+        let found = adapter(&window).await;
+        ended_with("adapter info", if found.is_some() { "" } else { "the browser gives no adapter, or says nothing of it" }, found);
+    });
+}
+
+/// A stage of the start begins.
+pub fn began(name: &str, detail: &str) {
+    if !on() {
+        return;
+    }
+    if let Some(window) = web_sys::window() {
+        BEGUN.with(|b| b.borrow_mut().insert(name.into(), crate::clock(&window)));
+    }
+    send(Body::Stage(Stage { name: name.into(), phase: Phase::Began, detail: detail.into(), ..Stage::default() }));
+}
+
+/// How long a stage took, if it was begun.
+fn took(name: &str) -> Option<f64> {
+    let window = web_sys::window()?;
+    let at = BEGUN.with(|b| b.borrow_mut().remove(name))?;
+    Some(((crate::clock(&window) - at) * 10.0).round() / 10.0)
+}
+
+/// A stage of the start ends.
+pub fn ended(name: &str, detail: &str) {
+    ended_with(name, detail, None);
+}
+
+fn ended_with(name: &str, detail: &str, adapter: Option<Adapter>) {
+    if !on() {
+        return;
+    }
+    send(Body::Stage(Stage { name: name.into(), phase: Phase::Ended, ms: took(name), detail: detail.into(), adapter }));
+}
+
+/// A stage of the start fails: the innermost begun, or `name` if none
+/// is, with why.
+pub fn failed(name: &str, why: &str) {
+    if !on() {
+        return;
+    }
+    let innermost = BEGUN.with(|b| b.borrow().iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(name, _)| name.clone()));
+    let name = innermost.unwrap_or_else(|| name.into());
+    send(Body::Stage(Stage { name: name.clone(), phase: Phase::Failed, ms: took(&name), detail: why.into(), adapter: None }));
 }
 
 /// A string member of a JavaScript object, or "".
@@ -147,11 +238,10 @@ async fn adapter(window: &Window) -> Option<Adapter> {
     })
 }
 
-/// Starts a session: sends what the page runs on, and the sender that
-/// sends the rest. `build` is the page's build as `perf::Build`.
+/// Sends what the page runs on once the renderer is up, and makes the
+/// sender that sends the rest. `build` is the page's build as
+/// `perf::Build`.
 pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_query: bool) -> Sender {
-    let started = js_sys::Date::now();
-    let origin = crate::clock(window);
     let start = Start {
         user_agent: window.navigator().user_agent().unwrap_or_default(),
         adapter: adapter(window).await,
@@ -165,26 +255,19 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
         build: serde_json::from_str(build).unwrap_or(serde_json::Value::Null),
         settings: window.location().search().unwrap_or_default(),
     };
-    let mut record = Record { format: telemetry::FORMAT, session: String::new(), started, n: 0, time: 0.0, body: Body::Start(start) };
-    record.session = telemetry::session_id(&serde_json::to_string(&record).unwrap_or_default());
-    post(window, &record);
-    SESSION.with(|s| *s.borrow_mut() = Some((record.session.clone(), started, origin, 1)));
-    Sender {
-        session: record.session,
-        started,
-        origin,
-        n: 1,
-        tally: Tally::default(),
-        last: origin,
-        status: String::new(),
-        drawn: (0, 0, 0),
-        camera: [0.0; 3],
-    }
+    send(Body::Start(start));
+    Sender { tally: Tally::default(), last: crate::clock(window), status: String::new(), drawn: (0, 0, 0), camera: [0.0; 3], first_frame: false }
 }
 
 /// Sends a second's record if one is due at `now`, the page's clock.
-pub fn tick(app: &mut App, now: f64) {
+///
+/// A second is timed on the clock its record is stamped with, not by
+/// the frame's time `_frame` (when the frame began, which a frame run
+/// late is behind by as much): a record covers exactly the time since
+/// the last.
+pub fn tick(app: &mut App, _frame: f64) {
     let Some(sender) = app.telemetry.as_ref() else { return };
+    let now = crate::clock(&app.window);
     if now - sender.last < EVERY {
         return;
     }
@@ -197,7 +280,6 @@ pub fn tick(app: &mut App, now: f64) {
     };
     let landmarks = app.landmarks.borrow().waited_for();
     let times = app.renderer.times_passes();
-    let window = app.window.clone();
     let Some(sender) = app.telemetry.as_mut() else { return };
     if status != sender.status {
         if !status.is_empty() {
@@ -224,21 +306,7 @@ pub fn tick(app: &mut App, now: f64) {
             said: take_said(),
         },
     );
-    let record = Record {
-        format: telemetry::FORMAT,
-        session: sender.session.clone(),
-        started: sender.started,
-        n: sender.n,
-        time: now - sender.origin,
-        body: Body::Second(second),
-    };
-    post(&window, &record);
-    sender.n += 1;
     sender.last = now;
     sender.tally = Tally::default();
-    SESSION.with(|s| {
-        if let Some(session) = s.borrow_mut().as_mut() {
-            session.3 = sender.n;
-        }
-    });
+    send(Body::Second(second));
 }

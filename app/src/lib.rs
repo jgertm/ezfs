@@ -3,6 +3,7 @@
 
 mod assets;
 mod beacon;
+mod loading;
 mod gamepad;
 mod gate;
 mod fetch;
@@ -328,6 +329,7 @@ fn mark(window: &Window, name: &str) {
     if let Some(performance) = window.performance() {
         let _ = performance.mark(&format!("flightsim:{name}"));
     }
+    loading::marked(window, name);
 }
 
 /// The browser's clock, ms.
@@ -374,7 +376,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     app.last_frame = Some(now);
     if let Some(sender) = &mut app.telemetry {
-        sender.tally.step(dt);
+        sender.tally.step(dt, elapsed);
     }
 
     // Where the page draws by the browser's calls, the frames counted
@@ -887,6 +889,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
         if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
+            if !sender.first_frame {
+                sender.first_frame = true;
+                beacon::ended("first frame", "");
+            }
             let passes: Vec<(&str, f64)> = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
             sender.tally.frame(now, &drawn, stats.gpu_ms().map(|ms| (passes.as_slice(), ms)));
             sender.drawn = (stats.triangles(), stats.draw_calls(), stats.memory_bytes());
@@ -2029,14 +2035,20 @@ async fn run() -> Result<(), JsValue> {
         .ok_or("no #view canvas")?
         .dyn_into()?;
 
+    let start = start::parse(&window.location().search()?).map_err(error)?;
+    // With `telemetry`, the session begins before anything could hang
+    // (`beacon`).
+    if start.telemetry {
+        beacon::boot(&window, &build, start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas)));
+        beacon::listen(&window);
+    }
     // Before anything is downloaded: without WebGPU nothing can be drawn.
+    loading::began(&window, "webgpu", "");
     if !render::webgpu().await {
         return Err(error(render::NO_WEBGPU));
     }
-    let start = start::parse(&window.location().search()?).map_err(error)?;
-    if start.telemetry {
-        beacon::listen(&window);
-    }
+    loading::ended("webgpu", "");
+    loading::began(&window, "assets", "");
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
     // The index of airports only when the address names an airport.
@@ -2069,7 +2081,11 @@ async fn run() -> Result<(), JsValue> {
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
     canvas.set_width(width);
     canvas.set_height(height);
-    let renderer = Renderer::new(
+    let said = |step: &str, began: bool, detail: &str| match began {
+        true => loading::began(&window, step, detail),
+        false => loading::ended(step, detail),
+    };
+    let renderer = Renderer::new_observed(
         wgpu::SurfaceTarget::Canvas(canvas.clone()),
         width,
         height,
@@ -2077,6 +2093,8 @@ async fn run() -> Result<(), JsValue> {
         &model,
         &render_atmosphere(&atmosphere, &start::weather(&start)),
         &render_stars(&stars, utc),
+        &said,
+        start.break_shader.as_deref(),
     )
     .await
     .map_err(error)?;
@@ -2112,6 +2130,7 @@ async fn run() -> Result<(), JsValue> {
     renderer.set_wave_tiles(&wave_tiles).map_err(|e| error(format!("{}: {e}", assets::WAVE_TILES)))?;
 
     mark(&window, "renderer");
+    beacon::began("first frame", "");
     show_page(&document);
 
     let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
@@ -2383,18 +2402,32 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
 
 #[wasm_bindgen(start)]
 pub fn start() {
-    console_error_panic_hook::set_once();
+    // A panic stops the page's code: an uncaptured WebGPU error and a
+    // lost device are panics (`render::gpu`). It is shown as the page's
+    // end, in place of the loading screen, and sent where there is
+    // telemetry, before anything else.
+    std::panic::set_hook(Box::new(|info| {
+        console_error_panic_hook::hook(info);
+        beacon::stopped(info.to_string());
+        fatal(&info.to_string());
+    }));
     wasm_bindgen_futures::spawn_local(async {
         if let Err(e) = run().await {
             let message = e.as_string().unwrap_or_else(|| format!("{e:?}"));
-            if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-                show_page(&document);
-                if let Some(status) = document.get_element_by_id("status") {
-                    status.set_text_content(Some(&message));
-                    // Nothing else is on the page to read.
-                    let _ = status.class_list().add_1("fatal");
-                }
-            }
+            beacon::failed("start", &message);
+            fatal(&message);
         }
     });
+}
+
+/// Shows why the page stopped, alone, in place of the loading screen.
+fn fatal(message: &str) {
+    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
+        show_page(&document);
+        if let Some(status) = document.get_element_by_id("status") {
+            status.set_text_content(Some(message));
+            // Nothing else is on the page to read.
+            let _ = status.class_list().add_1("fatal");
+        }
+    }
 }

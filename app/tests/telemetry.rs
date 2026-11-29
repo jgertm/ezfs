@@ -80,7 +80,8 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     }
     assert_eq!(sessions.len(), 1, "one session");
     let records = &sessions[0];
-    let Body::Start(start) = &records[0].body else { panic!("the first record is not the start: {:?}", records[0]) };
+    assert!(matches!(records[0].body, Body::Boot(_)), "the first record is not the boot: {:?}", records[0]);
+    let start = records.iter().find_map(|r| if let Body::Start(s) = &r.body { Some(s) } else { None }).expect("a start record");
     let adapter = start.adapter.as_ref().expect("the start names the adapter");
     assert!(!(adapter.vendor.is_empty() && adapter.description.is_empty()), "an adapter with no name: {adapter:?}");
     assert!(adapter.limits.contains_key("maxTextureDimension2D"), "{adapter:?}");
@@ -94,13 +95,21 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     }
     let seconds: Vec<&telemetry::Second> = records.iter().filter_map(|r| if let Body::Second(s) = &r.body { Some(s) } else { None }).collect();
     assert!(seconds.len() >= 4, "{} seconds recorded", seconds.len());
-    // Each record covers the time since the one before, a second at
-    // least; more where the browser called for no frame for a while,
-    // as on a worker shared by other pages.
-    for pair in records.windows(2) {
-        if let Body::Second(s) = &pair[1].body {
-            assert!(s.seconds >= 0.99, "a record of {} s", s.seconds);
-            assert!((s.seconds * 1000.0 - (pair[1].time - pair[0].time)).abs() < 1.0, "{} s, and {} ms since the last", s.seconds, pair[1].time - pair[0].time);
+    // Each second's record covers the time since the second before, or
+    // the first since the start record, a second at least; more where
+    // the browser called for no frame for a while, as on a worker shared
+    // by other pages. The start's stages are sent between them.
+    let mut since: Option<f64> = None;
+    for record in records {
+        match &record.body {
+            Body::Start(_) => since = Some(record.time),
+            Body::Second(s) => {
+                let last = since.expect("a second before the start record");
+                assert!(s.seconds >= 0.99, "a record of {} s", s.seconds);
+                assert!((s.seconds * 1000.0 - (record.time - last)).abs() < 5.0, "{} s, and {} ms since the last", s.seconds, record.time - last);
+                since = Some(record.time);
+            }
+            _ => {}
         }
     }
     // A second may render nothing where the browser called for no

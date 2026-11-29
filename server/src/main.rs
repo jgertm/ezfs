@@ -368,6 +368,24 @@ async fn receive_benchmark(State(site): State<Site>, body: Bytes) -> Response {
 fn telemetry_line(record: &telemetry::Record) -> String {
     let id = &record.session[..8];
     match &record.body {
+        telemetry::Body::Boot(boot) => format!(
+            "telemetry {id}: boot, {}, WebGPU {}, {}, {}x{} canvas",
+            boot.user_agent,
+            if boot.webgpu { "there" } else { "missing" },
+            if boot.secure_context { "secure" } else { "not a secure context" },
+            boot.canvas[0],
+            boot.canvas[1]
+        ),
+        telemetry::Body::Stage(stage) => {
+            let took = stage.ms.map_or(String::new(), |ms| format!(" in {ms:.0} ms"));
+            let detail = if stage.detail.is_empty() { String::new() } else { format!(": {}", stage.detail) };
+            let phase = match stage.phase {
+                telemetry::Phase::Began => "began",
+                telemetry::Phase::Ended => "ended",
+                telemetry::Phase::Failed => "failed",
+            };
+            format!("telemetry {id}: {} {phase}{took}{detail}", stage.name)
+        }
         telemetry::Body::Start(start) => {
             let adapter = start.adapter.as_ref().map_or("no adapter named".into(), |a| {
                 [&a.vendor, &a.architecture, &a.device, &a.description].into_iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ")

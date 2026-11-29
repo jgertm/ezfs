@@ -25,10 +25,13 @@
 //!   and nothing random is drawn. `started` is when the page began, UTC
 //!   POSIX ms; `n` counts the records from 0; `time` is ms since
 //!   `started` on the page's clock.
-//! - `kind` is `start` (`Start`), once, first; `second` (`Second`),
-//!   about every second; `end` (`End`), when the page stops for an
-//!   error it cannot go on from (a panic, a lost GPU device), with what
-//!   it said.
+//! - `kind` is `boot` (`Boot`), once, first, as soon as the page's
+//!   code runs, before anything that could hang; `stage` (`Stage`) as
+//!   each stage of the page's start begins and ends, with how long it
+//!   took, or fails, with why; `start` (`Start`), once, when the
+//!   renderer is up; `second` (`Second`), about every second; `end`
+//!   (`End`), when the page stops for an error it cannot go on from (a
+//!   panic, a lost GPU device), with what it said.
 //!
 //! What is in a record is all there is: nothing of the person, no
 //! address, no cookie. README, "Telemetry".
@@ -66,12 +69,98 @@ pub struct Record {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Body {
+    Boot(Boot),
+    Stage(Stage),
     Start(Start),
     Second(Second),
     End(End),
 }
 
-/// What the page runs on, once, at its start.
+/// What the page knows as soon as its code runs: before it asks for
+/// the GPU, or anything else that could hang.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Boot {
+    /// `navigator.userAgent`.
+    pub user_agent: String,
+    /// Whether the page is a secure context (HTTPS or localhost), which
+    /// WebGPU needs.
+    pub secure_context: bool,
+    /// Whether `navigator.gpu` is there.
+    pub webgpu: bool,
+    /// The window, CSS pixels; the canvas it will be, device pixels;
+    /// the ratio between them.
+    pub window: [u32; 2],
+    pub canvas: [u32; 2],
+    pub device_pixel_ratio: f64,
+    /// The build the page is (`perf::Build`, as JSON).
+    pub build: serde_json::Value,
+    /// The page's settings: its address's query.
+    pub settings: String,
+}
+
+/// A stage of the page's start, as it begins, ends or fails. The
+/// stages are the page's marks (`assets`, `renderer`, `ground`,
+/// `complete`, `settled`) and, inside the renderer's start, `adapter`,
+/// `device`, `pipeline <name>` for each, and `first frame`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stage {
+    pub name: String,
+    pub phase: Phase,
+    /// How long it took, ms, when it ended or failed.
+    pub ms: Option<f64>,
+    /// What it was doing or found: which pipeline of how many, the
+    /// limits and features asked for, why it failed.
+    pub detail: String,
+    /// The adapter, when the stage that asked for it ends.
+    pub adapter: Option<Adapter>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    #[default]
+    Began,
+    Ended,
+    Failed,
+}
+
+/// The page's marks, in the order its start reaches them: each stage
+/// begins when the one before ends.
+pub const MARKS: &[&str] = &["assets", "renderer", "ground", "complete", "settled"];
+
+/// The stage after a mark, if any.
+pub fn next_mark(mark: &str) -> Option<&'static str> {
+    MARKS.iter().position(|m| *m == mark).and_then(|n| MARKS.get(n + 1)).copied()
+}
+
+/// Where a session's start got to: the stage it ended in, or the
+/// stages begun and not ended or failed, the innermost last; and
+/// whether it failed. `Ok(None)` for a start that settled.
+pub fn stopped(records: &[Record]) -> Result<Option<String>, String> {
+    let mut open: Vec<&str> = Vec::new();
+    for record in records {
+        match &record.body {
+            Body::Stage(stage) => match stage.phase {
+                Phase::Began => open.push(&stage.name),
+                Phase::Ended => {
+                    open.retain(|name| *name != stage.name);
+                    if stage.name == "settled" {
+                        return Ok(None);
+                    }
+                }
+                Phase::Failed => return Err(format!("{} failed: {}", stage.name, stage.detail)),
+            },
+            Body::End(end) => {
+                let said: Vec<&str> = end.messages.iter().map(|m| m.text.as_str()).collect();
+                return Err(format!("stopped in {}: {}", open.last().unwrap_or(&"its start"), said.join(" | ")));
+            }
+            _ => {}
+        }
+    }
+    Ok(Some(open.last().map_or("before its first stage".to_string(), |name| format!("in {name}"))))
+}
+
+/// What the page runs on, once, when the renderer is up.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Start {
     /// `navigator.userAgent`.
@@ -187,8 +276,9 @@ pub struct Second {
     /// `lights`. A kind that did nothing is left out.
     #[serde(default)]
     pub fetches: BTreeMap<String, Fetches>,
-    /// Simulated time over real time: under 1 when frames take longer
-    /// than the longest step a frame may take (0.1 s).
+    /// Simulated time over the real time the same frames covered: under
+    /// 1 when frames take longer than the longest step a frame may take
+    /// (0.1 s); 0 with no frame.
     pub sim_rate: f64,
     /// What went wrong since the last record.
     pub messages: Vec<Message>,
@@ -271,8 +361,9 @@ pub struct Tally {
     /// many were.
     pub gpu: BTreeMap<String, f64>,
     pub gpu_frames: u32,
-    /// Simulated seconds.
+    /// Simulated seconds, and the real seconds the same frames covered.
     pub simulated: f64,
+    pub elapsed: f64,
     /// Each frame's delay from its submission to its work done, ms.
     pub done: Vec<f64>,
 }
@@ -292,9 +383,11 @@ impl Tally {
         self.done.push(delay);
     }
 
-    /// A step of the flight by `dt` s, drawn or not.
-    pub fn step(&mut self, dt: f64) {
+    /// A step of the flight by `dt` s, drawn or not, in a frame that
+    /// came `elapsed` s after the last.
+    pub fn step(&mut self, dt: f64, elapsed: f64) {
         self.simulated += dt;
+        self.elapsed += elapsed;
     }
 
     /// A frame drawn at `at`, ms, that took the page `laps` and, where
@@ -384,7 +477,7 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         tiles_failed: now.tiles_failed,
         camera: [round(now.camera[0], 6), round(now.camera[1], 6), round(now.camera[2], 1)],
         fetches: now.fetches,
-        sim_rate: if now.seconds > 0.0 { round(tally.simulated / now.seconds, 3) } else { 0.0 },
+        sim_rate: if tally.elapsed > 0.0 { round(tally.simulated / tally.elapsed, 3) } else { 0.0 },
         messages: messages(&now.said),
     }
 }
@@ -486,11 +579,11 @@ mod tests {
     fn a_record_comes_back_as_it_went() {
         let mut tally = Tally::default();
         tally.call(0, true, 1);
-        tally.step(0.1);
+        tally.step(0.1, 0.25);
         tally.frame(0.0, &[("terrain", 4.0), ("render: view", 2.0)], Some((&[("scene", 80.0)], 95.0)));
         tally.call(1, false, 4);
         tally.call(1, true, 4);
-        tally.step(0.1);
+        tally.step(0.1, 0.25);
         tally.frame(110.0, &[("terrain", 6.0), ("render: view", 2.0)], None);
         let said = vec![("panic".to_string(), "the GPU reported: a lost texture".to_string()); 3];
         let second = second(&tally, Now { seconds: 0.5, timestamp_query: true, triangles: 1_000_000, camera: [37.46, -122.11, 12.3456], said, ..Now::default() });
@@ -512,7 +605,7 @@ mod tests {
     #[test]
     fn without_timestamp_queries_there_is_no_gpu_time() {
         let mut tally = Tally::default();
-        tally.step(0.05);
+        tally.step(0.05, 0.05);
         tally.frame(0.0, &[], None);
         let without = second(&tally, Now { seconds: 1.0, ..Now::default() });
         assert_eq!(without.gpu, None);
@@ -529,6 +622,31 @@ mod tests {
         assert_eq!(kept.len(), MAX_MESSAGES);
         assert_eq!(kept[0].count, 2);
         assert_eq!(messages(&[("status".into(), long)])[0].text.chars().count(), MAX_TEXT);
+    }
+
+    fn stage(name: &str, phase: Phase, n: u64) -> Record {
+        Record { n, body: Body::Stage(Stage { name: name.into(), phase, ms: (phase != Phase::Began).then_some(12.5), ..Stage::default() }), ..start() }
+    }
+
+    #[test]
+    fn a_start_says_where_it_got_to() {
+        let boot = Record { body: Body::Boot(Boot { webgpu: true, secure_context: true, ..Boot::default() }), ..start() };
+        let json = serde_json::to_string(&stage("pipeline terrain", Phase::Failed, 3)).unwrap();
+        assert!(json.contains(r#""kind":"stage""#) && json.contains(r#""phase":"failed""#), "{json}");
+        assert_eq!(Record::from_json(&json).unwrap(), stage("pipeline terrain", Phase::Failed, 3));
+        let mut records = vec![boot, stage("assets", Phase::Began, 1), stage("assets", Phase::Ended, 2), stage("renderer", Phase::Began, 3), stage("pipeline terrain", Phase::Began, 4)];
+        assert_eq!(stopped(&records), Ok(Some("in pipeline terrain".into())));
+        records.push(stage("pipeline terrain", Phase::Failed, 5));
+        assert!(stopped(&records).unwrap_err().starts_with("pipeline terrain failed"));
+        records.truncate(5);
+        for (n, name) in ["pipeline terrain", "renderer", "ground", "complete", "settled"].into_iter().enumerate() {
+            records.push(stage(name, Phase::Ended, 6 + n as u64));
+        }
+        assert_eq!(stopped(&records), Ok(None));
+        assert_eq!(next_mark("assets"), Some("renderer"));
+        assert_eq!(next_mark("settled"), None);
+        let lost = vec![stage("device", Phase::Began, 1), Record { n: 2, body: Body::End(End { messages: messages(&[("panic".into(), "the GPU device was lost".into())]) }), ..start() }];
+        assert_eq!(stopped(&lost), Err("stopped in device: the GPU device was lost".into()));
     }
 
     #[test]

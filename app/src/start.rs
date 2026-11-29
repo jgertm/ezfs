@@ -38,6 +38,7 @@
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.5 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always. Without it a flight's scale is chosen from the GPU's time to hold 60 frames a second, or 30 (`render::scale`); a still picture is drawn at the full size | chosen |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
+//! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
@@ -109,6 +110,8 @@ pub struct Start {
     pub pad: bool,
     /// Send the server telemetry (`beacon`).
     pub telemetry: bool,
+    /// The draw whose shader is to fail to compile.
+    pub break_shader: Option<String>,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -160,6 +163,7 @@ impl Default for Start {
             scale: None,
             pad: false,
             telemetry: false,
+            break_shader: None,
             date: None,
             time: None,
             wind: default_wind(),
@@ -338,6 +342,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "pad" => start.pad = true,
             "telemetry" => start.telemetry = true,
+            "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
+            "break-shader" => start.break_shader = Some(value.into()),
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
             "wind" => {

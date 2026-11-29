@@ -1412,8 +1412,22 @@ page sends the server it was loaded from what it runs on, once, and how
 it runs, about every second; the panel at the top right says
 `telemetry` while it does. Without the setting nothing is sent.
 
+- **The start, stage by stage.** The session begins as soon as the
+  page's code runs, before anything that could hang: the user agent,
+  whether the page is a secure context and has `navigator.gpu`, the
+  window and canvas, the build and the settings. Then each stage of the
+  start as it begins and as it ends, with how long it took, or fails,
+  with why: `webgpu`, `assets`, `renderer` and inside it `adapter`,
+  `device` (the limits and features asked for) and `pipeline <name>`
+  for each of the renderer's pipelines, `first frame`, `ground`,
+  `complete`, `settled`; and `adapter info`, the adapter's details
+  asked for on the side. A start that never finishes says where it
+  stopped. The renderer makes every pipeline in WebGPU error scopes of
+  its own and waits on each in turn (`Renderer::new_observed`), so a
+  shader the browser cannot compile, or a pipeline it refuses, fails
+  the start by name, sent and shown, not as an error later.
 - **What is sent** (`telemetry::Record`, `telemetry/src/lib.rs`, which
-  documents the file). At the start: the browser's user agent; the
+  documents the file). When the renderer is up: the browser's user agent; the
   adapter as WebGPU describes it (vendor, architecture, device,
   description, its features, and the limits that bound what the page
   draws); whether the GPU's time is measured (`timestamp-query`); the
@@ -1451,13 +1465,30 @@ it runs, about every second; the panel at the top right says
   session removes the oldest beyond twenty. The server prints a line a
   second for each session streaming.
 - **Read** with `bazelisk run //tools/telemetry -- --last` (the last
-  session's start, and a line a second) or `--summary` (medians and
-  worst cases, the page's steps and the GPU's passes by their medians,
-  every message); `--file` for another session.
+  session's start as a timeline, where it got to, and a line a second)
+  or `--summary` (where the start got to, the slowest pipelines,
+  medians and worst cases, the page's steps and the GPU's passes by
+  their medians, every message); `--file` for another session.
 
 `//app:telemetry_test` opens the page on the GPU worker without the
 setting, and nothing is posted, and with it, and holds the server's
-file to what the page shows.
+file to what the page shows. `//app:starting_test` holds the start's
+timeline to its stages, in order, to `settled`; and with
+`break-shader=terrain`, a shader that does not compile, holds the start
+to failing at that pipeline, sent and shown as the fatal status.
+
+**The loading screen**, with or without telemetry, says what the start
+is at in a few words (`app/src/loading.rs`): "loading data", "asking
+for the GPU", "compiling shaders, 12 of 35", "loading the ground",
+"drawing". An error in the start, a panic among them, is shown as the
+page's fatal status in its place.
+
+On the GPU worker (Chrome on an RTX 3080 through Vulkan, beside other
+pages) the start takes about 6 s to its first frame: WebGPU's adapter
+0.5 s, the data 0.3 s, the device 0.1 s, the 35 pipelines 3.8 s, which
+Chrome compiles one after another in its GPU process, 100 to 250 ms
+each (the terrain's the slowest, then the pavement's, the bridges',
+the buildings' and the landmarks'), and the first frame 1.3 to 1.6 s.
 
 ## Two builds at a time on a machine
 

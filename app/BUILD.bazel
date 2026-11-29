@@ -435,3 +435,25 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# The page's start, observed: sent stage by stage with telemetry, to
+# settled; and a shader that does not compile stops the start, sent and
+# shown as the fatal status.
+browser_test(
+    name = "starting_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/starting.rs",
+    ],
+    apart = 2,
+    crate_root = "tests/starting.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
