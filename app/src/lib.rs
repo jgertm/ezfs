@@ -690,7 +690,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.flight_shown = shown;
     }
     app.hud.set("tiles", &selection.draws.len().to_string());
-    app.terrain_drawn = terrain_view::tally(&selection.draws, &app.meshes, view.camera_pos);
+    // Only until the counts are published: it is for the record.
+    if !app.measuring.published {
+        app.terrain_drawn = terrain_view::tally(&selection.draws, &app.meshes, view.camera_pos);
+    }
     let keeps = settled && !stepping;
     // A still picture that has settled, with nothing left to measure,
     // is drawn twice more and then left on the canvas: drawing it again

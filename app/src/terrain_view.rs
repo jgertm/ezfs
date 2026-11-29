@@ -365,7 +365,8 @@ pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadow
 /// and those whose quadrant holds a shore, which its shape may not thin
 /// (`shore`, `Quadrant::errors`).
 pub fn tally(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: DVec3) -> std::collections::BTreeMap<String, u64> {
-    let per_quadrant: Vec<u64> = STRIDES.iter().map(|&s| render::terrain::indices(s).len() as u64 / 12).collect();
+    static PER_QUADRANT: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
+    let per_quadrant = PER_QUADRANT.get_or_init(|| STRIDES.iter().map(|&s| render::terrain::indices(s).len() as u64 / 12).collect());
     let mut out = std::collections::BTreeMap::new();
     for draw in draws {
         let id = tile(draw.key);
