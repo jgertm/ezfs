@@ -131,7 +131,7 @@ TOOL_DEPS = {
     "map": ["//mapfile", "@crates//:osmpbf"],
     "records": ["@crates//:csv"],
     "bridge": ["//tiler:source", "@crates//:glam", "@crates//:las"],
-    "airport": ["//lights/records", "//tiler:source", "@crates//:glam", "@crates//:las", "@crates//:miniz_oxide", "@crates//:png"],
+    "airport": ["//lights/records", "//terrain:format", "//tiler:source", "@crates//:glam", "@crates//:las", "@crates//:miniz_oxide", "@crates//:png"],
     "masts": ["//tiler:source", "@crates//:glam", "@crates//:las"],
     "obstacles": ["//lights/records", "@crates//:glam"],
     "buildings": ["//building", "//lights/records", "//mapfile", "//terrain:format", "//tiler:source", "@crates//:glam", "@crates//:las", "@crates//:miniz_oxide", "@crates//:osmpbf", "//landmark/format"],
