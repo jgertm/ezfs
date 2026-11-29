@@ -21,6 +21,11 @@ pub struct Report {
     pub buildings: usize,
     /// What a lit window's luminance is times its kind's in this block.
     pub window_scale: f32,
+    /// The land's light for the block's buildings, lm, and what their
+    /// windows send out at their kinds' luminances, which the scale is
+    /// the one over the other of (`window_scale`).
+    pub land_light_lm: f64,
+    pub windows_lm: f64,
     pub levels: Vec<LevelReport>,
 }
 
@@ -224,7 +229,7 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
     levels.reverse();
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let items = items.remove(&block).unwrap_or_default();
-    Ok(Made { files, roots, items, report: Report { block: [block.level as u32, block.x, block.y], buildings: buildings.len(), window_scale, levels } })
+    Ok(Made { files, roots, items, report: Report { block: [block.level as u32, block.x, block.y], buildings: buildings.len(), window_scale, land_light_lm: 0.0, windows_lm: 0.0, levels } })
 }
 
 /// A tile's window scale (`Tile::window_scale`): the block's, times

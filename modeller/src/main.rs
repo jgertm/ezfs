@@ -551,13 +551,15 @@ fn run(command: Command) -> Result<(), String> {
         }
         #[cfg(tool_buildings)]
         Command::Buildings { block, quarter, items, buildings: path, out, prefix, nodes, report, road_light } => {
-            let (block, list, window_scale) = block_buildings(&block, &path, &road_light)?;
+            let (block, list, light) = block_buildings(&block, &path, &road_light)?;
+            let window_scale = light.scale;
             let quarter = tile_id(&quarter)?;
             if quarter.level != block.level + 1 || quarter.ancestor(block.level) != block {
                 return Err(format!("{quarter:?} is not a quarter of {block:?}"));
             }
             let mine: Vec<building::Building> = list.into_iter().filter(|b| buildings::leaf(b).ancestor(quarter.level) == quarter).collect();
-            let made = buildings::run(quarter, &mine, window_scale)?;
+            let mut made = buildings::run(quarter, &mine, window_scale)?;
+            (made.report.land_light_lm, made.report.windows_lm) = (light.land, light.windows);
             write_tar(&out, &prefix, &made.files)?;
             write(&items, &made.items)?;
             write(&nodes, &made.roots)?;
@@ -565,7 +567,8 @@ fn run(command: Command) -> Result<(), String> {
         }
         #[cfg(tool_buildings)]
         Command::BuildingsTop { block, buildings: path, items, quarter_nodes, quarter_report, out, prefix, nodes, report, road_light } => {
-            let (block, list, window_scale) = block_buildings(&block, &path, &road_light)?;
+            let (block, list, light) = block_buildings(&block, &path, &road_light)?;
+            let window_scale = light.scale;
             let json = |path: &PathBuf| -> Result<serde_json::Value, String> { serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display())) };
             let (mut held, mut below, mut reports) = (std::collections::HashMap::new(), std::collections::HashMap::new(), Vec::new());
             for ((items, nodes), report) in items.iter().zip(&quarter_nodes).zip(&quarter_report) {
@@ -608,7 +611,7 @@ fn run(command: Command) -> Result<(), String> {
             levels.sort_by_key(|l| l.level);
             write_tar(&out, &prefix, &files)?;
             write(&nodes, &roots)?;
-            write(&report, &buildings::Report { block: [block.level as u32, block.x, block.y], buildings: list.len(), window_scale, levels })
+            write(&report, &buildings::Report { block: [block.level as u32, block.x, block.y], buildings: list.len(), window_scale, land_light_lm: light.land, windows_lm: light.windows, levels })
         }
         #[cfg(tool_buildings)]
         Command::BuildingsRoot { nodes, dir, block_level, out } => {
@@ -787,13 +790,22 @@ fn tile_id(text: &str) -> Result<terrain::TileId, String> {
     Ok(terrain::TileId { level: level as u8, x, y })
 }
 
+/// A block's light: the land's for its buildings and their windows', lm,
+/// and the scale of the one to the other (`Tile::window_scale`).
+#[cfg(tool_buildings)]
+struct BlockLight {
+    scale: f32,
+    land: f64,
+    windows: f64,
+}
+
 /// A block, its buildings, and what its lit windows' luminances are
 /// scaled by: the land's light of the block's buildings (the paver's
 /// rule, by footprint), against what their lit windows send out at their
 /// kinds' luminances, so that the block's windows send out what the
 /// ground leaves out for them. README, "Buildings", "At night".
 #[cfg(tool_buildings)]
-fn block_buildings(block: &str, path: &PathBuf, road_light: &PathBuf) -> Result<(terrain::TileId, Vec<building::Building>, f32), String> {
+fn block_buildings(block: &str, path: &PathBuf, road_light: &PathBuf) -> Result<(terrain::TileId, Vec<building::Building>, BlockLight), String> {
     let roads: serde_json::Value = serde_json::from_str(&read(road_light)?).map_err(|e| format!("{}: {e}", road_light.display()))?;
     let block = tile_id(block)?;
     #[derive(serde::Deserialize)]
@@ -832,9 +844,8 @@ fn block_buildings(block: &str, path: &PathBuf, road_light: &PathBuf) -> Result<
         grid += per_weight * building::rules::light_weight(b.kind) as f64 * area(b);
         windows += building::rules::building_window_lumens(b);
     }
-    let window_scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
-    eprintln!(
-        "modeller buildings: {grid:.0} lm of the land's light for the block's buildings, {windows:.0} lm out of their windows at their kinds' luminances: scaled by {window_scale:.3}"
-    );
-    Ok((block, list, window_scale))
+    // In the block's report (`buildings::Report`), not on the terminal: a
+    // step that succeeds says nothing.
+    let scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
+    Ok((block, list, BlockLight { scale, land: grid, windows }))
 }
