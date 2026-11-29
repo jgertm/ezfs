@@ -212,7 +212,7 @@ fn main() -> Result<(), String> {
             let outline = [[x, start], [y, start], [y, stop], [x, stop]]
                 .map(|[s, t]| origin + axis * s + left * t);
             courses.push(
-                json!({"outline":outline,"bottom":soffit,"top":z,"material":material::CONCRETE}),
+                json!({"outline":outline,"bottom":soffit,"top":z,"material":material::FORMED_CONCRETE}),
             );
         };
         let mut width = r - l;

@@ -74,7 +74,7 @@ pub(super) fn survey(site: &Site, out: &mut Value) -> Result<(), String> {
             let f = i as f64 / 12.;
             [f * radius, sag * f * f]
         };
-        surfaces.push(edge(profile(i + 1), profile(i), material::PAINTED_METAL));
+        surfaces.push(edge(profile(i + 1), profile(i), material::CANOPY_METAL));
         surfaces.push(edge(profile(i), profile(i + 1), material::GALVANIZED_STEEL));
     }
     let mut bowl = tower(vertex, 2. * radius, surfaces);

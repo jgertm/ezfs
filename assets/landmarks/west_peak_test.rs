@@ -1,7 +1,7 @@
 //! The exterior seen on the ridge, at every delivered level.
 use landmark::{
     index::Index,
-    mesh::{Model, material},
+    mesh::Model,
     plan::Plan,
 };
 use std::fs;
@@ -26,7 +26,7 @@ fn mapped_shell_matches_the_published_size_class() {
         let points = mesh
             .vertices
             .iter()
-            .filter(|v| v.material == material::AVIATION_WHITE)
+            .filter(|v| v.material == 67)
             .map(|v| plan.of(mesh.origin + v.position.as_dvec3()));
         let (lo, hi) = points
             .map(|p| p.x)

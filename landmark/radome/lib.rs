@@ -64,6 +64,8 @@ fn above(face: Face, cut: f64) -> Vec<DVec3> {
     points
 }
 
+pub const SHELL: u8 = 67; // Pale composite shell, surface table row 67.
+
 fn section(material: u8) -> Template {
     Template {
         vertices: [-1., 1.]
@@ -142,7 +144,7 @@ pub fn model(plan: Plan, ground: DVec3, d: Dimensions, tolerance: f64) -> Result
         tolerance: tolerance as f32,
         lines: vec![],
         templates: vec![
-            section(material::AVIATION_WHITE),
+            section(SHELL),
             section(material::CONCRETE),
         ],
         sweeps: vec![],
@@ -220,7 +222,7 @@ mod tests {
                 for v in [a, b, c] {
                     let p = v.position.as_dvec3();
                     bounds = (bounds.0.min(p), bounds.1.max(p));
-                    if v.material == material::AVIATION_WHITE {
+                    if v.material == SHELL {
                         assert!(((p - DVec3::Z * centre_z).length() - radius).abs() < 0.003);
                         assert!(v.normal.as_dvec3().dot(p - DVec3::Z * centre_z) > 0.);
                     } else {

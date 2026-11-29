@@ -315,9 +315,9 @@ fn main() -> Result<(), String> {
                 .filter(|p| p.z > (roof + top) * 0.5)
                 .collect();
             courses.push(
-                json!({"outline":walls,"bottom":foot,"top":roof,"material":material::CONCRETE}),
+                json!({"outline":walls,"bottom":foot,"top":roof,"material":material::FORMED_CONCRETE}),
             );
-            courses.push(json!({"outline":rect(&raised)?,"bottom":roof,"top":top,"material":material::CONCRETE}));
+            courses.push(json!({"outline":rect(&raised)?,"bottom":roof,"top":top,"material":material::FORMED_CONCRETE}));
             let width = 30. * 0.0254;
             let projection = 8. * 0.0254;
             for i in 0..4 {
@@ -333,11 +333,13 @@ fn main() -> Result<(), String> {
                     };
                     let q = if bay == 3 { c } else { p + along * width };
                     let step = -along.perp() * projection;
-                    courses.push(json!({"outline":[p,q,q+step,p+step],"bottom":foot,"top":roof,"opening":width,"material":material::CONCRETE}));
+                    courses.push(json!({"outline":[p,q,q+step,p+step],"bottom":foot,"top":roof,"opening":width,"material":material::FORMED_CONCRETE}));
                 }
             }
         } else {
-            courses.push(json!({"outline":outline,"bottom":foot,"top":roof,"material":material::PALE_MASONRY}));
+            // The summit museum with the beacon lookout has local stone walls.
+            let wall = if a.lookout.is_some() { material::COLUSA_STONE } else { material::PALE_MASONRY };
+            courses.push(json!({"outline":outline,"bottom":foot,"top":roof,"material":wall}));
         }
         thickness = thickness.max((hi - lo).min_element().min(top - foot));
         measured.push(json!({"way":id,"centre":centre,"mapped_extent":hi-lo,"grade":grade,"roof":roof,"top":top,"returns":pts.len(),"radius":radius}));

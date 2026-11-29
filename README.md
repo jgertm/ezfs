@@ -4592,6 +4592,16 @@ water and deck locate twenty piles. The head measures 8.18 by 6.00 m, compared
 with the 28 by 20 ft platform in the state's general plan.
 [California State Parks general plan, p. 2-47](https://scc.ca.gov/webmaster/ftp/pdf/sccbb/2016/1612/exhibits/20161201Board03H_Candlestick_Point_Rainwater_Harvesting_Ex4.pdf)
 
+Across the smaller shore and summit landmarks, Candlestick's walking
+surfaces and Umunhum's structural bays use representative weathered
+concrete. The Diablo summit museum uses the coursed-stone finish as an
+approximation of its native rock. Stanford Dish uses pale metal on its
+reflector and galvanized steel on the back. West Peak's photographed
+white radome has a matte shell on its concrete pedestal. On Alcatraz the
+NPS documents the pale lighthouse and restored water tower. All six use
+estimated daylight reflectances. The beacon, navigation and obstruction
+lights continue to follow their separate records.
+
 ### Mount Diablo summit beacon
 
 The January 2019 Northern California lidar tile covers the stone hall,

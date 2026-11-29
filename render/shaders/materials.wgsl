@@ -204,14 +204,14 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.13,.22,.07), 0, .95, .55, PATCHES, vec4f(.20,0,0,0), METRIC, CLOSED, OFF), // 57 Planted roof
     Finish(LOOK_ROOFS[0], 0, .55, .15, RIBS, vec4f(1.45,.055/1.45,-.32,1), METRIC, CLOSED, OFF), // 58 Pale roof sheets
     Finish(LOOK_ROOFS[3], 0, .90, .35, PATCHES, vec4f(.12,0,0,0), METRIC, CLOSED, OFF), // 59 Dark roof membrane
-    UNUSED, // 60 Concrete riding surface: survey UVs for lane paint in landmark.wgsl
+    Finish(vec3f(.31,.30,.28), 0, .90, .30, PLAIN, NONE, SURVEY, CLOSED, OFF), // 60 Concrete riding surface: survey UVs for lane paint in landmark.wgsl
     Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), OFF), // 61 Unlit campus facade
     Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), LIT_PANE), // 62 Same facade, occupied pane
     Finish(vec3f(.62,.36,.20), 0, .85, .15, PATCHES, vec4f(.08,0,0,0), METRIC, CLOSED, OFF), // 63 Rotunda dome
     Finish(LOOK_WALLS[17], 0, .92, .28, COURSES, vec4f(.36,.80,.015,.35), METRIC, CLOSED, OFF), // 64 Quarry-faced depot sandstone
     Finish(LOOK_WALLS[9], 0, .80, .12, COURSES, vec4f(.15,3.65,.009,.32), METRIC, CLOSED, OFF), // 65 Painted lap siding
     Finish(LOOK_WALLS[0], 0, .89, .24, PLAIN, NONE, METRIC, CLOSED, OFF), // 66 Pale station stucco
-    UNUSED, // 67
+    Finish(LOOK_ROOFS[0], 0, .75, .12, PATCHES, vec4f(.045,0,0,0), SURVEY, CLOSED, OFF), // 67 Pale composite shell
     UNUSED, UNUSED, UNUSED, UNUSED, // 68–71
     UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
     UNUSED, UNUSED, UNUSED, UNUSED, // 76–79

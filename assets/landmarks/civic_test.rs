@@ -38,7 +38,7 @@ fn delivered(id: &str, finish: u8) -> Value {
 }
 #[test]
 fn reflector() {
-    let s = delivered("dish", material::PAINTED_METAL);
+    let s = delivered("dish", material::CANOPY_METAL);
     // SRI, “The Dish and its long history”, describes the 150-foot reflector.
     // The envelope of 48 rim sectors is sampled at 0.45 m on each side.
     let d = s["measurements"][0]["diameter"].as_f64().unwrap();
