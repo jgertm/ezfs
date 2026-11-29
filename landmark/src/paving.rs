@@ -260,15 +260,35 @@ fn ordered(a: DVec2, b: DVec2) -> [DVec2; 2] {
 /// side of a line, clipped in any order, have the same point to the
 /// last bit.
 fn clip(poly: &[Point], a: DVec2, b: DVec2) -> Vec<Point> {
-    let e = b - a;
-    let side = |p: DVec2| e.perp_dot(p - a);
-    let [la, lb] = ordered(a, b);
-    let line = lb - la;
     let mut out = Vec::with_capacity(poly.len() + 1);
+    let line = Line::new(a, b);
     for n in 0..poly.len() {
-        let (cur, nxt) = (poly[n], poly[(n + 1) % poly.len()]);
-        let (sc, sn) = (side(cur.uv), side(nxt.uv));
-        let (ci, ni) = (sc >= 0.0, sn >= 0.0);
+        line.edge(poly[n], poly[(n + 1) % poly.len()], &mut out);
+    }
+    out
+}
+
+/// A line `clip` clips to, with what each side of a polygon needs of it.
+struct Line {
+    a: DVec2,
+    e: DVec2,
+    ends: [DVec2; 2],
+}
+
+impl Line {
+    fn new(a: DVec2, b: DVec2) -> Line {
+        Line { a, e: b - a, ends: ordered(a, b) }
+    }
+
+    fn side(&self, p: DVec2) -> f64 {
+        self.e.perp_dot(p - self.a)
+    }
+
+    /// What `clip` adds to its polygon for the side from `cur` to `nxt`.
+    fn edge(&self, cur: Point, nxt: Point, out: &mut Vec<Point>) {
+        let (ci, ni) = (self.side(cur.uv) >= 0.0, self.side(nxt.uv) >= 0.0);
+        let [la, lb] = self.ends;
+        let line = lb - la;
         let segment = cur.seg.unwrap_or_else(|| ordered(cur.uv, nxt.uv));
         let cross = || {
             let [p, q] = segment;
@@ -291,7 +311,88 @@ fn clip(poly: &[Point], a: DVec2, b: DVec2) -> Vec<Point> {
             out.push(nxt);
         }
     }
+}
+
+/// A polygon `clip_runs` clips: runs of its corners in order, some a
+/// ring's own with a box that holds them, some made by a clip.
+#[derive(Clone)]
+enum Run<'a> {
+    Ring(&'a [Point], DVec2, DVec2),
+    Made(Vec<Point>),
+}
+
+impl Run<'_> {
+    fn points(&self) -> &[Point] {
+        match self {
+            Run::Ring(points, ..) => points,
+            Run::Made(points) => points,
+        }
+    }
+}
+
+/// A ring as runs of 32 corners, each with its box.
+fn runs(ring: &[Point]) -> Vec<Run<'_>> {
+    ring.chunks(32)
+        .map(|chunk| {
+            let (lo, hi) = chunk.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), p| (lo.min(p.uv), hi.max(p.uv)));
+            Run::Ring(chunk, lo, hi)
+        })
+        .collect()
+}
+
+/// `clip`, to the corner, of the polygon `runs` make, without looking at
+/// each corner of a run whose box is wholly on one side of the line,
+/// with a margin a million times what rounding can move a corner's side
+/// by: wholly outside, its own sides add nothing; wholly inside, they
+/// add its corners after the first, as they are. So a ring of thousands
+/// of corners clipped to a small triangle costs its runs, not its
+/// corners.
+fn clip_runs<'a>(runs: &[Run<'a>], a: DVec2, b: DVec2) -> Vec<Run<'a>> {
+    let line = Line::new(a, b);
+    let margin = 1e-6 * line.e.length();
+    let nonempty: Vec<usize> = (0..runs.len()).filter(|&k| !runs[k].points().is_empty()).collect();
+    let mut out: Vec<Run<'a>> = Vec::new();
+    let mut made: Vec<Point> = Vec::new();
+    for (at, &k) in nonempty.iter().enumerate() {
+        let points = runs[k].points();
+        let next = runs[nonempty[(at + 1) % nonempty.len()]].points()[0];
+        let last = points[points.len() - 1];
+        let pointwise = |made: &mut Vec<Point>| {
+            for n in 0..points.len() {
+                line.edge(points[n], if n + 1 < points.len() { points[n + 1] } else { next }, made);
+            }
+        };
+        match &runs[k] {
+            Run::Ring(points, lo, hi) => {
+                let corners = [*lo, DVec2::new(hi.x, lo.y), *hi, DVec2::new(lo.x, hi.y)].map(|c| line.side(c));
+                let (least, most) = corners.iter().fold((f64::MAX, f64::MIN), |(l, m), s| (l.min(*s), m.max(*s)));
+                if most < -margin {
+                    line.edge(last, next, &mut made);
+                } else if least > margin {
+                    if points.len() > 1 {
+                        if !made.is_empty() {
+                            out.push(Run::Made(std::mem::take(&mut made)));
+                        }
+                        out.push(Run::Ring(&points[1..], *lo, *hi));
+                    }
+                    line.edge(last, next, &mut made);
+                } else {
+                    pointwise(&mut made);
+                }
+            }
+            Run::Made(_) => pointwise(&mut made),
+        }
+    }
+    if !made.is_empty() {
+        out.push(Run::Made(made));
+    }
     out
+}
+
+/// A ring clipped to a triangle of the lattice: `clip` by its three
+/// sides, by runs.
+fn clip_ring(ring: &[Run<'_>], c: [DVec2; 3]) -> Vec<Point> {
+    clip_runs(&clip_runs(&clip_runs(ring, c[0], c[1]), c[1], c[2]), c[2], c[0]).iter().flat_map(|run| run.points().iter().copied()).collect()
 }
 
 /// Clips paint to the half-plane left of `a -> b`, as `clip` does, but
@@ -665,6 +766,60 @@ fn opened(pavement: &Pavement, tolerance: f64) -> Vec<Area> {
     out
 }
 
+/// A mark as a key: its kind and its corners to the bit.
+fn mark_key(mark: &Mark) -> (u8, [[u64; 2]; 4]) {
+    (mark.kind, mark.corners.map(|c| c.map(f64::to_bits)))
+}
+
+/// Whether a level paves a point, as `Drawn::paved` says, to the bit,
+/// but each outline's sides kept by bands of the plan's north so that a
+/// point is tested against those that cross its band alone: those are
+/// every side the even-odd test (`pavement::inside`) can count, so the
+/// parity is the same.
+struct PavedIndex {
+    areas: usize,
+    south: f64,
+    band: f64,
+    bands: Vec<Vec<(usize, [f64; 2], [f64; 2])>>,
+}
+
+impl PavedIndex {
+    fn new(drawn: &Drawn) -> PavedIndex {
+        let points = drawn.areas.iter().flat_map(|a| a.rings().into_iter().flatten().copied().collect::<Vec<_>>());
+        let (south, north) = points.fold((f64::MAX, f64::MIN), |(s, n), p| (s.min(p[1]), n.max(p[1])));
+        let band = 8.0;
+        let count = if north >= south { ((north - south) / band) as usize + 1 } else { 0 };
+        let mut bands = vec![Vec::new(); count];
+        for (n, area) in drawn.areas.iter().enumerate() {
+            for ring in area.rings() {
+                for k in 0..ring.len() {
+                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    let lo = ((a[1].min(b[1]) - south) / band).floor().max(0.0) as usize;
+                    let hi = (((a[1].max(b[1]) - south) / band).floor() as usize).min(count - 1);
+                    for slot in &mut bands[lo..=hi] {
+                        slot.push((n, a, b));
+                    }
+                }
+            }
+        }
+        PavedIndex { areas: drawn.areas.len(), south, band, bands }
+    }
+
+    fn paved(&self, p: DVec2) -> bool {
+        if self.bands.is_empty() || p.y < self.south {
+            return false;
+        }
+        let Some(sides) = self.bands.get(((p.y - self.south) / self.band) as usize) else { return false };
+        let mut odd = vec![false; self.areas];
+        for &(n, a, b) in sides {
+            if (a[1] > p.y) != (b[1] > p.y) && a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) > p.x {
+                odd[n] = !odd[n];
+            }
+        }
+        odd.contains(&true)
+    }
+}
+
 /// A piece of pavement or paint in one triangle of the lattice.
 struct Piece {
     cell: Cell,
@@ -685,6 +840,14 @@ enum Source {
 /// Makes the levels of an airport's pavement, one for each of
 /// `tolerances`, finest first, on the finest ground of `ground`.
 pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<Vec<Paving>, String> {
+    pave_with(pavement, ground, tolerances, |_, _| {})
+}
+
+/// `pave`, giving each level to `done`, with its index, as soon as it is
+/// final: once the next level has said whether it is this one (`pave`'s
+/// levels that share a file), and the last at the end. What is made of
+/// a level, its file, can then be made while the coarser levels are cut.
+pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut done: impl FnMut(usize, &Paving)) -> Result<Vec<Paving>, String> {
     let level = ground.leaf_level();
     let start = {
         let (lat, lon) = pavement.geodetic(DVec2::from_array(pavement.areas.first().map_or([0.0, 0.0], |a| a.outline[0])));
@@ -731,25 +894,38 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
         }
         first
     };
+    let triangulations = Triangulations::default();
     for (k, &tolerance) in tolerances.iter().enumerate() {
         // A level no coarser lattice than the finest holds to half its
         // tolerance is the finer level itself, outline, paint and all,
         // and the finer level takes its mesh: the two are one file
         // (`modeller airport`).
+        // The coarsest lattice that holds it, which the level is then
+        // cut along, as it was found: no second search.
+        let mut found = None;
         let same_as_finer = k > 0 && {
             let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
-            let mut stride = COARSEST_STRIDE;
-            let mut fits = false;
-            while stride > 1 {
-                let pieces = pieces(&levels[k], levels.get(k + 1), gone_at, &rings_of(&levels[k]), stride, &to_uv, &to_plan)?;
-                if lift(&lattice, &pieces, stride).1 <= tolerance / 2.0 {
-                    fits = true;
+            // The coarsest of the strides from 2 to `COARSEST_STRIDE` that
+            // holds the level, from the finest outwards, stopping at the
+            // first that does not: a lattice twice as coarse strays as far
+            // from the ground or further, as the ground goes, so what does
+            // not hold at one stride holds at no coarser one. A level only
+            // the finest lattice holds, which at a large airport is most
+            // of the work, is so found with one cut; the coarse cuts tried
+            // on the way out are the cheap ones.
+            let mut stride = 2;
+            while stride <= COARSEST_STRIDE {
+                let pieces = pieces(&levels[k], levels.get(k + 1), gone_at, &rings_of(&levels[k]), stride, &to_uv, &to_plan, &triangulations)?;
+                let (lifts, error) = lift(&lattice, &pieces, stride);
+                if error > tolerance / 2.0 {
                     break;
                 }
-                stride /= 2;
+                found = Some((stride, pieces, lifts, error));
+                stride *= 2;
             }
-            !fits
+            found.is_none()
         };
+        laps::lap("paving: whether a coarser lattice holds the level");
         if same_as_finer {
             levels[k] = levels[k - 1].clone();
         }
@@ -767,20 +943,16 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
         }
 
         // The coarsest lattice whose triangles stray from the finest
-        // ground by no more than half the tolerance, once lifted.
-        let mut stride = if k == 0 || same_as_finer { 1 } else { COARSEST_STRIDE };
-        let (stride, pieces, lifts, error) = loop {
-            let pieces = pieces(drawn, next, gone_at, &ring_of_area, stride, &to_uv, &to_plan)?;
-            if stride == 1 {
-                break (stride, pieces, HashMap::new(), 0.0);
-            }
-            let (lifts, error) = lift(&lattice, &pieces, stride);
-            if error <= tolerance / 2.0 {
-                break (stride, pieces, lifts, error);
-            }
-            stride /= 2;
+        // ground by no more than half the tolerance, once lifted: the one
+        // found above, or, for the finest level and one that is the finer
+        // level itself, the finest.
+        let (stride, pieces, lifts, error) = match found {
+            Some(found) => found,
+            None => (1, pieces(drawn, next, gone_at, &ring_of_area, 1, &to_uv, &to_plan, &triangulations)?, HashMap::new(), 0.0),
         };
+        laps::lap("paving: cut, and lifted at each stride tried");
         let mut pieces = mended(pieces);
+        laps::lap("paving: mended");
         // A side of a triangle that lies on a side of the outline, to a
         // millimetre, is that side, however it was cut: it has the
         // outline's line and fringe.
@@ -812,12 +984,11 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
         // Each piece's vertices, into its tile's chunk.
         struct Building {
             vertices: Vec<Vertex>,
-            seen: HashMap<Vec<u32>, u32>,
+            seen: HashMap<[u32; Vertex::BYTES / 4], u32>,
             paved: Vec<u32>,
             paint: Vec<u32>,
             origin: DVec3,
         }
-        let mut chunks: HashMap<TileId, Building> = HashMap::new();
         // The lines each triangle's distances are to, from the outline's
         // sides and corners it has, and whether it is inside either pair.
         type Lines = [Option<(DVec2, DVec2, Option<(DVec2, DVec2)>)>; 2];
@@ -928,55 +1099,65 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
             }
             polygons
         });
-        for (piece, polygons) in pieces.iter().zip(made) {
+        // Each chunk's pieces, in their order, and the chunk made from them
+        // on a thread of its own: a chunk's vertices and triangles depend
+        // on its own pieces alone.
+        let mut by_tile: HashMap<TileId, Vec<usize>> = HashMap::new();
+        for (n, piece) in pieces.iter().enumerate() {
             let [c0, ..] = piece.cell.corners(stride);
-            let (tile, _) = lattice.tile_of(c0);
-            let chunk = chunks.entry(tile).or_insert_with(|| {
-                let (lat, lon) = tile.sample_position(128, 128);
-                Building { vertices: Vec::new(), seen: HashMap::new(), paved: Vec::new(), paint: Vec::new(), origin: geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, pavement.height)) }
-            });
-            for vertices in polygons {
-            let indices: Vec<u32> = vertices
-                .into_iter()
-                .map(|v| {
-                    let v = Vertex { position: (v.positioned - chunk.origin).as_vec3().to_array(), ..v.vertex };
-                    let key = { let mut b = Vec::new(); v.write(&mut b); b.chunks(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect::<Vec<u32>>() };
-                    let next = chunk.vertices.len() as u32;
-                    *chunk.seen.entry(key).or_insert_with(|| {
-                        chunk.vertices.push(v);
-                        next
-                    })
-                })
-                .collect();
-            let into = if matches!(piece.of, Source::Mark(_)) { &mut chunk.paint } else { &mut chunk.paved };
-            for t in 1..indices.len() - 1 {
-                let tri = [indices[0], indices[t], indices[t + 1]];
-                if tri[0] != tri[1] && tri[1] != tri[2] && tri[0] != tri[2] {
-                    into.extend(tri);
+            by_tile.entry(lattice.tile_of(c0).0).or_default().push(n);
+        }
+        let mut tiles: Vec<TileId> = by_tile.keys().copied().collect();
+        tiles.sort();
+        let made = &made;
+        let chunks: Vec<Chunk> = laps::parallel::map(&tiles, |_, &tile| {
+            let (lat, lon) = tile.sample_position(128, 128);
+            let mut b = Building { vertices: Vec::new(), seen: HashMap::new(), paved: Vec::new(), paint: Vec::new(), origin: geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, pavement.height)) };
+            for &n in &by_tile[&tile] {
+                let piece = &pieces[n];
+                for vertices in &made[n] {
+                    let indices: Vec<u32> = vertices
+                        .iter()
+                        .map(|v| {
+                            let v = Vertex { position: (v.positioned - b.origin).as_vec3().to_array(), ..v.vertex };
+                            let mut bytes = Vec::with_capacity(Vertex::BYTES);
+                            v.write(&mut bytes);
+                            let key: [u32; Vertex::BYTES / 4] = std::array::from_fn(|w| u32::from_le_bytes(bytes[4 * w..4 * w + 4].try_into().unwrap()));
+                            let next = b.vertices.len() as u32;
+                            *b.seen.entry(key).or_insert_with(|| {
+                                b.vertices.push(v);
+                                next
+                            })
+                        })
+                        .collect();
+                    let into = if matches!(piece.of, Source::Mark(_)) { &mut b.paint } else { &mut b.paved };
+                    for t in 1..indices.len() - 1 {
+                        let tri = [indices[0], indices[t], indices[t + 1]];
+                        if tri[0] != tri[1] && tri[1] != tri[2] && tri[0] != tri[2] {
+                            into.extend(tri);
+                        }
+                    }
                 }
             }
-            }
-        }
-        let mut tiles: Vec<TileId> = chunks.keys().copied().collect();
-        tiles.sort();
-        let chunks: Vec<Chunk> = tiles
-            .into_iter()
-            .map(|tile| {
-                let b = chunks.remove(&tile).expect("listed");
-                let radius = b.vertices.iter().map(|v| glam::Vec3::from_array(v.position).length() as f64).fold(0.0, f64::max);
-                let paint = b.paved.len() as u32;
-                let mut indices = b.paved;
-                indices.extend(b.paint);
-                Chunk { tile, origin: b.origin, radius, vertices: b.vertices, indices, paint }
-            })
-            .collect();
+            let radius = b.vertices.iter().map(|v| glam::Vec3::from_array(v.position).length() as f64).fold(0.0, f64::max);
+            let paint = b.paved.len() as u32;
+            let mut indices = b.paved;
+            indices.extend(b.paint);
+            Chunk { tile, origin: b.origin, radius, vertices: b.vertices, indices, paint }
+        });
         laps::lap("paving: vertices");
         if same_as_finer {
             let finer: &mut Paving = &mut out[k - 1];
             finer.chunks = chunks.clone();
             finer.error = error;
         }
+        if k > 0 {
+            done(k - 1, &out[k - 1]);
+        }
         out.push(Paving { tolerance, error, chunks });
+    }
+    if let Some(last) = out.last() {
+        done(out.len() - 1, last);
     }
     Ok(out)
 }
@@ -1207,16 +1388,24 @@ fn pieces(
     stride: i64,
     to_uv: &(dyn Fn(DVec2) -> DVec2 + Sync),
     to_plan: &(dyn Fn(DVec2) -> DVec2 + Sync),
+    triangulations: &Triangulations,
 ) -> Result<Vec<Piece>, String> {
+    laps::lap("paving: before a cut (lifting the one before)");
     let mut out = Vec::new();
     for (n, area) in drawn.areas.iter().enumerate() {
-        out.extend(area_pieces(area, ring_of_area[n], stride, to_uv)?);
+        out.extend(area_pieces(area, ring_of_area[n], stride, to_uv, triangulations)?);
     }
+    eprintln!("cut at stride {stride}: {} pieces of {} areas", out.len(), drawn.areas.len());
+    laps::lap("paving pieces: the areas");
     // Pieces the next level does not pave fade out before it is drawn.
     if let Some(next) = next {
-        for piece in out.iter_mut() {
+        let index = PavedIndex::new(next);
+        let faded: Vec<bool> = laps::parallel::map(&out, |_, piece| {
             let middle = piece.points.iter().map(|p| p.uv).sum::<DVec2>() / piece.points.len() as f64;
-            if !next.paved(to_plan(middle)) {
+            !index.paved(to_plan(middle))
+        });
+        for (piece, faded) in out.iter_mut().zip(faded) {
+            if faded {
                 piece.fade = gone_at;
             }
         }
@@ -1227,10 +1416,16 @@ fn pieces(
     for piece in &out {
         paved_in.entry(piece.cell).or_default().push(piece.points.clone());
     }
-    for (m, mark) in drawn.marks.iter().enumerate() {
+    // The next level's marks, to tell those it leaves out.
+    let kept: std::collections::HashSet<(u8, [[u64; 2]; 4])> =
+        next.map_or_else(Default::default, |next| next.marks.iter().map(mark_key).collect());
+    let marks: Vec<(usize, &Mark)> = drawn.marks.iter().enumerate().collect();
+    // Each mark's pieces on a thread, in the marks' order.
+    let cut_marks: Vec<Vec<Piece>> = laps::parallel::map(&marks, |_, &(m, mark)| {
+        let mut out = Vec::new();
         let corners: Vec<Point> = (0..4).map(|i| Point { uv: to_uv(DVec2::from_array(mark.corners[i])), on: On::Corner(0, i as u32), next: On::Side(0, i as u32), seg: None }).collect();
         let fade = match next {
-            Some(next) if !next.marks.contains(mark) => gone_at,
+            Some(_) if !kept.contains(&mark_key(mark)) => gone_at,
             _ => 0.0,
         };
         for (cell, points) in cut(&corners, stride) {
@@ -1251,7 +1446,10 @@ fn pieces(
                 }
             }
         }
-    }
+        out
+    });
+    out.extend(cut_marks.into_iter().flatten());
+    laps::lap("paving pieces: the marks");
     // Every piece as triangles, each side of each tagged with whether it
     // is an outline's: lines are chosen triangle by triangle.
     Ok(out
@@ -1330,7 +1528,15 @@ fn snap(p: &mut Point, rings: &[Vec<Point>], first_ring: u32, s: f64) {
 /// polygon clipping", Communications of the ACM 17(1), 1974), which
 /// meet where they cross its sides to the last bit (`clip`),
 /// triangulated.
-fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2) -> DVec2 + Sync)) -> Result<Vec<Piece>, String> {
+/// Each area's own triangles, as the cells earcut cannot take are cut
+/// from (`area_pieces`): the same at every stride a level is tried at,
+/// so made once, by the area's first ring and its corners to the bit.
+#[derive(Default)]
+struct Triangulations {
+    made: std::sync::Mutex<HashMap<(u32, Vec<[u64; 2]>), std::sync::Arc<Vec<Vec<Point>>>>>,
+}
+
+fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2) -> DVec2 + Sync), triangulations: &Triangulations) -> Result<Vec<Piece>, String> {
     let s = stride as f64;
     let rings: Vec<Vec<Point>> = area
         .rings()
@@ -1358,6 +1564,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
     }
     crossed.sort_by_key(|c| (c.b, c.a, c.upper));
     crossed.dedup();
+    laps::lap("area pieces: the cells crossed");
     let edge: std::collections::HashSet<Cell> = crossed.iter().copied().collect();
     // The rest of the lattice under the area's box: whole where its
     // middle is inside, by the rings crossed on the way from the west.
@@ -1389,9 +1596,25 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
             }
         }
     }
+    laps::lap("area pieces: the cells whole");
+    // Each ring's box: a ring whose box does not reach a triangle of the
+    // lattice clips to nothing there, and is not clipped.
+    let ring_runs: Vec<Vec<Run<'_>>> = rings.iter().map(|ring| runs(ring)).collect();
+    let boxes: Vec<(DVec2, DVec2)> = rings.iter().map(|ring| ring.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), p| (lo.min(p.uv), hi.max(p.uv)))).collect();
     let clipped: Vec<Result<Vec<Vec<Point>>, f64>> = laps::parallel::map(&crossed, |_, cell| {
         let c = cell.corners(stride).map(|(u, v)| DVec2::new(u as f64, v as f64));
-        let inside: Vec<Vec<Point>> = rings.iter().map(|ring| clip(&clip(&clip(ring, c[0], c[1]), c[1], c[2]), c[2], c[0])).collect();
+        let (clo, chi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        let inside: Vec<Vec<Point>> = ring_runs
+            .iter()
+            .zip(&boxes)
+            .map(|(ring, (lo, hi))| {
+                if lo.x > chi.x || hi.x < clo.x || lo.y > chi.y || hi.y < clo.y {
+                    Vec::new()
+                } else {
+                    clip_ring(ring, c)
+                }
+            })
+            .collect();
         let area_of = |p: &[Point]| if p.len() >= 3 { polygon_area(p) } else { 0.0 };
         let wanted: f64 = inside.iter().map(|p| area_of(p)).sum();
         let whole = s * s / 2.0;
@@ -1408,6 +1631,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
     // Where the clipped rings touch themselves in a way earcut does not
     // take, the area's own triangles clipped to the cell instead: more
     // pieces, the same pavement.
+    laps::lap("area pieces: the cells crossed, clipped");
     let mut failed: HashMap<Cell, f64> = HashMap::new();
     for (cell, made) in crossed.iter().zip(clipped) {
         match made {
@@ -1422,29 +1646,55 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
         }
     }
     if !failed.is_empty() {
-        let mut flat = Vec::new();
-        let mut starts = Vec::new();
-        let mut points = Vec::new();
-        for (r, ring) in rings.iter().enumerate() {
-            if r > 0 {
-                starts.push(flat.len() / 2);
+        let key = (first_ring, rings.iter().flatten().map(|p| [p.uv.x.to_bits(), p.uv.y.to_bits()]).collect::<Vec<_>>());
+        let cached = triangulations.made.lock().expect("not poisoned").get(&key).cloned();
+        let tris = match cached {
+            Some(tris) => tris,
+            None => {
+                let mut flat = Vec::new();
+                let mut starts = Vec::new();
+                let mut points = Vec::new();
+                for (r, ring) in rings.iter().enumerate() {
+                    if r > 0 {
+                        starts.push(flat.len() / 2);
+                    }
+                    for p in ring {
+                        flat.extend([p.uv.x, p.uv.y]);
+                        points.push((r, ring.len()));
+                    }
+                }
+                let triangles = earcutr::earcut(&flat, &starts, 2).map_err(|e| format!("triangulating an area of pavement: {e:?}"))?;
+                let all: Vec<Point> = rings.iter().flatten().copied().collect();
+                // Where each ring starts among all the points: a point's
+                // index in its ring is its index less that.
+                let first: Vec<usize> = rings.iter().scan(0, |at, ring| {
+                    let here = *at;
+                    *at += ring.len();
+                    Some(here)
+                }).collect();
+                let index_in_ring = |k: usize| k - first[points[k].0];
+                let tris: Vec<Vec<Point>> = triangles
+                    .chunks_exact(3)
+                    .map(|t| {
+                        let follows = |a: usize, b: usize| points[a].0 == points[b].0 && (index_in_ring(a) + 1) % points[a].1 == index_in_ring(b);
+                        let side = |a: usize, b: usize| if follows(a, b) { all[a].next } else { On::Inside };
+                        let tri = vec![Point { next: side(t[0], t[1]), ..all[t[0]] }, Point { next: side(t[1], t[2]), ..all[t[1]] }, Point { next: side(t[2], t[0]), ..all[t[2]] }];
+                        if polygon_area(&tri) < 0.0 {
+                            vec![Point { next: side(t[2], t[1]), ..all[t[2]] }, Point { next: side(t[1], t[0]), ..all[t[1]] }, Point { next: side(t[0], t[2]), ..all[t[0]] }]
+                        } else {
+                            tri
+                        }
+                    })
+                    .collect();
+                let tris = std::sync::Arc::new(tris);
+                triangulations.made.lock().expect("not poisoned").insert(key, tris.clone());
+                tris
             }
-            for p in ring {
-                flat.extend([p.uv.x, p.uv.y]);
-                points.push((r, ring.len()));
-            }
-        }
-        let triangles = earcutr::earcut(&flat, &starts, 2).map_err(|e| format!("triangulating an area of pavement: {e:?}"))?;
-        let all: Vec<Point> = rings.iter().flatten().copied().collect();
-        let index_in_ring = |k: usize| k - (0..k).filter(|&j| points[j].0 != points[k].0).count();
-        let mut got: HashMap<Cell, Vec<Vec<Point>>> = HashMap::new();
-        for t in triangles.chunks_exact(3) {
-            let follows = |a: usize, b: usize| points[a].0 == points[b].0 && (index_in_ring(a) + 1) % points[a].1 == index_in_ring(b);
-            let side = |a: usize, b: usize| if follows(a, b) { all[a].next } else { On::Inside };
-            let mut tri = vec![Point { next: side(t[0], t[1]), ..all[t[0]] }, Point { next: side(t[1], t[2]), ..all[t[1]] }, Point { next: side(t[2], t[0]), ..all[t[2]] }];
-            if polygon_area(&tri) < 0.0 {
-                tri = vec![Point { next: side(t[2], t[1]), ..all[t[2]] }, Point { next: side(t[1], t[0]), ..all[t[1]] }, Point { next: side(t[0], t[2]), ..all[t[0]] }];
-            }
+        };
+        // Each triangle clipped to the failed cells it reaches, on every
+        // core; each cell's pieces then in the triangles' order.
+        let clipped: Vec<Vec<(Cell, Vec<Point>)>> = laps::parallel::map(&tris[..], |_, tri| {
+            let mut out = Vec::new();
             let (tlo, thi) = tri.iter().fold((DVec2::splat(f64::MAX), DVec2::splat(f64::MIN)), |(lo, hi), p| (lo.min(p.uv), hi.max(p.uv)));
             for cb in (tlo.y / s).floor() as i64..=(thi.y / s).floor() as i64 {
                 for ca in (tlo.x / s).floor() as i64..=(thi.x / s).floor() as i64 {
@@ -1454,13 +1704,18 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
                             continue;
                         }
                         let c = cell.corners(stride).map(|(u, v)| DVec2::new(u as f64, v as f64));
-                        let piece = clip(&clip(&clip(&tri, c[0], c[1]), c[1], c[2]), c[2], c[0]);
+                        let piece = clip(&clip(&clip(tri, c[0], c[1]), c[1], c[2]), c[2], c[0]);
                         if piece.len() >= 3 && polygon_area(&piece) > 1e-12 * s * s {
-                            got.entry(cell).or_default().push(piece);
+                            out.push((cell, piece));
                         }
                     }
                 }
             }
+            out
+        });
+        let mut got: HashMap<Cell, Vec<Vec<Point>>> = HashMap::new();
+        for (cell, piece) in clipped.into_iter().flatten() {
+            got.entry(cell).or_default().push(piece);
         }
         let mut cells: Vec<Cell> = failed.keys().copied().collect();
         cells.sort_by_key(|c| (c.b, c.a, c.upper));
@@ -1476,6 +1731,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
         }
         eprintln!("{} triangles of the lattice cut from the area's triangles", failed.len());
     }
+    laps::lap("area pieces: the failed cells");
     // Where the outline crosses a line of the lattice, the point is
     // worked out once from the side's own ends, whichever piece has it,
     // so that pieces either side share it to the last bit; a crossing at

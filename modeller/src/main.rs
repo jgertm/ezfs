@@ -280,10 +280,20 @@ fn lay(paved: &landmark::pavement::Pavement, terrain: &[PathBuf], leaf: u8, tole
         return Err("as many --pavement-out and --pavement-path as --tolerances".into());
     }
     let ground = landmark_ground::Ground::new(&landmark_ground::blocks(terrain), leaf)?;
-    let pavings = landmark_paving::pave(paved, &ground, tolerances)?;
+    // Each level's file deflated on a thread of its own as soon as the
+    // level is final, while the coarser ones are cut.
+    let (pavings, encoded) = std::thread::scope(|scope| -> Result<_, String> {
+        let mut deflating = Vec::new();
+        let pavings = landmark_paving::pave_with(paved, &ground, tolerances, |_, paving| {
+            let paving = paving.clone();
+            deflating.push(scope.spawn(move || paving.encode()));
+        })?;
+        let encoded: Vec<Vec<u8>> = deflating.into_iter().map(|h| h.join().expect("deflating a level")).collect();
+        Ok((pavings, encoded))
+    })?;
+    laps::lap("pavement laid and deflated");
     let mut written: Vec<Option<index::Paved>> = Vec::new();
-    for (n, ((paving, out), path)) in pavings.iter().zip(outs).zip(paths).enumerate() {
-        let bytes = paving.encode();
+    for (n, (((paving, bytes), out), path)) in pavings.iter().zip(encoded).zip(outs).zip(paths).enumerate() {
         fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
         // A level whose mesh is the finer one's, triangle for triangle,
         // names the finer one's file: it is fetched once and held once.
