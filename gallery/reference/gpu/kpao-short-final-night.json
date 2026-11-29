@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2566596,
-  "draw_calls": 252,
-  "memory_mib": 322,
+  "triangles": 2449202,
+  "draw_calls": 255,
+  "memory_mib": 313,
   "bytes_written": 157861896,
-  "overdraw": 1.41,
-  "fragment_operations": 5249743416,
-  "shadow_triangles": 23808,
+  "overdraw": 1.409,
+  "fragment_operations": 5248116792,
+  "shadow_triangles": 25804,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 13944,
+      "triangles": 15940,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 237,
-      "triangles": 2542783,
+      "draw_calls": 240,
+      "triangles": 2423393,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -282,18 +282,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1453,
+      "operations": 1472,
       "texture_reads": 12,
       "coverage": 0.005,
-      "work": 2381.0
+      "work": 2399.0
     },
     {
       "name": "bridges",
       "pass": "scene",
       "operations": 1698,
       "texture_reads": 12,
-      "coverage": 0.018,
-      "work": 1872.0
+      "coverage": 0.017,
+      "work": 1873.0
     },
     {
       "name": "lights",
@@ -330,8 +330,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.98,
-      "screen_gpu_ms": 15.52,
+      "gpu_ms": 8.64,
+      "screen_gpu_ms": 14.92,
       "screen": [
         1920,
         1080
@@ -341,8 +341,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.98,
-      "screen_gpu_ms": 15.5,
+      "gpu_ms": 8.64,
+      "screen_gpu_ms": 14.91,
       "screen": [
         1920,
         1080

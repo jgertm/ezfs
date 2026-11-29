@@ -179,7 +179,7 @@ fn main() -> Result<(), String> {
         slice(height * 0.35, height * 0.65).map(|p| p.truncate().length()),
         0.5,
     )?;
-    let terrain = landmark::ground::Ground::new(&a.terrain, a.leaf_level)?;
+    let terrain = landmark_ground::Ground::new(&a.terrain, a.leaf_level)?;
     let mut courses = Vec::new();
     for &id in &a.base {
         let poly = ring(id)?;

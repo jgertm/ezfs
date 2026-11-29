@@ -2,6 +2,7 @@
 //! https://npgallery.nps.gov/GetAsset/51817f34-fdb5-4b0f-b8cd-f7561356cc1e
 use landmark::{index::Index, mesh::PlacedLevel, plan::Plan};
 use std::fs;
+use terrain::Surface as _;
 #[test]
 fn the_open_rotunda_and_its_lagoon() {
     let index =

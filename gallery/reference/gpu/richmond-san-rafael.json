@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2296961,
+  "triangles": 2296892,
   "draw_calls": 267,
   "memory_mib": 294,
   "bytes_written": 157861896,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 256,
-      "triangles": 2176036,
+      "triangles": 2175967,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -254,6 +254,14 @@
       "texture_reads": 27,
       "coverage": 0.559,
       "work": 21925.0
+    },
+    {
+      "name": "pavement",
+      "pass": "scene",
+      "operations": 3011,
+      "texture_reads": 12,
+      "coverage": 0.0,
+      "work": 2346.0
     },
     {
       "name": "aircraft",

@@ -241,7 +241,7 @@ rust_binary(
     crate_root = "src/fluted.rs",
     edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
-    deps = DEPS,
+    deps = DEPS + ["//landmark:ground"],
 )
 
 rust_binary(

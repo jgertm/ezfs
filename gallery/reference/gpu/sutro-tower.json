@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 3047870,
-  "draw_calls": 258,
-  "memory_mib": 367,
+  "triangles": 3048936,
+  "draw_calls": 262,
+  "memory_mib": 366,
   "bytes_written": 157861896,
-  "overdraw": 1.833,
-  "fragment_operations": 7262041349,
+  "overdraw": 1.832,
+  "fragment_operations": 7256150482,
   "shadow_triangles": 253506,
   "shadow_draw_calls": 8,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 245,
-      "triangles": 2794359,
+      "draw_calls": 249,
+      "triangles": 2795425,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -252,8 +252,16 @@
       "pass": "scene",
       "operations": 5297,
       "texture_reads": 27,
-      "coverage": 1.073,
+      "coverage": 1.072,
       "work": 6392.0
+    },
+    {
+      "name": "pavement",
+      "pass": "scene",
+      "operations": 3011,
+      "texture_reads": 12,
+      "coverage": 0.0,
+      "work": 2681.0
     },
     {
       "name": "aircraft",
@@ -334,7 +342,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 10.91,
-      "screen_gpu_ms": 18.83,
+      "screen_gpu_ms": 18.84,
       "screen": [
         1920,
         1080
