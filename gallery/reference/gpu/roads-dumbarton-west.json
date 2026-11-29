@@ -8,13 +8,13 @@
   "width": 1280,
   "height": 720,
   "triangles": 2342198,
-  "draw_calls": 240,
+  "draw_calls": 242,
   "memory_mib": 298,
   "bytes_written": 157861896,
-  "overdraw": 1.021,
-  "fragment_operations": 7834808376,
+  "overdraw": 1.02,
+  "fragment_operations": 7830763474,
   "shadow_triangles": 72918,
-  "shadow_draw_calls": 7,
+  "shadow_draw_calls": 8,
   "passes": [
     {
       "name": "sky view",
@@ -66,7 +66,7 @@
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 3,
+      "draw_calls": 4,
       "triangles": 26862,
       "pixels": 4194304,
       "samples": 1,
@@ -90,7 +90,7 @@
     },
     {
       "name": "scene",
-      "draw_calls": 228,
+      "draw_calls": 229,
       "triangles": 2269275,
       "pixels": 921600,
       "samples": 4,
@@ -248,12 +248,20 @@
       "coverage": null
     },
     {
+      "name": "buildings",
+      "pass": "scene",
+      "operations": 1946,
+      "texture_reads": 12,
+      "coverage": 0.002,
+      "work": 2035.0
+    },
+    {
       "name": "terrain",
       "pass": "scene",
       "operations": 5297,
       "texture_reads": 27,
-      "coverage": 0.667,
-      "work": 12038.0
+      "coverage": 0.666,
+      "work": 12049.0
     },
     {
       "name": "pavement",
@@ -290,10 +298,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1698,
+      "operations": 1947,
       "texture_reads": 12,
-      "coverage": 0.003,
-      "work": 1923.0
+      "coverage": 0.001,
+      "work": 2022.0
     },
     {
       "name": "lights",

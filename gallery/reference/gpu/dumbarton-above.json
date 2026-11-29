@@ -8,7 +8,7 @@
   "width": 1280,
   "height": 720,
   "triangles": 483040,
-  "draw_calls": 30,
+  "draw_calls": 31,
   "memory_mib": 174,
   "bytes_written": 157861896,
   "overdraw": 1.177,
@@ -90,7 +90,7 @@
     },
     {
       "name": "scene",
-      "draw_calls": 16,
+      "draw_calls": 17,
       "triangles": 303575,
       "pixels": 921600,
       "samples": 4,
@@ -248,6 +248,14 @@
       "coverage": null
     },
     {
+      "name": "buildings",
+      "pass": "scene",
+      "operations": 1946,
+      "texture_reads": 12,
+      "coverage": 0.0,
+      "work": 1490.0
+    },
+    {
       "name": "terrain",
       "pass": "scene",
       "operations": 5297,
@@ -290,10 +298,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1698,
+      "operations": 1947,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1384.0
+      "work": 1491.0
     },
     {
       "name": "lights",

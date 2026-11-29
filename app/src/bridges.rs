@@ -276,6 +276,7 @@ fn mesh(tile: &Tile) -> render::bridges::Mesh {
             .collect(),
         tallest: render::bridges::TALLEST,
         casts: true,
+        buildings: false,
     }
 }
 

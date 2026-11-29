@@ -438,6 +438,12 @@ enum Draw {
     Sky,
     /// Landmarks, blended over what is behind them: `landmark`.
     Landmark,
+    /// The ordinary buildings, the tiles of the bridges' arena that are
+    /// buildings, before the terrain: what is under them is not shaded.
+    /// What a part covers of a pixel, where it is widened or fading, is
+    /// which of the pixel's samples it covers (alpha to coverage), not a
+    /// blend over what is behind, which is not drawn yet.
+    Buildings,
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
     /// Lights drawn as points: `lights`.
@@ -455,7 +461,7 @@ enum Draw {
     CloudResolve,
 }
 
-const DRAWS: [Draw; 25] = [
+const DRAWS: [Draw; 26] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -473,6 +479,7 @@ const DRAWS: [Draw; 25] = [
     Draw::Aircraft,
     Draw::Sky,
     Draw::Landmark,
+    Draw::Buildings,
     Draw::Bridges,
     Draw::Lights,
     Draw::Stars,
@@ -503,6 +510,7 @@ impl Draw {
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
+            Draw::Buildings => "buildings",
             Draw::Bridges => "bridges",
             Draw::Lights => "lights",
             Draw::Stars => "stars",
@@ -534,7 +542,7 @@ impl Draw {
             Draw::Pavement => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Buildings | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -556,6 +564,7 @@ impl Draw {
                 | Draw::Aircraft
                 | Draw::Sky
                 | Draw::Landmark
+                | Draw::Buildings
                 | Draw::Bridges
                 | Draw::Lights
                 | Draw::Stars
@@ -575,6 +584,7 @@ impl Draw {
             Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED"],
             // The bridges are landmarks drawn many at once.
             Draw::Bridges | Draw::BridgesShadow => &["BATCH"],
+            Draw::Buildings => &["BATCH", "COVERAGE"],
             _ => &[],
         }
     }
@@ -740,7 +750,7 @@ const PASSES: [Pass; 20] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Terrain, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::Buildings, Draw::Terrain, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1191,7 +1201,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Terrain | Draw::Pavement => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
-        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::Meter => &[Group::Frame, Group::Meter],
         Draw::Clouds => &[Group::CloudFrame, Group::Clouds],
@@ -1454,7 +1464,7 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
+            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             // Through the window over the terrain, writing none
@@ -1590,7 +1600,7 @@ fn pipelines(
             Draw::Pavement => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
-            Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights => vec![Some(lamp_layout)],
             _ => vec![],
@@ -1599,7 +1609,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Bridges).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -1617,6 +1627,8 @@ fn pipelines(
             depth_stencil,
             multisample: wgpu::MultisampleState {
                 count: target_format(first, surface).1,
+                // The buildings' cover, as samples (`Draw::Buildings`).
+                alpha_to_coverage_enabled: draw == Draw::Buildings && !counting && target_format(first, surface).1 > 1,
                 ..Default::default()
             },
             fragment: (!targets.is_empty()).then(|| wgpu::FragmentState {
@@ -2157,14 +2169,20 @@ struct Timing {
     /// Buffers to copy them into for reading back, and those on their
     /// way, oldest first, each with the number of its frame.
     free: Vec<wgpu::Buffer>,
-    reading: VecDeque<(u64, Readback)>,
+    /// With each, which of the frame's passes ran (`frame_passes`): a
+    /// pass that did not wrote no timestamps.
+    reading: VecDeque<(u64, Vec<bool>, Readback)>,
     /// Nanoseconds per unit of the timestamps.
     period: f32,
     /// Every frame's GPU time as it arrives, with the frame's number,
     /// until taken (`Renderer::take_gpu_frame_times`); kept only once
     /// asked for (`Renderer::keep_gpu_frame_times`), and otherwise None.
-    kept: Option<Vec<(u64, f64)>>,
+    kept: Option<Vec<FrameTime>>,
 }
+
+/// A frame's GPU time as it arrived: its number, the time from its first
+/// pass's start to its last's end, ms, and each pass's that ran, by name.
+pub type FrameTime = (u64, f64, Vec<(&'static str, f64)>);
 
 /// How many passes run every frame.
 const FRAME_PASS_COUNT: usize = {
@@ -2211,20 +2229,26 @@ impl Timing {
     /// since this was last called, if any did.
     fn arrived(&mut self) -> Option<(Vec<Option<f64>>, Option<f64>)> {
         let mut latest = None;
-        while let Some((frame, front)) = self.reading.front() {
+        while let Some((frame, ran, front)) = self.reading.front() {
             match front.poll() {
                 Read::Waiting => break,
                 Read::Done(bytes) => {
                     let total = frame_time(&bytes, self.period);
+                    let passes = pass_times(&bytes, self.period);
                     if let (Some(kept), Some(ms)) = (&mut self.kept, total) {
-                        kept.push((*frame, ms));
+                        let each = frame_passes()
+                            .zip(ran)
+                            .zip(&passes)
+                            .filter_map(|((pass, ran), ms)| Some((pass.name, ms.filter(|_| *ran)?)))
+                            .collect();
+                        kept.push((*frame, ms, each));
                     }
-                    latest = Some((pass_times(&bytes, self.period), total));
-                    self.free.extend(self.reading.pop_front().map(|(_, read)| read.buffer));
+                    latest = Some((passes, total));
+                    self.free.extend(self.reading.pop_front().map(|(_, _, read)| read.buffer));
                 }
                 // The buffer is not used again: one frame fewer is timed
                 // at once.
-                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, read)| destroy(&read.buffer)),
+                Read::Failed => self.reading.pop_front().into_iter().for_each(|(_, _, read)| destroy(&read.buffer)),
             }
         }
         latest
@@ -2872,6 +2896,9 @@ pub struct Renderer {
     /// None where the GPU's clock cannot be read.
     timing: Option<Timing>,
     counting: Counting,
+    /// The page's clock, ms, where it has given one (`set_clock`): what
+    /// `Stats::cpu_laps` are timed by.
+    clock: Option<std::rc::Rc<dyn Fn() -> f64>>,
 }
 
 /// Puts the stars in a buffer of instances.
@@ -3173,6 +3200,7 @@ impl Renderer {
             shaders: shaders.clone(),
             field: FieldFrame::default(),
             timing,
+            clock: None,
             counting: Counting {
                 pipelines: None,
                 asked: false,
@@ -3457,12 +3485,18 @@ impl Renderer {
     /// the GPU since the last frame is looked for first, so frames
     /// drawn already arrive without another being drawn. A frame drawn
     /// while `TIMED_AT_ONCE` others were on their way is not timed.
-    pub fn take_gpu_frame_times(&mut self) -> Vec<(u64, f64)> {
+    pub fn take_gpu_frame_times(&mut self) -> Vec<FrameTime> {
         let Some(timing) = &mut self.timing else { return Vec::new() };
         // What arrives here is not in a frame's `Stats`: the latest
         // matters only for the HUD, which takes the next.
         let _ = timing.arrived();
         timing.kept.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Gives the renderer a clock, ms, to time its own work in a frame
+    /// by (`Stats::cpu_laps`).
+    pub fn set_clock(&mut self, clock: Box<dyn Fn() -> f64>) {
+        self.clock = Some(clock.into());
     }
 
     /// Asks for a count of how much of the picture each draw shades. The
@@ -3812,7 +3846,7 @@ impl Renderer {
         };
         self.drop_landmark(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false);
         self.landmarks.insert(key, landmark);
     }
 
@@ -3821,12 +3855,12 @@ impl Renderer {
     pub fn upload_bridges(&mut self, key: u64, mesh: &crate::bridges::Mesh) {
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool) {
+        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool, buildings: bool) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
@@ -3880,6 +3914,7 @@ impl Renderer {
                 radius,
                 tallest,
                 casts,
+                buildings,
             },
         );
     }
@@ -3975,9 +4010,13 @@ impl Renderer {
             let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
-        // Those that cast shadows first, so that every cascade's draw is
-        // a run from the beginning of them (`draw_bridge_casters`).
-        keys.sort_by(|a, b| held[b].casts.cmp(&held[a].casts).then(gap(a).total_cmp(&gap(b))));
+        // The buildings first, drawn before the terrain, and the decks
+        // after (`draw_bridges`); in each, those that cast shadows first,
+        // so that every cascade's draw is a run from the beginning of them
+        // (`draw_bridge_casters`).
+        keys.sort_by(|a, b| {
+            (held[b].buildings, held[b].casts).cmp(&(held[a].buildings, held[a].casts)).then(gap(a).total_cmp(&gap(b)))
+        });
         let total: u32 = keys.iter().map(|k| held[k].indices.1).sum();
         if (total as u64 * 4) > run.buffer.size() {
             destroy(&run.buffer);
@@ -4005,6 +4044,8 @@ impl Renderer {
         }
         queue.submit([encoder.finish()]);
         run.count = total;
+        run.buildings = keys.iter().take_while(|k| held[*k].buildings).count();
+        run.split = run.buildings.checked_sub(1).map_or(0, |last| run.ends[last]);
         run.keys = keys;
     }
 
@@ -4109,6 +4150,8 @@ impl Renderer {
     /// Draws a frame and reports the work it took. Nothing is drawn, and
     /// no passes are reported, when the surface is not ready.
     pub fn render(&mut self, view: &View) -> Stats {
+        let clock = self.clock.clone();
+        let mut laps = crate::Laps::new(clock.as_deref());
         let tile_vertex_bytes = (terrain::VERTICES * size_of::<TerrainVertex>()) as u64;
         let mut stats = Stats {
             passes: Vec::new(),
@@ -4137,7 +4180,9 @@ impl Renderer {
             gpu_frame_ms: None,
             metered: None,
             probed: None,
+            cpu_laps: Vec::new(),
         };
+        laps.lap("render: counts");
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -4147,9 +4192,11 @@ impl Renderer {
             }
             _ => return stats,
         };
+        laps.lap("render: surface");
         self.bind_roads(&view.terrain);
         self.bind_pavement_roads(&view.pavement);
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
+        laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
         let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
         self.queue
@@ -4262,7 +4309,9 @@ impl Renderer {
             self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
         }
 
+        laps.lap("render: uniforms");
         self.prepare_casters(view, &cascades);
+        laps.lap("render: casters");
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
 
@@ -4277,12 +4326,14 @@ impl Renderer {
         let surface = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut count_buffers = None;
+        let mut ran = vec![false; FRAME_PASS_COUNT];
         for (i, desc) in frame_passes().enumerate() {
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
                 continue;
             }
+            ran[i] = true;
             // The count goes just before the pass it counts, after the
             // tables it reads are made; the pass then draws over it.
             if counted && desc.name == counted_pass().name {
@@ -4328,6 +4379,7 @@ impl Renderer {
                 self.keep_clouds(&mut encoder);
             }
         }
+        laps.lap("render: passes");
         // The meter's pixel, unless the last is still on its way.
         // The samples the clouds' march took, read with the counts.
         let march_buffer = count_buffers.as_ref().map(|_| self.copy_march(&mut encoder));
@@ -4368,10 +4420,11 @@ impl Renderer {
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
+        laps.lap("render: submit");
 
         // Ask for what was measured, now that the commands are with the GPU.
         if let (Some(timing), Some(buffer)) = (&mut self.timing, timed) {
-            timing.reading.push_back((self.frame, Readback::start(buffer)));
+            timing.reading.push_back((self.frame, ran, Readback::start(buffer)));
         }
         if let Some((buffer, count)) = probe {
             self.probe_asked = None;
@@ -4390,6 +4443,8 @@ impl Renderer {
             self.counting.reading = Some(reading);
         }
         self.frame += 1;
+        laps.lap("render: readbacks");
+        stats.cpu_laps = laps.took;
         stats
     }
 
@@ -4613,7 +4668,8 @@ impl Renderer {
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
-            Draw::Bridges => self.draw_bridges(pass),
+            Draw::Buildings => self.draw_bridges(pass, true),
+            Draw::Bridges => self.draw_bridges(pass, false),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
             }
@@ -4849,7 +4905,7 @@ impl Renderer {
         // looking along the sunlight would otherwise take for every deck
         // between it and the horizon.
         let reach = (cascade.reach * 3f64.sqrt()) as f32;
-        let last = run.keys.iter().rposition(|key| {
+        let casts = |key: &u64| {
             let held = &b.held[key];
             let reach = reach + held.tallest / elevation.tan().max(0.02);
             if !held.casts {
@@ -4857,26 +4913,42 @@ impl Renderer {
             }
             let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
             centre.length() - held.radius <= reach && shadow::casts_into(&cascade, centre, held.radius)
-        });
-        let Some(last) = last else { return Drawn::default() };
-        let count = run.ends[last];
-        pass.set_bind_group(1, &b.bind_group, &[]);
-        pass.set_vertex_buffer(0, b.vertices.slice(..));
-        pass.set_index_buffer(run.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..count, 0, layer..layer + 1);
-        Drawn { draw_calls: 1, triangles: count as u64 / 3 }
+        };
+        // The buildings, then the decks: each a run from its beginning
+        // to the last of it that casts here.
+        let mut drawn = Drawn::default();
+        for (keys, from, first) in [(0..run.buildings, 0, 0), (run.buildings..run.keys.len(), run.buildings, run.split)] {
+            let Some(last) = run.keys[keys].iter().rposition(casts) else { continue };
+            let end = run.ends[from + last];
+            if end <= first {
+                continue;
+            }
+            if drawn.draw_calls == 0 {
+                pass.set_bind_group(1, &b.bind_group, &[]);
+                pass.set_vertex_buffer(0, b.vertices.slice(..));
+                pass.set_index_buffer(run.buffer.slice(..), wgpu::IndexFormat::Uint32);
+            }
+            pass.draw_indexed(first..end, 0, layer..layer + 1);
+            drawn.draw_calls += 1;
+            drawn.triangles += (end - first) as u64 / 3;
+        }
+        drawn
     }
 
-    fn draw_bridges(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+    /// The tiles drawn that are buildings, which come first in the run
+    /// (`pack`), or the rest.
+    fn draw_bridges(&self, pass: &mut wgpu::RenderPass, buildings: bool) -> Drawn {
         let b = &self.bridges;
-        if b.drawn.count == 0 {
+        let range = if buildings { 0..b.drawn.split } else { b.drawn.split..b.drawn.count };
+        if range.is_empty() {
             return Drawn::default();
         }
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
         pass.set_index_buffer(b.drawn.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..b.drawn.count, 0, 0..1);
-        Drawn { draw_calls: 1, triangles: b.drawn.count as u64 / 3 }
+        let triangles = range.len() as u64 / 3;
+        pass.draw_indexed(range, 0, 0..1);
+        Drawn { draw_calls: 1, triangles }
     }
 
     fn draw_aircraft(&self, pass: &mut wgpu::RenderPass) -> Drawn {

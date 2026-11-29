@@ -20,9 +20,29 @@ pub struct TileCache {
     in_flight: HashSet<Item>,
     /// Addresses that could not be fetched or read; not asked for again.
     failed: HashSet<String>,
+    /// How many tiles have been loaded or let go of (`changes`).
+    changes: u64,
 }
 
 impl TileCache {
+    pub fn insert(&mut self, tile: terrain::Tile) {
+        self.tiles.insert(tile);
+        self.changes += 1;
+    }
+
+    pub fn remove(&mut self, id: terrain::TileId) {
+        if self.tiles.is_loaded(id) {
+            self.tiles.remove(id);
+            self.changes += 1;
+        }
+    }
+
+    /// A count that changes whenever the ground the tiles give may: what
+    /// was worked out from it before holds while this is the same.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty()
@@ -41,6 +61,7 @@ pub async fn open() -> Result<SharedTiles, JsValue> {
         tiles: Tiles::new(index),
         in_flight: HashSet::new(),
         failed: HashSet::new(),
+        changes: 0,
     })))
 }
 
@@ -59,7 +80,7 @@ async fn fetch(cache: &SharedTiles, fetch: &Fetch) -> Result<(), JsValue> {
             if tile.id != id {
                 return Err(error(&"holds another tile"));
             }
-            cache.borrow_mut().tiles.insert(tile);
+            cache.borrow_mut().insert(tile);
         }
         Item::Page(root) => {
             let page = Page::decode(&bytes).map_err(|e| error(&e))?;

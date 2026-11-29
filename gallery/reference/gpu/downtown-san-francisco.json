@@ -8,11 +8,11 @@
   "width": 1280,
   "height": 720,
   "triangles": 2281690,
-  "draw_calls": 244,
+  "draw_calls": 245,
   "memory_mib": 296,
   "bytes_written": 157861896,
-  "overdraw": 1.507,
-  "fragment_operations": 13544216223,
+  "overdraw": 1.395,
+  "fragment_operations": 12718306872,
   "shadow_triangles": 322020,
   "shadow_draw_calls": 11,
   "passes": [
@@ -90,7 +90,7 @@
     },
     {
       "name": "scene",
-      "draw_calls": 228,
+      "draw_calls": 229,
       "triangles": 1959665,
       "pixels": 921600,
       "samples": 4,
@@ -248,12 +248,20 @@
       "coverage": null
     },
     {
+      "name": "buildings",
+      "pass": "scene",
+      "operations": 1946,
+      "texture_reads": 12,
+      "coverage": 0.064,
+      "work": 2015.0
+    },
+    {
       "name": "terrain",
       "pass": "scene",
       "operations": 5297,
       "texture_reads": 27,
-      "coverage": 0.977,
-      "work": 14410.0
+      "coverage": 0.845,
+      "work": 15546.0
     },
     {
       "name": "pavement",
@@ -284,16 +292,16 @@
       "pass": "scene",
       "operations": 1472,
       "texture_reads": 12,
-      "coverage": 0.026,
-      "work": 1655.0
+      "coverage": 0.025,
+      "work": 1656.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1698,
+      "operations": 1947,
       "texture_reads": 12,
-      "coverage": 0.05,
-      "work": 1919.0
+      "coverage": 0.007,
+      "work": 2093.0
     },
     {
       "name": "lights",
@@ -330,8 +338,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 10.25,
-      "screen_gpu_ms": 17.71,
+      "gpu_ms": 10.04,
+      "screen_gpu_ms": 17.35,
       "screen": [
         1920,
         1080
@@ -341,8 +349,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 10.25,
-      "screen_gpu_ms": 17.7,
+      "gpu_ms": 10.04,
+      "screen_gpu_ms": 17.33,
       "screen": [
         1920,
         1080

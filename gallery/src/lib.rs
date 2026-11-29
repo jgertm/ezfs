@@ -1025,6 +1025,8 @@ mod tests {
                     cpu_ms: ms,
                     rounds: vec![ms.median],
                     slowest: None,
+                    pass_gpu_ms: None,
+                    cpu_laps_ms: None,
                 },
             }
         };

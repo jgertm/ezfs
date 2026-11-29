@@ -40,6 +40,9 @@ pub struct Mesh {
     /// Whether it casts shadows: a tile of coarse blocks of buildings,
     /// drawn only from further than shadows are followed, does not.
     pub casts: bool,
+    /// Whether it is a tile of buildings, drawn before the terrain
+    /// (`gpu::Draw::Buildings`), rather than of decks, drawn over it.
+    pub buildings: bool,
 }
 
 /// A deck: its lines, at most `landmark::MAX_LINES`, and the pixel
@@ -168,9 +171,10 @@ pub(crate) struct Held {
     pub parts: (u32, u32),
     pub lines: (u32, u32),
     pub tile: u32,
-    /// `Mesh::tallest`, `Mesh::casts`.
+    /// `Mesh::tallest`, `Mesh::casts`, `Mesh::buildings`.
     pub tallest: f32,
     pub casts: bool,
+    pub buildings: bool,
 }
 
 /// The cascades of the shadow maps the bridges cast into: the three
@@ -196,6 +200,10 @@ pub(crate) struct Run {
     pub keys: Vec<u64>,
     /// Where each of them ends in `buffer`, indices.
     pub ends: Vec<u32>,
+    /// How many of `keys` are tiles of buildings, which come first, and
+    /// where in `buffer` the rest begin, indices.
+    pub buildings: usize,
+    pub split: u32,
 }
 
 impl Run {
@@ -210,6 +218,8 @@ impl Run {
             count: 0,
             keys: Vec::new(),
             ends: Vec::new(),
+            buildings: 0,
+            split: 0,
         }
     }
 
@@ -217,6 +227,8 @@ impl Run {
     pub fn clear(&mut self) {
         self.keys.clear();
         self.count = 0;
+        self.buildings = 0;
+        self.split = 0;
     }
 }
 

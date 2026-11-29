@@ -158,6 +158,9 @@ struct App {
     exposure_held: bool,
     /// The aircraft flown is not drawn.
     hide_aircraft: bool,
+    /// What the last frame drawn took on the page's clock, ms, step by
+    /// step, the renderer's own among them (`flightsimCpuLaps`).
+    cpu_laps: Vec<(&'static str, f64)>,
     /// Frames are drawn when asked for: see `animate`.
     driven: bool,
     /// The canvas's size in device pixels, where the page's address
@@ -291,6 +294,9 @@ fn clock(window: &Window) -> f64 {
 /// page would keep: complete and settled, with no step that was asked
 /// for still to take.
 fn frame(app: &mut App, now: f64) -> bool {
+    let window = app.window.clone();
+    let clock_of = move || clock(&window);
+    let mut laps = render::Laps::new(Some(&clock_of));
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
     let steps = app.stepped.map(|_| steps_left(&app.window));
     let dt = match (app.stepped, steps) {
@@ -307,6 +313,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
     }
 
+    laps.lap("hud");
     let size = app.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
     if size != app.renderer.size() {
         app.canvas.set_width(size.0);
@@ -358,6 +365,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     app.raw_pads = raw;
 
+    laps.lap("input");
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let (flight, view, telemetry, waiting, datum_height) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
@@ -372,14 +380,18 @@ fn frame(app: &mut App, now: f64) -> bool {
         } else {
             flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
         };
+        laps.lap("flight: tick");
         let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance);
+        laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
         if app.hide_aircraft {
             view.lamps.clear();
             view.spots.clear();
         }
         lights::request(&app.lights, view.camera_pos);
-        app.lights.borrow().lamps(earth.ground, view.camera_pos, flight.utc, &mut view.lamps);
+        laps.lap("flight: lights request");
+        app.lights.borrow_mut().lamps(earth.ground, cache.changes(), view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+        laps.lap("flight: lamps");
         for (n, lamps) in app.lights.borrow_mut().decks.drain(..) {
             app.renderer.set_landmark_lamps(n as u64, lamps);
         }
@@ -413,6 +425,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // coarse level's half-diagonal of where the camera was, which it may
     // be `REACH` from.
     let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
+    laps.lap("flight");
     let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed);
     let needed = tiles::around(
         &cache.tiles,
@@ -431,6 +444,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // still picture, which is not drawn until it is complete, or before
     // the picture has first been complete: then up to
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
+    laps.lap("terrain: select");
     let unhurried = flight.paused || app.driven || app.still || !app.completed;
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
@@ -442,6 +456,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
         app.meshes.insert(tile.id, bounds);
     }
+    laps.lap("terrain: meshing");
     // The roads on the terrain drawn: each tile's own, or those of a
     // tile above it until its own have arrived.
     let paved = {
@@ -451,6 +466,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         roads.settle(&mut app.renderer, &paved.drawn, app.frame);
         paved
     };
+    laps.lap("roads");
     // What can cast a shadow into each cascade of the shadow maps.
     let casting = casters::views(&eye, view.sun.direction);
     // The landmarks in sight, each at the level its distance asks for.
@@ -469,6 +485,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         .into_iter()
         .map(|(level, chunk, tile)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile) })
         .collect();
+    laps.lap("landmarks");
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
@@ -476,13 +493,16 @@ fn frame(app: &mut App, now: f64) -> bool {
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
+    laps.lap("bridges");
     // The buildings in sight, likewise.
     let built = {
         let mut buildings = app.buildings.borrow_mut();
         let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         built
     };
+    laps.lap("buildings: settle");
     // The tiles of roads the glow field is made from, all of them about
     // the camera however far the field may reach: the heightfield's
     // plane's half diagonal, and as far as the camera may move from its
@@ -531,7 +551,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let mut cache = app.terrain.borrow_mut();
         for id in cache.tiles.loaded().collect::<Vec<_>>() {
             if !keep.contains(&id) {
-                cache.tiles.remove(id);
+                cache.remove(id);
                 app.last_used.remove(&id);
                 if app.meshes.remove(&id).is_some() {
                     app.renderer.drop_tile(terrain_view::key(id));
@@ -711,6 +731,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // controls and the loading above go on at every tick. A page whose
     // frames are asked for one by one (`driven`) is paced by who asks.
     let behind = !app.driven && app.drawing.as_ref().is_some_and(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
+    laps.lap("the rest");
     if (complete || !app.still) && !rest && !behind {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
@@ -744,6 +765,11 @@ fn frame(app: &mut App, now: f64) -> bool {
             clouds_back_to_back: app.still && complete,
             ..view
         });
+        laps.lap("render: view");
+        let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
+        if !stats.passes.is_empty() {
+            app.cpu_laps = drawn;
+        }
         // Nothing was drawn if the surface was not ready.
         app.drawing = (!stats.passes.is_empty() && !app.driven).then(|| app.renderer.when_drawn());
         if let Some(luminances) = &stats.probed {
@@ -970,7 +996,7 @@ fn forget_unused(app: &mut App) {
     for id in loaded {
         let idle = app.frame - app.last_used.get(&id).copied().unwrap_or(app.frame);
         if idle > KEEP_FRAMES {
-            cache.tiles.remove(id);
+            cache.remove(id);
             app.last_used.remove(&id);
             if app.meshes.remove(&id).is_some() {
                 app.renderer.drop_tile(terrain_view::key(id));
@@ -996,12 +1022,17 @@ fn forget_unused(app: &mut App) {
 /// - `flightsimGpuTimes()` gives the GPU time, ms, of each frame kept
 ///   (one for which `flightsimFrame()` said so) whose time has arrived
 ///   since it was last called, in the order they were drawn, as an
-///   array of `[n, ms]`, n counting the frames kept from 0; or null where the GPU's time is not measured (WebGPU
+///   array of `[n, ms, passes]`, n counting the frames kept from 0 and
+///   `passes` each pass's own time by name; or null where the GPU's time is not measured (WebGPU
 ///   without `timestamp-query`). It is the time from the start of the
 ///   frame's first pass to the end of its last, from timestamp queries,
 ///   as `/bench` has it (`render::Stats::gpu_ms`); it arrives a few
 ///   frames after the frame is drawn, and a frame drawn while four
 ///   others' are on their way is not timed (`gpu::TIMED_AT_ONCE`).
+///
+/// - `flightsimCpuLaps()` gives what the last frame drawn took of the
+///   page's own time, ms, step by step, as an object by the steps'
+///   names, the renderer's as `render: ...` (`render::Laps`).
 ///
 /// A driven page is paced by whoever calls, not by the display: a tool
 /// that films it takes frames as fast as they are drawn.
@@ -1037,11 +1068,25 @@ fn animate(app: Shared) {
                 }
                 let (waiting, _) = &mut *kept.borrow_mut();
                 let times = app.renderer.take_gpu_frame_times().into_iter();
-                let times = times.filter_map(|(number, ms)| {
+                let times = times.filter_map(|(number, ms, passes)| {
                     let n = waiting.remove(&number)?;
-                    Some(js_sys::Array::of2(&JsValue::from(n), &JsValue::from_f64(ms)))
+                    let each = js_sys::Object::new();
+                    for (name, ms) in passes {
+                        let _ = js_sys::Reflect::set(&each, &JsValue::from_str(name), &JsValue::from_f64(ms));
+                    }
+                    Some(js_sys::Array::of3(&JsValue::from(n), &JsValue::from_f64(ms), &each))
                 });
                 times.collect::<js_sys::Array>().into()
+            }
+        });
+        let cpu_laps = Closure::<dyn FnMut() -> JsValue>::new({
+            let app = app.clone();
+            move || {
+                let laps = js_sys::Object::new();
+                for (name, ms) in &app.borrow().cpu_laps {
+                    let _ = js_sys::Reflect::set(&laps, &JsValue::from_str(name), &JsValue::from_f64(*ms));
+                }
+                laps.into()
             }
         });
         let busy = Closure::<dyn FnMut() -> bool>::new({
@@ -1056,6 +1101,8 @@ fn animate(app: Shared) {
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFrame"), draw.as_ref());
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimBusy"), busy.as_ref());
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimGpuTimes"), gpu_times.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimCpuLaps"), cpu_laps.as_ref());
+        cpu_laps.forget();
         draw.forget();
         busy.forget();
         gpu_times.forget();
@@ -1715,6 +1762,10 @@ async fn run() -> Result<(), JsValue> {
     .await
     .map_err(error)?;
     let mut renderer = renderer;
+    renderer.set_clock(Box::new({
+        let window = window.clone();
+        move || clock(&window)
+    }));
     renderer.set_road_styles(&roads::styles());
     // The clouds' noise, for the field the instruments read and for the
     // renderer.
@@ -1750,6 +1801,11 @@ async fn run() -> Result<(), JsValue> {
         }
     }
     let lights = lights::open(&landmarks.borrow().index);
+    // Without the buildings, the ground's light is as it was before
+    // there were any: the roads draw it all.
+    if !start.buildings {
+        buildings.borrow_mut().root.roots.clear();
+    }
     roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
     let app = Rc::new(RefCell::new(App {
         flight,
@@ -1809,6 +1865,7 @@ async fn run() -> Result<(), JsValue> {
         hold_exposure: start.hold_exposure,
         exposure_held: false,
         hide_aircraft: start.hide_aircraft,
+        cpu_laps: Vec::new(),
         driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,
@@ -1892,7 +1949,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
         if start.aircraft.as_ref().is_some_and(|id| id != flying) || (start.aircraft.is_none() && app.entry != 0) {
             return Err(error("another aircraft"));
         }
-        if start.driven != app.driven || start.manifest != app.start.manifest {
+        if start.driven != app.driven || start.manifest != app.start.manifest || start.buildings != app.start.buildings {
             return Err(error("another way of drawing"));
         }
         (app.terrain.clone(), start::place(&start, &app.site))

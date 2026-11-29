@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::{NO_WEBGPU, Renderer, webgpu};
+pub use gpu::{FrameTime, NO_WEBGPU, Renderer, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
 
@@ -512,6 +512,33 @@ pub struct Stats {
     /// The pixels asked for with `Renderer::probe`, in the frame they
     /// arrive in: luminance, cd/m², as linear sRGB.
     pub probed: Option<Vec<Vec3>>,
+    /// What the renderer's own work in this frame took on the page's
+    /// clock, ms, step by step, where it was given one
+    /// (`Renderer::set_clock`).
+    pub cpu_laps: Vec<(&'static str, f64)>,
+}
+
+/// Times a frame's work step by step on a clock, ms: each lap the time
+/// since the one before. Nothing is timed without a clock.
+pub struct Laps<'c> {
+    clock: Option<&'c dyn Fn() -> f64>,
+    last: f64,
+    pub took: Vec<(&'static str, f64)>,
+}
+
+impl<'c> Laps<'c> {
+    pub fn new(clock: Option<&'c dyn Fn() -> f64>) -> Laps<'c> {
+        Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new() }
+    }
+
+    /// The time since the last lap, as `name`'s.
+    pub fn lap(&mut self, name: &'static str) {
+        if let Some(clock) = self.clock {
+            let now = clock();
+            self.took.push((name, now - self.last));
+            self.last = now;
+        }
+    }
 }
 
 impl Stats {

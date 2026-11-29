@@ -263,6 +263,17 @@ pub struct Measured {
     /// far from the rest. Absent from reports older than it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slowest: Option<Slowest>,
+    /// The median GPU time of each pass that ran, ms, over the frames
+    /// timed, by the pass's name (`render::gpu::PASSES`): where a frame's
+    /// time goes. Absent from reports older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_gpu_ms: Option<std::collections::BTreeMap<String, f64>>,
+    /// The median time of each step of the page's own work in a frame,
+    /// ms, over the frames timed (`flightsimCpuLaps`): where `cpu_ms`
+    /// goes. The renderer's steps are `render: ...`, and are within
+    /// `render: view`. Absent from reports older than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_laps_ms: Option<std::collections::BTreeMap<String, f64>>,
 }
 
 /// The frame that took longest from the one before it being done on the
@@ -539,6 +550,8 @@ pub(crate) mod tests {
                 cpu_ms: spread(1.0),
                 rounds: vec![gpu_ms.unwrap_or(16.7)],
                 slowest: None,
+                pass_gpu_ms: None,
+                cpu_laps_ms: None,
             },
         }
     }

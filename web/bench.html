@@ -258,14 +258,26 @@
     const looks = [];
     // The GPU's time of each timed frame, by its place among them.
     const byFrame = new Map();
+    // Each pass's GPU times and each step's of the page's own, by name.
+    const passTimes = new Map(), cpuLaps = new Map();
+    const add = (into, name, ms) => {
+      if (!into.has(name)) into.set(name, []);
+      into.get(name).push(ms);
+    };
+    const medians = (from) => from.size === 0 ? null : Object.fromEntries([...from].map(([name, all]) => {
+      const sorted = [...all].sort((a, b) => a - b);
+      const n = sorted.length;
+      return [name, Math.round((sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2 * 1000) / 1000];
+    }));
     let hidden = false;
     const gather = () => {
       if (!timed) return;
-      for (const [n, ms] of page.flightsimGpuTimes()) {
+      for (const [n, ms, passes] of page.flightsimGpuTimes()) {
         // Of the frames kept from the warm-up's end: numbered from 0.
         if (n >= first + WARM_UP && n < first + WARM_UP + frames) {
           timed.push(ms);
           byFrame.set(n - first - WARM_UP, ms);
+          for (const [name, pass] of Object.entries(passes ?? {})) add(passTimes, name, pass);
         }
       }
     };
@@ -293,6 +305,9 @@
       const keep = page.flightsimFrame();
       const after = performance.now();
       if (!keep) throw new Error(`the picture changed after ${k} frames: not complete and settled`);
+      if (k >= WARM_UP && typeof page.flightsimCpuLaps === "function") {
+        for (const [name, ms] of Object.entries(page.flightsimCpuLaps())) add(cpuLaps, name, ms);
+      }
       kept += 1;
       const how = await wait(pass);
       // The frame before this one is done.
@@ -345,6 +360,8 @@
         cpu_ms: distribution(cpu),
         rounds: [],
         slowest,
+        pass_gpu_ms: medians(passTimes),
+        cpu_laps_ms: medians(cpuLaps),
       },
     };
   }

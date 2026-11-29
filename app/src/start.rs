@@ -76,6 +76,9 @@ pub struct Start {
     pub driven: bool,
     /// The aircraft flown is not drawn, nor its shadow.
     pub hide_aircraft: bool,
+    /// The ordinary buildings are drawn (`buildings=none`: not, for
+    /// timing what they cost).
+    pub buildings: bool,
     /// The size of the canvas in device pixels, where it is not to
     /// follow the window: a picture of the same size on every screen.
     pub pixels: Option<(u32, u32)>,
@@ -121,6 +124,7 @@ impl Default for Start {
             hold_exposure: false,
             driven: false,
             hide_aircraft: false,
+            buildings: true,
             pixels: None,
             overdraw: false,
             pad: false,
@@ -226,6 +230,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
+            "buildings" if value == "none" => start.buildings = false,
+            "buildings" => return Err(format!("buildings={value}: none")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);

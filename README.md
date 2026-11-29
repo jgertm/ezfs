@@ -1248,7 +1248,51 @@ What these measure, simplified:
 `bazelisk run //gallery:bench_worker -- --sizes picture` times the
 gallery's size alone, and `--extra ...` adds settings to every scene's
 own: `--extra 'clouds=&marine=none'` times the scenes without their clouds, so
-that what the clouds cost is the difference.
+that what the clouds cost is the difference, and `--extra buildings=none`
+the scenes without the ordinary buildings (the ground's light then
+carries theirs, as before there were any).
+
+Each run says where its time went: the median GPU time of each pass
+(`pass_gpu_ms`, from the timestamps the frame's total is taken from)
+and of each step of the page's own work in a frame (`cpu_laps_ms`,
+`flightsimCpuLaps`, the renderer's steps as `render: ...` within
+`render: view`). Read `cpu_ms` before `gpu_ms`: a page slower than its
+GPU leaves the GPU idle between frames, and an idle GPU's clocks fall,
+so that its times grow too. On 2026-11-28 every scene took 27 to 36 ms
+of the page's time, the roadway lights' flux integrated anew for each
+light and each frame (`lights::roadway_flux`, now worked out once), and
+`lake-tahoe`, with nothing of it in sight, measured 10.6 ms of GPU
+where it takes 3.8.
+
+**The buildings' cost** on the bench worker's RTX 3060 at 1280 by 720,
+2026-11-29, the median of 300 frames, the same build with and without
+`buildings=none`, back to back on one worker (and against `main` at
+`ba287768`, before there were buildings, within 0.06 ms of the
+without):
+
+| scene | without, ms | with, ms | the buildings, ms | of the picture |
+|---|---|---|---|---|
+| apple-park | 7.58 | 10.05 | 2.47, over the 1.5 ms target | 32% |
+| cow-palace | 5.65 | 7.12 | 1.47 | 17% |
+| kpao-final | 8.07 | 8.68 | 0.61 | 4% |
+| kpao-final-night | 7.00 | 7.24 | 0.24 | |
+| downtown-san-francisco | 10.70 | 10.74 | 0.04 | 5% |
+| downtown-san-francisco-night | 11.84 | 11.34 | -0.50 | |
+| lake-tahoe | 3.88 | 3.89 | 0.01 | 0 |
+
+Downtown's buildings cost nothing, or less, since they hide the ground
+they stand on. At 1920 by 1080 Apple Park's cost 4.08 ms and the Cow
+Palace's 2.80: about 1.2 and 0.4 ms whatever the size, the vertices of
+their 570,000 and 380,000 triangles and the many small ones shaded in
+blocks of four pixels, and the rest the shading of the buildings'
+pixels. Drawing them before the terrain took 0.2 to 0.8 ms off; not
+working out a material's surface under a building's own took nothing.
+Apple Park is over the target of 1.5 ms a scene for the buildings,
+accepted for now: about 1.2 ms of it is level 14's rows of houses seen
+from 1 to 3 km (their triangles, and those shaded four pixels at a
+time) and about 1.3 ms the buildings' shading; fewer triangles at
+level 14 and a cheaper shader for buildings are the work to bring it
+under.
 
 **The clouds' cost.** Budgeted at about 3 ms on the worker's RTX 3060 at
 1280 by 720 for a sky of cumulus, everything the clouds add counted:
@@ -4870,7 +4914,12 @@ gallery scenes: `bridges-101-embarcadero` and `bridges-creek`.
 Every city's ordinary buildings, by rule, from data (`building/`,
 `surveyor/src/buildings.rs`, `modeller/src/buildings.rs`,
 `building/defs.bzl`). The named landmarks stand for themselves; these are
-everything else, drawn with the bridges in their one draw. For now four
+everything else, held with the bridges in their arena and drawn, their
+tiles first in its run, in a draw of their own before the terrain, so
+that the ground under them is not shaded (`Draw::Buildings`; a part's
+cover of a pixel, widened or fading, is which of its samples it
+covers, alpha to coverage, there being nothing behind yet to blend
+over). For now four
 level-10 tiles: San Francisco (327, 726 and 727) and the peninsula from
 Palo Alto to Cupertino (329, 724 and 725), 487,000 buildings.
 
@@ -5007,11 +5056,23 @@ that its lit windows send out, as diffuse sources (`π L A`), what the
 land's light gives its buildings: 0.14 in San Francisco's block, 0.19,
 0.26 and 0.28 in the others. The land's light is about a fifth of what
 the standards would light every window with, a third of them lit. So in
-San Francisco a lit office window is 7.2 cd/m², a home's 1.4; seen from
-further than its panes resolve (a pane 2 m wide is two pixels at 670 m,
-a bay of 3 m one at 2 km), a wall is its mean, the lit share (0.35) and
-the glass's share (0.39 for an office) of that: 0.98 cd/m², under the
-2.8 cd/m² the same lumens have as points over the ground. Within 8 km
+San Francisco a lit office window is 7.2 cd/m², a home's 1.4. Near,
+where a window's cell (a storey by a 3 m bay) is four pixels across or
+more, the panes are drawn, each lit or dark by `noise` of the building,
+the storey and the bay. Farther, the lit windows are points, as the
+land's light is (`building_windows`, render/shaders/landmark.wgsl): each
+lit window a blur 0.6 pixels wide carrying all its pane's light, the
+same windows that are lit when the panes resolve, between four pixels
+and two both in proportion; farther still, cells of 2^k storeys by 2^k
+bays, each a point at a place and of a weight its hash gives, an
+exponential draw whose mean is its windows times the lit share, the
+octave whose cells are two pixels across. So a city's walls at night
+are a scatter of lit windows and dark wall, not a glow, and over a wall
+the mean is still the lit share (0.35) and the glass's share (0.39 for
+an office) of a lit window: 0.98 cd/m², under the 2.8 cd/m² the same
+lumens have as points over the ground. A point near a wall's edge may
+fall off the wall, and is lost; one near the top may be of a storey
+the wall does not have. Within 8 km
 of the camera, fading out by 12 km, the windows send it out and the
 ground's points leave it out where the page draws buildings
 (`road::grid::BUILDINGS_WORD`); beyond, the ground's points carry it as

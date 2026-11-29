@@ -62,6 +62,11 @@ pub struct Lights {
     set_cells: Vec<index::Cell>,
     /// Sets on their way.
     in_flight: usize,
+    /// Where each light of `placed` is drawn, put on the ground as it was
+    /// when the terrain's tiles had made `grounded_at` changes
+    /// (`terrain::Tiles::changes`): the same until they make another.
+    drawn: Vec<DVec3>,
+    grounded_at: Option<u64>,
     /// The roadway lights of landmarks that have arrived and are not yet
     /// in the renderer, by the landmark's number in the list: they light
     /// its deck.
@@ -133,27 +138,45 @@ impl Lights {
 
     /// The lights in sight from `eye` at `utc`, on the ground `ground`
     /// gives the height of (latitude and longitude, rad, to height
-    /// above the ellipsoid, m).
-    pub fn lamps(&self, ground: &dyn Fn(f64, f64) -> f64, eye: DVec3, utc: f64, out: &mut Vec<Lamp>) {
+    /// above the ellipsoid, m), which has been the same since the
+    /// terrain's tiles made `changes` changes. Each light that stands on
+    /// the ground is put on it again only when that has changed, or it
+    /// has just arrived: the bay area's 2,562 took 1.5 ms a frame on the
+    /// bench worker otherwise (2026-11-28). `laps` times the steps.
+    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, eye: DVec3, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
+        if self.grounded_at != Some(changes) || self.drawn.len() != self.placed.len() {
+            self.drawn = self
+                .placed
+                .iter()
+                .map(|light| {
+                    if light.ground {
+                        let g = geodesy::from_ecef(light.at);
+                        geodesy::to_ecef(geodesy::Geodetic { height: ground(light.lat, light.lon) + light.mount, ..g })
+                    } else {
+                        light.at
+                    }
+                })
+                .collect();
+            self.grounded_at = Some(changes);
+        }
+        laps.lap("lamps: grounded");
         // The groups that may hold a light near enough, and their lights
         // in the order they arrived in.
         let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, eye, focal: 1.0 };
         let filing = index::Filing { cells: &self.cells, filed: &self.filed };
         let chosen = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default());
+        laps.lap("lamps: traverse");
         let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).collect();
         near.sort_unstable_by_key(|&n| self.placed[n as usize].order);
-        for light in near.into_iter().map(|n| &self.placed[n as usize]) {
+        laps.lap("lamps: sorted");
+        for n in near {
+            let light = &self.placed[n as usize];
             if (light.at - eye).length_squared() > FARTHEST * FARTHEST {
                 continue;
             }
-            let position = if light.ground {
-                let g = geodesy::from_ecef(light.at);
-                geodesy::to_ecef(geodesy::Geodetic { height: ground(light.lat, light.lon) + light.mount, ..g })
-            } else {
-                light.at
-            };
-            push(out, &light.fixture, position, light.axes, light.phase, eye, utc);
+            push(out, &light.fixture, self.drawn[n as usize], light.axes, light.phase, eye, utc);
         }
+        laps.lap("lamps: seen");
     }
 }
 

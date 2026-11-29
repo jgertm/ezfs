@@ -221,7 +221,7 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
         tallest = tallest.max(part.height + part.rise);
         parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part, tile.window_scale) });
     }
-    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS }
+    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS, buildings: true }
 }
 
 /// What the shader knows of a building: its albedos as its kind's varied

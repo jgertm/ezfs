@@ -660,11 +660,16 @@ fn roadway_shape(gamma: f64) -> f64 {
 }
 
 /// The lumens `roadway_shape` sends, per cd of its peak: its integral
-/// over the lower hemisphere, 2π ∫ shape(γ) sin γ dγ.
+/// over the lower hemisphere, 2π ∫ shape(γ) sin γ dγ. Worked out once:
+/// every roadway light divides by it twice a frame, and worked out each
+/// time it was 36 ms a frame for the bay area's 591 (2026-11-28).
 pub fn roadway_flux() -> f64 {
-    let n = 2000;
-    let d = (PI / 2.0) / n as f64;
-    (0..n).map(|i| (i as f64 + 0.5) * d).map(|g| 2.0 * PI * roadway_shape(g) * g.sin() * d).sum()
+    static FLUX: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *FLUX.get_or_init(|| {
+        let n = 2000;
+        let d = (PI / 2.0) / n as f64;
+        (0..n).map(|i| (i as f64 + 0.5) * d).map(|g| 2.0 * PI * roadway_shape(g) * g.sin() * d).sum()
+    })
 }
 
 /// An aircraft's position light, at an azimuth `az` left of dead ahead

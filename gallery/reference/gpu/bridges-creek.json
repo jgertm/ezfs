@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1363850,
-  "draw_calls": 219,
+  "triangles": 1360069,
+  "draw_calls": 221,
   "memory_mib": 252,
   "bytes_written": 157861896,
   "overdraw": 1.843,
-  "fragment_operations": 9495155564,
-  "shadow_triangles": 66000,
-  "shadow_draw_calls": 7,
+  "fragment_operations": 9496240287,
+  "shadow_triangles": 62219,
+  "shadow_draw_calls": 9,
   "passes": [
     {
       "name": "sky view",
@@ -51,14 +51,14 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 4099,
+      "triangles": 318,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 1,
+      "draw_calls": 2,
       "triangles": 5332,
       "pixels": 4194304,
       "samples": 1,
@@ -66,7 +66,7 @@
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 1,
+      "draw_calls": 2,
       "triangles": 54937,
       "pixels": 4194304,
       "samples": 1,
@@ -248,6 +248,14 @@
       "coverage": null
     },
     {
+      "name": "buildings",
+      "pass": "scene",
+      "operations": 1946,
+      "texture_reads": 12,
+      "coverage": 0.0,
+      "work": 1490.0
+    },
+    {
       "name": "terrain",
       "pass": "scene",
       "operations": 5297,
@@ -290,10 +298,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1698,
+      "operations": 1947,
       "texture_reads": 12,
       "coverage": 0.011,
-      "work": 1820.0
+      "work": 1927.0
     },
     {
       "name": "lights",
@@ -330,8 +338,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.52,
-      "screen_gpu_ms": 11.26,
+      "gpu_ms": 6.51,
+      "screen_gpu_ms": 11.24,
       "screen": [
         1920,
         1080
@@ -341,8 +349,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.52,
-      "screen_gpu_ms": 11.25,
+      "gpu_ms": 6.51,
+      "screen_gpu_ms": 11.23,
       "screen": [
         1920,
         1080
