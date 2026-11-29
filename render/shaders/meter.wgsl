@@ -40,7 +40,8 @@ fn bytes(log2_value: f32) -> vec2f {
 fn world(at: vec2i, highlights: bool) -> f32 {
     let c = clouds_at(at);
     let m = textureLoad(scene_distance, at, 0);
-    let seen = select(m.g, max(m.g - m.b - max(m.a - 1.0, 0.0), 0.0), highlights);
+    // The glare beyond the lights' own quads, at its mean (composite.wgsl).
+    let seen = select(m.g + glare_at(at).a, max(m.g - m.b - max(m.a - 1.0, 0.0), 0.0), highlights);
     return seen * c.a + dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
 }
 
@@ -48,7 +49,7 @@ fn world(at: vec2i, highlights: bool) -> f32 {
 // veils and the ground the aircraft's own lights light, with the clouds'
 // transmittance over it.
 fn veiled(at: vec2i) -> f32 {
-    return textureLoad(scene_distance, at, 0).b * clouds_at(at).a;
+    return (textureLoad(scene_distance, at, 0).b + glare_at(at).a) * clouds_at(at).a;
 }
 
 @fragment
@@ -136,6 +137,12 @@ fn highlight() -> vec4f {
     }
     let lit = log2(max(lights / 49.0, 1e-12)) - log2(frame.exposure.x);
     return vec4f(bytes(sum / f32(HIGHLIGHT_POINTS)), bytes(lit));
+}
+
+// Whether the lights' glare was drawn this frame: not where no light's
+// could be seen (`glare_drawn`, composite.wgsl; the frame's uniform).
+fn glare_drawn() -> bool {
+    return frame.glare_weights[0].x > 0.5;
 }
 
 // Whether the clouds were drawn this frame: not for a clear sky

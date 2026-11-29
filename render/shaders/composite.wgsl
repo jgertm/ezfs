@@ -8,6 +8,37 @@
 @group(1) @binding(0) var scene: texture_2d<f32>;
 // The clouds, packed: render/shaders/cloud_resolve.wgsl, `pack`.
 @group(1) @binding(2) var clouds_packed: texture_2d<u32>;
+// The lights' glare beyond their own quads, half the picture's size
+// (glare.wgsl, render/src/glare.rs): exposed, and in alpha its mean
+// over the lights' flashes, for the meter.
+@group(1) @binding(3) var glare: texture_2d<f32>;
+
+// The glare at a pixel: its sum, which is over the picture at 2 pixels a
+// texel, by the cubic B-spline through its texels, as glare.wgsl's
+// `bspline` reads a level (`glare::bspline`); none where it was not
+// drawn (`glare_drawn`).
+fn glare_at(pixel: vec2i) -> vec4f {
+    if !glare_drawn() {
+        return vec4f(0.0);
+    }
+    let u = (vec2f(pixel) + 0.5) / 2.0 - 0.5;
+    let i = vec2i(floor(u));
+    let f = u - vec2f(i);
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let wx = vec4f((1.0 - f.x) * (1.0 - f.x) * (1.0 - f.x), 3.0 * f3.x - 6.0 * f2.x + 4.0, -3.0 * f3.x + 3.0 * f2.x + 3.0 * f.x + 1.0, f3.x) / 6.0;
+    let wy = vec4f((1.0 - f.y) * (1.0 - f.y) * (1.0 - f.y), 3.0 * f3.y - 6.0 * f2.y + 4.0, -3.0 * f3.y + 3.0 * f2.y + 3.0 * f.y + 1.0, f3.y) / 6.0;
+    let last = vec2i(textureDimensions(glare)) - 1;
+    var sum = vec4f(0.0);
+    for (var b = 0; b < 4; b++) {
+        var row = vec4f(0.0);
+        for (var a = 0; a < 4; a++) {
+            row += wx[a] * textureLoad(glare, clamp(i + vec2i(a - 1, b - 1), vec2i(0), last), 0);
+        }
+        sum += wy[b] * row;
+    }
+    return sum;
+}
 
 // The clouds at a pixel of the picture: the light they add, exposed,
 // and their transmittance.
@@ -28,7 +59,10 @@ fn laid_over(stored: vec3f, c: vec4f) -> vec3f {
     return stored / (1.0 - m) * c.a + c.rgb;
 }
 
-// The scene's exposed light at a pixel with the clouds over it.
+// The scene's exposed light at a pixel with the lights' glare in it and
+// the clouds over it: the glare is laid under the clouds as each light's
+// own quad is, in the scene.
 fn composited(pixel: vec2i) -> vec3f {
-    return laid_over(textureLoad(scene, pixel, 0).rgb, clouds_at(pixel));
+    let c = clouds_at(pixel);
+    return laid_over(textureLoad(scene, pixel, 0).rgb, c) + glare_at(pixel).rgb * c.a;
 }

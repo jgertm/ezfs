@@ -3385,8 +3385,8 @@ hidden in the code: the module named says the same.
     the light they shed, which is right for full cutoff heads seen
     from above and wrong for an eye below them, on the ground or
     flying lower than the heads. Their glare is CIE 146's for one eye
-    of 25, the same for every viewer, and is hidden where the light is: a light behind a nearer edge has
-    its glare cut there too. A light in haze has no halo of its own
+    of 25, the same for every viewer, and is hidden where the light is,
+    not where its veil falls: a veil is in the eye. A light in haze has no halo of its own
     scattered light. Flashes are drawn by Blondel and Rey for at least
     0.1 s (`lights::fixture`).
   - *The land's points* are a statistical pattern on the noise lattice,
@@ -5138,14 +5138,42 @@ on each approach. The light piers, sequenced flashers, touchdown-zone
 and runway centreline fixtures, and the high-intensity beam patterns
 remain simplified. [FAA Order JO 6850.2C, chapter 2](https://www.faa.gov/documentLibrary/media/Order/FAA_Order_6850.2C.pdf).
 
-Its 1,259 lights drawn at night cover the picture sixteen times over
-from the 28R final (`ksfo-final-night`, not in the gallery: over the
-overdraw budget, 3.2). Each light's glare is drawn as far as CIE 146's
-disability glare stays above a hundredth of white, which in the dark is
-wide, and the lights' quads overlap where hundreds stand in a few
-degrees. Drawing the glare once for the picture, not light by light,
-is to be done. By day the final costs the RTX 3060 10.2 ms at 1280 by
-720, the pavement 8.7% of the picture.
+Its 1,259 lights drawn at night once covered the picture sixteen times
+over from the 28R final, each light's glare drawn by a quad of its own.
+The glare is now drawn once for the picture (render/src/glare.rs):
+
+- *Two parts.* Within 10 pixels of a light, its own quad draws CIE 146's
+  kernel less what the second part draws there. Beyond, every light
+  not hidden is added, as a bilinear splat, to a target half the
+  picture's size over a field half as wide and tall again, so that a
+  light outside the picture veils it too; six passes halve it with the
+  binomial filter of 8 a side; one pass sums the levels, read by a
+  cubic B-spline, each by a weight fitted for the pixel's angle to the
+  kernel, which the tone curve and the meter read. Its cost does not
+  grow with the number of lights.
+- *Held to the kernel* on the CPU, texel for texel as the shaders draw
+  it (`glare::tests`): the levels' mean to 2.6% from 8 pixels to 120,
+  a ring about any one light to 4.3%, any one pixel to 8.1%, as where a
+  light falls on the levels' texels changes how they draw it; all of it
+  within 160 pixels to 0.6%.
+- *What differs from drawing a quad a light.* The veil is no longer cut
+  where each light's fell to a hundredth of white, nor at 160 pixels,
+  nor hidden by what is in front of its light's surroundings: the many
+  faint veils of a city's lights add up, and a light a few metres from
+  the eye veils the whole picture. The night scenes without a light
+  near the eye are as they were, the mean within 0.11 levels
+  (`kpao-final-night`, `downtown-san-francisco-night`, `bay-low-moon`);
+  `kpao-runway-night`, its wing-tip lights a few metres away, is 9
+  levels brighter, `kpao-short-final-night` 4 darker, its eye adapted
+  to the veil across the ground, and `bay-moonlight` 3 darker.
+- *Run only where it can be seen*: where the brightest light's glare at
+  8 pixels is under a 4096th of the exposure's white, the passes are
+  not run (`glare::drawn`), by day mostly. The bound leaves out the
+  haze and the clouds, so in cloud by day they run where nothing of
+  the glare is seen.
+
+`ksfo-final-night` is in the gallery. By day the final costs the RTX
+3060 10.2 ms at 1280 by 720, the pavement 8.7% of the picture.
 
 **How an airport is surveyed.** Each file of the survey is sorted into
 the airport's grid of half-metre cells by a build step of its own

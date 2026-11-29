@@ -36,7 +36,9 @@ struct LampIn {
 
 struct VsOut {
     @builtin(position) clip: vec4f,
-    // Where in the quad, in pixels from its centre.
+    // Where in the quad, in pixels from its centre; for the splat, in
+    // texels of the glare's first level (`GLARE_SPLAT`), the light's
+    // place there.
     @location(0) offset: vec2f,
     // The luminance at the blur's centre, cd/m², and the blur's standard
     // deviation, pixels.
@@ -51,7 +53,16 @@ struct VsOut {
     @location(6) glare: f32,
     // Its mean illuminance at the eye, lx, for the meter.
     @location(7) mean: f32,
+    // For the splat: the pixel the light is at, and log2 of how far in
+    // front of the camera it is, brought towards it, m.
+    @location(8) @interpolate(flat) seen_at: vec3f,
 }
+
+#if GLARE_SPLAT
+// The scene's distance, resolved (`distance_out`, common.wgsl): what
+// hides a light from the splat, as the scene's depth hides its quad.
+@group(1) @binding(4) var scene_distance: texture_2d<f32>;
+#endif
 
 // The least blur, pixels: a star's (stars.wgsl).
 const LAMP_SIGMA = 0.7;
@@ -75,18 +86,40 @@ fn veil(theta: f32) -> f32 {
     let t = max(theta, GLARE_INNER);
     return 10.0 / (t * t * t) + (5.0 / (t * t) + 0.1 * GLARE_PIGMENT / t) * GLARE_AGE + 0.0025 * GLARE_PIGMENT;
 }
-// How faint the glare is drawn to: a share of the luminance of white
-// under the light where the camera is (`camera_incident`), and the
-// widest it is drawn, pixels. It fades out over the last quarter of its
-// reach, which is where it is that faint, unless the light is so bright
-// that the widest is reached. The exposure is never brighter than that
-// white makes white (render/src/metering.rs, ISO 2720's floor), so the
-// glare is drawn about as far as a hundredth of the picture's white, or
-// farther.
-// Not the exposure itself: the meter reads the glare, and a reach that
-// followed the exposure the meter sets could chase it for ever.
-const GLARE_FAINTEST = 0.01;
-const GLARE_REACH = 160.0;
+// The glare is drawn in two parts (render/src/glare.rs): within
+// GLARE_NEAR pixels of a light, by its own quad, the kernel less what the
+// glare's pyramid draws there, faded out from GLARE_NEAR_FADE; beyond,
+// by the pyramid, at a cost that does not grow with the number of
+// lights. `glare::NEAR` and `glare::NEAR_FADE`.
+const GLARE_NEAR = 10.0;
+const GLARE_NEAR_FADE = 8.0;
+
+// What the pyramid draws of a light of 1 lx `r` pixels from it, within
+// GLARE_NEAR: the frame's table of it at radii of half a pixel.
+fn glare_far(r: f32) -> f32 {
+    let u = min(r * 2.0, 22.999);
+    let i = u32(floor(u));
+    let f = u - f32(i);
+    let a = frame.glare_near[i / 4u][i % 4u];
+    let b = frame.glare_near[(i + 1u) / 4u][(i + 1u) % 4u];
+    return mix(a, b, f);
+}
+
+// The near part of the kernel at `r` pixels: `glare::near`.
+fn glare_near(r: f32, pixel_degrees: f32) -> f32 {
+    return max(veil(r * pixel_degrees) - glare_far(r), 0.0) * (1.0 - smoothstep(GLARE_NEAR_FADE, GLARE_NEAR, r));
+}
+
+// The splat into the first level of the glare's pyramid, which is half
+// the picture's size: a quad of a texel each way about the light, each
+// texel taking its share of it bilinearly. `glare::FIRST`.
+const GLARE_FIRST = 2.0;
+// The glare's levels are over a field half as wide and half as tall again
+// as the picture, the picture in its middle: `GLARE_FIELD` in
+// render/src/gpu.rs, whose sizes are the picture's times 3/4 at the
+// first level, rounded down.
+// What the splat is scaled by: glare.wgsl's GLARE_SPLAT_SCALE.
+const GLARE_SPLAT_SCALE = 1.0 / 1024.0;
 
 fn luminance_of(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
@@ -94,7 +127,7 @@ fn luminance_of(c: vec3f) -> f32 {
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
-    let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0);
+    let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0, vec3f(0.0));
     let corners = array(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
     let distance = length(lamp.offset);
     if distance < 0.05 {
@@ -151,29 +184,80 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     // A Gaussian blur gathers 2π σ² pixels' worth of its peak.
     let peak = illuminance / (2.0 * PI * sigma * sigma * frame.viewport.z);
 
-    // How far the glare is drawn: to where it is GLARE_FAINTEST of white.
+    // The quad reaches as far as the blur and the near part of the glare.
     let pixel_degrees = degrees(pixel_angle);
-    let faintest = GLARE_FAINTEST * camera_incident() / PI;
-    // Where 5 / θ², the term that rules beyond a degree, falls to it.
-    let glare = sqrt(5.0 * GLARE_AGE * share * max(luminance_of(illuminance), mean_illuminance) / faintest) / pixel_degrees;
-    let reach = clamp(max(3.0 * sigma, glare), 3.0 * sigma, max(GLARE_REACH, 3.0 * sigma));
-
+    let reach = max(3.0 * sigma, GLARE_NEAR);
     // Brought towards the camera: half a metre and a hundredth of the
     // distance, never more than half of it.
     let pulled = lamp.offset * (1.0 - min(0.5 + 0.01 * distance, 0.5 * distance) / distance);
     clip = frame.view_proj * vec4f(pulled, 1.0);
+#if GLARE_SPLAT
+    // A texel each way of the first level about the light, whose place
+    // there the fragments are weighed by. The level is over a field
+    // wider than the picture (`GLARE_FIELD`), so that a light outside it
+    // veils it too: the picture in its middle, at GLARE_FIRST pixels a
+    // texel.
+    let seen_at = vec3f(pixel, log2(max(clip.w, 1e-3)));
+    let field = floor(frame.viewport.xy * 3.0 / 4.0);
+    let at = pixel / GLARE_FIRST + 0.5 * (field - frame.viewport.xy / GLARE_FIRST);
+    let corner = at + corners[index];
+    clip = vec4f(corner.x / field.x * 2.0 - 1.0, 1.0 - corner.y / field.y * 2.0, 0.0, 1.0);
+    return VsOut(clip, at, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen_at);
+#else
     let offset = corners[index] * reach;
     clip = vec4f(clip.xy + offset * 2.0 / frame.viewport.xy * clip.w, clip.zw);
-    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance);
+    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, vec3f(0.0));
+#endif
 }
 
+#if GLARE_SPLAT
+// A texel of the glare's first level takes the light's illuminance times
+// its share for the glare, exposed, by how near its centre is to the
+// light, (1 - |dx|)(1 - |dy|) texels: a bilinear splat, all of it among
+// the four texels about the light. Its mean over its flashes, for the
+// meter, in alpha. Not where the scene is nearer than the light.
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4f {
+    let d = abs(in.clip.xy - in.offset);
+    let share = max(1.0 - d.x, 0.0) * max(1.0 - d.y, 0.0);
+    // Outside the picture nothing is known of what is in front of it.
+    // Inside, the farthest of the 3 by 3 pixels about it: the distance is
+    // resolved, its samples' mean, and a light at the edge of what holds
+    // it is seen in some of its samples, as its core is.
+    let inside = all(in.seen_at.xy >= vec2f(0.0)) && all(in.seen_at.xy < frame.viewport.xy);
+    var scene = 1e9;
+    if inside {
+        scene = -1e9;
+        let last = vec2i(frame.viewport.xy) - 1;
+        for (var j = -1; j <= 1; j++) {
+            for (var i = -1; i <= 1; i++) {
+                let p = clamp(vec2i(in.seen_at.xy) + vec2i(i, j), vec2i(0), last);
+                scene = max(scene, textureLoad(scene_distance, p, 0).r);
+            }
+        }
+    }
+    if share <= 0.0 || in.seen_at.z > scene + 0.002 {
+        discard;
+    }
+    // In 16-bit floats, which add: scaled by GLARE_SPLAT_SCALE, which
+    // the sum takes back (glare.wgsl), so that a light a metre from the
+    // eye is held, and only glare too faint to see falls below the
+    // floats' normal range.
+    let held = 60000.0;
+    let light = min(in.illuminance * in.glare * frame.exposure.x * GLARE_SPLAT_SCALE, vec3f(held));
+    let mean = min(in.mean * in.glare * frame.exposure.x * GLARE_SPLAT_SCALE, held);
+    return vec4f(light, mean) * share;
+}
+#else
 @fragment
 fn fs(in: VsOut) -> FsOut {
     let r2 = dot(in.offset, in.offset);
     let blur = exp(-r2 / (2.0 * in.sigma * in.sigma));
     let core = in.peak * blur;
     let r = sqrt(r2);
-    let spread = in.glare * veil(r * in.pixel_degrees) * (1.0 - smoothstep(0.75 * in.reach, in.reach, r));
+    // The near part of the glare (`glare_near`); the far part is the
+    // pyramid's, which the tone curve adds (composite.wgsl).
+    let spread = in.glare * glare_near(r, in.pixel_degrees);
     let glare = in.illuminance * spread;
     // The same of its mean, for the meter: the core's blur gathers
     // 2π σ² pixels' worth of its peak (`vs`); and its veil apart.
@@ -181,3 +265,4 @@ fn fs(in: VsOut) -> FsOut {
     let mean = in.mean * blur / (2.0 * PI * in.sigma * in.sigma * frame.viewport.z) + veil_mean;
     return fs_out_light(core + glare, mean, veil_mean);
 }
+#endif

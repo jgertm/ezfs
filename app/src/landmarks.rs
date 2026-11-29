@@ -273,14 +273,21 @@ impl Landmarks {
                     continue;
                 }
                 let want = entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius)));
+                // A level that has arrived without this block leaves it
+                // out: what pavement there is there is too thin to draw.
+                if self.paved.contains_key(&(n, want)) && !at.iter().any(|&(l, _)| l == want) {
+                    continue;
+                }
                 let drawn = at
                     .iter()
                     .copied()
                     .min_by_key(|&(l, _)| if l >= want { (0, l - want) } else { (1, want - l) })
                     .expect("a tile of a loaded level");
-                if drawn.0 != want {
+                // Until the level wanted arrives, or for good if it
+                // cannot be had, the nearest that has.
+                if drawn.0 != want && entry.levels[want].pavement.is_some() && !self.failed.contains(&(n, want)) {
                     out.complete = false;
-                    if entry.levels[want].pavement.is_some() && !self.failed.contains(&(n, want)) && !out.fetch.contains(&(n, want)) {
+                    if !out.fetch.contains(&(n, want)) {
                         out.fetch.push((n, want));
                     }
                 }

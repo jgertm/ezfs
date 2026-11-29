@@ -157,6 +157,17 @@ enum Target {
     CloudHistory,
     /// The scene's log-average luminance, in one pixel.
     Meter,
+    /// The lights' glare (`glare`): the splat and the levels of its
+    /// pyramid, the first half the picture's size, each half the one
+    /// before; and their sum, half the picture's size.
+    Glare0,
+    Glare1,
+    Glare2,
+    Glare3,
+    Glare4,
+    Glare5,
+    Glare6,
+    GlareSum,
     /// The canvas. The browser owns it, so it is not among `TARGETS`.
     Surface,
 }
@@ -174,8 +185,11 @@ struct TargetDesc {
     /// passes draw into a layer at a time.
     layers: u32,
     /// Divides the surface's size, for a target the size of the
-    /// surface: 2 for one at half the picture's size.
+    /// surface: 2 for one at half the picture's size; after it is
+    /// multiplied by `multiplier`, for one that reaches beyond the
+    /// picture (`GLARE_FIELD`).
     divisor: u32,
+    multiplier: u32,
     /// Whether a later pass reads it as a texture.
     read: bool,
 }
@@ -217,6 +231,7 @@ const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetD
         size: Some(size),
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     }
 }
@@ -263,7 +278,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 23] = [
+const TARGETS: [TargetDesc; 31] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -281,6 +296,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: Some(HEIGHTFIELD_TABLE_TEXELS),
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     table(Target::SunShadow, "sun shadow", HEIGHTFIELD_TEXELS),
@@ -292,6 +308,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: Some((AIRCRAFT_SHADOW_SIZE, AIRCRAFT_SHADOW_SIZE)),
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     TargetDesc {
@@ -302,6 +319,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: Some(CASCADE_TEXELS),
         layers: shadow::CASCADES as u32,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     TargetDesc {
@@ -312,6 +330,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: Some(CASCADE_TEXELS),
         layers: shadow::CASCADES as u32,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     TargetDesc {
@@ -322,6 +341,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: false,
     },
     TargetDesc {
@@ -332,6 +352,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: false,
     },
     TargetDesc {
@@ -342,6 +363,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     // log2 of metres in 16-bit floats: to 0.07% of the distance; and the
@@ -355,6 +377,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: false,
     },
     TargetDesc {
@@ -365,6 +388,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     // Each layer's cover, 0 to 1, in 16-bit floats: to a thousandth.
@@ -386,6 +410,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 4,
+        multiplier: 1,
         read: true,
     },
     TargetDesc {
@@ -396,6 +421,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     TargetDesc {
@@ -406,6 +432,7 @@ const TARGETS: [TargetDesc; 23] = [
         size: None,
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
     // Bytes. Chosen when WebGL2, since removed, had to read it back too;
@@ -419,9 +446,45 @@ const TARGETS: [TargetDesc; 23] = [
         size: Some((2, 1)),
         layers: 1,
         divisor: 1,
+        multiplier: 1,
         read: true,
     },
+    // The glare's light, exposed, and its mean for the meter, in 16-bit
+    // floats (lights.wgsl, `GLARE_SPLAT`; glare.wgsl).
+    glare_target(Target::Glare0, "glare 0", 2),
+    glare_target(Target::Glare1, "glare 1", 4),
+    glare_target(Target::Glare2, "glare 2", 8),
+    glare_target(Target::Glare3, "glare 3", 16),
+    glare_target(Target::Glare4, "glare 4", 32),
+    glare_target(Target::Glare5, "glare 5", 64),
+    glare_target(Target::Glare6, "glare 6", 128),
+    // The sum over the picture alone, 16-bit, held to what that holds.
+    TargetDesc { target: Target::GlareSum, label: "glare sum", format: wgpu::TextureFormat::Rgba16Float, samples: 1, size: None, layers: 1, divisor: 2, multiplier: 1, read: true },
 ];
+
+/// How much wider and taller than the picture the field the glare is
+/// drawn over is, as a fraction: a quarter of the picture beyond each
+/// edge, so that a light outside the picture veils it as one inside
+/// does, as far as the glare reaches (`glare::REACH`, 160 pixels of the
+/// 320 a quarter of 1280 is, and of 180 of 720). glare.wgsl and
+/// lights.wgsl's `GLARE_FIELD`.
+const GLARE_FIELD: (u32, u32) = (3, 2);
+
+/// A level of the glare's pyramid, or their sum: the glare's field
+/// (`GLARE_FIELD`) over `divisor`.
+const fn glare_target(target: Target, label: &'static str, divisor: u32) -> TargetDesc {
+    // The splat in 16-bit floats, which blend everywhere, scaled to keep
+    // in them (lights.wgsl). The levels average it over ever more texels,
+    // 4096 of the splat's at the sixth: in 16-bit floats a faint light's
+    // share falls below what they hold, and the wide veil of the many
+    // with it. They are 32-bit, drawn whole and unblended.
+    let format = if divisor == 2 { wgpu::TextureFormat::Rgba16Float } else { wgpu::TextureFormat::Rgba32Float };
+    TargetDesc { target, label, format, samples: 1, size: None, layers: 1, divisor: divisor * GLARE_FIELD.1, multiplier: GLARE_FIELD.0, read: true }
+}
+
+/// The levels of the glare's pyramid, first to last.
+const GLARE_LEVELS: [Target; crate::glare::LEVELS] =
+    [Target::Glare0, Target::Glare1, Target::Glare2, Target::Glare3, Target::Glare4, Target::Glare5, Target::Glare6];
 
 fn target_desc(target: Target) -> Option<&'static TargetDesc> {
     TARGETS.iter().find(|desc| desc.target == target)
@@ -435,10 +498,10 @@ fn target_format(target: Target, surface: wgpu::TextureFormat) -> (wgpu::Texture
 
 /// A target's size, pixels, when the surface is `width` by `height`.
 fn target_size(target: Target, width: u32, height: u32) -> (u32, u32) {
-    let divisor = target_desc(target).map_or(1, |desc| desc.divisor);
+    let (divisor, multiplier) = target_desc(target).map_or((1, 1), |desc| (desc.divisor, desc.multiplier));
     target_desc(target)
         .and_then(|desc| desc.size)
-        .unwrap_or(((width / divisor).max(1), (height / divisor).max(1)))
+        .unwrap_or(((width * multiplier / divisor).max(1), (height * multiplier / divisor).max(1)))
 }
 
 /// The bytes one sample of a format takes.
@@ -497,9 +560,19 @@ enum Draw {
     Clouds,
     /// The clouds, kept from frame to frame.
     CloudResolve,
+    /// The lights' glare (`glare`): each light's splat into the first
+    /// level of its pyramid, each halving, and the sum of the levels.
+    GlareSplat,
+    Glare1,
+    Glare2,
+    Glare3,
+    Glare4,
+    Glare5,
+    Glare6,
+    GlareSum,
 }
 
-const DRAWS: [Draw; 26] = [
+const DRAWS: [Draw; 34] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -526,9 +599,22 @@ const DRAWS: [Draw; 26] = [
     Draw::CloudWeather,
     Draw::Clouds,
     Draw::CloudResolve,
+    Draw::GlareSplat,
+    Draw::Glare1,
+    Draw::Glare2,
+    Draw::Glare3,
+    Draw::Glare4,
+    Draw::Glare5,
+    Draw::Glare6,
+    Draw::GlareSum,
 ];
 
 impl Draw {
+    /// The level of the glare's pyramid a halving makes.
+    fn glare_level(self) -> Option<usize> {
+        [Draw::Glare1, Draw::Glare2, Draw::Glare3, Draw::Glare4, Draw::Glare5, Draw::Glare6].iter().position(|&d| d == self).map(|n| n + 1)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Draw::Transmittance => "transmittance",
@@ -557,6 +643,14 @@ impl Draw {
             Draw::CloudWeather => "cloud weather",
             Draw::Clouds => "clouds",
             Draw::CloudResolve => "cloud resolve",
+            Draw::GlareSplat => "glare splat",
+            Draw::Glare1 => "glare 1",
+            Draw::Glare2 => "glare 2",
+            Draw::Glare3 => "glare 3",
+            Draw::Glare4 => "glare 4",
+            Draw::Glare5 => "glare 5",
+            Draw::Glare6 => "glare 6",
+            Draw::GlareSum => "glare sum",
         }
     }
 
@@ -588,6 +682,9 @@ impl Draw {
             Draw::CloudWeather => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_weather"],
             Draw::Clouds => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_march"],
             Draw::CloudResolve => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_resolve"],
+            Draw::GlareSplat => &["common", "atmosphere", "noise", "clouds", "lights"],
+            Draw::GlareSum => &["common", "atmosphere", "noise", "clouds", "glare"],
+            Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &["glare"],
         }
     }
 
@@ -605,6 +702,7 @@ impl Draw {
                 | Draw::Buildings
                 | Draw::Bridges
                 | Draw::Lights
+                | Draw::GlareSplat
                 | Draw::Stars
                 | Draw::AircraftShadow
                 | Draw::LandmarkShadow
@@ -623,6 +721,8 @@ impl Draw {
             // The bridges are landmarks drawn many at once.
             Draw::Bridges | Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
+            Draw::GlareSplat => &["GLARE_SPLAT"],
+            Draw::GlareSum => &["GLARE_SUM"],
             _ => &[],
         }
     }
@@ -742,7 +842,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 20] = [
+const PASSES: [Pass; 28] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -792,6 +892,18 @@ const PASSES: [Pass; 20] = [
         when: When::Always,
         layer: None,
     },
+    // The lights' glare beyond their own quads (`glare`): each light not
+    // hidden splatted into the first level of a pyramid, the pyramid
+    // halved, and the levels summed, at a cost that does not grow with
+    // how many lights there are.
+    table_pass("glare splat", &[Target::Glare0], &[Draw::GlareSplat], When::Always),
+    table_pass("glare 1", &[Target::Glare1], &[Draw::Glare1], When::Always),
+    table_pass("glare 2", &[Target::Glare2], &[Draw::Glare2], When::Always),
+    table_pass("glare 3", &[Target::Glare3], &[Draw::Glare3], When::Always),
+    table_pass("glare 4", &[Target::Glare4], &[Draw::Glare4], When::Always),
+    table_pass("glare 5", &[Target::Glare5], &[Draw::Glare5], When::Always),
+    table_pass("glare 6", &[Target::Glare6], &[Draw::Glare6], When::Always),
+    table_pass("glare sum", &[Target::GlareSum], &[Draw::GlareSum], When::Always),
     // The clouds in front of what the scene drew: a ray for each block
     // of 4 by 4 pixels, then every pixel, from the frames before where
     // it was not its turn; then kept for the next frame (`render`).
@@ -885,6 +997,8 @@ struct FrameUniform {
     spot_axis: [[f32; 4]; 2],
     spot_peak: [[f32; 4]; 2],
     city_light: [f32; 4],
+    glare_weights: [[f32; 4]; 2],
+    glare_near: [[f32; 4]; crate::glare::NEAR_ENTRIES / 4],
 }
 
 /// Mirrors `Atmosphere` in atmosphere.wgsl.
@@ -1048,6 +1162,9 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
     let planet_radius = ground.radius;
     let aerial = aerial_reach(ground.altitude, planet_radius);
     let pixel = 2.0 * tan / rows as f32;
+    // The glare's levels' weights and what they draw within each light's
+    // quad, for a pixel of this angle (`glare`).
+    let (glare_weights, glare_near) = crate::glare::uniform((pixel as f64).to_degrees());
     let celestial = view.celestial.to_cols_array_2d().map(|c| [c[0], c[1], c[2], 0.0]);
     let noise_origin = noise::Point::new(noise::volume(view.camera_pos, crate::waves::ORIGIN_CELL));
 
@@ -1095,6 +1212,8 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         spot_axis: std::array::from_fn(|n| view.spots.get(n).map_or([0.0, 0.0, 1.0, 1.0], |s| s.axis.extend(s.half).to_array())),
         spot_peak: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.peak.extend(0.0).to_array())),
         city_light: view.city_light.extend(0.0).to_array(),
+        glare_weights,
+        glare_near,
     }
 }
 
@@ -1162,6 +1281,12 @@ struct Layouts {
     /// The frame's group and the noise, for the clouds' shadows.
     sun_shadow: wgpu::PipelineLayout,
     cloud_shadow_group: wgpu::BindGroupLayout,
+    /// A level of the glare's pyramid, for the halving after it; the
+    /// clouds' frame group and the levels, for their sum.
+    glare: wgpu::PipelineLayout,
+    glare_group: wgpu::BindGroupLayout,
+    glare_sum: wgpu::PipelineLayout,
+    glare_sum_group: wgpu::BindGroupLayout,
     /// An empty group, for the tone curve's first.
     empty: wgpu::BindGroup,
 }
@@ -1180,6 +1305,8 @@ impl Layouts {
             [Group::CloudFrame, Group::Clouds] => &self.clouds,
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
+            [Group::Empty, Group::Glare] => &self.glare,
+            [Group::CloudFrame, Group::GlareSum] => &self.glare_sum,
             [Group::Frame] => &self.frame,
             groups => unreachable!("no layout of {groups:?}"),
         }
@@ -1207,6 +1334,10 @@ enum Group {
     Clouds,
     CloudResolve,
     CloudShadow,
+    /// A level of the glare's pyramid, for the halving after it; the
+    /// levels, for their sum.
+    Glare,
+    GlareSum,
     /// The frame's uniforms and the tables the clouds read, which leaves
     /// room for their own textures within the 16 a stage may have.
     CloudFrame,
@@ -1228,6 +1359,8 @@ impl Group {
             Group::CloudResolve => "cloud resolve",
             Group::CloudShadow => "cloud shadow",
             Group::CloudFrame => "cloud frame",
+            Group::Glare => "glare",
+            Group::GlareSum => "glare sum",
             Group::Empty => "empty",
         }
     }
@@ -1245,6 +1378,11 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Clouds => &[Group::CloudFrame, Group::Clouds],
         Draw::CloudResolve => &[Group::CloudFrame, Group::CloudResolve],
         Draw::SunShadow => &[Group::Frame, Group::CloudShadow],
+        // The splat reads the scene's distance as the meter does.
+        Draw::GlareSplat => &[Group::Frame, Group::Meter],
+        // The clouds' frame group, which leaves room for the levels.
+        Draw::GlareSum => &[Group::CloudFrame, Group::GlareSum],
+        Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
         _ => &[Group::Frame],
     }
 }
@@ -1354,8 +1492,11 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // The scene and the clouds, read texel for texel, and the
         // exposure the scene was stored with; the clouds packed in whole
         // numbers (cloud_march.wgsl).
-        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint)],
-        Group::Meter => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(4, float)],
+        // And the lights' glare (composite.wgsl).
+        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float)],
+        Group::Meter => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float)],
+        Group::Glare => vec![unfiltered_entry(0, float)],
+        Group::GlareSum => (1..7).map(|binding| unfiltered_entry(binding, float)).collect(),
         Group::Clouds => vec![
             unfiltered_entry(0, float),
             filtered_entry(CLOUD_LOW_BINDING, wgpu::TextureViewDimension::D3),
@@ -1555,7 +1696,7 @@ fn pipelines(
                 color: COUNT_BLEND,
                 alpha: COUNT_BLEND,
             })
-        } else if draw == Draw::Stars {
+        } else if matches!(draw, Draw::Stars | Draw::GlareSplat) {
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
@@ -1648,7 +1789,7 @@ fn pipelines(
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
             Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
-            Draw::Lights => vec![Some(lamp_layout)],
+            Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
         };
         // The model's surfaces are closed and seen from outside only, and
@@ -1779,6 +1920,10 @@ struct Targets {
     resolve_group: wgpu::BindGroup,
     /// The scene and the clouds as the meter reads them.
     meter_group: wgpu::BindGroup,
+    /// Each level of the glare's pyramid but the last, for the halving
+    /// after it; the levels, for their sum.
+    glare_groups: Vec<wgpu::BindGroup>,
+    glare_sum_group: wgpu::BindGroup,
 }
 
 fn targets(device: &wgpu::Device, layouts: &Layouts, config: &wgpu::SurfaceConfiguration, tone: &wgpu::Buffer, tables: &Tables, clouded: bool) -> Targets {
@@ -1824,12 +1969,22 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
                     resource: tone.as_entire_binding(),
                 },
                 texture(2, Target::Clouds),
+                texture(3, Target::GlareSum),
             ],
         }),
         meter_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meter"),
             layout: &layouts.meter_group,
-            entries: &[texture(2, Target::Clouds), texture(4, Target::SceneDistanceResolved)],
+            entries: &[texture(2, Target::Clouds), texture(3, Target::GlareSum), texture(4, Target::SceneDistanceResolved)],
+        }),
+        glare_groups: GLARE_LEVELS[..GLARE_LEVELS.len() - 1]
+            .iter()
+            .map(|&level| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }))
+            .collect(),
+        glare_sum_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glare sum"),
+            layout: &layouts.glare_sum_group,
+            entries: &GLARE_LEVELS[1..].iter().enumerate().map(|(n, &level)| texture(n as u32 + 1, level)).collect::<Vec<_>>(),
         }),
         held,
     }
@@ -3117,6 +3272,8 @@ impl Renderer {
         let cloud_frame_group = group(Group::CloudFrame);
         let cloud_resolve_group = group(Group::CloudResolve);
         let cloud_shadow_group = group(Group::CloudShadow);
+        let glare_group = group(Group::Glare);
+        let glare_sum_group = group(Group::GlareSum);
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
@@ -3145,6 +3302,10 @@ impl Renderer {
             clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
+            glare: layout("glare", &[Some(&empty_group), Some(&glare_group)]),
+            glare_sum: layout("glare sum", &[Some(&cloud_frame_group), Some(&glare_sum_group)]),
+            glare_group,
+            glare_sum_group,
             empty: device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("empty"), layout: &empty_group, entries: &[] }),
             clouds_group,
             cloud_frame_group,
@@ -4277,7 +4438,26 @@ impl Renderer {
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
-        let uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
+        let mut uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
+        // The glare's passes, where any light's glare could be seen
+        // (`glare::drawn`); the tone curve and the meter are told.
+        let glare_drawn = {
+            let sun_up = view.sun.direction.dot(view.ground.up).asin().to_degrees() as f64;
+            let luminance = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722)) as f64;
+            let brightest = view
+                .lamps
+                .iter()
+                .map(|lamp| {
+                    let modes = [(lamp.day, lamp.glare[0]), (lamp.twilight, lamp.glare[1]), (lamp.night, lamp.glare[2])];
+                    let modes = if sun_up >= crate::glare::DAY_SUN { &modes[..1] } else { &modes[..] };
+                    let cd = modes.iter().map(|(c, share)| luminance(*c) * *share as f64).fold(0.0, f64::max);
+                    cd / (lamp.offset.length_squared() as f64).max(0.25)
+                })
+                .fold(0.0, f64::max);
+            let pixel_degrees = (2.0 * (view.fov_y as f64 / 2.0).tan() / self.config.height as f64).to_degrees();
+            crate::glare::drawn(brightest, uniform.exposure[0] as f64, pixel_degrees)
+        };
+        uniform.glare_weights[0][0] = if glare_drawn { 1.0 } else { 0.0 };
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
         // The sky's clouds: their targets the picture's size or a texel,
@@ -4288,7 +4468,7 @@ impl Renderer {
         }
         // The tone curve's: the exposure, and whether there are clouds to
         // lay over the scene (composite.wgsl).
-        let tone = [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, 0.0, 0.0];
+        let tone = [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, 0.0];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
         let wind = crate::water::wind(view.wind.x, view.wind.y);
         self.queue.write_buffer(&self.water_buffer, 0, bytemuck::bytes_of(&wind));
@@ -4410,6 +4590,10 @@ impl Renderer {
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
+                continue;
+            }
+            // Nor, where no light's glare could be seen, the glare's.
+            if !glare_drawn && desc.draws.iter().any(|d| matches!(d, Draw::GlareSplat | Draw::GlareSum) || d.glare_level().is_some()) {
                 continue;
             }
             ran[i] = true;
@@ -4558,6 +4742,9 @@ impl Renderer {
         };
         // A shadow map's cover starts with all the light let through.
         let clear = if is_shadow_map(desc) { wgpu::Color::WHITE } else { clear };
+        // The glare's splat adds each light's to nothing, its mean for
+        // the meter in alpha too.
+        let clear = if desc.colors.iter().any(|t| GLARE_LEVELS.contains(t) || *t == Target::GlareSum) { wgpu::Color::TRANSPARENT } else { clear };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
         // neither is kept.
@@ -4777,6 +4964,20 @@ impl Renderer {
             }
             Draw::SunShadow => {
                 pass.set_bind_group(1, &self.tables.cloud_shadow, &[]);
+                self.draw_triangle(pass)
+            }
+            Draw::GlareSplat => {
+                pass.set_bind_group(1, &self.targets.meter_group, &[]);
+                self.draw_lamps(pass)
+            }
+            Draw::GlareSum => {
+                pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
+                pass.set_bind_group(1, &self.targets.glare_sum_group, &[]);
+                self.draw_triangle(pass)
+            }
+            _ if let Some(level) = draw.glare_level() => {
+                pass.set_bind_group(0, &self.layouts.empty, &[]);
+                pass.set_bind_group(1, &self.targets.glare_groups[level - 1], &[]);
                 self.draw_triangle(pass)
             }
             _ => self.draw_triangle(pass),
@@ -5102,7 +5303,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 33] = [
+        let files: [(&str, &str); 34] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
@@ -5133,6 +5334,7 @@ mod tests {
             ("landmark", include_str!("../shaders/landmark.wgsl")),
             ("landmark_shadow", include_str!("../shaders/landmark_shadow.wgsl")),
             ("lights", include_str!("../shaders/lights.wgsl")),
+            ("glare", include_str!("../shaders/glare.wgsl")),
             ("stars", include_str!("../shaders/stars.wgsl")),
             ("meter", include_str!("../shaders/meter.wgsl")),
             ("tonemap", include_str!("../shaders/tonemap.wgsl")),
@@ -5301,6 +5503,14 @@ mod tests {
                 "shadow cascade 3",
                 "shadow cascade 4",
                 "scene",
+                "glare splat",
+                "glare 1",
+                "glare 2",
+                "glare 3",
+                "glare 4",
+                "glare 5",
+                "glare 6",
+                "glare sum",
                 "clouds",
                 "cloud resolve",
                 "meter",
@@ -5328,13 +5538,23 @@ mod tests {
         // And four samples of the distance, the metered light and the
         // aircraft's own lights' share in 16-bit floats, resolved.
         assert_eq!(stats[10].bytes_written, pixels * (4 * 8 + 4 * 4 + 8 + 4 * 8 + 8));
+        // The glare's pyramid, half the size each way and half again at
+        // each level, the splat in four 16-bit floats and the rest in
+        // 32-bit; its sum at half the size.
+        // Over a field half as wide again as the picture (`GLARE_FIELD`).
+        for (k, glare) in stats[11..18].iter().enumerate() {
+            let (w, h) = (1280 * 3 / (4 << k), 720 * 3 / (4 << k));
+            let bytes = if k == 0 { 8 } else { 16 };
+            assert_eq!((glare.pixels, glare.bytes_written), (w * h, w * h * bytes), "{}", glare.name);
+        }
+        assert_eq!((stats[18].pixels, stats[18].bytes_written), (pixels / 4, pixels / 4 * 8));
         // The clouds marched at a quarter of the size each way, then kept
         // at the full size: their light and their depth.
-        assert_eq!((stats[11].pixels, stats[11].bytes_written), (pixels / 16, pixels / 16 * 16));
-        assert_eq!((stats[12].pixels, stats[12].bytes_written), (pixels, pixels * 16));
-        assert_eq!((stats[13].pixels, stats[13].bytes_written), (2, 8));
-        assert_eq!((stats[14].pixels, stats[14].samples), (pixels, 1));
-        assert_eq!(stats[14].bytes_written, pixels * 4);
+        assert_eq!((stats[19].pixels, stats[19].bytes_written), (pixels / 16, pixels / 16 * 16));
+        assert_eq!((stats[20].pixels, stats[20].bytes_written), (pixels, pixels * 16));
+        assert_eq!((stats[21].pixels, stats[21].bytes_written), (2, 8));
+        assert_eq!((stats[22].pixels, stats[22].samples), (pixels, 1));
+        assert_eq!(stats[22].bytes_written, pixels * 4);
     }
 
     #[test]

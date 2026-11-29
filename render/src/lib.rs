@@ -13,6 +13,7 @@
 //! up, z back, from an origin the model chooses.
 
 pub mod clouds;
+pub mod glare;
 pub mod bridges;
 mod gpu;
 pub mod landmark;
@@ -37,7 +38,7 @@ pub use gpu::prepare;
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 33] = [
+pub const SHADERS: [&str; 34] = [
     "common",
     "clouds",
     "cloud_weather",
@@ -68,6 +69,7 @@ pub const SHADERS: [&str; 33] = [
     "landmark",
     "landmark_shadow",
     "lights",
+    "glare",
     "stars",
     "meter",
     "tonemap",

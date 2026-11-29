@@ -19,6 +19,12 @@ fn clouds_drawn() -> bool {
     return tone.exposure.y > 0.5;
 }
 
+// z: 1 if the lights' glare was drawn (render/src/glare.rs), 0 where no
+// light's could be seen.
+fn glare_drawn() -> bool {
+    return tone.exposure.z > 0.5;
+}
+
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;

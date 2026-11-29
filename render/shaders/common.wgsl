@@ -96,6 +96,12 @@ struct Frame {
     // The white of a city's light, linear sRGB of luminance 1: what the
     // glow field's lumens are (`city_glow`).
     city_light: vec4f,
+    // The lights' glare (render/src/glare.rs): what the sum pass
+    // multiplies each level of the pyramid by, and what the levels draw
+    // of a light of 1 lx at radii of half a pixel from 0, for each
+    // light's own quad to leave out (`glare_far`, lights.wgsl).
+    glare_weights: array<vec4f, 2>,
+    glare_near: array<vec4f, 6>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

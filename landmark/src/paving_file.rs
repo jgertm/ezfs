@@ -37,14 +37,13 @@ use terrain::TileId;
 pub const MAGIC: [u8; 4] = *b"PAV2";
 
 /// The side of a chunk, in cells of its tile: a tile of 256 is cut into
-/// `BLOCKS` by `BLOCKS` chunks, so that the page chooses each one's
-/// level by its own distance and culls it by its own sphere. At San
-/// Francisco, whose finest tiles are 1.2 km across, 64 cells, 600 m,
-/// make 47 chunks of its 8 tiles; seen from the 28R final, a level for
-/// each tile draws 584,236 triangles, a level for each block of 64 cells
-/// 499,510, of 32 cells 494,113 in 147 chunks: 64 is where more chunks
-/// stop paying for their draws. PAV1 had a chunk to a tile.
-pub const BLOCK: u32 = 64;
+/// `BLOCKS` by `BLOCKS` chunks, each chosen its level by its own distance
+/// and culled by its own sphere. A whole tile: at San Francisco, whose
+/// finest tiles are 1.2 km across, blocks of 64 cells drew 499,510
+/// triangles from the 28R final where tiles draw 584,236, but each
+/// block is a draw, and they took 49 draws more, scenes far from any
+/// airport over the gallery's budget of draws.
+pub const BLOCK: u32 = 256;
 pub const BLOCKS: u32 = 256 / BLOCK;
 
 /// A distance written where there is no line near: as far as matters.
