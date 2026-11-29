@@ -65,6 +65,7 @@ fn main() -> Result<(), String> {
             {
                 return Err("invalid measured hall section or endpoints".into());
             }
+            let first_sweep = shell.sweeps.len();
             hall::vault(
                 &mut shell,
                 array.plan,
@@ -73,6 +74,12 @@ fn main() -> Result<(), String> {
                 &roof,
                 part.roof_surface.material(),
             );
+            if matches!(part.roof_surface, RoofSurface::MetalSides) {
+                hall::clad(&mut shell.templates[first_sweep], &roof);
+            }
+            if !part.stations.is_empty() {
+                hall::loft(&mut shell, first_sweep, array.plan, &part.stations);
+            }
         }
         #[cfg(port_terminal)]
         for crane in &array.cranes {
@@ -146,6 +153,8 @@ struct Hall {
 
 #[derive(serde::Deserialize)]
 struct Vault {
+    #[serde(default)]
+    stations: Vec<[f64; 5]>,
     roof_surface: RoofSurface,
     ends: [[f64; 2]; 2],
     base: f64,
@@ -155,6 +164,7 @@ struct Vault {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum RoofSurface {
+    MetalSides,
     PaintedMetal,
     Roofing,
 }
@@ -163,7 +173,7 @@ impl RoofSurface {
     fn material(&self) -> u8 {
         use landmark_format::mesh::material;
         match self {
-            Self::PaintedMetal => material::PAINTED_METAL,
+            Self::MetalSides | Self::PaintedMetal => material::PAINTED_METAL,
             Self::Roofing => material::ROOFING,
         }
     }

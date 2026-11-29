@@ -1159,6 +1159,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "moffett-field",
+            title = "Hangar One at Moffett Field",
+            about = "The curved airship hangar beside the runways at Moffett Field.",
+            lat = 37.41,
+            lon = -122.0477,
+            agl = 110,
+            heading = 284,
+            pitch = -9,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

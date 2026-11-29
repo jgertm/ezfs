@@ -8,6 +8,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "moffett_map": "37.408,-122.061,37.418,-122.044",
         "richmond_map": "37.928,-122.480,37.946,-122.402",
         "coit_map": "37.8017,-122.4063,37.8028,-122.4050",
         "sutro_map": "37.7544,-122.4535,37.7564,-122.4515",
@@ -122,6 +123,7 @@ landmark_index(
         ":apple_park",
         ":salesforce_tower",
         ":transamerica_pyramid",
+        ":hangar_one",
         ":cow_palace",
         ":west_peak",
         ":coit",
@@ -632,4 +634,26 @@ through_trusses(
     survey = "//assets/bridges:richmond.truss.json",
     tolerances = ["0.3", "2", "5"],
     tags = ["cpu:8"],
+)
+
+osm_extract(name = "moffett_map")
+
+genrule(
+    name = "hangar_one_survey",
+    srcs = [":moffett_map", "@noaa_lidar//:sf_bay_2025_hangar", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["hangar_one.survey.json"],
+    tools = ["//surveyor:surveyor_halls"],
+    cmd = "$(location //surveyor:surveyor_halls) --map $(location :moffett_map) --station-spacing 4 --roof-surface metal_sides --way 4336012 --attribution '2025 SF Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_hangar)",
+    tags = ["cpu:8"],
+)
+
+halls(name = "hangar_one", survey = ":hangar_one_survey", tags = ["cpu:8"])
+
+rust_test(
+    name = "hangar_one_test",
+    size = "small",
+    srcs = ["hangar_one_test.rs"],
+    data = [":landmarks"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark"],
 )

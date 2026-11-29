@@ -2279,6 +2279,12 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Hangar One.** The closed airship hangar follows the September 2025
+  scan made during restoration. The metal sides meet a membrane crown where
+  the measured vault changes curvature. The panel seams, window strips
+  and door tracks are unresolved.
+  Night lighting comes from the surrounding airfield.
+
 - **Coit Tower.** From the terrace to the crown the 2025 lidar measures
   52.09 m. A separate 2010 flight measures 52.16 m. The city quotes 210 ft
   (64.0 m) and its preservation report quotes 182 ft (55.5 m). Their base
@@ -3788,6 +3794,27 @@ the height of the terrain the page draws there at its finest
 (`Plan::ends`, read from the built tiles by `girder_bridge`'s
 `terrain`): the roadway meets the road on the causeway in height as
 well as in plan, where it stood 0.2 to 0.4 m off before.
+
+### Hangar One at Moffett Field
+
+Two tiles of the September 2025 Bay–Delta survey cover the hangar and
+both doors. In four-metre strips along the mapped footprint the surveyor
+takes the median ground elevation and the 97th percentile of classified
+roof returns. Some points on the metal skin were classified as wire,
+tower or unclassified. Their continuous roof profile inside the footprint
+supplies the parts that the building class misses. The middle third
+supplies a cross-section. The hall generator scales this section to the footprint width and roof height at
+each station. It retains the stations needed for each level's tolerance.
+
+The mapped outline is 348.47 by 92.87 m including the ends. The measured
+exterior rise is 63.70 m. NASA Ames gives 211 ft (64.31 m) above the
+plaza. The engineering record gives 1,133 by 308 ft (345.34 by 93.88 m)
+in plan and 198 ft (60.35 m) to the ridgebeam. NASA dates completion of
+the restoration to December 2025.
+[NASA Ames exterior height](https://www.nasa.gov/wp-content/uploads/2024/04/environmental-resources-document.pdf),
+[Engineering record](https://historicproperties.arc.nasa.gov/downloads/hangar1_haer_ca335.pdf),
+[catalogued position](https://www.loc.gov/pictures/item/ca3437/),
+[NASA restoration photographs](https://www.nasa.gov/centers-and-facilities/ames/hangar-one-restoration-project/).
 
 ### Coit Tower
 

@@ -2,6 +2,7 @@
 mod datum;
 mod lidar;
 mod local_cloud;
+mod loft;
 mod nadcon;
 mod ruins;
 
@@ -26,10 +27,16 @@ struct Args {
     attribution: String,
     #[arg(long)]
     nadcon: PathBuf,
+    /// Measure a transverse shell and its width, base and crown at this station spacing in metres.
+    #[arg(long)]
+    station_spacing: Option<f64>,
+    /// Published change in elevation per metre along a ridge directed eastward.
+    #[arg(long, requires = "station_spacing", allow_hyphen_values = true)]
+    eastward_grade: Option<f64>,
     /// The mapped hall has a lower exhibition hall against each side.
     #[arg(long)]
     side_halls: bool,
-    #[arg(long, value_parser=["roofing","painted_metal"])]
+    #[arg(long, value_parser=["roofing","painted_metal","metal_sides"])]
     roof_surface: String,
     #[arg(long)]
     out: PathBuf,
@@ -73,6 +80,21 @@ fn main() -> Result<(), String> {
         &args.geoid18,
         &args.nadcon,
     )?;
+    if let Some(spacing) = args.station_spacing {
+        if !spacing.is_finite() || spacing <= 0. {
+            return Err("invalid hall station spacing".into());
+        }
+        let part = loft::survey(
+            &polygon,
+            &returns,
+            spacing,
+            &args.roof_surface,
+            args.eastward_grade,
+        )?;
+        let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":[way.id],"osm_relations":[],"map_credit":map.attribution,"attribution":args.attribution,"plan":plan,"parts":[part]});
+        laps::lap("measure longitudinal and transverse roof sections");
+        return fs::write(args.out, data.to_string()).map_err(|e| e.to_string());
+    }
     let mut ground = Vec::new();
     let mut building = Vec::new();
     for (class, p) in returns {

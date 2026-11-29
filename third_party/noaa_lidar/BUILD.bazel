@@ -1,6 +1,7 @@
 # One target per tile, named for its survey and the tile's own number,
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
+    "sf_bay_2025_hangar": ["10939748", "10939768"],
     "golden_2010_richmond": ["0888", "0924", "0957", "0991"],
     "sf_bay_2025_richmond": ["00931668", "01131668"],
     "sf_bay_2025_coit": ["00931188"],
