@@ -4022,12 +4022,21 @@ impl Renderer {
             let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
-        // The buildings first, drawn before the terrain, and the decks
-        // after (`draw_bridges`); in each, those that cast shadows first,
-        // so that every cascade's draw is a run from the beginning of them
-        // (`draw_bridge_casters`).
+        // The decks first, drawn over the terrain, then the buildings,
+        // drawn before it (`draw_bridges`), the nearest of them first.
+        // Those that cast shadows meet in the middle, the decks' the
+        // farthest first and the buildings' the nearest first, so that
+        // every cascade's draw is one range of them about where the two
+        // meet (`draw_bridge_casters`).
+        let order = |key: &u64| {
+            let h = &held[key];
+            let side = if h.buildings { if h.casts { 2 } else { 3 } } else if h.casts { 1 } else { 0 };
+            let gap = gap(key);
+            (side, if side == 1 { -gap } else { gap })
+        };
         keys.sort_by(|a, b| {
-            (held[b].buildings, held[b].casts).cmp(&(held[a].buildings, held[a].casts)).then(gap(a).total_cmp(&gap(b)))
+            let (oa, ob) = (order(a), order(b));
+            oa.0.cmp(&ob.0).then(oa.1.total_cmp(&ob.1))
         });
         let total: u32 = keys.iter().map(|k| held[k].indices.1).sum();
         if (total as u64 * 4) > run.buffer.size() {
@@ -4056,8 +4065,8 @@ impl Renderer {
         }
         queue.submit([encoder.finish()]);
         run.count = total;
-        run.buildings = keys.iter().take_while(|k| held[*k].buildings).count();
-        run.split = run.buildings.checked_sub(1).map_or(0, |last| run.ends[last]);
+        run.decks = keys.iter().take_while(|k| !held[*k].buildings).count();
+        run.split = run.decks.checked_sub(1).map_or(0, |last| run.ends[last]);
         run.keys = keys;
     }
 
@@ -4931,32 +4940,26 @@ impl Renderer {
             let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
             centre.length() - held.radius <= reach && shadow::casts_into(&cascade, centre, held.radius)
         };
-        // The buildings, then the decks: each a run from its beginning
-        // to the last of it that casts here.
-        let mut drawn = Drawn::default();
-        for (keys, from, first) in [(0..run.buildings, 0, 0), (run.buildings..run.keys.len(), run.buildings, run.split)] {
-            let Some(last) = run.keys[keys].iter().rposition(casts) else { continue };
-            let end = run.ends[from + last];
-            if end <= first {
-                continue;
-            }
-            if drawn.draw_calls == 0 {
-                pass.set_bind_group(1, &b.bind_group, &[]);
-                pass.set_vertex_buffer(0, b.vertices.slice(..));
-                pass.set_index_buffer(run.buffer.slice(..), wgpu::IndexFormat::Uint32);
-            }
-            pass.draw_indexed(first..end, 0, layer..layer + 1);
-            drawn.draw_calls += 1;
-            drawn.triangles += (end - first) as u64 / 3;
+        // One range: from the first deck that casts here to the last
+        // building that does, the casters of both meeting at `split`.
+        let start_of = |k: usize| if k == 0 { 0 } else { run.ends[k - 1] };
+        let first = run.keys[..run.decks].iter().position(casts).map_or(run.split, start_of);
+        let end = run.keys[run.decks..].iter().rposition(casts).map_or(run.split, |last| run.ends[run.decks + last]);
+        if end <= first {
+            return Drawn::default();
         }
-        drawn
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        pass.set_index_buffer(run.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(first..end, 0, layer..layer + 1);
+        Drawn { draw_calls: 1, triangles: (end - first) as u64 / 3 }
     }
 
-    /// The tiles drawn that are buildings, which come first in the run
-    /// (`pack`), or the rest.
+    /// The tiles drawn that are buildings, which come last in the run
+    /// (`pack`), or the decks before them.
     fn draw_bridges(&self, pass: &mut wgpu::RenderPass, buildings: bool) -> Drawn {
         let b = &self.bridges;
-        let range = if buildings { 0..b.drawn.split } else { b.drawn.split..b.drawn.count };
+        let range = if buildings { b.drawn.split..b.drawn.count } else { 0..b.drawn.split };
         if range.is_empty() {
             return Drawn::default();
         }

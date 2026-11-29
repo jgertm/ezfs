@@ -168,6 +168,21 @@ fn oriented(outer: Vec<[f64; 2]>, inner: Vec<Vec<[f64; 2]>>) -> Vec<Vec<[f64; 2]
 }
 
 /// The middle of an outline, `[lat, lon]`.
+/// Footprints shared out among blocks by the middle of their outline;
+/// those of no block are dropped.
+pub fn by_block(list: Vec<Footprint>, blocks: &[TileId]) -> Vec<Vec<Footprint>> {
+    let mut out = vec![Vec::new(); blocks.len()];
+    let level = blocks.first().map_or(0, |b| b.level);
+    let index: HashMap<TileId, usize> = blocks.iter().enumerate().map(|(n, b)| (*b, n)).collect();
+    for f in list {
+        let [lat, lon] = middle(&f.rings);
+        if let Some(&n) = index.get(&TileId::containing(level, lat, lon)) {
+            out[n].push(f);
+        }
+    }
+    out
+}
+
 fn middle(rings: &[Vec<[f64; 2]>]) -> [f64; 2] {
     let plane = Plane::new(rings[0][0]);
     let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();

@@ -12,15 +12,15 @@
 //!
 //! # The file
 //!
-//! Little-endian, `BLD2`, the length of the body once inflated as a
-//! u32, then the body as raw DEFLATE. The body:
+//! Little-endian, `BLD3`, the length of the body once inflated as a
+//! u32, then the body as raw DEFLATE. The tile's address is not in it:
+//! whoever reads a tile knows which it asked for. The body:
 //!
 //! | Bytes | What |
 //! |---|---|
-//! | 1, 4, 4 | the tile: level, x, y |
 //! | 1 | how many children |
-//! | 89 each | a child: level u8, x and y u32, its box's middle 3 × f64 and half extents 9 × f32, fade f32, digest 8 bytes, bytes and triangles u32 |
-//! | 24 | the origin, ECEF, 3 × f64 |
+//! | 41 or more each | a child: which quarter of this tile it is, u8 (x's bit, then y's); its box's middle from this tile's origin, 3 × f32; the box's half extents along the east, north and up of the child's middle (`axes_of`), 3 × f32; fade f32; digest 8 bytes; bytes and triangles, varints |
+//! | 4 | the origin's height above the ellipsoid, f32, over the tile's middle (`origin_of`) |
 //! | 4, 4 | the level's tolerance, and the block's window scale (`window_scale`), f32 |
 //! | 4 | how many buildings, u32 |
 //! | | the buildings' fields, a column each, below |
@@ -56,8 +56,27 @@ use terrain::TileId;
 
 use crate::{Kind, Roof};
 
-pub const MAGIC: [u8; 4] = *b"BLD2";
-pub const FORMAT: u32 = 2;
+pub const MAGIC: [u8; 4] = *b"BLD3";
+pub const FORMAT: u32 = 3;
+
+/// A tile's origin: over the middle of the tile, at `base` above the
+/// ellipsoid. The build makes every tile's so, and a file holds `base`
+/// alone (BLD3, above).
+pub fn origin_of(id: TileId, base: f32) -> DVec3 {
+    let middle = |lo: f64| lo + id.size() / 2.0;
+    geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle(id.south()), middle(id.west()), base as f64))
+}
+
+/// The axes a tile's box is along, as its parent's file has them: east,
+/// north and up over the middle of the tile.
+pub fn axes_of(id: TileId) -> [DVec3; 3] {
+    crate::mesh::axes(origin_of(id, 0.0))
+}
+
+/// The height `origin_of` was given for an origin made by it.
+fn base_of(origin: DVec3) -> f32 {
+    geodesy::from_ecef(origin).height as f32
+}
 
 /// What the page shows while it draws Microsoft's footprints or heights,
 /// as their licence asks to be named.
@@ -217,9 +236,6 @@ impl Reader<'_> {
     fn f32(&mut self) -> Result<f32, String> {
         Ok(f32::from_le_bytes(self.take()?))
     }
-    fn f64(&mut self) -> Result<f64, String> {
-        Ok(f64::from_le_bytes(self.take()?))
-    }
     fn varint(&mut self) -> Result<u64, String> {
         let mut v = 0u64;
         for shift in (0..64).step_by(7) {
@@ -297,30 +313,23 @@ pub fn inherit(part: &Part, parent_origin: DVec3, origin: DVec3, tolerance: f32)
 
 impl Tile {
     fn body(&self) -> Vec<u8> {
-        let mut out = vec![self.id.level];
-        out.extend(self.id.x.to_le_bytes());
-        out.extend(self.id.y.to_le_bytes());
-        out.push(self.children.len() as u8);
+        let mut out = vec![self.children.len() as u8];
         for child in &self.children {
-            out.push(child.tile[0] as u8);
-            out.extend(child.tile[1].to_le_bytes());
-            out.extend(child.tile[2].to_le_bytes());
-            for c in child.centre {
-                out.extend(c.to_le_bytes());
+            let id = child.id();
+            assert_eq!(id.ancestor(self.id.level), self.id, "a child of another tile");
+            out.push(((id.x & 1) | (id.y & 1) << 1) as u8);
+            for c in (child.centre() - self.origin).to_array() {
+                out.extend((c as f32).to_le_bytes());
             }
-            for row in child.half {
-                for c in row {
-                    out.extend((c as f32).to_le_bytes());
-                }
+            for (axis, half) in axes_of(id).iter().zip(child.half) {
+                out.extend((axis.dot(DVec3::from_array(half)) as f32).to_le_bytes());
             }
             out.extend((child.fade as f32).to_le_bytes());
             out.extend(unhex(&child.digest));
-            out.extend((child.bytes as u32).to_le_bytes());
-            out.extend((child.triangles as u32).to_le_bytes());
+            varint(&mut out, child.bytes);
+            varint(&mut out, child.triangles);
         }
-        for c in self.origin.to_array() {
-            out.extend(c.to_le_bytes());
-        }
+        out.extend(base_of(self.origin).to_le_bytes());
         out.extend(self.tolerance.to_le_bytes());
         out.extend(self.window_scale.to_le_bytes());
         out.extend((self.parts.len() as u32).to_le_bytes());
@@ -404,9 +413,9 @@ impl Tile {
     /// A tile from its file; `parent` is the parent tile as read, which a
     /// tile with buildings of its parent's needs (the root level's have
     /// none).
-    pub fn decode(bytes: &[u8], parent: Option<&Tile>) -> Result<Tile, String> {
+    pub fn decode(bytes: &[u8], id: TileId, parent: Option<&Tile>) -> Result<Tile, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a tile of buildings: it does not begin BLD2".into());
+            return Err("not a tile of buildings: it does not begin BLD3".into());
         }
         let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
@@ -414,23 +423,34 @@ impl Tile {
             return Err(format!("{} bytes inflated, {length} promised", body.len()));
         }
         let mut r = Reader { bytes: &body, at: 0 };
-        let id = TileId { level: r.u8()?, x: r.u32()?, y: r.u32()? };
-        let children = (0..r.u8()?)
-            .map(|_| {
-                let tile = [r.u8()? as u32, r.u32()?, r.u32()?];
-                let centre = [r.f64()?, r.f64()?, r.f64()?];
-                let mut half = [[0.0; 3]; 3];
-                for row in &mut half {
-                    for c in row.iter_mut() {
-                        *c = r.f32()? as f64;
-                    }
+        let count = r.u8()?;
+        let mut held = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            let quarter = r.u8()? as u32;
+            let child = TileId { level: id.level + 1, x: id.x * 2 + (quarter & 1), y: id.y * 2 + (quarter >> 1) };
+            let offset = DVec3::new(r.f32()? as f64, r.f32()? as f64, r.f32()? as f64);
+            let extents = [r.f32()? as f64, r.f32()? as f64, r.f32()? as f64];
+            let fade = r.f32()? as f64;
+            let digest = hex(&r.take::<8>()?);
+            let (bytes, triangles) = (r.varint()?, r.varint()?);
+            held.push((child, offset, extents, fade, digest, bytes, triangles));
+        }
+        let origin = origin_of(id, r.f32()?);
+        let children = held
+            .into_iter()
+            .map(|(child, offset, extents, fade, digest, bytes, triangles)| {
+                let axes = axes_of(child);
+                Node {
+                    tile: [child.level as u32, child.x, child.y],
+                    centre: (origin + offset).to_array(),
+                    half: [0, 1, 2].map(|n| (axes[n] * extents[n]).to_array()),
+                    fade,
+                    digest,
+                    bytes,
+                    triangles,
                 }
-                let fade = r.f32()? as f64;
-                let digest = hex(&r.take::<8>()?);
-                Ok(Node { tile, centre, half, fade, digest, bytes: r.u32()? as u64, triangles: r.u32()? as u64 })
             })
-            .collect::<Result<Vec<_>, String>>()?;
-        let origin = DVec3::new(r.f64()?, r.f64()?, r.f64()?);
+            .collect();
         let tolerance = r.f32()?;
         let window_scale = r.f32()?;
         let count = r.u32()? as usize;
@@ -504,7 +524,7 @@ impl Tile {
     /// file rounds them. What the build measures and tests what the page
     /// draws with.
     pub fn as_read(&self, parent: Option<&Tile>) -> Result<Tile, String> {
-        Tile::decode(&self.encode(), parent)
+        Tile::decode(&self.encode(), self.id, parent)
     }
 }
 
@@ -520,16 +540,21 @@ mod tests {
 
     fn tile(parts: Vec<Part>, origin: DVec3) -> Tile {
         let n = parts.len();
-        Tile { id: TileId { level: 16, x: 5, y: 6 }, children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n] }
+        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n] }
+    }
+
+    /// The level-16 tile at 37.79 N, 122.4 W.
+    fn here() -> TileId {
+        TileId::containing(16, 37.79, -122.4)
     }
 
     #[test]
     fn a_tile_round_trips_within_its_quantum() {
-        let origin = geodesy::to_ecef(geodesy::Geodetic::from_degrees(37.79, -122.4, 0.0));
+        let origin = origin_of(here(), 0.0);
         let a = part(Kind::Commercial, Roof::Flat, Vec3::new(10.0, -20.5, 3.25), 40.0, 0.0, vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]], origin, 0.4);
         let l = part(Kind::House, Roof::Gabled, Vec3::new(-30.0, 12.0, -1.0), 5.0, 2.0, vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0], [0.0, 10.0]]], origin, 0.4);
         let t = tile(vec![a, l], origin);
-        let back = Tile::decode(&t.encode(), None).unwrap();
+        let back = Tile::decode(&t.encode(), t.id, None).unwrap();
         assert_eq!(back.parts.len(), 2);
         for (p, b) in t.parts.iter().zip(&back.parts) {
             assert!((p.anchor - b.anchor).length() < 0.08, "{:?} {:?}", p.anchor, b.anchor);
@@ -546,12 +571,12 @@ mod tests {
             assert_eq!((p.kind, p.roof, p.walls), (b.kind, b.roof, b.walls));
         }
         // A child with its parent's first building, inherited.
-        let mut child = tile(vec![back.parts[0].clone()], origin + DVec3::new(30.0, 0.0, 0.0));
+        let mut child = tile(vec![back.parts[0].clone()], origin_of(here(), 30.0));
         child.parts[0] = inherit(&back.parts[0], origin, child.origin, 0.4);
         child.inherited = vec![Some(0)];
-        let read = Tile::decode(&child.encode(), Some(&back)).unwrap();
+        let read = Tile::decode(&child.encode(), child.id, Some(&back)).unwrap();
         assert_eq!(read.parts[0], child.parts[0]);
-        assert_eq!(path(16, t.id), "16_5_6/16/5/6.bld");
+        assert_eq!(path(16, TileId { level: 16, x: 5, y: 6 }), "16_5_6/16/5/6.bld");
         assert_eq!(unzigzag(zigzag(-12345)), -12345);
     }
 }

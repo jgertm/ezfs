@@ -296,13 +296,18 @@ enum Command {
     },
     #[cfg(tool_buildings)]
     /// One of Microsoft's files of building footprints, gzipped GeoJSON
-    /// lines, as footprints.
+    /// lines, as footprints: those of each block, by the middle of
+    /// their outline, to the block's `--out`. A block's heights then
+    /// read only what is theirs of each file.
     MicrosoftBuildings {
         /// The file's number among those of the region, for the ids.
         #[arg(long)]
         number: u32,
-        #[arg(long)]
-        out: PathBuf,
+        /// The blocks, `level,x,y`, each with its `--out` in the same order.
+        #[arg(long, required = true)]
+        block: Vec<String>,
+        #[arg(long, required = true)]
+        out: Vec<PathBuf>,
         input: PathBuf,
     },
     #[cfg(tool_buildings)]
@@ -744,9 +749,16 @@ fn run(command: Command) -> Result<(), String> {
             write(&runways, &found)
         }
         #[cfg(tool_buildings)]
-        Command::MicrosoftBuildings { number, out, input } => {
+        Command::MicrosoftBuildings { number, block, out, input } => {
+            if block.len() != out.len() {
+                return Err("a --out for each --block".into());
+            }
+            let blocks: Vec<terrain::TileId> = block.iter().map(|b| buildings::block(b)).collect::<Result<_, _>>()?;
             let list = buildings::microsoft(&input, number)?;
-            fs::write(&out, building::record::encode_footprints(&list)).map_err(|e| format!("{}: {e}", out.display()))
+            for (path, mine) in out.iter().zip(buildings::by_block(list, &blocks)) {
+                fs::write(path, building::record::encode_footprints(&mine)).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            Ok(())
         }
         #[cfg(tool_buildings)]
         Command::BuildingHeights { block, osm, runways, microsoft, obstacles, landmarks, landmark_index, landmark_mesh, terrain, leaf_level, geoid18, roof_class, out, report, lidar } => {

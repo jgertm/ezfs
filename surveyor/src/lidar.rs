@@ -45,11 +45,14 @@ pub struct Survey {
 
 /// The coordinate system a file says it is in: the WKT record of its
 /// header, which LAS 1.4 requires for point formats 6 and up.
+/// Without WKT, the GeoTIFF names of a LAS 1.2 file, as USGS's point
+/// clouds carry (`datum::parse_geotiff`).
 fn crs(path: &Path, header: &las::Header) -> Result<(SurveyCrs, String), String> {
-    let wkt = header
-        .all_vlrs()
-        .find(|vlr| vlr.user_id.trim_end_matches('\0') == "LASF_Projection" && vlr.record_id == 2112)
-        .ok_or(format!("{}: no coordinate system", path.display()))?;
+    let record = |id: u16| header.all_vlrs().find(|vlr| vlr.user_id.trim_end_matches('\0') == "LASF_Projection" && vlr.record_id == id);
+    let Some(wkt) = record(2112) else {
+        let ascii = record(34737).ok_or(format!("{}: no coordinate system", path.display()))?;
+        return datum::parse_geotiff(&String::from_utf8_lossy(&ascii.data)).map_err(|e| format!("{}: {e}", path.display()));
+    };
     let wkt = String::from_utf8_lossy(&wkt.data);
     datum::parse_wkt(wkt.trim_end_matches('\0')).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -178,6 +181,12 @@ fn taken(
 ) -> Result<Vec<Return>, String> {
     let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let Some(info) = header.copc_info_vlr() else {
+        // A file far from what is wanted is not read at all, as a COPC
+        // file's chunks are not: each block of the regional buildings
+        // is given every node of USGS's point clouds.
+        if !wanted(&header.bounds()) {
+            return Ok(Vec::new());
+        }
         let mut reader = las::Reader::from_path(path).map_err(|e| describe(&e))?;
         let mut returns = Vec::new();
         loop {
@@ -372,8 +381,16 @@ fn selected_to(
             let c = covered(b);
             wanted(Bounds { south: c.south - 0.001, west: c.west - 0.001, north: c.north + 0.001, east: c.east + 0.001 })
         };
+        // USGS's county surveys of 2021 leave their buildings
+        // unassigned (class 1): ground, noise and bridge decks are
+        // classed, everything else is not. Within a building's outline
+        // that is its roof and what overhangs it: read as the building
+        // class. `//surveyor:usgs_ept_test` found the Alameda survey's
+        // returns over West Oakland of classes 1, 2, 7, 17 and 18 only.
+        let unassigned_are_buildings = matches!(crs.projection, datum::Projection::WebMercator);
         let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
             for (((((x, y), z), c), intensity), count) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()).zip(points.number_of_returns()) {
+                let c = if unassigned_are_buildings && c == 1 { class::BUILDING } else { c };
                 if !accept(c, x, y) {
                     continue;
                 }
@@ -397,9 +414,16 @@ fn selected_to(
     for (file, path) in files.into_iter().zip(paths) {
         let (crs, adjustment, mut returns, covers) = file?;
         covered.push(covers);
+        // Each file's returns are in WGS 84 already: surveys of other
+        // grids go together, of one adjustment of NAD 83.
         match &mut survey {
             None => survey = Some(Survey { crs, adjustment, returns }),
-            Some(survey) if survey.crs == crs => survey.returns.append(&mut returns),
+            Some(survey) if survey.adjustment == adjustment => {
+                if !survey.crs.split(" and ").any(|c| c == crs) {
+                    survey.crs = format!("{} and {crs}", survey.crs);
+                }
+                survey.returns.append(&mut returns)
+            }
             Some(survey) => return Err(format!("{}: in {crs}, the others in {}", path.display(), survey.crs)),
         }
     }

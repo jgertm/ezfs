@@ -82,6 +82,14 @@ local_path_override(
     path = "third_party/microsoft_buildings",
 )
 
+# USGS's lidar point clouds, as Entwine Point Tiles: the buildings'
+# heights over the downtowns the map gives none.
+bazel_dep(name = "usgs_ept")
+local_path_override(
+    module_name = "usgs_ept",
+    path = "third_party/usgs_ept",
+)
+
 # Headless Chrome with a software WebGPU, likewise. Tests drive the real
 # page with it; nothing has to be installed on the machine.
 bazel_dep(name = "chrome")

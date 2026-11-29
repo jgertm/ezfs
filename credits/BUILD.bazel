@@ -26,6 +26,7 @@ credits(
         "@natural_earth//:credits.toml",
         "@noaa_etopo//:credits.toml",
         "@noaa_lidar//:credits.toml",
+        "@usgs_ept//:credits.toml",
         "@openstreetmap//:credits.toml",
         "@sky_data//:credits.toml",
         "@usgs_3dep//:credits.toml",

@@ -200,9 +200,9 @@ pub(crate) struct Run {
     pub keys: Vec<u64>,
     /// Where each of them ends in `buffer`, indices.
     pub ends: Vec<u32>,
-    /// How many of `keys` are tiles of buildings, which come first, and
-    /// where in `buffer` the rest begin, indices.
-    pub buildings: usize,
+    /// How many of `keys` are tiles of decks, which come first, and
+    /// where in `buffer` the buildings' begin, indices (`gpu::pack`).
+    pub decks: usize,
     pub split: u32,
 }
 
@@ -218,7 +218,7 @@ impl Run {
             count: 0,
             keys: Vec::new(),
             ends: Vec::new(),
-            buildings: 0,
+            decks: 0,
             split: 0,
         }
     }
@@ -227,7 +227,7 @@ impl Run {
     pub fn clear(&mut self) {
         self.keys.clear();
         self.count = 0;
-        self.buildings = 0;
+        self.decks = 0;
         self.split = 0;
     }
 }

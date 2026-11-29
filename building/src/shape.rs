@@ -247,7 +247,11 @@ pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>
     let h = ((hi[1] - origin[1]) / cell).ceil() as usize + 17;
     let mut grid = vec![false; w * h];
     for outline in outlines {
-        for row in 0..h {
+        // Only the rows whose middles the outline can cross.
+        let (low, high) = outline.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p[1]), h.max(p[1])));
+        let first = (((low - origin[1]) / cell - 0.5).floor().max(0.0) as usize).min(h);
+        let last = (((high - origin[1]) / cell - 0.5).ceil().max(0.0) as usize + 1).min(h);
+        for row in first..last {
             let y = origin[1] + (row as f64 + 0.5) * cell;
             let mut xs: Vec<f64> = Vec::new();
             for ring in outline.iter() {
@@ -296,31 +300,58 @@ pub fn merge(outlines: &[&[Vec<[f64; 2]>]], tolerance: f64) -> Vec<Vec<[f64; 2]>
 /// Which cells are within `reach` (in fifths of a cell, the 5-7-11
 /// chamfer's units) of a cell that is `value`.
 fn within(grid: &[bool], w: usize, h: usize, value: bool, reach: f64) -> Vec<bool> {
-    const FAR: u32 = u32::MAX / 2;
-    let mut d: Vec<u32> = grid.iter().map(|&g| if g == value { 0 } else { FAR }).collect();
-    let steps: [(i64, i64, u32); 8] = [(-1, 0, 5), (0, -1, 5), (-1, -1, 7), (1, -1, 7), (-2, -1, 11), (2, -1, 11), (-1, -2, 11), (1, -2, 11)];
-    let at = |c: i64, r: i64| (c >= 0 && r >= 0 && (c as usize) < w && (r as usize) < h).then(|| r as usize * w + c as usize);
-    for r in 0..h as i64 {
-        for c in 0..w as i64 {
-            let here = r as usize * w + c as usize;
-            for (dc, dr, cost) in steps {
-                if let Some(n) = at(c + dc, r + dr) {
-                    d[here] = d[here].min(d[n] + cost);
-                }
+    // Distances are held no higher than `FAR`, far beyond any reach
+    // asked for: a distance held so is the true one or more than
+    // `FAR`, since a step only adds. In 16 bits, half the memory to go
+    // through. On a grid with two cells of `FAR` about it, so that
+    // every cell's neighbours are there: a neighbour off the grid is
+    // `FAR`, which lowers nothing, as one left out does.
+    const FAR: u16 = u16::MAX - 11;
+    assert!(reach < FAR as f64);
+    const PAD: usize = 2;
+    let pw = w + 2 * PAD;
+    let mut d = vec![FAR; pw * (h + 2 * PAD)];
+    for r in 0..h {
+        for c in 0..w {
+            if grid[r * w + c] == value {
+                d[(r + PAD) * pw + c + PAD] = 0;
             }
         }
     }
-    for r in (0..h as i64).rev() {
-        for c in (0..w as i64).rev() {
-            let here = r as usize * w + c as usize;
-            for (dc, dr, cost) in steps {
-                if let Some(n) = at(c - dc, r - dr) {
-                    d[here] = d[here].min(d[n] + cost);
-                }
+    let pw = pw as isize;
+    let steps: [(isize, u16); 8] = [(-1, 5), (-pw, 5), (-pw - 1, 7), (-pw + 1, 7), (-pw - 2, 11), (-pw + 2, 11), (-2 * pw - 1, 11), (-2 * pw + 1, 11)];
+    for r in PAD..h + PAD {
+        let row = r * pw as usize;
+        for here in row + PAD..row + PAD + w {
+            let mut best = d[here];
+            if best == 0 {
+                continue;
             }
+            for (offset, cost) in steps {
+                best = best.min(d[(here as isize + offset) as usize] + cost);
+            }
+            d[here] = best.min(FAR);
         }
     }
-    d.into_iter().map(|v| (v as f64) <= reach).collect()
+    for r in (PAD..h + PAD).rev() {
+        let row = r * pw as usize;
+        for here in (row + PAD..row + PAD + w).rev() {
+            let mut best = d[here];
+            if best == 0 {
+                continue;
+            }
+            for (offset, cost) in steps {
+                best = best.min(d[(here as isize - offset) as usize] + cost);
+            }
+            d[here] = best.min(FAR);
+        }
+    }
+    let mut out = Vec::with_capacity(w * h);
+    for r in 0..h {
+        let row = (r + PAD) * pw as usize + PAD;
+        out.extend(d[row..row + w].iter().map(|&v| (v as f64) <= reach));
+    }
+    out
 }
 
 /// The edges between filled and empty cells of a grid as closed rings

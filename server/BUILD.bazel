@@ -14,7 +14,11 @@ exports_files(["src/main.rs"])
 rust_binary(
     name = "server",
     srcs = ["src/main.rs"],
+    # The buildings' tiles are served from their blocks' tars: see TARS in
+    # src/main.rs.
+    compile_data = ["//web:buildings_tiles"],
     data = ["//web:hot_site"],
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:buildings_tiles)"},
     tags = ["ibazel_notify_changes"],
     visibility = [
         "//app:__pkg__",

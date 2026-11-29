@@ -37,11 +37,69 @@ pub enum Nad83 {
 }
 
 /// A survey's coordinate system: a UTM zone of NAD 83 with NAVD 88
-/// heights in metres.
+/// heights in metres; or USGS's point clouds as Web Mercator
+/// (`parse_geotiff`).
 #[derive(Clone, Copy, Debug)]
 pub struct SurveyCrs {
     pub adjustment: Nad83,
-    pub projection: TransverseMercator,
+    pub projection: Projection,
+}
+
+/// The way a survey's grid is laid on its datum's latitude and
+/// longitude.
+#[derive(Clone, Copy, Debug)]
+pub enum Projection {
+    TransverseMercator(TransverseMercator),
+    /// "Popular Visualisation Pseudo Mercator", EPSG:3857: a sphere's
+    /// Mercator, of radius 6,378,137 m, laid on the ellipsoid's
+    /// latitude and longitude as though they were the sphere's (IOGP,
+    /// "Coordinate Conversions and Transformations including
+    /// Formulas", Guidance Note 7 part 2, section 3.5.1.1).
+    WebMercator,
+}
+
+/// The sphere's radius of `Projection::WebMercator`, m: WGS 84's
+/// semi-major axis.
+const WEB_MERCATOR_RADIUS: f64 = 6_378_137.0;
+
+impl Projection {
+    /// Easting and northing of a latitude and longitude, radians.
+    pub fn forward(&self, lat: f64, lon: f64) -> (f64, f64) {
+        match self {
+            Projection::TransverseMercator(tm) => tm.forward(lat, lon),
+            Projection::WebMercator => (WEB_MERCATOR_RADIUS * lon, WEB_MERCATOR_RADIUS * (std::f64::consts::FRAC_PI_4 + lat / 2.0).tan().ln()),
+        }
+    }
+
+    /// Latitude and longitude, radians, of an easting and northing.
+    pub fn inverse(&self, easting: f64, northing: f64) -> (f64, f64) {
+        match self {
+            Projection::TransverseMercator(tm) => tm.inverse(easting, northing),
+            Projection::WebMercator => (
+                std::f64::consts::FRAC_PI_2 - 2.0 * (-northing / WEB_MERCATOR_RADIUS).exp().atan(),
+                easting / WEB_MERCATOR_RADIUS,
+            ),
+        }
+    }
+}
+
+/// The name USGS's point clouds give their coordinate system in the
+/// GeoTIFF keys of each file (`GeoAsciiParamsTag`, LAS record 34737),
+/// those of the Entwine Point Tiles of s3://usgs-lidar-public.
+pub const USGS_EPT: &str = "WGS 84 / Pseudo-Mercator|WGS 84|";
+
+/// Reads a coordinate system from the GeoTIFF names a LAS 1.2 file
+/// carries instead of WKT: only USGS's point clouds' (`USGS_EPT`).
+/// They are the counties' NAD 83(2011) surveys with their NAVD 88
+/// heights in metres, laid on Web Mercator as though NAD 83 were WGS
+/// 84, which they are not: so read, they are NAD 83(2011), as
+/// `//surveyor:usgs_ept_test` finds them against NOAA's survey of the
+/// same streets (README, "Buildings").
+pub fn parse_geotiff(ascii: &str) -> Result<(SurveyCrs, String), String> {
+    if ascii.trim_end_matches('\0') != USGS_EPT {
+        return Err(format!("{ascii:?}: not the Web Mercator of USGS's point clouds"));
+    }
+    Ok((SurveyCrs { adjustment: Nad83::Adjustment2011, projection: Projection::WebMercator }, "USGS point cloud, Web Mercator of NAD 83(2011)".to_string()))
 }
 
 /// Reads a coordinate system from the WKT a LAS file carries, and
@@ -87,13 +145,13 @@ pub fn parse_wkt(wkt: &str) -> Result<(SurveyCrs, String), String> {
     Ok((
         SurveyCrs {
             adjustment,
-            projection: TransverseMercator {
+            projection: Projection::TransverseMercator(TransverseMercator {
                 ellipsoid: GRS80,
                 central_meridian: parameter("central_meridian")?.to_radians(),
                 scale: parameter("scale_factor")?,
                 false_easting: parameter("false_easting")?,
                 false_northing: parameter("false_northing")?,
-            },
+            }),
         },
         name,
     ))
@@ -131,7 +189,8 @@ mod tests {
         let (crs, name) = parse_wkt(UTM10).unwrap();
         assert_eq!(name, "NAD83(2011) / UTM zone 10N + NAVD88 height");
         assert_eq!(crs.adjustment, Nad83::Adjustment2011);
-        let (found, zone) = (crs.projection, utm(GRS80, 10, false));
+        let Projection::TransverseMercator(found) = crs.projection else { panic!("a Transverse Mercator") };
+        let zone = utm(GRS80, 10, false);
         assert_eq!(
             (found.ellipsoid.a, found.ellipsoid.f, found.central_meridian, found.scale, found.false_easting, found.false_northing),
             (zone.ellipsoid.a, zone.ellipsoid.f, zone.central_meridian, zone.scale, zone.false_easting, zone.false_northing)

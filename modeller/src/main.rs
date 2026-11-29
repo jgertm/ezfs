@@ -127,9 +127,14 @@ enum Command {
         /// Its buildings, from `surveyor building-heights`.
         #[arg(long)]
         buildings: PathBuf,
-        /// The block's directory, to write `<level>/<x>/<y>.bld` into.
+        /// The block's tar, to write its tiles into, each at
+        /// `<prefix>/<level>/<x>/<y>.bld`.
         #[arg(long)]
         out: PathBuf,
+        /// Where the block's tiles are on the site: the tree's
+        /// directory and the block's (`building::tile::path`).
+        #[arg(long)]
+        prefix: String,
         /// Where to write the nodes of its root level's tiles, JSON.
         #[arg(long)]
         nodes: PathBuf,
@@ -434,7 +439,7 @@ fn run(command: Command) -> Result<(), String> {
             )
         }
         #[cfg(tool_buildings)]
-        Command::Buildings { block, buildings: path, out, nodes, report, roads_report } => {
+        Command::Buildings { block, buildings: path, out, prefix, nodes, report, roads_report } => {
             let roads: serde_json::Value = serde_json::from_str(&read(&roads_report)?).map_err(|e| format!("{}: {e}", roads_report.display()))?;
             let per_weight = roads["light"]["per_weight"].as_f64().ok_or(format!("{}: no light.per_weight", roads_report.display()))?;
             let numbers: Vec<u32> = block.split(',').map(|p| p.trim().parse::<u32>().map_err(|_| format!("{block}: not level,x,y"))).collect::<Result<_, _>>()?;
@@ -462,7 +467,8 @@ fn run(command: Command) -> Result<(), String> {
             }
             let window_scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
             eprintln!("modeller buildings: {:.0} lm of the land's light for the block's buildings, {:.0} lm out of their windows at their kinds' luminances: scaled by {window_scale:.3}", grid, windows);
-            let (roots, made) = buildings::run(block, &list, &out, window_scale)?;
+            let (files, roots, made) = buildings::run(block, &list, window_scale)?;
+            write_tar(&out, &prefix, &files)?;
             write(&nodes, &roots)?;
             write(&report, &made)
         }
@@ -548,3 +554,27 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+/// Files into one tar, each at `<prefix>/<name>`, in the order given:
+/// a block's thousands of tiles as one output, which the server serves
+/// from where each is in it (server/src/main.rs, `tarred`). Every header
+/// the same but for the path and size, so that the tar is the same for
+/// the same tiles.
+#[cfg(tool_buildings)]
+fn write_tar(out: &std::path::Path, prefix: &str, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let describe = |e: std::io::Error| format!("{}: {e}", out.display());
+    let mut tar = tar::Builder::new(std::io::BufWriter::new(fs::File::create(out).map_err(describe)?));
+    for (name, bytes) in files {
+        let mut header = tar::Header::new_ustar();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_mtime(0);
+        header.set_uid(0);
+        header.set_gid(0);
+        header.set_entry_type(tar::EntryType::Regular);
+        tar.append_data(&mut header, format!("{prefix}/{name}"), bytes.as_slice()).map_err(describe)?;
+    }
+    tar.into_inner().map_err(describe)?.into_inner().map_err(|e| describe(e.into_error()))?;
+    Ok(())
+}
+

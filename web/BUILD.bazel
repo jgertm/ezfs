@@ -121,17 +121,13 @@ pkg_tar(
     strip_prefix = strip_prefix.from_root(),
 )
 
-# The buildings' tiles likewise.
+# The buildings' tiles: the build writes each block's in a tar of its
+# own already, at the paths they are served at (building/defs.bzl).
 filegroup(
     name = "buildings_tiles",
     srcs = [":shipped_assets_buildings_bay_area"],
     output_group = "tiles",
-)
-
-pkg_tar(
-    name = "buildings",
-    srcs = [":buildings_tiles"],
-    strip_prefix = strip_prefix.from_root(),
+    visibility = ["//server:__pkg__"],
 )
 
 filegroup(
@@ -156,7 +152,7 @@ filegroup(
     name = "terrain_tars",
     srcs = [
         ":bridges",
-        ":buildings",
+        ":buildings_tiles",
         ":roads",
         ":terrain_bay_area",
         ":terrain_world",

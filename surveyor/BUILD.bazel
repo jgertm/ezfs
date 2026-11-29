@@ -208,6 +208,28 @@ rust_binary(
     deps = DEPS + [LANDMARK["round_towers"]] + ["@crates//:tiff"],
 )
 
+# USGS's point clouds read as `datum::parse_geotiff` says, held to
+# NOAA's survey of the same streets.
+rust_test(
+    name = "usgs_ept_test",
+    size = "small",
+    srcs = ["usgs_ept_test.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "usgs_ept_test.rs",
+    aliases = {"//terrain:format": "terrain"},
+    data = [
+        "@geoids//:geoid18",
+        "@noaa_lidar//:sf_bay_2025_04531168",
+        "@usgs_ept//:alameda_2021_oakland_berkeley",
+    ],
+    edition = "2024",
+    env = {
+        "GEOID18": "$(rootpath @geoids//:geoid18)",
+        "NOAA": "$(rootpaths @noaa_lidar//:sf_bay_2025_04531168)",
+        "USGS": "$(rootpaths @usgs_ept//:alameda_2021_oakland_berkeley)",
+    },
+    deps = DEPS,
+)
+
 rust_test(
     name = "nadcon_test",
     size = "small",

@@ -16,7 +16,9 @@ CLDA Permissive 2.0." That is the Community Data License Agreement –
 Permissive, Version 2.0 (https://cdla.dev/permissive-2-0/).
 
 Pinned by checksum: the United States' files of the release of
-2026-02-03 for the quadkeys the regional buildings need
+2026-02-03 for every quadkey with buildings over the bay area's box
+(level-8 tiles 81 to 83 by 180 to 182; 15 of the 20 level-9 quadkeys
+over it have a file), which the regional buildings need
 (building/defs.bzl; README, "Buildings"). Microsoft replaces files with
 each release and promises no archive; if a pinned URL stops answering,
 take the quadkey's file from the current dataset-links.csv, pin its
@@ -39,9 +41,20 @@ _BASE = "https://minedbuildings.z5.web.core.windows.net/global-buildings"
         url = "{}/{}/global-buildings.geojsonl/RegionName=UnitedStates/quadkey={}/{}".format(_BASE, release, quadkey, part),
     )
     for quadkey, release, part, integrity in [
+        ("023010200", "2026-02-03", "part-00060-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-3sitKKZLCti9UJ/iJh88X0krLXttdqwNy5wf9TZUvjk="),
+        ("023010201", "2026-02-03", "part-00151-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-+JkL/5Kb2BaIDK3DSvSmJy6Siy0gcEwA93uVrq6sM5g="),
         ("023010203", "2026-02-03", "part-00185-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-yfTgZd5wmxziWpmxkDGzo8yeQN+0r3IDC1Yu3gazAqU="),
+        ("023010210", "2026-02-03", "part-00167-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-g3k5I/MAptuQpibXzGWTKogmnB+7lEHbqV8cD8A85V8="),
+        ("023010211", "2026-02-03", "part-00095-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-R3Xjg1caoYZczDpb7Y9+NjKjIiE8ziGs5DoeFsQ2eLQ="),
         ("023010212", "2026-02-03", "part-00072-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-+vptt2oLHgAtmIobdwGUBXkz9ECPFrUQWhY8NNkf1fE="),
+        ("023010213", "2026-02-03", "part-00134-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-pBhcH9ADn5tAZ8OHxYS2fF1Bo7Mjk5xWZ5hqjzHgu5I="),
         ("023010221", "2026-02-03", "part-00099-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-udw5C71BHz43KwCGBy2dqZPECkqJXVRHneofmRNvxjo="),
+        ("023010223", "2026-02-03", "part-00090-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-5nu44AMODmMaZ78Iri1iGFXSY7gT5r4CUarylfCOE0c="),
         ("023010230", "2026-02-03", "part-00091-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-EosR8ll9dVA5rHcebYM58qeHUHdzZKkh99ZYj6faJ1M="),
+        ("023010231", "2026-02-03", "part-00013-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-qJpdrKCesKiIZOqUdPaH2S6Z0Nm0pMrbddjbEwVefPY="),
+        ("023010232", "2026-02-03", "part-00126-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-OQhqbFM1L6mkkdVK2BPRfdRFbHUArzleIn3DJJUNGL8="),
+        ("023010233", "2026-02-03", "part-00155-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-Pgykdla8BXjs4nHE64ClXzIYkEK0bXMK3sW/GT+orT4="),
+        ("023012010", "2026-02-03", "part-00009-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-JJLUXNdQwEtaTyaJL4IoDe3IM3oOS2eJF87nR8a+ttw="),
+        ("023012011", "2026-02-03", "part-00067-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz", "sha256-YZfEU4mCyrqa9N+vUQ8ZjM93/nEXnRrFEf4ECgr5Sps="),
     ]
 ]

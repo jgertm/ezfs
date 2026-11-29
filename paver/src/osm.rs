@@ -127,6 +127,7 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
             .flatten();
         out.push(Taken::Road(Raw { id: way.id(), nodes: way.refs().collect(), described, span }));
     })?;
+    laps::lap("reading the map: its ways");
     let (mut raw, mut outlines) = (Vec::new(), Vec::new());
     for t in taken {
         match t {
@@ -142,6 +143,7 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
     let lists: Vec<&[i64]> = raw.iter().map(|way| way.nodes.as_slice()).chain(outlines.iter().map(|(_, nodes)| nodes.as_slice())).collect();
     let wanted = sorted(&lists);
     drop(lists);
+    laps::lap("reading the map: the nodes wanted");
     let mut places: Vec<(i64, f64, f64)> = mapfile::gather(path, |element, out| out.extend((|element| {
                 let (id, lat, lon) = match element {
                     Element::Node(n) => (n.id(), n.lat(), n.lon()),
@@ -150,8 +152,10 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
                 };
                 if wanted.binary_search(&id).is_ok() { vec![(id, lat, lon)] } else { Vec::new() }
             })(element)))?;
+    laps::lap("reading the map: its nodes");
     places.sort_unstable_by_key(|place| place.0);
     drop(wanted);
+    laps::lap("reading the map: the nodes sorted");
     let place = |id: i64| places.binary_search_by_key(&id, |p| p.0).ok().map(|n| (places[n].1, places[n].2));
     // An outline is taken only if the file has all of it.
     let outlines: Vec<Outline> = laps::parallel::map(&outlines, |_, (source, nodes)| Some(Outline { source: *source, points: nodes.iter().map(|&id| place(id)).collect::<Option<_>>()? }))

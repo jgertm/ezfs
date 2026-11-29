@@ -251,7 +251,7 @@ async fn fetch(buildings: &Shared, node: Node) -> Result<(), JsValue> {
         let b = buildings.borrow();
         (node.id().level > b.root.root_level).then(|| b.read.get(&node.id().ancestor(node.id().level - 1)).cloned()).flatten()
     };
-    let tile = Tile::decode(&bytes, parent.as_deref()).map_err(|e| error(&e))?;
+    let tile = Tile::decode(&bytes, node.id(), parent.as_deref()).map_err(|e| error(&e))?;
     if tile.id != node.id() {
         return Err(error(&"not the tile its node names"));
     }

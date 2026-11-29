@@ -46,6 +46,7 @@ DEPS = [
     "@crates//:glam",
     "@crates//:serde",
     "@crates//:serde_json",
+    "@crates//:tar",
 ]
 
 [

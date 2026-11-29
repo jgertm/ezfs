@@ -1,0 +1,285 @@
+"""USGS's lidar point clouds: the 3D Elevation Program's surveys as
+Entwine Point Tiles, an octree of LAZ files, in the public bucket
+s3://usgs-lidar-public, one directory a survey
+(https://registry.opendata.aws/usgs-lidar/). The bucket's entry states
+its licence: "US Government Public Domain".
+
+Each node of a survey's octree is a LAZ file, `ept-data/<d>-<x>-<y>-<z>.laz`,
+of the points about 1/128 of its cube's side apart: the root the whole
+survey thinly, each level below at half the spacing over an eighth of
+the cube. A box's points down to a spacing are the nodes over it to a
+depth, and nothing else need be downloaded. `plan.py` lists them and
+takes their checksums.
+
+The files are LAS 1.2, point format 1, the ASPRS classes, Web Mercator
+(EPSG:3857) eastings and northings, as their GeoTIFF names say: the
+counties' NAD 83(2011) surveys laid on Web Mercator as though NAD 83
+were WGS 84, and NAVD 88 heights in metres (surveyor/src/datum.rs,
+`parse_geotiff`, and the check against NOAA's survey there).
+
+Pinned by checksum:
+
+- CA_AlamedaCo_2_2021, western Alameda
+  County; its nodes to depth 8, points 1.45 m apart, over downtown
+  Oakland (37.795 to 37.816 N, 122.287 to 122.258 W) and Berkeley
+  (37.862 to 37.876 N, 122.276 to 122.258 W): the regional buildings'
+  heights where the map has none (building/defs.bzl; README,
+  "Buildings"); 242 files, 77 MB.
+"""
+
+module(name = "usgs_ept")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+[
+    http_file(
+        name = "{}_{}".format(survey, node.replace("-", "_")),
+        downloaded_file_path = node + ".laz",
+        integrity = integrity,
+        url = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/{}/ept-data/{}.laz".format(survey, node),
+    )
+    for survey, node, integrity in [
+        ("CA_AlamedaCo_2_2021", "0-0-0-0", "sha256-3gnKFzhulzJNDt4dDSu7QIXrojaxwPxrXYCARyVuIwk="),  # 90100 bytes, 7065 points
+        ("CA_AlamedaCo_2_2021", "1-0-1-1", "sha256-FuiSERo7MoQ2kxrU/UDly9s0BeAo4DRfI1YylvhxcfQ="),  # 98460 bytes, 7211 points
+        ("CA_AlamedaCo_2_2021", "2-0-3-2", "sha256-2aGpCPx5ySO2hCA0aoRo/mdSSDs4Ka9sTwWYOmLuB4Y="),  # 110542 bytes, 8386 points
+        ("CA_AlamedaCo_2_2021", "3-1-6-4", "sha256-zGtcZFvv+Aty8Bzzw+3WSHA4wx1CYSxmlhUksJIXNSA="),  # 238055 bytes, 18532 points
+        ("CA_AlamedaCo_2_2021", "3-1-7-4", "sha256-M4/8Hj682hMDnJA25Y3nhaeO0wdWB03J5q6Q4nEU2G4="),  # 222928 bytes, 17273 points
+        ("CA_AlamedaCo_2_2021", "4-3-13-8", "sha256-+WQ0DwTRmshoDOPKrUkMmvwakw/W2dwDibMcCVGwnBc="),  # 421111 bytes, 33929 points
+        ("CA_AlamedaCo_2_2021", "4-3-15-8", "sha256-3Xl+YElNKhArttuw7yph/1iW5b9XRaz9rukLgIn2xcw="),  # 5999 bytes, 339 points
+        ("CA_AlamedaCo_2_2021", "5-6-26-16", "sha256-YyP0Z45gwNj7GUw5r2aVkAsXDP8rl8VTZqZbfQLbqqk="),  # 294712 bytes, 24634 points
+        ("CA_AlamedaCo_2_2021", "5-6-27-16", "sha256-TuS64FP3EOuw3ZYQaI+rS9bNWvJB1IEpAYeJaSNCmRM="),  # 299760 bytes, 25293 points
+        ("CA_AlamedaCo_2_2021", "5-7-26-16", "sha256-NgK2Vw203F/nmneP6U7wS8pV5HDalTW0aSXbNDct3r0="),  # 354141 bytes, 31740 points
+        ("CA_AlamedaCo_2_2021", "5-7-27-16", "sha256-VKRqzyPZc0l0PCmOUMXluJFaJQ+M/wOuScsAwqo6QD4="),  # 408336 bytes, 34736 points
+        ("CA_AlamedaCo_2_2021", "6-12-52-32", "sha256-YoHzSN15fv3E6gZSB+fvr277TABnxUJfEawaVFQJ8co="),  # 199265 bytes, 17836 points
+        ("CA_AlamedaCo_2_2021", "6-12-53-32", "sha256-NZzEFgxPNHIGRXFTMD8jXnM5L06yl3WoyuJyUYYmm68="),  # 348110 bytes, 31445 points
+        ("CA_AlamedaCo_2_2021", "6-12-54-32", "sha256-lDzmw0vcIER6VAIVmXQmIhsXSKg1o7PQNmf3F852Lms="),  # 352217 bytes, 32047 points
+        ("CA_AlamedaCo_2_2021", "6-12-55-32", "sha256-4AZi8r96R9E/uISuCxsO8GmLMKW+oGzndryQFPTxovU="),  # 304316 bytes, 27524 points
+        ("CA_AlamedaCo_2_2021", "6-13-52-32", "sha256-JTNoQmNghm2fIWFkSA2c5AmN9LBUthYgu1/EcS0UnIQ="),  # 163568 bytes, 14408 points
+        ("CA_AlamedaCo_2_2021", "6-13-53-32", "sha256-9veMbY3V6tWBXWICMIBvI0AF039jadZW9kaG9wJhYGk="),  # 420042 bytes, 37901 points
+        ("CA_AlamedaCo_2_2021", "6-13-54-32", "sha256-9AcApdQffw2NI3z0qxQL786p1J0jfxKLTE8VbOAGnhM="),  # 361287 bytes, 32448 points
+        ("CA_AlamedaCo_2_2021", "6-13-55-32", "sha256-x0coXgm3o+239Ym/itBHF37SRiyvCf/uEG/8c4g1g88="),  # 364143 bytes, 33187 points
+        ("CA_AlamedaCo_2_2021", "6-14-52-32", "sha256-sVWB+dQmG9pS5Mzi74OeM0dky0mNMRelIc30s0KfcG0="),  # 255608 bytes, 22729 points
+        ("CA_AlamedaCo_2_2021", "6-14-53-32", "sha256-JzabGXWMCMgwhMn9DBs0dQoVrJPyQ+1+hj1CzFQP2Zk="),  # 402477 bytes, 36340 points
+        ("CA_AlamedaCo_2_2021", "6-14-54-32", "sha256-SQ/Oj5FMN2DaS6G9rSwU810IXMBfyAztW0L1LH0KcdA="),  # 380377 bytes, 34358 points
+        ("CA_AlamedaCo_2_2021", "6-14-55-32", "sha256-RElMnkuoxupOY4QmgRDbPiHoHqG4C7aOlh1Iau4PhBw="),  # 371521 bytes, 33230 points
+        ("CA_AlamedaCo_2_2021", "6-15-52-32", "sha256-KlPoeUKDtfuIexewDvHqXSUToGrD+tMV84UggfL1uks="),  # 299101 bytes, 26629 points
+        ("CA_AlamedaCo_2_2021", "6-15-53-32", "sha256-ksvmOx/GCEN1XSpSjDypmHDcKIB2//huf/e4rXspDm0="),  # 171826 bytes, 14960 points
+        ("CA_AlamedaCo_2_2021", "6-15-54-32", "sha256-UlOOInKYtPp97JIFm4+vsIA2uBO++qz0/ybOGHizxYg="),  # 417624 bytes, 37296 points
+        ("CA_AlamedaCo_2_2021", "6-15-55-32", "sha256-/55G6VbH8CQfyiHeQQCmGk3UGoAr1ZE+LCzwge2nD1o="),  # 424259 bytes, 38299 points
+        ("CA_AlamedaCo_2_2021", "7-24-104-65", "sha256-N94MYv0IN8AV6S0g5M/g1Uw5D8z3H+rreiFXlJKhvrs="),  # 155617 bytes, 19050 points
+        ("CA_AlamedaCo_2_2021", "7-24-105-65", "sha256-IBp8PkZnGVDQMMO8kO4c/V8Pqp5Ak2W4a1HopThf6vs="),  # 271122 bytes, 26052 points
+        ("CA_AlamedaCo_2_2021", "7-24-106-65", "sha256-CGVS2q6Vohwl5MXCE1srzSSs+n13VZmFFEXGvGLWjqs="),  # 306462 bytes, 30447 points
+        ("CA_AlamedaCo_2_2021", "7-24-107-65", "sha256-kcYEZrtXfrrXI3JucVB33AkV82W1Z1MSXSqI54VgGqw="),  # 339545 bytes, 34490 points
+        ("CA_AlamedaCo_2_2021", "7-24-108-65", "sha256-HeuPkVzYN/JZH/2yA2AvMKEgfEXN3dV5FJZwth70How="),  # 389646 bytes, 38789 points
+        ("CA_AlamedaCo_2_2021", "7-24-109-65", "sha256-EzuPCh9aoj/9ABe/xUsC7url+vwU7wVJjI8lTw+qg5g="),  # 329370 bytes, 33621 points
+        ("CA_AlamedaCo_2_2021", "7-24-110-65", "sha256-QiXosgYCgDrBakP5rVx+jb7s15SiEo/HUJFM4zarHBE="),  # 289858 bytes, 28693 points
+        ("CA_AlamedaCo_2_2021", "7-25-104-65", "sha256-GPTydJamBlCMdRejnqPxkQcAvA27ZCNFT566sGqaejo="),  # 83105 bytes, 8073 points
+        ("CA_AlamedaCo_2_2021", "7-25-105-65", "sha256-euiU36Bb6jnV0u7Ht+8Aq3fXjZR2pJ6YAa0lTK059og="),  # 317517 bytes, 32528 points
+        ("CA_AlamedaCo_2_2021", "7-25-106-65", "sha256-SFJbkScuW+eBPZ4bstloLMT6r84xLYn3vV6vdkXbjCM="),  # 292919 bytes, 28555 points
+        ("CA_AlamedaCo_2_2021", "7-25-107-65", "sha256-RgHRmLzQxy266ZUmXdjNzAgSxPFfyMdI/MpWUYDsQq0="),  # 365382 bytes, 36557 points
+        ("CA_AlamedaCo_2_2021", "7-25-108-65", "sha256-8rp1L7BZeTNIKPBH7m7mdRcwSp1arjagntoI0j3yxNA="),  # 358787 bytes, 36885 points
+        ("CA_AlamedaCo_2_2021", "7-25-109-65", "sha256-NF14xUqRAg8tEVMv3ThTLKh+w623lEiXEABWWyHl/mU="),  # 377694 bytes, 36742 points
+        ("CA_AlamedaCo_2_2021", "7-25-110-65", "sha256-gy8I8CpubZGRFe7JSpVJeFH4cKQQnoosJWvxNJntWRA="),  # 358570 bytes, 34981 points
+        ("CA_AlamedaCo_2_2021", "7-26-104-65", "sha256-4L2i1L4a9FAbpViSb3rHmUEamO6rw80AtUv/jzmRzQ4="),  # 8906 bytes, 683 points
+        ("CA_AlamedaCo_2_2021", "7-26-105-65", "sha256-RnXcE9VQE7DAXdwZtk/nE3o8OES/8ENHXVrVnK+wPGk="),  # 346700 bytes, 34298 points
+        ("CA_AlamedaCo_2_2021", "7-26-106-65", "sha256-u6JKB2HfyzbXN78TPz8Ep5NUqwk6Xtx7VnIlAjlNaZY="),  # 358616 bytes, 36117 points
+        ("CA_AlamedaCo_2_2021", "7-26-107-65", "sha256-nXkNtiMrOOD+Krnl8MuVCVlcDFD9Huhqpgyhj3lLp70="),  # 364952 bytes, 36666 points
+        ("CA_AlamedaCo_2_2021", "7-26-108-65", "sha256-1DuIXuTwz6crk3l/iLQWCQZPu61nbMMuenlpYwe8zJw="),  # 344754 bytes, 33242 points
+        ("CA_AlamedaCo_2_2021", "7-26-109-65", "sha256-zB8fV7cXF4B8dLd2hwMqroHmMT0/hdP6jBmgABNKtdw="),  # 374501 bytes, 36158 points
+        ("CA_AlamedaCo_2_2021", "7-26-110-65", "sha256-VCy+cQ3d+qinoxBkudb7k8lco60OOnJCctLx3goIV7o="),  # 338895 bytes, 34796 points
+        ("CA_AlamedaCo_2_2021", "7-27-105-65", "sha256-Lep+2/YlqC1z42EwrjTRaltktymvCAB3TfzLrTsT+oI="),  # 240219 bytes, 24292 points
+        ("CA_AlamedaCo_2_2021", "7-27-106-65", "sha256-L8h0FIDm3OlCDxVU4Px4/r1OdPI3hg9YGQQ7p6Vwuj0="),  # 454655 bytes, 45794 points
+        ("CA_AlamedaCo_2_2021", "7-27-107-65", "sha256-w7z1BFrSXTggS6Fba+XAC5j6ywmrtLFWA+dsd1ijVCg="),  # 427445 bytes, 42781 points
+        ("CA_AlamedaCo_2_2021", "7-27-108-65", "sha256-YLmtJ9tdYv3APsRnNx0A4aAGIRwSlY4AUC6nc7tesRk="),  # 343429 bytes, 33620 points
+        ("CA_AlamedaCo_2_2021", "7-27-109-65", "sha256-otEg8RPP1JNgsGYy30/fyudIsELlt2iMsIHhdNET1iE="),  # 296426 bytes, 29927 points
+        ("CA_AlamedaCo_2_2021", "7-27-110-65", "sha256-x9JR+vZTuGPPxkg/NbDZW6FASlV2KrsBhzh5r5HVa98="),  # 368042 bytes, 36365 points
+        ("CA_AlamedaCo_2_2021", "7-28-104-65", "sha256-qZhFSKtZTrPBkPg45nE/QLdMB1Y9nb3mYAI8ZhpGx7A="),  # 86274 bytes, 8130 points
+        ("CA_AlamedaCo_2_2021", "7-28-105-65", "sha256-pY+msm5bHQAoFHQce2fNhlRiq7P0N0qo9k/MfowKZg0="),  # 418622 bytes, 62686 points
+        ("CA_AlamedaCo_2_2021", "7-28-106-65", "sha256-Inxw1cvbyV66KSc+3r/BDF8vgAuIF/mEbm4RD+GZByk="),  # 405223 bytes, 39718 points
+        ("CA_AlamedaCo_2_2021", "7-28-107-65", "sha256-x/SlHm7W+U1GhdTnroA3cAK/RmmjdSP4voRlbMUhxBg="),  # 383586 bytes, 38939 points
+        ("CA_AlamedaCo_2_2021", "7-28-108-65", "sha256-+64mH7PjYLs/atErxfqAYBk/CNfQ1vN0KMRapIjc+QQ="),  # 351994 bytes, 35469 points
+        ("CA_AlamedaCo_2_2021", "7-28-109-65", "sha256-MvQ8+Zo3A6+/Hq126a6ihVqs5VATOQZqS2tA1ZmipJI="),  # 360643 bytes, 35501 points
+        ("CA_AlamedaCo_2_2021", "7-28-110-65", "sha256-JjELGOgWGDOrXEKji5BvoUeIjsqmEi97j1/Wt0ZF5tU="),  # 339081 bytes, 34536 points
+        ("CA_AlamedaCo_2_2021", "7-29-104-65", "sha256-0edZkmS5sFf9BKedxKjlm/91lg2w5SKlvILsHCA3lBE="),  # 336944 bytes, 32703 points
+        ("CA_AlamedaCo_2_2021", "7-29-105-65", "sha256-xjs3yEl6/P+tqnE8X7R99qQkcvakhdv7SDiL5cofQQE="),  # 363738 bytes, 35217 points
+        ("CA_AlamedaCo_2_2021", "7-29-106-65", "sha256-UfvolNfVGi0jVKndngAsQ9JhStZExcaySaOfHKP4Pi4="),  # 366536 bytes, 37576 points
+        ("CA_AlamedaCo_2_2021", "7-29-107-65", "sha256-/+M88Fv6pk5NbDK5vJCiXQE6oW6T5D3V5YFOHTnrU4c="),  # 357842 bytes, 36038 points
+        ("CA_AlamedaCo_2_2021", "7-29-108-65", "sha256-rBdUipy2KUEaCmC7z4t9Mey/mnElPFwPnBBSgP4v2CE="),  # 336147 bytes, 34385 points
+        ("CA_AlamedaCo_2_2021", "7-29-109-65", "sha256-zGOQ+8azP0i0lVZ/j3lg6U1i1ezVatmQL54uAFzcFSQ="),  # 343452 bytes, 34643 points
+        ("CA_AlamedaCo_2_2021", "7-29-110-65", "sha256-CkwRy5nBILFTrMIeVWmrc/8Fxk9hAmqeO0B2uljE3Wk="),  # 368276 bytes, 35510 points
+        ("CA_AlamedaCo_2_2021", "7-30-104-65", "sha256-gexn8/3DZjfFEONGya0myFj8WXsTNhp0giDNC77EYaI="),  # 300926 bytes, 29618 points
+        ("CA_AlamedaCo_2_2021", "7-30-105-65", "sha256-gLLeGpl4g2bT/2B6Vr1WOYDaCO6vkrCZrpC8GMVd9fY="),  # 165960 bytes, 16032 points
+        ("CA_AlamedaCo_2_2021", "7-30-106-65", "sha256-yoauPVUpoFcCRtdUt9G3a5vGy4qtGeeNj3+lWfnWakM="),  # 83106 bytes, 7785 points
+        ("CA_AlamedaCo_2_2021", "7-30-107-65", "sha256-Ppn2Tp1Q3UujRWjT72ctN3xS8a6RqvVAR+4s3+dQ0Xk="),  # 257252 bytes, 25913 points
+        ("CA_AlamedaCo_2_2021", "7-30-108-65", "sha256-3jWnhtmIavxr2168sDdVY4PLLCZw9es7NJ+ovddnE5s="),  # 376754 bytes, 37814 points
+        ("CA_AlamedaCo_2_2021", "7-30-109-65", "sha256-l6IjWwSBv+2XTRdecv6MvgOvtOPxK9ZzinQxGcwxvNE="),  # 438684 bytes, 42843 points
+        ("CA_AlamedaCo_2_2021", "7-30-110-65", "sha256-Y6fDWXbp+MH9Qbj7h3ltyUyj1322j8fuwEWY+9CMi78="),  # 439743 bytes, 42690 points
+        ("CA_AlamedaCo_2_2021", "8-48-208-131", "sha256-n987EQgnihMctAEOj2U90VZUDZL45OlivP+BHqyfMTk="),  # 51778 bytes, 5861 points
+        ("CA_AlamedaCo_2_2021", "8-48-209-131", "sha256-XKc7FdOQvd+zqNBOSY0MNeE7c3WvsKrEgXvnxxiR+xo="),  # 208083 bytes, 23963 points
+        ("CA_AlamedaCo_2_2021", "8-48-210-131", "sha256-JmzljXxSRps6gUw/pGm6lQicimhS2m4eg+lAcAAr6rw="),  # 263802 bytes, 29928 points
+        ("CA_AlamedaCo_2_2021", "8-48-211-131", "sha256-kd1Tj5IIQH5cQ/UeAFOqPwRyNuo0RwQEmShhwVTZta0="),  # 296235 bytes, 33924 points
+        ("CA_AlamedaCo_2_2021", "8-48-212-131", "sha256-bgoJKE6R5TsMw6cqcPOUuauKvQO5ZtqPbkRhbJH5J7Q="),  # 265175 bytes, 29350 points
+        ("CA_AlamedaCo_2_2021", "8-48-213-131", "sha256-GaXN7U8JUQaDa7HrR5orjUpQxux2fmGckdu3vEoFna0="),  # 330622 bytes, 41612 points
+        ("CA_AlamedaCo_2_2021", "8-48-214-131", "sha256-Zkktl7kd6Uv22j7qYTGMzeKmtUzCx3OwOP/S2HeLwps="),  # 450437 bytes, 61201 points
+        ("CA_AlamedaCo_2_2021", "8-48-215-131", "sha256-CblsnjC+fsK4M5X1JA1LPYmA6xP6H+vQZBVkeEKZlUE="),  # 464132 bytes, 65785 points
+        ("CA_AlamedaCo_2_2021", "8-48-216-131", "sha256-xTjmCsm3EbqmWy8Xzke5ZdcDrgUYTTiV68ffhOjMv0o="),  # 482422 bytes, 59458 points
+        ("CA_AlamedaCo_2_2021", "8-48-217-131", "sha256-plYMq0kKJPcUx7fPV3l91DLZNybaqqNsrlzazQTG+S0="),  # 540897 bytes, 66512 points
+        ("CA_AlamedaCo_2_2021", "8-48-218-131", "sha256-SAY1b6EOvL0X8o6fLKChEHL9oy08feBdXHRqibAwhqs="),  # 439431 bytes, 57781 points
+        ("CA_AlamedaCo_2_2021", "8-48-219-131", "sha256-CU6H/bD300yVCNhQ8viJwEK2f5qdrigjahiPcytK4fM="),  # 461556 bytes, 65254 points
+        ("CA_AlamedaCo_2_2021", "8-48-220-131", "sha256-TPLVhuB+JjQ0g60hHoBcw8G8AVt8J6Bis/PQfKKmt5k="),  # 365596 bytes, 64839 points
+        ("CA_AlamedaCo_2_2021", "8-49-209-131", "sha256-8b3ksZ+JCaSssZxuiohZBbB6HMtH6mnFbq2Yp2iPlFQ="),  # 234226 bytes, 27029 points
+        ("CA_AlamedaCo_2_2021", "8-49-210-131", "sha256-1nlZEnBuCsOQBnYu/hE8NsjstqOQeCvkfqh6DpU1P/I="),  # 322561 bytes, 39780 points
+        ("CA_AlamedaCo_2_2021", "8-49-211-131", "sha256-AyD0oNLZei4+xtTGToNgGjBYSLisLWxS5yCHSwOXGIk="),  # 295805 bytes, 35553 points
+        ("CA_AlamedaCo_2_2021", "8-49-212-131", "sha256-0XZUj3GsHZMonRib7hLFd2DRFiT+l9inyTdIj+l++7c="),  # 343307 bytes, 48388 points
+        ("CA_AlamedaCo_2_2021", "8-49-213-131", "sha256-P4AWrNXw14Iy2yEHSDxx1I4ApbX9Wnhpd6J66dJ0ACs="),  # 416537 bytes, 57423 points
+        ("CA_AlamedaCo_2_2021", "8-49-214-131", "sha256-R4FeLiBSu5qbdKlipgdF0hfh4OWs65g6N6AVA6tJSVE="),  # 446643 bytes, 59848 points
+        ("CA_AlamedaCo_2_2021", "8-49-215-131", "sha256-qGLekwvQAwxCJR0gtg4ZB3bNjtL0o+/QwzFGgUnbC4g="),  # 356649 bytes, 40160 points
+        ("CA_AlamedaCo_2_2021", "8-49-216-131", "sha256-l7ApV6lZeOrawlD8LzS+zGBeuxRaAgCIHYiha3JUFGA="),  # 432774 bytes, 54917 points
+        ("CA_AlamedaCo_2_2021", "8-49-217-131", "sha256-215Rwe6t2+d5nJ+NAw4szI/56Jpw4iN2++X+9pIhbog="),  # 523342 bytes, 72085 points
+        ("CA_AlamedaCo_2_2021", "8-49-218-131", "sha256-jX/JdaiayPQXQL+nyrKEHYirrVRrvoXPNSY5LrHj5wA="),  # 412818 bytes, 54990 points
+        ("CA_AlamedaCo_2_2021", "8-49-219-131", "sha256-ooab5VRJtoMqSss3vSg2AhbEOBY/9/OKGam07wwIb8Y="),  # 337168 bytes, 41466 points
+        ("CA_AlamedaCo_2_2021", "8-49-220-131", "sha256-btQ3lWEiiYREUe8rmW0B3FLy9f2n7rXCVMr2/bgEULs="),  # 300213 bytes, 36475 points
+        ("CA_AlamedaCo_2_2021", "8-50-209-131", "sha256-5zDIXdVAjsZHGZvG2PVg1e5b/wxjE+0sJ4LGyqnkMCA="),  # 347180 bytes, 62304 points
+        ("CA_AlamedaCo_2_2021", "8-50-210-131", "sha256-twSJJ/yG+aoArZQpFyd71KM+DyV00NYagkQpmIE6+BQ="),  # 312049 bytes, 38146 points
+        ("CA_AlamedaCo_2_2021", "8-50-211-131", "sha256-IDsl35Wk0F5YDiCUiRmWwZtmAmXu3b3jqpE+s15rDqo="),  # 444247 bytes, 60646 points
+        ("CA_AlamedaCo_2_2021", "8-50-212-131", "sha256-SCZ6Prvv5zDNhqD39IDhh37bNcIwU7ErLTV01/6bj4g="),  # 322596 bytes, 43355 points
+        ("CA_AlamedaCo_2_2021", "8-50-213-131", "sha256-GWrtcLKrmZTILYZwoNreLeP40kPtr0OYH3WJDdbfeGI="),  # 421949 bytes, 56404 points
+        ("CA_AlamedaCo_2_2021", "8-50-214-131", "sha256-qtn9rRv29qEbUYeV9VLx9H7dvm3F/xVX+XyX5bS2MwQ="),  # 353893 bytes, 39586 points
+        ("CA_AlamedaCo_2_2021", "8-50-215-131", "sha256-w/jYT6gqiHFGxCaWl22zPSk00ktGKj31jrerZIWXn1Y="),  # 419808 bytes, 54698 points
+        ("CA_AlamedaCo_2_2021", "8-50-216-131", "sha256-kG6va0Ezzh/aht8LSmjV+4GFRwiHENam7/DOCsWQnOQ="),  # 425767 bytes, 56096 points
+        ("CA_AlamedaCo_2_2021", "8-50-217-131", "sha256-RM1JS/WPk9lWZDU2JLS6N2/N6keneChfpUwxQ1NBdnE="),  # 422919 bytes, 60787 points
+        ("CA_AlamedaCo_2_2021", "8-50-218-131", "sha256-YZOeK4OTaUZ8IsAPYk9LyE54VCrQZ2DAyOXD9mpkrV8="),  # 416400 bytes, 52864 points
+        ("CA_AlamedaCo_2_2021", "8-50-219-131", "sha256-LuVzlvy9dssoRur/S1OQ9Ddgn0pKgNuSBKDWcJ4u/KI="),  # 374227 bytes, 42910 points
+        ("CA_AlamedaCo_2_2021", "8-50-220-131", "sha256-ik8XyM1uGAvKIIsWElmNHidT38LmgOjY6AQUUJL42rs="),  # 384080 bytes, 45656 points
+        ("CA_AlamedaCo_2_2021", "8-51-209-131", "sha256-7DYNKHUT92LCHi6uAd07NSZ/uFe4Pj5EnvJZopTicPM="),  # 160630 bytes, 20330 points
+        ("CA_AlamedaCo_2_2021", "8-51-210-131", "sha256-mK7eNmDVLRBWdyr+ZZSVEWiSz7VGDJuvZjjVG6Ao5OU="),  # 303288 bytes, 37965 points
+        ("CA_AlamedaCo_2_2021", "8-51-211-131", "sha256-UV8Bkh6qr8PB3YeklmNUmvSnHCL+6CsRDkxXdwh7LcU="),  # 333142 bytes, 40868 points
+        ("CA_AlamedaCo_2_2021", "8-51-212-131", "sha256-Ir+A/9z3eSxy3f0+fxeXf/P1jsg3n0dNbt3eHPwmRrM="),  # 381560 bytes, 50253 points
+        ("CA_AlamedaCo_2_2021", "8-51-213-131", "sha256-i60DJSdpaBCKJSe41g+0ETqid5tN6b+9KBKFXV7IOIw="),  # 431544 bytes, 57929 points
+        ("CA_AlamedaCo_2_2021", "8-51-214-131", "sha256-ITb62JZxHkhaopkf4mTd0+Qt3a+bKvo89QElD6Lv1QU="),  # 496855 bytes, 65263 points
+        ("CA_AlamedaCo_2_2021", "8-51-215-131", "sha256-2Swd+V2u+jsnED/a0p5pY2WNnSef3y/uLctvgUlpqpc="),  # 354625 bytes, 42364 points
+        ("CA_AlamedaCo_2_2021", "8-51-216-131", "sha256-Mqhm7NGY52oTKM3mOscxkah3DgBcZ2/4PxRIRGYuC3c="),  # 352474 bytes, 42218 points
+        ("CA_AlamedaCo_2_2021", "8-51-217-131", "sha256-l7gFhVUXQ6I+7lMUrtIE+nJq4V/lS3BBK1Rh9erbuZM="),  # 273265 bytes, 32537 points
+        ("CA_AlamedaCo_2_2021", "8-51-218-131", "sha256-7loUSF5PsRHSs4EYOVJFMnY8cl1bABN53i/4ACetnaQ="),  # 411380 bytes, 53646 points
+        ("CA_AlamedaCo_2_2021", "8-51-219-131", "sha256-idn/YSb3YZUbS+DENqBkQgMxV3jWQyXeW5dk5uPS5zc="),  # 419588 bytes, 50671 points
+        ("CA_AlamedaCo_2_2021", "8-51-220-131", "sha256-jm5qFkg3YUBQK/sE/vu4IUQ59stG81Y/YapBhyGR8F0="),  # 326600 bytes, 38144 points
+        ("CA_AlamedaCo_2_2021", "8-52-209-131", "sha256-Qz/x5kWcCzxvtI9XIr4qnEIcoOKVqmzfFdc/AAjp+G8="),  # 75693 bytes, 16399 points
+        ("CA_AlamedaCo_2_2021", "8-52-210-131", "sha256-1CnuiApj4b4MukIdjZI1857IE6lMBC+pr9YUcheQIrI="),  # 352434 bytes, 49906 points
+        ("CA_AlamedaCo_2_2021", "8-52-211-131", "sha256-y/IPfSDMGVLecGe6S9JBc8m/1gL0ASlfoTi7oO4IZfo="),  # 378631 bytes, 43634 points
+        ("CA_AlamedaCo_2_2021", "8-52-212-131", "sha256-uf/Mm1p/c12Mg/VkFvj51jCny4JD3gF9UM9hE14VUMM="),  # 314911 bytes, 35664 points
+        ("CA_AlamedaCo_2_2021", "8-52-213-131", "sha256-2EwLYYkq0vkm90XlMUahb2ljcijBKlIBilnHzD71auQ="),  # 324276 bytes, 38146 points
+        ("CA_AlamedaCo_2_2021", "8-52-214-131", "sha256-w1frO+nyBtoL+xRdEn0Hdf/rWcRHKz6dk2BbyNYekxc="),  # 361103 bytes, 43333 points
+        ("CA_AlamedaCo_2_2021", "8-52-215-131", "sha256-Wd0UZxDe/qq+LtIzHQsSb5MHQ8Dki0sFDa/q+5/oVao="),  # 376000 bytes, 53318 points
+        ("CA_AlamedaCo_2_2021", "8-52-216-131", "sha256-7jzc0qkNvcRt2EBeflsyIQRAfFPcMAZvfgcuAzUOZyk="),  # 390433 bytes, 51829 points
+        ("CA_AlamedaCo_2_2021", "8-52-217-131", "sha256-5tNbDP2Jz7gW9PQj/OoHJ6i63XrcIqHzrnEqoQiomaY="),  # 349844 bytes, 39614 points
+        ("CA_AlamedaCo_2_2021", "8-52-218-131", "sha256-JW36QOYCRUxFIujwzJoMBre6viIQxVnRms1aAoky7Cs="),  # 532512 bytes, 65679 points
+        ("CA_AlamedaCo_2_2021", "8-52-219-131", "sha256-vyDr/D7brAI/HCGhqCw0QzK3qC1EintsQxBuM2KU8V4="),  # 371396 bytes, 43886 points
+        ("CA_AlamedaCo_2_2021", "8-52-220-131", "sha256-sok9Z4MB5VhhiSyXOy+RJz+z15cnMnXat9fKpY8ulXg="),  # 446478 bytes, 58895 points
+        ("CA_AlamedaCo_2_2021", "8-53-210-131", "sha256-kOELqHL1VddAqXm5QcKiF5SNxa13z1HZCzxDYUMEQaA="),  # 378227 bytes, 55919 points
+        ("CA_AlamedaCo_2_2021", "8-53-211-131", "sha256-tPLY4h4WWspc1+CP8I0TMIkz1NM9ysjEOoLeH2kYImY="),  # 340222 bytes, 39362 points
+        ("CA_AlamedaCo_2_2021", "8-53-212-131", "sha256-j/fwJLQm+qDF94cILuuiDiFhqdExtRBlsecTeNNPSeY="),  # 299805 bytes, 35316 points
+        ("CA_AlamedaCo_2_2021", "8-53-213-131", "sha256-ayt5CP48RR6OU+gbNM717xZXHgxqOSplObMZZwG7D0M="),  # 291813 bytes, 33909 points
+        ("CA_AlamedaCo_2_2021", "8-53-214-131", "sha256-amoutXwxuzsex71x/Gz+2cVjBgiBlFtl0tRuH5gpp3o="),  # 355655 bytes, 42693 points
+        ("CA_AlamedaCo_2_2021", "8-53-215-131", "sha256-4TG2LL2bk9iTX3TY8rSRYJI+NUzHZg6cOodN/s+S4CQ="),  # 316520 bytes, 35531 points
+        ("CA_AlamedaCo_2_2021", "8-53-216-131", "sha256-p80yRC7MgC25GunbppOtekfXcBF0Y6v+Adcks7uB7vk="),  # 446815 bytes, 57786 points
+        ("CA_AlamedaCo_2_2021", "8-53-217-131", "sha256-6FWRv8z92+wA8hIkUV8IqvKPCW2zsTp+7lreDFD183c="),  # 470879 bytes, 63295 points
+        ("CA_AlamedaCo_2_2021", "8-53-218-131", "sha256-1W8IVzwjP2Lcpd4cEzwYqSZfknVVyxbCVJOnLJcr49Q="),  # 408929 bytes, 50061 points
+        ("CA_AlamedaCo_2_2021", "8-53-219-131", "sha256-h/i+HL51H0Llycr9buM9rVKkDXnfbj4caLhjVPVhUmk="),  # 404215 bytes, 54881 points
+        ("CA_AlamedaCo_2_2021", "8-53-220-131", "sha256-XuvGwRBdqdUCgULO3hGbjgofeh0XwGzynF7jPkLryk4="),  # 452276 bytes, 66926 points
+        ("CA_AlamedaCo_2_2021", "8-54-210-131", "sha256-RzSJEoersEsgJ/bjrfyqLHsOrlqsAldOOgKfu17ZxZs="),  # 155654 bytes, 18762 points
+        ("CA_AlamedaCo_2_2021", "8-54-211-131", "sha256-5Jz5V7WyJ7dH9aVSJmpgjWVPOQm/x8Qq4RWaLfgC22k="),  # 322895 bytes, 38281 points
+        ("CA_AlamedaCo_2_2021", "8-54-212-131", "sha256-r2vN/214SF2fQeIxquX9yZGTyUsa3ybL3MnIGblv2TY="),  # 327055 bytes, 38709 points
+        ("CA_AlamedaCo_2_2021", "8-54-213-131", "sha256-6Es8+Ptoi39w12UO8kge3ddxmNAD86a42cMtfaNJm1E="),  # 346848 bytes, 40456 points
+        ("CA_AlamedaCo_2_2021", "8-54-214-131", "sha256-V/JHg1OE+9oD1mSGwXwGV5SS2VdyVHtRbGxTCSFSluM="),  # 369663 bytes, 42075 points
+        ("CA_AlamedaCo_2_2021", "8-54-215-131", "sha256-ggfkS8q9BNSX82oVa7JFw87sDmOp66w3PhQqpVq1s3I="),  # 394124 bytes, 46185 points
+        ("CA_AlamedaCo_2_2021", "8-54-216-131", "sha256-T5jRA6atXq2V4x/bH1SOpa3Pf7+WvfwXZkame53TaJY="),  # 405501 bytes, 54774 points
+        ("CA_AlamedaCo_2_2021", "8-54-217-131", "sha256-1uO/1S/EKUO57WUKX9CN84o1cgb5wCZ+NWhKAFL+pH4="),  # 351501 bytes, 44585 points
+        ("CA_AlamedaCo_2_2021", "8-54-218-131", "sha256-ZmgKnetJJ32IEHVdYe2Ld+m3Ph/BpouVl4J6SjV2XQ8="),  # 327406 bytes, 44851 points
+        ("CA_AlamedaCo_2_2021", "8-54-219-131", "sha256-GfalXpAD3kvoJAAVnFEvWINOdaj2tGkK8HdMPCi00fk="),  # 330611 bytes, 48732 points
+        ("CA_AlamedaCo_2_2021", "8-54-220-131", "sha256-FZf9F2rhKHH6AUYS/mmAGu4Gu23k7RJT7SzfZZBfMls="),  # 529835 bytes, 77126 points
+        ("CA_AlamedaCo_2_2021", "8-55-210-131", "sha256-J5r6ZX99Z8wSFwxCEtFupkNPOEPFpA+pJvYF9N5qg4o="),  # 173788 bytes, 37723 points
+        ("CA_AlamedaCo_2_2021", "8-55-211-131", "sha256-JLji6gXfkFQUdPAWcFEgc/hA6HOWT4MXGi7PwzuWHww="),  # 255917 bytes, 30223 points
+        ("CA_AlamedaCo_2_2021", "8-55-212-131", "sha256-xgMxfWbgzfS3/A739a373KFF8I6l1D99jARsfCRumCQ="),  # 325175 bytes, 37173 points
+        ("CA_AlamedaCo_2_2021", "8-55-213-131", "sha256-yx2ZRCvFsHPa/Y0cKVUgMCfNjNj/1Yph6iv5/3sW1A0="),  # 440366 bytes, 53371 points
+        ("CA_AlamedaCo_2_2021", "8-55-214-131", "sha256-cqJFINXpZiDuri5iHMPLO+K4qGVfISwY3rNzh91BRyk="),  # 405085 bytes, 46690 points
+        ("CA_AlamedaCo_2_2021", "8-55-215-131", "sha256-gjhRZITW6SbeH6Jt990aALNvhCJtMa9HAhDxC7QROug="),  # 297538 bytes, 33283 points
+        ("CA_AlamedaCo_2_2021", "8-55-216-131", "sha256-6CaTpMleb28OjU+zp2R3pMr/OZ42xY6rgdVk7F3J5Ys="),  # 264076 bytes, 30894 points
+        ("CA_AlamedaCo_2_2021", "8-55-217-131", "sha256-XPhECc/ka6cNtNlihZXcttC4SfpC472wSN5Gtly704o="),  # 301210 bytes, 35539 points
+        ("CA_AlamedaCo_2_2021", "8-55-218-131", "sha256-/EHuLxoThYCydIScF41ZW2FmBU3u8wvqk6oaqJ2IUtE="),  # 420676 bytes, 55806 points
+        ("CA_AlamedaCo_2_2021", "8-55-219-131", "sha256-DwZPjj2OHgY+Rf7sE1tBvEA2F0B6z/PQZVj9bM+T8CU="),  # 299583 bytes, 34637 points
+        ("CA_AlamedaCo_2_2021", "8-55-220-131", "sha256-3GUdt08OXTQn6l6IK6yoRDWPj75TsZzL/dGKpx5vXX4="),  # 311109 bytes, 34061 points
+        ("CA_AlamedaCo_2_2021", "8-56-211-131", "sha256-PL9d9TDA4r/6kP8qh1LoIaPXlN1yhGQxxs8BmEUIgq4="),  # 262608 bytes, 29084 points
+        ("CA_AlamedaCo_2_2021", "8-56-212-131", "sha256-verhUEEa8+3dsO2PRlEN3BKoK50KMWlTUKqHeVRiY4k="),  # 348402 bytes, 39449 points
+        ("CA_AlamedaCo_2_2021", "8-56-213-131", "sha256-PYZU95MAEOK3+F15wLD3GiracKSR6esn3fILAmK97Qc="),  # 421959 bytes, 49948 points
+        ("CA_AlamedaCo_2_2021", "8-56-214-131", "sha256-tvgAja+mnaK02CTzsu7Jf9dlgKAgD+07ohUmhkIZzpg="),  # 343162 bytes, 39038 points
+        ("CA_AlamedaCo_2_2021", "8-56-215-131", "sha256-vtzIIz8J+o8uWR9h+R+OFtC50Pj09VO9+jrvAIpL4Kk="),  # 317198 bytes, 38416 points
+        ("CA_AlamedaCo_2_2021", "8-56-216-131", "sha256-I/XaVFx0ylslVtYP1ToKD0r4VgGJd1aUa9U2XIvxEp4="),  # 267808 bytes, 30961 points
+        ("CA_AlamedaCo_2_2021", "8-56-217-131", "sha256-46L6+0aWD+o7EpuSd8zIb15Lp5t33z7v+a65xIIy38Q="),  # 364390 bytes, 56524 points
+        ("CA_AlamedaCo_2_2021", "8-56-218-131", "sha256-q7awgKa0PQyT6cEjhSJ4ZMlNOguo22CtMAYkHYMpBzM="),  # 290413 bytes, 33157 points
+        ("CA_AlamedaCo_2_2021", "8-56-219-131", "sha256-XnT+k0qmhHHBwXOSyEKpNp5QPQI70vlTCHJNS1azwNE="),  # 358651 bytes, 40344 points
+        ("CA_AlamedaCo_2_2021", "8-56-220-131", "sha256-SxuNb2A0pp6OAPbp7ABoKEvdYJQKyDZxs+obJx9QbCk="),  # 306403 bytes, 35250 points
+        ("CA_AlamedaCo_2_2021", "8-57-208-131", "sha256-WKV/LIPFR+fcajUV03xACK9M7Vq2URHdWz3iwNM2wb4="),  # 116963 bytes, 13302 points
+        ("CA_AlamedaCo_2_2021", "8-57-209-131", "sha256-40RJ97h0zQrGjiLUczijfaGFj7drxMYmc4qZzGwzQJE="),  # 386600 bytes, 64458 points
+        ("CA_AlamedaCo_2_2021", "8-57-210-131", "sha256-QXDWVbiJ12vwRKyJgKa4l0+zNnhYcgJxFjEkiVJwQxI="),  # 267899 bytes, 30270 points
+        ("CA_AlamedaCo_2_2021", "8-57-211-131", "sha256-RQYqth/wywybtvRuKw3uw9Jgkh5fi8HgJjyNClAVxyE="),  # 327842 bytes, 37063 points
+        ("CA_AlamedaCo_2_2021", "8-57-212-131", "sha256-j0memmYZ8/hpDhcgIgo3gDuz/E3fUJTENGMRyQ0SYt0="),  # 326938 bytes, 37317 points
+        ("CA_AlamedaCo_2_2021", "8-57-213-131", "sha256-Fcq3lVHM7EiQz7tdLA3esNv42P5cExWYUyUXe0/8u1w="),  # 272751 bytes, 31163 points
+        ("CA_AlamedaCo_2_2021", "8-57-214-131", "sha256-PRbkPvY8PJ7/oHroqeu+dpb+y6fJpq9Kw6ieVE0HvG4="),  # 294540 bytes, 34283 points
+        ("CA_AlamedaCo_2_2021", "8-57-215-131", "sha256-EZPQZ0FhoWIEAqIVLf2o3O2LhmUT06wYaVVg4RCZ+A8="),  # 302543 bytes, 35604 points
+        ("CA_AlamedaCo_2_2021", "8-57-216-131", "sha256-dzHvOzl/2jmtHvCskFtHQLpjDLsR+gM6N8WVL80g52k="),  # 355643 bytes, 47721 points
+        ("CA_AlamedaCo_2_2021", "8-57-217-131", "sha256-gG/AgT3Ol3ZQM/57Q3RaiH/SXb5ai2F7LIk1in6gGb4="),  # 414284 bytes, 47462 points
+        ("CA_AlamedaCo_2_2021", "8-57-218-131", "sha256-mkYXMkyREt7kmSO+fs16vxH8HHFZbcduwGO8awa1q7o="),  # 370611 bytes, 42126 points
+        ("CA_AlamedaCo_2_2021", "8-57-219-131", "sha256-d+DdOw+dub8fM1Vw3JOmqIcS/fhyvYEyRIUWmFubXi0="),  # 406401 bytes, 53737 points
+        ("CA_AlamedaCo_2_2021", "8-57-220-131", "sha256-r7Dfhyo+IZWE0Hr/OOCRx3IYT1kS2L4WwC3twVAg9og="),  # 412666 bytes, 59846 points
+        ("CA_AlamedaCo_2_2021", "8-58-208-131", "sha256-0hqeUd9fgrE1QHbBUolgn5lvwYlpbEWhI63X5JiI/Xw="),  # 304544 bytes, 36482 points
+        ("CA_AlamedaCo_2_2021", "8-58-209-131", "sha256-TVCJ3MrCmHumGXB5g/Nz6Q6k/zNGnEBnnZP+WnA6410="),  # 342311 bytes, 40140 points
+        ("CA_AlamedaCo_2_2021", "8-58-210-131", "sha256-rz1vFNcNYHEgZTLl74IVek/SKyMRAPnGmtmLk/IZGhM="),  # 350205 bytes, 39704 points
+        ("CA_AlamedaCo_2_2021", "8-58-211-131", "sha256-BAlbF1+9AkMIWmmzGbEQBaHkVueOAdA8fAGb5Bo3Qo0="),  # 284762 bytes, 31790 points
+        ("CA_AlamedaCo_2_2021", "8-58-212-131", "sha256-XUR+vUbb9oKtMDZjc6nXrKd0nItM3QG270n0Em7T2KI="),  # 288136 bytes, 34145 points
+        ("CA_AlamedaCo_2_2021", "8-58-213-131", "sha256-hdIrNfjpC06B+D7h5d5RAJCBNkq2aBVhsMl3Tz1p2xQ="),  # 312831 bytes, 37037 points
+        ("CA_AlamedaCo_2_2021", "8-58-214-131", "sha256-8oG/TOUo3K6s2NgDEeG61HJ0IPPBWw1mLuHX9A6z70I="),  # 345501 bytes, 41483 points
+        ("CA_AlamedaCo_2_2021", "8-58-215-131", "sha256-kEcKEYpfkQvNu8GTV8hb8cItOPK73to0/mANkJNL2NQ="),  # 474927 bytes, 59145 points
+        ("CA_AlamedaCo_2_2021", "8-58-216-131", "sha256-t9gApE0fTALDXTbBxOYZBf/9LhepCKfOrmiUukjnCrc="),  # 390333 bytes, 45408 points
+        ("CA_AlamedaCo_2_2021", "8-58-217-131", "sha256-WgWQwD9p0BD+8GAn/RC78BRdG3HTJQEvExx4YmM37UQ="),  # 388221 bytes, 46232 points
+        ("CA_AlamedaCo_2_2021", "8-58-218-131", "sha256-ZyNxdeHZ17lRKrfukF5T8+2hzKMxvj/AvXzaF5p01jo="),  # 329367 bytes, 39142 points
+        ("CA_AlamedaCo_2_2021", "8-58-219-131", "sha256-f6LT67x3EYMj2GbpX4Sl9cUNvvYORHp9NEVowPln+dM="),  # 354178 bytes, 51248 points
+        ("CA_AlamedaCo_2_2021", "8-58-220-131", "sha256-zFpGMVSZ/zkXhsDP//nttMs3jTND3z0JIFvgO3CggyQ="),  # 336106 bytes, 46933 points
+        ("CA_AlamedaCo_2_2021", "8-59-208-131", "sha256-6dMqwbHd5CWoBfkLSxnIeZmpplDLZVxBltGUpnZz/LQ="),  # 361664 bytes, 41587 points
+        ("CA_AlamedaCo_2_2021", "8-59-209-131", "sha256-2WbqDQky/XGf+p+kQYrTp++aynpFp4bwNWpd2cNyU4Y="),  # 346139 bytes, 39792 points
+        ("CA_AlamedaCo_2_2021", "8-59-210-131", "sha256-jiB7YZ2C+iRRIUQzB0gvW4MMwHxe/sKauOszRBiy5Vk="),  # 321871 bytes, 36387 points
+        ("CA_AlamedaCo_2_2021", "8-59-211-131", "sha256-yMNjgFncqreIakA+uDjGFsKrkRcKQ20LLmcHtWBsGxc="),  # 322702 bytes, 38375 points
+        ("CA_AlamedaCo_2_2021", "8-59-212-131", "sha256-L4D2p2ae9nzdUPKawuyHD+yG9CU5Mz0stpUz9aKgSfI="),  # 303776 bytes, 35787 points
+        ("CA_AlamedaCo_2_2021", "8-59-213-131", "sha256-jI6h6N1ur9K3xV3maYc6anPFydFJUjCl2GEu2D6YWkM="),  # 314093 bytes, 37413 points
+        ("CA_AlamedaCo_2_2021", "8-59-214-131", "sha256-7jCdVqC8XLevKm+pVFBM2Oi9AwcWPNG0q8kYlsoTJEw="),  # 360132 bytes, 41634 points
+        ("CA_AlamedaCo_2_2021", "8-59-215-131", "sha256-k3Z6Vxi/6izfhNGlLaRuwqo8IJY9u/vbKV/MGg8ArMw="),  # 348487 bytes, 54291 points
+        ("CA_AlamedaCo_2_2021", "8-59-216-131", "sha256-URhcyhB6neubmF3gvKMUgrdU+jOtaalnCA9n2LsyrFg="),  # 232965 bytes, 32511 points
+        ("CA_AlamedaCo_2_2021", "8-59-217-131", "sha256-JTXCofHsDjJoZ9pMqHuD8e5UvcIWBPAI2OyIS/1eTOc="),  # 256149 bytes, 30488 points
+        ("CA_AlamedaCo_2_2021", "8-59-218-131", "sha256-yiC1rCcsFx0rr8V1E9oOJUqU7768QG82czIrZThkhyc="),  # 330660 bytes, 39776 points
+        ("CA_AlamedaCo_2_2021", "8-59-219-131", "sha256-32lkWQP6+uwSmZU7IVlBwZr2wp+fgE5HTQvwe2Cs1p8="),  # 410791 bytes, 53807 points
+        ("CA_AlamedaCo_2_2021", "8-59-220-131", "sha256-6Q7581k2FItFrbUc/53zZ3cOOHmD7nAAKkfHLKOZrWA="),  # 336026 bytes, 37671 points
+        ("CA_AlamedaCo_2_2021", "8-60-208-131", "sha256-WuMHXlN4vj/5ICgTIMWvnqxkEaAmuKybLiUf+J/tJuE="),  # 431908 bytes, 57298 points
+        ("CA_AlamedaCo_2_2021", "8-60-209-131", "sha256-Xz9hCgwFJgubiQPCDAYISu9rT6iVWjIDnDRvzKZ1ylY="),  # 353457 bytes, 46889 points
+        ("CA_AlamedaCo_2_2021", "8-60-210-131", "sha256-saZuSpw9yyhMrytrCHcD5DHDEHsbPrRv4iC+wqKucds="),  # 230836 bytes, 32135 points
+        ("CA_AlamedaCo_2_2021", "8-60-211-131", "sha256-NZLR46Xe2Thmq81KP2lo7HdQZUFN2fzp32o9Qy9/04U="),  # 223679 bytes, 31479 points
+        ("CA_AlamedaCo_2_2021", "8-60-212-131", "sha256-EURcNESfObgzJDUebvqZjk419Lvox9sJvA33zZBBOEc="),  # 120624 bytes, 14613 points
+        ("CA_AlamedaCo_2_2021", "8-60-213-131", "sha256-ZrsWlnZ2QNt919OK1kttQoUTND5x6noZzq+7YhmTXwU="),  # 407541 bytes, 61310 points
+        ("CA_AlamedaCo_2_2021", "8-60-214-131", "sha256-AAANHTbN1PuZ4tcqV5IBzkAeKtZozHr9L9Xa8fbJuGU="),  # 370789 bytes, 63067 points
+        ("CA_AlamedaCo_2_2021", "8-60-215-131", "sha256-Y2VMUxaheuXDe5JpKPhXDIn+GV+srrVhCzqyjLQo2bk="),  # 337523 bytes, 43293 points
+        ("CA_AlamedaCo_2_2021", "8-60-216-131", "sha256-RjsXPzR7iRQZUtNZKmrF2uB7jk8Pb8cFAAXN7iL99KU="),  # 381854 bytes, 46661 points
+        ("CA_AlamedaCo_2_2021", "8-60-217-131", "sha256-EZO1MQ0/XFfZmi7Q9ahYlImL3aT62derxzNQ6sTvyu8="),  # 408728 bytes, 52796 points
+        ("CA_AlamedaCo_2_2021", "8-60-218-131", "sha256-dB6nmYl7nQUFqG6IZXBGienoNGD+2jKS01fTTgaEfVk="),  # 402162 bytes, 51395 points
+        ("CA_AlamedaCo_2_2021", "8-60-219-131", "sha256-EpuRFGIlYK4WGP8M1r1Q847w0gE/JUqf/ojeKslg6V4="),  # 449713 bytes, 58660 points
+        ("CA_AlamedaCo_2_2021", "8-60-220-131", "sha256-0NoaCrOoWJOREmRxHGgRtjzVyCgDKPx/KuPsBTTpDCs="),  # 462646 bytes, 54068 points
+        ("CA_AlamedaCo_2_2021", "8-61-208-131", "sha256-Ynt0eBu/Z4pYu0exX90T/o0LFQ9Ce2Vw0zbDw26Ppes="),  # 357105 bytes, 46747 points
+        ("CA_AlamedaCo_2_2021", "8-61-209-131", "sha256-7V6Gfaeq+z2goB/1M7mDXcNJBrtbTEUPk73mhPPYTIE="),  # 451687 bytes, 63894 points
+        ("CA_AlamedaCo_2_2021", "8-61-210-131", "sha256-srur5DXAPQcK+gnM0TJWcM3LB6SHxqUruc5ifd210qY="),  # 352806 bytes, 51678 points
+        ("CA_AlamedaCo_2_2021", "8-61-211-131", "sha256-GcHaU6bapWdo0fn5FRWYXacXkXSf7q+ErTNRDjfYFo4="),  # 34233 bytes, 3732 points
+        ("CA_AlamedaCo_2_2021", "8-61-214-131", "sha256-zr1r3zDFNMkt+J7YzeF9Rtgh3MMjjHQtJZv0GD7BqDs="),  # 442844 bytes, 61812 points
+        ("CA_AlamedaCo_2_2021", "8-61-215-131", "sha256-zP3WcHmNddjoyHR7eXyJQfvTrQ3L+O9sHmXsCYD7QiQ="),  # 388701 bytes, 47470 points
+        ("CA_AlamedaCo_2_2021", "8-61-216-131", "sha256-IIlWKpcJ9H/AyNrfGeKeMYHWp8BM89x6QhF1VCS9WW0="),  # 332209 bytes, 40368 points
+        ("CA_AlamedaCo_2_2021", "8-61-217-131", "sha256-/nkRtOVB/A8rmrs/1AZDRBzw257t1mdTumYh+XGQ5/E="),  # 350561 bytes, 39592 points
+        ("CA_AlamedaCo_2_2021", "8-61-218-131", "sha256-v0tEqovopVDPUxMgRnISDoTn5lWCCR95zvXR5J/vutI="),  # 473928 bytes, 54881 points
+        ("CA_AlamedaCo_2_2021", "8-61-219-131", "sha256-VScWmVEVxHPH0V0BtNbH227DC/a5bhzsok/YyquTMdY="),  # 424055 bytes, 48631 points
+        ("CA_AlamedaCo_2_2021", "8-61-220-131", "sha256-A6lJ7QXaNwbebVfti887SFl0vfwzgCKcLtm8FWuLLDM="),  # 478471 bytes, 64386 points
+    ]
+]
