@@ -28,6 +28,10 @@ pub struct Chunk {
     pub indices: Vec<u32>,
     /// The first index of the paint.
     pub paint: u32,
+    /// How the chunk's `grid`, its place in its tile east and north,
+    /// changes with a metre east, north and up in ECEF: the vertex
+    /// shader moves it with a vertex it pushes out.
+    pub grid_per_metre: [[f32; 3]; 2],
 }
 
 /// A chunk to draw: the key its level was uploaded under, which of its

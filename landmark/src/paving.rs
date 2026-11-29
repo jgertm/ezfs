@@ -52,8 +52,10 @@
 //! drawn there. Where paint is cut so, its end is the pavement's edge,
 //! with no blur of its own.
 //!
-//! A vertex on an outline or a mark's side is pushed outwards by a
-//! pixel's footprint on the ground by the vertex shader, along `push`,
+//! A vertex on an outline or a mark's side is pushed outwards by the
+//! vertex shader, along `push`, as far on the ground as moves it a pixel
+//! across the side on the screen (a pixel's footprint along the push is
+//! less, where perspective shears a side seen at a slant),
 //! so that the blur of the edge is drawn; each distance moves by
 //! `slopes` times as much. Interior vertices stay. A push is held to
 //! `cap`, half the grass between this pavement and the next.

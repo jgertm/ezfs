@@ -2736,6 +2736,7 @@ struct PavedChunk {
     /// Indices of the pavement, then of the paint.
     paint: u32,
     count: u32,
+    grid_per_metre: [[f32; 3]; 2],
     /// `Chunk` in pavement.wgsl, rewritten every frame it is drawn.
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -2757,6 +2758,16 @@ struct TileUniform {
     offset: [f32; 4],
     road_place: [f32; 4],
     road_metres: [f32; 4],
+}
+
+/// Mirrors `Chunk` in pavement.wgsl: a tile's, and how a chunk's grid
+/// changes with a metre (`pavement::Chunk::grid_per_metre`).
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PavementUniform {
+    tile: TileUniform,
+    grid_east: [f32; 4],
+    grid_north: [f32; 4],
 }
 
 /// The table of a tile with no roads: `road::grid::empty`, a header
@@ -3743,7 +3754,7 @@ impl Renderer {
                 let buffer = |label, contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
                 let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("pavement"),
-                    size: size_of::<TileUniform>() as u64,
+                    size: size_of::<PavementUniform>() as u64,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -3753,6 +3764,7 @@ impl Renderer {
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
                     paint: chunk.paint,
                     count: chunk.indices.len() as u32,
+                    grid_per_metre: chunk.grid_per_metre,
                     bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles),
                     uniform,
                     roads: None,
@@ -4749,10 +4761,15 @@ impl Renderer {
             .collect();
         for &(draw, below, chunk) in &chunks {
             let roads = draw.roads.filter(|roads| chunk.roads == Some(roads.key));
-            let uniform = TileUniform {
-                offset: (chunk.origin - view.camera_pos).as_vec3().extend(below).to_array(),
-                road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
-                road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+            let [east, north] = chunk.grid_per_metre;
+            let uniform = PavementUniform {
+                tile: TileUniform {
+                    offset: (chunk.origin - view.camera_pos).as_vec3().extend(below).to_array(),
+                    road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
+                    road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+                },
+                grid_east: [east[0], east[1], east[2], 0.0],
+                grid_north: [north[0], north[1], north[2], 0.0],
             };
             self.queue.write_buffer(&chunk.uniform, 0, bytemuck::bytes_of(&uniform));
         }
@@ -5192,6 +5209,9 @@ mod tests {
             ty.inner.size(module.to_ctx()) as usize
         };
         assert_eq!(size("Tile"), size_of::<TileUniform>());
+        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Pavement, &[]).unwrap().0).unwrap();
+        let (_, ty) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some("Chunk")).unwrap();
+        assert_eq!(ty.inner.size(module.to_ctx()) as usize, size_of::<PavementUniform>());
         assert_eq!(size("RoadStyles") as u64, ROAD_STYLES_BYTES);
         // The whole of it within what every WebGPU device binds.
         assert!(size_of::<crate::water::Uniform>() <= 65536);

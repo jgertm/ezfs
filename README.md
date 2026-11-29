@@ -4349,7 +4349,8 @@ lays them on the ground:
   and the side facing it across the pavement (exact across a strip
   narrower than the pixel), a mark's four sides (exact across a stripe
   and along it). Each side of the outline has a fringe outside it whose
-  outer corners are pushed out by a pixel's footprint, so that the blur
+  outer corners are pushed out until they are a pixel across the side
+  on the screen, so that the blur
   is drawn; the pavement's own triangles are never stretched. Where the
   outline crosses a line of the lattice, the point is worked out from
   the side as first given, whichever piece has it, and a corner of one

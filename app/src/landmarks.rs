@@ -249,10 +249,38 @@ fn paving(paving: &landmark_paving::Paving) -> (render::pavement::Mesh, Vec<Chun
         chunks: paving
             .chunks
             .iter()
-            .map(|c| render::pavement::Chunk { origin: c.origin, vertices: c.vertex_bytes(), indices: c.indices.clone(), paint: c.paint })
+            .map(|c| render::pavement::Chunk { origin: c.origin, vertices: c.vertex_bytes(), indices: c.indices.clone(), paint: c.paint, grid_per_metre: grid_per_metre(&c.vertices) })
             .collect(),
     };
     (mesh, chunks)
+}
+
+/// How a chunk's grid changes with a metre of ECEF: the affine map from
+/// its vertices' positions to their places in the tile that fits them
+/// best, by least squares. The grid is the tile's lattice, which within
+/// a chunk is a plane's to a few millionths.
+fn grid_per_metre(vertices: &[landmark_paving::Vertex]) -> [[f32; 3]; 2] {
+    if vertices.len() < 3 {
+        return [[0.0; 3]; 2];
+    }
+    let n = vertices.len() as f64;
+    let p = |v: &landmark_paving::Vertex| glam::DVec3::from_array(v.position.map(f64::from));
+    let g = |v: &landmark_paving::Vertex| glam::DVec2::from_array(v.grid.map(f64::from));
+    let (pm, gm) = (vertices.iter().map(p).sum::<glam::DVec3>() / n, vertices.iter().map(g).sum::<glam::DVec2>() / n);
+    let mut xx = glam::DMat3::ZERO;
+    let (mut xe, mut xn) = (glam::DVec3::ZERO, glam::DVec3::ZERO);
+    for v in vertices {
+        let (d, e) = (p(v) - pm, g(v) - gm);
+        xx += glam::DMat3::from_cols(d * d.x, d * d.y, d * d.z);
+        xe += d * e.x;
+        xn += d * e.y;
+    }
+    // The vertices lie on the ground, near a plane, so the change along
+    // its normal is fitted to noise: a ten-thousandth of the spread added
+    // along every axis holds it to nothing, and moves the change along
+    // the ground, whose spread is kilometres, by as little.
+    let inverse = (xx + glam::DMat3::IDENTITY * ((xx.x_axis.x + xx.y_axis.y + xx.z_axis.z) * 1e-4)).inverse();
+    [(inverse * xe).as_vec3().to_array(), (inverse * xn).as_vec3().to_array()]
 }
 
 async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {

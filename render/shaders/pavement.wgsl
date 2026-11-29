@@ -25,6 +25,13 @@ struct Chunk {
     // with it, as `Tile` in terrain.wgsl.
     road_place: vec4f,
     road_metres: vec4f,
+    // How `grid` changes with a metre of ECEF, east and north of the
+    // tile: a vertex pushed out takes its place in the tile with it, so
+    // that what is worked out from how the place changes from pixel to
+    // pixel (the texture's footprint, the street lights') is right in
+    // the blur too.
+    grid_east: vec4f,
+    grid_north: vec4f,
 }
 
 @group(1) @binding(0) var<uniform> chunk: Chunk;
@@ -45,10 +52,17 @@ const WINDOW_PIXELS = 2.0;
 // height is a long way along it.
 const WINDOW_MOST = 0.25;
 
-// How many pixels' footprint an edge's vertices are pushed out by: the
-// blur reaches half a pixel's footprint beyond the edge along the
-// pixel's sides, and up to half again along its diagonal.
+// How many pixels an edge's vertices are pushed out by, across the edge
+// on the screen: the blur reaches half a pixel beyond the edge along the
+// pixel's sides, and up to half again along its diagonal, and a pixel
+// whose middle is in the blur must have all its samples covered, or the
+// edge is faded twice, by its cover and by the samples.
 const PUSH_PIXELS = 1.0;
+
+// The most a push may be, in pixels' footprints on the ground straight
+// ahead: a side seen nearly end on needs a long one to move a pixel
+// across it.
+const PUSH_MOST = 64.0;
 
 struct VsIn {
     @location(0) position: vec3f,
@@ -97,13 +111,35 @@ fn vs(in: VsIn) -> VsOut {
     // Pushed out by a pixel's footprint on the ground along the push.
     let push = in.push.xyz * 2.0;
     var edges = in.edges;
+    var grid = in.grid;
     let reach = length(push);
     if reach > 0.0 {
-        let along = dot(push / reach, ray);
-        let footprint = pixel_angle() * distance / sqrt(max(1.0 - along * along, 0.0025));
-        let by = min(PUSH_PIXELS * footprint, in.extra.z);
+        // How many pixels a metre of push moves the vertex across the
+        // side it is pushed from, on the screen: the push and the side's
+        // direction on the ground, each projected, a step of a hundredth
+        // of the distance along each.
+        let step = 0.01 * distance;
+        let tangent = normalize(cross(up_at(position), push / reach));
+        let here = frame.view_proj * vec4f(position, 1.0);
+        let pushed = frame.view_proj * vec4f(position + push * step, 1.0);
+        let along = frame.view_proj * vec4f(position + tangent * step, 1.0);
+        let half_viewport = 0.5 * frame.viewport.xy;
+        let s0 = here.xy / here.w;
+        let dp = (pushed.xy / pushed.w - s0) * half_viewport / step;
+        let dt = (along.xy / along.w - s0) * half_viewport / step;
+        let across = abs(dp.x * dt.y - dp.y * dt.x) / max(length(dt), 1e-9);
+        let most = PUSH_MOST * pixel_angle() * distance;
+        var by = min(PUSH_PIXELS / max(across, 1e-9), most);
+        // Behind the camera, or at it, the projection says nothing: a
+        // pixel's footprint on the ground along the push instead.
+        if min(here.w, min(pushed.w, along.w)) <= 0.0 {
+            let ahead = dot(push / reach, ray);
+            by = PUSH_PIXELS * pixel_angle() * distance / sqrt(max(1.0 - ahead * ahead, 0.0025));
+        }
+        by = min(by, in.extra.z);
         position += push * by;
         edges += in.slopes * 2.0 * by;
+        grid += vec2f(dot(push, chunk.grid_east.xyz), dot(push, chunk.grid_north.xyz)) * by;
     }
     let clip = frame.view_proj * vec4f(position, 1.0);
     let up = up_at(position);
@@ -121,7 +157,7 @@ fn vs(in: VsIn) -> VsOut {
         light.sky,
         haze.added,
         haze.transmittance,
-        in.grid,
+        grid,
         edges,
         u32(in.extra.x + 0.5),
         in.extra.y,
