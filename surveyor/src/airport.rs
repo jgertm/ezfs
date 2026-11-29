@@ -773,7 +773,7 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f6
                     let along = ((middle - start).dot(side) / side.length_squared().max(f64::MIN_POSITIVE)).clamp(0., 1.);
                     middle.distance(start + side * along) > inset
                 });
-                if clear { interior.push((u, v, cell.nonground_sum / f64::from(cell.nonground_count))); }
+                if clear { interior.push((u, v, cell.nonground_height().expect("counted above"))); }
             }
             if let Some(height) = cell.roof().filter(|_| accuracy.is_none()) {
                 if outside < 3.0 {

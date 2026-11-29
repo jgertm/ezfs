@@ -236,6 +236,33 @@ faa_airport = rule(
 
 def _airport_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".airport.json")
+
+    # Each file of the survey sorted into the airport's grid by a step of
+    # its own, cached by itself: the file, the record and the map the
+    # airport's frame is made from, and GEOID18 (`airport-tile`). The
+    # survey then adds them together, exactly (surveyor/src/grid.rs,
+    # `Partial`).
+    cells = []
+    for lidar in ctx.files.lidar:
+        partial = ctx.actions.declare_file("%s_cells/%s.cells" % (ctx.label.name, lidar.basename))
+        tile = ctx.actions.args()
+        tile.add("airport-tile")
+        tile.add("--record", ctx.file.record)
+        tile.add("--osm", ctx.file.osm)
+        tile.add("--geoid18", ctx.file.geoid18)
+        tile.add("--out", partial)
+        tile.add(lidar)
+        ctx.actions.run(
+            executable = ctx.executable._surveyor,
+            arguments = [tile],
+            inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18, lidar],
+            outputs = [partial],
+            execution_requirements = {"cpu:8": ""},
+            mnemonic = "AirportTile",
+            progress_message = "Sorting %s into the grid of %%{label}" % lidar.basename,
+        )
+        cells.append(partial)
+
     args = ctx.actions.args()
     args.add("airport")
     args.add("--record", ctx.file.record)
@@ -250,11 +277,11 @@ def _airport_impl(ctx):
         args.add("--obstacles", ctx.file.obstacles)
         args.add("--beacon-obstacle", ctx.attr.beacon_obstacle)
     args.add("--out", out)
-    args.add_all(ctx.files.lidar)
+    args.add_all(cells)
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
-        inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar + ctx.files.obstacles,
+        inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + cells + ctx.files.obstacles,
         outputs = [out],
         execution_requirements = {"cpu:8": ""},
         mnemonic = "MeasureAirport",

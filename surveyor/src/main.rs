@@ -229,9 +229,27 @@ enum Command {
         obstacles: Option<PathBuf>,
         #[arg(long, requires = "obstacles")]
         beacon_obstacle: Option<String>,
-        /// The survey's files, LAS or LAZ.
+        /// The survey's files, each as `airport-tile` made the airport's
+        /// grid of it.
         #[arg(required = true)]
-        lidar: Vec<PathBuf>,
+        cells: Vec<PathBuf>,
+    },
+    #[cfg(tool_airport)]
+    /// One file of a survey sorted into an airport's grid (`grid::Partial`):
+    /// a build step for each file, which `airport` adds together.
+    AirportTile {
+        /// The airport's record, from faa-airport, and the map around it:
+        /// what its frame is made from, as `airport` makes it.
+        #[arg(long)]
+        record: PathBuf,
+        #[arg(long)]
+        osm: PathBuf,
+        #[arg(long)]
+        geoid18: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// One file of the survey, LAS or LAZ.
+        lidar: PathBuf,
     },
     #[cfg(tool_airport)]
     /// The heights of a measured airport's runways in another survey.
@@ -673,7 +691,29 @@ fn run(command: Command) -> Result<(), String> {
         #[cfg(tool_records)]
         Command::FaaAirport { ident, base, runways, ends, out } => write(&out, &faa::facility(&base, &runways, &ends, &ident)?),
         #[cfg(tool_airport)]
-        Command::Airport { record, osm, geoid18, survey, out, lidar, taxiway_width_ft, obstacles, beacon_obstacle, unclassified_roof_accuracy } => {
+        Command::AirportTile { record, osm, geoid18, out, lidar } => {
+            let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
+            let extract = Extract::from_json(&read(&osm)?)?;
+            let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
+            let geoid = source::load(&geoid18, around)?.ok_or(format!("{}: does not reach the airport", geoid18.display()))?;
+            let (plan, bounds, _) = airport::frame(&facility, &extract, &geoid)?;
+            laps::lap("the frame");
+            let layout = grid::Grid::layout(bounds, airport::CELL);
+            let returns = lidar::covering(&[lidar], &plan, bounds, &geoid18, &|point| layout.locate(&plan, bounds, point))?;
+            laps::lap("reading the lidar");
+            let partial = grid::Partial {
+                crs: returns.crs.clone(),
+                adjustment: u8::from(returns.adjustment == Nad83::Adjustment2011),
+                located: returns.returns.len() as u64,
+                columns: layout.columns as u32,
+                rows: layout.rows as u32,
+                cells: layout.partial(&returns.returns),
+            };
+            laps::lap("its cells");
+            fs::write(&out, partial.encode()).map_err(|e| format!("{}: {e}", out.display()))
+        }
+        #[cfg(tool_airport)]
+        Command::Airport { record, osm, geoid18, survey, out, cells, taxiway_width_ft, obstacles, beacon_obstacle, unclassified_roof_accuracy } => {
             let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
             let extract = Extract::from_json(&read(&osm)?)?;
             let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
@@ -682,14 +722,31 @@ fn run(command: Command) -> Result<(), String> {
             let (plan, bounds, reference) = airport::frame(&facility, &extract, &geoid)?;
             laps::lap("the frame");
             let layout = grid::Grid::layout(bounds, airport::CELL);
-            let returns = lidar::covering(&lidar, &plan, bounds, &geoid18, &|point| layout.locate(&plan, bounds, point))?;
-            laps::lap("reading the lidar");
-            if returns.adjustment != Nad83::Adjustment2011 {
-                return Err(format!("{}: an airport is placed only by a survey in NAD 83(2011)", returns.crs));
+            // The survey's files, each sorted into the grid by a step of
+            // its own (`airport-tile`), added together: exactly, in any
+            // order (`grid::Cell`).
+            let partials = laps::parallel::map(&cells, |_, path| {
+                grid::Partial::decode(&fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
+            })
+            .into_iter()
+            .collect::<Result<Vec<_>, String>>()?;
+            laps::lap("the survey's cells read");
+            let crs = partials.first().map(|p| p.crs.clone()).ok_or("no cells")?;
+            for (partial, path) in partials.iter().zip(&cells) {
+                if partial.crs != crs {
+                    return Err(format!("{}: in {}, the others in {crs}", path.display(), partial.crs));
+                }
+                if partial.adjustment != 1 {
+                    return Err(format!("{crs}: an airport is placed only by a survey in NAD 83(2011)"));
+                }
+                if (partial.columns as usize, partial.rows as usize) != (layout.columns, layout.rows) {
+                    return Err(format!("{}: of another airport's grid", path.display()));
+                }
             }
-            let count = returns.returns.len() as u64;
-            let grid = layout.filled(&returns.returns);
-            drop(returns.returns);
+            let count = partials.iter().map(|p| p.located).sum::<u64>();
+            let grid = layout.merged(&partials);
+            drop(partials);
+            let returns = lidar::Survey::<()> { crs, adjustment: Nad83::Adjustment2011, returns: Vec::new() };
             laps::lap("the grid");
             let beacon = if let (Some(file), Some(id)) = (obstacles, beacon_obstacle) {
                 let text = read(&file)?;
