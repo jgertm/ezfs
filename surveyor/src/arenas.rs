@@ -28,6 +28,9 @@ struct Args {
     /// Stacked facade drums, from the architect's description.
     #[arg(long, conflicts_with = "brace_count")]
     drums: Option<usize>,
+    /// Single ribbed metal facade under an overhanging roof.
+    #[arg(long, conflicts_with_all = ["drums", "brace_count"])]
+    steel_wall: bool,
     /// Circular roof and repeated perimeter frames in the original design.
     #[arg(long, requires = "brace_height")]
     brace_count: Option<usize>,
@@ -294,6 +297,7 @@ fn main() -> Result<(), String> {
     } else {
         let drums = a
             .drums
+            .or(a.steel_wall.then_some(1))
             .filter(|n| *n > 0)
             .ok_or("missing facade drum count")?;
         // For each measured circumference sample the outer returns of the
@@ -346,7 +350,14 @@ fn main() -> Result<(), String> {
         for (j, (lo, hi, r)) in outlines.iter().enumerate() {
             for (mat, z) in [
                 ("metal", hi),
-                (if j == drums - 1 { "glass" } else { "metal" }, lo),
+                (
+                    if j == drums - 1 && !a.steel_wall {
+                        "glass"
+                    } else {
+                        "metal"
+                    },
+                    lo,
+                ),
             ] {
                 rows.push(
                     json!({"profile":r.iter().map(|x|[*x,*z]).collect::<Vec<_>>(),"finish":mat}),
@@ -368,8 +379,11 @@ fn main() -> Result<(), String> {
             atria.push(json!({"angle":p.y.atan2(p.x),"width":area/heights,"top":ground+height}));
         }
     }
-    let out = json!({"name":a.name,"attribution":[a.attribution,map.attribution],"plan":plan,"osm_ways":[a.way],"osm_relations":[],
+    let mut out = json!({"name":a.name,"attribution":[a.attribution,map.attribution],"plan":plan,"osm_ways":[a.way],"osm_relations":[],
                     "ground":ground,"roof_edge_radius_median":radius,"shell":{"rows":rows,"braces":braces,"atria":atria}});
+    if a.steel_wall {
+        out["street_grade"] = json!([q(&mut grade, 0.1), q(&mut grade, 0.9)]);
+    }
     laps::lap("measure roof and facade sections");
     fs::write(a.out, serde_json::to_vec(&out).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())

@@ -80,6 +80,7 @@ LANDMARK = {
     "rotundas": "//landmark/records",
     "highrise": "//landmark/records",
     "halls": "//landmark/records",
+    "terraces": "//landmark/records",
     "bowls": "//landmark/records",
     "arenas": "//landmark/records",
     "round_towers": "//landmark/records",
@@ -176,6 +177,16 @@ rust_binary(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = DEPS + [LANDMARK["arenas"], "@crates//:tiff"],
+)
+
+rust_binary(
+    name = "surveyor_terraces",
+    srcs = ["src/terraces.rs", "src/field_grade.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
+    crate_root = "src/terraces.rs",
+    aliases = {"//terrain:format": "terrain", LANDMARK["terraces"]: "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + [LANDMARK["terraces"], "//landmark:ground", "@crates//:tiff"],
 )
 
 rust_binary(

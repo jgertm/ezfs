@@ -3,6 +3,7 @@
 //! Changes in radius and elevation carry low outfield stands and open ends.
 mod shell;
 mod soccer;
+mod terraces;
 
 use building::shape;
 use glam::{DVec2, DVec3};
@@ -26,6 +27,7 @@ pub struct Survey {
 #[serde(untagged)]
 enum Venue {
     Covered { shell: shell::Shell },
+    Terraces { terraces: terraces::Terraces },
     Open(Bowl),
 }
 
@@ -34,6 +36,8 @@ struct Bowl {
     pub floor: f64,
     pub field_plane: f64,
     pub sport: String,
+    #[serde(default)]
+    college_field: bool,
     soccer: Option<soccer::Soccer>,
     pub seating: String,
     pub exterior: String,
@@ -243,7 +247,13 @@ impl Builder {
         }
         self.surface(&p, None, top, roof)
     }
-    fn football(&mut self, field: &[DVec2], z: f64, tolerance: f64) -> Result<(), String> {
+    fn football(
+        &mut self,
+        field: &[DVec2],
+        z: f64,
+        tolerance: f64,
+        college: bool,
+    ) -> Result<(), String> {
         // The mapped rectangle sometimes includes a collinear node. Its
         // measured corners set the yard lines, independently of NFL length.
         let xy: Vec<_> = field.iter().map(|p| p.to_array()).collect();
@@ -264,21 +274,38 @@ impl Builder {
         // The map traces the outside of the six-foot solid white border
         // (NFL Football Operations, Rule 1, section 1). Inset perpendicular
         // to the fitted sidelines and end lines for the actual playing area.
-        let side = (p[1] - p[0]).normalize() * 1.8288;
-        let along = (p[3] - p[0]).normalize() * 1.8288;
-        let inside = [
-            p[0] + side + along,
-            p[1] - side + along,
-            p[2] - side - along,
-            p[3] + side - along,
-        ];
-        self.surface(&p, Some(&inside), z, material::AVIATION_WHITE)?;
-        let p = inside;
+        let inner = if college {
+            // NCAA Rule 1-2, Appendix D: 120 by 53 1/3 yards including the
+            // end zones. Mapped school fields include different safety margins.
+            let centre = p.iter().sum::<DVec2>() * 0.25;
+            let along = ((p[3] - p[0]) + (p[2] - p[1])).normalize() * (60. * 0.9144);
+            let across = -along.normalize().perp() * (80. * 0.3048);
+            let inner = [
+                centre - along - across,
+                centre - along + across,
+                centre + along + across,
+                centre + along - across,
+            ];
+            self.surface(&p, Some(&inner), z, material::FILL)?;
+            inner
+        } else {
+            let side = (p[1] - p[0]).normalize() * 1.8288;
+            let along = (p[3] - p[0]).normalize() * 1.8288;
+            let inner = [
+                p[0] + side + along,
+                p[1] - side + along,
+                p[2] - side - along,
+                p[3] + side - along,
+            ];
+            self.surface(&p, Some(&inner), z, material::AVIATION_WHITE)?;
+            inner
+        };
+        let p = inner;
         let length = p[1].distance(p[2]);
         // NFL Rule 1, section 1: the transverse white stripes are four inches.
         // Keep their surveyed pitch at the finest level, drop subpixel paint.
         let mut cuts = vec![(0., material::FILL)];
-        if tolerance <= 0.5 {
+        if tolerance <= 0.5 || (college && tolerance <= 2.) {
             for i in 2..=22 {
                 let f = i as f64 / 24.;
                 cuts.extend([
@@ -292,7 +319,15 @@ impl Builder {
             let edge = |f: f64| [p[0].lerp(p[3], f).extend(z), p[1].lerp(p[2], f).extend(z)];
             let [a, b] = edge(w[0].0);
             let [c, d] = edge(w[1].0);
-            self.face([a, b, c, d], w[0].1);
+            if college {
+                self.skin(
+                    [a, b, c, d],
+                    w[0].1,
+                    [p[0].distance(p[1]) * 0.5, length * 0.5],
+                );
+            } else {
+                self.face([a, b, c, d], w[0].1);
+            }
         }
         Ok(())
     }
@@ -456,6 +491,10 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             shell.draw(&mut out, tol)?;
             return Ok(out.model);
         }
+        Venue::Terraces { terraces } => {
+            terraces.draw(&mut out, tol)?;
+            return Ok(out.model);
+        }
         Venue::Open(bowl) => bowl,
     };
     let n = s.bounds.len();
@@ -465,6 +504,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
     let football = s.sport == "american_football";
     let seat = match s.seating.as_str() {
         "red" => material::RED_SEATING,
+        "aluminum" => material::GALVANIZED_STEEL,
         "green" => material::GREEN_SEATING,
         _ => return Err(format!("unknown seating colour {}", s.seating)),
     };
@@ -544,7 +584,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             },
         )?;
         if football {
-            out.football(&s.field, s.field_plane, tol)?;
+            out.football(&s.field, s.field_plane, tol, s.college_field)?;
         } else {
             let mut ring = s.field.as_slice();
             let mut mat = material::FILL;
@@ -566,7 +606,11 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             s.floor,
             top,
             material::UNLIT_GLAZING,
-            material::FILL,
+            if s.college_field {
+                material::ROOFING
+            } else {
+                material::FILL
+            },
         )?;
     }
     for (outline, bottom, top) in &s.screens {

@@ -3,7 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 rust_library(
     name = "stadium",
     crate_name = "stadium",
-    srcs = ["lib.rs", "shell.rs", "soccer.rs"],
+    srcs = ["lib.rs", "shell.rs", "soccer.rs", "terraces.rs"],
     crate_root = "lib.rs",
     edition = "2024",
     visibility = ["//visibility:public"],

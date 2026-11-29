@@ -140,7 +140,8 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 25;
+    pub const COUNT: u8 = 26;
+    pub const BLUE_SEATING: u8 = 25;
     /// Matte moulded seating in an open stadium.
     pub const RED_SEATING: u8 = 22;
     pub const GREEN_SEATING: u8 = 23;

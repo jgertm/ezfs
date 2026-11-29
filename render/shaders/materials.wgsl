@@ -193,6 +193,7 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         // Matte seating in the stadium bowls, in shadow and daylight.
         // Santa Clara's mapped seat sections have roof:colour #6b3a3c.
         case 22u: { return Surface(vec3f(0.147, 0.042, 0.045), 0.0, 0.8, 0.04); }
+        case 25u: { return Surface(vec3f(0.025, 0.058, 0.14), 0.0, 0.8, 0.04); }
         case 23u: { return Surface(vec3f(0.032, 0.092, 0.070), 0.0, 0.8, 0.04); }
         // Representative matte fired-clay roof tile.
         case 21u: { return Surface(vec3f(0.43, 0.13, 0.055), 0.0, 0.9, 0.04); }
