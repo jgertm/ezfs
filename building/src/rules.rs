@@ -196,6 +196,33 @@ pub fn window_lumens(kind: Kind, perimeter: f64, height: f64) -> f64 {
     std::f64::consts::PI * WINDOW_LUMINANCE[kind.code() as usize] as f64 * lit_glass(kind, perimeter, height)
 }
 
+/// The length round every ring of an outline in a plane, m.
+fn perimeter(rings: impl IntoIterator<Item = Vec<[f64; 2]>>) -> f64 {
+    rings
+        .into_iter()
+        .map(|r| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>())
+        .sum()
+}
+
+/// What a building of the map sends out of its windows at its kind's
+/// luminance, lm: `window_lumens` of its walls round every ring.
+pub fn building_window_lumens(b: &crate::Building) -> f64 {
+    let plane = crate::shape::Plane::new(b.rings[0][0]);
+    window_lumens(b.kind, perimeter(b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect())), b.height)
+}
+
+/// What a part of a tile sends out of its windows at its kind's
+/// luminance, lm, as the page draws them: its walls round every ring,
+/// from its foot to its eaves; none for a part drawn without walls
+/// (`tile::Part::walls`). A tile's `window_scale` makes its parts' sum
+/// its buildings' (modeller/src/buildings.rs, `scale_for`).
+pub fn part_window_lumens(p: &crate::tile::Part) -> f64 {
+    if !p.walls {
+        return 0.0;
+    }
+    window_lumens(p.kind, perimeter(p.rings.iter().map(|r| r.iter().map(|q| [q[0] as f64, q[1] as f64]).collect())), p.height as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

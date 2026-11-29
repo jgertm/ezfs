@@ -684,17 +684,15 @@ fn block_buildings(block: &str, path: &PathBuf, roads_report: &PathBuf) -> Resul
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let list = building::record::decode_buildings(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     laps::lap("buildings: read");
-    let shape = |b: &building::Building| {
+    let area = |b: &building::Building| {
         let plane = building::shape::Plane::new(b.rings[0][0]);
         let flat: Vec<Vec<[f64; 2]>> = b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
-        let perimeter: f64 = flat.iter().map(|r| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>()).sum();
-        (building::shape::area(&flat), perimeter)
+        building::shape::area(&flat)
     };
     let (mut grid, mut windows) = (0.0, 0.0);
     for b in &list {
-        let (area, perimeter) = shape(b);
-        grid += per_weight * building::rules::light_weight(b.kind) as f64 * area;
-        windows += building::rules::window_lumens(b.kind, perimeter, b.height);
+        grid += per_weight * building::rules::light_weight(b.kind) as f64 * area(b);
+        windows += building::rules::building_window_lumens(b);
     }
     let window_scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
     eprintln!("modeller buildings: {grid:.0} lm of the land's light for the block's buildings, {windows:.0} lm out of their windows at their kinds' luminances: scaled by {window_scale:.3}");

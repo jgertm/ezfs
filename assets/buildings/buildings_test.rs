@@ -353,11 +353,30 @@ fn reports(kind: &str) -> Vec<serde_json::Value> {
     found
 }
 
-/// The tree as the page reads it: every tile its parent names, under
-/// the digest named, within the budget of a tile, and the set within
-/// that of a region.
-#[test]
-fn the_tree_is_whole_and_within_its_budget() {
+/// The tree as the page reads it, walked once for the tests that need
+/// it: the tiles in the blocks' tars, by path, and what the walk from
+/// the roots saw of them.
+struct Walked {
+    root: Root,
+    /// The tiles in the tars that no tile names.
+    unnamed: usize,
+    files: usize,
+    named: usize,
+    bytes: u64,
+    largest: u64,
+    /// Each tile's lit windows' light at night: its `window_scale` times
+    /// what its parts send out at their kinds' luminances, lm
+    /// (`building::rules::part_window_lumens`); and the parts' alone,
+    /// what one scale for the whole block, as before, made of it.
+    light: HashMap<TileId, (f64, f64)>,
+}
+
+fn walked() -> &'static Walked {
+    static WALKED: OnceLock<Walked> = OnceLock::new();
+    WALKED.get_or_init(walk)
+}
+
+fn walk() -> Walked {
     let root = Root::from_json(&fs::read_to_string("assets/buildings/buildings.json").unwrap()).unwrap();
     // Every tile, by its path, from the blocks' tars, read on the
     // test's threads (its tag's eight).
@@ -397,11 +416,11 @@ fn the_tree_is_whole_and_within_its_budget() {
     // Each tile read with its parent, as the page reads it: each root's
     // tree on a thread, the roots shared out.
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let walked: Vec<(Vec<String>, u64, u64)> = std::thread::scope(|scope| {
+    let walked: Vec<(Vec<String>, u64, u64, Vec<(TileId, (f64, f64))>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..THREADS)
             .map(|_| {
                 scope.spawn(|| {
-                    let (mut seen, mut bytes, mut largest) = (Vec::new(), 0u64, 0u64);
+                    let (mut seen, mut bytes, mut largest, mut light) = (Vec::new(), 0u64, 0u64, Vec::new());
                     loop {
                         let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(first) = root.roots.get(n) else { break };
@@ -412,13 +431,15 @@ fn the_tree_is_whole_and_within_its_budget() {
                             assert_eq!(landmark::index::digest(file), node.digest, "{path}");
                             let tile = std::rc::Rc::new(Tile::decode(file, node.id(), parent.as_deref()).unwrap_or_else(|e| panic!("{path}: {e}")));
                             assert_eq!(tile.id, node.id());
+                            let parts: f64 = tile.parts.iter().map(building::rules::part_window_lumens).sum();
+                            light.push((tile.id, (tile.window_scale as f64 * parts, parts)));
                             bytes += file.len() as u64;
                             largest = largest.max(file.len() as u64);
                             stack.extend(tile.children.iter().map(|c| (c.clone(), Some(tile.clone()))));
                             seen.push(path);
                         }
                     }
-                    (seen, bytes, largest)
+                    (seen, bytes, largest, light)
                 })
             })
             .collect();
@@ -426,16 +447,70 @@ fn the_tree_is_whole_and_within_its_budget() {
     });
     let (mut files, mut bytes, mut largest) = (0, 0u64, 0u64);
     let mut named = std::collections::HashSet::new();
-    for (seen, b, l) in walked {
+    let mut light = HashMap::new();
+    for (seen, b, l, lit) in walked {
         files += seen.len();
         bytes += b;
         largest = largest.max(l);
         named.extend(seen);
+        light.extend(lit);
     }
-    assert_eq!(named.len(), files, "a tile named twice");
     tiles.retain(|path, _| !named.contains(path));
+    Walked { root, unnamed: tiles.len(), files, named: named.len(), bytes, largest, light }
+}
+
+/// How far the light of a tile's lit windows may differ from its
+/// children's, as a share: the page swaps a tile for its children as it
+/// comes nearer, and a city's light must not jump as it does.
+const LIGHT_KEPT: f64 = 0.01;
+
+/// The light of a city's lit windows is the same at every level of its
+/// tiles (modeller/src/buildings.rs, `scale_for`): each tile's against
+/// its children's, and each district's, the level-12 tile under a
+/// point, summed at every level from 10 to 16, against its buildings'.
+/// Downtown San Francisco, downtown Oakland and Cupertino's houses.
+#[test]
+fn a_city_s_light_is_the_same_at_every_level() {
+    let light = &walked().light;
+    let districts = [("downtown San Francisco", 37.790, -122.400), ("downtown Oakland", 37.805, -122.272), ("Cupertino's houses", 37.315, -122.035)];
+    for (name, lat, lon) in districts {
+        let district = TileId::containing(12, lat, lon);
+        let under = |id: &TileId, level: u8| if id.level >= level { id.ancestor(level) == district } else { district.ancestor(id.level) == *id };
+        // Each tile under the district, or over it, against its children.
+        let mut worst = (0.0, None);
+        for (id, &(own, _)) in light.iter().filter(|(id, _)| id.level < building::lod::LEAF_LEVEL && under(id, 12)) {
+            let children: f64 = id.children().iter().filter_map(|c| light.get(c)).map(|l| l.0).sum();
+            let off = (own - children).abs() / own.max(children).max(1.0);
+            if off > worst.0 {
+                worst = (off, Some((*id, own, children)));
+            }
+        }
+        // The district's whole at each level, from its own tile's at 12
+        // to the leaves'; the tiles over it are held by the check above.
+        let sum = |level: u8, which: fn(&(f64, f64)) -> f64| light.iter().filter(|(id, _)| id.level == level && id.ancestor(12) == district).map(|(_, l)| which(l)).sum::<f64>();
+        let totals: Vec<(u8, f64)> = (12..=building::lod::LEAF_LEVEL).map(|level| (level, sum(level, |l| l.0))).collect();
+        let finest = totals.last().unwrap().1;
+        let before = sum(building::lod::LEAF_LEVEL, |l| l.1);
+        let shares = |which: fn(&(f64, f64)) -> f64, of: f64| (12..=building::lod::LEAF_LEVEL).map(|level| format!("{level} {:+.2}%", 100.0 * (sum(level, which) / of - 1.0))).collect::<Vec<_>>().join(", ");
+        eprintln!("{name}: {} lm at the leaves; by level {}; with one scale for the block, as before: {}; the worst tile {:.4}% off its children: {:?}", finest.round(), shares(|l| l.0, finest), shares(|l| l.1, before), 100.0 * worst.0, worst.1);
+        assert!(finest > 0.0, "{name}: no light");
+        for (level, total) in &totals {
+            assert!((total / finest - 1.0).abs() < LIGHT_KEPT, "{name}: {total} lm at level {level}, {finest} at the leaves");
+        }
+        assert!(worst.0 < LIGHT_KEPT, "{name}: a tile's light against its children's: {worst:?}");
+    }
+}
+
+/// The tree as the page reads it: every tile its parent names, under
+/// the digest named, within the budget of a tile, and the set within
+/// that of a region.
+#[test]
+fn the_tree_is_whole_and_within_its_budget() {
+    let Walked { unnamed, files, named, bytes, largest, .. } = walked();
+    let (files, bytes, largest) = (*files, *bytes, *largest);
+    assert_eq!(*named, files, "a tile named twice");
     eprintln!("{files} tiles, {bytes} bytes, the largest {largest}");
-    assert!(tiles.is_empty(), "{} tiles in the tars that no tile names", tiles.len());
+    assert!(*unnamed == 0, "{unnamed} tiles in the tars that no tile names");
     assert!(largest < 300_000, "a tile of {largest} bytes");
     // The region's 3.7 million buildings within 200 MB.
     assert!(bytes < 200_000_000, "{bytes} bytes for the region");

@@ -5760,7 +5760,19 @@ ground's points leave it out where the page draws buildings
 (`road::grid::BUILDINGS_WORD`); beyond, the ground's points carry it as
 before, so the satellite's check of the totals and the sky's glow are
 unchanged. A block's total is the land's; a building's is not its own
-footprint's: a tower's many floors send out more, a house's less.
+footprint's: a tower's many floors send out more, a house's less. And
+each tile's is its buildings': a tile's lit windows are scaled apart
+(`Tile::window_scale`, `scale_for` in modeller/src/buildings.rs) so
+that its parts, as drawn, send out what the buildings filed under it
+would, whatever its level merges, lowers, leaves out or draws without
+walls, and a city's light does not change as the page swaps a tile for
+its children. With one scale for the block, a district's tiles of
+level 12 had sent out 39% (downtown San Francisco), 55% (downtown
+Oakland) and 85% (Cupertino's houses) less than its buildings, those
+of level 14 10 to 13% less; now every level is within 0.2%, each tile
+within 0.2% of its children (`a_city_s_light_is_the_same_at_every_level`,
+which holds it to 1%). Light is lost only in a tile whose parts all
+have no walls.
 
 **Tests** (`assets/buildings/buildings_test.rs`): the skyline; Microsoft's
 heights against the map's; each of Palo Alto, Cupertino, Daly City and
@@ -5768,7 +5780,8 @@ Mountain View, bounded as the map bounds it, with a building for every
 detached house the American Community Survey counts (2020-2024, table
 B25024: 25,807 for 16,814, 17,845 for 12,765, 26,343 for 17,711, 21,288
 for 10,584); nothing on water or a runway, every foot on the terrain; the
-Salesforce Tower standing once; every height's basis; the tree's digests
+Salesforce Tower standing once; every height's basis; the light of
+three districts' lit windows the same at every level; the tree's digests
 and budget, the four blocks within their share of 200 MB for the region.
 Three gallery scenes besides the others that show them:
 `downtown-san-francisco`, `downtown-san-francisco-night`, and

@@ -102,6 +102,7 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
         return Err(format!("a tile of level {}: the tree is made from tiles of levels {ROOT_LEVEL} to {}", block.level, lod::BLOCKS));
     }
     let leaves: Vec<TileId> = laps::parallel::map(buildings, |_, b| leaf(b));
+    let lumens: Vec<f64> = laps::parallel::map(buildings, |_, b| building::rules::building_window_lumens(b));
     for (b, leaf) in buildings.iter().zip(&leaves) {
         if leaf.ancestor(block.level) != block {
             return Err(format!("building {:?} is not in block {block:?}", b.source));
@@ -116,6 +117,8 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
         origin: DVec3,
         parts: Vec<building::tile::Part>,
         owners: Vec<Option<(usize, bool)>>,
+        /// What the buildings filed under it send out of their windows.
+        lumens: f64,
     }
     let mut held: BTreeMap<TileId, Held> = BTreeMap::new();
     let mut items: HashMap<TileId, Vec<lod::Item>> = HashMap::new();
@@ -127,12 +130,13 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
         let filed: Vec<(TileId, Vec<usize>)> = filed.into_iter().collect();
         let made: Vec<(Held, Vec<lod::Item>)> = laps::parallel::map(&filed, |_, (id, under)| {
             let refs: Vec<&Building> = under.iter().map(|&n| &buildings[n]).collect();
+            let lumens: f64 = under.iter().map(|&n| lumens[n]).sum();
             let base = refs.iter().map(|b| b.base).sum::<f64>() / refs.len() as f64;
             let origin = building::tile::origin_of(*id, base as f32);
             if level > lod::BLOCKS {
                 let (parts, own): (Vec<_>, Vec<_>) = lod::individuals(level, &refs, origin).into_iter().unzip();
                 let owners = under.iter().zip(own).map(|(&n, o)| Some((n, o))).collect();
-                (Held { origin, parts, owners }, Vec::new())
+                (Held { origin, parts, owners, lumens }, Vec::new())
             } else {
                 let from: Vec<lod::Item> = if level == lod::BLOCKS {
                     refs.iter().map(|b| lod::Item::of(b)).collect()
@@ -142,7 +146,7 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                 let blocks = lod::blocks(&from, lod::tolerance(level));
                 let parts = lod::parts(level, &blocks, origin);
                 let owners = vec![None; parts.len()];
-                (Held { origin, parts, owners }, blocks)
+                (Held { origin, parts, owners, lumens }, blocks)
             }
         });
         let mut next = HashMap::new();
@@ -180,7 +184,9 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                 })
                 .collect();
             let tile = Tile { id: *id, children: Vec::new(), origin: h.origin, tolerance, window_scale, parts, inherited };
-            tile.as_read(parent.map(|(_, t)| t))
+            let mut read = tile.as_read(parent.map(|(_, t)| t))?;
+            read.window_scale = scale_for(&read, h.lumens, window_scale);
+            Ok(read)
         });
         for (id, t) in ids.into_iter().zip(made) {
             read.insert(id, t?);
@@ -219,6 +225,18 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let items = items.remove(&block).unwrap_or_default();
     Ok(Made { files, roots, items, report: Report { block: [block.level as u32, block.x, block.y], buildings: buildings.len(), window_scale, levels } })
+}
+
+/// A tile's window scale (`Tile::window_scale`): the block's, times
+/// what the buildings filed under it send out of their windows over what
+/// its parts, as drawn, do, so that the light of its lit windows is the
+/// same at every level, whatever a coarser level merges, lowers, leaves
+/// out or draws without walls (README, "Buildings", "At night"). The
+/// block's where its parts have no windows to carry it: that light is
+/// lost, and `buildings_test` bounds how much.
+fn scale_for(tile: &Tile, buildings: f64, block: f32) -> f32 {
+    let drawn: f64 = tile.parts.iter().map(building::rules::part_window_lumens).sum();
+    if drawn > 0.0 { (block as f64 * buildings / drawn) as f32 } else { block }
 }
 
 /// A tile's file and node, its children's nodes given: its triangles,
@@ -260,7 +278,8 @@ pub fn top(block: TileId, buildings: &[Building], items: &HashMap<TileId, Vec<lo
     let parts = lod::parts(ROOT_LEVEL, &blocks, origin);
     let tolerance = lod::tolerance(ROOT_LEVEL) as f32;
     let inherited = vec![None; parts.len()];
-    let read = Tile { id: block, children: Vec::new(), origin, tolerance, window_scale, parts, inherited }.as_read(None)?;
+    let mut read = Tile { id: block, children: Vec::new(), origin, tolerance, window_scale, parts, inherited }.as_read(None)?;
+    read.window_scale = scale_for(&read, buildings.iter().map(building::rules::building_window_lumens).sum(), window_scale);
     let children = block.children().iter().filter_map(|c| nodes.get(c).cloned()).collect();
     let (id, node, triangles, count, _, bytes) = file(read, children);
     let report = LevelReport { level: ROOT_LEVEL, tolerance: lod::tolerance(ROOT_LEVEL), tiles: 1, parts: count, inherited: 0, triangles, bytes: node.bytes, largest: node.bytes };
