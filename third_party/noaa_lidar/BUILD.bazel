@@ -1,6 +1,7 @@
 # One target per tile, named for its survey and the tile's own number,
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
+    "sclara_2020_nvidia": ["13509600"],
     "sclara_2020_umunhum": ["15258825"],
     "sclara_2020_lick": ["22759475", "23009475"],
     "norcal_2019_diablo": ["w2230n1955"],

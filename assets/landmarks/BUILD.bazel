@@ -1,7 +1,7 @@
 load(":stadiums.bzl", "surveyed_stadium")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -9,6 +9,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "nvidia_map": "37.365,-121.974,37.377,-121.958",
         "candlestick_map": "37.704,-122.394,37.719,-122.373",
         "diablo_map": "37.879,-121.918,37.884,-121.910",
         "lick_map": "37.337,-121.649,37.347,-121.633",
@@ -157,6 +158,7 @@ landmark_index(
         ":candlestick",
         ":diablo",
         ":lick",
+        ":nvidia",
         ":umunhum",
         ":west_peak",
         ":coit",
@@ -990,4 +992,27 @@ rust_test(
     data = [":landmarks", ":candlestick.survey.json", ":diablo.survey.json", ":lick.survey.json", ":umunhum.survey.json", ":diablo.lights.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+osm_extract(name = "nvidia_map")
+
+genrule(
+    name = "nvidia_survey",
+    srcs = [":nvidia_map", "@geoids//:geoid18", "@noaa_lidar//:sclara_2020_nvidia"],
+    outs = ["nvidia.survey.json"],
+    tools = ["//surveyor:surveyor_roofs"],
+    cmd = "$(location //surveyor:surveyor_roofs) --name 'NVIDIA headquarters' --map $(location :nvidia_map) --way 543998399,1053138344 --kind facets --pitch 21.336 --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sclara_2020_nvidia)",
+    tags = ["cpu:8"],
+)
+
+roof_surfaces(name = "nvidia", survey = ":nvidia.survey.json", tags = ["cpu:8"])
+
+rust_test(
+    name = "campus_roofs_test",
+    size = "small",
+    srcs = ["campus_roofs_test.rs"],
+    data = [":landmarks", ":ownership", ":nvidia.survey.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    aliases = {"//landmark/format": "landmark"},
 )

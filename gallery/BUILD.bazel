@@ -1363,6 +1363,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "nvidia-headquarters",
+            title = "NVIDIA headquarters",
+            about = "The faceted Endeavor and Voyager roofs in Santa Clara.",
+            lat = 37.3691878,
+            lon = -121.9652316,
+            agl = 160,
+            heading = 327,
+            pitch = -25,
+            time = "00:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

@@ -2350,6 +2350,10 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
+- At NVIDIA the survey resolves patches of glass, including some that merge or
+  split at the 0.6 m sampling interval. The structural grid sets the scale of
+  the roof facets. Panel seams, the side glazing and occupied office bays are
+  representative. The separate shade structure uses the regional building.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4102,6 +4106,20 @@ places the inner and outer edges of the track. A lap 0.30 m out from the
 inner kerb measures 399.85 m against the standard 400 m. USF gives 110
 by 72 yd for the soccer layout. [Spartan Athletics Center, SJSU football guide, p. 5](https://storage.googleapis.com/san-jose-state-prod/2024/09/04/XbAPm7AZCxbFDMV6n5MWGrUD77uvMik3x4Jtsc0T.pdf),
 [USF Kezar dimensions and photographs](https://usfdons.com/sports/2012/8/5/Facilities_0805120702).
+
+### NVIDIA headquarters
+
+The April 2020 Santa Clara survey resolves both roof shells, including
+Voyager before its opening. A triangular lattice follows the measured roof
+heights, with the 70 ft Voyager framing grid as the sampling interval.
+Low or absent lidar reflectance inside each roof locates 236 and 271 glazing
+patches. Endeavor's median patch has the area of a 2.41 m equilateral
+triangle, compared with NVIDIA's 9 ft (2.74 m) skylights. Voyager reaches
+34.3 m above grade at the highest roof cell. FAA obstacle 06-230263 gives
+108 ft (32.9 m) and lies inside its footprint.
+[Structural grid](https://www.aisc.org/awards-and-honors/ideas-awards-archive/nvidia-phase-ii-voyager/),
+[NVIDIA fact sheet](https://media.iprsoftware.com/219/files/20174/NVIDIA%20New%20Corporate%20Campus%20Fact%20Sheet.pdf)
+and [Gensler photographs](https://www.gensler.com/projects/nvidia)
 
 ### Candlestick Point
 
