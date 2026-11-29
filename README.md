@@ -2340,6 +2340,17 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Oakland Coliseum.** The August 2025 survey shows a soccer pitch. The
+  two goals determine its length and bearing. Its width comes from the
+  club's preseason announcement. The model shows the empty venue with
+  event lights off. The regional FAA lights supply the two recorded red
+  obstructions. The drawn field is 2.50 m above the lidar turf to clear
+  the terrain at the edges of the grass opening. At 13,613 sampled square
+  metres the terrain minus the lidar runs from −0.43 to +0.75 m, with a
+  median of −0.06 m. Bringing the field back down requires a terrain cut.
+  The parking aisles outside the Oakland venues lie on the regional ground
+  material. The paved lots appear grassy. Individual seats, video displays,
+  netting and portable seating are omitted.
 - **Oracle Park.** The gallery shows the empty ballpark. Sloping sections
   represent banks of seats, with no individual seats, spectators or video.
   The drawn field is 0.92 m too high. Across 10,017 sampled square metres
@@ -3936,6 +3947,21 @@ rectangle. The test measures the white paint in the finished mesh against
 the league's 360 by 160 feet and checks the venue against the county's
 stadium inventory. [NFL Rule 1](https://operations.nfl.com/the-rules/nfl-rulebook/)
 and [the stadium's green roof](https://levisstadium.com/sustainability/).
+
+#### Oakland Coliseum
+
+OpenStreetMap separates Mount Davis on the northeast from the original
+circular stands. The August 2025 Bay-Delta lidar measures their tiers and
+six floodlight banks. The field lies 8.77 m below median exterior grade.
+The original stadium drawings give 28 ft (8.53 m). The MLB inventory places
+the old home-to-centre line at 55° true. The Roots laid their field along the third-base line. Its two
+surveyed goals stand 101.98 m apart at 10.1° true. The team's December 2024
+announcement gave 114 by 74 yd (104.24 by 67.67 m). The build uses the
+August goal spacing and the published width. Its paint follows IFAB Law 1.
+The gallery shows the two Oakland venues together. [Original design, pp. 42–43](https://www.usmodernist.org/AW/AW-1966-09.pdf),
+[MLB inventory](https://statsapi.mlb.com/api/v1/venues/10?hydrate=location,fieldInfo),
+[Roots field orientation](https://www.oaklandrootssc.com/news/2024/08/22/oakland-roots-sports-club-announces-field-orientation-and-general-capacity-for-2025-at-the-oakland-coliseum/),
+[field dimensions at the unveiling](https://www.ktvu.com/news/oakland-roots-unveil-soccer-field-oakland-coliseum).
 
 ### Hoover Tower and the Stanford linear accelerator
 

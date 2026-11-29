@@ -1,0 +1,142 @@
+//! Read the meshes the page streams. Venue positions come from the MLB
+//! inventory, USGS GNIS and San Francisco's permit address point respectively.
+use geodesy::{Geodetic, to_ecef};
+use glam::{DVec2, DVec3};
+use landmark::{
+    index::Index,
+    mesh::{Model, material},
+    plan::Plan,
+};
+use serde_json::Value;
+use std::fs;
+
+fn venue(id: &str, name: &str, reference: [f64; 2]) -> (Value, Vec<(u8, DVec3)>) {
+    let survey: Value =
+        serde_json::from_slice(&fs::read(format!("assets/landmarks/{id}.survey.json")).unwrap())
+            .unwrap();
+    let plan: Plan = serde_json::from_value(survey["plan"].clone()).unwrap();
+    let index =
+        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
+    let entry = index.landmarks.iter().find(|e| e.name == name).unwrap();
+    let offset = plan
+        .of(to_ecef(Geodetic::from_degrees(
+            reference[0],
+            reference[1],
+            0.,
+        )))
+        .truncate()
+        .length();
+    // A venue/address point places the building, rather than its survey centre.
+    assert!(
+        offset < 30.,
+        "{name}: catalogue position is {offset:.1} m from centre"
+    );
+    let mesh = Model::decode(&fs::read(&entry.levels[0].path).unwrap())
+        .unwrap()
+        .mesh();
+    // A roof panel needs both a width and a longitudinal reach. The GPU
+    // fades line-like parts by projected size. A zero-length roof sweep
+    // made full-size pieces disappear when sighted across its long axis.
+    if survey.get("shell").is_some() {
+        assert!(
+            mesh.vertices
+                .iter()
+                .filter(|v| v.material == material::AVIATION_WHITE)
+                .all(|v| v.reach > 0.)
+        );
+    }
+    let vertices = mesh
+        .vertices
+        .iter()
+        .map(|v| (v.material, plan.of(mesh.origin + v.position.as_dvec3())))
+        .collect();
+    println!("{name}: centre offset {offset:.1} m");
+    (survey, vertices)
+}
+
+#[test]
+fn coliseum_has_the_roots_pitch_and_the_two_grandstands() {
+    // https://statsapi.mlb.com/api/v1/venues/10?hydrate=location,fieldInfo
+    // The Roots gave 74 by 114 yards at the December 2024 unveiling.
+    // https://www.ktvu.com/news/oakland-roots-unveil-soccer-field-oakland-coliseum
+    let (s, vertices) = venue(
+        "oakland_coliseum",
+        "Oakland Coliseum",
+        [37.751511, -122.200698],
+    );
+    let goals: [DVec2; 2] = serde_json::from_value(s["soccer"]["goals"].clone()).unwrap();
+    let length = goals[0].distance(goals[1]);
+    // The two movable goals in the August 2025 survey are 2.27 m closer
+    // than in the December announcement. Check the independent orientation:
+    // the club runs the pitch along the old third-base line, 45 degrees
+    // left of MLB's 55-degree home-to-centre azimuth (reported to a degree).
+    let along = (goals[1] - goals[0]).normalize();
+    let heading = along.x.atan2(along.y).to_degrees().rem_euclid(180.);
+    assert!((heading - 10.).abs() < 0.6, "goal-line axis {heading}");
+    // Architecture/West, September 1966, p. 43: the original designers
+    // recessed the playing field 28 ft below surrounding ground. The grade
+    // varies around the perimeter; compare the reported whole-foot depth
+    // with the middle half of the exterior ground returns.
+    let grade: [f64; 3] = serde_json::from_value(s["exterior_grade_quartiles"].clone()).unwrap();
+    let floor = s["floor"].as_f64().unwrap();
+    let design = 28. * 0.3048;
+    assert!((grade[0] - floor - 0.1524..=grade[2] - floor + 0.1524).contains(&design));
+    println!(
+        "field {:.2} m below median exterior grade",
+        grade[1] - floor
+    );
+    let paint: Vec<_> = vertices
+        .iter()
+        .filter(|v| v.0 == material::AVIATION_WHITE)
+        .collect();
+    for (d, expected) in [(along, length), (along.perp(), 74. * 0.9144)] {
+        let projection = |v: &(u8, DVec3)| v.1.truncate().dot(d);
+        let width = paint
+            .iter()
+            .copied()
+            .map(projection)
+            .fold(f64::NEG_INFINITY, f64::max)
+            - paint
+                .iter()
+                .copied()
+                .map(projection)
+                .fold(f64::INFINITY, f64::min);
+        assert!(
+            (width - expected).abs() < 0.03,
+            "paint {width}, expected {expected}"
+        );
+    }
+    assert_eq!(s["banks"].as_array().unwrap().len(), 6);
+    let regional: Value =
+        serde_json::from_slice(&fs::read("assets/landmarks/obstacles.lights.json").unwrap())
+            .unwrap();
+    for (id, feet) in [("06-026311", 167.), ("06-000371", 188.)] {
+        let name = format!("obstruction, {id} POLE");
+        let fixtures: Vec<_> = regional["lights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["what"] == name)
+            .collect();
+        assert_eq!(fixtures.len(), 2);
+        assert!(fixtures.iter().any(|f| f["fixture"]["kind"] == "l864"
+            && (f["mount"].as_f64().unwrap() - feet * 0.3048).abs() < 0.01));
+        assert!(
+            fixtures
+                .iter()
+                .any(|f| f["fixture"]["kind"] == "l810_flashing")
+        );
+    }
+    let stands = s["stands"].as_array().unwrap();
+    let rim = |name: &str| {
+        stands.iter().find(|a| a["name"] == name).unwrap()["bands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|b| b["kind"] == "seats")
+            .map(|b| b["back"][1].as_f64().unwrap())
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    assert!(rim("mount-davis") > rim("west"));
+    println!("goal separation {length:.2} m");
+}

@@ -8,6 +8,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
         "levis_map": "37.399,-121.975,37.407,-121.966",
         "moffett_map": "37.408,-122.061,37.418,-122.044",
@@ -128,6 +129,7 @@ landmark_index(
         ":transamerica_pyramid",
         ":oracle_park",
         ":levis_stadium",
+        ":oakland_coliseum",
         ":hangar_one",
         ":klystron_gallery",
         ":hoover_tower",
@@ -709,6 +711,7 @@ rust_test(
     deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
 )
 
+osm_extract(name = "coliseum_map")
 osm_extract(name = "oracle_map")
 osm_extract(name = "levis_map")
 
@@ -752,6 +755,29 @@ rust_test(
     size = "small",
     srcs = ["levis_stadium_test.rs"],
     data = [":landmarks", ":levis_stadium_survey", ":obstacles"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+# August 2025 lidar shows six rectangular light banks, two outside the wall.
+# Roots VP Tommy Hodul gave the pitch width as 74 yd before its first season:
+# https://www.ktvu.com/news/oakland-roots-unveil-soccer-field-oakland-coliseum
+genrule(
+    name = "oakland_coliseum_survey",
+    srcs = ["//assets/terrain:bay_area", ":coliseum_map", "@noaa_lidar//:sf_bay_2025_coliseum", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["oakland_coliseum.survey.json"],
+    tools = ["//surveyor:surveyor_bowls"],
+    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :coliseum_map) --name 'Oakland Coliseum' --stand 486694658:mount-davis:s5,s15,s31,c46,c53,c59,c67,c74,c79 486694538:west:s12,s28,s42,c54 --seating green --exterior concrete --relation 305386 --opening 40326122 --field 40326122 --soccer-width 67.6656 --banks 6 --bank-margin 16 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_coliseum)",
+    tags = ["cpu:8"],
+)
+
+stadium(name = "oakland_coliseum", survey = ":oakland_coliseum_survey", tags = ["cpu:8"], tolerances = ["0.3", "2", "10", "40"])
+
+rust_test(
+    name = "arena_test",
+    size = "small",
+    srcs = ["arena_test.rs"],
+    data = [":landmarks", ":obstacles", ":oakland_coliseum_survey"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
