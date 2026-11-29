@@ -112,7 +112,7 @@ pub const UNITS: i32 = 16384;
 
 /// Which of a line's numbers its way's tags gave; the others are
 /// rules (`rules`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Basis {
     pub width: bool,
     pub lanes: bool,
@@ -120,7 +120,7 @@ pub struct Basis {
 }
 
 /// A piece of a way.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Line {
     pub class: Class,
     pub surface: Surface,

@@ -3,7 +3,7 @@
 //! differently.
 
 /// The kind of way. The numbers are the file's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Class {
     /// `highway=motorway`: a carriageway of a freeway.
@@ -136,7 +136,7 @@ impl Class {
 
 /// What a way's surface is: one of the shared materials
 /// (`render/shaders/materials.wgsl`). The numbers are the file's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Surface {
     Asphalt = 0,

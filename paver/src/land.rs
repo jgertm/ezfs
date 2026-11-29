@@ -46,7 +46,7 @@ use crate::osm::{Outline, Way};
 pub const BUILT_UP: f32 = 0.05;
 
 /// What a source of light is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum Source {
     Building(f32),
     Parking,
@@ -91,12 +91,16 @@ fn building(kind: &str) -> f32 {
 /// in it, each cell's weighted area of light, m², in the tiles' order
 /// (so that sums over it are the same from run to run); and for each
 /// tile with built-up land near it, whether each cell is built up.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Land {
     pub leaf: u8,
+    #[serde(with = "crate::work::grid")]
     light: BTreeMap<TileId, Vec<f32>>,
     /// Of `light`, what buildings' outlines add.
+    #[serde(with = "crate::work::grid")]
     buildings: BTreeMap<TileId, Vec<f32>>,
-    up: HashMap<TileId, Vec<bool>>,
+    #[serde(with = "crate::work::grid")]
+    up: BTreeMap<TileId, Vec<bool>>,
 }
 
 fn cell_of(level: u8, lat: f64, lon: f64) -> (TileId, usize) {
@@ -123,9 +127,12 @@ fn measure(points: &[(f64, f64)]) -> (f64, (f64, f64)) {
         area += pair[0].0 * pair[1].1 - pair[1].0 * pair[0].1;
     }
     let area = (area / 2.0).abs();
-    let n = points.len().max(1) as f64;
-    let middle = points.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n));
-    (area, middle)
+    (area, middle(points))
+}
+
+pub fn middle(points:&[(f64,f64)]) -> (f64,f64) {
+    let n=points.len().max(1) as f64;
+    points.iter().fold((0.0,0.0), |s,p| (s.0+p.0/n,s.1+p.1/n))
 }
 
 fn inside(points: &[(f64, f64)], lat: f64, lon: f64) -> bool {

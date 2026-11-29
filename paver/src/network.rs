@@ -66,16 +66,17 @@ impl Region<'_> {
 /// A way that runs both ways is turned round where that makes it
 /// follow; a one-way is not.
 pub fn chain(ways: &mut Vec<Way>) {
-    // How many ways touch each node, and which ways end there.
-    let mut touching: laps::ids::IdMap<(u32, Vec<usize>)> = Default::default();
-    for (index, way) in ways.iter().enumerate() {
-        let last = way.nodes.len() - 1;
-        for (n, &node) in way.nodes.iter().enumerate() {
-            let entry = touching.entry(node).or_default();
-            entry.0 += 1;
-            if n == 0 || n == last {
-                entry.1.push(index);
-            }
+    // Only two distinct endpoints with no other incident segment can
+    // form a joint. Cap the count at three and store endpoints inline.
+    #[derive(Default)]
+    struct Touch { count:u8, ends:[Option<usize>;2] }
+    let mut touching: laps::ids::IdMap<Touch> = Default::default();
+    for (index,way) in ways.iter().enumerate(){
+        let last=way.nodes.len()-1;
+        for (n,&node) in way.nodes.iter().enumerate(){
+            let t=touching.entry(node).or_default();
+            if t.count<2 && (n==0 || n==last){t.ends[t.count as usize]=Some(index);}
+            t.count=(t.count+1).min(3);
         }
     }
     let mut parent: Vec<usize> = (0..ways.len()).collect();
@@ -92,8 +93,8 @@ pub fn chain(ways: &mut Vec<Way>) {
     let mut before: Vec<Option<usize>> = vec![None; ways.len()];
     let mut joints: Vec<(i64, usize, usize)> = touching
         .iter()
-        .filter_map(|(&node, (count, ends))| match (*count, ends.as_slice()) {
-            (2, &[a, b]) if a != b && ways[a].described.class == ways[b].described.class => Some((node, a.min(b), a.max(b))),
+        .filter_map(|(&node, t)| match (t.count, t.ends) {
+            (2, [Some(a), Some(b)]) if a != b && ways[a].described.class == ways[b].described.class => Some((node, a.min(b), a.max(b))),
             _ => None,
         })
         .collect();
@@ -348,7 +349,11 @@ fn touches(a: [f64; 2], b: [f64; 2], low: [f64; 2], high: [f64; 2]) -> bool {
 
 /// The tiles of a level and their lines: every way of the classes the
 /// level holds, simplified, in each tile it comes within reach of.
+#[cfg(test)]
 pub fn cut(ways: &[Way], level: u8, region: &Region) -> HashMap<TileId, Vec<Line>> {
+    cut_in(ways,level,region,None)
+}
+pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -> HashMap<TileId, Vec<Line>> {
     let mut tiles: HashMap<TileId, Vec<Line>> = HashMap::new();
     let units = UNITS as i64;
     let step = step(level);
@@ -390,7 +395,7 @@ pub fn cut(ways: &[Way], level: u8, region: &Region) -> HashMap<TileId, Vec<Line
                         continue;
                     }
                     let id = TileId { level, x: x as u32, y: y as u32 };
-                    if !region.has(id) {
+                    if !region.has(id) || block.is_some_and(|b|id.ancestor(b.level)!=b) {
                         continue;
                     }
                     let corner = [x * units, y * units];

@@ -137,7 +137,7 @@ const FOOT: f64 = 0.3048;
 const INCH: f64 = 0.0254;
 
 /// Whose standards a way was built and painted to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Jurisdiction {
     /// The United States, where a state has no entry of its own.
@@ -171,7 +171,7 @@ impl Jurisdiction {
 
 /// What is painted along a way, as an entry of `STYLES`. The numbers
 /// are the file's and the shader's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Style {
     /// Nothing.
@@ -320,7 +320,7 @@ pub fn min_level(class: Class, minor: bool) -> u8 {
 }
 
 /// A way as it is drawn.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Described {
     pub class: Class,
     pub surface: Surface,
@@ -356,7 +356,7 @@ fn length(text: &str) -> Option<f64> {
 }
 
 /// Why a way with a class is not drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Omitted {
     /// `bridge=*`: its deck is above the ground by a height nothing
     /// says. README, Roads.

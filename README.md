@@ -5264,14 +5264,16 @@ pixels longer than 4 samples, areas and marks are listed and the roads
 are in the far field. One lookup serves a fragment's roads and
 pavement.
 
-**Generation is in the build, but for one step.** The build
-(`paver`, one action, 36 s) reads the pinned extract, classes each way
-and fills what its tags leave open, joins ways that run on into each
-other, simplifies each level's lines and cuts them into tiles. The page
-does the last step, turning a tile into the shader's table (the
-quadtree of cells listing what is near each, the reference of each
-cell's area, and the far field): the table is several times the file,
-and nothing in it is a decision.
+**Generation.** The paver decodes each block of the Northern California
+OpenStreetMap file once, keeping coordinates and tagged ways. A separate
+action lays out the mapped light sources. The network action clips ways
+against bridge decks and joins the pieces that continue through a junction.
+Each level-10 block receives whole ways within its sampling reach so
+simplification and stripe phase agree on both sides of its boundary. The
+coarse levels have separate jobs at their own roots. Each block cuts its
+lines and encodes its shader tables on two declared cores. The packed site
+serves one tar per block, with the same file paths as the loose development
+site. Index pages carry digests of their children.
 
 **Tiles** (`road/src/tile.rs` has the file). A tile of roads has a
 terrain tile's address, and the set is indexed as terrain is, by a

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use road::{Jurisdiction, RoadTile};
+use road::Jurisdiction;
 use serde::Serialize;
 
 use crate::osm::{Counts, Way, length};
@@ -66,7 +66,7 @@ pub struct LevelCount {
 }
 
 impl Report {
-    pub fn new(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way], tiles: &[&RoadTile], files: &[Vec<u8>], tables: &[usize], light: crate::land::Totals) -> Report {
+    pub fn network(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way]) -> Report {
         let mut classes: BTreeMap<&'static str, ClassCount> = BTreeMap::new();
         for way in ways {
             let count = classes.entry(way.described.class.name()).or_default();
@@ -75,25 +75,6 @@ impl Report {
             count.width_tagged += way.described.basis.width as u64;
             count.lanes_tagged += way.described.basis.lanes as u64;
             count.surface_tagged += way.described.basis.surface as u64;
-        }
-        let mut levels: BTreeMap<u8, LevelCount> = BTreeMap::new();
-        let mut sizes: BTreeMap<u8, Vec<u64>> = BTreeMap::new();
-        for ((tile, file), &table) in tiles.iter().zip(files).zip(tables) {
-            let count = levels.entry(tile.id.level).or_default();
-            count.largest_table = count.largest_table.max(table as u64);
-            count.tiles += 1;
-            count.empty += tile.lines.is_empty() as u64;
-            count.lines += tile.lines.len() as u64;
-            count.points += tile.lines.iter().map(|line| line.points.len() as u64).sum::<u64>();
-            count.bytes += file.len() as u64;
-            sizes.entry(tile.id.level).or_default().push(file.len() as u64);
-        }
-        for (level, mut sizes) in sizes {
-            sizes.sort_unstable();
-            let count = levels.get_mut(&level).expect("counted above");
-            count.largest = sizes[sizes.len() - 1];
-            count.median = sizes[sizes.len() / 2];
-            count.ninety_fifth = sizes[(sizes.len() * 95 / 100).min(sizes.len() - 1)];
         }
         Report {
             attribution: road::ATTRIBUTION,
@@ -108,8 +89,8 @@ impl Report {
             landmark_ways: counts.landmark_ways,
             bridge_ways: counts.bridge_ways,
             decks: counts.decks,
-            levels,
-            light,
+            levels: BTreeMap::new(),
+            light: Default::default(),
         }
     }
 }

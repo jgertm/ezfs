@@ -7,3 +7,4 @@ edition = "2024"
 geodesy = { path = "../geodesy" }
 miniz_oxide = { workspace = true }
 terrain = { path = "../terrain" }
+serde = { workspace = true }

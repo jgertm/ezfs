@@ -13,3 +13,5 @@ road = { path = "../road" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 terrain = { path = "../terrain" }
+postcard = { workspace = true }
+tar = { workspace = true }

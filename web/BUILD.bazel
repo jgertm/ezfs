@@ -96,17 +96,11 @@ filegroup(
     ]
 ]
 
-# The roads' tiles likewise: 9,000 files.
+# Road blocks already carry their served paths in deterministic tars.
 filegroup(
-    name = "roads_tiles",
-    srcs = [":shipped_assets_roads"],
-    output_group = "tiles",
-)
-
-pkg_tar(
     name = "roads",
-    srcs = [":roads_tiles"],
-    strip_prefix = strip_prefix.from_root(),
+    srcs = [":shipped_assets_roads"],
+    output_group = "packed",
 )
 
 # The bridges' tiles likewise: 10,000 files.
