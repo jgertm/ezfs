@@ -18,7 +18,7 @@ use render::{DrawStats, Stats};
 /// A frame's counts, as the tools take them. `draws` are the frame's own
 /// or, where the scene's shading has been counted, the ones that came
 /// with the count.
-pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats], buildings: std::collections::BTreeMap<u8, u64>, terrain: std::collections::BTreeMap<String, u64>) -> Counts {
+pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats], buildings: std::collections::BTreeMap<u8, u64>, terrain: std::collections::BTreeMap<String, u64>, pavement: std::collections::BTreeMap<String, u64>) -> Counts {
     Counts {
         backend: backend.into(),
         width: size.0,
@@ -55,6 +55,7 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
             .collect(),
         buildings,
         terrain,
+        pavement,
     }
 }
 

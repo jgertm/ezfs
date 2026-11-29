@@ -111,6 +111,8 @@ pub struct Chunk {
     pub block: u32,
     pub centre: glam::DVec3,
     pub radius: f64,
+    /// Its triangles: for the counts (`Landmarks::pavement_tally`).
+    pub triangles: u32,
 }
 
 /// How far an edge of pavement may be pushed out beyond its chunk's
@@ -234,6 +236,20 @@ impl Landmarks {
             }
             keep
         });
+    }
+
+    /// The pavement drawn, for the counts (`perf::Counts::pavement`): for
+    /// each airport and level, `<airport> <level> chunks` and
+    /// `<airport> <level> triangles`.
+    pub fn pavement_tally(&self, paving: &Pavement) -> std::collections::BTreeMap<String, u64> {
+        let mut out = std::collections::BTreeMap::new();
+        for &((n, level), chunk, _) in &paving.draws {
+            let name = &self.index.landmarks[n].name;
+            let triangles = self.paved.get(&(n, level)).and_then(|c| c.get(chunk)).map_or(0, |c| c.triangles as u64);
+            *out.entry(format!("{name} {level} chunks")).or_insert(0) += 1;
+            *out.entry(format!("{name} {level} triangles")).or_insert(0) += triangles;
+        }
+        out
     }
 
     /// The chunks of pavement of the airports drawn that are in sight and
@@ -379,7 +395,7 @@ fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
 /// where its chunks are.
 fn paving(paving: &landmark::paving::Paving) -> (render::pavement::Mesh, Vec<Chunk>) {
     const _: () = assert!(landmark::paving::Vertex::BYTES == render::pavement::VERTEX_BYTES);
-    let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, block: c.block, centre: c.origin, radius: c.radius }).collect();
+    let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, block: c.block, centre: c.origin, radius: c.radius, triangles: (c.indices.len() / 3) as u32 }).collect();
     let mesh = render::pavement::Mesh {
         below: 0.0,
         chunks: paving

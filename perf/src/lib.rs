@@ -133,6 +133,12 @@ pub struct Counts {
     /// counts older than it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub terrain: std::collections::BTreeMap<String, u64>,
+    /// The airports' pavement drawn: chunks and triangles of each
+    /// airport's levels, `<airport> <level> chunks` and `<airport>
+    /// <level> triangles` (`app::landmarks::Landmarks::pavement_tally`).
+    /// Absent where none is drawn, and from counts older than it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pavement: std::collections::BTreeMap<String, u64>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -557,6 +563,7 @@ pub(crate) mod tests {
             ],
             buildings: Default::default(),
             terrain: Default::default(),
+            pavement: Default::default(),
         }
     }
 
