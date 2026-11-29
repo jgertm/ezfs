@@ -62,10 +62,12 @@ fn index_matches_the_files() {
         // unbroken from the top down.
         assert!(matches!(index.presence(root.ancestor(ROOT_LEVEL - 1)), Presence::Present(_)));
     }
-    // The finest tile at Palo Alto is a leaf, and nothing exists below
-    // the leaves. Away from the region the world set is all there is.
+    // The finest tile at Palo Alto's runway is of the finer ground its
+    // carve asks for, a level below the leaves (tiler/src/fine_main.rs),
+    // and nothing exists below it. Away from the region the world set is
+    // all there is.
     let palo_alto = index.finest(37.4611, -122.1150).unwrap();
-    assert_eq!(palo_alto.level, LEAF_LEVEL);
+    assert_eq!(palo_alto.level, LEAF_LEVEL + 1);
     assert_eq!(index.presence(palo_alto.children()[0]), Presence::Absent);
     assert_eq!(index.finest(40.7, -74.0).map(|id| id.level), Some(ROOT_LEVEL - 1));
 }

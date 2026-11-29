@@ -61,10 +61,16 @@ pub fn on_edge(n: usize) -> bool {
 impl Tile {
     /// Builds a tile from heights in metres and the fraction of water
     /// at each sample, from 0 to 1.
-    pub fn new(
+    pub fn new(id: TileId, metres: impl IntoIterator<Item = f32>, water: impl IntoIterator<Item = f32>) -> Tile {
+        Tile::new_to(id, metres, water, GRADE)
+    }
+
+    /// `new`, to steps of `grade` of the sample spacing (`quantise_to`).
+    pub fn new_to(
         id: TileId,
         metres: impl IntoIterator<Item = f32>,
         water: impl IntoIterator<Item = f32>,
+        grade: f64,
     ) -> Tile {
         let heights: Vec<i32> = metres
             .into_iter()
@@ -77,7 +83,7 @@ impl Tile {
         assert_eq!(heights.len(), GRID * GRID, "a tile is {GRID} samples square");
         assert_eq!(water.len(), GRID * GRID, "a tile is {GRID} samples square");
         let mut tile = Tile { id, heights, water, step: 0 };
-        tile.quantise();
+        tile.quantise_to(grade);
         tile
     }
 

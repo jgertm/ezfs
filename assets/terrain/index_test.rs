@@ -65,8 +65,9 @@ fn every_file_there_is_listed() {
     let missing: Vec<&String> = listed.difference(&found).take(10).collect();
     assert!(unlisted.is_empty(), "files the index does not list: {unlisted:?}");
     assert!(missing.is_empty(), "listed by the index but not there: {missing:?}");
-    // The world's 43,690 tiles and the Bay Area's 12,285.
-    assert_eq!(built.index.tiles().count(), 55_975);
+    // The world's 43,690 tiles, the Bay Area's 12,285, and six of the
+    // finer ground under Palo Alto's and San Carlos's runways.
+    assert_eq!(built.index.tiles().count(), 55_981);
 }
 
 #[test]
@@ -76,9 +77,10 @@ fn the_root_and_the_pages_are_small() {
     let root = fs::read(built::ROOT).unwrap().len();
     assert!(root < 2048, "the root of the index is {root} bytes");
     let pages = &built().pages;
-    // Two top pages and 128 below them for the world, and one for each
-    // of the Bay Area's nine root tiles.
-    assert_eq!(pages.len(), 2 + 128 + 9);
+    // Two top pages and 128 below them for the world, one for each of
+    // the Bay Area's nine root tiles, and one for each of the six of the
+    // finer ground under Palo Alto's and San Carlos's runways.
+    assert_eq!(pages.len(), 2 + 128 + 9 + 6);
     for path in pages {
         let size = fs::metadata(path).unwrap().len() as usize;
         assert!(size <= 16 + 171 + 8 * MAX_DIGESTS, "{path} is {size} bytes");
@@ -119,7 +121,8 @@ fn a_cold_start_takes_two_round_trips_of_pages_and_tiles() {
             }
         }
     }
-    // The world's top page, the page of its block and the Bay Area's
-    // page, together; then the fourteen tiles from level 0 to level 13.
-    assert_eq!(rounds, vec![3, 14]);
+    // The world's top page, the page of its block, the Bay Area's page
+    // and that of the finer ground under the runway, together; then the
+    // fifteen tiles from level 0 to level 14.
+    assert_eq!(rounds, vec![4, 15]);
 }

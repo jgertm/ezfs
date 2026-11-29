@@ -63,6 +63,8 @@ fn run(cli: Cli) -> Result<(), String> {
         format: terrain::CARVE_FORMAT,
         name: survey.name,
         source: survey.attribution.join("; "),
+        // A plane is the same at every level: it needs no finer ground.
+        level: 0,
         areas: vec![terrain::CarveArea {
             outlines: vec![outline],
             shoulder: cli.shoulder,

@@ -1406,9 +1406,31 @@ mod tests {
 /// the lidar's ground.
 const CARVE_SHOULDER: f64 = 30.0;
 
+/// How many samples across its narrowest runway a carve needs, to hold
+/// the runway's crown and the bank it may be built up on: the crown is
+/// two slopes meeting at the centreline, and with five samples across,
+/// one is on the centreline or within a tenth of the width of it, and
+/// two are on each slope. Palo Alto's runway, 21.3 m wide on a bank
+/// half a metre high, is under three samples of the Bay Area's finest
+/// level, 7.4 m apart, and the wheels rolled over the bank's aliasing
+/// (`kpao_model_test`).
+const ACROSS_A_RUNWAY: f64 = 5.0;
+
+/// The finest level a carve goes to: samples 1.9 m apart at 37°.
+const FINEST_CARVE: u8 = 15;
+
+/// The level of terrain an airport's carve needs: the coarsest from the
+/// set's `leaf` with `ACROSS_A_RUNWAY` samples across its narrowest
+/// runway, the samples' spacing the shorter way, at most `FINEST_CARVE`.
+pub fn carve_level(airport: &Airport, leaf: u8) -> u8 {
+    let narrowest = airport.runways.iter().map(|r| r.width).fold(f64::MAX, f64::min);
+    let g = geodesy::from_ecef(airport.plan.on_ellipsoid(DVec2::ZERO, 0.0));
+    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+    (leaf..=FINEST_CARVE).find(|&level| narrowest / terrain::TileId::containing(level, lat, lon).spacing() >= ACROSS_A_RUNWAY).unwrap_or(FINEST_CARVE)
+}
+
 /// The airport's pavement as a carve of the terrain (`terrain::Carve`):
-/// its outlines without their holes, on the lattice of the terrain's
-/// `level`. A node on the pavement is the mean of the lidar's ground in
+/// its outlines without their holes, on the lattice of `level`. A node on the pavement is the mean of the lidar's ground in
 /// the cells its sample stands for: the height of the cell of terrain
 /// that best fits it. A node inside the
 /// outlines off the pavement, in the grass between the taxiways, is
@@ -1533,6 +1555,7 @@ pub fn carve(airport: &Airport, grid: &Grid, level: u8, source: &str) -> terrain
         format: terrain::CARVE_FORMAT,
         name: airport.ident.clone(),
         source: source.into(),
+        level,
         areas: vec![terrain::CarveArea {
             surface: terrain::CarveSurface::Grid {
                 south: y0 as f64 * step - 90.0,

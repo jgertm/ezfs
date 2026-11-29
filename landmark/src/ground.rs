@@ -10,10 +10,13 @@ use std::sync::{Arc, RwLock};
 use terrain::{Surface, Tile, TileId};
 
 /// A terrain set's block directories (`<name>_<block level>_<x>_<y>`,
-/// `terrain::index`), each with its tiles at `<level>/<x>/<y>.ter`.
+/// `terrain::index`), each with its tiles at `<level>/<x>/<y>.ter`, and
+/// those of the sets of finer ground under it, whose roots are blocks in
+/// a directory of the set's name (`tiler fine`).
 pub struct Ground {
     blocks: HashMap<TileId, PathBuf>,
-    block_level: u8,
+    /// The levels of the blocks, coarsest first.
+    block_levels: Vec<u8>,
     leaf_level: u8,
     /// Read as they are asked about, by any thread: the build's tools
     /// ask of many decks at once.
@@ -21,22 +24,49 @@ pub struct Ground {
 }
 
 impl Ground {
-    /// Reads nothing yet: tiles are read as they are asked about.
+    /// Reads nothing yet: tiles are read as they are asked about. The
+    /// leaf is `leaf_level`, or the finest level a set of finer ground
+    /// among `dirs` has.
     pub fn new(dirs: &[PathBuf], leaf_level: u8) -> Result<Ground, String> {
-        let mut blocks = HashMap::new();
-        let mut block_level = None;
-        for dir in dirs {
-            let name = dir.file_name().and_then(|n| n.to_str()).ok_or(format!("{}: not a block directory", dir.display()))?;
+        let block = |dir: &Path| -> Option<TileId> {
+            let name = dir.file_name()?.to_str()?;
             let parts: Vec<&str> = name.rsplitn(4, '_').collect();
-            let number = |n: usize| parts.get(n).and_then(|p| p.parse::<u32>().ok()).ok_or(format!("{name}: not <name>_<level>_<x>_<y>"));
-            let (y, x, level) = (number(0)?, number(1)?, number(2)? as u8);
-            if *block_level.get_or_insert(level) != level {
-                return Err(format!("{name}: blocks of two levels"));
+            let number = |n: usize| parts.get(n).and_then(|p| p.parse::<u32>().ok());
+            Some(TileId { level: number(2)? as u8, x: number(1)?, y: number(0)? })
+        };
+        let mut blocks = HashMap::new();
+        let mut leaf_level = leaf_level;
+        for dir in dirs {
+            if let Some(id) = block(dir) {
+                blocks.insert(id, dir.clone());
+                continue;
             }
-            blocks.insert(TileId { level, x, y }, dir.clone());
+            // A set of finer ground: its roots, and the levels in them.
+            let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: not a block directory, nor a set of them: {e}", dir.display()))?;
+            for entry in entries {
+                let root = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+                let id = block(&root).ok_or(format!("{}: not a block directory", root.display()))?;
+                for level in std::fs::read_dir(&root).map_err(|e| format!("{}: {e}", root.display()))? {
+                    let name = level.map_err(|e| format!("{}: {e}", root.display()))?.file_name();
+                    if let Some(level) = name.to_str().and_then(|n| n.parse::<u8>().ok()) {
+                        leaf_level = leaf_level.max(level);
+                    }
+                }
+                blocks.insert(id, root);
+            }
         }
-        let block_level = block_level.ok_or("no terrain blocks")?;
-        Ok(Ground { blocks, block_level, leaf_level, loaded: RwLock::new(HashMap::new()) })
+        let mut block_levels: Vec<u8> = blocks.keys().map(|id| id.level).collect();
+        block_levels.sort_unstable();
+        block_levels.dedup();
+        if block_levels.is_empty() {
+            return Err("no terrain blocks".into());
+        }
+        Ok(Ground { blocks, block_levels, leaf_level, loaded: RwLock::new(HashMap::new()) })
+    }
+
+    /// The block that holds a tile, the finest of those that might.
+    fn block_of(&self, id: TileId) -> Option<&PathBuf> {
+        self.block_levels.iter().rev().filter(|&&level| level <= id.level).find_map(|&level| self.blocks.get(&id.ancestor(level)))
     }
 
     /// A tile of the set, if it has it.
@@ -44,7 +74,7 @@ impl Ground {
         if let Some(tile) = self.loaded.read().expect("no reader panics").get(&id) {
             return tile.clone();
         }
-        let tile = self.blocks.get(&id.ancestor(self.block_level)).and_then(|dir| {
+        let tile = self.block_of(id).and_then(|dir| {
             let path: PathBuf = dir.join(id.path());
             let bytes = std::fs::read(&path).ok()?;
             terrain::decode(&bytes).ok().map(Arc::new)
@@ -61,7 +91,7 @@ impl Ground {
 
     /// The finest tile there is at a point given in degrees.
     pub fn finest(&self, lat: f64, lon: f64) -> Option<Arc<Tile>> {
-        (self.block_level..=self.leaf_level).rev().find_map(|level| self.tile(TileId::containing(level, lat, lon)))
+        (self.block_levels[0]..=self.leaf_level).rev().find_map(|level| self.tile(TileId::containing(level, lat, lon)))
     }
 
     /// The height of the ground above the ellipsoid at a point given in
@@ -77,7 +107,7 @@ impl Ground {
 
     /// Whether the set has a block at a point.
     pub fn covers(&self, lat: f64, lon: f64) -> bool {
-        self.blocks.contains_key(&TileId::containing(self.block_level, lat, lon))
+        self.blocks.contains_key(&TileId::containing(self.block_levels[0], lat, lon))
     }
 }
 

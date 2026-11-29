@@ -367,7 +367,8 @@ impl Index {
         Index::new(sets)
     }
 
-    /// Writes the root of the index.
+    /// Writes the root of the index, without whitespace: it is the one
+    /// file a browser asks about on every visit.
     pub fn to_json(&self) -> String {
         #[derive(Serialize)]
         struct File<'a> {
@@ -378,7 +379,7 @@ impl Index {
             format: FORMAT,
             sets: &self.sets,
         };
-        serde_json::to_string_pretty(&file).expect("an index is plain data") + "\n"
+        serde_json::to_string(&file).expect("an index is plain data") + "\n"
     }
 
     /// The set that could hold a tile.

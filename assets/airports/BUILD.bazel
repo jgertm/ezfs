@@ -188,6 +188,20 @@ rust_test(
     ],
 )
 
+# What a carve of the airports drawn from their records alone would do:
+# their recorded runway ends against the terrain, and the terrain's shape
+# along each runway. A count to read.
+rust_test(
+    name = "record_ends_test",
+    size = "small",
+    srcs = ["record_ends_test.rs"],
+    data = [":" + name + "_airport" for name in RECORD_ONLY] + ["//assets/terrain:bay_area"],
+    edition = "2024",
+    env = {"RECORD_ONLY": ",".join(RECORD_ONLY)},
+    tags = ["manual"],
+    deps = ["//geodesy", "//landmark", "//landmark:ground", "@crates//:glam"],
+)
+
 # The airports drawn from their records alone against the index: their
 # runways' ends and widths, and the list against the index's airports in
 # the Bay Area's terrain (airports.bzl).

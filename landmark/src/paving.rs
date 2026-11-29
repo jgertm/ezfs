@@ -867,9 +867,12 @@ pub fn pave_level(pavement: &Pavement, ground: &Ground, tolerances: &[f64], k: u
 /// the finer level itself.
 fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: Option<usize>, mut done: impl FnMut(usize, &Paving)) -> Result<(Vec<Paving>, bool), String> {
     let mut only_same = false;
-    let level = ground.leaf_level();
+    // The finest ground there is at the pavement: the set's leaf, or
+    // finer where a carve asked for it (`tiler fine`), which must then
+    // be under all of it.
+    let (lat, lon) = pavement.geodetic(DVec2::from_array(pavement.areas.first().map_or([0.0, 0.0], |a| a.outline[0])));
+    let level = ground.finest(lat, lon).map_or(ground.leaf_level(), |tile| tile.id.level);
     let start = {
-        let (lat, lon) = pavement.geodetic(DVec2::from_array(pavement.areas.first().map_or([0.0, 0.0], |a| a.outline[0])));
         let id = TileId::containing(level, lat, lon);
         (id.x as i64, id.y as i64)
     };

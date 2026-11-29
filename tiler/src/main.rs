@@ -26,7 +26,6 @@ use terrain::{Geoid, Tile, TileId};
 use elevation::{Elevation, Wgs84Egm2008};
 use pages::Paging;
 use water::Water;
-use raster::Raster;
 use shore::Shore;
 use source::{Bounds, covering};
 
@@ -207,28 +206,6 @@ fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<W
     })
 }
 
-/// Writes every tile of a raster's level, then of each level above it up
-/// to `top`.
-fn write_levels(mut raster: Raster, top: u8, out: &Path) -> Result<(), String> {
-    loop {
-        // Packing and deflating the tiles is half a block's work: on
-        // every core, written in order.
-        let tiles: Vec<_> = raster.tiles().collect();
-        laps::lap(&format!("level {}: the tiles made", raster.level));
-        let files = laps::parallel::map(&tiles, |_, tile| terrain::encode(tile));
-        laps::lap(&format!("level {}: encoded", raster.level));
-        for (tile, file) in tiles.iter().zip(&files) {
-            write(&out.join(tile.id.path()), file)?;
-        }
-        laps::lap(&format!("level {}: written", raster.level));
-        if raster.level == top {
-            return Ok(());
-        }
-        raster = raster::halve(&raster);
-        laps::lap(&format!("level {}: halved", raster.level));
-    }
-}
-
 /// Every tile at `level` under the given directories. Index pages lie
 /// beside the tiles and are passed over.
 fn tiles_at(dirs: &[PathBuf], level: u8) -> Result<HashMap<TileId, Rc<Tile>>, String> {
@@ -318,7 +295,7 @@ fn run(command: Command) -> Result<(), String> {
             laps::lap("the sources read");
             let raster = raster::sample(block, leaf, elevation.as_ref(), shore.as_ref())?;
             laps::lap("sampled");
-            write_levels(raster, level, &out)?;
+            raster::write_levels(raster, level, terrain::GRADE, &out)?;
             let paging = Paging {
                 page_levels: &page_levels,
                 leaf_level: leaf,
@@ -344,7 +321,7 @@ fn run(command: Command) -> Result<(), String> {
             let top = TileId { level, x, y };
             let tiles = tiles_at(&dirs, block_level)?;
             let raster = raster::stitch(top, block_level, |id| tiles.get(&id).cloned())?;
-            write_levels(raster::halve(&raster), level, &out)?;
+            raster::write_levels(raster::halve(&raster), level, terrain::GRADE, &out)?;
             let paging = Paging {
                 page_levels: &page_levels,
                 leaf_level: leaf,

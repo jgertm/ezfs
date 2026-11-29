@@ -8,13 +8,19 @@
 //! `<name>.carve.json`, written by the survey of what it carves:
 //!
 //! ```json
-//! {"format": 1, "name": "KSFO", "source": "2025 lidar ...",
+//! {"format": 2, "name": "KSFO", "source": "2025 lidar ...", "level": 13,
 //!  "areas": [{"outlines": [[[37.61, -122.39], ...]], "shoulder": 30.0,
 //!             "surface": {"kind": "grid", "south": 37.6, "west": -122.4,
 //!                         "step": [8.58e-5, 8.58e-5], "columns": 3,
 //!                         "rows": 2, "heights": [-31250, null, ...]}}]}
 //! ```
 //!
+//! - `level`: the finest level of terrain its ground needs. A carve
+//!   whose level is finer than its set's leaf has tiles of its own at
+//!   the levels between, cut from the set's and carved (`tiler fine`),
+//!   and is cut into the set's own leaves coarsened to them
+//!   (`CarveArea::coarsened`). A grid's nodes are on the lattice of its
+//!   level.
 //! - `outlines`: closed rings of `[latitude, longitude]`, WGS 84 degrees,
 //!   the first point not repeated. A sample inside any of them is
 //!   carved; where rings overlap or nest, inside one is inside.
@@ -32,7 +38,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const CARVE_FORMAT: u32 = 1;
+pub const CARVE_FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Carve {
@@ -41,6 +47,8 @@ pub struct Carve {
     pub name: String,
     /// Where its heights come from: notices that go with it.
     pub source: String,
+    /// The finest level of terrain its ground needs.
+    pub level: u8,
     pub areas: Vec<CarveArea>,
 }
 
@@ -128,6 +136,54 @@ impl CarveArea {
         out
     }
 
+    /// The area as a level `levels` coarser than its own draws it: a
+    /// grid's nodes on that level's lattice, every `2^levels`-th, each
+    /// the 1, 2, 1 blend of the 3 by 3 nodes about it a level finer,
+    /// as `raster::halve` makes a coarser level of tiles, over the
+    /// nodes there are; a plane as it is. The grid's nodes must be on
+    /// a lattice of a power of two of its step from 0 degrees south and
+    /// west of the antimeridian, as a level's are.
+    pub fn coarsened(&self, levels: u8) -> CarveArea {
+        let mut surface = self.surface.clone();
+        for _ in 0..levels {
+            surface = match surface {
+                CarveSurface::Grid { south, west, step, columns, rows, heights } => {
+                    // Lattice indices of the first node, from the south
+                    // pole and the antimeridian.
+                    let (x0, y0) = (((west + 180.0) / step[1]).round() as i64, ((south + 90.0) / step[0]).round() as i64);
+                    let (cx0, cy0) = (x0.div_euclid(2) + (x0.rem_euclid(2) != 0) as i64, y0.div_euclid(2) + (y0.rem_euclid(2) != 0) as i64);
+                    let (cx1, cy1) = ((x0 + columns as i64 - 1).div_euclid(2), (y0 + rows as i64 - 1).div_euclid(2));
+                    let (cc, cr) = ((cx1 - cx0 + 1).max(0) as usize, (cy1 - cy0 + 1).max(0) as usize);
+                    let at = |x: i64, y: i64| {
+                        let (c, r) = (x - x0, y - y0);
+                        (c >= 0 && r >= 0 && (c as usize) < columns && (r as usize) < rows).then(|| heights[r as usize * columns + c as usize]).flatten()
+                    };
+                    let mut coarse = Vec::with_capacity(cc * cr);
+                    for r in 0..cr as i64 {
+                        for c in 0..cc as i64 {
+                            let (x, y) = (2 * (cx0 + c), 2 * (cy0 + r));
+                            let (mut sum, mut weights) = (0.0, 0.0);
+                            for dy in -1i64..=1 {
+                                for dx in -1i64..=1 {
+                                    if let Some(mm) = at(x + dx, y + dy) {
+                                        let w = ((2 - dx.abs()) * (2 - dy.abs())) as f64;
+                                        sum += w * mm as f64;
+                                        weights += w;
+                                    }
+                                }
+                            }
+                            coarse.push((at(x, y).is_some() && weights > 0.0).then(|| (sum / weights).round() as i32));
+                        }
+                    }
+                    let step = [2.0 * step[0], 2.0 * step[1]];
+                    CarveSurface::Grid { south: cy0 as f64 * step[0] - 90.0, west: cx0 as f64 * step[1] - 180.0, step, columns: cc, rows: cr, heights: coarse }
+                }
+                plane => plane,
+            };
+        }
+        CarveArea { surface, ..self.clone() }
+    }
+
     /// Whether a point is inside the outlines.
     pub fn inside(&self, lat: f64, lon: f64) -> bool {
         self.outlines.iter().any(|ring| {
@@ -196,6 +252,28 @@ mod tests {
     }
 
     #[test]
+    fn a_coarsened_grid_is_the_blend_of_the_finer_nodes() {
+        // Nodes on the lattice of a step of 2^-10 degrees, from lattice
+        // column 101 and row 51: the coarse lattice's nodes are the even
+        // ones, 102 to 104 and 52 to 54.
+        let step = 1.0 / 1024.0;
+        let (columns, rows) = (5, 5);
+        let heights: Vec<Option<i32>> = (0..rows * columns).map(|n| Some(if n == 2 * columns + 1 { 16000 } else { 0 })).collect();
+        let area = CarveArea {
+            outlines: vec![],
+            shoulder: 0.0,
+            surface: CarveSurface::Grid { south: 51.0 * step - 90.0, west: 101.0 * step - 180.0, step: [step, step], columns, rows, heights },
+        };
+        let CarveSurface::Grid { south, west, step: coarse, columns, rows, heights } = area.coarsened(1).surface else { panic!() };
+        assert_eq!((columns, rows), (2, 2));
+        assert_eq!((((west + 180.0) / coarse[1]).round(), ((south + 90.0) / coarse[0]).round()), (51.0, 26.0));
+        // The lone 16 m node, fine column 1 and row 2 (lattice 102, 53),
+        // is beside the coarse node at lattice 102, 52 and 102, 54, a
+        // weight of 2 in 16: 2 m.
+        assert_eq!(heights, vec![Some(2000), Some(0), Some(2000), Some(0)]);
+    }
+
+    #[test]
     fn a_plane_rises_by_its_slopes() {
         let s = CarveSurface::Plane { lat: 37.0, lon: -122.0, height: 10.0, east: 0.01, north: 0.0 };
         let (_, e) = metres_per_degree(37.0);
@@ -224,6 +302,7 @@ mod tests {
             format: CARVE_FORMAT,
             name: "test".into(),
             source: "made up".into(),
+            level: 13,
             areas: vec![CarveArea { outlines: vec![vec![[37.0, -122.0], [37.0, -121.9], [37.1, -121.9]]], shoulder: 5.0, surface: CarveSurface::Plane { lat: 37.0, lon: -122.0, height: 1.0, east: 0.0, north: 0.0 } }],
         };
         assert_eq!(Carve::from_json(&carve.to_json()).unwrap(), carve);

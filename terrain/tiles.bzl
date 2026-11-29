@@ -123,6 +123,55 @@ _carved = rule(
     },
 )
 
+def _fine_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    args = ctx.actions.args()
+    args.add("--ground", ctx.file.ground.path)
+    args.add("--leaf", ctx.attr.leaf_level)
+    args.add("--name", ctx.label.name)
+    args.add("--out", out.path)
+    args.add_all(ctx.files.carves)
+    ctx.actions.run(
+        executable = ctx.executable._fine,
+        arguments = [args],
+        inputs = [ctx.file.ground] + ctx.files.carves,
+        outputs = [out],
+        mnemonic = "TerrainFine",
+        progress_message = "Cutting the finer ground the carves of %{label} need",
+    )
+    return [
+        DefaultInfo(files = depset([out])),
+        TileSetInfo(
+            name = ctx.label.name,
+            dir = ctx.label.package + "/" + ctx.label.name,
+            root_level = ctx.attr.leaf_level + 1,
+            block_level = ctx.attr.leaf_level + 1,
+            leaf_level = _FINEST,
+            page_levels = [ctx.attr.leaf_level + 1],
+            roots = None,
+            patches = [],
+        ),
+    ]
+
+# The finest level a carve may ask for (tiler/src/fine_main.rs).
+_FINEST = 15
+
+_fine = rule(
+    implementation = _fine_impl,
+    doc = """The ground finer than a set's leaf that one block's carves need (tiler/src/fine_main.rs).
+
+A set of its own, `<name>`, in the directory `<name>`: one root a level
+below the leaf for each tile a carve finer than the leaf reaches, each a
+directory `<name>_<level>_<x>_<y>`; its roots are read from the directory
+when the index is built. None if no carve is finer than the leaf.""",
+    attrs = {
+        "ground": attr.label(mandatory = True, allow_single_file = True, doc = "The block as cut, before the carves."),
+        "carves": attr.label_list(allow_files = [".carve.json"]),
+        "leaf_level": attr.int(mandatory = True),
+        "_fine": attr.label(default = "//tiler:fine", executable = True, cfg = "exec"),
+    },
+)
+
 def _linked_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.symlink(output = out, target_file = ctx.file.block, progress_message = "Linking %{label}")
@@ -261,13 +310,14 @@ TileSetInfo = provider(
         "block_level": "quadtree level its files are grouped into directories at",
         "leaf_level": "finest level it holds",
         "page_levels": "quadtree levels its index pages are rooted at",
-        "roots": "list of (x, y) of its root tiles",
+        "roots": "list of (x, y) of its root tiles, or None for a set whose roots are the directories in `dir`, known when built",
+        "patches": "sets of finer ground under it (`_fine`), indexed with it",
     },
 )
 
 def _tile_set_impl(ctx):
     return [
-        DefaultInfo(files = depset(ctx.files.blocks)),
+        DefaultInfo(files = depset(ctx.files.blocks + ctx.files.patches)),
         TileSetInfo(
             name = ctx.label.name,
             dir = ctx.label.package,
@@ -276,6 +326,7 @@ def _tile_set_impl(ctx):
             leaf_level = ctx.attr.leaf_level,
             page_levels = ctx.attr.page_levels,
             roots = [[int(n) for n in root.split(",")] for root in ctx.attr.roots],
+            patches = [patch[TileSetInfo] for patch in ctx.attr.patches],
         ),
     ]
 
@@ -288,25 +339,30 @@ _tile_set = rule(
         "page_levels": attr.int_list(mandatory = True),
         "roots": attr.string_list(mandatory = True),
         "blocks": attr.label_list(mandatory = True),
+        "patches": attr.label_list(providers = [TileSetInfo], doc = "Sets of finer ground under this one (`_fine`)."),
     },
 )
 
 def _holds(tile_set, level, x, y):
     """Whether a set holds the tile at (level, x, y)."""
-    if level < tile_set.root_level or level > tile_set.leaf_level:
+    if tile_set.roots == None or level < tile_set.root_level or level > tile_set.leaf_level:
         return False
     up = level - tile_set.root_level
     return [x >> up, y >> up] in tile_set.roots
 
 def _terrain_index_impl(ctx):
-    sets = [target[TileSetInfo] for target in ctx.attr.sets]
+    sets = []
+    for target in ctx.attr.sets:
+        sets.append(target[TileSetInfo])
+        sets.extend(target[TileSetInfo].patches)
 
     # Sets are whole subtrees, so two overlap exactly when a root of one
-    # is held by the other.
+    # is held by the other. A set whose roots are known only when built
+    # is checked when the index is (tiler/src/index.rs).
     for n, a in enumerate(sets):
         for b in sets[n + 1:]:
             for one, other in [(a, b), (b, a)]:
-                for x, y in one.roots:
+                for x, y in one.roots or []:
                     if _holds(other, one.root_level, x, y):
                         fail("tile sets %s and %s both hold tile %d/%d/%d" %
                              (a.name, b.name, one.root_level, x, y))
@@ -323,8 +379,7 @@ def _terrain_index_impl(ctx):
                 "block_level": s.block_level,
                 "leaf_level": s.leaf_level,
                 "page_levels": s.page_levels,
-                "roots": s.roots,
-            }
+            } | ({"roots": s.roots} if s.roots != None else {"roots_from": s.name})
             for s in sets
         ],
     }, indent = "  ") + "\n")
@@ -515,7 +570,10 @@ def terrain_tiles(
         block as cut but those a carve changes, which are written anew
         with its index pages. A block no carve reaches is a link to the
         block as cut. A carve made from a
-        survey that reads the terrain must read `<name>_ground`.
+        survey that reads the terrain must read `<name>_ground`. A carve
+        finer than the leaf (`terrain::Carve::level`) has ground of its
+        own at the levels between, `<name>_fine_<x>_<y>` for its block,
+        a set under this one that is indexed with it (tiler/src/fine_main.rs).
       **kwargs: passed to the set's target.
     """
     if block_level == None:
@@ -544,6 +602,7 @@ def terrain_tiles(
         )
 
     ground = name + "_ground" if carves != None else name
+    patches = []
     blocks = []
     for root_x, root_y in roots:
         for x in range(root_x * span, (root_x + 1) * span):
@@ -595,6 +654,13 @@ def terrain_tiles(
                     leaf_level = leaf_level,
                     page_levels = page_levels,
                 )
+                _fine(
+                    name = "%s_fine_%s_%s" % (name, x, y),
+                    ground = block,
+                    carves = reaching,
+                    leaf_level = leaf_level,
+                )
+                patches.append("%s_fine_%s_%s" % (name, x, y))
             else:
                 _linked(name = target, block = block)
             carved.append(target)
@@ -608,6 +674,7 @@ def terrain_tiles(
         page_levels = page_levels,
         roots = ["%d,%d" % (x, y) for x, y in roots],
         blocks = blocks + _tops(name, roots, root_level, block_level, leaf_level, page_levels, blocks),
+        patches = patches,
         **kwargs
     )
     if preview_level != None:

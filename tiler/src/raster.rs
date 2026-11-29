@@ -1,6 +1,8 @@
 //! Heights on the global sample grid of one quadtree level, for a block
 //! of tiles and a margin around it.
 
+use std::fs;
+use std::path::Path;
 use std::rc::Rc;
 
 use terrain::{GRID, Tile, TileId};
@@ -194,8 +196,9 @@ pub fn halve(fine: &Raster) -> Raster {
 }
 
 impl Raster {
-    /// The tiles of the block at this raster's level.
-    pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+    /// The tiles of the block at this raster's level, held to steps of
+    /// `grade` of their spacing.
+    pub fn tiles(&self, grade: f64) -> impl Iterator<Item = Tile> + '_ {
         let span = 1u32 << (self.level - self.block.level);
         self.block.descendants(self.level).map(move |id| {
             let col = (id.x - self.block.x * span) as usize * CELLS + self.margin;
@@ -208,7 +211,31 @@ impl Raster {
                     })
                     .collect::<Vec<f32>>()
             };
-            Tile::new(id, window(&self.data), window(&self.water))
+            Tile::new_to(id, window(&self.data), window(&self.water), grade)
         })
     }
 }
+
+/// Writes every tile of a raster's level, then of each level above it up
+/// to `top`, each held to steps of `grade` of its spacing (`Tile::quantise_to`).
+pub fn write_levels(mut raster: Raster, top: u8, grade: f64, out: &Path) -> Result<(), String> {
+    loop {
+        // Packing and deflating the tiles is half a block's work: on
+        // every core, written in order.
+        let tiles: Vec<_> = raster.tiles(grade).collect();
+        laps::lap(&format!("level {}: the tiles made", raster.level));
+        let files = laps::parallel::map(&tiles, |_, tile| terrain::encode(tile));
+        laps::lap(&format!("level {}: encoded", raster.level));
+        for (tile, file) in tiles.iter().zip(&files) {
+            let path = out.join(tile.id.path());
+            path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&path, file)).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        laps::lap(&format!("level {}: written", raster.level));
+        if raster.level == top {
+            return Ok(());
+        }
+        raster = halve(&raster);
+        laps::lap(&format!("level {}: halved", raster.level));
+    }
+}
+

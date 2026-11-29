@@ -182,6 +182,52 @@ fn inside_mask(area: &terrain::CarveArea, step: f64, x0: i64, x1: i64, y0: i64, 
     inside
 }
 
+/// The samples of `level`'s lattice an area reaches, as world sample
+/// indices from the antimeridian and the south pole, with how much of
+/// the carve each takes and the carve's height there: 1 inside the
+/// outlines; within the shoulder a smoothstep of the distance to the
+/// nearest sample inside, metres. A pure function of the area and the
+/// sample's place, so two tiles that share a sample carve it alike.
+pub fn reach(area: &terrain::CarveArea, level: u8) -> Vec<(i64, i64, f64, f64)> {
+    let step = TileId::size_at(level) / CELLS as f64;
+    let [south, west, north, east] = area.bounds();
+    let (x0, x1) = (((west + 180.0) / step).floor() as i64, ((east + 180.0) / step).ceil() as i64);
+    let (y0, y1) = (((south + 90.0) / step).floor() as i64, ((north + 90.0) / step).ceil() as i64);
+    let (columns, rows) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
+    let inside = inside_mask(area, step, x0, x1, y0, y1);
+    let (per_lat, per_lon) = metres_per_degree(0.5 * (south + north));
+    let (dy, dx) = (step * per_lat, step * per_lon);
+    let reach = (area.shoulder / dx.min(dy)).ceil() as i64;
+    let mut out = Vec::new();
+    for r in 0..rows as i64 {
+        for c in 0..columns as i64 {
+            let weight = if inside[(r as usize) * columns + c as usize] {
+                1.0
+            } else {
+                // The distance to the nearest sample inside.
+                let mut nearest = f64::MAX;
+                for j in (r - reach).max(0)..=(r + reach).min(rows as i64 - 1) {
+                    for i in (c - reach).max(0)..=(c + reach).min(columns as i64 - 1) {
+                        if inside[j as usize * columns + i as usize] {
+                            nearest = nearest.min((((i - c) as f64 * dx).powi(2) + ((j - r) as f64 * dy).powi(2)).sqrt());
+                        }
+                    }
+                }
+                if nearest >= area.shoulder {
+                    continue;
+                }
+                let t = 1.0 - nearest / area.shoulder;
+                t * t * (3.0 - 2.0 * t)
+            };
+            let (x, y) = (x0 + c, y0 + r);
+            if let Some(height) = area.surface.height(y as f64 * step - 90.0, x as f64 * step - 180.0) {
+                out.push((x, y, weight, height));
+            }
+        }
+    }
+    out
+}
+
 /// What carving a block did: samples changed at each level, tiles
 /// written.
 pub struct Carved {
@@ -194,7 +240,6 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
     link_dir(dir, out)?;
     laps::lap("carve: the block linked");
     let mut tiles = Tiles { dir: out, block, loaded: HashMap::new(), changed: HashSet::new() };
-    let step = TileId::size_at(leaf) / CELLS as f64;
     let (block_south, block_west) = (block.south(), block.west());
     let block_size = block.size();
 
@@ -206,53 +251,22 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
             if north < block_south || south > block_south + block_size || east < block_west || west > block_west + block_size {
                 continue;
             }
-            let (x0, x1) = (((west + 180.0) / step).floor() as i64, ((east + 180.0) / step).ceil() as i64);
-            let (y0, y1) = (((south + 90.0) / step).floor() as i64, ((north + 90.0) / step).ceil() as i64);
-            let (columns, rows) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
-            let at = |x: i64, y: i64| ((y as f64 * step - 90.0), (x as f64 * step - 180.0));
-            let inside = inside_mask(area, step, x0, x1, y0, y1);
-            let (per_lat, per_lon) = metres_per_degree(0.5 * (south + north));
-            let (dy, dx) = (step * per_lat, step * per_lon);
-            let reach = (area.shoulder / dx.min(dy)).ceil() as i64;
-            for r in 0..rows as i64 {
-                for c in 0..columns as i64 {
-                    let (x, y) = (x0 + c, y0 + r);
-                    let weight = if inside[(r as usize) * columns + c as usize] {
-                        1.0
-                    } else {
-                        // The distance to the nearest sample inside.
-                        let mut nearest = f64::MAX;
-                        for j in (r - reach).max(0)..=(r + reach).min(rows as i64 - 1) {
-                            for i in (c - reach).max(0)..=(c + reach).min(columns as i64 - 1) {
-                                if inside[j as usize * columns + i as usize] {
-                                    nearest = nearest.min((((i - c) as f64 * dx).powi(2) + ((j - r) as f64 * dy).powi(2)).sqrt());
-                                }
-                            }
-                        }
-                        if nearest >= area.shoulder {
-                            continue;
-                        }
-                        let t = 1.0 - nearest / area.shoulder;
-                        t * t * (3.0 - 2.0 * t)
-                    };
-                    if !tiles.within(leaf, x, y) {
-                        continue;
+            let area = area.coarsened(carve.level.saturating_sub(leaf));
+            for (x, y, weight, height) in reach(&area, leaf) {
+                if !tiles.within(leaf, x, y) {
+                    continue;
+                }
+                let (before, water) = tiles.get(leaf, x, y)?;
+                if water > 0 {
+                    continue;
+                }
+                let after = ((weight * height + (1.0 - weight) * before as f64 * UNIT) / UNIT).round() as i32;
+                if after != before {
+                    if tiles.on_edge(leaf, x, y) {
+                        return Err(format!("{}: reaches the edge of block {}/{}/{}", carve.name, block.level, block.x, block.y));
                     }
-                    let (lat, lon) = at(x, y);
-                    let Some(height) = area.surface.height(lat, lon) else { continue };
-                    let (before, water) = tiles.get(leaf, x, y)?;
-                    if water > 0 {
-                        continue;
-                    }
-                    let after = (weight * height + (1.0 - weight) * before as f64 * UNIT) / UNIT;
-                    let after = after.round() as i32;
-                    if after != before {
-                        if tiles.on_edge(leaf, x, y) {
-                            return Err(format!("{}: reaches the edge of block {}/{}/{}", carve.name, block.level, block.x, block.y));
-                        }
-                        tiles.set(leaf, x, y, after)?;
-                        changed.insert((x, y));
-                    }
+                    tiles.set(leaf, x, y, after)?;
+                    changed.insert((x, y));
                 }
             }
         }

@@ -15,10 +15,16 @@
 //!            "block_level": 8, "leaf_level": 13, "page_levels": [8],
 //!            "roots": [[81, 180], [82, 180]]}]}
 //! ```
+//!
+//! A set whose roots are known only once it is built (finer ground
+//! under carves, `tiler fine`) names instead the directory they are
+//! in, `"roots_from": "<directory>"`, one of those given: its roots are
+//! the directories in it named for tiles, each a block at the root
+//! level, and a set with none is left out of the index.
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use terrain::{Digest, Index, TileId, TileSet};
@@ -39,7 +45,10 @@ struct SetLayout {
     /// The extension of the set's files; "ter" unless given.
     #[serde(default = "terrain_extension")]
     extension: String,
+    #[serde(default)]
     roots: Vec<(u32, u32)>,
+    #[serde(default)]
+    roots_from: Option<String>,
 }
 
 fn terrain_extension() -> String {
@@ -50,11 +59,34 @@ fn terrain_extension() -> String {
 /// `dirs`, the directories of every set in it.
 pub fn build(layout: &str, dirs: &[PathBuf]) -> Result<String, String> {
     let layout: Layout = serde_json::from_str(layout).map_err(|e| format!("layout: {e}"))?;
-    let by_name: HashMap<&str, &Path> = dirs
+    let mut by_name: HashMap<String, PathBuf> = dirs
         .iter()
-        .filter_map(|dir| Some((dir.file_name()?.to_str()?, dir.as_path())))
+        .filter_map(|dir| Some((dir.file_name()?.to_str()?.to_string(), dir.clone())))
         .collect();
-    let sets = layout.sets.into_iter().map(|set| {
+    let mut sets_laid = Vec::new();
+    for mut set in layout.sets {
+        if let Some(from) = &set.roots_from {
+            let dir = by_name.get(from).cloned().ok_or(format!("tile set {}: its directory {from} was not given", set.name))?;
+            let mut entries: Vec<PathBuf> = fs::read_dir(&dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))?
+                .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
+                .collect::<Result<_, _>>()?;
+            entries.sort();
+            for block in entries {
+                let root = crate::pages::block_of(&block).ok_or(format!("{}: not named for a tile", block.display()))?;
+                if root.level != set.root_level {
+                    return Err(format!("{}: not a root of level {}", block.display(), set.root_level));
+                }
+                set.roots.push((root.x, root.y));
+                by_name.insert(block.file_name().unwrap().to_string_lossy().into_owned(), block.clone());
+            }
+            if set.roots.is_empty() {
+                continue;
+            }
+        }
+        sets_laid.push(set);
+    }
+    let sets = sets_laid.into_iter().map(|set| {
         // Without its top pages yet, to ask where they are.
         let mut set = TileSet {
             name: set.name,
@@ -93,6 +125,7 @@ pub fn build(layout: &str, dirs: &[PathBuf]) -> Result<String, String> {
 mod tests {
     use super::*;
     use crate::pages::{self, Paging};
+    use std::path::Path;
     use std::collections::BTreeMap;
     use terrain::{Item, Page, Presence};
 

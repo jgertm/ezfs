@@ -1,6 +1,7 @@
 //! The landmarks' carves in the built tiles (tiler/src/carve.rs): the
 //! carved set `bay_area` against the tiles as cut from the sources,
-//! `bay_area_ground`.
+//! `bay_area_ground`; and the finer ground a carve asks for, the sets
+//! `bay_area_fine_<x>_<y>` under its blocks (tiler/src/fine_main.rs).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -28,6 +29,35 @@ fn block_dir(set: &str, id: TileId) -> PathBuf {
 fn tile(set: &str, id: TileId) -> Option<Tile> {
     let path = block_dir(set, id).join(id.path());
     fs::read(&path).ok().map(|bytes| terrain::decode(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+}
+
+/// The level the finer ground's roots are at, one below the leaf.
+const FINE_ROOT: u8 = LEAF + 1;
+
+/// The directory of the set of finer ground under a block.
+fn fine_set(block: TileId) -> PathBuf {
+    PathBuf::from(format!("assets/terrain/bay_area_fine_{}_{}", block.x, block.y))
+}
+
+/// A tile of the finer ground, level 14 or finer, if there is one.
+fn fine_tile(id: TileId) -> Option<Tile> {
+    let (block, root) = (id.ancestor(BLOCK_LEVEL), id.ancestor(FINE_ROOT));
+    let path = fine_set(block).join(format!("bay_area_fine_{}_{}_{FINE_ROOT}_{}_{}", block.x, block.y, root.x, root.y)).join(id.path());
+    fs::read(&path).ok().map(|bytes| terrain::decode(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+}
+
+/// The roots of the finer ground under a block.
+fn fine_roots(block: TileId) -> Vec<TileId> {
+    let Ok(entries) = fs::read_dir(fine_set(block)) else { return vec![] };
+    let mut roots: Vec<TileId> = entries
+        .map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            let n: Vec<u32> = name.rsplitn(3, '_').take(2).map(|p| p.parse().unwrap()).collect();
+            TileId { level: FINE_ROOT, x: n[1], y: n[0] }
+        })
+        .collect();
+    roots.sort();
+    roots
 }
 
 /// Each block's tiles by their digests in its page, which lists every
@@ -104,11 +134,11 @@ fn shared_edge_samples_agree_at_every_level() {
     println!("{pairs} shared edges of carved tiles");
 }
 
-/// Every leaf sample a carve's outlines hold: (tile, column, row,
+/// Every sample of `level` a carve's outlines hold: (tile, column, row,
 /// latitude, longitude), row by row along the lattice.
-fn inside(area: &terrain::CarveArea) -> Vec<(TileId, usize, usize, f64, f64)> {
+fn inside(area: &terrain::CarveArea, level: u8) -> Vec<(TileId, usize, usize, f64, f64)> {
     let [south, west, north, east] = area.bounds();
-    let step = TileId::size_at(LEAF) / (GRID - 1) as f64;
+    let step = TileId::size_at(level) / (GRID - 1) as f64;
     let mut out = Vec::new();
     for y in ((south + 90.0) / step).floor() as i64..=((north + 90.0) / step).ceil() as i64 {
         let lat = y as f64 * step - 90.0;
@@ -118,7 +148,7 @@ fn inside(area: &terrain::CarveArea) -> Vec<(TileId, usize, usize, f64, f64)> {
             if !spans.iter().any(|s| s[0] <= lon && lon < s[1]) {
                 continue;
             }
-            let id = TileId { level: LEAF, x: (x / (GRID as i64 - 1)) as u32, y: (y / (GRID as i64 - 1)) as u32 };
+            let id = TileId { level, x: (x / (GRID as i64 - 1)) as u32, y: (y / (GRID as i64 - 1)) as u32 };
             out.push((id, (x % (GRID as i64 - 1)) as usize, (y % (GRID as i64 - 1)) as usize, lat, lon));
         }
     }
@@ -128,10 +158,13 @@ fn inside(area: &terrain::CarveArea) -> Vec<(TileId, usize, usize, f64, f64)> {
 #[test]
 fn the_ground_inside_a_carve_is_the_carve() {
     for carve in carves() {
-        for area in &carve.areas {
+        // The leaves hold the carve as their lattice draws it: a grid
+        // finer than the leaf coarsened to it (`CarveArea::coarsened`).
+        for area in carve.areas.iter().map(|a| a.coarsened(carve.level.saturating_sub(LEAF))) {
+            let area = &area;
             let (mut tiles, mut ground): (HashMap<TileId, Tile>, HashMap<TileId, Tile>) = (HashMap::new(), HashMap::new());
             let (mut n, mut water, mut moved, mut sum2) = (0, 0, 0.0f64, 0.0);
-            for (id, i, j, lat, lon) in inside(area) {
+            for (id, i, j, lat, lon) in inside(area, LEAF) {
                 let t = tiles.entry(id).or_insert_with(|| tile("bay_area", id).unwrap());
                 if t.water[j * GRID + i] > 0 {
                     water += 1;
@@ -151,24 +184,98 @@ fn the_ground_inside_a_carve_is_the_carve() {
             assert!(n > 0, "{}: nothing carved", carve.name);
             println!("{}: {n} samples on the carve to half a quantum, {water} of water left; moved by {:.2} m rms, {moved:.2} m at most", carve.name, (sum2 / n as f64).sqrt());
         }
+        // The finer ground, at the carve's own level, holds the carve as
+        // it is.
+        if carve.level <= LEAF {
+            continue;
+        }
+        for area in &carve.areas {
+            let mut tiles: HashMap<TileId, Tile> = HashMap::new();
+            let mut n = 0;
+            for (id, i, j, lat, lon) in inside(area, carve.level) {
+                let t = tiles.entry(id).or_insert_with(|| fine_tile(id).unwrap_or_else(|| panic!("{}: no finer tile {}", carve.name, id.path())));
+                if t.water[j * GRID + i] > 0 {
+                    continue;
+                }
+                let Some(want) = area.surface.height(lat, lon) else { continue };
+                let got = t.at(i, j);
+                let held = 0.5 * t.step_metres() + 0.5 * UNIT;
+                assert!((got - want).abs() <= held + 1e-6, "{} at level {}: {lat}, {lon}: {got} m, the carve {want}", carve.name, carve.level, );
+                n += 1;
+            }
+            assert!(n > 0, "{}: nothing of the finer ground carved", carve.name);
+            println!("{}: {n} samples of level {} on the carve to half a quantum", carve.name, carve.level);
+        }
     }
 }
 
-/// The finest ground of a set where the wheels would stand.
+#[test]
+fn the_finer_ground_meets_the_leaves_at_its_edges() {
+    // Where the finer ground ends, its samples are on the triangles the
+    // leaf beside it is drawn with, to the unit they are rounded to: no
+    // carve reaches there, and the finer ground is the leaves' ground
+    // between their samples (tiler/src/fine_main.rs).
+    let mut pairs = 0;
+    for block in blocks() {
+        let roots: HashSet<TileId> = fine_roots(block).into_iter().collect();
+        for &root in &roots {
+            let t = fine_tile(root).unwrap();
+            let neighbour = |dx: i64, dy: i64| roots.contains(&TileId { level: FINE_ROOT, x: (root.x as i64 + dx) as u32, y: (root.y as i64 + dy) as u32 });
+            let last = GRID - 1;
+            let edges: [(bool, Box<dyn Fn(usize) -> (usize, usize)>); 4] = [
+                (neighbour(-1, 0), Box::new(|k| (0, k))),
+                (neighbour(1, 0), Box::new(move |k| (last, k))),
+                (neighbour(0, -1), Box::new(|k| (k, 0))),
+                (neighbour(0, 1), Box::new(move |k| (k, last))),
+            ];
+            for (inner, at) in edges {
+                if inner {
+                    continue;
+                }
+                for k in 0..GRID {
+                    let (i, j) = at(k);
+                    let step = root.size() / (GRID - 1) as f64;
+                    let (lat, lon) = (root.south() + j as f64 * step, root.west() + i as f64 * step);
+                    let leaf = tile("bay_area", TileId::containing(LEAF, lat, lon)).unwrap();
+                    let (got, want) = (t.at(i, j), leaf.height(lat, lon));
+                    assert!((got - want).abs() <= 0.5 * UNIT + 1e-4, "{}: {lat}, {lon}: {got} m, the leaf {want} m", root.path());
+                    pairs += 1;
+                }
+            }
+        }
+    }
+    assert!(pairs > 0);
+    println!("{pairs} samples of the finer ground's edges on the leaves");
+}
+
+/// The finest ground of a set where the wheels would stand: for the
+/// carved set, its finer ground where there is any.
 fn ground(set: &str, cache: &mut HashMap<(String, TileId), Tile>, lat: f64, lon: f64) -> f64 {
+    if set == "bay_area" {
+        for level in (FINE_ROOT..=15).rev() {
+            let id = TileId::containing(level, lat, lon);
+            let key = ("fine".to_string(), id);
+            if !cache.contains_key(&key) {
+                let Some(t) = fine_tile(id) else { continue };
+                cache.insert(key.clone(), t);
+            }
+            return cache[&key].height(lat, lon);
+        }
+    }
     let id = TileId::containing(LEAF, lat, lon);
     cache.entry((set.into(), id)).or_insert_with(|| tile(set, id).unwrap()).height(lat, lon)
 }
 
 // The wheels on each runway's centreline against the lidar's ground on
 // it, which the survey took apart from the carve (`RunwaySection`, the
-// returns within its own reach of the line): the terrain's heights are
-// in steps of 12.5 cm and its samples 7.6 by 9.5 m apart, the carve's
-// heights the mean of the ground about each sample, so a runway's
+// returns within its own reach of the line): the carve's heights are the
+// mean of the ground about each sample of its lattice, so a runway's
 // crown and its grooving are between them. TOLERANCE is what that
 // leaves: the worst of the three airports' sections, measured, rounded
-// up.
-const TOLERANCE: f64 = 0.14;
+// up: San Francisco's 28R, 0.091 m, on the leaves' lattice, 7.6 by 9.5
+// m; Palo Alto's and San Carlos's, a level finer, 0.038 and 0.050 m
+// (2026-11-29).
+const TOLERANCE: f64 = 0.10;
 
 #[test]
 fn the_wheels_follow_the_surveyed_profile() {
@@ -204,16 +311,18 @@ fn the_wheels_follow_the_surveyed_profile() {
 
 // The runways' profiles in the wheels' ground, against the lidar's:
 // held to `PROFILE` at every surveyed station, and over every 10 m to
-// `STEP` of the lidar's own rise. The terrain's steps are 3.9 mm a sample
-// at this latitude (terrain::GRADE). What is left is what a lattice of
-// 7.6 by 9.5 m cannot hold of a runway: its crown, and at Palo Alto its
-// embankment, 21 m wide and half a metre above the ground beside it,
-// running across the lattice, so that the triangles under its centreline
-// are of the ridge and of its flank in turn. Measured, rounded up: 0.130
-// m and 0.075 m at worst (2026-11-29). Before the tiles' steps followed
-// their spacing, a step was 12.5 cm.
-const PROFILE: f64 = 0.14;
-const STEP: f64 = 0.08;
+// `STEP` of the lidar's own rise. A carved tile's steps are 3.9 mm a
+// sample at this latitude on the leaves (terrain::FINE_GRADE). What is
+// left is what the lattice cannot hold of a runway: its crown. Palo
+// Alto's runway, 21 m wide on an embankment half a metre above the
+// ground beside it, was 0.130 m and 0.075 m from the lidar on the
+// leaves' lattice, the triangles under its centreline of the ridge and
+// of its flank in turn; on the finer ground its carve asks for, a level
+// below (`airport::carve_level`), 0.038 m and 0.048 m. Measured, rounded
+// up, the worst of all, San Francisco's 28R on the leaves: 0.091 m and
+// 0.065 m (2026-11-29).
+const PROFILE: f64 = 0.10;
+const STEP: f64 = 0.07;
 
 #[test]
 fn the_runways_profiles_have_no_steps() {

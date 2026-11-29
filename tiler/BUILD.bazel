@@ -7,6 +7,7 @@ rust_binary(
     srcs = glob(
         ["src/**/*.rs"],
         exclude = [
+            "src/fine_main.rs",
             "src/shore_main.rs",
             "src/water_main.rs",
         ],
@@ -84,6 +85,44 @@ rust_binary(
         "@crates//:osmpbf",
         "@crates//:tiff",
     ],
+)
+
+# Ground finer than a set's leaf where its carves need it: a binary of its
+# own, which reads the ground between samples as the page does
+# (//terrain), so that a change to how it is read cuts no block again.
+rust_binary(
+    name = "fine",
+    srcs = [
+        "src/carve.rs",
+        "src/elevation.rs",
+        "src/fine_main.rs",
+        "src/hydro.rs",
+        "src/pages.rs",
+        "src/raster.rs",
+        "src/shore.rs",
+        "src/source.rs",
+    ],
+    crate_root = "src/fine_main.rs",
+    edition = "2024",
+    rustc_flags = ["-Adead_code"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//laps",
+        "//terrain",
+        "@crates//:clap",
+        "@crates//:miniz_oxide",
+        "@crates//:osmpbf",
+        "@crates//:tiff",
+    ],
+)
+
+rust_test(
+    name = "fine_test",
+    size = "small",
+    crate = ":fine",
+    edition = "2024",
+    rustc_flags = ["-Adead_code"],
 )
 
 # The tiler's GeoTIFF reader on its own, for other build tools that read
