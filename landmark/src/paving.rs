@@ -1031,6 +1031,7 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         let mut lifts_at: HashMap<i64, HashMap<(i64, i64), f64>> = HashMap::new();
         let mut pieces: Vec<Piece> = finest_pieces.into_iter().filter(|p| !chosen.contains_key(&square_of(p.cell.corners(1)[0]))).collect();
         let mut strides_used: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        let tried_strides: Vec<i64> = tried.iter().map(|t| t.0).collect();
         for (n, (stride, cut, lifts, by_chunk)) in tried.into_iter().enumerate() {
             let mine: Vec<Piece> = cut.into_iter().filter(|p| chosen.get(&square_of(p.cell.corners(stride)[0])) == Some(&n)).collect();
             if mine.is_empty() {
@@ -1065,18 +1066,43 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         }
         laps::lap("paving: cut along the lattice");
 
-        let height = |uv: DVec2, cell: Cell, stride: i64| -> f64 {
+        // A point's height: on its square's lattice, lifted as that
+        // lattice is. On the side or corner squares of different lattices
+        // share, the highest of what each square's lattice gives there,
+        // so that the two meet in height as in the plan, the finer
+        // square's edge bent up to the coarser one's side or the coarser
+        // side's points raised to the finer edge. Each square only rises
+        // from its own lifted surface, which is above the finest ground.
+        let square_stride = |sq: (i64, i64)| chosen.get(&sq).map_or(1, |&n| tried_strides[n]);
+        let squares = |x: f64| {
+            let k = (x / COARSEST_STRIDE as f64).floor() as i64;
+            if (x - (k * COARSEST_STRIDE) as f64).abs() < 1e-6 { vec![k - 1, k] } else { vec![k] }
+        };
+        let in_square = |uv: DVec2, (i, j): (i64, i64)| -> f64 {
+            let stride = square_stride((i, j));
             if stride == 1 {
                 return lattice.height(uv);
             }
             let lifts = &lifts_at[&stride];
-            let [c0, ..] = cell.corners(stride);
+            let origin = DVec2::new((i * COARSEST_STRIDE) as f64, (j * COARSEST_STRIDE) as f64);
             let s = stride as f64;
-            let f = (uv - DVec2::new(c0.0 as f64, c0.1 as f64)) / s;
+            let last = (COARSEST_STRIDE / stride - 1) as f64;
+            let cell = ((uv - origin) / s).floor().clamp(DVec2::ZERO, DVec2::splat(last));
+            let c0 = (origin + cell * s).as_i64vec2();
+            let f = (uv - c0.as_dvec2()) / s;
             on_triangles(f.clamp(DVec2::ZERO, DVec2::ONE), |di, dj| {
-                let (u, v) = (c0.0 + di * stride, c0.1 + dj * stride);
+                let (u, v) = (c0.x + di * stride, c0.y + dj * stride);
                 lattice.sample(u, v) + lifts.get(&(u, v)).copied().unwrap_or(0.0)
             })
+        };
+        let height = |uv: DVec2, _cell: Cell, _own: i64| -> f64 {
+            let mut h = f64::NEG_INFINITY;
+            for i in squares(uv.x) {
+                for &j in &squares(uv.y) {
+                    h = h.max(in_square(uv, (i, j)));
+                }
+            }
+            h
         };
 
         // Each piece's vertices, into its tile's chunk.
