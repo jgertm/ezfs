@@ -119,6 +119,7 @@ pub struct Arch {
     to: DVec2,
     width: f64,
     clear: f64,
+    max_tolerance: Option<f64>,
     crown: f64,
     spring: f64,
     material: Option<u8>,
@@ -126,6 +127,9 @@ pub struct Arch {
 
 /// A semicircular clear opening springing between two measured pier stations.
 pub fn arch(m: &mut Model, plan: Plan, a: &Arch) -> Result<(), String> {
+    if a.max_tolerance.is_some_and(|cut| m.tolerance as f64 >= cut) {
+        return Ok(());
+    }
     let axis = (a.to - a.from).normalize();
     let midpoint = (a.to + a.from) / 2.;
     let span = a.from.distance(a.to) / 2.;
@@ -206,4 +210,65 @@ pub fn shaft(m: &mut Model, plan: Plan, s: &Shaft) -> Result<(), String> {
         let r = radius + t * (s.radii[1] - radius);
         plan.position((s.centre + xy * r / radius).extend(z)) - plan.origin()
     })
+}
+
+/// Straight hall with the same measured roof section at both ends. End caps
+/// and roof are generated together from the measured transverse section.
+#[derive(Deserialize)]
+pub struct Vault {
+    #[serde(default)]
+    skylight: bool,
+    start: DVec2,
+    end: DVec2,
+    profile: Vec<[f64; 2]>,
+    bottom: f64,
+    material: u8,
+}
+pub fn vault(m: &mut Model, plan: Plan, v: &Vault) -> Result<(), String> {
+    let axis = (v.end - v.start).normalize();
+    fn section(
+        m: &mut Model,
+        plan: Plan,
+        v: &Vault,
+        axis: DVec2,
+        profile: &[[f64; 2]],
+        material: u8,
+    ) -> Result<(), String> {
+        let mut outline = profile.to_vec();
+        let bottom = v
+            .bottom
+            .min(profile.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min))
+            - 0.01;
+        outline.extend([
+            [profile.last().unwrap()[0], bottom],
+            [profile[0][0], bottom],
+        ]);
+        let slab = Course {
+            outline,
+            bottom: 0.,
+            top: v.end.distance(v.start),
+            material,
+            opening: None,
+        };
+        prism(m, &slab, |p, d| {
+            plan.position((v.start + axis * d + axis.perp() * p.x).extend(p.y)) - plan.origin()
+        })
+    }
+    if v.skylight {
+        // The lidar section is sampled in twelve intervals across the wing;
+        // its recessed centre pair straddles the continuous strip of glazing.
+        let mid = v.profile.len() / 2;
+        section(m, plan, v, axis, &v.profile[..=mid - 1], v.material)?;
+        section(
+            m,
+            plan,
+            v,
+            axis,
+            &v.profile[mid - 1..=mid + 1],
+            landmark_format::mesh::material::GLAZING,
+        )?;
+        section(m, plan, v, axis, &v.profile[mid + 1..], v.material)
+    } else {
+        section(m, plan, v, axis, &v.profile, v.material)
+    }
 }

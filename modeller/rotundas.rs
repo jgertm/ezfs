@@ -45,6 +45,14 @@ fn main() -> Result<(), String> {
         for course in &array.courses {
             terraces::add(&mut m, array.plan, course)?;
         }
+        for roof in &array.vaults {
+            terraces::vault(&mut m, array.plan, roof)?;
+        }
+        for (min, max, course) in &array.course_levels {
+            if tolerance >= *min && tolerance < *max {
+                terraces::add(&mut m, array.plan, course)?;
+            }
+        }
         for shaft in &array.shafts {
             terraces::shaft(&mut m, array.plan, shaft)?;
         }
@@ -179,9 +187,13 @@ struct Campus {
     #[serde(default)]
     columns: Vec<[f64; 5]>,
     #[serde(default)]
+    course_levels: Vec<(f64, f64, terraces::Course)>,
+    #[serde(default)]
     arches: Vec<terraces::Arch>,
     #[serde(default)]
     shafts: Vec<terraces::Shaft>,
+    #[serde(default)]
+    vaults: Vec<terraces::Vault>,
     map_credit: String,
 }
 
@@ -190,6 +202,10 @@ struct Tower {
     base: DVec3,
     height: f64,
     facets: Option<usize>,
+    /// Direction of the axis of revolution in local east, north and up.
+    axis: Option<DVec3>,
+    /// Use a continuous skin when its open grid falls below this tolerance.
+    skin_tolerance: Option<f64>,
     surfaces: Vec<([f64; 2], [f64; 2], u8)>,
     /// Close a tier only when its openings are below this level’s tolerance.
     #[serde(default)]
@@ -322,6 +338,7 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
         let mut section: Vec<_> = t
             .surfaces
             .iter()
+            .filter(|_| t.skin_tolerance.is_none_or(|cut| tolerance >= cut))
             .map(|&(a, b, mat)| edge(a, b, mat))
             .collect();
         section.extend(
@@ -330,10 +347,28 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
                 .filter(|o| o.3 <= tolerance)
                 .map(|&(r, low, high, _, mat)| edge([r, low], [r, high], mat)),
         );
-        if let Some(facets) = t.facets {
-            rotunda::revolve_faceted(&mut m, &campus.plan, t.base, &section, facets);
+        let (frame, base) = if let Some(axis) = t.axis {
+            let rotation = glam::DQuat::from_rotation_arc(DVec3::Z, axis.normalize());
+            let world =
+                glam::DMat3::from_cols(campus.plan.east(), campus.plan.north(), campus.plan.up());
+            (
+                Plan {
+                    origin: campus.plan.position(t.base).to_array(),
+                    east: (world * (rotation * DVec3::X)).to_array(),
+                    north: (world * (rotation * DVec3::Y)).to_array(),
+                    up: (world * (rotation * DVec3::Z)).to_array(),
+                },
+                DVec3::ZERO,
+            )
         } else {
-            revolve(&mut m, &campus.plan, t.base, &section);
+            (campus.plan, t.base)
+        };
+        if section.is_empty() {
+            // The resolved wire grid supplies this tower’s surface.
+        } else if let Some(facets) = t.facets {
+            rotunda::revolve_faceted(&mut m, &frame, base, &section, facets);
+        } else {
+            revolve(&mut m, &frame, base, &section);
         }
         let mut member = gantry::members(
             &mut m,
