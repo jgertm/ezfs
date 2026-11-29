@@ -29,6 +29,7 @@
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the eight below are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it | shaded |
+//! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror | waves |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
 //! | `pavement` | `off`: the airports' pavement not drawn | drawn |
@@ -303,6 +304,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "roads" => return Err(format!("roads={value}: far or off")),
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
             "terrain" => return Err(format!("terrain={value}: flat")),
+            "water" if value == "flat" => start.tuning.water_flat = true,
+            "water" => return Err(format!("water={value}: flat")),
             "shadows" if value == "off" => start.tuning.no_shadows = true,
             "aerial" if value == "off" => start.tuning.no_aerial = true,
             "pavement" if value == "off" => start.tuning.no_pavement = true,

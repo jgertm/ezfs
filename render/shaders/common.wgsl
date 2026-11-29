@@ -253,6 +253,7 @@ const TUNED_ROADS_FAR = 1u;
 const TUNED_TERRAIN_FLAT = 2u;
 const TUNED_NO_SHADOWS = 3u;
 const TUNED_NO_AERIAL = 4u;
+const TUNED_WATER_FLAT = 5u;
 
 fn tuned(bit: u32) -> bool {
     return (u32(frame.viewport.w) & (1u << bit)) != 0u;

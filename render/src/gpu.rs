@@ -112,8 +112,10 @@ pub struct Tuning {
     /// field, no fragment looking at the segments of its cell.
     pub roads_off: bool,
     pub far_roads: bool,
-    /// The terrain shaded a flat colour, its haze still on it.
+    /// The terrain shaded a flat colour, its haze still on it; or only
+    /// its water, without its waves and what they mirror.
     pub terrain_flat: bool,
+    pub water_flat: bool,
     /// No shadow looked up anywhere in the scene: the hills', the
     /// aircraft's, the landmarks', the clouds'.
     pub no_shadows: bool,
@@ -134,6 +136,7 @@ impl Default for Tuning {
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
+            water_flat: false,
             no_shadows: false,
             no_aerial: false,
             no_pavement: false,
@@ -147,7 +150,7 @@ impl Default for Tuning {
 impl Tuning {
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial]
+        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)

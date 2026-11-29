@@ -245,7 +245,12 @@ fn fs(in: VsOut) -> FsOut {
     // and the moon. Shaded only where there is some.
     let wet = smoothstep(0.35, 0.65, in.water);
     var surface = ground;
-    if wet > 0.0 {
+    if wet > 0.0 && tuned(TUNED_WATER_FLAT) {
+        // The water a flat colour, lit as the ground is (`Tuning::water_flat`).
+        surface = mix(ground, vec3f(0.02, 0.04, 0.06) / PI * illuminance, wet);
+        own *= 1.0 - wet;
+        unmeant *= 1.0 - wet;
+    } else if wet > 0.0 {
         surface = mix(ground, water_surface(light, in.position, to_eye, up, in.height, sunlit, footprint), wet);
         own *= 1.0 - wet;
         unmeant *= 1.0 - wet;
