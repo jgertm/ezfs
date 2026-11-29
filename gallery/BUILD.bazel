@@ -134,13 +134,14 @@ browser_test(
 # with `bazelisk run //gallery:bench_worker`, which puts its report in
 # perf/ (README, Performance).
 #
-# A shard is one scene of `SCENES`, which bench_worker.rs gives all at
-# once, at two sizes, one round: two page loads, 20 s, or 33 s for a
-# scene whose clouds are waited for to settle, within the 45 s a test
-# may take (tools/agents/budget.json). Bazel allows a test 50 shards, so
-# each build has two tests, `PART` 0 and 1 of the scenes, each of 50
-# shards: room for 100 scenes before a shard has two. One Bazel run of
-# all of them, one action at a time on the bench worker.
+# A shard is one scene at one size of `PAIRS`, which bench_worker.rs
+# gives all at once, one round: one page load, within the 45 s a test
+# may take (tools/agents/budget.json); at two sizes to a shard San
+# Francisco's final took 48 s. Bazel allows a test 50 shards, so each
+# build has five tests, `PART` 0 to 4 of the pairs, each of 50 shards:
+# room for 250 pairs, 125 scenes at both sizes; a shard given two fails
+# and says to add a part. One Bazel run of all of them, one action at a
+# time on the bench worker.
 [
     browser_test(
         name = "bench_worker%s_%d_test" % (suffix, part),
@@ -151,7 +152,7 @@ browser_test(
         env = {
             "BUILD": build,
             "PART": str(part),
-            "PARTS": "2",
+            "PARTS": "5",
             "SERVER": "$(rootpath //server:%s)" % server,
         },
         pool = "bench",
@@ -172,10 +173,7 @@ browser_test(
         ("", "bench", "own"),
         ("_opt", "opt", "opt"),
     ]
-    for part in [
-        0,
-        1,
-    ]
+    for part in range(5)
 ]
 
 rust_binary(

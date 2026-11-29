@@ -10,7 +10,7 @@
 //! where the dev server saves what the page posts, as it saves any
 //! device's: the bench worker, which runs one action at a time
 //! (`--config=bench`). Every scene three times takes about an hour, so
-//! the test is sharded, a few scenes to an action, and this runs it once
+//! the test is sharded, a scene at a size to an action, and this runs it once
 //! for every scene still to time, which holds the machine's queue of
 //! builds once. It keeps each run's report, as the
 //! server wrote it, in a directory of parts, and times only the scenes
@@ -137,6 +137,19 @@ fn workspace() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other(format!("{}: in no checkout; run this from one, or with `bazel run`", here.display())))
 }
 
+/// The tests of each build, each of 50 shards: room for 250 pairs of a
+/// scene and a size, a pair to a shard (gallery/BUILD.bazel).
+const PARTS: usize = 5;
+
+/// What a run times, a scene at a size: `<scene>:<size>`.
+fn pair(run: &perf::Run) -> String {
+    let size = match run.size {
+        perf::Size::Picture => "picture",
+        perf::Size::Screen => "screen",
+    };
+    format!("{}:{size}", run.scene)
+}
+
 fn read_report(file: &Path) -> io::Result<perf::Report> {
     perf::parse(&fs::read(file)?).map_err(|e| io::Error::other(format!("{}: {e}", file.display())))
 }
@@ -182,9 +195,16 @@ fn of_this_run(report: &perf::Report, cli: &Cli, build: &str, scenes: &[&str]) -
 fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str, scenes: &[&str], since: Option<SystemTime>) -> io::Result<usize> {
     let logs = workspace.join(format!("bazel-testlogs/gallery/{test}"));
     let Ok(entries) = fs::read_dir(&logs) else { return Ok(0) };
-    let mut kept = 0;
+    // A sharded test's outputs are in a directory for each shard; one
+    // run as a single shard, as a part given one pair is, has them in
+    // the test's own.
+    let mut dirs = vec![logs.clone()];
     for entry in entries {
-        let outputs = entry?.path().join("test.outputs/perf");
+        dirs.push(entry?.path());
+    }
+    let mut kept = 0;
+    for dir in dirs {
+        let outputs = dir.join("test.outputs/perf");
         let Ok(files) = fs::read_dir(&outputs) else { continue };
         for file in files {
             let file = file?.path();
@@ -213,13 +233,13 @@ fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str, s
             }
             let timed: BTreeSet<String> = kept_parts(parts)?
                 .iter()
-                .flat_map(|(_, part)| part.runs.iter().map(|run| run.scene.clone()))
+                .flat_map(|(_, part)| part.runs.iter().map(pair))
                 .collect();
-            if report.runs.iter().any(|run| timed.contains(&run.scene)) {
+            if report.runs.iter().any(|run| timed.contains(&pair(run))) {
                 continue;
             }
             let Some(first) = report.runs.first() else { continue };
-            fs::copy(&file, parts.join(format!("{}.json", first.scene)))?;
+            fs::copy(&file, parts.join(format!("{}.json", pair(first).replace(':', "."))))?;
             kept += 1;
         }
     }
@@ -230,8 +250,8 @@ fn main() -> io::Result<()> {
     let cli = Cli::parse();
     let workspace = workspace()?;
     let (test, build) = if cli.opt { ("bench_worker_opt", "opt") } else { ("bench_worker", "own") };
-    // The tests of the build, each a part of the scenes: BUILD.bazel.
-    let tests: Vec<String> = (0..2).map(|part| format!("{test}_{part}_test")).collect();
+    // The tests of the build, each a part of the pairs: BUILD.bazel.
+    let tests: Vec<String> = (0..PARTS).map(|part| format!("{test}_{part}_test")).collect();
     let targets: Vec<String> = tests.iter().map(|test| format!("//gallery:{test}")).collect();
     let flags = ["--//gallery:renderer=gpu", "--config=bench"];
     // Bazelisk tells what it runs not to run tools/bazel again, and
@@ -308,24 +328,26 @@ fn main() -> io::Result<()> {
     let reused: BTreeSet<PathBuf> = kept_parts(&parts)?.into_iter().map(|(file, _)| file).collect();
     let timed: BTreeSet<String> = kept_parts(&parts)?
         .iter()
-        .flat_map(|(_, report)| report.runs.iter().map(|run| run.scene.clone()))
+        .flat_map(|(_, report)| report.runs.iter().map(pair))
         .collect();
-    let already: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| timed.contains(*scene)).collect();
+    let sizes: Vec<&str> = cli.sizes.split(',').collect();
+    let pairs: Vec<String> = wanted.iter().flat_map(|scene| sizes.iter().map(move |size| format!("{scene}:{size}"))).collect();
+    let already: Vec<&str> = pairs.iter().map(String::as_str).filter(|pair| timed.contains(*pair)).collect();
     if !already.is_empty() {
         println!(
-            "{} scenes already timed by this build ({build_id}) in an earlier run, reused, not timed again: {}",
+            "{} scenes at a size already timed by this build ({build_id}) in an earlier run, reused, not timed again: {}",
             already.len(),
             already.join(", ")
         );
     }
-    let left: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| !timed.contains(*scene)).collect();
+    let left: Vec<&str> = pairs.iter().map(String::as_str).filter(|pair| !timed.contains(*pair)).collect();
     if !left.is_empty() {
         let target = targets.join(" ");
         // What the shards write from now on is this round's: the test
         // logs keep every earlier round's beside it. The clock is this
         // machine's, which stamps the files Bazel brings back.
         let started = SystemTime::now();
-        println!("{} scenes left; timing them on the bench worker, a few to a shard", left.len());
+        println!("{} scenes at a size left; timing them on the bench worker, one to a shard", left.len());
         // Then the timing: one Bazel run for all of them, out of the
         // queue (FLIGHTSIM_NO_QUEUE), which a --config=bench test whose
         // targets are built and whose every action goes to the bench
@@ -339,14 +361,14 @@ fn main() -> io::Result<()> {
             .args(["--nocache_test_results", "--test_output=all"])
             // Every shard, whatever another did.
             .arg("--keep_going")
-            // As many shards as the larger part has scenes, not the
-            // fifty the tests have room for: a shard with no scene still
+            // As many shards as the larger part has pairs, not the
+            // fifty the tests have room for: a shard with no pair still
             // took its turn on the bench worker, and a round of four
             // scenes was a hundred actions and a quarter of an hour.
             .arg(format!("--test_sharding_strategy=forced={}", left.len().div_ceil(targets.len().max(1)).clamp(1, 50)))
             // The outputs as files, not a zip: the reports are of them.
             .arg("--nozip_undeclared_test_outputs")
-            .arg(format!("--test_env=SCENES={}", left.join(",")))
+            .arg(format!("--test_env=PAIRS={}", left.join(",")))
             .arg(format!("--test_env=FRAMES={}", cli.frames))
             .arg(format!("--test_env=ROUNDS={}", cli.rounds))
             .arg(format!("--test_env=WIDTH={}", cli.width))
@@ -359,7 +381,7 @@ fn main() -> io::Result<()> {
         // What every shard that finished saved, whatever the rest did.
         let mut kept = 0;
         for test in &tests {
-            kept += collect(&workspace, test, &parts, &cli, &build_id, &left, Some(started))?;
+            kept += collect(&workspace, test, &parts, &cli, &build_id, &asked, Some(started))?;
         }
         println!("{kept} parts kept in {}", parts.display());
         if !tested.success() {
@@ -372,9 +394,9 @@ fn main() -> io::Result<()> {
     }
     let timed: BTreeSet<String> = kept_parts(&parts)?
         .iter()
-        .flat_map(|(_, report)| report.runs.iter().map(|run| run.scene.clone()))
+        .flat_map(|(_, report)| report.runs.iter().map(pair))
         .collect();
-    if let Some(missing) = wanted.iter().find(|scene| !timed.contains(*scene)) {
+    if let Some(missing) = pairs.iter().find(|pair| !timed.contains(*pair)) {
         return Err(io::Error::other(format!("{missing} was not timed, though every shard passed")));
     }
 

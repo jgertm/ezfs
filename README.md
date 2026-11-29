@@ -1233,9 +1233,10 @@ once by default: alone on the bench worker, three rounds of a scene
 came within 0.26% of each other (the median of 24 runs) and 2.7% at
 most, so a second and third round buy nothing but time, a page load of
 about 10 s each (`rounds` in `gallery/src/bench_worker.rs`). The test
-is sharded, a scene to a shard (20 s; 33 s for a scene with clouds,
-which settle more slowly), one action each, within the 45 s a test may
-take, in two tests for each build since Bazel allows a test 50 shards; the tool runs it once, one Bazel run
+is sharded, a scene at one size to a shard, one page load, one action
+each, within the 45 s a test may take (at both sizes San Francisco's
+final took 48 s), in five tests for each build since Bazel allows a
+test 50 shards: room for 125 scenes at both sizes; the tool runs it once, one Bazel run
 that waits in the machine's queue of builds once, with every scene
 still to time, keeps each shard's report as the server wrote it as a
 part (`~/.local/state/flightsim/bench_worker/`), so that a run that
@@ -5240,7 +5241,15 @@ metre.
   with the closing's edge, where the survey classes half its cells as
   building (it has no class for an aircraft) or sees the ground in
   fewer than four in ten. A mapped building bounds a hole as the
-  pavement does, so an aircraft at a pier is a hole of its own. What
+  pavement does, so an aircraft at a pier is a hole of its own. In a
+  hole of any size, a group of building returns that no mapped building
+  holds and that is smaller than an A380, with the closing's edge, is
+  paved too: an aircraft whose hole runs on into a stand's bright
+  concrete (San Francisco's gates, 25,700 m² of them). A larger group
+  is left, its ground not known to be paved: San Francisco's Terminal
+  1 Boarding Area B, gates B4 to B13, which the map has the apron,
+  jet bridges and shops of but no building outline, is drawn as grass
+  with its jet bridges until the map has it. What
   hangs on by a neck under 3 m is cut off, and what is joined to a
   runway is the airport's pavement: at Palo Alto one area of 17
   hectares with 48 holes in it, the grass between the taxiways and the

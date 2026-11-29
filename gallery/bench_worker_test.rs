@@ -10,10 +10,13 @@
 //! draws with, so this tells it (`perf::Host`): the GPU and its driver
 //! as Chrome names them, and Chrome's version.
 //!
-//! An action on the worker may take at most 20 minutes, so
-//! `bench_worker` runs this for a few scenes at a time and joins them.
+//! A shard times one scene at one size, one page load, so that none sits
+//! over a test's allowance by design: `bench_worker` gives the shards
+//! the pairs to time, `PAIRS` (`<scene>:<size>,...`), and joins what
+//! they save.
 //!
-//! Two tests for each build, `PART` 0 and 1 of the scenes:
+//! Five tests for each build, `PART` 0 to 4 of the pairs, 50 shards
+//! each: room for 250 pairs, 125 scenes at both sizes:
 //! `bench_worker_<part>_test` times the page as the build has it,
 //! `bench_worker_opt_<part>_test` the page built with -c opt (`/?opt`, served
 //! by `//server:packed_opt`); `BUILD` in the environment says which.
@@ -104,9 +107,9 @@ fn benchmarks_the_worker() {
     // Settings added to every scene's own: `clouds=&marine=none` times the
     // scenes without their clouds.
     let extra = escaped(&setting("EXTRA", ""));
-    // A shard times its part of `SCENES`, which a sharded run must name:
-    // the k-th of as many parts as there are shards, whose lengths differ
-    // by one at most. A part with none passes and saves nothing.
+    // A shard times its pair of `PAIRS`, which a sharded run must name:
+    // the k-th of as many parts as there are shards, one pair each. A
+    // shard with none passes and saves nothing.
     let shards: usize = setting("TEST_TOTAL_SHARDS", "1").parse().expect("a number of shards");
     let shard: usize = setting("TEST_SHARD_INDEX", "0").parse().expect("a shard");
     if let Ok(status) = env::var("TEST_SHARD_STATUS_FILE") {
@@ -116,18 +119,20 @@ fn benchmarks_the_worker() {
     // test 50 shards.
     let tests: usize = setting("PARTS", "1").parse().expect("a number of parts");
     let test: usize = setting("PART", "0").parse().expect("a part");
-    let scenes = if shards > 1 || tests > 1 {
-        let every: Vec<&str> = scenes.as_deref().expect("SCENES: the scenes a sharded run divides").split(',').collect();
+    let (scenes, sizes) = if shards > 1 || tests > 1 {
+        let pairs = input("PAIRS");
+        let every: Vec<&str> = pairs.split(',').collect();
         let all = &every[test * every.len() / tests..(test + 1) * every.len() / tests];
         let (from, to) = (shard * all.len() / shards, (shard + 1) * all.len() / shards);
-        let part = (from < to).then(|| all[from..to].join(","));
-        let Some(part) = part else {
-            println!("part {test} of {tests}, shard {shard} of {shards}: no scene left to it");
+        assert!(to - from <= 1, "part {test} of {tests}, shard {shard} of {shards}: {} pairs, more than one: give the tests more parts", to - from);
+        let Some(pair) = all[from..to].first() else {
+            println!("part {test} of {tests}, shard {shard} of {shards}: no pair left to it");
             return;
         };
-        Some(part)
+        let (scene, size) = pair.split_once(':').expect("a pair is <scene>:<size>");
+        (Some(scene.to_string()), size.to_string())
     } else {
-        scenes
+        (scenes, sizes)
     };
     // The page's build: the build's own, or -c opt from //server:packed_opt.
     let build = input("BUILD");
