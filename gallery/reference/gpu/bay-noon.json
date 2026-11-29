@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2170112,
-  "draw_calls": 231,
+  "triangles": 2171361,
+  "draw_calls": 233,
   "memory_mib": 285,
   "bytes_written": 157861896,
   "overdraw": 1.612,
   "fragment_operations": 6434812268,
-  "shadow_triangles": 5062,
+  "shadow_triangles": 5892,
   "shadow_draw_calls": 3,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 3882,
+      "triangles": 4712,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 223,
-      "triangles": 2165045,
+      "draw_calls": 225,
+      "triangles": 2165464,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -236,7 +236,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2034
+      "triangles": 2498
     },
     {
       "name": "bridges shadow",
@@ -251,7 +251,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1848
+      "triangles": 2214
     },
     {
       "name": "buildings",
@@ -260,7 +260,7 @@
       "texture_reads": 14,
       "coverage": 0.112,
       "work": 2068.0,
-      "triangles": 225328
+      "triangles": 225283
     },
     {
       "name": "terrain",
@@ -303,8 +303,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1700.0,
-      "triangles": 3783
+      "work": 1701.0,
+      "triangles": 4247
     },
     {
       "name": "bridges",
@@ -354,8 +354,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.11,
-      "screen_gpu_ms": 14.02,
+      "gpu_ms": 8.12,
+      "screen_gpu_ms": 14.03,
       "screen": [
         1920,
         1080
@@ -366,7 +366,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 8.12,
-      "screen_gpu_ms": 14.01,
+      "screen_gpu_ms": 14.02,
       "screen": [
         1920,
         1080
@@ -375,9 +375,9 @@
     }
   ],
   "buildings": {
-    "10": 3672,
-    "11": 2265,
-    "12": 41421,
+    "10": 3647,
+    "11": 2255,
+    "12": 41411,
     "13": 157330,
     "14": 20640
   }

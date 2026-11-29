@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2385813,
+  "triangles": 2386961,
   "draw_calls": 287,
   "memory_mib": 314,
   "bytes_written": 157861896,
   "overdraw": 1.518,
-  "fragment_operations": 4894894239,
-  "shadow_triangles": 56516,
+  "fragment_operations": 4893897068,
+  "shadow_triangles": 57416,
   "shadow_draw_calls": 9,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 2334,
+      "triangles": 2634,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 6543,
+      "triangles": 7143,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 273,
-      "triangles": 2329292,
+      "triangles": 2329540,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -219,7 +219,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1224
+      "triangles": 1524
     },
     {
       "name": "bridges shadow",
@@ -242,7 +242,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3274
+      "triangles": 3574
     },
     {
       "name": "bridges shadow",
@@ -257,7 +257,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3269
+      "triangles": 3569
     },
     {
       "name": "buildings",
@@ -266,7 +266,7 @@
       "texture_reads": 14,
       "coverage": 0.022,
       "work": 2050.0,
-      "triangles": 177410
+      "triangles": 177358
     },
     {
       "name": "terrain",
@@ -274,7 +274,7 @@
       "operations": 3969,
       "texture_reads": 25,
       "coverage": 1.083,
-      "work": 4400.0,
+      "work": 4399.0,
       "triangles": 1929536
     },
     {
@@ -309,8 +309,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 1686.0,
-      "triangles": 3822
+      "work": 1687.0,
+      "triangles": 4122
     },
     {
       "name": "bridges",
@@ -384,7 +384,7 @@
     "10": 1624,
     "11": 9190,
     "12": 7410,
-    "13": 119039,
+    "13": 118987,
     "14": 33082,
     "15": 7065
   }

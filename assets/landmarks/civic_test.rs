@@ -88,6 +88,40 @@ fn downtown_towers() {
     assert!(m[1]["height"].as_f64().unwrap() > 140. * 0.3048);
 }
 #[test]
+fn waterfront_hall() {
+    let s = delivered("ferry", material::FLOODLIT_CONCRETE);
+    let m = &s["measurements"][0];
+    // HABS CAL-1910, p. 6. https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca0600/ca0641/data/ca0641data.pdf
+    assert!((m["hall_length"].as_f64().unwrap() - 660. * 0.3048).abs() < 1.);
+    assert_eq!(s["towers"].as_array().unwrap().len(), 4);
+    // FAA 06-001115 (horizontal code 3, 100 ft) lies within the mapped
+    // main hall, whose measured long axis also agrees with the HABS plan.
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    let xy = plan
+        .of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(
+            37. + 47. / 60. + 45. / 3600.,
+            -(122. + 23. / 60. + 36. / 3600.),
+            0.,
+        )))
+        .truncate();
+    let hall: Vec<[f64; 2]> = serde_json::from_value(s["courses"][1]["outline"].clone()).unwrap();
+    let dist = hall
+        .iter()
+        .zip(hall.iter().cycle().skip(1))
+        .map(|(a, b)| {
+            let a = DVec2::from_array(*a);
+            let d = DVec2::from_array(*b) - a;
+            xy.distance(a + d * ((xy - a).dot(d) / d.length_squared()).clamp(0., 1.))
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(landmark::plan::inside(&hall, xy) || dist < 100. * 0.3048);
+    let crown = m["tiers_above_grade"][6].as_f64().unwrap();
+    // Port Commission, https://www.sfport.com/media/9505/download, 235 ft.
+    // The architectural crown excludes the taller flagstaff.
+    assert!((crown - 235. * 0.3048).abs() < 2.);
+    assert!(m["tiers_above_grade"][7].as_f64().unwrap() > crown);
+}
+#[test]
 fn county_wings() {
     let s = delivered("marin_civic", material::SKY_BLUE_ROOF);
     let m = &s["measurements"][0];

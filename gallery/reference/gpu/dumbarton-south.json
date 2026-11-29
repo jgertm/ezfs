@@ -7,8 +7,8 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2526889,
-  "draw_calls": 260,
+  "triangles": 2527212,
+  "draw_calls": 262,
   "memory_mib": 310,
   "bytes_written": 157861896,
   "overdraw": 1.097,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 249,
-      "triangles": 2457612,
+      "draw_calls": 251,
+      "triangles": 2457935,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -263,7 +263,7 @@
       "texture_reads": 14,
       "coverage": 0.007,
       "work": 2019.0,
-      "triangles": 78776
+      "triangles": 78749
     },
     {
       "name": "terrain",
@@ -307,7 +307,7 @@
       "texture_reads": 14,
       "coverage": 0.012,
       "work": 1715.0,
-      "triangles": 17400
+      "triangles": 17750
     },
     {
       "name": "bridges",
@@ -378,8 +378,8 @@
     }
   ],
   "buildings": {
-    "10": 18700,
-    "11": 23476,
+    "10": 18683,
+    "11": 23466,
     "12": 1170,
     "13": 35410,
     "14": 20

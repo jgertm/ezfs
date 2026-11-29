@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2643788,
+  "triangles": 2644648,
   "draw_calls": 270,
-  "memory_mib": 363,
+  "memory_mib": 364,
   "bytes_written": 175626248,
   "overdraw": 1.217,
   "fragment_operations": 3040756024,
-  "shadow_triangles": 119960,
+  "shadow_triangles": 120560,
   "shadow_draw_calls": 7,
   "passes": [
     {
@@ -91,7 +91,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 5351,
+      "triangles": 5951,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -99,7 +99,7 @@
     {
       "name": "scene",
       "draw_calls": 255,
-      "triangles": 2523820,
+      "triangles": 2524080,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -272,7 +272,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2758
+      "triangles": 3058
     },
     {
       "name": "bridges shadow",
@@ -287,7 +287,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2593
+      "triangles": 2893
     },
     {
       "name": "buildings",
@@ -296,7 +296,7 @@
       "texture_reads": 14,
       "coverage": 0.172,
       "work": 2096.0,
-      "triangles": 373008
+      "triangles": 372968
     },
     {
       "name": "terrain",
@@ -339,8 +339,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1755.0,
-      "triangles": 3306
+      "work": 1760.0,
+      "triangles": 3606
     },
     {
       "name": "bridges",
@@ -431,7 +431,7 @@
   "buildings": {
     "10": 1856,
     "11": 7900,
-    "12": 9057,
+    "12": 9017,
     "13": 121027,
     "14": 199671,
     "15": 33497

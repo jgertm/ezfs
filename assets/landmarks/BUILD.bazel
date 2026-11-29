@@ -12,6 +12,7 @@ regional_maps(
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
         "marin_civic_map": "37.996,-122.536,38.004,-122.525",
+        "ferry_map": "37.793,-122.397,37.798,-122.390",
         "ames_map": "37.409,-122.071,37.422,-122.052",
         "shoreline_map": "37.422,-122.087,37.430,-122.073",
         "meta_map": "37.474,-122.169,37.489,-122.143",
@@ -171,6 +172,7 @@ landmark_index(
         ":pa_towers",
         ":dish",
         ":marin_civic",
+        ":ferry",
         ":umunhum",
         ":west_peak",
         ":coit",
@@ -1074,6 +1076,7 @@ osm_extract(name = "pa_towers_map")
 
 osm_extract(name = "marin_civic_map")
 
+osm_extract(name = "ferry_map")
 
 genrule(
     name = "pa_towers_survey",
@@ -1108,13 +1111,23 @@ genrule(
 
 rotundas(name = "marin_civic", survey = ":marin_civic.survey.json", tolerances = ["0.25", "1.6", "5.0"], tags = ["cpu:8"])
 
+genrule(
+    name = "ferry_survey",
+    srcs = [":ferry_map", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_ferry"],
+    outs = ["ferry.survey.json"],
+    tools = ["//surveyor:surveyor_civic"],
+    cmd = "$(location //surveyor:surveyor_civic) --name 'San Francisco Ferry Building' --map $(location :ferry_map) --way 558731934,24460886,404449724,406710833,406710834,406710835,406710836,406710837,406710838,406710839 --form clock-hall --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_ferry)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "ferry", survey = ":ferry.survey.json", tolerances = ["0.25", "1.6", "5.0"], tags = ["cpu:8"])
 
 
 rust_test(
     name = "civic_test",
     size = "small",
     srcs = ["civic_test.rs"],
-    data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json"],
+    data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json", ":ferry.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

@@ -7,8 +7,8 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2197004,
-  "draw_calls": 287,
+  "triangles": 2197337,
+  "draw_calls": 289,
   "memory_mib": 305,
   "bytes_written": 157861896,
   "overdraw": 1.237,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 280,
-      "triangles": 2196199,
+      "draw_calls": 282,
+      "triangles": 2196532,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -259,7 +259,7 @@
       "texture_reads": 14,
       "coverage": 0.013,
       "work": 2077.0,
-      "triangles": 106067
+      "triangles": 106050
     },
     {
       "name": "terrain",
@@ -303,7 +303,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1168.0,
-      "triangles": 3578
+      "triangles": 3928
     },
     {
       "name": "bridges",
@@ -365,7 +365,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 10.66,
-      "screen_gpu_ms": 18.39,
+      "screen_gpu_ms": 18.4,
       "screen": [
         1920,
         1080
@@ -374,7 +374,7 @@
     }
   ],
   "buildings": {
-    "10": 9352,
+    "10": 9335,
     "11": 40401,
     "12": 17770,
     "13": 12174,

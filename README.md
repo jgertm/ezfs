@@ -2378,6 +2378,10 @@ Within 5% in luminance and 0.002 in u'v'.
   The mapped spire completes the 2.87 m above the last lidar echo.
   Each wing repeats a representative arcade bay and skylight. The
   bridges across the ravines, ornament and landscaping are simplified.
+- At the Ferry Building the model keeps the hall, arcades, tower stages,
+  clock faces and flagstaff. The clock faces glow at night. The dials omit
+  hands and numerals, and the gallery lights use representative luminance.
+  Ferry slips, passenger bridges and boats use the surrounding scenery.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4212,6 +4216,17 @@ highest steel returns stand 49.13 m above nearby grade and fall within
 gold spire a height of 52 m. The county gives 172 ft (52.43 m).
 [County architectural history](https://www.marincounty.gov/departments/cultural-services/frank-lloyd-wright/history-frank-lloyd-wright-marin)
 and [roof restoration photographs](https://rainbow415.com/projects/marin-county-civic-center/)
+
+### San Francisco Ferry Building
+
+The 2025 survey gives the hall its transverse roof section and the height
+of the tip of its flagstaff, 78.49 m above local grade. The mapped hall
+measures 201.48 m along its longest facade, compared with 660 ft (201.17 m)
+in the Historic American Buildings Survey. The mapped stages reach a 70 m
+architectural crown. The Port gives 235 ft (71.63 m) and four 22 ft
+(6.71 m) dials. The rear piers remain separate from the landmark.
+[Historic American Buildings Survey](https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca0600/ca0641/data/ca0641data.pdf)
+and [Port Commission elevations and clock dimensions](https://www.sfport.com/media/9505/download)
 
 ### Candlestick Point
 

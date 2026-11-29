@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1937205,
+  "triangles": 1937792,
   "draw_calls": 267,
   "memory_mib": 321,
   "bytes_written": 157861896,
   "overdraw": 1.633,
   "fragment_operations": 15740360453,
-  "shadow_triangles": 35925,
+  "shadow_triangles": 36629,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 4,
-      "triangles": 15956,
+      "triangles": 16308,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 17676,
+      "triangles": 18028,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 251,
-      "triangles": 1901275,
+      "triangles": 1901158,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -217,7 +217,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8006
+      "triangles": 8182
     },
     {
       "name": "bridges shadow",
@@ -232,7 +232,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 7950
+      "triangles": 8126
     },
     {
       "name": "landmark shadow",
@@ -240,7 +240,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8650
+      "triangles": 8826
     },
     {
       "name": "bridges shadow",
@@ -255,7 +255,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 9026
+      "triangles": 9202
     },
     {
       "name": "buildings",
@@ -264,7 +264,7 @@
       "texture_reads": 14,
       "coverage": 0.06,
       "work": 2009.0,
-      "triangles": 403545
+      "triangles": 403428
     },
     {
       "name": "terrain",
@@ -379,11 +379,11 @@
     }
   ],
   "buildings": {
-    "10": 6826,
+    "10": 6801,
     "11": 10792,
     "12": 76991,
     "13": 211534,
-    "14": 96797,
+    "14": 96705,
     "15": 10,
     "16": 595
   }
