@@ -46,6 +46,12 @@
 //! across an edge, across a strip narrower than the pixel, and across
 //! and along a stripe.
 //!
+//! Paint lies on pavement only: a mark is clipped to the level's
+//! triangles of pavement, so a taxiway's line drawn by the map where
+//! the lidar has grass, or a chevron past the end of a pad, is not
+//! drawn there. Where paint is cut so, its end is the pavement's edge,
+//! with no blur of its own.
+//!
 //! A vertex on an outline or a mark's side is pushed outwards by a
 //! pixel's footprint on the ground by the vertex shader, along `push`,
 //! so that the blur of the edge is drawn; each distance moves by
@@ -516,6 +522,49 @@ fn clip(poly: &[Point], a: DVec2, b: DVec2) -> Vec<Point> {
         } else if !ci && ni {
             let (uv, on) = cross();
             out.push(Point { uv, on, next: cur.next, seg: Some(segment) });
+            out.push(nxt);
+        }
+    }
+    out
+}
+
+/// Clips paint to the half-plane left of `a -> b`, as `clip` does, but
+/// for lines the piece may already lie along: a mark's side on the
+/// pavement's edge, a piece's side on a line of the lattice. A corner
+/// within a billionth of a cell of the line is inside, and a crossing is
+/// worked out from the side's own ends, so it is on the side: `clip`
+/// takes it from the segment the side was first given on, which along
+/// the line is any point of it. Pieces either side of a line have the
+/// same crossings to the last bit: the line and the side are taken with
+/// their ends in order.
+fn clip_paint(poly: &[Point], a: DVec2, b: DVec2) -> Vec<Point> {
+    let [la, lb] = ordered(a, b);
+    let line = lb - la;
+    let sign = if [la, lb] == [a, b] { 1.0 } else { -1.0 };
+    let raw = |p: DVec2| line.perp_dot(p - la);
+    let inside = |p: DVec2| sign * raw(p) >= -1e-9 * line.length();
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for n in 0..poly.len() {
+        let (cur, nxt) = (poly[n], poly[(n + 1) % poly.len()]);
+        let (ci, ni) = (inside(cur.uv), inside(nxt.uv));
+        let cross = || {
+            let [p, q] = ordered(cur.uv, nxt.uv);
+            let (sp, sq) = (raw(p), raw(q));
+            let t = if sp == sq { 0.5 } else { (sp / (sp - sq)).clamp(0.0, 1.0) };
+            let on = match cur.next {
+                On::Side(r, i) => On::Side(r, i),
+                _ => On::Inside,
+            };
+            (p + (q - p) * t, on)
+        };
+        if ci && ni {
+            out.push(nxt);
+        } else if ci && !ni {
+            let (uv, on) = cross();
+            out.push(Point { uv, on, next: On::Inside, seg: None });
+        } else if !ci && ni {
+            let (uv, on) = cross();
+            out.push(Point { uv, on, next: cur.next, seg: None });
             out.push(nxt);
         }
     }
@@ -1405,6 +1454,12 @@ fn pieces(
             }
         }
     }
+    // The triangles of pavement in each triangle of the lattice.
+    let whole = (stride * stride) as f64 / 2.0;
+    let mut paved_in: HashMap<Cell, Vec<Vec<Point>>> = HashMap::new();
+    for piece in &out {
+        paved_in.entry(piece.cell).or_default().push(piece.points.clone());
+    }
     for (m, mark) in drawn.marks.iter().enumerate() {
         let corners: Vec<Point> = (0..4).map(|i| Point { uv: to_uv(DVec2::from_array(mark.corners[i])), on: On::Corner(0, i as u32), next: On::Side(0, i as u32), seg: None }).collect();
         let fade = match next {
@@ -1412,7 +1467,22 @@ fn pieces(
             _ => 0.0,
         };
         for (cell, points) in cut(&corners, stride) {
-            out.push(Piece { cell, points, of: Source::Mark(m), kind: mark.kind, fade });
+            // Paint is only where there is pavement: the piece clipped
+            // to each triangle of pavement in its triangle of the
+            // lattice, or kept whole where that is all paved.
+            let Some(under) = paved_in.get(&cell) else { continue };
+            if under.iter().any(|t| polygon_area(t) >= whole * (1.0 - 1e-9)) {
+                out.push(Piece { cell, points, of: Source::Mark(m), kind: mark.kind, fade });
+                continue;
+            }
+            // Each is convex and anticlockwise: a triangle, or one
+            // clipped to the lattice.
+            for t in under {
+                let on = (0..t.len()).fold(points.clone(), |on, k| clip_paint(&on, t[k].uv, t[(k + 1) % t.len()].uv));
+                if on.len() >= 3 && polygon_area(&on) > 1e-12 * whole {
+                    out.push(Piece { cell, points: on, of: Source::Mark(m), kind: mark.kind, fade });
+                }
+            }
         }
     }
     // Every piece as triangles, each side of each tagged with whether it

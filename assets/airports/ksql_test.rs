@@ -65,6 +65,22 @@ fn san_carlos_runway_and_lights_reach_the_page() {
     for paint in [kind::WHITE, kind::YELLOW] {
         assert!(pavement.marks.iter().any(|m| m.kind == paint));
     }
+    // Paint is drawn on pavement only: the middle of every triangle of
+    // paint the page draws at the finest level is paved, but for a
+    // fringe's, which has no area until it is pushed out. The map's
+    // taxiway lines run onto grass the lidar has here and there.
+    let mut painted = 0;
+    for c in &paving.chunks {
+        for t in c.indices[c.paint as usize..].chunks_exact(3) {
+            let k = [t[0], t[1], t[2]].map(|i| pavement.plan_of(c.origin + glam::Vec3::from_array(c.vertices[i as usize].position).as_dvec3()));
+            if (k[1] - k[0]).perp_dot(k[2] - k[0]).abs() / 2.0 > 1e-4 {
+                let middle = (k[0] + k[1] + k[2]) / 3.0;
+                assert!(pavement.paved(middle).is_some(), "paint drawn off the pavement at {middle}");
+                painted += 1;
+            }
+        }
+    }
+    assert!(painted > 1000, "{painted} triangles of paint");
     assert_eq!(airport.aprons.len(), 8);
     for (n, apron) in airport.aprons.iter().enumerate() {
         // Sample the interior. A traced boundary can pass on either side

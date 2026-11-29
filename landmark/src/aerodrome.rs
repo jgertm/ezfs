@@ -64,7 +64,8 @@
 //!   such runways; the 50 ft is what the lidar has at Palo Alto, where
 //!   the stripes are of full width. Where the lidar has short pieces
 //!   of paint on the runway's line before the threshold, the chevrons
-//!   are put there instead: measured.
+//!   are put there instead: measured. By the rule, only as many as lie
+//!   whole on the pad, 2 m clear of its end.
 //! - Taxiway centreline: yellow, 6 in wide, along the mapped line:
 //!   paragraph 4.2.5.
 //! - Holding position, pattern A: across the taxiway at the mapped
@@ -494,7 +495,10 @@ fn end_plan(runway: &Runway, n: usize, width: f64) -> Result<EndPlan, String> {
         if chain.len() >= 2 && on_pad.iter().all(|p| p[1] - p[0] < 5.0) {
             measured(chain, "paint on the runway's line before the threshold, in the lidar, at the rule's spacing")
         } else {
-            let points = (0..).map(|n| threshold - 50.0 * FOOT - n as f64 * spacing).take_while(|at| *at > -before + 2.0).collect();
+            // Whole on the pad: an arm runs back from the point by half
+            // the runway's width and its stripe's width across it.
+            let back = half + 3.0 * FOOT * std::f64::consts::SQRT_2;
+            let points = (0..).map(|n| threshold - 50.0 * FOOT - n as f64 * spacing).take_while(|at| *at - back > -before + 2.0).collect();
             rule(points, &format!("{AC}, 2.10 and figure A-9"))
         }
     });

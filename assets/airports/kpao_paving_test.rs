@@ -143,15 +143,53 @@ fn coarser_levels_never_sink_into_the_ground_and_float_by_half_their_tolerance_a
     }
 }
 
-/// The plan area of a level's triangles of pavement, and of its paint.
-fn areas(pavement: &Pavement, level: &Paving) -> (f64, f64) {
-    let (mut paved, mut paint) = (0.0, 0.0);
+/// The plan area of a level's triangles of pavement, and of its paint,
+/// and the paint's triangles in the plan.
+fn areas(pavement: &Pavement, level: &Paving) -> (f64, f64, Vec<[DVec2; 3]>) {
+    let (mut paved, mut paint, mut painted) = (0.0, 0.0, Vec::new());
     for (corners, kind) in triangles(level) {
         let p = corners.map(|c| pavement.plan_of(c));
         let a = (p[1] - p[0]).perp_dot(p[2] - p[0]) / 2.0;
-        if kind::paved(kind) { paved += a } else { paint += a }
+        if kind::paved(kind) {
+            paved += a
+        } else {
+            paint += a;
+            painted.push(p);
+        }
     }
-    (paved, paint)
+    (paved, paint, painted)
+}
+
+/// Points spread evenly over a triangle: the middles of the 64 small
+/// triangles of its sides cut in eight.
+fn spread(t: [DVec2; 3]) -> Vec<DVec2> {
+    let mut out = Vec::new();
+    for i in 0..8 {
+        for j in 0..8 - i {
+            let at = |a: f64, b: f64| t[0] + (t[1] - t[0]) * (a / 8.0) + (t[2] - t[0]) * (b / 8.0);
+            let (i, j) = (i as f64, j as f64);
+            out.push((at(i, j) + at(i + 1.0, j) + at(i, j + 1.0)) / 3.0);
+            if i + j < 7.0 {
+                out.push((at(i + 1.0, j) + at(i + 1.0, j + 1.0) + at(i, j + 1.0)) / 3.0);
+            }
+        }
+    }
+    out
+}
+
+/// The area of the marks on what `made` paves, from points spread over
+/// each: paint is only on pavement.
+fn paint_on_pavement(made: &landmark_paving::Drawn) -> f64 {
+    let mut area = 0.0;
+    for mark in &made.marks {
+        let c = mark.corners.map(DVec2::from_array);
+        for t in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] {
+            let points = spread(t);
+            let on = points.iter().filter(|p| made.paved(**p)).count() as f64 / points.len() as f64;
+            area += (t[1] - t[0]).perp_dot(t[2] - t[0]) / 2.0 * on;
+        }
+    }
+    area
 }
 
 #[test]
@@ -160,13 +198,13 @@ fn each_level_paves_what_the_description_does_and_paints_its_marks() {
     let described: f64 = pavement.areas.iter().map(|a| a.area()).sum();
     let marks: f64 = pavement.marks.iter().map(|m| landmark::pavement::twice_area(&m.corners) / 2.0).sum();
     for (k, (level, tolerance)) in levels.iter().zip(TOLERANCES).enumerate() {
-        let (paved, paint) = areas(&pavement, level);
+        let (paved, paint, paint_triangles) = areas(&pavement, level);
         // A level that is the coarser one's mesh draws that one's
         // outline; one that is the finer one's, the finer one's.
         let source = (0..=k).find(|&j| levels[j].chunks == level.chunks).unwrap();
         let made = drawn(&pavement, TOLERANCES[source], source == 0);
         let meant: f64 = made.areas.iter().map(|a| a.area()).sum();
-        let painted: f64 = made.marks.iter().map(|m| landmark::pavement::twice_area(&m.corners) / 2.0).sum();
+        let painted = paint_on_pavement(&made);
         println!(
             "level of {tolerance} m: {} triangles, {paved:.0} m² paved of {described:.0} described ({:+.2}%), {paint:.1} m² of paint of {marks:.1}, {} marks of {}",
             level.triangles(),
@@ -177,10 +215,17 @@ fn each_level_paves_what_the_description_does_and_paints_its_marks() {
         // What the level draws, to a hundredth of a percent: the cut
         // loses nothing.
         assert!((paved / meant - 1.0).abs() < 1e-4, "level of {tolerance} m: {paved} m² of {meant}");
-        assert!((paint / painted - 1.0).abs() < 1e-4, "level of {tolerance} m: {paint} m² of paint of {painted}");
+        // The paint on the pavement, to the share points spread over
+        // each mark find it (64 to a half of a mark: a 2% estimate where
+        // a straightened outline crosses paint), and none off it.
+        assert!((paint / painted - 1.0).abs() < 0.02, "level of {tolerance} m: {paint} m² of paint of {painted}");
+        for t in paint_triangles.into_iter().filter(|t| (t[1] - t[0]).perp_dot(t[2] - t[0]).abs() / 2.0 > 1e-4) {
+            let middle = (t[0] + t[1] + t[2]) / 3.0;
+            assert!(made.paved(middle), "level of {tolerance} m: paint at {middle} is off the pavement");
+        }
     }
-    let (paved, paint) = areas(&pavement, &levels[0]);
-    assert!((paved / described - 1.0).abs() < 1e-4 && (paint / marks - 1.0).abs() < 1e-4);
+    let (paved, paint, _) = areas(&pavement, &levels[0]);
+    assert!((paved / described - 1.0).abs() < 1e-4 && paint <= marks);
 }
 
 #[test]
