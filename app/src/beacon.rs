@@ -70,18 +70,17 @@ pub fn on() -> bool {
 }
 
 /// Sends the session's next record, if there is a session.
-fn send(body: Body) {
-    let Some(window) = web_sys::window() else { return };
-    let Some(record) = SESSION.with(|s| {
+fn send(body: Body) -> Option<Record> {
+    let window = web_sys::window()?;
+    let record = SESSION.with(|s| {
         let mut s = s.borrow_mut();
         let session = s.as_mut()?;
         let record = Record { format: telemetry::FORMAT, session: session.name.clone(), started: session.started, n: session.n, time: crate::clock(&window) - session.origin, body };
         session.n += 1;
         Some(record)
-    }) else {
-        return;
-    };
+    })?;
     post(&window, &record);
+    Some(record)
 }
 
 /// Notes something that went wrong, for the next record.
@@ -267,10 +266,38 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
 /// the last.
 pub fn tick(app: &mut App, _frame: f64) {
     let Some(sender) = app.telemetry.as_ref() else { return };
-    let now = crate::clock(&app.window);
-    if now - sender.last < EVERY {
-        return;
+    if crate::clock(&app.window) - sender.last >= EVERY {
+        send_second(app);
     }
+}
+
+/// Has `window.flightsimTelemetry()` send a second's record at once,
+/// covering the time since the last, and give it back with the frames
+/// the panel's rate has counted since the page began
+/// (`{"record": .., "counted": ..}`). Called in the same task as the
+/// panel is read, nothing is drawn between: a test holds the record to
+/// what the panel shows then, and the records' frames to the page's own
+/// running count, whatever the frame rate does. Only with telemetry.
+pub fn expose(app: &crate::Shared) {
+    let send = Closure::<dyn FnMut() -> JsValue>::new({
+        let app = app.clone();
+        move || {
+            let app = &mut *app.borrow_mut();
+            let record = send_second(app);
+            let answer = serde_json::json!({"record": record, "counted": app.counted});
+            JsValue::from_str(&answer.to_string())
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimTelemetry"), send.as_ref());
+    }
+    send.forget();
+}
+
+/// Sends a second's record, covering the time since the last.
+fn send_second(app: &mut App) -> Option<Record> {
+    app.telemetry.as_ref()?;
+    let now = crate::clock(&app.window);
     // What the page shows in its status line, when it changes: the
     // errors it reports there itself.
     let status = crate::element(&app.window, "status").and_then(|e| e.text_content()).unwrap_or_default();
@@ -280,7 +307,7 @@ pub fn tick(app: &mut App, _frame: f64) {
     };
     let landmarks = app.landmarks.borrow().waited_for();
     let times = app.renderer.times_passes();
-    let Some(sender) = app.telemetry.as_mut() else { return };
+    let sender = app.telemetry.as_mut()?;
     if status != sender.status {
         if !status.is_empty() {
             say("status", status.clone());
@@ -308,5 +335,5 @@ pub fn tick(app: &mut App, _frame: f64) {
     );
     sender.last = now;
     sender.tally = Tally::default();
-    send(Body::Second(second));
+    send(Body::Second(second))
 }

@@ -139,6 +139,9 @@ struct App {
     /// finished (`animate`), not the frames drawn (`frame`).
     counts_drawn: bool,
     frames: hud::FrameCounter,
+    /// Every frame the panel's rate has counted since the page began:
+    /// what the telemetry's records add up to (`beacon::expose`).
+    counted: u64,
     /// Whether the page has been told that the picture is complete.
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
@@ -1279,6 +1282,7 @@ fn animate(app: Shared) {
             let (frames, rate) = hud::count_drawn(app.frames, drawn, called.map_or(0.0, |last| (now - last) / 1000.0));
             called = Some(now);
             app.frames = frames;
+            app.counted += u64::from(drawn);
             if let Some(rate) = rate.filter(|rate| *rate > 0.0) {
                 app.hud.set("fps", &format!("{rate:.0}"));
                 app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
@@ -2214,6 +2218,7 @@ async fn run() -> Result<(), JsValue> {
         last_frame: None,
         counts_drawn: false,
         frames: hud::FrameCounter::default(),
+        counted: 0,
         settled: false,
         completed: false,
         terrain_completed: false,
@@ -2272,6 +2277,9 @@ async fn run() -> Result<(), JsValue> {
     }
     watch_keyboard(&app);
     watch_menu(&app);
+    if app.borrow().telemetry.is_some() {
+        beacon::expose(&app);
+    }
     watch_credits(&app);
     // A page of a build since replaced reloads; with hot reload, its
     // flight carried across.

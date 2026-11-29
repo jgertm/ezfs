@@ -22,11 +22,15 @@ fn session(dir: &Path) -> Vec<Record> {
     if let Ok(out) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
         let _ = std::fs::copy(&files[0], Path::new(&out).join(files[0].file_name().expect("a name")));
     }
-    std::fs::read_to_string(&files[0])
+    // In the order the page sent them, which the server may have taken
+    // otherwise.
+    let mut records: Vec<Record> = std::fs::read_to_string(&files[0])
         .expect("the session's file")
         .lines()
         .map(|line| Record::from_json(line).unwrap_or_else(|e| panic!("{e}: {line}")))
-        .collect()
+        .collect();
+    records.sort_by_key(|r| r.n);
+    records
 }
 
 /// The stages that ended, with how long each took, ms, in order.

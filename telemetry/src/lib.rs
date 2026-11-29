@@ -20,6 +20,9 @@
 //!  "kind":"second","seconds":1.0032,"frames_drawn":9,...}
 //! ```
 //!
+//! - Lines are in the order the server took the records, which is not
+//!   always the order they were sent (two beacons in flight may arrive
+//!   either way round): `n` is the order.
 //! - `session` names the page's run: sixteen hex digits, a hash of its
 //!   start record (`session_id`), so the same start makes the same name
 //!   and nothing random is drawn. `started` is when the page began, UTC
@@ -138,7 +141,9 @@ pub fn next_mark(mark: &str) -> Option<&'static str> {
 /// whether it failed. `Ok(None)` for a start that settled.
 pub fn stopped(records: &[Record]) -> Result<Option<String>, String> {
     let mut open: Vec<&str> = Vec::new();
-    for record in records {
+    let mut ordered: Vec<&Record> = records.iter().collect();
+    ordered.sort_by_key(|r| r.n);
+    for record in ordered {
         match &record.body {
             Body::Stage(stage) => match stage.phase {
                 Phase::Began => open.push(&stage.name),

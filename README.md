@@ -1463,7 +1463,9 @@ it runs, about every second; the panel at the top right says
   (`--telemetry-dir` elsewhere): the session named by a hash of its
   start record, nothing random. A session's file stops at 50 MB; a new
   session removes the oldest beyond twenty. The server prints a line a
-  second for each session streaming.
+  second for each session streaming. Lines are in the order the records
+  came, which two beacons in flight may swap: a record's `n` is the
+  order it was sent in, and the reader orders by it.
 - **Read** with `bazelisk run //tools/telemetry -- --last` (the last
   session's start as a timeline, where it got to, and a line a second)
   or `--summary` (where the start got to, the slowest pipelines,
@@ -1472,7 +1474,13 @@ it runs, about every second; the panel at the top right says
 
 `//app:telemetry_test` opens the page on the GPU worker without the
 setting, and nothing is posted, and with it, and holds the server's
-file to what the page shows. `//app:starting_test` holds the start's
+file to what the page shows: in one task of the page it reads the panel
+and has a record sent at once (`window.flightsimTelemetry()`, there
+only with the setting), and holds the record's draws and triangles to
+the panel's, and the frames drawn in all the records to the frames the
+panel's rate counted, all told; a rate over a half second and one over
+a second are not the same window, and a page whose rate swings, on a
+shared GPU, fails any comparison of them. `//app:starting_test` holds the start's
 timeline to its stages, in order, to `settled`; and with
 `break-shader=terrain`, a shader that does not compile, holds the start
 to failing at that pipeline, sent and shown as the fatal status.

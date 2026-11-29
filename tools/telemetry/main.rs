@@ -44,11 +44,13 @@ fn newest(dir: &PathBuf) -> Result<PathBuf, String> {
     files.pop().ok_or(format!("{}: no telemetry yet", dir.display()))
 }
 
-/// A session's records, in the order they were kept; a line that is not
+/// A session's records, in the order they were sent; a line that is not
 /// a record is said and skipped.
 fn read(file: &PathBuf) -> Result<Vec<Record>, String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    Ok(text
+    // In the order the page sent them, which the server may have taken
+    // otherwise.
+    let mut records: Vec<Record> = text
         .lines()
         .enumerate()
         .filter_map(|(n, line)| match Record::from_json(line) {
@@ -58,7 +60,9 @@ fn read(file: &PathBuf) -> Result<Vec<Record>, String> {
                 None
             }
         })
-        .collect())
+        .collect();
+    records.sort_by_key(|r| r.n);
+    Ok(records)
 }
 
 fn rate(n: u32, s: &Second) -> f64 {

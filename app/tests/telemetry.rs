@@ -15,7 +15,9 @@ use browser::Chrome;
 use page::{number, text};
 use telemetry::{Body, Record};
 
-/// The records of every session in `dir`, file by file.
+/// The records of every session in `dir`, file by file, each in the
+/// order the page sent them (`n`): the server keeps them in the order
+/// they came, and two beacons in flight may come either way round.
 fn sessions(dir: &Path) -> Vec<Vec<Record>> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
     files.sort();
@@ -26,7 +28,11 @@ fn sessions(dir: &Path) -> Vec<Vec<Record>> {
                 .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
                 .lines()
                 .map(|line| Record::from_json(line).unwrap_or_else(|e| panic!("{}: {e}: {line}", file.display())))
-                .collect()
+                .collect::<Vec<Record>>()
+        })
+        .map(|mut records| {
+            records.sort_by_key(|r| r.n);
+            records
         })
         .collect()
 }
@@ -65,10 +71,16 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     assert_eq!(text(chrome, "telemetry")?, "telemetry");
     chrome.wait_for("document.getElementById('fps').textContent !== '–'", Duration::from_secs(30))?;
     run(chrome, 4.5)?;
-    // What the page shows now, and the record of the second it is in
-    // (the server has it a moment later).
-    let shown = (number(chrome, "Number(document.getElementById('fps').textContent)")?, text(chrome, "draws")?, text(chrome, "triangles")?);
-    let when = number(chrome, "Date.now()")?;
+    // What the panel shows now and a record sent now, in one task of
+    // the page, with no frame between them (`beacon::expose`); the
+    // server has the record a moment later.
+    let now = chrome.evaluate(
+        "(() => { const panel = ['draws', 'triangles'].map(id => document.getElementById(id).textContent); \
+         return [panel, JSON.parse(window.flightsimTelemetry())]; })()",
+    )?;
+    let (panel, sent) = (&now[0], &now[1]);
+    let sent_record: Record = serde_json::from_value(sent["record"].clone()).expect("the record sent");
+    let counted = sent["counted"].as_u64().expect("the frames the panel counted");
     run(chrome, 1.5)?;
     let sessions = sessions(&dir);
     // The session's file, kept with the test's outputs to read
@@ -90,7 +102,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     assert!(start.canvas[0] > 0 && start.device_pixel_ratio > 0.0);
     assert_eq!(start.build["hot_reload"], serde_json::Value::Bool(false), "{}", start.build);
     for (n, record) in records.iter().enumerate() {
-        assert_eq!(record.n, n as u64, "records in order");
+        assert_eq!(record.n, n as u64, "every record, once");
         assert_eq!(record.session, records[0].session);
     }
     let seconds: Vec<&telemetry::Second> = records.iter().filter_map(|r| if let Body::Second(s) = &r.body { Some(s) } else { None }).collect();
@@ -105,7 +117,8 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
             Body::Start(_) => since = Some(record.time),
             Body::Second(s) => {
                 let last = since.expect("a second before the start record");
-                assert!(s.seconds >= 0.99, "a record of {} s", s.seconds);
+                // The record sent on demand covers what time there was.
+                assert!(s.seconds >= 0.99 || record.n == sent_record.n, "a record of {} s", s.seconds);
                 assert!((s.seconds * 1000.0 - (record.time - last)).abs() < 5.0, "{} s, and {} ms since the last", s.seconds, record.time - last);
                 since = Some(record.time);
             }
@@ -132,7 +145,9 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
         assert!((sum - s.laps["total"]).abs() < 0.01 * s.laps.len() as f64, "{:?}", s.laps);
         // The camera stands at Palo Alto's runway.
         assert!((s.camera[0] - 37.46).abs() < 0.01 && (s.camera[1] + 122.115).abs() < 0.01, "{:?}", s.camera);
-        assert!(s.sim_rate > 0.0 && s.sim_rate < 1.1, "{}", s.sim_rate);
+        // A second whose one frame was the page's first has no time
+        // between frames to rate the simulation by.
+        assert!(s.sim_rate < 1.1 && (s.sim_rate > 0.0 || s.frames_rendered < 2), "{s:?}");
         assert!(s.messages.is_empty(), "{:?}", s.messages);
         // The delay from submission to work done, of a frame that was
         // drawn; and on the worker's GPU, which draws this in a few
@@ -151,21 +166,22 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     assert!(start.timestamp_query, "the worker's Chrome measures the GPU's time");
     let gpu = seconds.iter().rev().find_map(|s| s.gpu.as_ref()).expect("the GPU's time in a second");
     assert!(gpu.contains_key("scene") && gpu["frame"] > 0.0, "{gpu:?}");
-    // The second the page's panel was read in, against what it showed:
-    // its frame rate, over the half second before, and its counts of
-    // the last frame drawn. Records are timed on the page's clock from
-    // its start, `started` on the wall clock.
-    let read = records
+    // The record sent as the panel was read, as the server kept it, and
+    // against the panel: the counts of the same last frame drawn.
+    let kept = records.iter().find(|r| r.n == sent_record.n).expect("the record sent on demand, kept");
+    assert_eq!(*kept, sent_record);
+    let Body::Second(read) = &kept.body else { panic!("not a second's record: {kept:?}") };
+    assert_eq!(read.draws.to_string(), panel[0], "draws");
+    assert_eq!(format!("{:.0}", read.triangles as f64 / 1000.0), panel[1], "thousands of triangles");
+    // The frames the records counted, every second's up to it, are the
+    // frames the panel's rate counted, all told, whatever the rate did
+    // from second to second: one count, the same frames.
+    let recorded: u64 = records
         .iter()
-        .find_map(|r| match &r.body {
-            Body::Second(s) if r.started + r.time >= when && r.started + r.time - s.seconds * 1000.0 <= when => Some(s),
-            _ => None,
-        })
-        .expect("a record of the second the panel was read in");
-    let rate = read.frames_drawn as f64 / read.seconds;
-    assert!((rate - shown.0).abs() <= 0.5 * shown.0.max(rate) + 5.0, "{rate:.1} frames a second recorded, {} shown", shown.0);
-    assert_eq!(read.draws.to_string(), shown.1, "draws");
-    assert_eq!(format!("{:.0}", read.triangles as f64 / 1000.0), shown.2, "thousands of triangles");
+        .filter(|r| r.n <= kept.n)
+        .filter_map(|r| if let Body::Second(s) = &r.body { Some(u64::from(s.frames_drawn)) } else { None })
+        .sum();
+    assert_eq!(recorded, counted, "frames drawn in the records, and counted for the panel");
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
