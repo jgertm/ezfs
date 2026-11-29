@@ -10,7 +10,7 @@ use std::fs;
 fn data(name: &str) -> Value {
     serde_json::from_slice(&fs::read(format!("assets/landmarks/{name}")).unwrap()).unwrap()
 }
-fn delivered(id: &str, finish: u8) -> Value {
+fn delivered(id: &str, level_finishes: &[&[u8]]) -> Value {
     let s = data(&format!("{id}.survey.json"));
     let owned = data(&format!("{id}.ownership.json"));
     for way in s["osm_ways"].as_array().unwrap() {
@@ -24,21 +24,30 @@ fn delivered(id: &str, finish: u8) -> Value {
         .find(|e| s["name"] == e.name)
         .unwrap();
     assert!(entry.thickness > 0.);
+    assert!(entry.levels.len() >= level_finishes.len());
     for (i, level) in entry.levels.iter().enumerate() {
         let mesh = PlacedLevel::decode(&fs::read(&level.path).unwrap())
             .unwrap()
             .model
             .mesh();
         assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
-        if i == 0 {
-            assert!(mesh.vertices.iter().any(|v| v.material == finish));
+        if let Some(finishes) = level_finishes.get(i) {
+            for &finish in *finishes {
+                assert!(
+                    mesh.vertices.iter().any(|v| v.material == finish),
+                    "{id} level {i} lacks material {finish}"
+                );
+            }
         }
     }
     s
 }
 #[test]
 fn reflector() {
-    let s = delivered("dish", material::CANOPY_METAL);
+    // Close up the open wire grid resolves. Both coarser levels replace it
+    // with the reflector skin, whose face and back are different finishes.
+    let skin: &[u8] = &[material::CANOPY_METAL, material::GALVANIZED_STEEL];
+    let s = delivered("dish", &[&[material::PAINTED_METAL], skin, skin]);
     // SRI, “The Dish and its long history”, describes the 150-foot reflector.
     // The envelope of 48 rim sectors is sampled at 0.45 m on each side.
     let d = s["measurements"][0]["diameter"].as_f64().unwrap();
@@ -49,7 +58,7 @@ fn reflector() {
 }
 #[test]
 fn downtown_towers() {
-    let s = delivered("pa_towers", material::OFFICE_STRIP);
+    let s = delivered("pa_towers", &[&[material::OFFICE_STRIP]]);
     let m = &s["measurements"];
     let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
     // FAA DOF 06-002202, verified, 241 ft AGL; horizontal code 1 (20 ft)
@@ -89,7 +98,7 @@ fn downtown_towers() {
 }
 #[test]
 fn waterfront_hall() {
-    let s = delivered("ferry", material::FLOODLIT_CONCRETE);
+    let s = delivered("ferry", &[&[material::FLOODLIT_CONCRETE]]);
     let m = &s["measurements"][0];
     // HABS CAL-1910, p. 6. https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca0600/ca0641/data/ca0641data.pdf
     assert!((m["hall_length"].as_f64().unwrap() - 660. * 0.3048).abs() < 1.);
@@ -123,7 +132,7 @@ fn waterfront_hall() {
 }
 #[test]
 fn county_wings() {
-    let s = delivered("marin_civic", material::SKY_BLUE_ROOF);
+    let s = delivered("marin_civic", &[&[material::SKY_BLUE_ROOF]]);
     let m = &s["measurements"][0];
     // County architectural history: 80-foot dome, 172-foot spire.
     // Compare the mapped tip to the county dimension independently. The
