@@ -131,6 +131,14 @@ impl Lattice<'_> {
 
     /// The tile a cell of the lattice whose south-west corner is `c` is
     /// in, and where the lattice's origin is in that tile's units.
+    /// The chunk a corner of the lattice is in: its tile, and which block
+    /// of it (`BLOCK`).
+    fn chunk_of(&self, c: (i64, i64)) -> (TileId, u32) {
+        let (tile, offset) = self.tile_of(c);
+        let (i, j) = ((c.0 as f64 + offset.x) as u32 / BLOCK, (c.1 as f64 + offset.y) as u32 / BLOCK);
+        (tile, i + j * BLOCKS)
+    }
+
     fn tile_of(&self, c: (i64, i64)) -> (TileId, DVec2) {
         let (x, y) = (c.0.div_euclid(256), c.1.div_euclid(256));
         (self.tile_id(x, y), DVec2::new(-256.0 * x as f64, -256.0 * y as f64))
@@ -824,6 +832,8 @@ impl PavedIndex {
 #[derive(Clone)]
 struct Piece {
     cell: Cell,
+    /// The lattice it is cut along, in cells of the finest: its cell's.
+    stride: i64,
     points: Vec<Point>,
     /// The area or mark it is of, and its kind.
     of: Source,
@@ -941,33 +951,49 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         // are one file (`modeller airport`).
         // The coarsest lattice that holds it, which the level is then
         // cut along, as it was found: no second search.
-        let mut found = None;
-        let same_as_finer = k > 0 && {
-            let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
-            // The coarsest of the strides from 2 to `COARSEST_STRIDE` that
-            // holds the level, from the finest outwards, stopping at the
-            // first that does not: a lattice twice as coarse strays as far
-            // from the ground or further, as the ground goes, so what does
-            // not hold at one stride holds at no coarser one. A level only
-            // the finest lattice holds, which at a large airport is most
-            // of the work, is so found with one cut; the coarse cuts tried
-            // on the way out are the cheap ones.
-            let mut stride = 2;
-            while stride <= COARSEST_STRIDE {
-                let pieces = pieces(&levels[k], levels.get(k + 1), gone_at, &rings_of(&levels[k]), stride, &to_uv, &to_plan, &triangulations)?;
-                let (lifts, error) = lift(&lattice, &pieces, stride);
-                if error > tolerance / 2.0 {
-                    break;
-                }
-                found = Some((stride, pieces, lifts, error));
-                stride *= 2;
+        // Each stride tried, from 2 to `COARSEST_STRIDE`: the level cut
+        // along it, its corners' lifts, and how far it strays from the
+        // finest ground in each chunk. A chunk is cut along the coarsest
+        // stride that holds it to half the tolerance, and every finer one
+        // does: a lattice twice as coarse strays as far or further, as
+        // the ground goes. So a seawall at one edge of an airport holds
+        // the chunks it is in to a fine lattice, and the rest of the
+        // level is as coarse as its own ground allows. The search stops
+        // at the first stride that holds no chunk.
+        let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
+        let mut tried: Vec<(i64, Vec<Piece>, HashMap<(i64, i64), f64>, HashMap<(TileId, u32), f64>)> = Vec::new();
+        // The finest level is the finest ground itself: no coarser lattice
+        // is tried for it.
+        let mut stride = if k == 0 { COARSEST_STRIDE * 2 } else { 2 };
+        while stride <= COARSEST_STRIDE {
+            let pieces = pieces(&levels[k], levels.get(k + 1), gone_at, &rings_of(&levels[k]), stride, &to_uv, &to_plan, &triangulations)?;
+            let (lifts, errors) = lift(&lattice, &pieces, stride);
+            let mut by_chunk: HashMap<(TileId, u32), f64> = HashMap::new();
+            for (cell, error) in errors {
+                let e = by_chunk.entry(lattice.chunk_of(cell.corners(stride)[0])).or_insert(0.0);
+                *e = e.max(error);
             }
-            found.is_none() && levels[k] == levels[k - 1]
-        };
+            if !by_chunk.values().any(|&e| e <= tolerance / 2.0) {
+                break;
+            }
+            tried.push((stride, pieces, lifts, by_chunk));
+            stride *= 2;
+        }
+        // Each chunk's stride, as an index into `tried`: absent for the
+        // finest.
+        let mut chosen: HashMap<(TileId, u32), usize> = HashMap::new();
+        if let Some((_, _, _, first)) = tried.first() {
+            for &chunk in first.keys() {
+                let held = tried.iter().take_while(|t| t.3.get(&chunk).is_none_or(|&e| e <= tolerance / 2.0)).count();
+                if held > 0 {
+                    chosen.insert(chunk, held - 1);
+                }
+            }
+        }
+        let same_as_finer = k > 0 && chosen.is_empty() && levels[k] == levels[k - 1];
         laps::lap("paving: whether a coarser lattice holds the level");
         let drawn = &levels[k];
         let next = levels.get(k + 1);
-        let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
         let rings: Vec<Vec<[f64; 2]>> = drawn.areas.iter().flat_map(|a| a.rings().into_iter().cloned()).collect();
         let sides = Sides::new(&rings);
         // The ring each area's first ring is, in `sides`.
@@ -982,20 +1008,40 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         // ground by no more than half the tolerance, once lifted: the one
         // found above, or, for the finest level and one no coarser lattice
         // holds, the finest.
-        let (stride, pieces, lifts, error) = match found {
-            Some(found) => found,
-            None => {
-                // At the finest lattice: the finer level's cut, when this
-                // level is the finer one, faded for its own next level, or
-                // its own.
-                let cut = match finest_cut.take() {
-                    Some(cut) if same_as_finer => cut,
-                    _ => cut_polygons(drawn, &ring_of_area, 1, &to_uv, &triangulations)?,
-                };
-                finest_cut = Some(cut.clone());
-                (1, fanned(faded(cut, drawn, next, gone_at, &to_plan)), HashMap::new(), 0.0)
-            }
+        // The finest lattice, for the chunks no coarser one holds: the
+        // finer level's cut, when this level is the finer one, faded for
+        // its own next level, or its own.
+        let all_coarse = tried.first().is_some_and(|(_, _, _, first)| first.keys().all(|c| chosen.contains_key(c)));
+        let finest_pieces: Vec<Piece> = if all_coarse {
+            Vec::new()
+        } else {
+            let cut = match finest_cut.take() {
+                Some(cut) if same_as_finer => cut,
+                _ => cut_polygons(drawn, &ring_of_area, 1, &to_uv, &triangulations)?,
+            };
+            finest_cut = Some(cut.clone());
+            fanned(faded(cut, drawn, next, gone_at, &to_plan))
         };
+        let mut error = 0.0f64;
+        let mut lifts_at: HashMap<i64, HashMap<(i64, i64), f64>> = HashMap::new();
+        let mut pieces: Vec<Piece> = finest_pieces.into_iter().filter(|p| !chosen.contains_key(&lattice.chunk_of(p.cell.corners(1)[0]))).collect();
+        let mut strides_used: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        for (n, (stride, cut, lifts, by_chunk)) in tried.into_iter().enumerate() {
+            let mine: Vec<Piece> = cut.into_iter().filter(|p| chosen.get(&lattice.chunk_of(p.cell.corners(stride)[0])) == Some(&n)).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            for (chunk, e) in &by_chunk {
+                if chosen.get(chunk) == Some(&n) {
+                    error = error.max(*e);
+                }
+            }
+            *strides_used.entry(stride).or_insert(0) += chosen.values().filter(|&&c| c == n).count();
+            pieces.extend(mine);
+            lifts_at.insert(stride, lifts);
+        }
+        let finest_chunks = pieces.iter().filter(|p| p.stride == 1).map(|p| lattice.chunk_of(p.cell.corners(1)[0])).collect::<std::collections::HashSet<_>>().len();
+        eprintln!("pavement at {tolerance} m: chunks by stride: {finest_chunks} at 1, {strides_used:?}");
         laps::lap("paving: cut, and lifted at each stride tried");
         let mut pieces = mended(pieces);
         laps::lap("paving: mended");
@@ -1014,10 +1060,11 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         }
         laps::lap("paving: cut along the lattice");
 
-        let height = |uv: DVec2, cell: Cell| -> f64 {
+        let height = |uv: DVec2, cell: Cell, stride: i64| -> f64 {
             if stride == 1 {
                 return lattice.height(uv);
             }
+            let lifts = &lifts_at[&stride];
             let [c0, ..] = cell.corners(stride);
             let s = stride as f64;
             let f = (uv - DVec2::new(c0.0 as f64, c0.1 as f64)) / s;
@@ -1052,7 +1099,7 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         // own triangles are never stretched: one that touches the outline
         // at a corner alone would be stretched into the grass whole.
         let made: Vec<Vec<Vec<Placed>>> = laps::parallel::map(&pieces, |n, piece| {
-            let [c0, ..] = piece.cell.corners(stride);
+            let [c0, ..] = piece.cell.corners(piece.stride);
             let (tile, shift) = lattice.tile_of(c0);
             let normals = &normals[&tile];
             let local_of = |uv: DVec2| uv + shift;
@@ -1061,7 +1108,7 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
             let vertex = |p: &Point, pushed: bool| {
                     let uv = p.uv;
                     let (lat, lon) = lattice.degrees(uv);
-                    let h = height(uv, piece.cell);
+                    let h = height(uv, piece.cell, piece.stride);
                     let ecef = geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, h));
                     let at = plan_of(uv);
                     let local = local_of(uv);
@@ -1150,10 +1197,7 @@ fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: O
         // on its own pieces alone.
         let mut by_tile: HashMap<(TileId, u32), Vec<usize>> = HashMap::new();
         for (n, piece) in pieces.iter().enumerate() {
-            let [c0, ..] = piece.cell.corners(stride);
-            let (tile, offset) = lattice.tile_of(c0);
-            let (i, j) = ((c0.0 as f64 + offset.x) as u32 / BLOCK, (c0.1 as f64 + offset.y) as u32 / BLOCK);
-            by_tile.entry((tile, i + j * BLOCKS)).or_default().push(n);
+            by_tile.entry(lattice.chunk_of(piece.cell.corners(piece.stride)[0])).or_default().push(n);
         }
         let mut tiles: Vec<(TileId, u32)> = by_tile.keys().copied().collect();
         tiles.sort();
@@ -1314,7 +1358,7 @@ fn mended(mut pieces: Vec<Piece>) -> Vec<Piece> {
             let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
             let points = vec![a, Point { next: On::Inside, ..b }, middle];
             if polygon_area(&points) > 1e-10 {
-                out.push(Piece { cell: piece.cell, points, of: piece.of, kind: piece.kind, fade: piece.fade });
+                out.push(Piece { cell: piece.cell, stride: piece.stride, points, of: piece.of, kind: piece.kind, fade: piece.fade });
             }
         }
     }
@@ -1502,7 +1546,7 @@ fn cut_polygons(
             // lattice, or kept whole where that is all paved.
             let Some(under) = paved_in.get(&cell) else { continue };
             if under.iter().any(|t| polygon_area(t) >= whole * (1.0 - 1e-9)) {
-                out.push(Piece { cell, points, of: Source::Mark(m), kind: mark.kind, fade });
+                out.push(Piece { cell, stride, points, of: Source::Mark(m), kind: mark.kind, fade });
                 continue;
             }
             // Each is convex and anticlockwise: a triangle, or one
@@ -1510,7 +1554,7 @@ fn cut_polygons(
             for t in under {
                 let on = (0..t.len()).fold(points.clone(), |on, k| clip_paint(&on, t[k].uv, t[(k + 1) % t.len()].uv));
                 if on.len() >= 3 && polygon_area(&on) > 1e-12 * whole {
-                    out.push(Piece { cell, points: on, of: Source::Mark(m), kind: mark.kind, fade });
+                    out.push(Piece { cell, stride, points: on, of: Source::Mark(m), kind: mark.kind, fade });
                 }
             }
         }
@@ -1536,7 +1580,7 @@ fn fanned(out: Vec<Piece>) -> Vec<Piece> {
                         b,
                         Point { next: if k + 1 == n - 1 { c.next } else { On::Inside }, ..c },
                     ];
-                    Piece { cell: piece.cell, points, of: piece.of, kind: piece.kind, fade: piece.fade }
+                    Piece { cell: piece.cell, stride: piece.stride, points, of: piece.of, kind: piece.kind, fade: piece.fade }
                 })
                 .filter(|t| polygon_area(&t.points) > 1e-10)
                 .collect::<Vec<_>>()
@@ -1663,7 +1707,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
                 let x = (ca as f64 + if upper { 1.0 / 3.0 } else { 2.0 / 3.0 }) * s;
                 if crossings.partition_point(|&c| c < x) % 2 == 1 {
                     let points = cell.corners(stride).map(|(u, v)| Point { uv: DVec2::new(u as f64, v as f64), on: On::Inside, next: On::Inside, seg: None }).to_vec();
-                    out.push(Piece { cell, points, of: Source::Area, kind: area.kind, fade: 0.0 });
+                    out.push(Piece { cell, stride, points, of: Source::Area, kind: area.kind, fade: 0.0 });
                 }
             }
         }
@@ -1709,7 +1753,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
         match made {
             Ok(made) => {
                 for points in made {
-                    out.push(Piece { cell: *cell, points, of: Source::Area, kind: area.kind, fade: 0.0 });
+                    out.push(Piece { cell: *cell, stride, points, of: Source::Area, kind: area.kind, fade: 0.0 });
                 }
             }
             Err(wanted) => {
@@ -1798,7 +1842,7 @@ fn area_pieces(area: &Area, first_ring: u32, stride: i64, to_uv: &(dyn Fn(DVec2)
                 return Err(format!("the pavement in a triangle of the lattice, {cell:?}, comes to {made} square cells of {}", failed[&cell]));
             }
             for points in pieces {
-                out.push(Piece { cell, points, of: Source::Area, kind: area.kind, fade: 0.0 });
+                out.push(Piece { cell, stride, points, of: Source::Area, kind: area.kind, fade: 0.0 });
             }
         }
         eprintln!("{} triangles of the lattice cut from the area's triangles", failed.len());
@@ -1856,7 +1900,7 @@ fn triangulated(outline: &[Point], holes: &[&Vec<Point>]) -> Option<Vec<Vec<Poin
 /// How far to lift each corner of a lattice of `stride` cells for no
 /// triangle with pieces in it to be below the finest ground, and how far
 /// above it any is then at most.
-fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64), f64>, f64) {
+fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64), f64>, Vec<(Cell, f64)>) {
     let mut cells: Vec<Cell> = pieces.iter().map(|p| p.cell).collect();
     cells.sort_by_key(|c| (c.a, c.b, c.upper));
     cells.dedup();
@@ -1907,12 +1951,12 @@ fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64)
     }
     // Above the ground, once lifted: the most a corner is lifted less
     // the least the ground is below the plane.
-    let error = cells
+    let errors = cells
         .iter()
         .zip(&below)
-        .map(|(cell, (_, least))| cell.corners(stride).iter().map(|c| lifts[c]).fold(0.0, f64::max) - least.min(0.0))
-        .fold(0.0, f64::max);
-    (lifts, error)
+        .map(|(cell, (_, least))| (*cell, cell.corners(stride).iter().map(|c| lifts[c]).fold(0.0, f64::max) - least.min(0.0)))
+        .collect();
+    (lifts, errors)
 }
 
 #[cfg(test)]

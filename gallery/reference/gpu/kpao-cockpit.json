@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2141790,
+  "triangles": 2140994,
   "draw_calls": 226,
   "memory_mib": 292,
   "bytes_written": 157872648,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 209,
-      "triangles": 2030356,
+      "triangles": 2029560,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -294,7 +294,7 @@
       "texture_reads": 12,
       "coverage": 0.623,
       "work": 2692.0,
-      "triangles": 107207
+      "triangles": 106411
     },
     {
       "name": "aircraft",
