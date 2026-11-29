@@ -578,6 +578,10 @@ fn slice_distance(start: f32, slice: f32) -> f32 {
 // The haze between the camera and a point `distance` metres away along
 // the ray `dir` through the pixel `pixel`.
 fn haze(pixel: vec2f, dir: vec3f, distance: f32) -> Haze {
+    // No aerial perspective (`Tuning::no_aerial`): the air is not read.
+    if tuned(TUNED_NO_AERIAL) {
+        return Haze(vec3f(0.0), vec3f(1.0));
+    }
     let uv = clamp(pixel / frame.viewport.xy, vec2f(0.0), vec2f(1.0));
     // The inverse of slice_distance.
     let w = sqrt(max(distance - haze_start(dir), 0.0) * frame.aerial.y) * AERIAL_SIZE - 0.5;

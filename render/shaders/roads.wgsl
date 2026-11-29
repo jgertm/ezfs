@@ -485,6 +485,10 @@ fn road_paint_colour(paint: u32) -> vec3f {
 fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night: bool, distance: f32) -> Ground {
     let nothing = Road(0.0, Surface(vec3f(0.0), 0.0, 0.85, 0.04));
     var out = Ground(nothing, 0.0, 0.0);
+    // No roads at all (`Tuning::roads_off`).
+    if tuned(TUNED_ROADS_OFF) {
+        return out;
+    }
     let spacing = metres.y;
     let dx = dqdx * metres;
     let dy = dqdy * metres;
@@ -505,7 +509,11 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     // Segments are listed for pixels up to four samples across
     // (`road::grid::REACH`); from 1.4 samples on the longer side the
     // far field takes over, and has it all by 2.8.
-    let far = smoothstep(1.4 * spacing, 2.8 * spacing, longest);
+    var far = smoothstep(1.4 * spacing, 2.8 * spacing, longest);
+    // Only the far field (`Tuning::far_roads`): no segment is looked at.
+    if tuned(TUNED_ROADS_FAR) {
+        far = 1.0;
+    }
     // The cells are looked up where the fragment is, held to the tile: a
     // fragment on the edge of a triangle at the tile's edge is shaded
     // where its pixel's middle is, which may be a hair outside, and is
@@ -673,7 +681,11 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
         return vec2f(0.0, road_land_light(q, longest, spacing, 0.0, distance));
     }
     let reach = 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
-    let far = smoothstep(1.4 * spacing, 2.8 * spacing, longest);
+    var far = smoothstep(1.4 * spacing, 2.8 * spacing, longest);
+    // Only the far field (`Tuning::far_roads`): no segment is looked at.
+    if tuned(TUNED_ROADS_FAR) {
+        far = 1.0;
+    }
     let held = clamp(q, vec2f(0.0), vec2f(ROAD_SIDE - 1e-3));
     var near_street = vec2f(0.0);
     if far < 1.0 {

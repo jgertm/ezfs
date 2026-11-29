@@ -190,6 +190,12 @@ fn fs(in: VsOut) -> FsOut {
     let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
     let to_eye = normalize(-in.position);
+    // Shaded down to a flat colour (`Tuning::terrain_flat`), its haze
+    // still on it: what the terrain's own shading costs.
+    if tuned(TUNED_TERRAIN_FLAT) {
+        let flat = vec3f(0.08, 0.12, 0.05) * dot(in.sun, vec3f(0.2126, 0.7152, 0.0722)) / PI;
+        return fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
+    }
 
     let normal = normalize(in.normal);
     let steepness = 1.0 - dot(normal, up);

@@ -97,6 +97,75 @@ pub enum PaintShown {
     Black,
 }
 
+/// What a page may switch off to find where a GPU's time goes, on a
+/// machine of its own (app/src/start.rs: `a2c`, `roads`, `terrain`,
+/// `shadows`, `aerial`, `pavement`, `landmarks`, `decks`, `lights`).
+/// The shaders' are bits in the frame's `viewport.w` (`tuned`,
+/// common.wgsl), so that no shader is built again for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tuning {
+    /// The buildings' cover as samples (`Draw::Buildings`): off, they
+    /// are drawn solid, a building thinner than a pixel or fading
+    /// whole.
+    pub coverage: bool,
+    /// No roads on the terrain and the pavement at all; or only their far
+    /// field, no fragment looking at the segments of its cell.
+    pub roads_off: bool,
+    pub far_roads: bool,
+    /// The terrain shaded a flat colour, its haze still on it.
+    pub terrain_flat: bool,
+    /// No shadow looked up anywhere in the scene: the hills', the
+    /// aircraft's, the landmarks', the clouds'.
+    pub no_shadows: bool,
+    /// No aerial perspective looked up.
+    pub no_aerial: bool,
+    /// Draws left out of the scene pass: the airports' pavement, the
+    /// landmarks, the decks of the bridges, the lights and their glare.
+    pub no_pavement: bool,
+    pub no_landmarks: bool,
+    pub no_decks: bool,
+    pub no_lights: bool,
+}
+
+impl Default for Tuning {
+    fn default() -> Tuning {
+        Tuning {
+            coverage: true,
+            roads_off: false,
+            far_roads: false,
+            terrain_flat: false,
+            no_shadows: false,
+            no_aerial: false,
+            no_pavement: false,
+            no_landmarks: false,
+            no_decks: false,
+            no_lights: false,
+        }
+    }
+}
+
+impl Tuning {
+    /// The shaders' bits: `TUNED_*` in common.wgsl.
+    fn bits(&self) -> u32 {
+        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial]
+            .iter()
+            .enumerate()
+            .map(|(n, &on)| u32::from(on) << n)
+            .sum()
+    }
+
+    /// Whether `draw` is left out.
+    fn leaves_out(&self, draw: Draw) -> bool {
+        match draw {
+            Draw::Pavement => self.no_pavement,
+            Draw::Landmark => self.no_landmarks,
+            Draw::Bridges => self.no_decks,
+            Draw::Lights | Draw::GlareSplat => self.no_lights,
+            _ => false,
+        }
+    }
+}
+
 impl PaintShown {
     fn defines(self) -> &'static [&'static str] {
         match self {
@@ -1738,6 +1807,7 @@ fn pipelines(
     draws: &[Draw],
     counting: bool,
     paint: PaintShown,
+    tuning: Tuning,
 ) -> Result<Pipelines, String> {
     let mut built = HashMap::new();
     for &draw in draws {
@@ -1916,7 +1986,7 @@ fn pipelines(
             multisample: wgpu::MultisampleState {
                 count: target_format(first, surface).1,
                 // The buildings' cover, as samples (`Draw::Buildings`).
-                alpha_to_coverage_enabled: draw == Draw::Buildings && !counting && target_format(first, surface).1 > 1,
+                alpha_to_coverage_enabled: draw == Draw::Buildings && !counting && tuning.coverage && target_format(first, surface).1 > 1,
                 ..Default::default()
             },
             fragment: (!targets.is_empty()).then(|| wgpu::FragmentState {
@@ -3219,6 +3289,7 @@ pub struct Renderer {
     shaders: Shaders,
     /// How the paint is drawn (`show_paint_cover`).
     paint_cover: PaintShown,
+    tuning: Tuning,
     /// None where the GPU's clock cannot be read.
     timing: Option<Timing>,
     counting: Counting,
@@ -3450,7 +3521,7 @@ impl Renderer {
             })
             .collect();
 
-        let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false, PaintShown::Lit)?;
+        let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false, PaintShown::Lit, Tuning::default())?;
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3535,6 +3606,7 @@ impl Renderer {
             aircraft,
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
+            tuning: Tuning::default(),
             field: FieldFrame::default(),
             timing,
             clock: None,
@@ -3657,6 +3729,13 @@ impl Renderer {
     /// lit: for a test that reads it back (`PAINT_COVER` in
     /// pavement.wgsl) and holds it to the geometry; or, `Black`, the
     /// paint black too, the same picture without it, to take away.
+    /// Switches off what `tuning` says, to find where a GPU's time goes.
+    pub fn set_tuning(&mut self, tuning: Tuning) -> Result<(), String> {
+        self.tuning = tuning;
+        let shaders = self.shaders.clone();
+        self.set_shaders(&shaders)
+    }
+
     pub fn show_paint_cover(&mut self, shown: PaintShown) -> Result<(), String> {
         self.paint_cover = shown;
         let shaders = self.shaders.clone();
@@ -3665,7 +3744,7 @@ impl Renderer {
 
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
-        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover)?;
+        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover, self.tuning)?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.precompute();
@@ -3857,7 +3936,7 @@ impl Renderer {
         if self.counting.pipelines.is_none() {
             let draws = counted_pass().draws;
             self.counting.pipelines =
-                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true, self.paint_cover)?);
+                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true, self.paint_cover, self.tuning)?);
         }
         self.counting.asked = true;
         Ok(())
@@ -4561,6 +4640,7 @@ impl Renderer {
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.config.width, self.config.height, self.aircraft.bounds, &self.field);
+        uniform.viewport[3] = self.tuning.bits() as f32;
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {
@@ -5035,6 +5115,9 @@ impl Renderer {
     /// Issues one of a pass's draws with the pipeline `pipelines` has
     /// for it. The tables made once are drawn without a view.
     fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &Pipelines, draw: Draw, view: Option<&View>, layer: Option<u32>) -> Drawn {
+        if self.tuning.leaves_out(draw) {
+            return Drawn::default();
+        }
         pass.set_pipeline(pipelines.of(draw));
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         match draw {

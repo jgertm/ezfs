@@ -26,6 +26,15 @@
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
+//! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the eight below are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
+//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in | on |
+//! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it | shaded |
+//! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
+//! | `aerial` | `off`: no aerial perspective looked up | on |
+//! | `pavement` | `off`: the airports' pavement not drawn | drawn |
+//! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
+//! | `decks` | `off`: the bridges' decks not drawn | drawn |
+//! | `lights` | `off`: the lights drawn as points, and their glare, not drawn | drawn |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
@@ -90,6 +99,8 @@ pub struct Start {
     pub overdraw: bool,
     /// How the paint is drawn (`render::Renderer::show_paint_cover`).
     pub paint_cover: render::PaintShown,
+    /// What the renderer leaves out to find where a GPU's time goes.
+    pub tuning: render::Tuning,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
     /// Send the server telemetry (`beacon`).
@@ -141,6 +152,7 @@ impl Default for Start {
             pixels: None,
             overdraw: false,
             paint_cover: render::PaintShown::Lit,
+            tuning: render::Tuning::default(),
             pad: false,
             telemetry: false,
             date: None,
@@ -284,6 +296,20 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
             "buildings" if value == "none" => start.buildings = false,
+            "a2c" if value == "off" => start.tuning.coverage = false,
+            "a2c" => return Err(format!("a2c={value}: off")),
+            "roads" if value == "far" => start.tuning.far_roads = true,
+            "roads" if value == "off" => start.tuning.roads_off = true,
+            "roads" => return Err(format!("roads={value}: far or off")),
+            "terrain" if value == "flat" => start.tuning.terrain_flat = true,
+            "terrain" => return Err(format!("terrain={value}: flat")),
+            "shadows" if value == "off" => start.tuning.no_shadows = true,
+            "aerial" if value == "off" => start.tuning.no_aerial = true,
+            "pavement" if value == "off" => start.tuning.no_pavement = true,
+            "landmarks" if value == "off" => start.tuning.no_landmarks = true,
+            "decks" if value == "off" => start.tuning.no_decks = true,
+            "lights" if value == "off" => start.tuning.no_lights = true,
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lights" => return Err(format!("{key}={value}: off")),
             "buildings" => return Err(format!("buildings={value}: none")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));

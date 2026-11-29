@@ -246,7 +246,22 @@ fn above_ground(p: vec3f) -> f32 {
 // How much of the sun the terrain leaves a point `above` metres above
 // the ground under it: 1 in the sun, 0 in the shadow of a hill. Points
 // outside the heightfield are taken to be in the sun.
+// What a page has switched off to find where a GPU's time goes
+// (`render::Tuning`, its bits in the frame's `viewport.w`).
+const TUNED_ROADS_OFF = 0u;
+const TUNED_ROADS_FAR = 1u;
+const TUNED_TERRAIN_FLAT = 2u;
+const TUNED_NO_SHADOWS = 3u;
+const TUNED_NO_AERIAL = 4u;
+
+fn tuned(bit: u32) -> bool {
+    return (u32(frame.viewport.w) & (1u << bit)) != 0u;
+}
+
 fn terrain_shadow(p: vec3f, above: f32) -> f32 {
+    if tuned(TUNED_NO_SHADOWS) {
+        return 1.0;
+    }
     let rel = p - frame.field_origin.xyz;
     let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
     let near = sun_shadow_uv(plane, 0u);
@@ -265,6 +280,9 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
 // How much of the sun the aircraft leaves a point: its shadow map, with
 // four taps for a soft edge.
 fn aircraft_shadow(p: vec3f) -> f32 {
+    if tuned(TUNED_NO_SHADOWS) {
+        return 1.0;
+    }
     let light = frame.light_view_proj * vec4f(p, 1.0);
     let uv = vec2f(light.x * 0.5 + 0.5, 0.5 - light.y * 0.5);
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
@@ -292,6 +310,9 @@ fn aircraft_shadow(p: vec3f) -> f32 {
 // itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
 // aircraft, which are not in them, are looked up where they are.
 fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
+    if tuned(TUNED_NO_SHADOWS) {
+        return 1.0;
+    }
     let n_l = dot(normal, frame.sun_dir.xyz);
     let slope = sqrt(max(1.0 - n_l * n_l, 0.0));
     for (var k = 0u; k < CASCADES; k++) {
@@ -395,6 +416,9 @@ fn lighting_at(p: vec3f, height: f32, up: vec3f) -> Lighting {
 // (sun_shadow.wgsl), and beyond the table what the layers let through
 // on average. 1 without clouds.
 fn cloud_shadow(p: vec3f, height: f32) -> f32 {
+    if tuned(TUNED_NO_SHADOWS) {
+        return 1.0;
+    }
     if !cloud_any() {
         return 1.0;
     }

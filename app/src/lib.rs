@@ -2028,6 +2028,9 @@ async fn run() -> Result<(), JsValue> {
         move || clock(&window)
     }));
     renderer.set_road_styles(&roads::styles());
+    if start.tuning != render::Tuning::default() {
+        renderer.set_tuning(start.tuning).map_err(error)?;
+    }
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
