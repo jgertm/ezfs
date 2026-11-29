@@ -2779,8 +2779,7 @@ struct PavedChunk {
     origin: glam::DVec3,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    /// Indices of the pavement, then of the paint.
-    paint: u32,
+    /// Indices: the pavement's, then the paint's.
     count: u32,
     grid_per_metre: [[f32; 3]; 2],
     /// `Chunk` in pavement.wgsl, rewritten every frame it is drawn.
@@ -3822,7 +3821,6 @@ impl Renderer {
                     origin: chunk.origin,
                     vertices: buffer("pavement", &chunk.vertices, wgpu::BufferUsages::VERTEX),
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
-                    paint: chunk.paint,
                     count: chunk.indices.len() as u32,
                     grid_per_metre: chunk.grid_per_metre,
                     bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles),
@@ -4817,8 +4815,12 @@ impl Renderer {
         drawn
     }
 
-    /// Every chunk's pavement, then every chunk's paint over it: paint
-    /// is blended over the pavement under it whichever chunk that is.
+    /// Each chunk in one draw, its pavement and then its paint over it:
+    /// a chunk's paint lies on its own pavement, the triangles of the
+    /// lattice it is cut into being the chunk's (`landmark_paving`). A
+    /// paint's blur that reaches over a tile's edge is drawn under the
+    /// next chunk's pavement where that is drawn after it: a pixel at
+    /// most, where paint crosses the edge.
     fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
         let mut drawn = Drawn::default();
         let chunks: Vec<(&crate::pavement::Draw, f32, &PavedChunk)> = view
@@ -4843,19 +4845,16 @@ impl Renderer {
             };
             self.queue.write_buffer(&chunk.uniform, 0, bytemuck::bytes_of(&uniform));
         }
-        for paint in [false, true] {
-            for &(_, _, chunk) in &chunks {
-                let range = if paint { chunk.paint..chunk.count } else { 0..chunk.paint };
-                if range.is_empty() {
-                    continue;
-                }
-                pass.set_bind_group(1, &chunk.bind_group, &[]);
-                pass.set_vertex_buffer(0, chunk.vertices.slice(..));
-                pass.set_index_buffer(chunk.indices.slice(..), wgpu::IndexFormat::Uint32);
-                drawn.triangles += (range.end - range.start) as u64 / 3;
-                pass.draw_indexed(range, 0, 0..1);
-                drawn.draw_calls += 1;
+        for &(_, _, chunk) in &chunks {
+            if chunk.count == 0 {
+                continue;
             }
+            pass.set_bind_group(1, &chunk.bind_group, &[]);
+            pass.set_vertex_buffer(0, chunk.vertices.slice(..));
+            pass.set_index_buffer(chunk.indices.slice(..), wgpu::IndexFormat::Uint32);
+            drawn.triangles += chunk.count as u64 / 3;
+            pass.draw_indexed(0..chunk.count, 0, 0..1);
+            drawn.draw_calls += 1;
         }
         drawn
     }
