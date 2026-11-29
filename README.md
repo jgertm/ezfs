@@ -2340,6 +2340,12 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Oracle Park.** The gallery shows the empty ballpark. Sloping sections
+  represent banks of seats, with no individual seats, spectators or video.
+  The drawn field is 0.92 m above the lidar turf to clear the terrain grid.
+  The field shows the mapped clay and grass. Chalk and bases are omitted.
+  The five floodlight banks have simplified steel supports. Event floodlights
+  are off in the night view.
 - **Stanford.** The 2020 lidar resolves Hoover Tower's stepped exterior.
   The eight belfry openings share a measured clear span. One lower roof
   uses its mapped 21.9 m height. Stone ornament and individual tiles
@@ -3867,6 +3873,20 @@ meshes keep the stations needed to follow the measured surface to the
 level's tolerance. Each venue streams and casts shadows through its own
 landmark entry. The survey writes the building relation and mapped
 building parts for the regional building catalogue.
+
+#### Oracle Park
+
+The park's August 2025 San Francisco Bay-Delta lidar measures the low
+right-field arcade and the high stands behind home plate. OpenStreetMap
+supplies the infield clay, grass diamond, mound and centre-field fence.
+The Giants give the centre-field fence as 8½ feet high, including the
+wire, and the tallest of five light standards as 178 feet. The surveyor
+fits the axes and lengths of the five floodlight banks to connected groups
+of high returns. Their supports start at the surface measured beneath
+each bank. The test checks the park's position, the height of the banks
+and the distances down both lines and to centre field. [Giants ballpark
+guide](https://www.mlb.com/giants/ballpark/information/guide) and
+[ballpark history](https://www.mlb.com/giants/history/ballpark).
 
 ### Hoover Tower and the Stanford linear accelerator
 

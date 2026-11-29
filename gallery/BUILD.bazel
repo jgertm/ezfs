@@ -1195,6 +1195,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "oracle-park",
+            title = "Oracle Park at McCovey Cove",
+            about = "The diamond, the right-field arcade and McCovey Cove beyond the stands.",
+            lat = 37.7798,
+            lon = -122.3920,
+            agl = 245,
+            heading = 122,
+            pitch = -43,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
