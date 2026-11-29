@@ -4886,7 +4886,7 @@ impl Renderer {
         for (layer, cascade) in cascades.iter().enumerate() {
             for (mode, batch) in self.caster_batches[layer].iter_mut().enumerate() {
                 let faint = mode == 1;
-                let (placed, keys): (Vec<u64>, Vec<u64>) = view.casters.iter().copied().filter(|key| {
+                let (placed, keys): (Vec<u64>, Vec<u64>) = view.cascaded[layer].iter().copied().filter(|key| {
                     let Some(landmark) = self.landmarks.get(key) else { return false };
                     let offset = (landmark.origin - view.camera_pos).as_vec3();
                     let texel = cascade.texel as f32;

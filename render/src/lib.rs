@@ -336,8 +336,13 @@ pub struct View {
     /// The landmarks to draw: the keys their meshes were uploaded under.
     pub landmarks: Vec<u64>,
     /// The landmarks whose shadows are cast, in sight or not: those that
-    /// can shade a cascade (`shadow`).
+    /// can shade a cascade (`shadow`), every level of them in `cascaded`.
     pub casters: Vec<u64>,
+    /// For each cascade of the shadow maps, the landmarks that cast into
+    /// it, each at the level the cascade's texel asks for (or the one
+    /// nearest it that has arrived): no finer than in sight, and coarser
+    /// where a texel is wider than a pixel at it (app/src/landmarks.rs).
+    pub cascaded: [Vec<u64>; shadow::CASCADES],
     /// The tiles of bridges to draw: the keys they were uploaded under
     /// (`bridges`).
     pub bridges: Vec<u64>,

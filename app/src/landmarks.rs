@@ -68,8 +68,20 @@ pub struct Selection {
     pub draws: Vec<Level>,
     /// What casts a shadow into the picture, in sight or not: every
     /// landmark that can shade a cascade (`casters`), at the level it is
-    /// drawn at when in sight (`render::shadow`).
+    /// drawn at when in sight (`render::shadow`), and at each level of it
+    /// in `cascaded`: what is kept in the renderer for the shadows.
     pub casters: Vec<Level>,
+    /// For each cascade, the landmarks that can shade it, each at the
+    /// level its texel asks for, as the camera's pixel does in sight:
+    /// the coarsest whose tolerance is no more than `FLAT_ENOUGH` texels,
+    /// and never finer than the level in sight. Where that level has not
+    /// arrived, the coarsest that has between the two, and it is fetched.
+    /// A landmark drawn in sight casts at the level it is drawn at into a
+    /// cascade it can be shaded from itself: one not wholly inside the
+    /// next finer cascade short of where the two blend (`landmark_shadow`
+    /// in common.wgsl, from 0.8 of its reach). A coarser copy of it there
+    /// would stand where its surface is not, and shade it.
+    pub cascaded: [Vec<Level>; render::shadow::CASCADES],
     /// Levels to fetch, most wanted first.
     pub fetch: Vec<Level>,
     /// Whether every landmark in sight is drawn at the level it should be.
@@ -100,8 +112,9 @@ impl Landmarks {
     }
 
     /// What to draw from `eye`, and what casts a shadow into the
-    /// cascades seen from `casting` (`casters::views`).
-    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
+    /// cascades seen from `casting` (`casters::views`), which are
+    /// `cascades`.
+    pub fn select(&self, eye: &Eye, casting: &[scene::View], cascades: &[render::shadow::Cascade; render::shadow::CASCADES]) -> Selection {
         let tree = index::Tree {
             index: &self.index,
             status: |n: usize, level: usize| {
@@ -127,7 +140,47 @@ impl Landmarks {
         casters.sort_unstable();
         casters.dedup();
         let mut fetch: Vec<Level> = Vec::new();
-        let complete = seen.complete && cast.iter().all(|c| c.complete);
+        let mut complete = seen.complete && cast.iter().all(|c| c.complete);
+        // The casters' coarser levels, fetched after what is in sight.
+        let mut coarser: Vec<Level> = Vec::new();
+        // Each caster at its cascade's level: `Selection::cascaded`. The
+        // levels go from the finest, 0, to the coarsest.
+        let cascaded: [Vec<Level>; render::shadow::CASCADES] = std::array::from_fn(|k| {
+            let texel = cascades[k].texel;
+            // Whether all of a landmark is where the cascade finer than
+            // this one serves alone: within 0.8 of its reach of the
+            // camera, less a texel for the grid it is moved on.
+            let inside_finer = |n: usize| {
+                k > 0 && {
+                    let entry = &self.index.landmarks[n];
+                    let finer = &cascades[k - 1];
+                    (entry.centre() - eye.position).length() + entry.radius < 0.8 * finer.reach - finer.texel
+                }
+            };
+            let mut levels: Vec<Level> = casters
+                .iter()
+                .map(|&(n, seen)| {
+                    if draws.binary_search(&(n, seen)).is_ok() && !inside_finer(n) {
+                        return (n, seen);
+                    }
+                    let wanted = self.index.landmarks[n].level(1.0 / texel).max(seen);
+                    let held = (seen..=wanted).rev().find(|&level| self.held.contains_key(&(n, level))).unwrap_or(seen);
+                    if held != wanted && !self.failed.contains(&(n, wanted)) {
+                        complete = false;
+                        if !coarser.contains(&(n, wanted)) {
+                            coarser.push((n, wanted));
+                        }
+                    }
+                    (n, held)
+                })
+                .collect();
+            levels.sort_unstable();
+            levels.dedup();
+            levels
+        });
+        casters.extend(cascaded.iter().flatten().copied());
+        casters.sort_unstable();
+        casters.dedup();
         let mut wanted: Vec<scene::Want<index::Item>> = seen.fetch.into_iter().chain(cast.into_iter().flat_map(|c| c.fetch)).collect();
         wanted.sort_by_key(|want| match want.id {
             index::Item::Landmark(n) => n,
@@ -140,7 +193,12 @@ impl Landmarks {
                 fetch.push((n as usize, want.level));
             }
         }
-        Selection { draws, casters, fetch, complete }
+        for level in coarser {
+            if !fetch.contains(&level) {
+                fetch.push(level);
+            }
+        }
+        Selection { draws, casters, cascaded, fetch, complete }
     }
 
     /// Drops every mesh that was not drawn in `frame`: see `prune` in

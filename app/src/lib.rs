@@ -496,7 +496,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The landmarks in sight, each at the level its distance asks for.
     let standing = {
         let mut landmarks = app.landmarks.borrow_mut();
-        let standing = landmarks.select(&eye, &casting);
+        let cascades = render::shadow::cascades(eye.position, view.sun.direction);
+        let standing = landmarks.select(&eye, &casting, &cascades);
         landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
         standing
     };
@@ -738,6 +739,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     &selection.draws,
                     &standing.draws,
                     &standing.casters,
+                    &standing.cascaded,
                     &spanning.draws,
                     &built.draws,
                     clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
@@ -784,6 +786,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
+            cascaded: standing.cascaded.clone().map(|levels| levels.into_iter().map(landmarks::key).collect()),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).chain(built.draws.iter().map(|&id| buildings::key(id))).collect(),
             bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).collect(),
             pavement,

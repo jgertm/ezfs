@@ -3561,7 +3561,12 @@ the coarser of that level and the one the cascade's texel asks for, as
 a pixel does (`Selection::cascaded`, app/src/landmarks.rs): the finest
 cascades, whose texels are smaller than the pixels at what they hold,
 take the level in sight, and the two farthest, texels of 5 and 23 m,
-a coarse one, fetched as any level is. The horizon is that of a ball as small as
+a coarse one, fetched as any level is. Not a landmark drawn in sight
+that can be shaded from that cascade itself, being not wholly inside
+the finer one short of where the two blend: its coarse copy would stand
+where its surface is not and shade it (it did, Dumbarton's deck seen
+from above, specked). In the gallery the two farthest cascades' casters
+came to 2.99 M triangles from 4.09 M, no picture changed. The horizon is that of a ball as small as
 the WGS 84 ellipsoid is under the line of sight, less the depth of the
 lowest ground there is, the Dead Sea's shore: never in front of what
 can be seen, at any latitude, from the ground to orbit. The ground is
