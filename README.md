@@ -3548,7 +3548,8 @@ more than a pixel at its nearest point, and gone where its thickness
 comes to less than a sixteenth of one; a landmark also where its sphere
 comes to less than a pixel across (`landmark::index::SPECK`), as a
 thickness no more than a sixteenth of the sphere's (`culled_thickness`),
-so that a tower 250 km off is not drawn as a speck under a pixel. A
+so that a tower 250 km off is not drawn as a speck under a pixel; and
+a chunk of an airport's pavement likewise (`Landmarks::pavement`). A
 landmark's lights are chosen apart and stay. The walk returns what to draw at
 which level, what to keep, and what it wanted and did not have, coarsest
 first: the fetch queue.

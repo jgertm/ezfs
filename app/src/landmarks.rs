@@ -215,14 +215,23 @@ impl Landmarks {
         });
     }
 
-    /// The chunks of pavement of the levels drawn that are in sight: the
-    /// level, which of its chunks, and the tile it is cut from.
+    /// The chunks of pavement of the levels drawn that are in sight and
+    /// at least a pixel across, as a landmark must be
+    /// (`landmark::index::SPECK`): the level, which of its chunks, and the
+    /// tile it is cut from.
     pub fn pavement(&self, drawn: &[Level], view: &scene::View) -> Vec<(Level, usize, terrain::TileId)> {
         drawn
             .iter()
             .filter_map(|level| self.paved.get(level).map(|chunks| (level, chunks)))
             .flat_map(|(level, chunks)| {
-                chunks.iter().enumerate().filter(|(_, c)| view.sees(&scene::Volume::sphere(c.centre, c.radius + PUSHED))).map(move |(n, c)| (*level, n, c.tile))
+                chunks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| {
+                        let sphere = scene::Volume::sphere(c.centre, c.radius + PUSHED);
+                        view.sees(&sphere) && 2.0 * c.radius * view.pixels_per_metre(&sphere) >= index::SPECK
+                    })
+                    .map(move |(n, c)| (*level, n, c.tile))
             })
             .collect()
     }
