@@ -1219,6 +1219,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "oakland-coliseum",
+            title = "Oakland Coliseum and Arena",
+            about = "The soccer field and the circular arena beyond the Coliseum’s original grandstand.",
+            lat = 37.74905,
+            lon = -122.19905,
+            agl = 217,
+            heading = 311,
+            pitch = -32,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

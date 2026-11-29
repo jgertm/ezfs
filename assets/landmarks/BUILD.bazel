@@ -130,6 +130,7 @@ landmark_index(
         ":oracle_park",
         ":levis_stadium",
         ":oakland_coliseum",
+        ":oakland_arena",
         ":hangar_one",
         ":klystron_gallery",
         ":hoover_tower",
@@ -773,11 +774,25 @@ genrule(
 
 stadium(name = "oakland_coliseum", survey = ":oakland_coliseum_survey", tags = ["cpu:8"], tolerances = ["0.3", "2", "10", "40"])
 
+# 56 ft tall X frames: Architecture/West, September 1966, pp. 42–43.
+# https://www.usmodernist.org/AW/AW-1966-09.pdf
+# The 32 bays are recorded in Mitchell Schwarzer, Hella Town, UC Press, 2021.
+genrule(
+    name = "oakland_arena_survey",
+    srcs = [":coliseum_map", "@noaa_lidar//:sf_bay_2025_oakland_arena", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["oakland_arena.survey.json"],
+    tools = ["//surveyor:surveyor_arenas"],
+    cmd = "$(location //surveyor:surveyor_arenas) --map $(location :coliseum_map) --way 23426633 --name 'Oakland Arena' --roof-drop 5 --brace-count 32 --brace-height 17.0688 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_oakland_arena)",
+    tags = ["cpu:8"],
+)
+
+stadium(name = "oakland_arena", survey = ":oakland_arena_survey", tags = ["cpu:8"], tolerances = ["0.3", "2", "10", "40"])
+
 rust_test(
     name = "arena_test",
     size = "small",
     srcs = ["arena_test.rs"],
-    data = [":landmarks", ":obstacles", ":oakland_coliseum_survey"],
+    data = [":landmarks", ":obstacles", ":oakland_coliseum_survey", ":oakland_arena_survey"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

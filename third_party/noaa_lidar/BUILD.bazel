@@ -2,6 +2,7 @@
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
     "sf_bay_2025_coliseum": ["06930988", "06931008"],
+    "sf_bay_2025_oakland_arena": ["06730988", "06930988"],
     "sclara_2020_levis": ["13259700", "13259725", "13509700", "13509725"],
     "sf_bay_2025_oracle": ["01331108", "01531108"],
     "sclara_2020_slac": ["05759750", "05759775", "06009775", "06259775", "06509775"],
@@ -109,14 +110,15 @@ SURVEYS = {
     ],
 }
 
+# Neighbouring venues can share a source tile.
 [
     alias(
-        name = "{}_{}".format(survey[:11], tile),
-        actual = "@{}_{}//file".format(survey[:11], tile),
+        name = tile,
+        actual = "@{}//file".format(tile),
         visibility = ["//visibility:public"],
     )
-    for survey, tiles in SURVEYS.items()
-    for tile in tiles
+    for tile in { "{}_{}".format(survey[:11], tile): True
+                  for survey, tiles in SURVEYS.items() for tile in tiles }
 ]
 
 [

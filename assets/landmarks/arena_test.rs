@@ -140,3 +140,32 @@ fn coliseum_has_the_roots_pitch_and_the_two_grandstands() {
     assert!(rim("mount-davis") > rim("west"));
     println!("goal separation {length:.2} m");
 }
+
+#[test]
+fn oakland_arena_keeps_the_compression_ring_and_central_cap() {
+    // USGS GNIS feature 2351043. Architecture/West, September 1966, pp. 42–43:
+    // https://www.usmodernist.org/AW/AW-1966-09.pdf
+    let (s, vertices) = venue("oakland_arena", "Oakland Arena", [37.75028, -122.20278]);
+    let z = |range: std::ops::Range<f64>| {
+        vertices
+            .iter()
+            .filter(|(_, p)| range.contains(&p.truncate().length()))
+            .map(|v| v.1.z)
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    let rim_z = z(60.0..67.0);
+    let radius = s["roof_edge_radius_median"].as_f64().unwrap();
+    let diam = 2. * radius;
+    // Measure the roof edge, inside the concrete frame faces. A two-metre
+    // strip samples the outer ring in each of the 96 survey sectors.
+    assert!((diam - 420. * 0.3048).abs() < 2.0, "roof diameter {diam}");
+    assert!(
+        vertices.iter().any(
+            |v| (v.1.truncate().length() - radius).abs() < 0.03 && (v.1.z - rim_z).abs() < 0.03
+        )
+    );
+    assert!(rim_z > z(0.0..3.0) && z(0.0..3.0) > z(39.0..46.0));
+    assert_eq!(s["shell"]["braces"]["count"], 32);
+    assert_eq!(s["osm_ways"], serde_json::json!([23426633]));
+    println!("compression ring {diam:.2} m");
+}

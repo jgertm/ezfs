@@ -2351,6 +2351,10 @@ hidden in the code: the module named says the same.
   The parking aisles outside the Oakland venues lie on the regional ground
   material. The paved lots appear grassy. Individual seats, video displays,
   netting and portable seating are omitted.
+- **Oakland Arena.** The roof includes the later central cap. The concrete
+  X frames share one apparent width fitted to returns at their crossings.
+  The glass wall and the base below the public concourse are continuous
+  bands. Entrances, stairs and the indoor court are omitted.
 - **Oracle Park.** The gallery shows the empty ballpark. Sloping sections
   represent banks of seats, with no individual seats, spectators or video.
   The drawn field is 0.92 m too high. Across 10,017 sampled square metres
@@ -3962,6 +3966,16 @@ The gallery shows the two Oakland venues together. [Original design, pp. 42–43
 [MLB inventory](https://statsapi.mlb.com/api/v1/venues/10?hydrate=location,fieldInfo),
 [Roots field orientation](https://www.oaklandrootssc.com/news/2024/08/22/oakland-roots-sports-club-announces-field-orientation-and-general-capacity-for-2025-at-the-oakland-coliseum/),
 [field dimensions at the unveiling](https://www.ktvu.com/news/oakland-roots-unveil-soccer-field-oakland-coliseum).
+
+#### Oakland Arena
+
+The arena has a cable-supported concrete roof on 32 X frames. The as-built
+description gives 420 ft across the ring and 56 ft for the frame height.
+The lidar gives 129.88 m across the ring against the published 128.02 m.
+The roof drops from its newer central cap onto the original dish, then climbs
+to the compression ring at the eaves. The landmark owns OSM way 23426633.
+[Original design and construction photographs](https://www.usmodernist.org/AW/AW-1966-09.pdf),
+[architect’s project](https://www.som.com/projects/oakland-alameda-county-coliseum/).
 
 ### Hoover Tower and the Stanford linear accelerator
 
