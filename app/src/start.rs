@@ -35,7 +35,7 @@
 //! | `pavement` | `off`: the airports' pavement not drawn | drawn |
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
-//! | `lights` | `off`: the lights drawn as points, and their glare, not drawn | drawn |
+//! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
@@ -311,8 +311,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "pavement" if value == "off" => start.tuning.no_pavement = true,
             "landmarks" if value == "off" => start.tuning.no_landmarks = true,
             "decks" if value == "off" => start.tuning.no_decks = true,
-            "lights" if value == "off" => start.tuning.no_lights = true,
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lights" => return Err(format!("{key}={value}: off")),
+            "lamps" if value == "off" => start.tuning.no_lights = true,
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" => return Err(format!("{key}={value}: off")),
             "buildings" => return Err(format!("buildings={value}: none")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
