@@ -5067,24 +5067,27 @@ lays them on the ground:
   the levels take 12, 15, 12, 9 and 4 s, the last step 8, the airport's
   models 7: another airport's survey or carve, or a change to the
   description that leaves the pavement as it is, lays none of it again.
-- *Chunks.* A level is cut into chunks of 64 by 64 cells of the finest
-  tiles (`BLOCK`, `landmark/src/paving_file.rs`), about 600 m at San
-  Francisco, the same blocks at every level, and the page draws each
-  chunk in sight at the level its own nearest point asks for
-  (`Landmarks::pavement`, `app/src/landmarks.rs`), whatever level the
-  airport's buildings are drawn at: seen from the 28R final the near
-  end is drawn at 0.4 m and the far end at 1.6 and 6.4 m. Two chunks
+- *Chunks.* A level is cut into a chunk for each finest tile (`BLOCK`,
+  `landmark/src/paving_file.rs`), 1.2 km at San Francisco, the same at
+  every level, and the page draws each chunk in sight at the level its
+  own nearest point asks for (`Landmarks::pavement`,
+  `app/src/landmarks.rs`), whatever level the airport's buildings are
+  drawn at; a block a coarse level leaves out is not drawn. Two chunks
   of different levels meet with outlines less than the coarser
   tolerance apart, under a pixel, and what the coarser one leaves out
   has faded out of the finer one by then. Until a chunk's level has
   arrived it is drawn at the nearest that has, a coarser one first.
-  San Francisco's 1.6 m level is on the finest lattice: the ten-metre
-  terrain under its runways steps a metre and more between neighbouring
-  samples (lifts of 0.8 to 1.1 m at 94 corners, all along the 28s and
-  the 1s), more than half of 1.6 m, so no coarser lattice holds it
-  anywhere (World, "Airports"). From the 28R final the pavement drawn
-  comes to about 500,000 triangles, by an offline count of the files
-  against the camera, where one level for the airport drew 720,143.
+  Chunks of 64 cells, 600 m, drew 499,510 triangles from San
+  Francisco's 28R final where tiles draw 584,236, by an offline count
+  of the files against the camera (one level for the airport drew
+  720,143), but took 49 draws more, over the gallery's budget.
+  San Francisco's 1.6 m and 6.4 m levels are no coarser for the carve
+  (Terrain tiles, "Carves"): the lidar's ground at the pavement's edge
+  has seawalls, ditches and ramps that step a metre and more within a
+  sample, and the paver takes one lattice for a whole level, which the
+  worst place decides. Its levels are 720,143, 493,736, 382,707 and
+  18,292 triangles; a lattice chosen tile by tile is what would make
+  the far tiles coarser.
 - *Night.* The street lights' pools and the land's light on the
   pavement are the terrain's, from the tile of roads under it. An
   airport's own lamps do not light its pavement, nor a bridge's its
