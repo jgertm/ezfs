@@ -139,8 +139,12 @@ pub mod material {
     pub const WINDSOCK: u8 = 8;
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
-    /// How many there are.
-    pub const COUNT: u8 = 52;
+    /// Exclusive upper bound of a landmark material byte. The first 19 IDs
+    /// are the original surfaces; 19..96 index FINISHES in materials.wgsl.
+    /// A generator can assign a reserved row without changing this crate or
+    /// either wire layout. IDs at and above 96 are outside this format
+    /// (the regional building draw uses 200).
+    pub const COUNT: u8 = 96;
     /// Architectural facade textures count storeys and bays from their survey.
     pub const CURTAIN_WALL: u8 = 29;
     pub const QUARTZ_WINDOWS: u8 = 30;
@@ -743,6 +747,17 @@ mod tests {
                 Sweep { template: 0, reach: 5.0, rings: vec![ring(0.0, 1.0), ring(10.0, 1.0)] },
                 Sweep { template: 1, reach: 5.0, rings: vec![ring(10.0, 1.0), ring(10.0, 0.0)] },
             ],
+        }
+    }
+
+    #[test]
+    fn reserved_finishes_survive_the_wire_and_renderer_only_ids_are_rejected() {
+        let mut model = column();
+        model.templates[0].vertices[0].material = material::COUNT - 1;
+        assert_eq!(Model::decode(&model.encode()).unwrap(), model);
+        for id in [material::COUNT, 200, 255] {
+            model.templates[0].vertices[0].material = id;
+            assert!(Model::decode(&model.encode()).is_err());
         }
     }
 

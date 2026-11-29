@@ -158,7 +158,11 @@ const LIT_PANE = 2u;
 const FLOOD_WARM = 4u;
 const FLOOD_WHITE = 8u;
 const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
-const FINISHES = array(
+// The mesh reserves IDs 19..95 inclusive. Replace an unused row when a
+// generator first uses a finish. Older renderers with this reservation draw
+// an unfamiliar finish as neutral matte grey, including after dusk.
+const UNUSED = Finish(LOOK_WALLS[3], 0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF);
+const FINISHES = array<Finish, 77>(
     Finish(vec3f(.66,.48,.30), 0, .85, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 19 Palace travertine
     Finish(vec3f(.73,.72,.69), 0, .9, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WHITE), // 20 Floodlit concrete
     Finish(vec3f(.43,.13,.055), 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 21 Terracotta
@@ -192,6 +196,17 @@ const FINISHES = array(
     Finish(LOOK_WALLS[18], 0, .9, .30, COURSES, vec4f(1.2,3.6,.025,.25), METRIC, CLOSED, OFF), // 49 Stadium concrete
     Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.2,14.0,0,0), CYLINDER, vec4f(1.-0.07/(14.0),1.-0.06/3.2,24,RECT), LIT_PANE), // 50 Apple Park, 14 m by 3.2 m glazing
     Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(7.0,2.*3.14159265*20.5/44.,0,0), CYLINDER, vec4f(1.-0.03/(2.*3.14159265*20.5/44.),1.-0.0/7.0,24,RECT), LIT_PANE), // 51 Theater, 44 full-height panes
+    UNUSED, UNUSED, UNUSED, UNUSED, // 52–55
+    UNUSED, UNUSED, UNUSED, UNUSED, // 56–59
+    UNUSED, UNUSED, UNUSED, UNUSED, // 60–63
+    UNUSED, UNUSED, UNUSED, UNUSED, // 64–67
+    UNUSED, UNUSED, UNUSED, UNUSED, // 68–71
+    UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
+    UNUSED, UNUSED, UNUSED, UNUSED, // 76–79
+    UNUSED, UNUSED, UNUSED, UNUSED, // 80–83
+    UNUSED, UNUSED, UNUSED, UNUSED, // 84–87
+    UNUSED, UNUSED, UNUSED, UNUSED, // 88–91
+    UNUSED, UNUSED, UNUSED, UNUSED, // 92–95
 );
 
 fn finish_of(id: u32) -> Finish {

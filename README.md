@@ -3992,7 +3992,12 @@ and supplies its parameters to the whole face. Seat rows and sheet joints
 share a filtered repeating stripe. Brick and concrete panel joints share
 staggered courses. Window openings use the same coverage for the reflected
 glass and the visible interior light. A new colour or panel pitch using
-these forms requires only a material record and its mesh ID.
+these forms takes one of the reserved finish records. In an LMK1 or LMK2
+vertex the material byte is unchanged. IDs 0–18 name the original surfaces,
+19–95 select rows of the finish table, and the remaining values are invalid
+in these files. An unassigned row draws neutral matte grey. Existing named
+IDs keep their numbers. A generator names its new row locally, so assigning
+a finish does not rebuild the shared geometry crate.
 
 The build target `//assets/landmarks:ownership` supplies one
 `<landmark>.ownership.json` beside each generated `.landmark.json`. Each
