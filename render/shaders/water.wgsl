@@ -268,6 +268,9 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
     let moon_level = level_of(moon, up);
     let zenith = transmittance_to_top(height, 1.0);
 
+    // Whether the sun is down where the water is: the moon's sky then
+    // counts.
+    let moonlit = dot(sun, up) < 0.0;
     var mirrored = vec3f(0.0);
     var total = 0.0;
     for (var k = 0u; k < 8u; k++) {
@@ -284,9 +287,13 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
             let r_level = level_of(r, up);
             let through = transmittance_to_top(height, r_z);
             let x = 1.0 / sqrt(max(1.0 - 0.96 * (1.0 - r_z * r_z), 0.04));
-            let sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, sky_within(r_z, dot(r_level, sun_level)))
-                + frame.moon_light.xyz * water_sky(moon_tiles, rows, sky_within(r_z, dot(r_level, moon_level)))
+            var sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, sky_within(r_z, dot(r_level, sun_level)))
                 + frame.night.xyz * (x * through / max(zenith, vec3f(1e-6)) + 1.0 - through);
+            // By day the moon's sky is under a hundred-thousandth of the
+            // sun's (`moonlit`), and is not looked up.
+            if moonlit {
+                sky += frame.moon_light.xyz * water_sky(moon_tiles, rows, sky_within(r_z, dot(r_level, moon_level)));
+            }
             mirrored += weight * sky;
             total += weight;
         }
