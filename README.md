@@ -5180,9 +5180,16 @@ The glare is now drawn once for the picture (render/src/glare.rs):
   to the veil across the ground, and `bay-moonlight` 3 darker.
 - *Run only where it can be seen*: where the brightest light's glare at
   8 pixels is under a 4096th of the exposure's white, the passes are
-  not run (`glare::drawn`), by day mostly. The bound leaves out the
-  haze and the clouds, so in cloud by day they run where nothing of
-  the glare is seen.
+  not run (`glare_drawn` in render/src/gpu.rs, `glare::drawn`), by day
+  mostly. Each light's is bounded from above: its intensity in its
+  mode over the square of its distance; through the haze at most as
+  the thinnest air on the way lets through at the wavelength it hides
+  least; through the clouds as the CPU's copy of their field has them
+  between the eye and the light (`clouds::field::extinction`), less the
+  marine layer, whose map the page holds, and the erosion of their
+  edges. In the overcast over Palo Alto (`kpao-in-cloud`) the
+  aircraft's own lights, a few metres from the eye with no cloud
+  between, are what is seen; without them the passes are not run.
 
 `ksfo-final-night` is in the gallery. By day the final costs the RTX
 3060 10.2 ms at 1280 by 720, the pavement 8.7% of the picture.

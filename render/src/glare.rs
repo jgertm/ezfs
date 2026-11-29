@@ -233,7 +233,12 @@ pub const DAY_SUN: f64 = 6.0;
 /// lx, can be seen at `exposure` (cd/m² to exposed) on pixels of
 /// `pixel_degrees`.
 pub fn drawn(brightest: f64, exposure: f64, pixel_degrees: f64) -> bool {
-    brightest * veil(NEAR_FADE * pixel_degrees) * exposure >= FAINTEST
+    drawn_ratio(brightest, exposure, pixel_degrees) >= 1.0
+}
+
+/// How many times the faintest drawn the glare of `brightest` is.
+pub fn drawn_ratio(brightest: f64, exposure: f64, pixel_degrees: f64) -> f64 {
+    brightest * veil(NEAR_FADE * pixel_degrees) * exposure / FAINTEST
 }
 
 /// What the shaders take for a pixel of `pixel_degrees`, as the frame's

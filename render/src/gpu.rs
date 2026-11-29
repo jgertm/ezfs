@@ -960,6 +960,68 @@ fn pass_stats(pass: &Pass, surface: wgpu::TextureFormat, width: u32, height: u32
     }
 }
 
+/// Whether any light's glare could be seen this frame (`glare::drawn`):
+/// the brightest the glare of any is at the eye, an upper bound of what
+/// the GPU works out. Each light's intensity in its mode, its day mode
+/// with the sun `glare::DAY_SUN` up and its brightest otherwise, over the
+/// square of its distance; through the haze, at most as clear as the
+/// thinnest air on the way, at its higher end, lets through at the
+/// wavelength it hides least; and through the clouds, marched from the
+/// eye to it through the same field the GPU draws (`clouds::field`),
+/// but for the marine layer, whose map the page holds, and for the
+/// erosion of the clouds' edges. The lights are taken brightest first,
+/// each march stopping once what is left of it is too faint, and the
+/// first that could be seen ends it.
+fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pixel_degrees: f64) -> bool {
+    let up = view.ground.up.as_dvec3();
+    let sun_up = view.sun.direction.dot(view.ground.up).clamp(-1.0, 1.0).asin().to_degrees() as f64;
+    let luminance = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722)) as f64;
+    // The least the haze takes of a metre of the way at `height` m.
+    let haze = |height: f64| {
+        let Some(a) = atmosphere else { return 0.0 };
+        let samples = a.density.len().max(2);
+        let at = (height / a.top as f64).clamp(0.0, 1.0) * (samples - 1) as f64;
+        let (i, f) = ((at.floor() as usize).min(samples - 2), at - at.floor());
+        let d = a.density[i].as_dvec3() * (1.0 - f) + a.density[i + 1].as_dvec3() * f;
+        (0..a.mie_extinction.len())
+            .map(|w| a.rayleigh_scattering[w] as f64 * d.x + a.mie_extinction[w] as f64 * d.y + a.ozone_absorption[w] as f64 * d.z)
+            .fold(f64::MAX, f64::min)
+            .max(0.0)
+    };
+    let mut lights: Vec<(f64, glam::DVec3)> = view
+        .lamps
+        .iter()
+        .map(|lamp| {
+            let modes = [(lamp.day, lamp.glare[0]), (lamp.twilight, lamp.glare[1]), (lamp.night, lamp.glare[2])];
+            let modes = if sun_up >= crate::glare::DAY_SUN { &modes[..1] } else { &modes[..] };
+            let cd = modes.iter().map(|(c, share)| luminance(*c) * *share as f64).fold(0.0, f64::max);
+            let offset = lamp.offset.as_dvec3();
+            let d = offset.length();
+            let high = view.ground.altitude + up.dot(offset).max(0.0);
+            (cd / (d * d).max(0.25) * (-haze(high) * d).exp(), offset)
+        })
+        .filter(|&(e, _)| crate::glare::drawn(e, exposure, pixel_degrees))
+        .collect();
+    lights.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let Some(setup) = view.clouds.as_ref() else { return !lights.is_empty() };
+    lights.into_iter().any(|(e, offset)| {
+        // The optical depth it may go through and still be seen.
+        let room = (crate::glare::drawn_ratio(e, exposure, pixel_degrees)).ln();
+        let d = offset.length();
+        let steps = ((d / 25.0).ceil() as usize).clamp(8, 256);
+        let step = d / steps as f64;
+        let mut depth = 0.0;
+        for n in 0..steps {
+            let at = offset * ((n as f64 + 0.5) / steps as f64);
+            depth += clouds::field::extinction(setup, None, at, view.ground.altitude + up.dot(at)) * step;
+            if depth > room {
+                return false;
+            }
+        }
+        true
+    })
+}
+
 /// Mirrors `Frame` in common.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -3059,6 +3121,9 @@ pub struct Renderer {
     water_buffer: wgpu::Buffer,
     /// What the atmosphere is made of: `set_atmosphere`.
     atmosphere_buffer: wgpu::Buffer,
+    /// The atmosphere, for how much haze a light's glare comes through
+    /// (`glare_drawn`).
+    atmosphere: Option<Atmosphere>,
     /// The waves' uniform, and the wind it was worked out for, m/s.
     waves_buffer: wgpu::Buffer,
     waves: (f64, Box<crate::waves::Uniform>),
@@ -3399,6 +3464,7 @@ impl Renderer {
             cascades_buffer,
             cascades: None,
             atmosphere_buffer,
+            atmosphere: None,
             tone_buffer,
             water_buffer,
             waves_buffer,
@@ -3558,6 +3624,7 @@ impl Renderer {
     /// Replaces what the atmosphere is made of, as the weather changes,
     /// and fills its tables again.
     pub fn set_atmosphere(&mut self, atmosphere: &Atmosphere) {
+        self.atmosphere = Some(atmosphere.clone());
         self.queue.write_buffer(&self.atmosphere_buffer, 0, bytemuck::bytes_of(&atmosphere_uniform(atmosphere)));
         self.precompute();
     }
@@ -4442,20 +4509,8 @@ impl Renderer {
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {
-            let sun_up = view.sun.direction.dot(view.ground.up).asin().to_degrees() as f64;
-            let luminance = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722)) as f64;
-            let brightest = view
-                .lamps
-                .iter()
-                .map(|lamp| {
-                    let modes = [(lamp.day, lamp.glare[0]), (lamp.twilight, lamp.glare[1]), (lamp.night, lamp.glare[2])];
-                    let modes = if sun_up >= crate::glare::DAY_SUN { &modes[..1] } else { &modes[..] };
-                    let cd = modes.iter().map(|(c, share)| luminance(*c) * *share as f64).fold(0.0, f64::max);
-                    cd / (lamp.offset.length_squared() as f64).max(0.25)
-                })
-                .fold(0.0, f64::max);
             let pixel_degrees = (2.0 * (view.fov_y as f64 / 2.0).tan() / self.config.height as f64).to_degrees();
-            crate::glare::drawn(brightest, uniform.exposure[0] as f64, pixel_degrees)
+            glare_drawn(view, self.atmosphere.as_ref(), uniform.exposure[0] as f64, pixel_degrees)
         };
         uniform.glare_weights[0][0] = if glare_drawn { 1.0 } else { 0.0 };
         self.queue
