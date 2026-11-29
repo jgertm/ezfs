@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2427224,
-  "draw_calls": 265,
-  "memory_mib": 313,
+  "triangles": 2431999,
+  "draw_calls": 269,
+  "memory_mib": 311,
   "bytes_written": 157861896,
   "overdraw": 2.086,
-  "fragment_operations": 6240902098,
+  "fragment_operations": 5311929298,
   "shadow_triangles": 40210,
   "shadow_draw_calls": 12,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 248,
-      "triangles": 2387009,
+      "draw_calls": 252,
+      "triangles": 2391784,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -258,10 +258,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 5297,
-      "texture_reads": 27,
+      "operations": 3969,
+      "texture_reads": 25,
       "coverage": 0.96,
-      "work": 4805.0
+      "work": 3755.0
     },
     {
       "name": "pavement",
@@ -338,8 +338,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.82,
-      "screen_gpu_ms": 15.25,
+      "gpu_ms": 8.6,
+      "screen_gpu_ms": 14.86,
       "screen": [
         1920,
         1080
@@ -349,8 +349,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.82,
-      "screen_gpu_ms": 15.23,
+      "gpu_ms": 8.6,
+      "screen_gpu_ms": 14.85,
       "screen": [
         1920,
         1080
