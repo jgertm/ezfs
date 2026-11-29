@@ -1,5 +1,10 @@
 //! Benchmarks the rented GPU worker as `/bench` benchmarks a device,
-//! and puts the report in `perf/`: `bazelisk run //gallery:bench_worker`.
+//! and puts the report in `perf/`: `bazelisk run //gallery:bench_worker`,
+//! or, for round after round, built once (`bazelisk build
+//! //gallery:bench_worker`) and run as `bazel-bin/gallery/bench_worker`
+//! from the checkout, which queues for no build of itself. Either way it
+//! builds what the timing needs, the page among it, before each round,
+//! and reads the page's build and the scenes from that build.
 //!
 //! The benchmark runs as a test on the worker (`bench_worker_test.rs`),
 //! where the dev server saves what the page posts, as it saves any
@@ -14,7 +19,12 @@
 //! (`web/stamp.py`), which every report says: a part of another build is
 //! never kept, and is thrown away, saying so, where one is found. Parts
 //! timed before this run are said to be reused, with when they were
-//! timed, and never shown as new timings.
+//! timed, and never shown as new timings. A part is of the run asked
+//! for: its build, frames, rounds, window, sizes and the settings added
+//! to every scene (`--extra`, which the report says, `perf::Host`), of a
+//! scene asked for; after the timing, only what this round's shards
+//! wrote is taken from Bazel's test logs, which hold every earlier
+//! round's too.
 //! Once every scene is timed it joins the parts into one report
 //! (`perf::join`), each run as the page measured it and nothing
 //! computed again, and writes it to `perf/`.
@@ -22,6 +32,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 use std::{env, fs, io};
 
 use clap::Parser;
@@ -91,9 +102,9 @@ struct Cli {
     bazel: String,
 }
 
-/// The gallery's scenes, in their order, from `gallery/scenes.json` in
-/// this program's runfiles.
-fn gallery_scenes() -> io::Result<Vec<String>> {
+/// The gallery's scenes, in their order, from `gallery/scenes.json` as
+/// the checkout's last build made it (`bin`, its `bazel-bin`).
+fn gallery_scenes(bin: &Path) -> io::Result<Vec<String>> {
     #[derive(serde::Deserialize)]
     struct Scene {
         name: String,
@@ -102,15 +113,28 @@ fn gallery_scenes() -> io::Result<Vec<String>> {
     struct Scenes {
         scenes: Vec<Scene>,
     }
-    let json = fs::read("gallery/scenes.json")?;
+    let json = fs::read(bin.join("gallery/scenes.json"))?;
     let scenes: Scenes = serde_json::from_slice(&json).map_err(io::Error::other)?;
     Ok(scenes.scenes.into_iter().map(|scene| scene.name).collect())
 }
 
-/// The id of this build of the page, from `web/build.txt` in this
-/// program's runfiles: what every report of it says.
-fn this_build() -> io::Result<String> {
-    Ok(fs::read_to_string("web/build.txt")?.trim().to_string())
+/// The id of this build of the page, from `web/build.txt` as the
+/// checkout's last build made it: what every report of it says.
+fn this_build(bin: &Path) -> io::Result<String> {
+    Ok(fs::read_to_string(bin.join("web/build.txt"))?.trim().to_string())
+}
+
+/// The checkout: Bazel's when it runs this, else the nearest directory
+/// up from here with a MODULE.bazel.
+fn workspace() -> io::Result<PathBuf> {
+    if let Some(dir) = env::var_os("BUILD_WORKSPACE_DIRECTORY") {
+        return Ok(PathBuf::from(dir));
+    }
+    let here = env::current_dir()?;
+    here.ancestors()
+        .find(|dir| dir.join("MODULE.bazel").is_file())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| io::Error::other(format!("{}: in no checkout; run this from one, or with `bazel run`", here.display())))
 }
 
 fn read_report(file: &Path) -> io::Result<perf::Report> {
@@ -130,23 +154,32 @@ fn kept_parts(dir: &Path) -> io::Result<Vec<(PathBuf, perf::Report)>> {
 }
 
 /// Whether a report is of the run asked for: the page's build, the
-/// frames, the rounds and the window's size.
-fn of_this_run(report: &perf::Report, cli: &Cli, build: &str) -> bool {
+/// frames, the rounds, the window's size, the sizes, the settings added
+/// to every scene, and scenes among `scenes`.
+fn of_this_run(report: &perf::Report, cli: &Cli, build: &str, scenes: &[&str]) -> bool {
     let opt = report.build.compilation_mode == "opt";
-    report.host.is_some()
+    let sizes: Vec<&str> = cli.sizes.split(',').collect();
+    report.host.as_ref().is_some_and(|host| host.extra == cli.extra)
         && report.build.id.as_deref() == Some(build)
         && opt == cli.opt
+        && !report.runs.is_empty()
         && report.runs.iter().all(|run| {
             let r = &run.result;
+            let size = match run.size {
+                perf::Size::Picture => "picture",
+                perf::Size::Screen => "screen",
+            };
             let screen = run.size != perf::Size::Screen || (r.counts.width, r.counts.height) == (cli.width, cli.height);
-            r.frames == cli.frames && r.rounds.len() == cli.rounds as usize && screen
+            r.frames == cli.frames && r.rounds.len() == cli.rounds as usize && screen && sizes.contains(&size) && scenes.contains(&run.scene.as_str())
         })
 }
 
 /// Copies into `parts` every report a shard of `test` left in Bazel's
-/// test logs that is of this run and of scenes no part has yet. Says how
-/// many it kept.
-fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str) -> io::Result<usize> {
+/// test logs that is of this run, of `scenes` and of scenes no part has
+/// yet, and, with `since`, written then or later: by this round's
+/// shards, not an earlier round's, of the same build, that the logs
+/// hold as well. Says how many it kept.
+fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str, scenes: &[&str], since: Option<SystemTime>) -> io::Result<usize> {
     let logs = workspace.join(format!("bazel-testlogs/gallery/{test}"));
     let Ok(entries) = fs::read_dir(&logs) else { return Ok(0) };
     let mut kept = 0;
@@ -155,6 +188,11 @@ fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str) -
         let Ok(files) = fs::read_dir(&outputs) else { continue };
         for file in files {
             let file = file?.path();
+            if let Some(since) = since
+                && fs::metadata(&file)?.modified()? < since
+            {
+                continue;
+            }
             // Logs of runs before this format, or of other settings.
             let report = match read_report(&file) {
                 Ok(report) => report,
@@ -170,7 +208,7 @@ fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str) -
                 println!("passed over {}: of build {}, not this one, {build}", file.display(), report.build.id.as_deref().unwrap_or("unknown"));
                 continue;
             }
-            if !of_this_run(&report, cli, build) {
+            if !of_this_run(&report, cli, build, scenes) {
                 continue;
             }
             let timed: BTreeSet<String> = kept_parts(parts)?
@@ -190,10 +228,35 @@ fn collect(workspace: &Path, test: &str, parts: &Path, cli: &Cli, build: &str) -
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    let workspace = env::var_os("BUILD_WORKSPACE_DIRECTORY")
-        .map(PathBuf::from)
-        .ok_or_else(|| io::Error::other("run this with `bazel run`"))?;
-    let all = gallery_scenes()?;
+    let workspace = workspace()?;
+    let (test, build) = if cli.opt { ("bench_worker_opt", "opt") } else { ("bench_worker", "own") };
+    // The tests of the build, each a part of the scenes: BUILD.bazel.
+    let tests: Vec<String> = (0..2).map(|part| format!("{test}_{part}_test")).collect();
+    let targets: Vec<String> = tests.iter().map(|test| format!("//gallery:{test}")).collect();
+    let flags = ["--//gallery:renderer=gpu", "--config=bench"];
+    // Bazelisk tells what it runs not to run tools/bazel again, and
+    // this program may have been run by what it ran. These are builds of
+    // their own, which need tools/bazel for the GPU worker.
+    let bazel = || {
+        let mut command = Command::new(&cli.bazel);
+        command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER");
+        command
+    };
+    // Everything the test needs, built here first, in the machine's
+    // queue of builds like any build, with the page's build and the
+    // scenes, which are read from it: this program, built once, serves
+    // for round after round of a page that changes between them.
+    let built = bazel()
+        .arg("build")
+        .args(flags)
+        .args(&targets)
+        .args(["//web:build.txt", "//gallery:gallery_scenes"])
+        .status()?;
+    if !built.success() {
+        return Err(io::Error::other(format!("{} build {}: {built}", cli.bazel, targets.join(" "))));
+    }
+    let bin = workspace.join("bazel-bin");
+    let all = gallery_scenes(&bin)?;
     let wanted: Vec<String> = match &cli.scenes {
         Some(scenes) => {
             let wanted: Vec<String> = scenes.split(',').map(String::from).collect();
@@ -204,10 +267,7 @@ fn main() -> io::Result<()> {
         }
         None => all,
     };
-    let (test, build) = if cli.opt { ("bench_worker_opt", "opt") } else { ("bench_worker", "own") };
-    let build_id = this_build()?;
-    // The tests of the build, each a part of the scenes: BUILD.bazel.
-    let tests: Vec<String> = (0..2).map(|part| format!("{test}_{part}_test")).collect();
+    let build_id = this_build(&bin)?;
     let parts = match &cli.parts {
         Some(dir) => env::var_os("BUILD_WORKING_DIRECTORY").map_or(dir.clone(), |cwd| PathBuf::from(cwd).join(dir)),
         None => {
@@ -236,9 +296,10 @@ fn main() -> io::Result<()> {
 
     // What an earlier run's shards timed before it stopped, unless the
     // run is to start afresh.
+    let asked: Vec<&str> = wanted.iter().map(String::as_str).collect();
     let mut found = 0;
     for test in tests.iter().filter(|_| !cli.fresh) {
-        found += collect(&workspace, test, &parts, &cli, &build_id)?;
+        found += collect(&workspace, test, &parts, &cli, &build_id, &asked, None)?;
     }
     if found > 0 {
         println!("{found} parts kept from the test logs of a run of this build that stopped");
@@ -259,23 +320,11 @@ fn main() -> io::Result<()> {
     }
     let left: Vec<&str> = wanted.iter().map(String::as_str).filter(|scene| !timed.contains(*scene)).collect();
     if !left.is_empty() {
-        let targets: Vec<String> = tests.iter().map(|test| format!("//gallery:{test}")).collect();
         let target = targets.join(" ");
-        let flags = ["--//gallery:renderer=gpu", "--config=bench"];
-        // Bazelisk tells what it runs not to run tools/bazel again, and
-        // this program was run by what it ran. These are builds of their
-        // own, which need tools/bazel for the GPU worker.
-        let bazel = || {
-            let mut command = Command::new(&cli.bazel);
-            command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER");
-            command
-        };
-        // Everything the test needs, built here first, in the machine's
-        // queue of builds like any build.
-        let built = bazel().arg("build").args(flags).args(&targets).status()?;
-        if !built.success() {
-            return Err(io::Error::other(format!("{} build {target}: {built}", cli.bazel)));
-        }
+        // What the shards write from now on is this round's: the test
+        // logs keep every earlier round's beside it. The clock is this
+        // machine's, which stamps the files Bazel brings back.
+        let started = SystemTime::now();
         println!("{} scenes left; timing them on the bench worker, a few to a shard", left.len());
         // Then the timing: one Bazel run for all of them, out of the
         // queue (FLIGHTSIM_NO_QUEUE), which a --config=bench test whose
@@ -310,7 +359,7 @@ fn main() -> io::Result<()> {
         // What every shard that finished saved, whatever the rest did.
         let mut kept = 0;
         for test in &tests {
-            kept += collect(&workspace, test, &parts, &cli, &build_id)?;
+            kept += collect(&workspace, test, &parts, &cli, &build_id, &left, Some(started))?;
         }
         println!("{kept} parts kept in {}", parts.display());
         if !tested.success() {
@@ -329,7 +378,12 @@ fn main() -> io::Result<()> {
         return Err(io::Error::other(format!("{missing} was not timed, though every shard passed")));
     }
 
-    let kept = kept_parts(&parts)?;
+    // The parts of the scenes asked for: the directory may hold others,
+    // timed by an earlier run with the same settings.
+    let kept: Vec<(PathBuf, perf::Report)> = kept_parts(&parts)?
+        .into_iter()
+        .filter(|(_, report)| report.runs.iter().all(|run| asked.contains(&run.scene.as_str())))
+        .collect();
     for (file, report) in &kept {
         let when = if reused.contains(file) { format!("reused, timed earlier at {}", report.time) } else { "timed now".to_string() };
         println!("{}: {} runs, {when}", file.display(), report.runs.len());

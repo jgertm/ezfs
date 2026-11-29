@@ -373,6 +373,11 @@ pub struct Host {
     pub driver: String,
     /// The browser and its version, as it gives them over DevTools.
     pub browser: String,
+    /// The settings the tool added to every scene's own (`extra` of
+    /// `/bench`): what the parts of one timing run share, and parts of
+    /// another do not (`gallery/src/bench_worker.rs`). Empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub extra: String,
 }
 
 /// The build of the page that was timed, as the page says of itself
@@ -724,6 +729,7 @@ pub(crate) mod tests {
                 gpu: "NVIDIA GeForce RTX 3060".into(),
                 driver: "NVIDIA 580.65.06".into(),
                 browser: "HeadlessChrome/143.0.7499.40".into(),
+                extra: String::new(),
             }),
             ..report(adapter("nvidia", "ampere"), vec![])
         };

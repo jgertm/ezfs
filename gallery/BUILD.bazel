@@ -181,12 +181,10 @@ browser_test(
 rust_binary(
     name = "bench_worker",
     srcs = ["src/bench_worker.rs"],
-    # The scenes there are, gallery/scenes.json, and the id of the build
-    # of the page, web/build.txt, which its parts are kept by.
-    data = [
-        ":gallery_scenes",
-        "//web:build.txt",
-    ],
+    # It builds the scenes there are, gallery/scenes.json, and the id of
+    # the build of the page, web/build.txt, which its parts are kept by,
+    # with the tests, and reads them from bazel-bin: built once, it
+    # serves round after round.
     edition = "2024",
     deps = [
         "//perf",

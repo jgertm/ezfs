@@ -1125,7 +1125,7 @@ mod tests {
 
         // The rented worker is predicted for and not held to the budget.
         let mut rented = benchmark(6e-6);
-        rented.host = Some(perf::Host { name: "worker".into(), gpu: "a GPU".into(), driver: "1".into(), browser: "Chrome".into() });
+        rented.host = Some(perf::Host { name: "worker".into(), gpu: "a GPU".into(), driver: "1".into(), browser: "Chrome".into(), extra: String::new() });
         let worker = record(&counts(Some(1.2)), &DrawnOn::default(), &[("worker".to_string(), rented)]);
         assert!(!worker.predicted[0].budgeted && check(&worker, &BUDGET).over.is_empty());
 

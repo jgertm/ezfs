@@ -1216,6 +1216,15 @@ saved on the worker as any device's, and copied into `perf/` unchanged:
     bazelisk run //gallery:bench_worker -- --scenes kpao-runway --dry-run   # a look, perf/ untouched
     bazelisk run //gallery:bench_worker -- --rounds 3   # every scene three times, the median kept
 
+For round after round, build the tool once and run it from the
+checkout: it builds what the timing needs, the page and its build id
+and the scenes among it, in the queue, before every round, and reads
+them from `bazel-bin`, so it serves a page that changes between rounds
+without waiting in the queue for a build of itself:
+
+    bazelisk build //gallery:bench_worker
+    bazel-bin/gallery/bench_worker --scenes apple-park --sizes picture --dry-run --extra buildings=none
+
 The bench worker runs it alone (The GPU worker, Timing runs): the tool
 builds with `--config=bench`, and each test looks twice a second for a
 Chrome on the worker that is not its own and prints how much of its run
@@ -1238,7 +1247,15 @@ another build found among them is thrown away and the tool says so, and
 a part from an earlier run of this build is listed as reused, with when
 it was timed, never as a new timing. (Before, the parts were kept by
 the settings alone, and a control run found another build's parts from
-the morning and reported them as fresh.) A
+the morning and reported them as fresh.) A part is of the run asked
+for in everything a report says of it: the build, frames, rounds,
+window and sizes, the settings added to every scene (`--extra`, which
+the report carries in `host.extra`), and a scene asked for; and after a
+round only what its own shards wrote, by the time the files came back,
+is taken from Bazel's test logs, which keep every earlier round's too.
+(Before, a round without the buildings took five scenes of an earlier
+round of the same build, with them, from the logs, and two it had not
+been asked for.) A
 rented machine's times still wander by a millisecond or more from one
 machine to another: compare two builds by turns on the same worker.
 

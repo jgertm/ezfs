@@ -141,6 +141,7 @@ fn benchmarks_the_worker() {
         gpu: gpu.device.clone(),
         driver: gpu.driver.clone(),
         browser: chrome.version().expect("Chrome's version"),
+        extra: setting("EXTRA", ""),
     };
     let host = serde_json::to_string(&host).expect("JSON");
     let only = scenes.map_or(String::new(), |scenes| format!("&scenes={scenes}"));
