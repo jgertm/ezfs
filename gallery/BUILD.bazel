@@ -1291,6 +1291,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "cefcu-stadium",
+            title = "CEFCU Stadium",
+            about = "The west double deck and the southern end of the field.",
+            lat = 37.3187681,
+            lon = -121.866858,
+            agl = 117,
+            heading = 310,
+            pitch = -33,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

@@ -13,6 +13,7 @@ regional_maps(
         "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
         "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
         "paypal_map": "37.34850,-121.92840,37.35390,-121.92160",
+        "cefcu_map": "37.31710,-121.87180,37.32250,-121.86500",
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
@@ -139,6 +140,7 @@ landmark_index(
         ":oakland_arena",
         ":chase_center",
         ":paypal_park",
+        ":cefcu_stadium",
         ":sap_center",
         ":stanford_stadium",
         ":california_memorial_stadium",
@@ -829,6 +831,7 @@ osm_extract(name = "sap_map")
 osm_extract(name = "stanford_stadium_map")
 osm_extract(name = "cal_memorial_map")
 osm_extract(name = "paypal_map")
+osm_extract(name = "cefcu_map")
 
 # Arena Authority: a 425 ft square main roof, 117 ft high, on the steel-clad
 # shell. The laser's centre ridge is at 60–61 m NAVD88, the roof at the eaves
@@ -878,4 +881,20 @@ surveyed_stadium(
     credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
     tool = "terraces",
     settings = "--field 347759652 --screen 1273559558 --soccer 105.156 67.6656 --rake 30 --tier 347759538:0:9:15:covered --tier 347759538:0:15:35:roof --tier 347759538:1:9:13:covered --tier 347759538:1:14:35:roof --tier 347759538:3:9:13:covered --tier 347759538:3:14:35:roof",
+)
+
+# The 2023 Athletics Center postdates the lidar. In SJSU's 2024 media guide,
+# printed p. 5, the 24.5 m centre bay spans 184 image units and the facade
+# rises 65. The 33.5 m roof depth projects to 96. Correcting the frontal
+# scale for the downward view gives 65 / sqrt((184/24.5)^2-(96/33.5)^2)
+# = 9.4 m above its plaza (approximate, perspective and roof overhang).
+# https://storage.googleapis.com/san-jose-state-prod/2024/09/04/XbAPm7AZCxbFDMV6n5MWGrUD77uvMik3x4Jtsc0T.pdf
+surveyed_stadium(
+    name = "cefcu_stadium",
+    title = "CEFCU Stadium",
+    map = ":cefcu_map",
+    lidar = "@noaa_lidar//:sclara_2020_cefcu",
+    credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
+    tool = "terraces",
+    settings = "--field 285841346 --hall 1077880724 --hall-height 9.4 --tier 503822366:0:6:34:aluminum --tier 503822366:2:6:19:aluminum --tier 503822366:3:7:31:blue --tier 503822366:3:31:54:aluminum",
 )
