@@ -9,6 +9,8 @@ rust_library(
     # The landmarks' formats alone (the bridges' tiles' boxes, the mesh),
     # under the name they have in `//landmark`.
     aliases = {"//landmark/geometry": "landmark"},
+    # The regions' styles of building (`look::regions`).
+    compile_data = ["//assets/buildings:styles.json"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [

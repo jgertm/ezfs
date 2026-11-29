@@ -8,10 +8,14 @@
 //! in the form and family most of them have (`Mix`), so that a block far
 //! off is the colour its buildings come to near.
 //!
-//! The rule is meant to hold anywhere, and is the same everywhere for
-//! now: how often each material is chosen is one default, an estimate,
-//! where it should be a region's (README, "World": per-region styles, a
-//! file `assets/buildings/styles.json` of regions and their shares).
+//! The rule is meant to hold anywhere: how often each material is chosen
+//! is a region's (`Region`, `assets/buildings/styles.json`), and there is
+//! one region so far, the default, whose shares and their sources the
+//! file gives. A part's choice is held in its tile only where the map
+//! says what the building is made of, and for a block; else the tile's
+//! reader works it out from the part as read (`derived`), and a finer
+//! level's part of the same building takes it from the level above
+//! (`tile::LookFrom`).
 //!
 //! # Sources
 //!
@@ -168,7 +172,9 @@ const fn roof(name: &'static str, color: [f32; 3], pitched: bool, family: RoofFa
 pub const ROOFS: [Roof; 12] = [
     // Low-sloped. A new or re-roofed cool roof, at least 0.63 aged
     // (Title 24); the rest ESTIMATE: a membrane aged and soiled, a grey
-    // cap sheet, gravel, dark bitumen.
+    // cap sheet, gravel, dark bitumen. How often each is chosen, a
+    // region's, the default's held to Berkeley Lab's measurement of
+    // California's roofs by a test.
     roof("white membrane", [0.70, 0.70, 0.68], false, RoofFamily::Membrane),
     roof("aged membrane", [0.55, 0.54, 0.50], false, RoofFamily::Membrane),
     roof("grey cap sheet", [0.40, 0.40, 0.39], false, RoofFamily::Asphalt),
@@ -311,13 +317,150 @@ fn nearest<T>(table: &[T], color: [f32; 3], of: impl Fn(&T) -> [f32; 3], allowed
         .map(|(n, _)| n as u8)
 }
 
-/// Whether a building is a house however the map tags it: a house, or
-/// no more than 10 m high and 400 m² on the ground where the map says
-/// only that it is a building (`yes`, and Microsoft's). ESTIMATE: a
-/// detached house in the United States is 2,200 ft² (204 m²) of floor on
-/// average, a one or two storey one up to about 10 m.
-pub fn house_like(kind: Kind, height: f64, area: f64) -> bool {
-    kind == Kind::House || (kind == Kind::Other && height <= 10.0 && area <= 400.0)
+/// What buildings are made of in a region: how often each wall and roof
+/// is chosen for each use, where the map does not say, and how large a
+/// house is (`assets/buildings/styles.json`, which the crate holds).
+#[derive(Clone, Debug)]
+pub struct Region {
+    pub name: String,
+    /// Where it holds: south, west, north, east, degrees; None for
+    /// everywhere, the last region's.
+    pub area: Option<[f64; 4]>,
+    /// The most a building the map calls only a building may be and be a
+    /// house: its height, m, and its footprint, m².
+    pub house: (f64, f64),
+    /// The least height of a tall office, m, and of a middling one.
+    pub tall: f64,
+    pub mid: f64,
+    /// Walls by use, as indices into `WALLS` and weights: houses, flats,
+    /// industry and sheds, tall, middling and low offices and shops.
+    pub walls: [Vec<(u8, f32)>; 6],
+    /// Roofs by use, as indices into `ROOFS` and weights: houses' and the
+    /// rest's, low-sloped.
+    pub roofs: [Vec<(u8, f32)>; 2],
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StylesFile {
+    format: u32,
+    #[allow(dead_code)]
+    about: String,
+    regions: Vec<RegionFile>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AreaFile {
+    south: f64,
+    west: f64,
+    north: f64,
+    east: f64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HouseFile {
+    height: f64,
+    area: f64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WallsFile {
+    house: Vec<(String, f32)>,
+    flats: Vec<(String, f32)>,
+    industry: Vec<(String, f32)>,
+    tall: Vec<(String, f32)>,
+    mid: Vec<(String, f32)>,
+    low: Vec<(String, f32)>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RoofsFile {
+    house: Vec<(String, f32)>,
+    low: Vec<(String, f32)>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegionFile {
+    name: String,
+    #[allow(dead_code)]
+    about: String,
+    /// Where its shares come from, each cited.
+    #[allow(dead_code)]
+    sources: Vec<String>,
+    area: Option<AreaFile>,
+    house: HouseFile,
+    tall: f64,
+    mid: f64,
+    walls: WallsFile,
+    roofs: RoofsFile,
+}
+
+/// The regions of a styles file, every name it uses found in the tables.
+pub fn parse_styles(json: &str) -> Result<Vec<Region>, String> {
+    let file: StylesFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    if file.format != 1 {
+        return Err(format!("styles format {}, not 1", file.format));
+    }
+    let walls = |list: &[(String, f32)]| -> Result<Vec<(u8, f32)>, String> {
+        list.iter().map(|(name, w)| WALLS.iter().position(|x| x.name == name).map(|n| (n as u8, *w)).ok_or(format!("no wall called {name:?}"))).collect()
+    };
+    let roofs = |list: &[(String, f32)]| -> Result<Vec<(u8, f32)>, String> {
+        list.iter().map(|(name, w)| ROOFS.iter().position(|x| x.name == name).map(|n| (n as u8, *w)).ok_or(format!("no roof called {name:?}"))).collect()
+    };
+    let regions: Vec<Region> = file
+        .regions
+        .iter()
+        .map(|r| {
+            let houses = roofs(&r.roofs.house)?;
+            if houses.iter().any(|&(n, _)| !ROOFS[n as usize].pitched) {
+                return Err(format!("{}: a house's roof that is not a steep roof's", r.name));
+            }
+            Ok(Region {
+                name: r.name.clone(),
+                area: r.area.as_ref().map(|a| [a.south, a.west, a.north, a.east]),
+                house: (r.house.height, r.house.area),
+                tall: r.tall,
+                mid: r.mid,
+                walls: [walls(&r.walls.house)?, walls(&r.walls.flats)?, walls(&r.walls.industry)?, walls(&r.walls.tall)?, walls(&r.walls.mid)?, walls(&r.walls.low)?],
+                roofs: [houses, roofs(&r.roofs.low)?],
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    match regions.last() {
+        Some(last) if last.area.is_none() => Ok(regions),
+        _ => Err("the last region must hold the rest: no area".into()),
+    }
+}
+
+/// The regions, from `assets/buildings/styles.json` as the crate was
+/// built with it.
+pub fn regions() -> &'static [Region] {
+    static REGIONS: std::sync::OnceLock<Vec<Region>> = std::sync::OnceLock::new();
+    REGIONS.get_or_init(|| parse_styles(include_str!("../../assets/buildings/styles.json")).expect("assets/buildings/styles.json, which a test holds to"))
+}
+
+/// The region a point is in: the first whose area holds it.
+pub fn region_of(foot: DVec3) -> &'static Region {
+    let g = geodesy::from_ecef(foot);
+    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+    let regions = regions();
+    regions
+        .iter()
+        .find(|r| r.area.is_none_or(|[s, w, n, e]| lat >= s && lat <= n && lon >= w && lon <= e))
+        .unwrap_or(&regions[regions.len() - 1])
+}
+
+/// Whether a building is a house however the map tags it: a house, or no
+/// higher and no larger on the ground than its region says a house is
+/// where the map says only that it is a building (`yes`, and
+/// Microsoft's).
+pub fn house_like(region: &Region, kind: Kind, height: f64, area: f64) -> bool {
+    kind == Kind::House || (kind == Kind::Other && height <= region.house.0 && area <= region.house.1)
 }
 
 /// A number from 0 to 1, the `k`th of a building whose foot is `foot`:
@@ -345,17 +488,19 @@ fn pick(c: f32, weights: &[(u8, f32)]) -> u8 {
 /// the map's tags where it has them, else the rule. `foot` is its foot,
 /// ECEF; `area` its footprint, m².
 pub fn choose(kind: Kind, height: f64, area: f64, style: &Style, foot: DVec3) -> (u8, u8) {
-    let house = house_like(kind, height, area);
+    let region = region_of(foot);
+    let house = house_like(region, kind, height, area);
     let (c, r) = (chance(foot, 1), chance(foot, 3));
-    // The rule's walls, by use. Shares ESTIMATE.
-    let by_rule = match kind {
-        _ if house => pick(c, &[(0, 3.0), (1, 2.0), (2, 2.0), (3, 1.0), (4, 2.0), (5, 1.0), (6, 0.5), (7, 1.0), (8, 0.3)]),
-        Kind::Flats => pick(c, &[(9, 3.0), (10, 2.0), (11, 2.0), (12, 1.0), (13, 1.5)]),
-        Kind::Industrial | Kind::Shed => pick(c, &[(25, 2.0), (26, 2.0), (27, 1.0), (28, 2.0), (29, 2.0)]),
-        _ if height >= 35.0 => pick(c, &[(22, 2.5), (23, 1.0), (24, 1.5), (14, 1.0), (15, 1.5), (19, 0.5), (20, 0.5)]),
-        _ if height >= 12.0 => pick(c, &[(22, 0.8), (23, 0.4), (24, 0.6), (19, 1.0), (20, 1.0), (21, 0.8), (14, 1.0), (15, 1.0), (16, 0.6), (17, 0.6)]),
-        _ => pick(c, &[(18, 3.0), (14, 1.5), (15, 1.0), (16, 0.7), (17, 0.7)]),
+    // The rule's walls, by use, the region's shares.
+    let use_ = match kind {
+        _ if house => 0,
+        Kind::Flats => 1,
+        Kind::Industrial | Kind::Shed => 2,
+        _ if height >= region.tall => 3,
+        _ if height >= region.mid => 4,
+        _ => 5,
     };
+    let by_rule = pick(c, &region.walls[use_]);
     let wall = match (style.wall, style.wall_colour) {
         (Some(WallTag(family)), colour) => {
             let target = colour.map(linear).unwrap_or(WALLS[by_rule as usize].color);
@@ -371,16 +516,9 @@ pub fn choose(kind: Kind, height: f64, area: f64, style: &Style, foot: DVec3) ->
         }
         (None, None) => by_rule,
     };
-    // Roofs: a house's shingle or tile, the rest's low-sloped. Shares
-    // ESTIMATE: shingle most of a house's (86%), clay tile 8%, concrete
-    // tile 6%; a low roof new white in one in five, as cool roofs have
-    // been required of new and re-roofed ones in California since 2005,
-    // aged membrane as many, the rest grey cap sheet, gravel or dark.
-    let by_rule = if house {
-        pick(r, &[(5, 2.8), (6, 2.8), (7, 1.6), (8, 1.4), (9, 0.8), (10, 0.6)])
-    } else {
-        pick(r, &[(0, 2.0), (1, 2.0), (2, 2.5), (3, 2.0), (4, 1.5)])
-    };
+    // Roofs: a house's shingle or tile, the rest's low-sloped, the
+    // region's shares.
+    let by_rule = pick(r, &region.roofs[if house { 0 } else { 1 }]);
     let roof = match (style.roof, style.roof_colour) {
         (Some(RoofTag(family)), colour) => {
             let target = colour.map(linear).unwrap_or(ROOFS[by_rule as usize].color);
@@ -394,10 +532,33 @@ pub fn choose(kind: Kind, height: f64, area: f64, style: &Style, foot: DVec3) ->
     (wall, roof)
 }
 
+/// A building's foot under the middle of its outline, ECEF: what a
+/// tile's part holds as its anchor (`lod::part`), and what the rule's
+/// chances are drawn at.
+pub fn foot_of(rings: &[Vec<[f64; 2]>], base: f64) -> DVec3 {
+    let first = crate::shape::Plane::new(rings[0][0]);
+    let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| first.to_plane(p)).collect()).collect();
+    let middle = first.from_plane(crate::shape::centroid(&flat));
+    geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle[0], middle[1], base))
+}
+
 /// A building's choice, from what it is.
 pub fn of(b: &Building, area: f64) -> (u8, u8) {
-    let foot = geodesy::to_ecef(geodesy::Geodetic::from_degrees(b.rings[0][0][0], b.rings[0][0][1], b.base));
-    choose(b.kind, b.height, area, &b.style, foot)
+    choose(b.kind, b.height, area, &b.style, foot_of(&b.rings, b.base))
+}
+
+/// A part's choice by the rule alone, as a tile's reader works it out
+/// where the tile does not hold it: from the part as read, its kind, its
+/// height, its footprint and its foot (`tile::Tile::decode`).
+pub fn derived(part: &crate::tile::Part, origin: DVec3) -> (u8, u8) {
+    let flat: Vec<Vec<[f64; 2]>> = part.rings.iter().map(|r| r.iter().map(|c| [c[0] as f64, c[1] as f64]).collect()).collect();
+    choose(part.kind, part.height as f64, crate::shape::area(&flat), &Style::default(), origin + part.anchor.as_dvec3())
+}
+
+/// Whether the map says what a building is made of: then its choice is
+/// held in its tile, else worked out where the tile is read.
+pub fn given(style: &Style) -> bool {
+    *style != Style::default()
 }
 
 /// Whether a ground floor is a shop's, glass most of its storey: an
@@ -488,6 +649,35 @@ mod tests {
     fn the_shader_has_the_tables() {
         let shader = include_str!("../../render/shaders/materials.wgsl");
         assert!(shader.contains(&wgsl()), "render/shaders/materials.wgsl should contain:\n{}", wgsl());
+    }
+
+    #[test]
+    fn the_styles_are_read() {
+        let regions = regions();
+        assert_eq!(regions.last().map(|r| r.name.as_str()), Some("default"));
+        assert!(regions.iter().all(|r| r.walls.iter().chain(&r.roofs).all(|list| !list.is_empty())));
+        assert!(parse_styles(&include_str!("../../assets/buildings/styles.json").replace("white stucco", "pink stucco")).is_err());
+    }
+
+    /// The default region's roofs, as their mean albedo over the roofs of
+    /// each kind, against what Berkeley Lab measured from the air over
+    /// California cities in 2009 (Ban-Weiss, Woods and Levinson, CARB
+    /// project 10-321, 2014, section 4.3.1): small roofs, under 400 m²,
+    /// homes mostly, 0.14 to 0.17 on average by city; large ones, over
+    /// 1,000 m², 0.18 to 0.34.
+    #[test]
+    fn the_default_roofs_are_as_bright_as_california_s() {
+        let region = regions().last().unwrap();
+        let mean = |list: &[(u8, f32)]| {
+            let total: f32 = list.iter().map(|w| w.1).sum();
+            list.iter().map(|&(n, w)| {
+                let c = ROOFS[n as usize].color;
+                w * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+            }).sum::<f32>() / total
+        };
+        let (homes, low) = (mean(&region.roofs[0]), mean(&region.roofs[1]));
+        assert!((0.14..=0.17).contains(&homes), "homes' roofs {homes}");
+        assert!((0.18..=0.34).contains(&low), "low-sloped roofs {low}");
     }
 
     #[test]

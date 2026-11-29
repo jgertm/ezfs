@@ -1,6 +1,9 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//building:defs.bzl", "buildings")
 
+# What buildings are made of, region by region: building::look reads it.
+exports_files(["styles.json"])
+
 # The ordinary buildings of the bay area, by rule, from data: README,
 # "Buildings". Every level-10 tile of the region's box, the level-8
 # tiles 81 to 83 by 180 to 182 the terrain and the roads are made over.

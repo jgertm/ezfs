@@ -3315,15 +3315,21 @@ hidden in the code: the module named says the same.
     right as drawn, but the flight model's ground has no levee there
     either.
 - **What buildings are made of** (`building::look`; Buildings, "What
-  they are made of") is one rule for everywhere, its shares estimates
-  for the bay area: how often walls are stucco, siding, brick, concrete,
-  glass or metal, roofs white, grey, gravel or dark, a house's shingle or
-  tile. Elsewhere it should be the region's own: a file of regions and
-  their shares (`assets/buildings/styles.json`, by country or climate),
-  not made yet. The low-sloped roofs' mix is not measured: Berkeley
-  Lab's roof albedo survey of seven California cities (Ban-Weiss et al.,
-  Solar Energy 115, 2015), San Francisco and San Jose among them, would
-  give it, and could not be read here.
+  they are made of") is chosen by region, from `assets/buildings/
+  styles.json`, a region a box of latitude and longitude with its
+  shares. There is one region, `default`, everywhere: its homes' walls
+  and roofs are the Pacific census division's (EIA's RECS 2024), its
+  low-sloped roofs fitted to what Berkeley Lab measured over San
+  Francisco and San Jose; elsewhere they are not right, and a region of
+  its own is an entry in the file. Estimates still: how colours share a
+  material, offices', flats' and sheds' walls (EIA's CBECS gives
+  commercial walls by region, not read yet), the materials' colours but
+  shingles' and a cool roof's, and how large a house is. A dataset of
+  roof albedo per place that would check the roofs where they are, CC
+  BY 4.0, covers San Francisco only: Yi et al., Sci. Data 12:789
+  (2025), one 1.47 GB GeoTIFF at 0.6 m (Figshare 27850965), learned
+  from Berkeley Lab's own 2009 roofs, so no independent check of them;
+  not pinned.
 - **Landmarks** (`landmark/`, `surveyor/`, `modeller/`; Landmarks,
   below). One bridge is drawn; nothing is flown into yet: a landmark
   has no collision shape, and an aircraft flies through it.
@@ -6208,7 +6214,7 @@ above the houses round it. A level's blocks are made from the level
 below's. Only levels 15 and 16, drawn within 1.1 km, cast shadows, into
 the three cascades the bridges cast into (to 900 m).
 
-**Tiles** (`building::tile` has the format, `BLD3`). Each field of every
+**Tiles** (`building::tile` has the format, `BLD5`). Each field of every
 building is written before the next, as the roads' tables are: the
 anchor in quanta of the tile's plane, the corners in a frame turned to
 the building's longest wall (its walls then step along an axis), a
@@ -6277,15 +6283,21 @@ area's 2.8 million building ways, 791, 406, 188 and 868), else by a rule
 of its kind, height and footprint, `noise` of its place
 (`BUILDING_MATERIALS`) choosing among the plausible. A building no higher
 than 10 m and no larger than 400 m² that the map calls only a building is
-a house. Houses: stucco or siding in a few colours, now and then brick;
-roofs of asphalt shingle (86%), clay tile (8%), concrete tile (6%).
+a house. Houses, as the Pacific division's homes are (EIA, RECS 2024,
+table HC2.8): walls of stucco and block 48%, wood and siding 47%, brick
+and stone 5%; roofs of asphalt shingle, slate and shakes 78%, clay tile
+9%, concrete tile 9%, metal 5%, whose mean albedo, 0.15, is within the
+0.14 to 0.17 Berkeley Lab measured over small roofs.
 Flats: stucco, brick, siding. Offices and shops: curtain walls of
 blue-green, bronze or grey glass, mostly above 35 m; strip windows in
 concrete or brick; punched windows in concrete, precast, brick or stucco,
 a shop's ground floor glass. Industry and sheds: ribbed metal, or tilt-up
 concrete with its joints and a high band of glass. Low-sloped roofs:
 white membrane (one in five), aged membrane, grey cap sheet, gravel, dark
-bitumen, with rooftop plant on those of buildings at least 6 m thick, as
+bitumen (one in ten above 0.4, a mean of 0.24, as Berkeley Lab measured
+over the large roofs of San Francisco and San Jose: Ban-Weiss, Woods and
+Levinson, CARB project 10-321, 2014), with rooftop plant on those of
+buildings at least 6 m thick, as
 units of 2 to 5 m in one 8 m cell in six, each with its shadow down the
 sunlight. A block takes the materials nearest its buildings' mean
 colours, weighted by their ground, in the wall form most of them have and
@@ -6298,11 +6310,15 @@ metal about 0.70 (Berkeley Lab Heat Island Group), a cool low-sloped roof
 at least 0.63 aged (Title 24, 2022, 140.3); every other colour and share
 is an estimate, marked so in the code: walls (white paint, brick and
 concrete within the ranges usually given for walls), the glass, the
-mullions, the plant, how often each is chosen, and how large a house
-is. The tiles came to 195.2 MB for the region with them, from 185.0 MB,
-within its 200 MB; the two bytes are a rule's output for every building
-the map says nothing of, and could be worked out where a tile is read
-instead of stored, but for blocks, which need their buildings' mix.
+mullions, the plant, how colours share a material, offices', flats' and
+sheds' walls, and how large a house is. How often each is chosen is a
+region's (`assets/buildings/styles.json`, which names its sources). A
+part's two bytes are held only where the map says what a building is
+made of, and for blocks; a building the map says nothing of is worked
+out by the rule where its tile is read, from its part at level 15, and
+its part a level down takes the same (`tile::LookFrom`). The tiles came
+to 190.6 MB for the region, from 195.2 MB with the bytes held for every
+building and 185.0 MB before there were any.
 
 **At night** the land's light (Night) is, for buildings, the light of
 their footprints by kind, which the grid of each tile of roads carries

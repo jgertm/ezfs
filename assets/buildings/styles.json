@@ -1,0 +1,253 @@
+{
+ "format": 1,
+ "about": "What buildings are made of, region by region: how often each wall and roof of building::look's tables is chosen for a use, where the map does not say. A region's shares are relative weights. The first region whose area holds a building is its; the last has no area and holds the rest. README, Buildings, What they are made of.",
+ "regions": [
+  {
+   "name": "default",
+   "about": "One rule for everywhere until a region has its own. Its homes' walls and roofs are the Pacific census division's (EIA, RECS 2024); its low-sloped roofs fit to what Berkeley Lab measured over San Francisco and San Jose; how colours share a material, and offices', flats' and sheds' walls, are estimates (README, World).",
+   "sources": [
+    "Homes' walls and roofs: U.S. Energy Information Administration, Residential Energy Consumption Survey 2024, table HC2.8, Pacific division, occupied homes (preliminary, March 2026), https://www.eia.gov/consumption/residential/data/2024/hc/pdf/HC2.8_2024.pdf: walls stucco 44.4%, wood 30.0%, siding (aluminium, fibre cement, vinyl, steel) 15.8%, concrete block 3.9%, brick 3.5%, composition shingle 1.2%, stone 1.1%; roofs composition or asphalt shingle 70.5%, clay tile 9.1%, concrete tile 8.7%, metal 4.6%, wood shakes 3.3%, slate or synthetic 2.3%, other 1.5%.",
+    "Low-sloped roofs: Ban-Weiss, Woods and Levinson, Using remote sensing to quantify albedo of roofs in seven California cities, final report to the California Air Resources Board, project 10-321, Lawrence Berkeley National Laboratory, March 2014, https://ww2.arb.ca.gov/sites/default/files/classic/research/apr/past/10-321.pdf: roofs over 5,000 m2 with albedo above 0.4, 3% (San Francisco) and 22% (San Jose), table 4-2; roofs over 1,000 m2 0.18 to 0.34 on area-weighted mean across the cities, section 4.3.1. Shares here: one in ten above 0.4, a mean of 0.24."
+   ],
+   "area": null,
+   "house": {
+    "height": 10.0,
+    "area": 400.0
+   },
+   "tall": 35.0,
+   "mid": 12.0,
+   "walls": {
+    "house": [
+     [
+      "white stucco",
+      15.0
+     ],
+     [
+      "cream stucco",
+      13.0
+     ],
+     [
+      "tan stucco",
+      12.0
+     ],
+     [
+      "grey stucco",
+      8.3
+     ],
+     [
+      "white siding",
+      18.0
+     ],
+     [
+      "blue-grey siding",
+      10.0
+     ],
+     [
+      "sage siding",
+      6.0
+     ],
+     [
+      "beige siding",
+      13.0
+     ],
+     [
+      "red brick house",
+      4.6
+     ]
+    ],
+    "flats": [
+     [
+      "white stucco flats",
+      18.0
+     ],
+     [
+      "cream stucco flats",
+      16.0
+     ],
+     [
+      "tan stucco flats",
+      14.3
+     ],
+     [
+      "red brick flats",
+      4.6
+     ],
+     [
+      "grey siding flats",
+      47.0
+     ]
+    ],
+    "industry": [
+     [
+      "white metal",
+      2.0
+     ],
+     [
+      "grey metal",
+      2.0
+     ],
+     [
+      "beige metal",
+      1.0
+     ],
+     [
+      "light tilt-up",
+      2.0
+     ],
+     [
+      "grey tilt-up",
+      2.0
+     ]
+    ],
+    "tall": [
+     [
+      "blue-green glass",
+      2.5
+     ],
+     [
+      "bronze glass",
+      1.0
+     ],
+     [
+      "grey glass",
+      1.5
+     ],
+     [
+      "grey concrete",
+      1.0
+     ],
+     [
+      "light precast",
+      1.5
+     ],
+     [
+      "grey concrete strip",
+      0.5
+     ],
+     [
+      "light precast strip",
+      0.5
+     ]
+    ],
+    "mid": [
+     [
+      "blue-green glass",
+      0.8
+     ],
+     [
+      "bronze glass",
+      0.4
+     ],
+     [
+      "grey glass",
+      0.6
+     ],
+     [
+      "grey concrete strip",
+      1.0
+     ],
+     [
+      "light precast strip",
+      1.0
+     ],
+     [
+      "buff brick strip",
+      0.8
+     ],
+     [
+      "grey concrete",
+      1.0
+     ],
+     [
+      "light precast",
+      1.0
+     ],
+     [
+      "red brick",
+      0.6
+     ],
+     [
+      "buff brick",
+      0.6
+     ]
+    ],
+    "low": [
+     [
+      "white stucco office",
+      3.0
+     ],
+     [
+      "grey concrete",
+      1.5
+     ],
+     [
+      "light precast",
+      1.0
+     ],
+     [
+      "red brick",
+      0.7
+     ],
+     [
+      "buff brick",
+      0.7
+     ]
+    ]
+   },
+   "roofs": {
+    "house": [
+     [
+      "charcoal shingle",
+      24.3
+     ],
+     [
+      "grey shingle",
+      23.5
+     ],
+     [
+      "brown shingle",
+      16.5
+     ],
+     [
+      "weathered shingle",
+      13.3
+     ],
+     [
+      "clay tile",
+      9.1
+     ],
+     [
+      "concrete tile",
+      8.7
+     ],
+     [
+      "grey metal roof",
+      4.6
+     ]
+    ],
+    "low": [
+     [
+      "white membrane",
+      5.0
+     ],
+     [
+      "aged membrane",
+      5.0
+     ],
+     [
+      "grey cap sheet",
+      10.0
+     ],
+     [
+      "gravel",
+      40.0
+     ],
+     [
+      "dark bitumen",
+      40.0
+     ]
+    ]
+   }
+  }
+ ]
+}

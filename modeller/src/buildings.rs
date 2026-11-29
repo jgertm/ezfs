@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use building::lod::{self, LEAF_LEVEL, ROOT_LEVEL};
 use building::shape::{self, Plane};
-use building::tile::{LevelReport, Part, Root, Tile};
+use building::tile::{LevelReport, LookFrom, Part, Root, Tile};
 use building::{Building, mesh};
 use glam::DVec3;
 use landmark::bridges::Node;
@@ -188,7 +188,31 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                     _ => p.clone(),
                 })
                 .collect();
-            let tile = Tile { id: *id, children: Vec::new(), origin: h.origin, tolerance, window_scale, parts, inherited };
+            // Where each part's walls and roof come from (`LookFrom`): a
+            // block's held; a building's from the parent's part of it, a
+            // level up, where that is a building too; else, where the
+            // finest level of blocks is the parent, the rule's, worked out
+            // where the tile is read, or held where the map says what it
+            // is made of.
+            let same: HashMap<usize, usize> = parent
+                .filter(|_| level > lod::BLOCKS + 1)
+                .map(|(p, _)| held[&p].owners.iter().enumerate().filter_map(|(k, o)| o.map(|o| (o.0, k))).collect())
+                .unwrap_or_default();
+            let look_from: Vec<LookFrom> = h
+                .owners
+                .iter()
+                .zip(&inherited)
+                .map(|(o, i)| match (o, i) {
+                    (_, Some(k)) => LookFrom::Parent(*k),
+                    (None, _) => LookFrom::Held,
+                    (Some((n, _)), None) => match same.get(n) {
+                        Some(&k) => LookFrom::Parent(k as u32),
+                        None if building::look::given(&buildings[*n].style) => LookFrom::Held,
+                        None => LookFrom::Rule,
+                    },
+                })
+                .collect();
+            let tile = Tile { id: *id, children: Vec::new(), origin: h.origin, tolerance, window_scale, parts, inherited, look_from };
             let mut read = tile.as_read(parent.map(|(_, t)| t))?;
             read.window_scale = scale_for(&read, h.lumens, window_scale);
             Ok(read)
@@ -283,7 +307,8 @@ pub fn top(block: TileId, buildings: &[Building], items: &HashMap<TileId, Vec<lo
     let parts = lod::parts(ROOT_LEVEL, &blocks, origin);
     let tolerance = lod::tolerance(ROOT_LEVEL) as f32;
     let inherited = vec![None; parts.len()];
-    let mut read = Tile { id: block, children: Vec::new(), origin, tolerance, window_scale, parts, inherited }.as_read(None)?;
+    let look_from = vec![LookFrom::Held; parts.len()];
+    let mut read = Tile { id: block, children: Vec::new(), origin, tolerance, window_scale, parts, inherited, look_from }.as_read(None)?;
     read.window_scale = scale_for(&read, buildings.iter().map(building::rules::building_window_lumens).sum(), window_scale);
     let children = block.children().iter().filter_map(|c| nodes.get(c).cloned()).collect();
     let (id, node, triangles, count, _, bytes) = file(read, children);

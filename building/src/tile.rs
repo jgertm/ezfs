@@ -40,7 +40,9 @@
 //! | rings | how many rings, and for each how many corners |
 //! | x, y | the corners, of the anchor in the building's own tangent plane turned by its angle, in quanta, each from the one before |
 //! | angle | the angle of its longest wall from east, u8, 256ths of a turn |
-//! | look | its walls and its roof, indices into `look::WALLS` and `look::ROOFS`, a byte each |
+//! | from | where its walls and roof come from (`LookFrom`): 0 the rule, worked out as the tile is read (`look::derived`); 1 held here; 2 the parent's part of the same building |
+//! | look | for each held: its walls and its roof, indices into `look::WALLS` and `look::ROOFS`, a byte each |
+//! | same | for each of its parent's: which of the parent's, from the one before |
 //!
 //! The quantum is a quarter of the tolerance. What a building holds that
 //! the file does not is worked out when it is read: its roof's triangles
@@ -57,12 +59,12 @@ use terrain::TileId;
 
 use crate::{Kind, Roof};
 
-pub const MAGIC: [u8; 4] = *b"BLD4";
-pub const FORMAT: u32 = 4;
+pub const MAGIC: [u8; 4] = *b"BLD5";
+pub const FORMAT: u32 = 5;
 
 /// A tile's origin: over the middle of the tile, at `base` above the
 /// ellipsoid. The build makes every tile's so, and a file holds `base`
-/// alone (BLD4, above).
+/// alone (BLD5, above).
 pub fn origin_of(id: TileId, base: f32) -> DVec3 {
     let middle = |lo: f64| lo + id.size() / 2.0;
     geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle(id.south()), middle(id.west()), base as f64))
@@ -127,6 +129,20 @@ pub struct Tile {
     /// For each part, which of the parent tile's it is, where it is one
     /// (`encode` writes those as references).
     pub inherited: Vec<Option<u32>>,
+    /// For each part not inherited, where its walls and roof come from.
+    pub look_from: Vec<LookFrom>,
+}
+
+/// Where a part's walls and roof come from (`look`): the rule, worked out
+/// from the part as it is read, for a building the map says nothing of;
+/// held in the tile, for one it says something of and for a block; or
+/// the parent tile's part of the same building, so that a building is
+/// made of the same at every level it is drawn at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookFrom {
+    Rule,
+    Held,
+    Parent(u32),
 }
 
 fn varint(out: &mut Vec<u8>, mut v: u64) {
@@ -343,7 +359,8 @@ impl Tile {
         out.extend((self.parts.len() as u32).to_le_bytes());
         let q = quantum(self.tolerance);
         let [east, north, up] = crate::mesh::axes(self.origin);
-        let mut cols: [Vec<u8>; 11] = Default::default();
+        let mut cols: [Vec<u8>; 13] = Default::default();
+        let mut last_same = 0i64;
         let (mut last_ref, mut last) = (0i64, [0i64; 3]);
         for (n, p) in self.parts.iter().enumerate() {
             let inherited = self.inherited.get(n).copied().flatten();
@@ -364,7 +381,18 @@ impl Tile {
                 varint(&mut cols[col], zigzag(at[k] - last[k]));
             }
             last = at;
-            cols[10].extend([p.wall, p.roofing]);
+            match self.look_from.get(n).copied().unwrap_or(LookFrom::Held) {
+                LookFrom::Rule => cols[10].push(0),
+                LookFrom::Held => {
+                    cols[10].push(1);
+                    cols[11].extend([p.wall, p.roofing]);
+                }
+                LookFrom::Parent(k) => {
+                    cols[10].push(2);
+                    varint(&mut cols[12], zigzag(k as i64 - last_same));
+                    last_same = k as i64;
+                }
+            }
             varint(&mut cols[5], (p.height * 10.0).round().max(0.0) as u64);
             if p.roof != Roof::Flat {
                 varint(&mut cols[5], (p.rise * 10.0).round().max(0.0) as u64);
@@ -424,7 +452,7 @@ impl Tile {
     /// none).
     pub fn decode(bytes: &[u8], id: TileId, parent: Option<&Tile>) -> Result<Tile, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a tile of buildings: it does not begin BLD4".into());
+            return Err("not a tile of buildings: it does not begin BLD5".into());
         }
         let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
@@ -463,8 +491,8 @@ impl Tile {
         let tolerance = r.f32()?;
         let window_scale = r.f32()?;
         let count = r.u32()? as usize;
-        let mut cols: Vec<Reader> = Vec::with_capacity(11);
-        for _ in 0..11 {
+        let mut cols: Vec<Reader> = Vec::with_capacity(13);
+        for _ in 0..13 {
             let n = r.varint()? as usize;
             let slice = body.get(r.at..r.at + n).ok_or("a column runs past the file")?;
             r.at += n;
@@ -472,8 +500,8 @@ impl Tile {
         }
         let q = quantum(tolerance);
         let [east, north, up] = crate::mesh::axes(origin);
-        let (mut last_ref, mut last) = (0i64, [0i64; 3]);
-        let (mut parts, mut inherited) = (Vec::with_capacity(count), Vec::with_capacity(count));
+        let (mut last_ref, mut last, mut last_same) = (0i64, [0i64; 3], 0i64);
+        let (mut parts, mut inherited, mut look_from) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::with_capacity(count));
         for _ in 0..count {
             let flags = cols[0].u8()?;
             let kind = Kind::from_code(flags & 15)?;
@@ -484,15 +512,25 @@ impl Tile {
                 let part = parent.parts.get(last_ref as usize).ok_or("a building its parent does not have")?;
                 parts.push(inherit(part, parent.origin, origin, tolerance));
                 inherited.push(Some(last_ref as u32));
+                look_from.push(LookFrom::Parent(last_ref as u32));
                 continue;
             }
             for k in 0..3 {
                 last[k] += unzigzag(cols[2 + k].varint()?);
             }
             let anchor = (east * (last[0] as f64 * q) + north * (last[1] as f64 * q) + up * (last[2] as f64 / 100.0)).as_vec3();
-            let look = (cols[10].u8()?, cols[10].u8()?);
-            if look.0 as usize >= crate::look::WALLS.len() || look.1 as usize >= crate::look::ROOFS.len() {
-                return Err(format!("no such walls or roof as {look:?}"));
+            let from = match cols[10].u8()? {
+                0 => LookFrom::Rule,
+                1 => LookFrom::Held,
+                2 => {
+                    last_same += unzigzag(cols[12].varint()?);
+                    LookFrom::Parent(last_same as u32)
+                }
+                n => return Err(format!("walls and a roof from {n}, which is nothing")),
+            };
+            let held = if from == LookFrom::Held { (cols[11].u8()?, cols[11].u8()?) } else { (0, 0) };
+            if held.0 as usize >= crate::look::WALLS.len() || held.1 as usize >= crate::look::ROOFS.len() {
+                return Err(format!("no such walls or roof as {held:?}"));
             }
             let height = cols[5].varint()? as f32 / 10.0;
             let rise = if roof != Roof::Flat { cols[5].varint()? as f32 / 10.0 } else { 0.0 };
@@ -527,10 +565,20 @@ impl Tile {
             if rings.is_empty() || rings[0].len() < 3 {
                 return Err("a building with no outline".to_string());
             }
-            parts.push(finish(kind, roof, anchor, height, rise, rings, origin, tolerance, look));
+            let mut part = finish(kind, roof, anchor, height, rise, rings, origin, tolerance, held);
+            (part.wall, part.roofing) = match from {
+                LookFrom::Rule => crate::look::derived(&part, origin),
+                LookFrom::Held => held,
+                LookFrom::Parent(k) => {
+                    let p = parent.and_then(|p| p.parts.get(k as usize)).ok_or("walls and a roof of a part its parent does not have")?;
+                    (p.wall, p.roofing)
+                }
+            };
+            parts.push(part);
             inherited.push(None);
+            look_from.push(from);
         }
-        Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited })
+        Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited, look_from })
     }
 
     /// The tile as `decode` would give it back: its parts rounded as the
@@ -553,7 +601,7 @@ mod tests {
 
     fn tile(parts: Vec<Part>, origin: DVec3) -> Tile {
         let n = parts.len();
-        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n] }
+        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n], look_from: vec![LookFrom::Held; n] }
     }
 
     /// The level-16 tile at 37.79 N, 122.4 W.
