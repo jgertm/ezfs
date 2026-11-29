@@ -2364,6 +2364,11 @@ Within 5% in luminance and 0.002 in u'v'.
   rotation and nominal ten-million-candlepower beam follow published accounts.
   Its 0.1-second pass and vertical beam spread approximate a period airway
   beacon. The calendar omits exceptional ceremonies.
+- At Lick Observatory the April 2020 survey gives the axes and radial
+  profiles of five domes, including the Great Refractor, Nickel and Shane
+  telescopes. The model shows closed white shells and simplifies shutter
+  seams, the several roofs of the main building and their windows. The
+  remaining mapped buildings and lights come from the regional layers.
 
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
@@ -4113,6 +4118,18 @@ beneath the tower. A separate FAA obstacle stands 73 m away at its listed
 coordinates. The museum beacon rotates on its December memorial night.
 [NGS station HS5120](https://geodesy.noaa.gov/cgi-bin/ds_mark.prl?PidBox=HS5120)
 and [Save Mount Diablo's lighting ceremony](https://savemountdiablo.org/experience/events-outings/beacon-lighting/)
+
+### Lick Observatory
+
+The 2020 Santa Clara lidar measures five white shells and their adjacent
+halls. Three horizontal cuts locate each dome's axis. A belt near its
+equator gives the diameter and metre-wide annuli give the roof profile.
+The Great Refractor, Nickel and Shane axes are checked against the
+observatory's telescope positions. The Shane dome measures 29.65 m across
+and 28.92 m high above grade. The engineering sheet gives 29.41 and
+28.96 m respectively.
+[Instrument positions](https://www.ucolick.org/~sla/mtham/gpos.html)
+and [120-inch telescope specifications](https://mthamilton.ucolick.org/techdocs/techref/Shane/120-inch_dimensions_specs.pdf)
 
 ### Hoover Tower and the Stanford linear accelerator
 

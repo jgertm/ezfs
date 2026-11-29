@@ -38,6 +38,39 @@ fn fishing_platform_at_sunrise_point() {
     assert!(number(p, "rail") > number(p, "deck") && number(p, "deck") > number(p, "soffit"));
 }
 #[test]
+fn historic_observatory_instruments() {
+    // NGS telescope positions published by Lick Observatory in NAD83.
+    // https://www.ucolick.org/~sla/mtham/gpos.html
+    let s = survey("lick");
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    for (way, seconds_n, seconds_w) in [
+        (898191254, 27.946, 34.748),
+        (898191255, 30.179, 34.243),
+        (898191257, 34.931, 13.689),
+    ] {
+        let r = s["measurements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["way"] == way)
+            .unwrap();
+        let target = geodesy::nad83_to_wgs84(geodesy::Geodetic::from_degrees(
+            37. + 20. / 60. + seconds_n / 3600.,
+            -(121. + 38. / 60. + seconds_w / 3600.),
+            0.,
+        ));
+        let delta = point(&r["centre"]).distance(plan.of(geodesy::to_ecef(target)).truncate());
+        assert!(delta < 3.0, "{way} dome to instrument {delta:.2} m");
+        if way == 898191257 {
+            // UC's engineering sheet gives the 120-inch dome as 96 ft 6 in
+            // across, and its complete building as 95 ft above grade.
+            // https://mthamilton.ucolick.org/techdocs/techref/Shane/120-inch_dimensions_specs.pdf
+            assert!((2. * number(r, "radius") - 96.5 * 0.3048).abs() < 1.);
+            assert!((number(r, "top") - number(r, "grade") - 95. * 0.3048).abs() < 0.6);
+        }
+    }
+}
+#[test]
 fn summit_beacon_above_its_observation_tower() {
     let s = survey("diablo");
     let set = read("diablo.lights.json");
@@ -65,7 +98,7 @@ fn summit_beacon_above_its_observation_tower() {
 fn delivered_landmarks_have_drawable_levels() {
     let index =
         Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    for id in ["candlestick", "diablo"] {
+    for id in ["candlestick", "diablo", "lick"] {
         let s = survey(id);
         let e = index
             .landmarks

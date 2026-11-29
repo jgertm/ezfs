@@ -11,6 +11,7 @@ regional_maps(
     boxes = {
         "candlestick_map": "37.704,-122.394,37.719,-122.373",
         "diablo_map": "37.879,-121.918,37.884,-121.910",
+        "lick_map": "37.337,-121.649,37.347,-121.633",
         "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
         "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
         "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
@@ -154,6 +155,7 @@ landmark_index(
         ":cow_palace",
         ":candlestick",
         ":diablo",
+        ":lick",
         ":west_peak",
         ":coit",
         ":palace",
@@ -930,6 +932,7 @@ rust_test(
 
 osm_extract(name = "candlestick_map")
 osm_extract(name = "diablo_map")
+osm_extract(name = "lick_map")
 
 # State Parks describes two fishing piers in its general plan and July 2026 FAQ.
 # The mapped axes start at opposite ends. Fit each to the actual 2025 deck.
@@ -955,11 +958,22 @@ genrule(
 
 rotundas(name = "diablo", survey = ":diablo.survey.json", tolerances = ["0.2", "1", "4"], tags = ["cpu:8"])
 
+genrule(
+    name = "lick_survey",
+    srcs = [":lick_map", "@geoids//:geoid18", "@noaa_lidar//:sclara_2020_lick"],
+    outs = ["lick.survey.json"],
+    tools = ["//surveyor:surveyor_summits"],
+    cmd = "$(location //surveyor:surveyor_summits) --name 'Lick Observatory' --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --map $(location :lick_map) --hall 39869731,39869758,39869759 --dome 898191254,898191255,898191256,898191257,39869760 --geoid18 $(location @geoids//:geoid18) --out $(location lick.survey.json) $(locations @noaa_lidar//:sclara_2020_lick)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "lick", survey = ":lick.survey.json", tolerances = ["0.2", "1", "4"], tags = ["cpu:8"])
+
 rust_test(
     name = "coastal_summits_test",
     size = "small",
     srcs = ["coastal_summits_test.rs"],
-    data = [":landmarks", ":candlestick.survey.json", ":diablo.survey.json", ":diablo.lights.json"],
+    data = [":landmarks", ":candlestick.survey.json", ":diablo.survey.json", ":lick.survey.json", ":diablo.lights.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

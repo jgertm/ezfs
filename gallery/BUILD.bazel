@@ -1339,6 +1339,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "lick-observatory",
+            title = "Lick Observatory",
+            about = "Looking past the Shane dome toward the Great Refractor on Observatory Peak.",
+            lat = 37.3436032,
+            lon = -121.6353555,
+            agl = 65,
+            heading = 248,
+            pitch = -14,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
