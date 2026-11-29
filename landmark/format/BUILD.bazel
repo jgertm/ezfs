@@ -1,7 +1,7 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
-# The formats every landmark shares (lib.rs): what a change to the
-# index or the mesh rebuilds is everything, and nothing else is here.
+# The page index includes light cells. Geometry and source surveys can
+# be built independently of that index.
 rust_library(
     name = "format",
     srcs = ["lib.rs", "//landmark:format_sources"],
@@ -13,12 +13,11 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
-        "//laps",
-        "//lights",
+        "//landmark/geometry",
+        "//lights/records",
         "//scene",
         "//terrain:format",
         "@crates//:glam",
-        "@crates//:miniz_oxide",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:sha2",

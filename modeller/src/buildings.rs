@@ -10,7 +10,7 @@ use building::tile::{LevelReport, Part, Root, Tile};
 use building::{Building, mesh};
 use glam::DVec3;
 use landmark::bridges::Node;
-use landmark::index;
+use landmark_format::index;
 use serde::Serialize;
 use terrain::TileId;
 

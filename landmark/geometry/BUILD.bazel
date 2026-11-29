@@ -1,0 +1,28 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "geometry",
+    srcs = ["lib.rs", "//landmark:geometry_sources"],
+    crate_name = "landmark_geometry",
+    crate_root = "lib.rs",
+    # The terrain's format alone (//terrain:format), as `//landmark`.
+    aliases = {"//terrain:format": "terrain"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//laps",
+        "//terrain:format",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "geometry_test",
+    size = "small",
+    crate = ":geometry",
+    edition = "2024",
+)

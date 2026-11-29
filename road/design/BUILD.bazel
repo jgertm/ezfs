@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "design",
+    crate_name = "road_design",
+    crate_root = "lib.rs",
+    srcs = ["lib.rs", "//road:design_sources"],
+    aliases = {"//terrain:format": "terrain"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//geodesy", "//terrain:format", "@crates//:serde"],
+)
+
+rust_test(
+    name = "design_test",
+    crate = ":design",
+    edition = "2024",
+    size = "small",
+)

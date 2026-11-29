@@ -7,7 +7,7 @@ edition = "2024"
 earcutr = { workspace = true }
 geodesy = { path = "../geodesy" }
 glam = { workspace = true }
-landmark = { path = "../landmark" }
+landmark = { package = "landmark_geometry", path = "../landmark/geometry" }
 miniz_oxide = { workspace = true }
 noise = { path = "../noise" }
 serde = { workspace = true }

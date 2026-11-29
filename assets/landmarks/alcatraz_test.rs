@@ -1,4 +1,5 @@
 //! The island as delivered to the page, against the Coast Guard and NPS.
+use lights::Photometry as _;
 use geodesy::Geodetic;
 use glam::DVec3;
 use landmark::{index::Index, mesh::Model, plan::Plan};

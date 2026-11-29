@@ -41,11 +41,10 @@
 //! Positions are OpenStreetMap's "WGS 84" taken as this simulation's
 //! (README, World); distances are metres on the ellipsoid.
 
-pub mod class;
+pub use road_design::{class, dimensions, rules};
 pub mod grid;
 pub mod lighting;
 mod packing;
-pub mod rules;
 pub mod simplify;
 pub mod tile;
 

@@ -76,7 +76,6 @@
 //! A tile is a database derived from OpenStreetMap, under the Open
 //! Database License; `ATTRIBUTION` is its notice. README, Roads.
 
-use geodesy::WGS84;
 use terrain::TileId;
 
 use crate::class::{Class, Surface};
@@ -110,14 +109,7 @@ const HEADER: usize = 32;
 /// Lattice steps along a tile's side.
 pub const UNITS: i32 = 16384;
 
-/// Which of a line's numbers its way's tags gave; the others are
-/// rules (`rules`).
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Basis {
-    pub width: bool,
-    pub lanes: bool,
-    pub surface: bool,
-}
+pub use road_design::dimensions::{Basis, metres_per_degree, spacing};
 
 /// A piece of a way.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
@@ -165,23 +157,6 @@ pub fn step(level: u8) -> f64 {
 pub fn lattice(level: u8, lat: f64, lon: f64) -> [i64; 2] {
     let step = step(level);
     [((lon + 180.0) / step).round() as i64, ((lat + 90.0) / step).round() as i64]
-}
-
-/// Metres to a degree of longitude and of latitude at a latitude given
-/// in degrees, on the ellipsoid.
-pub fn metres_per_degree(lat: f64) -> [f64; 2] {
-    let lat = lat.to_radians();
-    [
-        (WGS84.normal_radius(lat) * lat.cos()).to_radians(),
-        WGS84.meridian_radius(lat).to_radians(),
-    ]
-}
-
-/// Metres between a level's terrain samples, north to south: a 256th
-/// of a tile's side, at the equator's length of a degree of latitude,
-/// from which no latitude's differs by more than 1%.
-pub fn spacing(level: u8) -> f64 {
-    TileId::size_at(level) / 256.0 * metres_per_degree(0.0)[1]
 }
 
 /// How far a line of a level's tiles may stray from its way, m: a

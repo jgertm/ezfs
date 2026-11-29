@@ -131,7 +131,7 @@
 //! more. `min_level` is that choice, made on the sizes in the README.
 
 use crate::class::{Class, Surface};
-use crate::tile::Basis;
+use crate::dimensions::Basis;
 
 const FOOT: f64 = 0.3048;
 const INCH: f64 = 0.0254;
@@ -519,7 +519,7 @@ pub fn lines(d: &Described) -> Vec<PaintedLine> {
 /// second (`road_fade` in roads.wgsl; "How far a road is seen"). What
 /// carries the way, a bridge, is faded out with it.
 pub fn fade(min_level: u8) -> [f64; 2] {
-    let spacing = crate::tile::spacing(min_level);
+    let spacing = crate::dimensions::spacing(min_level);
     [0.25 * spacing, 0.5 * spacing]
 }
 

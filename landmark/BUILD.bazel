@@ -9,7 +9,8 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 #
 # | crate | modules |
 # |---|---|
-# | //landmark/format | plan, basis, mesh, occlusion, index, bridges, paving |
+# | //landmark/geometry | plan, basis, mesh, occlusion, bridges, paving |
+# | //landmark/format | index, re-exporting geometry |
 # | //landmark/records | osm, nbi, faa |
 # | //landmark/bridges | bridge, profile, span, girder, viaduct |
 # | //landmark/airports | airport, aerodrome, pavement |
@@ -76,8 +77,14 @@ exports_files(["defs.bzl"])
 
 # Each crate's modules, for the crate's package.
 filegroup(
+    name = "geometry_sources",
+    srcs = ["src/basis.rs", "src/bridges.rs", "src/mesh.rs", "src/occlusion.rs", "src/paving_file.rs", "src/plan.rs"],
+    visibility = ["//landmark/geometry:__pkg__"],
+)
+
+filegroup(
     name = "format_sources",
-    srcs = ["src/basis.rs", "src/bridges.rs", "src/index.rs", "src/mesh.rs", "src/occlusion.rs", "src/paving_file.rs", "src/plan.rs"],
+    srcs = ["src/index.rs"],
     visibility = ["//landmark/format:__pkg__"],
 )
 

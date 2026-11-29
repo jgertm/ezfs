@@ -8,12 +8,12 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     # The landmarks' formats alone (the bridges' tiles' boxes, the mesh),
     # under the name they have in `//landmark`.
-    aliases = {"//landmark/format": "landmark"},
+    aliases = {"//landmark/geometry": "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
-        "//landmark/format",
+        "//landmark/geometry",
         "//laps",
         "//noise",
         "//terrain",

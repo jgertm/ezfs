@@ -32,7 +32,7 @@
 use std::f64::consts::PI;
 
 use glam::Vec3;
-use serde::{Deserialize, Serialize};
+pub use light_records::{Fixture, Flash, Side};
 
 use crate::colour::{Colour, INCANDESCENT, XENON};
 
@@ -76,105 +76,12 @@ pub fn shown(effective: f64, duration: f64) -> (f64, f64) {
     (effective * (BLONDEL_REY + d) / d, d)
 }
 
-/// When a light flashes: every `period` seconds, each flash `duration`
-/// long. A pure function of the time.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Flash {
-    pub period: f64,
-    pub duration: f64,
-}
-
-impl Flash {
-    /// From flashes a minute and how long each lasts, s.
-    pub const fn per_minute(rate: f64, duration: f64) -> Flash {
-        Flash { period: 60.0 / rate, duration }
-    }
-
-    /// Whether a flash is being shown at `utc` (s since 1970) for a
-    /// light whose cycle is `phase` (0 to 1) of a period on from
-    /// others': the drawn flash, `SHOWN` long at the least.
-    pub fn showing(&self, utc: f64, phase: f64) -> bool {
-        let t = (utc / self.period + phase).rem_euclid(1.0) * self.period;
-        t < self.duration.max(SHOWN)
-    }
-}
-
-/// Which way an aircraft's position light shows: 14 CFR 23.1387.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Side {
-    /// Red, in dihedral angle L: dead ahead to 110 degrees left.
-    Left,
-    /// Green, in dihedral angle R: dead ahead to 110 degrees right.
-    Right,
-    /// White, in dihedral angle A: 70 degrees either side of dead aft.
-    Aft,
-}
-
-/// A kind of light, as it is specified.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "kind")]
-pub enum Fixture {
-    /// L-861, an elevated runway edge light of a medium intensity
-    /// system (MIRL): white all round, or yellow in the half its axis
-    /// points into, where the runway's caution zone faces an
-    /// instrument approach (FAA AC 150/5340-30J paragraph 2.3.1.1).
-    RunwayEdge { yellow_ahead: bool },
-    /// L-861E, a threshold and runway end light: green into the half
-    /// its axis points into, the approach, and red into the other, the
-    /// runway (AC 150/5340-30J paragraph 2.3.2.1).
-    Threshold,
-    /// L-861T, an elevated taxiway edge light: blue all round.
-    TaxiwayEdge,
-    /// L-849 style E, a runway end identifier light: a white flash
-    /// along its axis, which points 15 degrees outward from the runway
-    /// and 10 degrees up (AC 150/5340-30J figure A-79).
-    Reil,
-    /// One box of a precision approach path indicator, L-880 or L-881:
-    /// white above `aim` degrees of elevation and red below, along its
-    /// axis, which points down the approach (AC 150/5345-28H).
-    Papi { aim: f32 },
-    /// L-801A, a medium intensity airport beacon: white and green
-    /// beams turning (AC 150/5345-12F).
-    Beacon,
-    /// The preserved, single white airway beam at Mount Diablo. The page
-    /// enables it on the December 7 memorial night only.
-    MemorialAirway,
-    /// Obstruction lights, AC 150/5345-43J: L-810 steady red, L-810
-    /// flashing red, L-864 flashing red, L-865 flashing white, the
-    /// dual L-864/L-865 (white by day and twilight, red at night), and
-    /// L-856 high intensity flashing white.
-    L810,
-    L810Flashing,
-    L864,
-    L865,
-    L864L865,
-    L856,
-    /// The dual high intensity system: L-856 white by day and twilight,
-    /// L-864 red at night (AC 70/7460-1N).
-    L856L864,
-    /// A roadway luminaire: a full cutoff head on a pole, sending
-    /// `lumens` down in a white of `kelvin`, and nothing above the
-    /// level (`roadway`).
-    Roadway { lumens: f32, kelvin: f32 },
-    /// Measured IES zonal flux, combined over all azimuths: lumens in
-    /// 0–30, 30–60, 60–80, 80–90, 90–100 and 100–180 degrees from nadir.
-    ZonalRoadway { flux: [f32; 6], kelvin: f32 },
-    /// A white DCB-24 marine beacon. Nominal range is in nautical miles
-    /// at 10 NM meteorological visibility (IALA R0202).
-    Dcb24 { range_nm: f32, flash: Flash },
-    /// A fixed bridge's navigation light, 33 CFR 118.65: green all
-    /// round under the middle of a channel's span, or red over the half
-    /// its axis points into, at a pier or the channel's edge.
-    Channel { green: bool },
-    /// An aircraft's position light: 14 CFR 23.1387 to 23.1397.
-    Position { side: Side },
-    /// An aircraft's anticollision light, red or white, flashing `rate`
-    /// times a minute: 23.1401.
-    Anticollision { white: bool, rate: f32 },
-    /// A landing or taxi light: a beam along its axis of `peak` cd,
-    /// falling to half at `half` degrees off it.
-    Beam { peak: f32, half: f32 },
+/// Whether a flash is being shown at `utc` (s since 1970) for a
+/// light whose cycle is `phase` (0 to 1) of a period on from
+/// others': the drawn flash, `SHOWN` long at the least.
+fn showing(flash: Flash, utc: f64, phase: f64) -> bool {
+    let t = (utc / flash.period + phase).rem_euclid(1.0) * flash.period;
+    t < flash.duration.max(SHOWN)
 }
 
 /// What a light sends towards a direction in each of the modes its
@@ -236,39 +143,32 @@ pub const ROADWAY_SWITCH: [f64; 2] = [1.5 * FOOT_CANDLE, 1.5 * FOOT_CANDLE];
 // https://www.elivermore.com/photos/diablo_beacon01.htm
 const MEMORIAL_FLASH: Flash = Flash { period: 10., duration: 0.1 };
 
-impl Fixture {
+/// The flash it shows in each mode, day, twilight and night, if it
+/// flashes: how often, and for how long the light is in it.
+fn flashes(fixture: &Fixture) -> [Option<Flash>; 3] {
+    let all = |f: Flash| [Some(f); 3];
+    match *fixture {
+        Fixture::MemorialAirway => all(MEMORIAL_FLASH),
+        Fixture::Reil => all(REIL_FLASH),
+        Fixture::Dcb24 { flash, .. } => all(flash),
+        // A beam sweeps past twice a turn, white and green: each its
+        // own flash, once a turn (`mean` takes both).
+        Fixture::Beacon => all(Flash { period: BEACON_TURN, duration: BEACON_FLASH }),
+        Fixture::L810Flashing | Fixture::L864 => all(L864_FLASH),
+        Fixture::L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L865_FLASH)],
+        Fixture::L864L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L864_FLASH)],
+        Fixture::L856 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L856_NIGHT_FLASH)],
+        Fixture::L856L864 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L864_FLASH)],
+        Fixture::Anticollision { white, rate } => all(Flash::per_minute(rate as f64, if white { 0.0005 } else { 0.15 })),
+        _ => [None; 3],
+    }
+}
+
+/// What a mapped fixture sends towards an observer.
+pub trait Photometry {
     /// The illuminance at which its control changes its mode, lx: see
     /// `OBSTRUCTION_SWITCH`. A light that is always on never switches.
-    pub fn switch(&self) -> [f64; 2] {
-        match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
-            Fixture::Papi { .. } => PAPI_SWITCH,
-            Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
-            Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
-            Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => [1e9, 1e9],
-        }
-    }
-
-    /// The flash it shows in each mode, day, twilight and night, if it
-    /// flashes: how often, and for how long the light is in it.
-    fn flashes(&self) -> [Option<Flash>; 3] {
-        let all = |f: Flash| [Some(f); 3];
-        match *self {
-            Fixture::MemorialAirway => all(MEMORIAL_FLASH),
-            Fixture::Reil => all(REIL_FLASH),
-            Fixture::Dcb24 { flash, .. } => all(flash),
-            // A beam sweeps past twice a turn, white and green: each its
-            // own flash, once a turn (`mean` takes both).
-            Fixture::Beacon => all(Flash { period: BEACON_TURN, duration: BEACON_FLASH }),
-            Fixture::L810Flashing | Fixture::L864 => all(L864_FLASH),
-            Fixture::L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L865_FLASH)],
-            Fixture::L864L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L864_FLASH)],
-            Fixture::L856 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L856_NIGHT_FLASH)],
-            Fixture::L856L864 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L864_FLASH)],
-            Fixture::Anticollision { white, rate } => all(Flash::per_minute(rate as f64, if white { 0.0005 } else { 0.15 })),
-            _ => [None; 3],
-        }
-    }
+    fn switch(&self) -> [f64; 2];
 
     /// What share of the intensity it is drawn at counts for the glare
     /// about it, in each mode: a flash is drawn brighter than its
@@ -278,11 +178,47 @@ impl Fixture {
     /// D / (0.2 + D) for the time D a flash is shown, which takes the
     /// intensity drawn back to the effective; 1 for a steady light, and
     /// for a flashing L-810, which is drawn at what it sends.
-    pub fn glare(&self) -> [f32; 3] {
+    fn glare(&self) -> [f32; 3];
+
+    /// What it sends towards `toward` while it shows: at a moment its
+    /// flash is drawn (for the beacon its white beam's, the brighter), and
+    /// for a steady light what it always sends.
+    fn lit(&self, toward: Toward) -> Modes;
+
+    /// What it sends towards `toward` on average over its flashes, in
+    /// each mode: what it is drawn at while it shows, for the share of
+    /// each period it shows. The eye adapts to that, whatever the moment
+    /// (render/shaders/meter.wgsl); for a steady light it is what it
+    /// sends.
+    fn mean(&self, toward: Toward) -> Modes;
+
+    /// Downward lumens and colour for the deck surface shader.
+    fn roadway_downlight(&self) -> Option<(f32, f32)>;
+
+    /// The radius of what shines, m: how large it is seen from close by.
+    fn radius(&self) -> f32;
+
+    /// What it sends towards `toward` at `utc` (s since 1970), its
+    /// cycle `phase` (0 to 1) of a period on from others of its kind.
+    fn intensity(&self, toward: Toward, utc: f64, phase: f64) -> Modes;
+}
+
+impl Photometry for Fixture {
+    fn switch(&self) -> [f64; 2] {
+        match self {
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
+            Fixture::Papi { .. } => PAPI_SWITCH,
+            Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
+            Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
+            Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => [1e9, 1e9],
+        }
+    }
+
+    fn glare(&self) -> [f32; 3] {
         if matches!(self, Fixture::L810Flashing) {
             return [1.0; 3];
         }
-        self.flashes().map(|flash| match flash {
+        flashes(self).map(|flash| match flash {
             Some(flash) => {
                 let d = flash.duration.max(SHOWN);
                 (d / (BLONDEL_REY + d)) as f32
@@ -291,10 +227,7 @@ impl Fixture {
         })
     }
 
-    /// What it sends towards `toward` while it shows: at a moment its
-    /// flash is drawn (for the beacon its white beam's, the brighter), and
-    /// for a steady light what it always sends.
-    pub fn lit(&self, toward: Toward) -> Modes {
+    fn lit(&self, toward: Toward) -> Modes {
         match self {
             // The middle of the white beam's pass, at phase 0: az / 360
             // of a turn taken back.
@@ -305,21 +238,15 @@ impl Fixture {
         }
     }
 
-    /// What it sends towards `toward` on average over its flashes, in
-    /// each mode: what it is drawn at while it shows, for the share of
-    /// each period it shows. The eye adapts to that, whatever the moment
-    /// (render/shaders/meter.wgsl); for a steady light it is what it
-    /// sends.
-    pub fn mean(&self, toward: Toward) -> Modes {
+    fn mean(&self, toward: Toward) -> Modes {
         let lit = self.lit(toward);
-        let [day, twilight, night] = self.flashes().map(|flash| flash.map_or(1.0, |f| (f.duration.max(SHOWN) / f.period) as f32));
+        let [day, twilight, night] = flashes(self).map(|flash| flash.map_or(1.0, |f| (f.duration.max(SHOWN) / f.period) as f32));
         // The beacon's green beam, 0.15 of the white, passes too.
         let both = if matches!(self, Fixture::Beacon) { 1.15 } else { 1.0 };
         Modes { day: lit.day * day * both, twilight: lit.twilight * twilight * both, night: lit.night * night * both }
     }
 
-    /// Downward lumens and colour for the deck surface shader.
-    pub fn roadway_downlight(&self) -> Option<(f32, f32)> {
+    fn roadway_downlight(&self) -> Option<(f32, f32)> {
         match *self {
             Self::Roadway { lumens, kelvin } => Some((lumens, kelvin)),
             Self::ZonalRoadway { flux, kelvin } => Some((flux[..4].iter().sum(), kelvin)),
@@ -327,8 +254,7 @@ impl Fixture {
         }
     }
 
-    /// The radius of what shines, m: how large it is seen from close by.
-    pub fn radius(&self) -> f32 {
+    fn radius(&self) -> f32 {
         match self {
             Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge => 0.06,
             Fixture::Reil => 0.1,
@@ -344,9 +270,7 @@ impl Fixture {
         }
     }
 
-    /// What it sends towards `toward` at `utc` (s since 1970), its
-    /// cycle `phase` (0 to 1) of a period on from others of its kind.
-    pub fn intensity(&self, toward: Toward, utc: f64, phase: f64) -> Modes {
+    fn intensity(&self, toward: Toward, utc: f64, phase: f64) -> Modes {
         let az = toward.azimuth();
         let el = toward.elevation();
         match *self {
@@ -378,7 +302,7 @@ impl Fixture {
                 // over 10 by 30 degrees (AC 150/5345-51B table 1 and
                 // paragraph 3.4.1), its axis aimed 10 degrees up.
                 let beam = Nested::rectangles(&[(15.0, -5.0, 5.0, 300.0)]).at(az, el - 10.0);
-                let on = REIL_FLASH.showing(utc, phase);
+                let on = showing(REIL_FLASH, utc, phase);
                 let (drawn, _) = shown(beam, REIL_FLASH.duration);
                 Modes::night_only(XENON.rgb() * if on { drawn as f32 } else { 0.0 })
             }
@@ -419,7 +343,7 @@ impl Fixture {
                 // gives six revolutions/min and a two-degree upward aim.
                 // Approximate the pencil beam by a Gaussian in elevation.
                 let v = 0.5_f64.powf(((el-2.) / 2.).powi(2));
-                let on = MEMORIAL_FLASH.showing(utc, phase + az / 360.);
+                let on = showing(MEMORIAL_FLASH, utc, phase + az / 360.);
                 Modes::night_only(INCANDESCENT.rgb() * if on { (1.0e7*v) as f32 } else { 0. })
             }
             Fixture::Dcb24 { range_nm, flash } => {
@@ -437,15 +361,15 @@ impl Fixture {
                     0.5 * 0.3_f64.powf((elevation - 2.3) / 0.6)
                 };
                 let peak = shown(effective * vertical, flash.duration).0;
-                Modes::night_only(INCANDESCENT.rgb() * if flash.showing(utc, phase) { peak as f32 } else { 0. })
+                Modes::night_only(INCANDESCENT.rgb() * if showing(flash, utc, phase) { peak as f32 } else { 0. })
             }
             Fixture::L810 => Modes::twilight_and_night(Colour::AviationRed.rgb() * (32.5 * l810_vertical(el)) as f32),
             Fixture::L810Flashing => {
-                let on = L864_FLASH.showing(utc, phase);
+                let on = showing(L864_FLASH, utc, phase);
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { (32.5 * l810_vertical(el)) as f32 } else { 0.0 })
             }
             Fixture::L864 => {
-                let on = L864_FLASH.showing(utc, phase);
+                let on = showing(L864_FLASH, utc, phase);
                 let (drawn, _) = shown(2000.0 * medium_vertical(el), L864_FLASH.duration);
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { drawn as f32 } else { 0.0 })
             }
@@ -460,7 +384,7 @@ impl Fixture {
                 // day, twilight and night, at 40 a minute.
                 let profile = medium_vertical(el);
                 let at = |effective: f64, flash: Flash| {
-                    if flash.showing(utc, phase) { XENON.rgb() * shown(effective * profile, flash.duration).0 as f32 } else { Vec3::ZERO }
+                    if showing(flash, utc, phase) { XENON.rgb() * shown(effective * profile, flash.duration).0 as f32 } else { Vec3::ZERO }
                 };
                 Modes { day: at(270_000.0, L865_DAY_FLASH), twilight: at(20_000.0, L865_DAY_FLASH), night: at(2_000.0, L856_NIGHT_FLASH) }
             }
@@ -500,7 +424,7 @@ impl Fixture {
                 // above or below the aircraft's horizontal plane.
                 let effective = step(el.abs(), &[(5.0, 400.0), (10.0, 240.0), (20.0, 80.0), (30.0, 40.0), (75.0, 20.0)]).unwrap_or(0.0);
                 let flash = Flash::per_minute(rate as f64, if white { 0.0005 } else { 0.15 });
-                let on = flash.showing(utc, phase);
+                let on = showing(flash, utc, phase);
                 let (drawn, _) = shown(effective, flash.duration);
                 let colour = if white { XENON } else { Colour::AviationRed };
                 Modes::always(colour.rgb() * if on { drawn as f32 } else { 0.0 })
@@ -548,7 +472,7 @@ const L856_NIGHT_FLASH: Flash = Flash::per_minute(40.0, 0.2);
 fn l865(el: f64, utc: f64, phase: f64, white_at_night: bool) -> Modes {
     let profile = medium_vertical(el);
     let at = |effective: f64, flash: Flash| {
-        if flash.showing(utc, phase) { XENON.rgb() * shown(effective * profile, flash.duration).0 as f32 } else { Vec3::ZERO }
+        if showing(flash, utc, phase) { XENON.rgb() * shown(effective * profile, flash.duration).0 as f32 } else { Vec3::ZERO }
     };
     Modes {
         day: at(20_000.0, L865_DAY_FLASH),

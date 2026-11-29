@@ -5,7 +5,7 @@ rust_binary(
     crate_root = "main.rs",
     edition = "2024",
     aliases = {"//landmark/airports": "landmark"},
-    deps = ["//geodesy", "//landmark/airports", "//lights", "//laps", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
+    deps = ["//geodesy", "//landmark/airports", "//lights/records", "//laps", "@crates//:glam", "@crates//:serde", "@crates//:serde_json", "@crates//:clap"],
     visibility = ["//visibility:public"],
 )
 

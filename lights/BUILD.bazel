@@ -1,18 +1,16 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
-# Lights that are points, as data, and what each sends towards an eye:
-# the standards' photometry. No browser, no GPU.
+# What each fixture sends towards an eye, from its standard.
 rust_library(
     name = "lights",
     srcs = glob(["src/**/*.rs"]),
+    aliases = {"//lights/records": "light_records"},
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
-        "//geodesy",
-        "//noise",
+        "//lights/records",
         "@crates//:glam",
         "@crates//:serde",
-        "@crates//:serde_json",
     ],
 )
 

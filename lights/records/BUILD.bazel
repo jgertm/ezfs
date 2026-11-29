@@ -1,0 +1,26 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Writers import the records as lights. The page also links //lights
+# for the photometry of these same fixtures.
+rust_library(
+    name = "records",
+    srcs = ["lib.rs"],
+    crate_name = "lights",
+    crate_root = "lib.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//noise",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "records_test",
+    size = "small",
+    crate = ":records",
+    edition = "2024",
+)

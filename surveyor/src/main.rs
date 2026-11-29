@@ -877,7 +877,7 @@ fn run(command: Command) -> Result<(), String> {
             }
             let plans = match &landmark_index {
                 Some(path) => {
-                    let index: landmark::index::Index = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+                    let index: landmark_format::index::Index = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
                     buildings::Plans::new(&index, &landmark_mesh)?
                 }
                 None => buildings::Plans::default(),

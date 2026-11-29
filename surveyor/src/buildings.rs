@@ -430,7 +430,7 @@ const PLAN_CELL: f64 = 0.001;
 impl Plans {
     /// From the list of landmarks and their meshes: `meshes` must hold
     /// the file each entry's coarsest level names, as served.
-    pub fn new(index: &landmark::index::Index, meshes: &[PathBuf]) -> Result<Plans, String> {
+    pub fn new(index: &landmark_format::index::Index, meshes: &[PathBuf]) -> Result<Plans, String> {
         let mut plans = Plans::default();
         for entry in &index.landmarks {
             let Some(level) = entry.levels.last() else { continue };

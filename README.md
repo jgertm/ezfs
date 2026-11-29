@@ -1498,27 +1498,30 @@ of completion. A slim trace can merge short events, including this one.
 tool that makes it came out different, byte for byte, or its inputs
 did. A change to a crate that a tool does not use leaves the tool the
 same, and nothing is made again (checked: a function added to `road`
-recompiled three tools and reran no action). So the tools are cut by
-what they do: `//surveyor` is five tools from one source
-(`surveyor_map`, `_records`, `_bridge`, `_airport`, `_spans`) and
-`//modeller` five (`modeller_girders`, `_airports`, `_index`,
-`_buildings`, `_spans`), each built from the files of its own commands
-(`surveyor/BUILD.bazel`). A change to how bridges are found compiles
+recompiled three tools and reran no action). Survey and modelling
+binaries declare the source files and crate dependencies of their own
+commands in `surveyor/BUILD.bazel` and `modeller/BUILD.bazel`. A change to how bridges are found compiles
 `surveyor_spans` (4 s) and finds them again (18 s); with one tool for
 every command it also cut three maps out of OpenStreetMap, counted the
 landmarks, and measured the Dumbarton, the airport and its lidar
 pictures again.
 
-The landmark code is cut the same way, into crates by kind
-(`landmark/BUILD.bazel`): `//landmark/format` (the frame, the mesh, the
-list, the bridges' and the pavement's files, which the page reads),
-`//landmark/records` (OpenStreetMap, the bridge and airport records),
-`//landmark/bridges` and `//landmark/airports` (each as measured, and
-its generators). `//landmark` is all four under one name. Each tool,
-the paver and the page link the one with what they use, under the name
-`landmark`, so that a change to the airports compiles neither the
-bridges' tools nor the paver nor the page, and remakes no bridge or
-road; one to the bridges remakes no airport. Timed with a function
+Source surveys link `//landmark/records` for OpenStreetMap, bridge
+and airport records. Its coordinate frames and mesh formats come from
+`//landmark/geometry`. Generators that write page index entries link
+`//landmark/format`, which adds the index and its light cells.
+A survey or generator that writes fixtures links `//lights/records`.
+The page links `//lights` for the same fixtures and their photometry.
+Across the 41 survey, modelling and paving binaries, changing the
+minimum flash display time rebuilt 41 binaries before this split, zero
+afterwards. Editing the serialized fixture enum still rebuilt 25.
+Changing the road lamps' colour temperature rebuilt 34 binaries before the split
+and two afterwards (`paver` and `surveyor_sites`).
+Bridge and airport generators have their own crates. Decks and streets share
+the classification, width and marking rules in `//road/design`. The
+paver and the station survey also use the lamp schedules in `//road`.
+
+Timed with a function
 added to the file and the whole suite run (2026-11-29, before and
 after the cut): `girder.rs` 69 s to 36 s, `aerodrome.rs` 67 s to
 32 s; `index.rs`, which everything reads, 73 s to 78 s; the paving

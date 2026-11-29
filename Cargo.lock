@@ -251,7 +251,7 @@ dependencies = [
  "earcutr",
  "geodesy",
  "glam",
- "landmark",
+ "landmark_geometry",
  "miniz_oxide 0.9.1",
  "noise",
  "serde",
@@ -1093,9 +1093,8 @@ dependencies = [
  "landmark_format",
  "landmark_records",
  "laps",
- "lights",
+ "light_records",
  "miniz_oxide 0.9.1",
- "road",
  "serde",
  "serde_json",
  "terrain",
@@ -1111,9 +1110,9 @@ dependencies = [
  "landmark_format",
  "landmark_records",
  "laps",
- "lights",
+ "light_records",
  "miniz_oxide 0.9.1",
- "road",
+ "road_design",
  "serde",
  "serde_json",
  "terrain",
@@ -1125,9 +1124,8 @@ version = "0.1.0"
 dependencies = [
  "geodesy",
  "glam",
- "laps",
- "lights",
- "miniz_oxide 0.9.1",
+ "landmark_geometry",
+ "light_records",
  "scene",
  "serde",
  "serde_json",
@@ -1136,10 +1134,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "landmark_geometry"
+version = "0.1.0"
+dependencies = [
+ "geodesy",
+ "glam",
+ "laps",
+ "miniz_oxide 0.9.1",
+ "serde",
+ "serde_json",
+ "terrain",
+]
+
+[[package]]
 name = "landmark_records"
 version = "0.1.0"
 dependencies = [
- "landmark_format",
+ "landmark_geometry",
  "serde",
  "serde_json",
 ]
@@ -1205,7 +1216,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
-name = "lights"
+name = "light_records"
 version = "0.1.0"
 dependencies = [
  "geodesy",
@@ -1213,6 +1224,15 @@ dependencies = [
  "noise",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lights"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "light_records",
+ "serde",
 ]
 
 [[package]]
@@ -1253,7 +1273,7 @@ name = "mast_description"
 version = "0.1.0"
 dependencies = [
  "glam",
- "landmark_format",
+ "landmark_geometry",
  "serde",
 ]
 
@@ -1331,7 +1351,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "gltf",
- "lights",
+ "light_records",
  "serde",
  "serde_json",
 ]
@@ -1346,7 +1366,7 @@ dependencies = [
  "glam",
  "landmark",
  "landmark_format",
- "lights",
+ "light_records",
  "mast_description",
  "mast_model",
  "rotunda",
@@ -1775,8 +1795,17 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 name = "road"
 version = "0.1.0"
 dependencies = [
- "geodesy",
  "miniz_oxide 0.9.1",
+ "road_design",
+ "serde",
+ "terrain",
+]
+
+[[package]]
+name = "road_design"
+version = "0.1.0"
+dependencies = [
+ "geodesy",
  "serde",
  "terrain",
 ]
@@ -2074,8 +2103,9 @@ dependencies = [
  "geodesy",
  "glam",
  "landmark",
+ "landmark_format",
  "las",
- "lights",
+ "light_records",
  "mast_description",
  "miniz_oxide 0.9.1",
  "osmpbf",
@@ -2092,7 +2122,7 @@ dependencies = [
  "geodesy",
  "glam",
  "landmark",
- "lights",
+ "light_records",
  "serde",
  "serde_json",
  "terrain",

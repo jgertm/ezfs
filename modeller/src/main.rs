@@ -26,8 +26,11 @@ use landmark::airport::Airport;
 use landmark::bridge::Bridge;
 #[cfg(tool_girders)]
 use landmark::girder;
+#[cfg(tool_buildings)]
+use landmark_format::index;
+#[cfg(not(tool_buildings))]
 use landmark::index;
-use landmark::index::{Entry, Index, Level, Lights};
+use index::{Entry, Index, Level, Lights};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -329,6 +332,7 @@ fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
 }
 
 /// Writes a set of lights, and says where it is served.
+#[cfg(any(tool_girders, tool_airports, tool_index))]
 fn write_lights(set: &lights::Set, out: &Path, path: String) -> Result<Lights, String> {
     let mut json = serde_json::to_string(set).map_err(|e| e.to_string())?;
     json.push('\n');

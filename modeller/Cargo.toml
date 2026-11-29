@@ -10,7 +10,7 @@ geodesy = { path = "../geodesy" }
 glam = { workspace = true }
 building = { path = "../building" }
 landmark = { path = "../landmark" }
-lights = { path = "../lights" }
+lights = { package = "light_records", path = "../lights/records" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 session = { path = "../session" }

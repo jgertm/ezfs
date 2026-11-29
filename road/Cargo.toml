@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-geodesy = { path = "../geodesy" }
+road_design = { path = "design" }
 miniz_oxide = { workspace = true }
 terrain = { path = "../terrain" }
 serde = { workspace = true }

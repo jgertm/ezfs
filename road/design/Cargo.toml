@@ -1,0 +1,12 @@
+[package]
+name = "road_design"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+geodesy = { path = "../../geodesy" }
+terrain = { path = "../../terrain" }
+serde = { workspace = true }

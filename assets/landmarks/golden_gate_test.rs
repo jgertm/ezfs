@@ -1,6 +1,7 @@
 //! Compare the meshes and lights loaded by the page with the FAA's two
 //! bridge records, the District's centre span and the independent laser
 //! observations of the top steelwork.
+use lights::Photometry as _;
 use geodesy::Geodetic;
 use glam::DVec3;
 use landmark::{index::Index, mesh::Model, plan::Plan};

@@ -1,0 +1,14 @@
+[package]
+name = "light_records"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+geodesy = { path = "../../geodesy" }
+glam = { workspace = true }
+noise = { path = "../../noise" }
+serde = { workspace = true }
+serde_json = { workspace = true }

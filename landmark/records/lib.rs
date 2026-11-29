@@ -8,7 +8,7 @@
 //! with the rest. The formats are re-exported here as they are in
 //! `//landmark`, so that a survey that links this alone names them as
 //! `landmark::plan`.
-pub use landmark_format::{basis, bridges, index, mesh, occlusion, paving, plan};
+pub use landmark_geometry::{basis, bridges, mesh, occlusion, paving, plan};
 
 #[path = "../src/faa.rs"]
 pub mod faa;

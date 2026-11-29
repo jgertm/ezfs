@@ -183,7 +183,7 @@ struct Chain {
 /// east and north, unit.
 fn heading(points: &[(f64, f64)], at_end: bool) -> (f64, f64) {
     let (a, b) = if at_end { (points[points.len() - 2], points[points.len() - 1]) } else { (points[1], points[0]) };
-    let scale = road::tile::metres_per_degree(a.0);
+    let scale = road::dimensions::metres_per_degree(a.0);
     let (x, y) = ((b.1 - a.1) * scale[0], (b.0 - a.0) * scale[1]);
     let l = x.hypot(y).max(1e-9);
     (x / l, y / l)
@@ -787,7 +787,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
                 let options: Vec<isize> = [-1isize, 1].into_iter().filter(|d| (at as isize + d) >= 0 && ((at as isize + d) as usize) < w.points.len()).collect();
                 let pick = options.into_iter().map(|d| {
                     let next = w.points[(at as isize + d) as usize];
-                    let scale = road::tile::metres_per_degree(here.0);
+                    let scale = road::dimensions::metres_per_degree(here.0);
                     let (x, y) = ((next.1 - here.1) * scale[0], (next.0 - here.0) * scale[1]);
                     let l = x.hypot(y).max(1e-9);
                     (d, (x / l) * heading.0 + (y / l) * heading.1)
@@ -799,7 +799,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
                 loop {
                     let next = (k as isize + dir) as usize;
                     let p = w.points[next];
-                    let scale = road::tile::metres_per_degree(here.0);
+                    let scale = road::dimensions::metres_per_degree(here.0);
                     let (x, y) = ((p.1 - here.1) * scale[0], (p.0 - here.0) * scale[1]);
                     let d = x.hypot(y);
                     // Not beyond the terrain's ground.
@@ -906,7 +906,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
 
         // What passes under, in a plane tangent at the deck's middle.
         let (lat0, lon0) = at(length / 2.0);
-        let scale = road::tile::metres_per_degree(lat0);
+        let scale = road::dimensions::metres_per_degree(lat0);
         let plane = |(lat, lon): (f64, f64)| [(lon - lon0) * scale[0], (lat - lat0) * scale[1]];
         let mine: Vec<[f64; 2]> = full.iter().map(|&p| plane(p)).collect();
         let mut crossings = Vec::new();

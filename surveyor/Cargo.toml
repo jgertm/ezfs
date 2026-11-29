@@ -9,8 +9,9 @@ csv = { workspace = true }
 geodesy = { path = "../geodesy" }
 glam = { workspace = true }
 building = { path = "../building" }
+landmark_format = { path = "../landmark/format" }
 landmark = { path = "../landmark" }
-lights = { path = "../lights" }
+lights = { package = "light_records", path = "../lights/records" }
 las = { workspace = true }
 miniz_oxide = { workspace = true }
 osmpbf = { workspace = true }

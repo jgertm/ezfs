@@ -14,17 +14,7 @@
 //!
 //! The modules are `landmark/src/`'s; `//landmark` re-exports them
 //! with the rest.
-#[path = "../src/basis.rs"]
-pub mod basis;
-#[path = "../src/bridges.rs"]
-pub mod bridges;
+pub use landmark_geometry::{basis, bridges, mesh, occlusion, paving, plan};
+
 #[path = "../src/index.rs"]
 pub mod index;
-#[path = "../src/mesh.rs"]
-pub mod mesh;
-#[path = "../src/occlusion.rs"]
-pub mod occlusion;
-#[path = "../src/paving_file.rs"]
-pub mod paving;
-#[path = "../src/plan.rs"]
-pub mod plan;

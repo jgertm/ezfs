@@ -12,6 +12,7 @@
 //! wheels are. The landing and taxi lights also light what they shine
 //! on (`render::Spot`).
 
+use lights::Photometry as _;
 use std::cell::RefCell;
 use std::rc::Rc;
 

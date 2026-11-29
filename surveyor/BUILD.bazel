@@ -101,11 +101,11 @@ LANDMARK = {
     "through_truss": "//landmark/bridges",
 }
 
-DEPS = [
+ALL_DEPS = [
     "//building",
     "//geodesy",
     "//laps",
-    "//lights",
+    "//lights/records",
     "//mapfile",
     "//road",
     "//terrain:format",
@@ -121,16 +121,33 @@ DEPS = [
     "@crates//:serde_json",
 ]
 
+LIDAR = ["//geodesy", "//laps", "//tiler:source", "@crates//:clap", "@crates//:glam", "@crates//:las", "@crates//:serde_json"]
+
+CORE = ["//geodesy", "//laps", "@crates//:clap", "@crates//:serde", "@crates//:serde_json"]
+
+TOOL_ALIASES = {"//terrain:format": "terrain", "//road/design": "road"}
+
+TOOL_DEPS = {
+    "map": ["//mapfile", "@crates//:osmpbf"],
+    "records": ["@crates//:csv"],
+    "bridge": ["//tiler:source", "@crates//:glam", "@crates//:las"],
+    "airport": ["//lights/records", "//tiler:source", "@crates//:glam", "@crates//:las", "@crates//:miniz_oxide", "@crates//:png"],
+    "masts": ["//tiler:source", "@crates//:glam", "@crates//:las"],
+    "obstacles": ["//lights/records", "@crates//:glam"],
+    "buildings": ["//building", "//lights/records", "//mapfile", "//terrain:format", "//tiler:source", "@crates//:glam", "@crates//:las", "@crates//:miniz_oxide", "@crates//:osmpbf", "//landmark/format"],
+    "spans": ["//mapfile", "//road/design", "//tiler:source", "@crates//:csv", "@crates//:glam", "@crates//:las", "@crates//:osmpbf"],
+}
+
 [
     rust_binary(
         name = "surveyor_" + tool,
         srcs = ["src/main.rs"] + ["src/" + file for file in files],
         crate_root = "src/main.rs",
-        aliases = {"//terrain:format": "terrain", LANDMARK.get(tool, "//landmark"): "landmark"},
+        aliases = {LANDMARK[tool]: "landmark"} | {dep: alias for dep, alias in TOOL_ALIASES.items() if dep in TOOL_DEPS[tool]},
         edition = "2024",
         rustc_flags = CHECKED + ["--cfg=tool_" + tool],
         visibility = ["//visibility:public"],
-        deps = DEPS + [LANDMARK.get(tool, "//landmark")] + (["//landmark/mast/description"] if tool in ["obstacles", "masts"] else []) + (["//landmark:ground"] if tool in ["spans", "buildings"] else []),
+        deps = CORE + TOOL_DEPS[tool] + [LANDMARK.get(tool, "//landmark")] + (["//landmark/mast/description"] if tool in ["obstacles", "masts"] else []) + (["//landmark:ground"] if tool in ["spans", "buildings"] else []),
     )
     for tool, files in TOOLS.items()
 ]
@@ -143,7 +160,7 @@ rust_binary(
     edition = "2024",
     rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
     visibility = ["//visibility:public"],
-    deps = DEPS + ["//landmark", "//landmark/mast/description", "//landmark:ground"],
+    deps = ALL_DEPS + ["//landmark/format", "//landmark", "//landmark/mast/description", "//landmark:ground"],
 )
 
 rust_test(
@@ -159,20 +176,20 @@ rust_binary(
     name = "surveyor_rotundas",
     srcs = ["src/rotundas.rs", "src/datum.rs", "src/lidar.rs", "src/grid.rs"],
     crate_root = "src/rotundas.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["rotundas"]: "landmark"},
+    aliases = {LANDMARK["rotundas"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["rotundas"]],
+    deps = LIDAR + ["@crates//:miniz_oxide", LANDMARK["rotundas"]],
 )
 
 rust_binary(
     name = "surveyor_highrise",
     srcs = ["src/highrise.rs", "src/campanile.rs", "src/pyramidal.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/highrise.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["highrise"]: "landmark"},
+    aliases = {LANDMARK["highrise"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["highrise"]],
+    deps = LIDAR + [LANDMARK["highrise"]],
 )
 
 rust_binary(
@@ -182,7 +199,7 @@ rust_binary(
     aliases = {LANDMARK["civic"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["civic"], "//noise"],
+    deps = LIDAR + ["//building", LANDMARK["civic"], "//noise"],
 )
 
 rust_binary(
@@ -192,7 +209,7 @@ rust_binary(
     aliases = {LANDMARK["roofs"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["roofs"]],
+    deps = LIDAR + ["//building", "@crates//:serde", LANDMARK["roofs"]],
 )
 
 rust_binary(
@@ -202,7 +219,7 @@ rust_binary(
     aliases = {LANDMARK["summits"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["summits"]],
+    deps = LIDAR + [LANDMARK["summits"]],
 )
 
 rust_binary(
@@ -212,7 +229,7 @@ rust_binary(
     aliases = {LANDMARK["piers"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["piers"]],
+    deps = LIDAR + [LANDMARK["piers"]],
 )
 
 rust_binary(
@@ -222,7 +239,7 @@ rust_binary(
     aliases = {LANDMARK["arenas"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["arenas"], "@crates//:tiff"],
+    deps = LIDAR + [LANDMARK["arenas"], "@crates//:tiff"],
 )
 
 rust_binary(
@@ -232,7 +249,7 @@ rust_binary(
     aliases = {"//terrain:format": "terrain", LANDMARK["terraces"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["terraces"], "//landmark:ground", "@crates//:tiff"],
+    deps = LIDAR + ["//terrain:format", LANDMARK["terraces"], "//landmark:ground", "@crates//:tiff"],
 )
 
 rust_binary(
@@ -242,17 +259,17 @@ rust_binary(
     aliases = {"//terrain:format": "terrain", LANDMARK["bowls"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["bowls"], "//landmark:ground", "@crates//:tiff"],
+    deps = LIDAR + ["//terrain:format", "@crates//:serde", LANDMARK["bowls"], "//landmark:ground", "@crates//:tiff"],
 )
 
 rust_binary(
     name = "surveyor_halls",
     srcs = ["src/halls.rs", "src/loft.rs", "src/ruins.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
     crate_root = "src/halls.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["halls"]: "landmark"},
+    aliases = {LANDMARK["halls"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["halls"]] + ["@crates//:tiff"],
+    deps = LIDAR + [LANDMARK["halls"], "@crates//:tiff"],
 )
 
 rust_binary(
@@ -262,7 +279,7 @@ rust_binary(
     aliases = {LANDMARK["round_towers"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["round_towers"]] + ["@crates//:tiff"],
+    deps = LIDAR + ["//lights/records", LANDMARK["round_towers"], "@crates//:tiff"],
 )
 
 # USGS's point clouds read as `datum::parse_geotiff` says, held to
@@ -284,7 +301,7 @@ rust_test(
         "NOAA": "$(rootpaths @noaa_lidar//:sf_bay_2025_04531168)",
         "USGS": "$(rootpaths @usgs_ept//:alameda_2021_oakland_berkeley)",
     },
-    deps = DEPS + [LANDMARK["buildings"]],
+    deps = ALL_DEPS + [LANDMARK["buildings"]],
 )
 
 rust_test(
@@ -302,20 +319,20 @@ rust_binary(
     name = "surveyor_ports",
     srcs = ["src/ports.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/ports.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["ports"]: "landmark"},
+    aliases = {LANDMARK["ports"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["ports"]],
+    deps = LIDAR + ["@crates//:serde", LANDMARK["ports"]],
 )
 
 rust_binary(
     name = "surveyor_cable_deck",
     srcs = ["src/cable_deck.rs", "src/axis.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs"],
     crate_root = "src/cable_deck.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["cable_deck"]: "landmark"},
+    aliases = {LANDMARK["cable_deck"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["cable_deck"]] + ["@crates//:tiff"],
+    deps = LIDAR + [LANDMARK["cable_deck"], "@crates//:tiff"],
 )
 
 rust_binary(
@@ -323,9 +340,9 @@ rust_binary(
     visibility = ["//assets/bridges:__pkg__"],
     srcs = ["src/girder_elevation.rs", "src/axis.rs"],
     crate_root = "src/girder_elevation.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["girder_elevation"]: "landmark"},
+    aliases = {LANDMARK["girder_elevation"]: "landmark"},
     edition = "2024",
-    deps = DEPS + [LANDMARK["girder_elevation"]],
+    deps = CORE + ["//lights/records", "//tiler:source", "@crates//:glam", LANDMARK["girder_elevation"]],
 )
 
 rust_binary(
@@ -335,7 +352,7 @@ rust_binary(
     aliases = {"//terrain:format": "terrain", LANDMARK["quays"]: "landmark"},
     edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
-    deps = DEPS + [LANDMARK["quays"]],
+    deps = LIDAR + ["//terrain:format", "@crates//:serde", LANDMARK["quays"]],
 )
 
 rust_binary(
@@ -354,7 +371,7 @@ rust_binary(
     aliases = {LANDMARK["arcades"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["arcades"]],
+    deps = LIDAR + [LANDMARK["arcades"]],
 )
 
 rust_binary(
@@ -364,7 +381,7 @@ rust_binary(
     aliases = {LANDMARK["tripods"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["tripods"]] + ["@crates//:tiff"],
+    deps = LIDAR + ["//lights/records", "@crates//:serde", LANDMARK["tripods"], "@crates//:tiff"],
 )
 
 rust_binary(
@@ -374,7 +391,7 @@ rust_binary(
     aliases = {LANDMARK["fluted"]: "landmark"},
     edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
-    deps = DEPS + [LANDMARK["fluted"]] + ["//landmark:ground"],
+    deps = LIDAR + [LANDMARK["fluted"], "//landmark:ground"],
 )
 
 rust_binary(
@@ -384,14 +401,14 @@ rust_binary(
     aliases = {LANDMARK["through_truss"]: "landmark"},
     edition = "2024",
     visibility = ["//assets/bridges:__pkg__"],
-    deps = DEPS + [LANDMARK["through_truss"]],
+    deps = CORE + ["//lights/records", "//tiler:source", "@crates//:glam", LANDMARK["through_truss"]],
 )
 rust_binary(
     name = "surveyor_sites",
     srcs = ["src/sites.rs", "src/museums.rs", "src/skylights.rs", "src/stations.rs", "src/platforms.rs", "src/rings.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
     crate_root = "src/sites.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["sites"]: "landmark"},
+    aliases = {LANDMARK["sites"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["sites"]] + ["@crates//:tiff"],
+    deps = LIDAR + ["//building", "//lights/records", "//road", LANDMARK["sites"], "@crates//:tiff"],
 )

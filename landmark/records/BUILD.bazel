@@ -9,7 +9,7 @@ rust_library(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
-        "//landmark/format",
+        "//landmark/geometry",
         "@crates//:serde",
         "@crates//:serde_json",
     ],

@@ -1,6 +1,6 @@
 //! A self-supporting triangular lattice mast. The survey stores its three
 //! legs at two measured sections in local east/north/up metres.
-pub use landmark_format::plan::Plan;
+pub use landmark_geometry::plan::Plan;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
