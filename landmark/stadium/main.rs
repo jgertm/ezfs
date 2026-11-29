@@ -1,4 +1,4 @@
-//! Bake the indexed levels of a stadium measured between its field and its outer wall.
+//! Bake the indexed levels of a surveyed seating bowl or covered arena.
 use clap::Parser;
 use glam::DVec3;
 use landmark_format::{
@@ -9,7 +9,7 @@ use stadium::Survey;
 use std::{fs, path::PathBuf};
 
 #[derive(Parser)]
-#[command(about = "Bake the field, seating and suite levels of a surveyed stadium")]
+#[command(about = "Bake the exterior levels of a surveyed stadium")]
 struct Args {
     #[arg(long)]
     survey: PathBuf,

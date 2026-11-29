@@ -3897,6 +3897,15 @@ terrain height quantum. Each venue streams and casts shadows through its own
 landmark entry. The survey writes the building relation and mapped building
 parts for the regional building catalogue.
 
+Covered arenas use the same stadium mesh and level-of-detail rules. The
+surveyor follows the building footprint on 96 bearings. Radial bins measure
+the upper roof. On a round arena every sector votes for one radius; on an
+asymmetric arena neighbouring sectors preserve the shape of the eaves.
+Vertical strips measure the exterior below the roof. The modeller keeps
+common angular and vertical stations, dropping rows within each level's
+geometric tolerance. A concrete frame or a glazed entrance can recur
+around the measured shell without adding an interior underneath it.
+
 #### Oracle Park
 
 The park's August 2025 San Francisco Bay-Delta lidar measures the low

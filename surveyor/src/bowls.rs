@@ -1,6 +1,7 @@
 //! A stadium in radial sections between its mapped field opening and outside wall.
 mod datum;
 mod field_grade;
+mod goals;
 mod lidar;
 mod light_banks;
 mod local_cloud;
@@ -24,6 +25,10 @@ struct Args {
     opening: i64,
     #[arg(long)]
     field: i64,
+    /// Pitch width in metres from the operator, when the map traces the
+    /// entire grass opening. The two goal positions are measured from lidar.
+    #[arg(long)]
+    soccer_width: Option<f64>,
     /// Closed mapped display housings with height and min_height above grade.
     #[arg(long, value_delimiter = ',')]
     screens: Vec<i64>,
@@ -40,6 +45,9 @@ struct Args {
     /// Number of free-standing floodlight arrays in the operator’s inventory.
     #[arg(long, default_value_t = 0)]
     banks: usize,
+    /// Metres outside the mapped exterior in which freestanding lights stand.
+    #[arg(long, default_value_t = 0.)]
+    bank_margin: f64,
     /// Mapped outfield fence. The published centre-field height is used for
     /// the thin wire and wall, which the two-dimensional way cannot measure.
     #[arg(long, requires = "fence_height")]
@@ -152,7 +160,8 @@ fn main() -> Result<(), String> {
     let arrays = |v: &[DVec2]| v.iter().map(|p| p.to_array()).collect::<Vec<_>>();
     let inside = |ring: &[[f64; 2]], p: DVec2| landmark::plan::inside(ring, p);
     let (wall_xy, pitch_xy, suite_xy) = (arrays(&wall), arrays(&pitch), arrays(&suite));
-    let limit = wall.iter().map(|p| p.abs()).fold(DVec2::ZERO, DVec2::max) + DVec2::splat(5.);
+    let limit = wall.iter().map(|p| p.abs()).fold(DVec2::ZERO, DVec2::max)
+        + DVec2::splat(5.0f64.max(a.bank_margin));
     let cloud = local_cloud::measured(
         &a.lidar,
         &plan,
@@ -241,7 +250,21 @@ fn main() -> Result<(), String> {
     } else {
         cloud
             .iter()
-            .filter(|(class, p)| !matches!(class, 7 | 9 | 18) && inside(&wall_xy, p.truncate()))
+            .filter(|(class, p)| {
+                !matches!(class, 7 | 9 | 18)
+                    && (inside(&wall_xy, p.truncate())
+                        || (a.bank_margin > 0.
+                            && wall
+                                .iter()
+                                .zip(wall.iter().cycle().skip(1))
+                                .any(|(&u, &v)| {
+                                    let edge = v - u;
+                                    let delta = p.truncate() - u;
+                                    let t = (delta.dot(edge) / edge.length_squared()).clamp(0., 1.);
+                                    (delta - edge * t).length_squared()
+                                        <= a.bank_margin * a.bank_margin
+                                })))
+            })
             .map(|(_, p)| *p)
             .collect()
     };
@@ -299,6 +322,15 @@ fn main() -> Result<(), String> {
         screens.push((outline, top - height, top));
     }
     let screen_areas: Vec<_> = screens.iter().map(|(p, z, _)| (arrays(p), *z)).collect();
+    let mut exterior_grade: Vec<_> = if a.soccer_width.is_some() {
+        cloud
+            .iter()
+            .filter(|(class, p)| *class == 2 && !inside(&wall_xy, p.truncate()))
+            .map(|p| p.1.z)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut turf = Vec::new();
     let mut suite_heights = Vec::new();
     for (class, p) in cloud {
@@ -463,7 +495,20 @@ fn main() -> Result<(), String> {
     } else {
         Vec::new()
     };
-    let data = json!({
+    let count = turf.len();
+    let soccer = if let Some(width) = a.soccer_width {
+        if sport != "soccer" || !(45.0..=90.0).contains(&width) {
+            return Err("soccer layout requires a mapped soccer pitch and regulation width".into());
+        }
+        let goals = goals::centres(&turf, floor)?;
+        // The map includes pitch-side equipment. Compare the terrain to
+        // ground-level hits, excluding the goals and raised equipment.
+        turf.retain(|p| (p.z - floor).abs() < 0.5);
+        Some(json!({"goals":goals,"width":width}))
+    } else {
+        None
+    };
+    let mut data = json!({
         "name": a.name,
         "plan": plan,
         "attribution": [a.attribution, map.attribution],
@@ -477,7 +522,7 @@ fn main() -> Result<(), String> {
         "floor": floor,
         "field_plane": field_plane,
         "field": pitch,
-        "field_returns": turf.len(),
+        "field_returns": count,
         "terrain_minus_turf": field_grade::terrain_error(&terrain, &plan, &turf)?,
         "infield": infield,
         "fence": fence,
@@ -487,6 +532,17 @@ fn main() -> Result<(), String> {
         "banks": banks,
         "screens": screens,
     });
+    if let Some(pitch) = soccer {
+        data["soccer"] = pitch;
+        let mut grade = Vec::new();
+        for fraction in [0.25, 0.5, 0.75] {
+            grade.push(
+                quantile(&mut exterior_grade, fraction)
+                    .ok_or("no exterior grade around the sunken field")?,
+            );
+        }
+        data["exterior_grade_quartiles"] = json!(grade);
+    }
     laps::lap("measure field, stands and roof");
     fs::write(a.out, serde_json::to_vec(&data).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())

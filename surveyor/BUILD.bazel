@@ -168,8 +168,17 @@ rust_binary(
 )
 
 rust_binary(
+    name = "surveyor_arenas",
+    srcs = ["src/arenas.rs", "src/datum.rs", "src/lidar.rs", "src/local_cloud.rs", "src/nadcon.rs"],
+    crate_root = "src/arenas.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + ["@crates//:tiff"],
+)
+
+rust_binary(
     name = "surveyor_bowls",
-    srcs = ["src/bowls.rs", "src/tiers.rs", "src/field_grade.rs", "src/light_banks.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
+    srcs = ["src/bowls.rs", "src/goals.rs", "src/tiers.rs", "src/field_grade.rs", "src/light_banks.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
     crate_root = "src/bowls.rs",
     aliases = {"//terrain:format": "terrain", LANDMARK["bowls"]: "landmark"},
     edition = "2024",

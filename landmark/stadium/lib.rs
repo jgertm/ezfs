@@ -1,6 +1,9 @@
 //! A seating bowl around a playing surface. Each radial survey section runs
 //! from the foot of the first row to the outside of the stands and back down.
 //! Changes in radius and elevation carry low outfield stands and open ends.
+mod shell;
+mod soccer;
+
 use building::shape;
 use glam::{DVec2, DVec3};
 use landmark_format::{
@@ -15,9 +18,23 @@ pub struct Survey {
     pub name: String,
     pub attribution: Vec<String>,
     pub plan: Plan,
+    #[serde(flatten)]
+    venue: Venue,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Venue {
+    Covered { shell: shell::Shell },
+    Open(Bowl),
+}
+
+#[derive(Deserialize)]
+struct Bowl {
     pub floor: f64,
     pub field_plane: f64,
     pub sport: String,
+    soccer: Option<soccer::Soccer>,
     pub seating: String,
     pub exterior: String,
     pub bounds: Vec<[f64; 2]>,
@@ -100,6 +117,24 @@ impl Builder {
     // Two line segments of a ruled face, in the same direction. Coincident
     // ends make a single triangle. The first edge and the advance set winding.
     fn face(&mut self, p: [DVec3; 4], mat: u8) {
+        self.ruled_face(p, mat, 0., 0.);
+    }
+    // The roof and turf are continuous panels. A sweep's longitudinal
+    // reach participates in projected coverage just as its width does.
+    // Zero length would fade full-sized panels viewed across the sweep.
+    fn panel(&mut self, p: [DVec3; 4], mat: u8) {
+        self.skin(p, mat, [0.; 2]);
+    }
+    // The adjoining strips of a roof share the extent of their sector.
+    // Their physical edge positions are written separately in each ring.
+    fn skin(&mut self, p: [DVec3; 4], mat: u8, extent: [f64; 2]) {
+        let [a, b, c, d] = p;
+        let axis = (b - a).try_normalize().or_else(|| (d - c).try_normalize());
+        let delta = (c + d - a - b) * 0.5;
+        let reach = axis.map_or(0., |v| (delta - v * delta.dot(v)).length() * 0.5);
+        self.ruled_face(p, mat, reach.max(extent[1]) as f32, extent[0]);
+    }
+    fn ruled_face(&mut self, p: [DVec3; 4], mat: u8, reach: f32, half_width: f64) {
         // A clipped band can end at a point on either bearing. Make the
         // non-degenerate edge the first ring so the last triangle survives.
         let [a, b, c, d] = p;
@@ -111,15 +146,28 @@ impl Builder {
         let Some(normal) = (b - a).cross(c + d - a - b).try_normalize() else {
             return;
         };
-        let ring = |a: DVec3, b: DVec3| Ring {
-            anchor: ((a + b) * 0.5).as_vec3(),
-            right: (b - a).try_normalize().unwrap_or(right).as_vec3(),
-            up: normal.as_vec3(),
-            half: [(a.distance(b) * 0.5) as f32; 2],
-            along: 0.,
-            light: 1.,
-            shape: vec![],
-            sky: vec![],
+        let ring = |a: DVec3, b: DVec3| {
+            let edge = a.distance(b) * 0.5;
+            let extent = if edge == 0. { 0. } else { edge.max(half_width) };
+            let fraction = if extent == 0. {
+                0.
+            } else {
+                (edge / extent) as f32
+            };
+            Ring {
+                anchor: ((a + b) * 0.5).as_vec3(),
+                right: (b - a).try_normalize().unwrap_or(right).as_vec3(),
+                up: normal.as_vec3(),
+                half: [extent as f32; 2],
+                along: 0.,
+                light: 1.,
+                shape: if half_width > 0. {
+                    vec![[-fraction, 0.], [fraction, 0.]]
+                } else {
+                    vec![]
+                },
+                sky: vec![],
+            }
         };
         let template = self
             .model
@@ -144,7 +192,7 @@ impl Builder {
             });
         self.model.sweeps.push(Sweep {
             template: template as u16,
-            reach: 0.,
+            reach,
             rings: vec![ring(a, b), ring(c, d)],
         });
     }
@@ -251,7 +299,7 @@ impl Builder {
 }
 
 impl Stand {
-    fn section(&self, s: &Survey, bearing: usize, seat: u8, wall: u8) -> Vec<(DVec3, Option<u8>)> {
+    fn section(&self, s: &Bowl, bearing: usize, seat: u8, wall: u8) -> Vec<(DVec3, Option<u8>)> {
         let i = bearing % s.bounds.len();
         let st = &self.stations[bearing - self.start];
         let [foot, outside] = s.bounds[i];
@@ -393,10 +441,6 @@ fn reduce_rows(sections: &mut [Vec<(DVec3, Option<u8>)>], tol: f64) {
 }
 
 pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
-    let n = s.bounds.len();
-    if n < 4 || s.against_suite.len() != n || s.stands.is_empty() || tol <= 0. {
-        return Err("incomplete stadium survey or invalid tolerance".into());
-    }
     let mut out = Builder {
         plan: s.plan,
         model: Model {
@@ -407,6 +451,17 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             templates: vec![],
         },
     };
+    let s = match &s.venue {
+        Venue::Covered { shell } => {
+            shell.draw(&mut out, tol)?;
+            return Ok(out.model);
+        }
+        Venue::Open(bowl) => bowl,
+    };
+    let n = s.bounds.len();
+    if n < 4 || s.against_suite.len() != n || s.stands.is_empty() || tol <= 0. {
+        return Err("incomplete stadium survey or invalid tolerance".into());
+    }
     let football = s.sport == "american_football";
     let seat = match s.seating.as_str() {
         "red" => material::RED_SEATING,
@@ -473,7 +528,9 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
         |(lo, hi), p| (lo.min(p), hi.max(p)),
     );
     let field_width = (field_extent.1 - field_extent.0).min_element();
-    if tol * 4. >= field_width {
+    if let Some(pitch) = &s.soccer {
+        pitch.draw(&mut out, &opening, s.field_plane, tol)?;
+    } else if tol * 4. >= field_width {
         out.surface(&opening, None, s.field_plane, material::FILL)?;
     } else {
         out.surface(
