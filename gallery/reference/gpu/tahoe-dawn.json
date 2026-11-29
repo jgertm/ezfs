@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.91.7.0)",
     "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 853079,
-  "draw_calls": 178,
-  "memory_mib": 226,
+  "triangles": 557676,
+  "draw_calls": 85,
+  "memory_mib": 189,
   "bytes_written": 157861896,
-  "overdraw": 1.472,
-  "fragment_operations": 3966352748,
+  "overdraw": 1.209,
+  "fragment_operations": 2466493906,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 173,
-      "triangles": 853074,
+      "draw_calls": 80,
+      "triangles": 557671,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -257,16 +257,16 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1864.0,
-      "triangles": 28248
+      "triangles": 28245
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 0.928,
-      "work": 4102.0,
-      "triangles": 707904
+      "coverage": 0.665,
+      "work": 3277.0,
+      "triangles": 412416
     },
     {
       "name": "pavement",
@@ -301,7 +301,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1503.0,
-      "triangles": 9373
+      "triangles": 9461
     },
     {
       "name": "bridges",
@@ -351,8 +351,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.61,
-      "screen_gpu_ms": 6.23,
+      "gpu_ms": 2.35,
+      "screen_gpu_ms": 4.07,
       "screen": [
         1920,
         1080
@@ -362,8 +362,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.61,
-      "screen_gpu_ms": 6.23,
+      "gpu_ms": 2.36,
+      "screen_gpu_ms": 4.07,
       "screen": [
         1920,
         1080
@@ -372,6 +372,20 @@
     }
   ],
   "buildings": {
-    "10": 28248
+    "10": 28245
+  },
+  "terrain": {
+    "L06 s01": 33792,
+    "L07 s01": 202752,
+    "L07 s02": 69632,
+    "L07 s04": 23040,
+    "L07 s08": 1280,
+    "L08 s01": 33792,
+    "L08 s02": 43520,
+    "L08 s04": 4608,
+    "d 0-1 km": 67584,
+    "d 100+ km": 175872,
+    "d 30-100 km": 168960,
+    "shore": 167936
   }
 }

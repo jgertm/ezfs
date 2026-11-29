@@ -4307,7 +4307,11 @@ Point-mapped waiting shelters use a contiguous patch of level overhead echoes.
 The survey lists unresolved shelter IDs alongside the modeled inventory.
 
 Diridon's five platforms serve nine tracks. The depot's measured central
-volume rises above its two wings. The eight surveyed station buildings
+volume rises above its two wings. The mesh begins with triangles across
+the mapped eaves. It subdivides each triangle at the lidar cell with the
+largest elevation error until the retained surface fits the interior cell
+centres to the level’s tolerance. A flat or pitched panel can therefore
+cover many cells. A canopy thinner than that tolerance needs only its cap. The eight surveyed station buildings
 include Gilroy and the shared concourse at Millbrae. Millbrae contributes
 only Caltrain platforms 4 and 5. San Bruno's Caltrain stop area is separate
 from its BART station. Each station is checked against Caltrain's parent and

@@ -139,6 +139,63 @@ fn all_stations_reach_the_page_with_their_inventory() {
                 }
             }
         }
+        if slug == "sj_diridon" {
+            let mesh = PlacedLevel::decode(&fs::read(&e.levels[0].path).unwrap())
+                .unwrap()
+                .model
+                .mesh();
+            let sheet = &s["roofs"][0];
+            let cell = sheet["cell"].as_f64().unwrap();
+            let outline: Vec<[f64; 2]> = serde_json::from_value(sheet["outline"].clone()).unwrap();
+            let mut verified = 0;
+            let mut interior = 0;
+            for sample in sheet["surface"].as_array().unwrap() {
+                let p = DVec2::new(
+                    sample[0].as_f64().unwrap() + 0.5,
+                    sample[1].as_f64().unwrap() + 0.5,
+                ) * cell;
+                if !inside(&outline, p) {
+                    continue;
+                }
+                interior += 1;
+                let mut error = f64::INFINITY;
+                for t in mesh.indices.chunks_exact(3) {
+                    if mesh.vertices[t[0] as usize].material != landmark::mesh::material::TERRACOTTA
+                    {
+                        continue;
+                    }
+                    let [a, b, c] = [t[0], t[1], t[2]].map(|i| {
+                        plan.of(mesh.origin + mesh.vertices[i as usize].position.as_dvec3())
+                    });
+                    let u = b - a;
+                    let v = c - a;
+                    let d = p - a.truncate();
+                    let det = u.truncate().perp_dot(v.truncate());
+                    if det.abs() < 1e-8 {
+                        continue;
+                    }
+                    let s = d.perp_dot(v.truncate()) / det;
+                    let t = u.truncate().perp_dot(d) / det;
+                    if s.min(t).min(1. - s - t) < -0.00001 {
+                        continue;
+                    }
+                    error = error
+                        .min((a.z + s * u.z + t * v.z - sample[2].as_f64().unwrap() * 0.01).abs());
+                }
+                // A cell near a simplified eave may lie outside the mesh.
+                if error.is_finite() {
+                    assert!(
+                        error <= e.levels[0].tolerance + 0.01,
+                        "Diridon roof cell {p}: {error} m"
+                    );
+                    verified += 1;
+                }
+            }
+            assert!(
+                verified * 100 > interior * 95,
+                "{verified} roof cells covered of {interior}"
+            );
+        }
         if matches!(slug, "sj_diridon" | "millbrae") {
             let tracks: BTreeSet<u32> = platforms
                 .iter()

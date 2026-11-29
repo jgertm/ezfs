@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.91.7.0)",
     "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 968256,
-  "draw_calls": 126,
-  "memory_mib": 204,
+  "triangles": 515709,
+  "draw_calls": 65,
+  "memory_mib": 180,
   "bytes_written": 157861896,
-  "overdraw": 1.612,
-  "fragment_operations": 4815602540,
+  "overdraw": 1.172,
+  "fragment_operations": 2369146220,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 121,
-      "triangles": 968251,
+      "draw_calls": 60,
+      "triangles": 515704,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -257,16 +257,16 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1864.0,
-      "triangles": 23543
+      "triangles": 23540
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 1.075,
-      "work": 4398.0,
-      "triangles": 885952
+      "coverage": 0.635,
+      "work": 3265.0,
+      "triangles": 433408
     },
     {
       "name": "pavement",
@@ -351,8 +351,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 4.16,
-      "screen_gpu_ms": 7.19,
+      "gpu_ms": 2.21,
+      "screen_gpu_ms": 3.81,
       "screen": [
         1920,
         1080
@@ -362,8 +362,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.16,
-      "screen_gpu_ms": 7.19,
+      "gpu_ms": 2.21,
+      "screen_gpu_ms": 3.81,
       "screen": [
         1920,
         1080
@@ -372,6 +372,25 @@
     }
   ],
   "buildings": {
-    "10": 23543
+    "10": 23540
+  },
+  "terrain": {
+    "L06 s01": 67584,
+    "L06 s02": 8704,
+    "L06 s04": 2304,
+    "L06 s08": 640,
+    "L07 s01": 236544,
+    "L07 s02": 69632,
+    "L07 s04": 9216,
+    "L07 s08": 1280,
+    "L07 s16": 192,
+    "L07 s32": 192,
+    "L08 s02": 34816,
+    "L08 s04": 2304,
+    "d 0-1 km": 67584,
+    "d 10-30 km": 33792,
+    "d 100+ km": 221952,
+    "d 30-100 km": 110080,
+    "shore": 130816
   }
 }

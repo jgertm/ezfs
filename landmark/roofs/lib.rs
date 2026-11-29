@@ -61,6 +61,10 @@ struct Skin {
 }
 impl Skin {
     fn face(&mut self, points: [DVec3; 4], mat: u8, extent: f64) {
+        self.face_with_tip(points, mat, extent, false);
+    }
+
+    fn face_with_tip(&mut self, points: [DVec3; 4], mat: u8, extent: f64, tip: bool) {
         let [a, b, c, d] = points.map(|p| self.plan.position(p) - self.model.origin);
         let Some(axis) = (b - a).try_normalize() else {
             return;
@@ -104,10 +108,14 @@ impl Skin {
                 });
                 self.model.templates.len() - 1
             });
+        let mut end = ring(c, d);
+        if tip {
+            end.half = [0.; 2];
+        }
         self.model.sweeps.push(Sweep {
             template: template as u16,
             reach: extent as f32,
-            rings: vec![ring(a, b), ring(c, d)],
+            rings: vec![ring(a, b), end],
         });
     }
     fn polygon(
@@ -192,6 +200,163 @@ impl Heights {
     }
 }
 impl Roof {
+    /// Start with the mapped eaves. Insert a lidar cell centre only when the
+    /// interpolated plane misses its measured elevation by more than this
+    /// level's tolerance. Flat roofs and pitched wings need few triangles.
+    fn depot(
+        &self,
+        out: &mut Skin,
+        boundary: &[DVec2],
+        field: &Heights,
+        tol: f64,
+    ) -> Result<(), String> {
+        let mut corners = vec![];
+        for (&a, &b) in edges(boundary) {
+            let n = (a.distance(b) / field.cell).ceil().max(1.) as usize;
+            let eave: Vec<_> = (0..=n)
+                .map(|i| {
+                    let p = a.lerp(b, i as f64 / n as f64);
+                    p.extend(field.at(p))
+                })
+                .collect();
+            let mut runs = vec![(0, n)];
+            while let Some((lo, hi)) = runs.pop() {
+                let height = |i: usize| {
+                    eave[lo].z + (eave[hi].z - eave[lo].z) * (i - lo) as f64 / (hi - lo) as f64
+                };
+                let worst = (lo + 1..hi)
+                    .map(|i| (i, (eave[i].z - height(i)).abs()))
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((i, _)) = worst.filter(|r| r.1 > tol) {
+                    runs.extend([(i, hi), (lo, i)]);
+                } else {
+                    corners.push(eave[lo]);
+                }
+            }
+        }
+        let ring: Vec<_> = corners.iter().map(|p| p.truncate().to_array()).collect();
+        let mut cells: Vec<_> = field
+            .samples
+            .iter()
+            .map(|(&(x, y), &z)| {
+                ((DVec2::new(x as f64, y as f64) + DVec2::splat(0.5)) * field.cell).extend(z)
+            })
+            .collect();
+        cells.extend_from_slice(&corners);
+        let coordinates = |[a, b, c]: [DVec3; 3], p: DVec3| {
+            let ab = (b - a).truncate();
+            let ac = (c - a).truncate();
+            let d = (p - a).truncate();
+            let area = ab.perp_dot(ac);
+            let u = d.perp_dot(ac) / area;
+            let v = ab.perp_dot(d) / area;
+            [1. - u - v, u, v]
+        };
+        let fit = |triangle: [DVec3; 3]| {
+            let mut split = None;
+            let mut worst = tol;
+            for &p in &cells {
+                let weights = coordinates(triangle, p);
+                if weights.iter().any(|&w| w < -1e-9) {
+                    continue;
+                }
+                let height: f64 = weights.iter().zip(triangle).map(|(w, v)| w * v.z).sum();
+                let error = (p.z - height).abs();
+                if error > worst {
+                    worst = error;
+                    split = Some(p);
+                }
+            }
+            (triangle, split, worst)
+        };
+        let mut panels: Vec<_> = shape::triangulate(&[ring])?
+            .chunks_exact(3)
+            .map(|t| fit([t[0], t[1], t[2]].map(|i| corners[i as usize])))
+            .collect();
+        while let Some(p) = panels
+            .iter()
+            .filter(|v| v.1.is_some())
+            .max_by(|a, b| a.2.total_cmp(&b.2))
+            .and_then(|v| v.1)
+        {
+            // A sample on a common edge splits both adjoining panels so their
+            // shared ridge stays closed after the elevation is inserted.
+            let mut children = vec![];
+            panels.retain(|(tri, _, _)| {
+                let w = coordinates(*tri, p);
+                if w.iter().any(|&v| v < -1e-9) {
+                    return true;
+                }
+                for i in 0..3 {
+                    if w[(i + 2) % 3] > 1e-9 {
+                        children.push(fit([tri[i], tri[(i + 1) % 3], p]));
+                    }
+                }
+                false
+            });
+            panels.extend(children);
+            // Restore the local constrained Delaunay triangulation. Without this,
+            // successive insertions leave long slivers between separate wings:
+            // the cell elevations fit but the intervening roof has false ridges.
+            loop {
+                let mut flip = None;
+                'search: for (i, (tri, _, _)) in panels.iter().enumerate() {
+                    let Some(k) = tri.iter().position(|&v| v == p) else {
+                        continue;
+                    };
+                    let (a, b) = (tri[(k + 1) % 3], tri[(k + 2) % 3]);
+                    for (j, (other, _, _)) in panels.iter().enumerate() {
+                        let Some(l) = other.iter().position(|&v| v == b) else {
+                            continue;
+                        };
+                        if other[(l + 1) % 3] != a {
+                            continue;
+                        }
+                        let c = other[(l + 2) % 3];
+                        let xy = |v: DVec3| (v - c).truncate();
+                        let (u, v, w) = (xy(p), xy(a), xy(b));
+                        let det = u.length_squared() * v.perp_dot(w)
+                            + v.length_squared() * w.perp_dot(u)
+                            + w.length_squared() * u.perp_dot(v);
+                        if det
+                            > 1e-9
+                                * (u.length_squared() + v.length_squared() + w.length_squared())
+                                    .powi(2)
+                            && (a - p).truncate().perp_dot((c - p).truncate()) > 1e-8
+                            && (c - p).truncate().perp_dot((b - p).truncate()) > 1e-8
+                        {
+                            flip = Some((i, j, [p, a, c], [p, c, b]));
+                            break 'search;
+                        }
+                    }
+                }
+                let Some((i, j, first, second)) = flip else {
+                    break;
+                };
+                panels[i] = fit(first);
+                panels[j] = fit(second);
+            }
+        }
+        let cap = self.roof_material.unwrap_or(material::PAINTED_METAL);
+        for ([a, b, c], _, _) in panels {
+            out.face_with_tip([a, b, c, c], cap, a.distance(b) * 0.5, true);
+        }
+        if let Some(wall) = self.wall_material {
+            for (&a, &b) in edges(&corners) {
+                out.face(
+                    [
+                        a.truncate().extend(self.base),
+                        b.truncate().extend(self.base),
+                        a,
+                        b,
+                    ],
+                    wall,
+                    a.distance(b) * 0.5,
+                );
+            }
+        }
+        Ok(())
+    }
     /// Split the local height panel along each nearby finish boundary.
     /// Classify the resulting faces in plan. Splitting the faces avoids
     /// asking the roof triangulator to treat a cut reaching an outside
@@ -266,7 +431,19 @@ impl Roof {
         Ok(())
     }
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
-        let simple = shape::simplify(&self.outline, tol)
+        let fitted_depot =
+            self.kind == Kind::Depot && (self.wall_material.is_some() || self.roof_only);
+        // Limit simplification by the transverse dimension of a depot; a
+        // long narrow wing collapsing must not restore its detailed eaves.
+        let outline_tol = if fitted_depot {
+            let perimeter: f64 = edges(&self.outline)
+                .map(|(a, b)| DVec2::from_array(*a).distance(DVec2::from_array(*b)))
+                .sum();
+            tol.min(shape::signed_area2(&self.outline).abs() / perimeter / 3.)
+        } else {
+            tol
+        };
+        let simple = shape::simplify(&self.outline, outline_tol)
             .or_else(|| shape::simplify(&self.outline, self.cell))
             .ok_or("roof lost its boundary")?;
         let mut ring = simple
@@ -287,6 +464,9 @@ impl Roof {
         };
         if field.samples.is_empty() {
             return Err("roof has no elevations".into());
+        }
+        if fitted_depot {
+            return self.depot(out, &ring, &field, tol);
         }
         let (&start, &end) = edges(&ring)
             .max_by(|(a, b), (c, d)| a.distance_squared(**b).total_cmp(&c.distance_squared(**d)))
@@ -769,6 +949,12 @@ impl Shell {
                 .filter(|&i| simple.as_ref().is_none_or(|ring| ring.contains(&xy[i])))
                 .collect();
             for (&i, &j) in edges(&indices) {
+                if (self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some())
+                    && bottom[i].distance(top[i]).max(bottom[j].distance(top[j])) < tol
+                {
+                    continue;
+                }
+
                 out.face(
                     [bottom[i], bottom[j], top[i], top[j]],
                     self.wall,
@@ -781,7 +967,12 @@ impl Shell {
         if let Some(mat) = self.cap {
             for t in shape::triangulate(&rings)?.chunks_exact(3) {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
-                out.face([a, b, c, c], mat, a.distance(b) * 0.5);
+                out.face_with_tip(
+                    [a, b, c, c],
+                    mat,
+                    a.distance(b) * 0.5,
+                    self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some(),
+                );
             }
         }
         Ok(())

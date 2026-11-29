@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.91.7.0)",
     "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 474920,
-  "draw_calls": 31,
-  "memory_mib": 175,
+  "triangles": 356354,
+  "draw_calls": 25,
+  "memory_mib": 170,
   "bytes_written": 157861896,
-  "overdraw": 1.177,
-  "fragment_operations": 22822514540,
-  "shadow_triangles": 182477,
+  "overdraw": 1.175,
+  "fragment_operations": 22817910226,
+  "shadow_triangles": 182759,
   "shadow_draw_calls": 9,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 51027,
+      "triangles": 51309,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 17,
-      "triangles": 292438,
+      "draw_calls": 11,
+      "triangles": 173590,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -242,7 +242,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 25588
+      "triangles": 25736
     },
     {
       "name": "bridges shadow",
@@ -257,7 +257,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 25439
+      "triangles": 25573
     },
     {
       "name": "buildings",
@@ -273,9 +273,9 @@
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 1.002,
-      "work": 23998.0,
-      "triangles": 220352
+      "coverage": 1.0,
+      "work": 24041.0,
+      "triangles": 101504
     },
     {
       "name": "pavement",
@@ -359,8 +359,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.28,
-      "screen_gpu_ms": 12.58,
+      "gpu_ms": 6.93,
+      "screen_gpu_ms": 11.98,
       "screen": [
         1920,
         1080
@@ -370,8 +370,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.29,
-      "screen_gpu_ms": 12.58,
+      "gpu_ms": 6.94,
+      "screen_gpu_ms": 11.98,
       "screen": [
         1920,
         1080
@@ -383,5 +383,11 @@
     "10": 3830,
     "11": 872,
     "12": 789
+  },
+  "terrain": {
+    "L13 s01": 101376,
+    "L13 s32": 128,
+    "d 0-1 km": 101504,
+    "shore": 101376
   }
 }

@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.91.7.0)",
     "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 851598,
-  "draw_calls": 206,
-  "memory_mib": 242,
+  "triangles": 301390,
+  "draw_calls": 93,
+  "memory_mib": 195,
   "bytes_written": 157861896,
-  "overdraw": 1.275,
-  "fragment_operations": 13757705784,
+  "overdraw": 1.072,
+  "fragment_operations": 12594629074,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 201,
-      "triangles": 851593,
+      "draw_calls": 88,
+      "triangles": 301385,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -264,9 +264,9 @@
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 0.753,
-      "work": 19173.0,
-      "triangles": 796864
+      "coverage": 0.55,
+      "work": 23955.0,
+      "triangles": 246656
     },
     {
       "name": "pavement",
@@ -350,8 +350,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.09,
-      "screen_gpu_ms": 10.52,
+      "gpu_ms": 4.17,
+      "screen_gpu_ms": 7.21,
       "screen": [
         1920,
         1080
@@ -361,8 +361,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.09,
-      "screen_gpu_ms": 10.52,
+      "gpu_ms": 4.18,
+      "screen_gpu_ms": 7.21,
       "screen": [
         1920,
         1080
@@ -372,5 +372,27 @@
   ],
   "buildings": {
     "10": 2556
+  },
+  "terrain": {
+    "L07 s01": 33792,
+    "L07 s02": 8704,
+    "L08 s01": 67584,
+    "L08 s02": 8704,
+    "L09 s01": 67584,
+    "L09 s32": 64,
+    "L10 s02": 17408,
+    "L10 s04": 4608,
+    "L10 s32": 320,
+    "L11 s01": 33792,
+    "L11 s32": 1600,
+    "L12 s32": 1024,
+    "L13 s32": 1472,
+    "d 0-1 km": 320,
+    "d 1-3 km": 768,
+    "d 10-30 km": 35456,
+    "d 100+ km": 8704,
+    "d 3-10 km": 35520,
+    "d 30-100 km": 165888,
+    "shore": 233472
   }
 }
