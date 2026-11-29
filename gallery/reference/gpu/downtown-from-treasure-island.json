@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1519743,
-  "draw_calls": 144,
-  "memory_mib": 277,
+  "triangles": 1553025,
+  "draw_calls": 145,
+  "memory_mib": 278,
   "bytes_written": 157872648,
-  "overdraw": 1.246,
-  "fragment_operations": 8788338483,
+  "overdraw": 1.249,
+  "fragment_operations": 8803942093,
   "shadow_triangles": 186615,
   "shadow_draw_calls": 9,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 129,
-      "triangles": 1333122,
+      "draw_calls": 130,
+      "triangles": 1366404,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -279,9 +279,9 @@
       "pass": "scene",
       "operations": 4023,
       "texture_reads": 28,
-      "coverage": 0.688,
-      "work": 12784.0,
-      "triangles": 793088
+      "coverage": 0.691,
+      "work": 12753.0,
+      "triangles": 826880
     },
     {
       "name": "pavement",
@@ -290,7 +290,7 @@
       "texture_reads": 12,
       "coverage": 0.0,
       "work": 2917.0,
-      "triangles": 20526
+      "triangles": 20016
     },
     {
       "name": "aircraft",
@@ -374,8 +374,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.8,
-      "screen_gpu_ms": 11.74,
+      "gpu_ms": 6.9,
+      "screen_gpu_ms": 11.92,
       "screen": [
         1920,
         1080
@@ -385,8 +385,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.8,
-      "screen_gpu_ms": 11.74,
+      "gpu_ms": 6.9,
+      "screen_gpu_ms": 11.91,
       "screen": [
         1920,
         1080
@@ -402,7 +402,7 @@
     "15": 337
   },
   "terrain": {
-    "L08 s01": 33792,
+    "L08 s01": 67584,
     "L09 s01": 33792,
     "L09 s02": 8704,
     "L10 s01": 33792,
@@ -425,7 +425,7 @@
     "d 1-3 km": 153024,
     "d 10-30 km": 194624,
     "d 3-10 km": 279488,
-    "d 30-100 km": 64512,
-    "shore": 775168
+    "d 30-100 km": 98304,
+    "shore": 808960
   }
 }

@@ -7,8 +7,8 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1314210,
-  "draw_calls": 227,
+  "triangles": 1314146,
+  "draw_calls": 226,
   "memory_mib": 298,
   "bytes_written": 157872648,
   "overdraw": 1.074,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 214,
-      "triangles": 1229236,
+      "draw_calls": 213,
+      "triangles": 1229172,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -279,7 +279,7 @@
       "texture_reads": 28,
       "coverage": 0.614,
       "work": 11040.0,
-      "triangles": 780480
+      "triangles": 780416
     },
     {
       "name": "pavement",
@@ -400,7 +400,6 @@
     "L07 s01": 67584,
     "L07 s02": 43520,
     "L07 s04": 11520,
-    "L07 s32": 64,
     "L08 s01": 67584,
     "L08 s02": 17408,
     "L09 s01": 101376,
@@ -421,7 +420,7 @@
     "d 10-30 km": 264384,
     "d 100+ km": 80128,
     "d 3-10 km": 77888,
-    "d 30-100 km": 356928,
+    "d 30-100 km": 356864,
     "shore": 722176
   }
 }

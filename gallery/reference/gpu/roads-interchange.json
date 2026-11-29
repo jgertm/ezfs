@@ -7,9 +7,9 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1278735,
-  "draw_calls": 76,
-  "memory_mib": 251,
+  "triangles": 1278106,
+  "draw_calls": 75,
+  "memory_mib": 250,
   "bytes_written": 157872648,
   "overdraw": 1.084,
   "fragment_operations": 4936076288,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 63,
-      "triangles": 1204547,
+      "draw_calls": 62,
+      "triangles": 1203918,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -281,7 +281,7 @@
       "texture_reads": 28,
       "coverage": 0.748,
       "work": 5378.0,
-      "triangles": 834624
+      "triangles": 834560
     },
     {
       "name": "pavement",
@@ -290,7 +290,7 @@
       "texture_reads": 12,
       "coverage": 0.009,
       "work": 2850.0,
-      "triangles": 3370
+      "triangles": 2805
     },
     {
       "name": "aircraft",
@@ -375,7 +375,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 5.11,
-      "screen_gpu_ms": 8.83,
+      "screen_gpu_ms": 8.82,
       "screen": [
         1920,
         1080
@@ -406,7 +406,6 @@
     "L06 s04": 2304,
     "L07 s01": 33792,
     "L07 s02": 8704,
-    "L07 s32": 64,
     "L09 s01": 101376,
     "L09 s02": 8704,
     "L11 s01": 67584,
@@ -424,7 +423,7 @@
     "d 10-30 km": 62208,
     "d 100+ km": 62208,
     "d 3-10 km": 269568,
-    "d 30-100 km": 76352,
+    "d 30-100 km": 76288,
     "shore": 659456
   }
 }

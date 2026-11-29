@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1607586,
-  "draw_calls": 121,
-  "memory_mib": 273,
+  "triangles": 1607650,
+  "draw_calls": 122,
+  "memory_mib": 275,
   "bytes_written": 157872648,
-  "overdraw": 1.288,
-  "fragment_operations": 5681898598,
+  "overdraw": 1.29,
+  "fragment_operations": 5694030541,
   "shadow_triangles": 309443,
   "shadow_draw_calls": 9,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 106,
-      "triangles": 1298137,
+      "draw_calls": 107,
+      "triangles": 1298201,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -281,9 +281,9 @@
       "pass": "scene",
       "operations": 4023,
       "texture_reads": 28,
-      "coverage": 0.794,
-      "work": 6184.0,
-      "triangles": 806336
+      "coverage": 0.796,
+      "work": 6185.0,
+      "triangles": 806400
     },
     {
       "name": "pavement",
@@ -405,8 +405,10 @@
     "16": 13354
   },
   "terrain": {
-    "L07 s01": 67584,
+    "L07 s01": 33792,
     "L07 s32": 64,
+    "L08 s01": 33792,
+    "L08 s32": 64,
     "L09 s32": 256,
     "L10 s01": 67584,
     "L10 s02": 26112,
@@ -428,7 +430,7 @@
     "d 1-3 km": 200320,
     "d 10-30 km": 121344,
     "d 3-10 km": 200192,
-    "d 30-100 km": 81728,
+    "d 30-100 km": 81792,
     "shore": 734720
   }
 }

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1932020,
+  "triangles": 1932004,
   "draw_calls": 143,
   "memory_mib": 302,
   "bytes_written": 157872648,
-  "overdraw": 1.358,
-  "fragment_operations": 4564694528,
+  "overdraw": 1.359,
+  "fragment_operations": 4569414963,
   "shadow_triangles": 278377,
   "shadow_draw_calls": 10,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 127,
-      "triangles": 1653637,
+      "triangles": 1653621,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -282,8 +282,8 @@
       "pass": "scene",
       "operations": 4023,
       "texture_reads": 28,
-      "coverage": 0.396,
-      "work": 6313.0,
+      "coverage": 0.397,
+      "work": 6310.0,
       "triangles": 907456
     },
     {
@@ -293,7 +293,7 @@
       "texture_reads": 12,
       "coverage": 0.013,
       "work": 2914.0,
-      "triangles": 18744
+      "triangles": 18728
     },
     {
       "name": "aircraft",
@@ -407,8 +407,8 @@
     "16": 5197
   },
   "terrain": {
-    "L07 s01": 67584,
-    "L08 s01": 33792,
+    "L07 s01": 33792,
+    "L08 s01": 67584,
     "L09 s32": 192,
     "L10 s01": 101376,
     "L10 s02": 69632,

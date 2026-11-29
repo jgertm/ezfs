@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 527347,
-  "draw_calls": 96,
-  "memory_mib": 196,
+  "triangles": 530611,
+  "draw_calls": 99,
+  "memory_mib": 197,
   "bytes_written": 157872648,
-  "overdraw": 1.189,
-  "fragment_operations": 2552488755,
+  "overdraw": 1.19,
+  "fragment_operations": 2556139213,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 90,
-      "triangles": 527341,
+      "draw_calls": 93,
+      "triangles": 530605,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -272,9 +272,9 @@
       "pass": "scene",
       "operations": 4023,
       "texture_reads": 28,
-      "coverage": 0.634,
-      "work": 3326.0,
-      "triangles": 430144
+      "coverage": 0.635,
+      "work": 3327.0,
+      "triangles": 433408
     },
     {
       "name": "pavement",
@@ -367,8 +367,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 2.29,
-      "screen_gpu_ms": 3.95,
+      "gpu_ms": 2.3,
+      "screen_gpu_ms": 3.97,
       "screen": [
         1920,
         1080
@@ -378,8 +378,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.29,
-      "screen_gpu_ms": 3.95,
+      "gpu_ms": 2.3,
+      "screen_gpu_ms": 3.97,
       "screen": [
         1920,
         1080
@@ -395,16 +395,18 @@
     "L06 s02": 8704,
     "L06 s04": 2304,
     "L06 s08": 640,
-    "L07 s01": 270336,
+    "L07 s01": 236544,
     "L07 s02": 69632,
     "L07 s04": 9216,
     "L07 s08": 1280,
     "L07 s16": 192,
-    "L07 s32": 256,
+    "L07 s32": 192,
+    "L08 s02": 34816,
+    "L08 s04": 2304,
     "d 0-1 km": 67584,
     "d 10-30 km": 33792,
-    "d 100+ km": 227328,
-    "d 30-100 km": 101440,
-    "shore": 127488
+    "d 100+ km": 221952,
+    "d 30-100 km": 110080,
+    "shore": 130816
   }
 }
