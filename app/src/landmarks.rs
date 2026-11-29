@@ -122,6 +122,11 @@ const PUSHED: f64 = 64.0;
 const KEEP_FRAMES: u64 = 600;
 
 impl Landmarks {
+    /// How many levels are on their way: for the telemetry.
+    pub fn waited_for(&self) -> usize {
+        self.in_flight.len()
+    }
+
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty() && self.arrived.is_empty()

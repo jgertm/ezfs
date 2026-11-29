@@ -44,6 +44,16 @@ impl TileCache {
     }
 
     /// Whether nothing is on its way.
+    /// Tiles and pages of the index asked for and not yet come, and
+    /// those that failed to load, all told: for the telemetry.
+    pub fn waited_for(&self) -> usize {
+        self.in_flight.len()
+    }
+
+    pub fn failed(&self) -> usize {
+        self.failed.len()
+    }
+
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty()
     }

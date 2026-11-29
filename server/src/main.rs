@@ -11,6 +11,16 @@
 //! writes, so it is strict about it: the body must be a `perf::Report`
 //! and nothing else, of bounded size, and the file's name is made here
 //! from letters, digits and hyphens.
+//!
+//! And it takes in telemetry: a page opened with `telemetry` in its
+//! address posts a record to `/telemetry` at its start and about every
+//! second (`telemetry::Record`, which documents the file). Each is
+//! appended as a line to its session's file in the telemetry directory,
+//! one line a second is printed for each session that streams, a
+//! session's file stops growing at `TELEMETRY_CAP`, and only the newest
+//! `TELEMETRY_KEPT` sessions' files are kept. The body must be a record
+//! and nothing else, and the file's name is made here from its time and
+//! its session's name, which is hex digits only.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -58,6 +68,26 @@ struct Cli {
     /// Print a line for each file asked for: the status, the bytes sent and the address
     #[arg(long)]
     log_requests: bool,
+
+    /// Directory to keep telemetry from pages opened with `telemetry`
+    /// in: by default ~/.local/state/flightsim/telemetry
+    #[arg(long)]
+    telemetry_dir: Option<PathBuf>,
+}
+
+/// The most a session's telemetry file grows to, bytes: about four
+/// hours of records a second. What comes after is dropped, and said so.
+const TELEMETRY_CAP: u64 = 50 << 20;
+
+/// How many sessions' telemetry files are kept: when a session starts,
+/// the oldest beyond these are removed.
+const TELEMETRY_KEPT: usize = 20;
+
+/// Where telemetry is kept, and the sessions that have written to it
+/// since the server started: the bytes each has written.
+struct Telemetry {
+    dir: PathBuf,
+    written: Mutex<BTreeMap<String, u64>>,
 }
 
 /// Tars this server serves files from as well, beside the files in its
@@ -128,6 +158,7 @@ struct Site {
     last_benchmark: Arc<Mutex<Option<String>>>,
     /// Whether to print each request.
     log_requests: bool,
+    telemetry: Arc<Telemetry>,
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -320,6 +351,102 @@ async fn receive_benchmark(State(site): State<Site>, body: Bytes) -> Response {
     }
 }
 
+/// A short line for a record: what a second of a session came to.
+fn telemetry_line(record: &telemetry::Record) -> String {
+    let id = &record.session[..8];
+    match &record.body {
+        telemetry::Body::Start(start) => {
+            let adapter = start.adapter.as_ref().map_or("no adapter named".into(), |a| {
+                [&a.vendor, &a.architecture, &a.device, &a.description].into_iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ")
+            });
+            format!("telemetry {id}: started, {adapter}, {}x{} canvas, {}", start.canvas[0], start.canvas[1], start.user_agent)
+        }
+        telemetry::Body::Second(s) => {
+            let rate = |n: u32| if s.seconds > 0.0 { n as f64 / s.seconds } else { 0.0 };
+            let interval = s.interval_ms.map_or("-".into(), |i| format!("{:.0}/{:.0}", i.median, i.worst));
+            let gpu = s.gpu.as_ref().and_then(|g| g.get("frame")).map_or("not measured".into(), |ms| format!("{ms:.1} ms"));
+            let page = s.laps.get("total").map_or("-".into(), |ms| format!("{ms:.1} ms"));
+            let said = s.messages.iter().map(|m| m.count).sum::<u32>();
+            format!(
+                "telemetry {id}: {:.1} fps drawn, {:.1} rendered, of {:.0} calls, {} held back, frame interval {interval} ms (median/worst), page {page}, GPU {gpu}, sim {:.2}x{}",
+                rate(s.frames_drawn),
+                rate(s.frames_rendered),
+                rate(s.calls),
+                s.held_back,
+                s.sim_rate,
+                if said > 0 { format!(", {said} messages") } else { String::new() }
+            )
+        }
+        telemetry::Body::End(end) => {
+            let said: Vec<&str> = end.messages.iter().map(|m| m.text.as_str()).collect();
+            format!("telemetry {id}: the page stopped: {}", said.join(" | "))
+        }
+    }
+}
+
+/// Removes the oldest sessions' files, to make room for a new one's
+/// among the `TELEMETRY_KEPT`. Their names start with when they
+/// started, so they sort by it.
+fn prune_telemetry(dir: &Path) -> io::Result<()> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    files.sort();
+    let excess = (files.len() + 1).saturating_sub(TELEMETRY_KEPT);
+    for file in &files[..excess] {
+        fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
+/// Appends a record to its session's file, unless the file has reached
+/// `TELEMETRY_CAP`; says what became of it.
+fn keep_telemetry(telemetry: &Telemetry, record: &telemetry::Record) -> io::Result<&'static str> {
+    use std::io::Write;
+    let line = serde_json::to_string(record).map_err(io::Error::other)? + "\n";
+    let file = telemetry.dir.join(telemetry::file_name(record.started, &record.session));
+    let mut written = telemetry.written.lock().unwrap_or_else(|e| e.into_inner());
+    let had = match written.get(&record.session) {
+        Some(&bytes) => bytes,
+        None => {
+            fs::create_dir_all(&telemetry.dir)?;
+            if matches!(record.body, telemetry::Body::Start(_)) {
+                prune_telemetry(&telemetry.dir)?;
+            }
+            fs::metadata(&file).map_or(0, |m| m.len())
+        }
+    };
+    if had >= TELEMETRY_CAP {
+        return Ok("dropped: the session's file is full");
+    }
+    fs::OpenOptions::new().create(true).append(true).open(&file)?.write_all(line.as_bytes())?;
+    written.insert(record.session.clone(), had + line.len() as u64);
+    Ok(if had + line.len() as u64 >= TELEMETRY_CAP { "kept; the session's file is now full" } else { "kept" })
+}
+
+/// Takes in a record of telemetry from a page opened with `telemetry`.
+async fn receive_telemetry(State(site): State<Site>, body: Bytes) -> Response {
+    let record = match std::str::from_utf8(&body).map_err(|e| e.to_string()).and_then(telemetry::Record::from_json) {
+        Ok(record) => record,
+        Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
+    };
+    let telemetry = site.telemetry.clone();
+    let line = telemetry_line(&record);
+    match tokio::task::spawn_blocking(move || keep_telemetry(&telemetry, &record)).await {
+        Ok(Ok(said)) => {
+            println!("{line}");
+            if said != "kept" {
+                println!("telemetry: {said}");
+            }
+            said.into_response()
+        }
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, format!("not kept: {e}")).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 /// The last benchmark received since the server started.
 async fn last_benchmark(State(site): State<Site>) -> Response {
     match site.last_benchmark.lock().unwrap_or_else(|e| e.into_inner()).clone() {
@@ -392,6 +519,12 @@ async fn serve() -> io::Result<()> {
         perf_dir: perf_dir.map(Arc::new),
         last_benchmark: Arc::default(),
         log_requests: cli.log_requests,
+        telemetry: Arc::new(Telemetry {
+            dir: cli.telemetry_dir.unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/telemetry")
+            }),
+            written: Mutex::default(),
+        }),
     };
     let (address, port) = (cli.address, cli.port);
     let listener = tokio::net::TcpListener::bind((address, port))
@@ -414,6 +547,7 @@ async fn serve() -> io::Result<()> {
         .route("/events", get(events))
         // A larger body is refused before it is read.
         .route("/perf", get(last_benchmark).post(receive_benchmark).layer(DefaultBodyLimit::max(perf::MAX_BYTES)))
+        .route("/telemetry", axum::routing::post(receive_telemetry).layer(DefaultBodyLimit::max(telemetry::MAX_BYTES)))
         .fallback(file)
         // Compresses text and wasm, at the fastest level, which already
         // shrinks the wasm severalfold. The event stream and data that is
@@ -439,6 +573,39 @@ mod tests {
         assert_eq!(resolve(root, "/app/app/app.js"), Some(root.join("app/app/app.js")));
         assert_eq!(resolve(root, "/../etc/passwd"), None);
         assert_eq!(resolve(root, "//etc/passwd"), Some(root.join("etc/passwd")));
+    }
+
+    fn record(session: &str, n: u64, body: telemetry::Body) -> telemetry::Record {
+        telemetry::Record { format: telemetry::FORMAT, session: session.into(), started: 1_795_958_495_123.0 + n as f64, n, time: 0.0, body }
+    }
+
+    /// Records go into their session's file, one a line; a full file
+    /// takes no more; a new session removes the oldest beyond those kept.
+    #[test]
+    fn telemetry_is_filed_by_session_capped_and_pruned() {
+        let dir = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("telemetry");
+        let keeper = Telemetry { dir: dir.clone(), written: Mutex::default() };
+        let id = telemetry::session_id("one");
+        let start = record(&id, 0, telemetry::Body::Start(telemetry::Start::default()));
+        assert_eq!(keep_telemetry(&keeper, &start).unwrap(), "kept");
+        assert_eq!(keep_telemetry(&keeper, &telemetry::Record { n: 1, body: telemetry::Body::Second(telemetry::Second::default()), ..start.clone() }).unwrap(), "kept");
+        let file = dir.join(telemetry::file_name(start.started, &id));
+        let lines: Vec<String> = fs::read_to_string(&file).unwrap().lines().map(String::from).collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(telemetry::Record::from_json(&lines[0]).unwrap(), start);
+        // Full.
+        keeper.written.lock().unwrap().insert(id.clone(), TELEMETRY_CAP);
+        assert_eq!(keep_telemetry(&keeper, &start).unwrap(), "dropped: the session's file is full");
+        assert_eq!(fs::read_to_string(&file).unwrap().lines().count(), 2);
+        // Many sessions: the newest are kept.
+        for n in 1..=TELEMETRY_KEPT as u64 + 3 {
+            let id = telemetry::session_id(&n.to_string());
+            keep_telemetry(&keeper, &record(&id, n * 1000, telemetry::Body::Start(telemetry::Start::default()))).unwrap();
+        }
+        let mut kept: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        kept.sort();
+        assert_eq!(kept.len(), TELEMETRY_KEPT, "{kept:?}");
+        assert!(!kept.contains(&telemetry::file_name(start.started, &id)), "the oldest is gone");
     }
 
     /// Whatever a browser says its adapter is called, the benchmark

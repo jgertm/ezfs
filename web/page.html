@@ -33,7 +33,9 @@
              text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); pointer-events: none; }
   #flags { top: 16px; right: 16px; text-align: right; }
   #brake { color: #ffb02e; font-weight: 700; }
-  #pad:empty { display: none; }
+  #pad:empty, #telemetry:empty { display: none; }
+  /* With ?telemetry, the page says so in a word: app/src/beacon.rs. */
+  #telemetry { color: #ffd28a; }
 
   #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
              width: 240px; text-align: center; letter-spacing: 0.08em; color: #9db0c2; }
@@ -159,6 +161,7 @@
   <div id="brake"></div>
   <div><span id="camera"></span> view</div>
   <div id="pad"></div>
+  <div id="telemetry"></div>
   <div><span id="fps">–</span> fps · <span id="frame-ms">–</span> ms · <span id="backend">–</span></div>
   <div title="GPU time of the render passes, where the browser measures it">GPU <span id="gpu-ms">–</span> ms</div>
   <div><span id="tiles">–</span> terrain tiles</div>

@@ -26,6 +26,7 @@
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
+//! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
@@ -91,6 +92,8 @@ pub struct Start {
     pub paint_cover: render::PaintShown,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
+    /// Send the server telemetry (`beacon`).
+    pub telemetry: bool,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -139,6 +142,7 @@ impl Default for Start {
             overdraw: false,
             paint_cover: render::PaintShown::Lit,
             pad: false,
+            telemetry: false,
             date: None,
             time: None,
             wind: default_wind(),
@@ -295,6 +299,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "pad" => start.pad = true,
+            "telemetry" => start.telemetry = true,
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
             "wind" => {

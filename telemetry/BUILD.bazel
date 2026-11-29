@@ -1,0 +1,22 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# What a page with `telemetry` in its address tells the dev server: the
+# record's shape and the pure functions that make it, for the page
+# (//app), the server (//server) and the reader (//tools/telemetry).
+rust_library(
+    name = "telemetry",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "telemetry_test",
+    size = "small",
+    crate = ":telemetry",
+    edition = "2024",
+)

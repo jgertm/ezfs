@@ -1378,6 +1378,56 @@ JavaScript, read the console, take a screenshot. To update Chrome, change
 the version and checksum in `third_party/chrome/MODULE.bazel`; to update
 its libraries, rerun `third_party/chrome/resolve.py`.
 
+### Telemetry
+
+For seeing what a browser nobody here can look at does with the page.
+Open the dev server's page with `telemetry` in its address,
+`http://<host>:8765/?telemetry` (other settings may follow it), and the
+page sends the server it was loaded from what it runs on, once, and how
+it runs, about every second; the panel at the top right says
+`telemetry` while it does. Without the setting nothing is sent.
+
+- **What is sent** (`telemetry::Record`, `telemetry/src/lib.rs`, which
+  documents the file). At the start: the browser's user agent; the
+  adapter as WebGPU describes it (vendor, architecture, device,
+  description, its features, and the limits that bound what the page
+  draws); whether the GPU's time is measured (`timestamp-query`); the
+  canvas and window sizes and the device pixel ratio; the page's build
+  and how it was compiled; its address's query. Each second: the frames
+  the GPU finished, the frames the page rendered and the frames the
+  browser called for; the median and longest interval between frames
+  rendered; calls held back for frames in flight and the most in flight;
+  the page's own time a frame step by step (`render::Laps`); the GPU's
+  time by pass where it is measured, and where it is not, why not;
+  triangles, draws and bytes of the last frame; terrain tiles loaded,
+  waited for and failed, landmarks waited for; where the camera is;
+  simulated time over real time (a frame moves the flight by at most
+  0.1 s, so below ten frames a second the flight runs slow); and what
+  went wrong since the last record: script errors, promises rejected
+  unhandled and the page's status line, in full, counted when repeated.
+  A panic of the page's code (an uncaptured WebGPU error and a lost
+  device are panics) is sent at once as the session's end. The
+  browser's own console lines, Firefox's WebGPU warnings among them,
+  are not the page's to read, and are not sent.
+- **Nothing else.** No address, no cookie, nothing of the person:
+  only what is listed, to the page's own origin (`/telemetry`, with
+  `navigator.sendBeacon`).
+- **Kept** by the server (`server/src/main.rs`; the dev server and
+  `//server:packed`, the same code) as a line of JSON a record in
+  `~/.local/state/flightsim/telemetry/<start>-<session>.jsonl`
+  (`--telemetry-dir` elsewhere): the session named by a hash of its
+  start record, nothing random. A session's file stops at 50 MB; a new
+  session removes the oldest beyond twenty. The server prints a line a
+  second for each session streaming.
+- **Read** with `bazelisk run //tools/telemetry -- --last` (the last
+  session's start, and a line a second) or `--summary` (medians and
+  worst cases, the page's steps and the GPU's passes by their medians,
+  every message); `--file` for another session.
+
+`//app:telemetry_test` opens the page on the GPU worker without the
+setting, and nothing is posted, and with it, and holds the server's
+file to what the page shows.
+
 ## Two builds at a time on a machine
 
 `tools/bazel` runs two `build`s, `test`s or `coverage`s at a time on
@@ -6280,10 +6330,11 @@ advice.
 | `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
 | `app/` | Browser entry point: reads keys and gamepads, HUD, menus, hot reload |
 | `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
-| `server/` | Dev server: the site, hot reload, and the benchmarks posted to it; for the tests, the terrain from tars |
+| `server/` | Dev server: the site, hot reload, the benchmarks and the telemetry posted to it; for the tests, the terrain from tars |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
 | `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
+| `telemetry/` | What a page opened with `telemetry` sends the server: the record's shape and the functions that make it; `tools/telemetry` reads it |
 | `assets/aircraft/` | Aircraft: flight models, airframe data, model scripts, published reference data |
 | `tools/aircraft/` | Builds an aircraft's flight model file; checks of an aircraft's files against each other |
 | `tools/blender/` | Bazel rules that build and render models with a pinned Blender |

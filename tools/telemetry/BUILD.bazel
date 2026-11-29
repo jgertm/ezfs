@@ -1,0 +1,15 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+# Reads the telemetry the dev server kept from a page opened with
+# ?telemetry: `bazelisk run //tools/telemetry -- --last` or `--summary`
+# (README, "Telemetry").
+rust_binary(
+    name = "telemetry",
+    srcs = ["main.rs"],
+    edition = "2024",
+    deps = [
+        "//telemetry",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)

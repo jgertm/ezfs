@@ -87,6 +87,7 @@ rust_shared_library(
         "//lights",
         "//model",
         "//perf",
+        "//telemetry",
         "//road",
         "//scene",
         "//session",
@@ -204,6 +205,7 @@ rust_binary(
     rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     deps = [
         "//perf",
+        "//telemetry",
         "@crates//:axum",
         "@crates//:clap",
         "@crates//:serde_json",
@@ -386,6 +388,27 @@ browser_test(
         "//gallery",
         "//session",
         "//sim",
+        "@crates//:serde_json",
+    ],
+)
+
+# Telemetry from the page to the server, end to end: nothing posted
+# without the setting; with it, the server's file has the start, naming
+# the adapter, and seconds that agree with what the page shows.
+browser_test(
+    name = "telemetry_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/telemetry.rs",
+    ],
+    crate_root = "tests/telemetry.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
         "@crates//:serde_json",
     ],
 )

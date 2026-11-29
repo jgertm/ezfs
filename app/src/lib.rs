@@ -2,6 +2,7 @@
 //! HUD together around one piece of state.
 
 mod assets;
+mod beacon;
 mod gamepad;
 mod fetch;
 mod heightfield;
@@ -182,6 +183,8 @@ struct App {
     /// What the last frame drawn took on the page's clock, ms, step by
     /// step, the renderer's own among them (`flightsimCpuLaps`).
     cpu_laps: Vec<(&'static str, f64)>,
+    /// With `telemetry`, what is sent to the server (`beacon`).
+    telemetry: Option<beacon::Sender>,
     /// The triangles of the buildings the last frame selected, by level
     /// (`perf::Counts::buildings`).
     buildings_drawn: std::collections::BTreeMap<u8, u64>,
@@ -332,6 +335,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         (None, _) => elapsed.clamp(0.0, MAX_FRAME),
     };
     app.last_frame = Some(now);
+    if let Some(sender) = &mut app.telemetry {
+        sender.tally.step(dt);
+    }
 
     // Where the page draws by the browser's calls, the frames counted
     // are those the GPU has finished: `animate` counts them.
@@ -808,6 +814,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         });
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
+        if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
+            let passes: Vec<(&str, f64)> = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
+            sender.tally.frame(now, &drawn, stats.gpu_ms().map(|ms| (passes.as_slice(), ms)));
+            sender.drawn = (stats.triangles(), stats.draw_calls(), stats.memory_bytes());
+            let camera = sim::geodesy::from_ecef(view.camera_pos);
+            sender.camera = [camera.lat.to_degrees(), camera.lon.to_degrees(), camera.height];
+        }
         if !stats.passes.is_empty() {
             app.cpu_laps = drawn;
         }
@@ -1179,11 +1192,16 @@ fn animate(app: Shared) {
                 app.hud.set("fps", &format!("{rate:.0}"));
                 app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
             }
-            if hud::draw_now(in_flight.len(), now - given) {
+            let gave = hud::draw_now(in_flight.len(), now - given);
+            if gave {
                 frame(app, now);
                 in_flight.push(app.renderer.when_drawn());
                 given = now;
             }
+            if let Some(sender) = &mut app.telemetry {
+                sender.tally.call(drawn, gave, in_flight.len());
+            }
+            beacon::tick(app, now);
             if let Some(callback) = next.borrow().as_ref() {
                 request(&window, callback);
             }
@@ -1937,6 +1955,9 @@ async fn run() -> Result<(), JsValue> {
         return Err(error(render::NO_WEBGPU));
     }
     let start = start::parse(&window.location().search()?).map_err(error)?;
+    if start.telemetry {
+        beacon::listen(&window);
+    }
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
     // The index of airports only when the address names an airport.
@@ -1981,6 +2002,16 @@ async fn run() -> Result<(), JsValue> {
     .await
     .map_err(error)?;
     let mut renderer = renderer;
+    // With `telemetry`, what the page runs on is sent first.
+    let telemetry = match start.telemetry {
+        true => Some(beacon::start(&window, &build, renderer.size(), renderer.times_passes()).await),
+        false => None,
+    };
+    if telemetry.is_some() {
+        if let Some(word) = document.get_element_by_id("telemetry") {
+            word.set_text_content(Some("telemetry"));
+        }
+    }
     renderer.set_clock(Box::new({
         let window = window.clone();
         move || clock(&window)
@@ -2097,6 +2128,7 @@ async fn run() -> Result<(), JsValue> {
         exposure_held: false,
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
+        telemetry,
         buildings_drawn: Default::default(),
         terrain_drawn: Default::default(),
         driven: start.driven,

@@ -1,0 +1,228 @@
+//! Reads the telemetry the dev server kept from pages opened with
+//! `telemetry` (`telemetry::Record` has the file): the last session, or
+//! a file named, as its start and a table by second (`--last`), or as
+//! medians and worst cases (`--summary`).
+//!
+//!     bazelisk run //tools/telemetry -- --last
+//!     bazelisk run //tools/telemetry -- --summary
+//!     bazelisk run //tools/telemetry -- --summary --file <file>
+
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::path::PathBuf;
+
+use clap::Parser;
+use telemetry::{Body, Record, Second};
+
+#[derive(Parser)]
+#[command(about = "Reads the telemetry the dev server kept from a page opened with ?telemetry")]
+struct Args {
+    /// The session's start, and a line for each second
+    #[arg(long)]
+    last: bool,
+    /// The medians and the worst of the session's seconds
+    #[arg(long)]
+    summary: bool,
+    /// A session's file; by default the newest in --dir
+    #[arg(long)]
+    file: Option<PathBuf>,
+    /// Where the server keeps telemetry
+    #[arg(long)]
+    dir: Option<PathBuf>,
+}
+
+/// The newest session's file in `dir`: the names start with when the
+/// session started.
+fn newest(dir: &PathBuf) -> Result<PathBuf, String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+        .collect();
+    files.sort();
+    files.pop().ok_or(format!("{}: no telemetry yet", dir.display()))
+}
+
+/// A session's records, in the order they were kept; a line that is not
+/// a record is said and skipped.
+fn read(file: &PathBuf) -> Result<Vec<Record>, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(text
+        .lines()
+        .enumerate()
+        .filter_map(|(n, line)| match Record::from_json(line) {
+            Ok(record) => Some(record),
+            Err(e) => {
+                eprintln!("{}:{}: {e}", file.display(), n + 1);
+                None
+            }
+        })
+        .collect())
+}
+
+fn rate(n: u32, s: &Second) -> f64 {
+    if s.seconds > 0.0 { n as f64 / s.seconds } else { 0.0 }
+}
+
+/// The session's start, as sent, and a line for each second.
+fn table(records: &[Record]) -> String {
+    let mut out = String::new();
+    for record in records {
+        if let Body::Start(start) = &record.body {
+            let _ = writeln!(out, "session {} started {}", record.session, telemetry::file_name(record.started, &record.session).trim_end_matches(".jsonl"));
+            let _ = writeln!(out, "{}", serde_json::to_string_pretty(start).unwrap_or_default());
+        }
+    }
+    let _ = writeln!(
+        out,
+        "{:>5} {:>7} {:>5} {:>5} {:>5} {:>4} {:>3} {:>13} {:>7} {:>7} {:>6} {:>5} {:>5} {:>11} {:>5} {:>8} {:>5}  {}",
+        "n", "t s", "fps", "rend", "calls", "held", "fly", "interval ms", "page ms", "gpu ms", "ktris", "draws", "MiB", "tiles", "wait", "height m", "sim", "slowest step"
+    );
+    for record in records {
+        match &record.body {
+            Body::Second(s) => {
+                let interval = s.interval_ms.map_or("-".into(), |i| format!("{:.0}/{:.0}", i.median, i.worst));
+                let gpu = s.gpu.as_ref().and_then(|g| g.get("frame")).map_or("-".into(), |ms| format!("{ms:.1}"));
+                let page = s.laps.get("total").map_or("-".into(), |ms| format!("{ms:.1}"));
+                let slowest = s.laps.iter().filter(|(name, _)| *name != "total").max_by(|a, b| a.1.total_cmp(b.1)).map_or(String::new(), |(name, ms)| format!("{name} {ms:.1}"));
+                let _ = writeln!(
+                    out,
+                    "{:>5} {:>7.1} {:>5.1} {:>5.1} {:>5} {:>4} {:>3} {:>13} {:>7} {:>7} {:>6.0} {:>5} {:>5.0} {:>11} {:>5} {:>8.0} {:>5.2}  {slowest}",
+                    record.n,
+                    record.time / 1000.0,
+                    rate(s.frames_drawn, s),
+                    rate(s.frames_rendered, s),
+                    s.calls,
+                    s.held_back,
+                    s.most_in_flight,
+                    interval,
+                    page,
+                    gpu,
+                    s.triangles as f64 / 1000.0,
+                    s.draws,
+                    s.bytes as f64 / (1 << 20) as f64,
+                    format!("{}/{}", s.tiles_loaded, s.tiles_waited_for),
+                    s.landmarks_waited_for,
+                    s.camera[2],
+                    s.sim_rate,
+                );
+                for m in &s.messages {
+                    let _ = writeln!(out, "      {} x{}: {}", m.level, m.count, m.text);
+                }
+            }
+            Body::End(end) => {
+                let _ = writeln!(out, "{:>5} {:>7.1} the page stopped:", record.n, record.time / 1000.0);
+                for m in &end.messages {
+                    let _ = writeln!(out, "      {} x{}: {}", m.level, m.count, m.text);
+                }
+            }
+            Body::Start(_) => {}
+        }
+    }
+    out
+}
+
+/// The median and the worst of some numbers, `worst` saying which end
+/// is the worse; "-" for none.
+fn median_worst(values: &mut [f64], high_is_worse: bool) -> String {
+    if values.is_empty() {
+        return "-".into();
+    }
+    values.sort_by(f64::total_cmp);
+    let median = values[values.len() / 2];
+    let worst = if high_is_worse { values[values.len() - 1] } else { values[0] };
+    format!("median {median:.2}, worst {worst:.2}")
+}
+
+/// The medians and the worst of the session's seconds, the steps of a
+/// frame and the GPU's passes by their medians, and every message.
+fn summary(records: &[Record]) -> String {
+    let seconds: Vec<&Second> = records.iter().filter_map(|r| if let Body::Second(s) = &r.body { Some(s) } else { None }).collect();
+    let mut out = String::new();
+    if let Some(record) = records.first() {
+        let _ = writeln!(out, "session {}: {} seconds recorded", record.session, seconds.len());
+    }
+    if let Some(Body::Start(start)) = records.first().map(|r| &r.body) {
+        let adapter = start.adapter.as_ref().map_or("not named".into(), |a| format!("{} {} {} {}", a.vendor, a.architecture, a.device, a.description));
+        let _ = writeln!(out, "adapter: {adapter}\nbrowser: {}\ncanvas {}x{} at {} device pixels a CSS pixel; timestamp queries: {}", start.user_agent, start.canvas[0], start.canvas[1], start.device_pixel_ratio, if start.timestamp_query { "yes" } else { "no, so no GPU times" });
+    }
+    let column = |f: &dyn Fn(&Second) -> Option<f64>| seconds.iter().filter_map(|s| f(s)).collect::<Vec<f64>>();
+    let rows: [(&str, Vec<f64>, bool); 8] = [
+        ("frames drawn a second", column(&|s| Some(rate(s.frames_drawn, s))), false),
+        ("frames rendered a second", column(&|s| Some(rate(s.frames_rendered, s))), false),
+        ("calls a second", column(&|s| Some(rate(s.calls, s))), false),
+        ("worst interval, ms", column(&|s| s.interval_ms.map(|i| i.worst)), true),
+        ("page's time a frame, ms", column(&|s| s.laps.get("total").copied()), true),
+        ("GPU's time a frame, ms", column(&|s| s.gpu.as_ref().and_then(|g| g.get("frame").copied())), true),
+        ("frames held back a second", column(&|s| Some(rate(s.held_back, s))), true),
+        ("simulated over real time", column(&|s| Some(s.sim_rate)), false),
+    ];
+    for (name, mut values, high_is_worse) in rows {
+        let _ = writeln!(out, "{name:>28}: {}", median_worst(&mut values, high_is_worse));
+    }
+    let medians = |of: &dyn Fn(&Second) -> Option<&BTreeMap<String, f64>>| -> Vec<(String, f64)> {
+        let mut by: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for s in &seconds {
+            for (name, ms) in of(s).into_iter().flatten() {
+                by.entry(name.clone()).or_default().push(*ms);
+            }
+        }
+        let mut out: Vec<(String, f64)> = by
+            .into_iter()
+            .map(|(name, mut ms)| {
+                ms.sort_by(f64::total_cmp);
+                (name, ms[ms.len() / 2])
+            })
+            .collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1));
+        out
+    };
+    let _ = writeln!(out, "the page's steps, median ms a frame:");
+    for (name, ms) in medians(&|s| Some(&s.laps)).into_iter().filter(|(name, _)| name != "total").take(12) {
+        let _ = writeln!(out, "  {ms:>8.2}  {name}");
+    }
+    let gpu = medians(&|s| s.gpu.as_ref());
+    if !gpu.is_empty() {
+        let _ = writeln!(out, "the GPU's passes, median ms a frame:");
+        for (name, ms) in gpu.into_iter().filter(|(name, _)| name != "frame").take(12) {
+            let _ = writeln!(out, "  {ms:>8.2}  {name}");
+        }
+    }
+    let mut said: BTreeMap<(String, String), u32> = BTreeMap::new();
+    for record in records {
+        let messages = match &record.body {
+            Body::Second(s) => &s.messages,
+            Body::End(end) => &end.messages,
+            Body::Start(_) => continue,
+        };
+        for m in messages {
+            *said.entry((m.level.clone(), m.text.clone())).or_default() += m.count;
+        }
+    }
+    let _ = writeln!(out, "messages: {}", if said.is_empty() { "none" } else { "" });
+    for ((level, text), count) in said {
+        let _ = writeln!(out, "  {level} x{count}: {text}");
+    }
+    out
+}
+
+fn main() -> Result<(), String> {
+    let args = Args::parse();
+    let dir = args.dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/telemetry"));
+    let file = match args.file {
+        // `bazel run` starts in the runfiles: a relative path is the
+        // caller's.
+        Some(file) => std::env::var_os("BUILD_WORKING_DIRECTORY").map_or(file.clone(), |cwd| PathBuf::from(cwd).join(&file)),
+        None => newest(&dir)?,
+    };
+    let records = read(&file)?;
+    println!("{}", file.display());
+    if args.last || !args.summary {
+        print!("{}", table(&records));
+    }
+    if args.summary {
+        print!("{}", summary(&records));
+    }
+    Ok(())
+}
