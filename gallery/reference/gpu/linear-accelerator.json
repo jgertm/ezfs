@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2287036,
-  "draw_calls": 278,
+  "triangles": 2287300,
+  "draw_calls": 279,
   "memory_mib": 316,
   "bytes_written": 157861896,
   "overdraw": 1.169,
-  "fragment_operations": 3513268383,
-  "shadow_triangles": 14178,
+  "fragment_operations": 3513270226,
+  "shadow_triangles": 14354,
   "shadow_draw_calls": 7,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 8536,
+      "triangles": 8712,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 266,
-      "triangles": 2272853,
+      "draw_calls": 267,
+      "triangles": 2272941,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -293,7 +293,7 @@
       "operations": 1472,
       "texture_reads": 12,
       "coverage": 0.002,
-      "work": 1604.0
+      "work": 1605.0
     },
     {
       "name": "bridges",

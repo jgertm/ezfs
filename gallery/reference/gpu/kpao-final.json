@@ -7,8 +7,8 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2349433,
-  "draw_calls": 287,
+  "triangles": 2349594,
+  "draw_calls": 291,
   "memory_mib": 328,
   "bytes_written": 157861896,
   "overdraw": 1.239,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 274,
-      "triangles": 2305462,
+      "draw_calls": 278,
+      "triangles": 2305623,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -349,7 +349,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.0,
+      "gpu_ms": 8.01,
       "screen_gpu_ms": 13.82,
       "screen": [
         1920,

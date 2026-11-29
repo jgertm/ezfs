@@ -81,6 +81,7 @@ LANDMARK = {
     "highrise": "//landmark/records",
     "halls": "//landmark/records",
     "bowls": "//landmark/records",
+    "arenas": "//landmark/records",
     "round_towers": "//landmark/records",
     "ports": "//landmark/airports",
     "cable_deck": "//landmark/bridges",
@@ -171,9 +172,10 @@ rust_binary(
     name = "surveyor_arenas",
     srcs = ["src/arenas.rs", "src/datum.rs", "src/lidar.rs", "src/local_cloud.rs", "src/nadcon.rs"],
     crate_root = "src/arenas.rs",
+    aliases = {LANDMARK["arenas"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + ["@crates//:tiff"],
+    deps = DEPS + [LANDMARK["arenas"], "@crates//:tiff"],
 )
 
 rust_binary(

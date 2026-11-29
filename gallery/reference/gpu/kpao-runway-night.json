@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2912267,
-  "draw_calls": 317,
+  "triangles": 2912754,
+  "draw_calls": 321,
   "memory_mib": 336,
   "bytes_written": 157861896,
   "overdraw": 2.913,
-  "fragment_operations": 7092336082,
-  "shadow_triangles": 24022,
+  "fragment_operations": 7092324101,
+  "shadow_triangles": 24348,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 14770,
+      "triangles": 15096,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 301,
-      "triangles": 2869304,
+      "draw_calls": 305,
+      "triangles": 2869465,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -253,7 +253,7 @@
       "operations": 1946,
       "texture_reads": 12,
       "coverage": 0.013,
-      "work": 3211.0
+      "work": 3210.0
     },
     {
       "name": "terrain",
