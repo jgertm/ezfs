@@ -4057,10 +4057,16 @@ water step.
 
 Not carved yet: the other stadiums' fields, which are drawn above their
 surveyed height to clear the terrain until their surveys write carves.
-San Francisco's coarse levels of pavement are no coarser on the carved
-ground: seawalls and ramps at the pavement's edge are real steps of
-metres within a sample, and the paver takes one lattice for a whole
-level (Landmarks, "Airports").
+
+The finer ground is drawn only where it shows: a leaf is replaced by
+the finer tiles under it as far out as the most they stray from its
+own triangles shows a pixel, a finer tile that shows none there is left
+out and the leaf drawn, and a quarter of one that shows none is drawn
+on the leaf's lattice (`Quadtree::node`, app/src/terrain_view.rs).
+Drawn wherever the leaf's samples were 4 pixels apart, Palo Alto's
+final at night drew 236,544 triangles of it, most of them the leaf's
+own again: 2,229,161 in all, against 2,049,902 before the finer ground;
+now 2,034,921.
 
 ### Water
 
@@ -5435,12 +5441,15 @@ lays them on the ground:
   Francisco's 28R final where tiles draw 584,236, by an offline count
   of the files against the camera (one level for the airport drew
   720,143), but took 49 draws more, over the gallery's budget.
-  San Francisco's 1.6 m level is on the finest lattice: the ground at
-  its pavement's edge steps a metre and more within a sample, along its
-  seawalls and ramps, and the paver takes one lattice for a whole level,
-  which the worst place decides: 720,143, 493,744, 183,228 and 18,303
-  triangles. A lattice chosen tile by tile is what would make the far
-  tiles coarser.
+  Each chunk is cut along the coarsest lattice that holds it, and every
+  finer one, to half its level's tolerance (`paving::pave_levels`): the
+  ground at San Francisco's pavement's edge steps a metre and more
+  within a sample, along its seawalls and ramps, and with one lattice
+  for a whole level the worst place decided it, the 6.4 m level 382,820
+  triangles on the carved ground; chunk by chunk, 130,232. Chunks of
+  two lattices meet on the coarser one's lines, welded (`mended`). The
+  bench counts the chunks and triangles of each airport's levels drawn
+  (`perf::Counts::pavement`).
 - *Night.* The street lights' pools and the land's light on the
   pavement are the terrain's, from the tile of roads under it. An
   airport's own lamps do not light its pavement, nor a bridge's its
