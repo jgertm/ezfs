@@ -5,7 +5,9 @@
 //!
 //! | Key | Meaning | Default |
 //! |---|---|---|
-//! | `lat`, `lon` | position, degrees | the runway |
+//! | `airport` | the airport, by its four-letter location indicator, of any case: one of the index of airports (`session::index`), which the page then fetches | Palo Alto, `KPAO`, from its own file |
+//! | `runway` | the end of the airport's runway to start from, as `31` or `28R` | at Palo Alto with no `airport`, 31; otherwise the end most into the wind (`session::airport::Airport::into_wind`) |
+//! | `lat`, `lon` | position, degrees | the runway, `DOWN_THE_RUNWAY` past its threshold |
 //! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
 //! | `heading` | true heading, degrees | the runway's |
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
@@ -44,7 +46,7 @@
 use sim::atmosphere::{Aerosol, AerosolKind, Weather};
 use sim::{Aircraft, Controls, Earth, Geodetic, State};
 
-use crate::airport::Site;
+use crate::airport::{Airport, Site};
 use crate::flight::{Camera, Flight};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +109,11 @@ pub struct Start {
     pub manifest: String,
     /// The aircraft's own lights' switches.
     pub lights: crate::flight::Switches,
+    /// The airport, by its location indicator in capitals; None for
+    /// Palo Alto from its own file.
+    pub airport: Option<String>,
+    /// The end of the runway to start from.
+    pub runway: Option<String>,
 }
 
 impl Default for Start {
@@ -141,6 +148,8 @@ impl Default for Start {
             aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
             lights: crate::flight::Switches::default(),
+            airport: None,
+            runway: None,
         }
     }
 }
@@ -148,6 +157,42 @@ impl Default for Start {
 /// The end of the runway that flights start from: Palo Alto's 31, the
 /// one in use in the prevailing wind.
 pub const RUNWAY: &str = "31";
+
+/// The airport flights start at with no `airport` in the address, whose
+/// runways the page has in a file of their own (`assets::AIRPORT`).
+pub const HOME: &str = "KPAO";
+
+/// Where a flight starts: the airport, by its location indicator, its
+/// record, and the end of the runway taken off from, laid out.
+#[derive(Clone, Debug)]
+pub struct Chosen {
+    pub code: String,
+    pub airport: Airport,
+    pub runway: String,
+    pub site: Site,
+}
+
+/// The airport and runway `start` asks for: Palo Alto from `home`, its
+/// own file, unless it names an airport, which is then looked up in
+/// `index`, which the caller has fetched; the runway it names, or by
+/// default 31 at Palo Alto and elsewhere the end most into the start's
+/// wind.
+pub fn chosen(start: &Start, home: &Airport, index: Option<&session::index::Index>) -> Result<Chosen, String> {
+    let (code, airport) = match &start.airport {
+        None => (HOME.to_string(), home.clone()),
+        Some(code) => {
+            let index = index.ok_or("the index of airports is not loaded")?;
+            (code.clone(), index.airport(code).ok_or(format!("airport={code}: not an airport the simulator has"))?)
+        }
+    };
+    let runway = match (&start.runway, &start.airport) {
+        (Some(runway), _) => runway.clone(),
+        (None, None) => RUNWAY.to_string(),
+        (None, Some(_)) => airport.into_wind(start.wind).ok_or(format!("{code}: no runway"))?.id.clone(),
+    };
+    let site = airport.takeoff(&runway).ok_or(format!("runway={runway}: no such runway at {code}"))?;
+    Ok(Chosen { code, airport, runway, site })
+}
 
 /// The wind the page's flights start in, unless the address says
 /// otherwise: where it blows from, degrees true, and its speed, kt. A
@@ -267,6 +312,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "marine" if value == "none" => start.clouds.marine = None,
             "marine" => start.clouds.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: summer, or the inversion and thickness, m, as 427,300"))?),
             "haze-height" => start.aerosol.scale_height = number(key, value)?.clamp(MIN_HAZE_HEIGHT, MAX_HAZE_HEIGHT),
+            "airport" => start.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: four letters, as KSQL"))?),
+            "runway" if value.is_empty() => return Err("runway=: needs a value".into()),
+            "runway" => start.runway = Some(value.to_ascii_uppercase()),
             "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
             "aircraft" => start.aircraft = Some(value.into()),
             "manifest" => start.manifest = value.into(),
@@ -354,7 +402,7 @@ pub fn weather(start: &Start) -> Weather {
 /// The point whose terrain must be loaded before `flight` can be called.
 pub fn place(start: &Start, site: &Site) -> (f64, f64) {
     start.place.unwrap_or_else(|| {
-        let runway = site.on_centreline(30.0 - site.length / 2.0);
+        let runway = site.start();
         (runway.lat.to_degrees(), runway.lon.to_degrees())
     })
 }

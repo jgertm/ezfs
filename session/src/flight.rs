@@ -103,7 +103,7 @@ impl Flight {
     /// Lined up at the start of the runway, at rest on its parking
     /// brake.
     pub fn on_runway(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
-        let start = site.on_centreline(30.0 - site.length / 2.0);
+        let start = site.start();
         Flight {
             state: State::at_rest(ac, earth, start.lat, start.lon, site.heading, &PARKED),
             controls: Controls::default(),

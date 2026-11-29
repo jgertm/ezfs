@@ -17,6 +17,9 @@ pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
 pub const AIRPORT: &str = "assets/airports/kpao.runways.json";
+/// The index of every airport flights can start at: `session::index`.
+/// Fetched only when an airport is asked for.
+pub const AIRPORTS: &str = "assets/airports/airports.json";
 
 thread_local! {
     /// What to do when the page finds itself of a build the server no
@@ -141,6 +144,11 @@ pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, JsValue> {
 pub async fn credits() -> Result<crate::credits::Credits, JsValue> {
     let path = crate::credits::PATH;
     serde_json::from_str(&load_text(path).await?).map_err(|e| JsValue::from(format!("{path}: {e}")))
+}
+
+/// The index of airports: `session::index`.
+pub async fn airports() -> Result<session::index::Index, JsValue> {
+    session::index::Index::from_json(&load_text(AIRPORTS).await?).map_err(|e| JsValue::from(format!("{AIRPORTS}: {e}")))
 }
 
 /// The stars: `sky::stars`.

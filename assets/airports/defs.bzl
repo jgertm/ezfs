@@ -36,3 +36,37 @@ def airport_landmark(name, ident, lidar, survey, taxiway_width_ft = "", beacon_o
             output_group = group,
             visibility = ["//visibility:public"] if group in ["pavement", "runways"] else ["//visibility:private"],
         )
+
+def _airport_index_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    tables = {f.basename: f for f in ctx.files.src}
+    roots = [f for f in ctx.files.terrain if f.basename == "terrain.json"]
+    if len(roots) != 1:
+        fail("%s: no one terrain.json among the terrain's files" % ctx.attr.terrain.label)
+    args = ctx.actions.args()
+    args.add("--base", tables["APT_BASE.csv"])
+    args.add("--runways", tables["APT_RWY.csv"])
+    args.add("--ends", tables["APT_RWY_END.csv"])
+    args.add("--geoid18", ctx.file.geoid18)
+    args.add("--terrain", roots[0])
+    args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._gazetteer,
+        arguments = [args],
+        inputs = ctx.files.src + [ctx.file.geoid18, roots[0]],
+        outputs = [out],
+        mnemonic = "AirportIndex",
+        progress_message = "Indexing the airports flights can start at",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+airport_index = rule(
+    implementation = _airport_index_impl,
+    doc = """The airports flights can start at, by location indicator: `<name>.json` (session/src/index.rs).""",
+    attrs = {
+        "src": attr.label(mandatory = True, allow_files = [".csv"], doc = "The tables of one cycle: APT_BASE.csv, APT_RWY.csv and APT_RWY_END.csv."),
+        "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "terrain": attr.label(mandatory = True, doc = "The terrain's index, whose root says which tiles the build ships."),
+        "_gazetteer": attr.label(default = "//gazetteer", executable = True, cfg = "exec"),
+    },
+)

@@ -1,7 +1,18 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//landmark:defs.bzl", "airport", "airport_heights", "lidar_pictures")
 
-load(":defs.bzl", "airport_landmark")
+load(":defs.bzl", "airport_index", "airport_landmark")
+
+# The airports flights can start at, by their four-letter location
+# indicators, from the FAA's airport data: `airports.json`, fetched by
+# the page when the pilot asks for one (session/src/index.rs).
+airport_index(
+    name = "airports",
+    src = "@faa_nasr//:apt",
+    geoid18 = "@geoids//:geoid18",
+    terrain = "//assets/terrain",
+    visibility = ["//visibility:public"],
+)
 
 airport_landmark(
     name = "ksfo",
@@ -179,4 +190,26 @@ rust_test(
     data = [":ksfo_airport", ":ksfo_plan", ":ksfo_pavement", ":ksfo_entry"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+# The index of airports against OpenStreetMap's runways at San Francisco,
+# Oakland and San José, and against the records of the airports modelled.
+rust_test(
+    name = "airports_test",
+    size = "small",
+    srcs = ["airports_test.rs"],
+    data = [
+        ":airports",
+        ":kpao_runways",
+        ":ksql_runways",
+        ":ksfo_runways",
+        "//assets/landmarks:maps/koak_map.osm.json",
+        "//assets/landmarks:maps/ksfo_map.osm.json",
+        "//assets/landmarks:maps/ksjc_map.osm.json",
+    ],
+    edition = "2024",
+    deps = [
+        "//session",
+        "@crates//:serde_json",
+    ],
 )

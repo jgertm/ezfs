@@ -57,6 +57,8 @@ pub enum Menu {
     Weather,
     /// Which aircraft to fly.
     Aircraft,
+    /// Which airport to start at, by its location indicator.
+    Airport,
     /// Whose data and code the simulator is made from. It has no key:
     /// the page's Credits control opens it.
     Credits,
@@ -321,6 +323,14 @@ pub const BINDINGS: &[Binding] = &[
         what: "choose the aircraft",
         keys: keys(&["KeyL"], &[]),
         keys_label: "L",
+        pad: None,
+        pad_label: "",
+    },
+    Binding {
+        action: Action::Do(Command::Menu(Menu::Airport)),
+        what: "choose the airport",
+        keys: keys(&["KeyI"], &[]),
+        keys_label: "I",
         pad: None,
         pad_label: "",
     },

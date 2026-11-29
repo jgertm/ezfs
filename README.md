@@ -64,6 +64,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | weight and balance | B | |
 | weather and time of day | O | |
 | choose the aircraft | L | |
+| choose the airport | I | |
 | show, hide the keys | ? | right face button |
 | set up a gamepad | M | |
 
@@ -88,7 +89,7 @@ gear does not come up with weight on the wheels.
 
 ### Menus
 
-B, O and L open a menu over the picture (`app/src/menus.rs`); the same
+B, O, L and I open a menu over the picture (`app/src/menus.rs`); the same
 key or Escape closes it, and the mouse works it. A fourth, the credits,
 opens from the Credits control at the foot of the picture (Credits,
 below). While a menu is open
@@ -148,6 +149,37 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   weather and at the same time. The aircraft's id goes into the page's
   address, `aircraft=`, so that a reload keeps it. To offer an aircraft,
   list its targets in that rule; nothing in the app names one.
+- **Airport** (I). A field for an airport's four-letter location
+  indicator (`KSQL`, of either case), which has the keyboard as the menu
+  opens. Four letters that are an airport's show its name and the ends
+  of its runways, the one most into the wind marked: the end with the
+  most headwind, and among those within half a knot of it the longest
+  runway's, so that a calm takes the longest runway from its first end
+  (`session::airport::Airport::into_wind`). Clicking an end, or Apply
+  (Enter) for the marked one, starts the flight there as the page
+  starts one at Palo Alto: on the centreline 30 m past the threshold,
+  past a displaced threshold if the end has one, pointing down the
+  runway, on the parking brake, in the same weather and time, with the
+  same aircraft and loading. A code that is no airport's says
+  "unknown" beside the field, one that is not four letters "4 letters",
+  and nothing changes. The airport and runway go into the address,
+  `airport=` and `runway=` (`app/src/start.rs`), so that a reload, and
+  1, and another aircraft, start there. The airports are those of the
+  build's index (`//assets/airports:airports`, `session/src/index.rs`):
+  every airport of the FAA's data with a location indicator and a
+  runway with both ends surveyed, in the conterminous United States
+  (World, "What is still simplified"), where the terrain the build
+  ships holds it: 2,261 airports with 3,778 runways, 850 kB, 185 kB as
+  served compressed, fetched when the menu first opens or the address
+  names an airport. With none named the page starts at Palo Alto's
+  31, from Palo Alto's own file, and fetches no index. Only Palo Alto,
+  San Carlos and San Francisco have their pavement and paint drawn
+  (Landmarks, "Airports"); at any other the aircraft stands on the
+  terrain where the record puts the runway: in the Bay Area the 10 m
+  terrain is as flat there as the field, coloured as land of its
+  height and slope, with no pavement, paint or lights; beyond it the
+  world's relief, 600 m between samples, which can tilt or lift a
+  runway by metres.
 
 - **Connecting.** The browser's Gamepad API needs a secure context:
   HTTPS, or `localhost`. A browser shows a pad to a page only once a
@@ -2350,6 +2382,19 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
+- The airports a flight can start at (`//assets/airports:airports`)
+  are only those of the conterminous United States. The FAA's data
+  gives positions in NAD 83 and elevations above NAVD 88; the build has
+  GEOID18 for NAVD 88 and the 2011 adjustment of NAD 83 for the
+  positions, which hold there. Alaska needs GEOID12B, Hawaii and the
+  Pacific territories NAD 83 (PA11) and (MA11), Puerto Rico and the
+  Virgin Islands GEOID18's own grid of them, and the airports of other
+  countries in the data say nothing of their datums; until each is
+  converted, they are left out, not placed in the wrong one.
+- A flight starts past a displaced threshold, as it starts past a
+  threshold (`session::airport::Site::start`), though a take-off may
+  usually use the pavement before it: at San José that leaves 30R
+  773 m short of its full length.
 - At NVIDIA the survey resolves patches of glass, including some that merge or
   split at the 0.6 m sampling interval. The structural grid sets the scale of
   the roof facets. Panel seams, the side glazing and occupied office bays are
@@ -5976,6 +6021,7 @@ advice.
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
 | `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
+| `gazetteer/` | Build tool that writes the index of airports flights can start at from the FAA's airport data (`session/src/index.rs`) |
 | `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index; the roads a deck carries stop at it |
 | `landmark/` | Landmarks as data, in crates by kind (`format`, `records`, `bridges`, `airports`; the modules' files are all in `landmark/src/`): the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, an airport's pavement and paint as flat shapes and as meshes laid on the ground (`landmark_paving`), and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |

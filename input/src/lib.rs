@@ -198,6 +198,7 @@ mod tests {
         assert_eq!(key_command("KeyB", "b"), Some(Command::Menu(Menu::Loading)));
         assert_eq!(key_command("KeyO", "o"), Some(Command::Menu(Menu::Weather)));
         assert_eq!(key_command("KeyL", "l"), Some(Command::Menu(Menu::Aircraft)));
+        assert_eq!(key_command("KeyI", "i"), Some(Command::Menu(Menu::Airport)));
         assert_eq!(key_command("KeyM", ""), Some(Command::SetUpPad));
         assert_eq!(key_command("KeyZ", ""), Some(Command::FlapsUp));
         assert_eq!(key_command("KeyX", ""), Some(Command::FlapsDown));

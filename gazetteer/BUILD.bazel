@@ -1,0 +1,21 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+# Writes the index of the airports flights can start at, from the FAA's
+# airport data: `//assets/airports:index`. Run by the build, not by hand.
+rust_binary(
+    name = "gazetteer",
+    srcs = ["src/main.rs"],
+    aliases = {"//terrain:format": "terrain_format"},
+    edition = "2024",
+    visibility = ["//assets/airports:__pkg__"],
+    deps = [
+        "//geodesy",
+        "//laps",
+        "//session",
+        "//terrain:format",
+        "//tiler:source",
+        "@crates//:clap",
+        "@crates//:csv",
+        "@crates//:serde_json",
+    ],
+)

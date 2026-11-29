@@ -1,15 +1,17 @@
 //! The pop-up menus: weight and balance, weather and time of day, the
-//! aircraft, and the credits (`credits.rs`). Each is HTML written into the page's `#menu` panel when it
+//! aircraft, the airport, and the credits (`credits.rs`). Each is HTML written into the page's `#menu` panel when it
 //! opens. The form's fields hold what the pilot is changing; nothing
 //! takes effect until Apply (an aircraft takes effect when it is
 //! picked), and the summary under the fields is written again as they
 //! change. While a menu is open the flight is held.
 //!
 //! Elements the page reacts to carry `data-action`: `apply`, `close`,
-//! `preset` (with `data-preset`), `aircraft` (with `data-id`). Fields
-//! are named by id: `load-<station>`, and `date`, `time`, `wind-from`,
-//! `wind-speed`, `temperature`, `pressure`, `visibility`, `aerosol` (a
-//! select), `haze-height`.
+//! `preset` (with `data-preset`), `aircraft` (with `data-id`), `runway`
+//! (with `data-end`). Fields are named by id: `load-<station>`, and
+//! `date`, `time`, `wind-from`, `wind-speed`, `temperature`,
+//! `pressure`, `visibility`, `aerosol` (a select), `haze-height`, and
+//! `airport-code`, beside which `airport-note` says what is wrong with
+//! a code.
 
 use glam::DVec3;
 use input::Menu;
@@ -41,6 +43,7 @@ pub fn title(menu: Menu) -> &'static str {
         Menu::Loading => "Weight and balance",
         Menu::Weather => "Weather and time",
         Menu::Aircraft => "Aircraft",
+        Menu::Airport => "Airport",
         Menu::Credits => "Credits",
     }
 }
@@ -392,6 +395,36 @@ pub fn preset(name: &str, utc: f64, observer: DVec3) -> Option<f64> {
 /// The date and time fields for a time: (date, time).
 pub fn fields_for(utc: f64) -> (String, String) {
     date_and_time(utc)
+}
+
+// ---------------------------------------------------------------------------
+// Airport
+
+/// The airport menu: a field for a location indicator, with the
+/// airport and runway flown from in its title.
+pub fn airport(code: &str, name: &str, runway: &str) -> String {
+    let body = r#"<table class="form"><tr><td><label for="airport-code">Code</label></td><td><input id="airport-code" class="code" type="text" maxlength="4" spellcheck="false" autocomplete="off" placeholder="KSQL"></td><td id="airport-note" class="bad"></td></tr></table><div id="menu-summary"></div>"#;
+    frame(title(Menu::Airport), &format!("{code} {name} · {runway}"), body, true)
+}
+
+/// What is wrong with a code, for `airport-note`: it is not four
+/// letters, or no airport has it.
+pub const NOT_A_CODE: &str = "4 letters";
+pub const UNKNOWN: &str = "unknown";
+
+/// The airport a code found, and its runways' ends to start from, the
+/// one Apply starts from marked.
+pub fn airport_found(airport: &session::airport::Airport, chosen: &str) -> String {
+    let ends: String = airport
+        .runways
+        .iter()
+        .flat_map(|r| &r.ends)
+        .map(|end| {
+            let current = if end.id == chosen { " current" } else { "" };
+            format!(r#"<button class="runway{current}" data-action="runway" data-end="{0}">{0}</button>"#, escape(&end.id))
+        })
+        .collect();
+    format!(r#"<div class="total" id="menu-airport">{}</div><div class="runways">{ends}</div>"#, escape(&airport.name))
 }
 
 // ---------------------------------------------------------------------------

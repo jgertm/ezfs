@@ -90,9 +90,27 @@ struct App {
     /// When each loaded tile was last of use, as a frame count.
     last_used: HashMap<TileId, u64>,
     frame: u64,
-    /// The airport flights start at, and the runway they start from.
+    /// The airport flights start at, and the runway they start from:
+    /// its location indicator, its record, the end's designator and the
+    /// runway laid out from it (`start::Chosen`).
+    code: String,
     airport: airport::Airport,
+    runway: String,
     site: Site,
+    /// Palo Alto's runways, from its own file: the airport of a start
+    /// that names none.
+    home: airport::Airport,
+    /// The index of airports, once it has been fetched, and whether it
+    /// is being (`session::index`).
+    index: Option<Rc<session::index::Index>>,
+    index_asked: bool,
+    /// What the airport menu's code found: the airport, by its code,
+    /// and the end Apply starts from; and whether Apply was pressed
+    /// before the index arrived to say.
+    airport_found: Option<(String, airport::Airport, String)>,
+    airport_apply: bool,
+    /// The page itself, for work begun from a menu that finishes later.
+    this: std::rc::Weak<RefCell<App>>,
     flight: Flight,
     keys: Keys,
     /// The gamepad that flies, this frame and the one before.
@@ -670,6 +688,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // What flies and how it is loaded, for tests that drive the page.
     let shown = serde_json::json!({
         "aircraft": app.aircraft.name,
+        "airport": app.code,
+        "runway": app.runway,
         "mass": (app.aircraft.mass * 1000.0).round() / 1000.0,
         "arm": (app.aircraft.description.datum.x * 1e5).round() / 1e5,
         "datum_height": (datum_height * 1e4).round() / 1e4,
@@ -1175,6 +1195,11 @@ fn watch_keyboard(app: &Shared) {
             }
             if !event.repeat() {
                 if let Some(command) = input::key_command(&code, &key) {
+                    // A menu that opens with its field in focus does not
+                    // get the key that opened it typed into the field.
+                    if matches!(command, Command::Menu(_)) {
+                        event.prevent_default();
+                    }
                     obey(app, command);
                 }
             }
@@ -1212,6 +1237,7 @@ fn menu_key(app: &mut App, event: &KeyboardEvent, code: &str, key: &str) -> bool
             let typing = event.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()).is_some();
             if !typing && !event.repeat() {
                 if let Some(command @ (Command::Menu(_) | Command::ToggleHelp)) = input::key_command(code, key) {
+                    event.prevent_default();
                     obey(app, command);
                 }
             }
@@ -1346,6 +1372,7 @@ fn show_menu(app: &mut App, menu: Option<Menu>) {
         Some(Menu::Loading) => menus::loading(&app.base, &current_loads(app), &app.aircraft),
         Some(Menu::Weather) => menus::weather(&app.flight.weather, app.flight.utc, app.flight.state.pos),
         Some(Menu::Aircraft) => menus::aircraft(&app.entries, app.entry),
+        Some(Menu::Airport) => menus::airport(&app.code, &app.airport.name, &app.runway),
         Some(Menu::Credits) => credits::menu(&app.credits),
         None => String::new(),
     };
@@ -1354,6 +1381,120 @@ fn show_menu(app: &mut App, menu: Option<Menu>) {
         let _ = panel.class_list().toggle_with_force("hidden", menu.is_none());
     }
     set_body(&app.window, "data-menu", menu.map(menus::title));
+    app.airport_found = None;
+    app.airport_apply = false;
+    if menu == Some(Menu::Airport) {
+        if let Some(field) = element(&app.window, "airport-code").and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+            let _ = field.focus();
+        }
+        fetch_index(app);
+    }
+}
+
+/// Fetches the index of airports, unless it is here or on its way;
+/// when it arrives, the airport menu looks its code up again.
+fn fetch_index(app: &mut App) {
+    if app.index.is_some() || app.index_asked {
+        return;
+    }
+    app.index_asked = true;
+    let this = app.this.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let index = assets::airports().await;
+        let Some(shared) = this.upgrade() else { return };
+        let app = &mut *shared.borrow_mut();
+        app.index_asked = false;
+        match index {
+            Ok(index) => {
+                app.index = Some(Rc::new(index));
+                if app.menu == Some(Menu::Airport) {
+                    let apply = app.airport_apply;
+                    airport_typed(app);
+                    if apply {
+                        apply_menu(app);
+                    }
+                }
+            }
+            Err(e) => app.hud.set("status", &e.as_string().unwrap_or_else(|| format!("{e:?}"))),
+        }
+    });
+}
+
+/// Looks the airport menu's code up, and shows what it found: the
+/// airport and its runways' ends, or that the code is not one.
+fn airport_typed(app: &mut App) {
+    let typed = field(&app.window, "airport-code");
+    let note = |app: &App, text: &str| {
+        if let Some(note) = element(&app.window, "airport-note") {
+            note.set_text_content(Some(text));
+        }
+    };
+    app.airport_found = None;
+    let found = match (session::index::code(&typed), &app.index) {
+        (Some(code), Some(index)) => match index.airport(&code) {
+            Some(airport) => {
+                let end = airport.into_wind(app.flight.weather.wind).map(|e| e.id.clone()).unwrap_or_default();
+                note(app, "");
+                let html = menus::airport_found(&airport, &end);
+                app.airport_found = Some((code, airport, end));
+                html
+            }
+            None => {
+                note(app, menus::UNKNOWN);
+                String::new()
+            }
+        },
+        _ => {
+            note(app, "");
+            String::new()
+        }
+    };
+    if let Some(summary) = element(&app.window, "menu-summary") {
+        summary.set_inner_html(&found);
+    }
+}
+
+/// Starts the flight at the airport the menu found, from the end `end`,
+/// once the ground there is loaded: on its runway as the page starts
+/// one, in the same weather, at the same time, from the same camera,
+/// with the same loading. The airport and runway go into the page's
+/// address, so that a reload starts there.
+fn fly_from(app: &mut App, code: String, airport: airport::Airport, end: String) {
+    let Some(site) = airport.takeoff(&end) else { return };
+    let this = app.this.clone();
+    let terrain = app.terrain.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let start = site.start();
+        let loaded = tiles::load_at(&terrain, start.lat.to_degrees(), start.lon.to_degrees()).await;
+        let Some(shared) = this.upgrade() else { return };
+        let app = &mut *shared.borrow_mut();
+        if let Err(e) = loaded {
+            return app.hud.set("status", &e.as_string().unwrap_or_else(|| format!("{e:?}")));
+        }
+        // A start that placed the aircraft elsewhere no longer does: a
+        // new aircraft starts on this runway too.
+        app.start = start::Start {
+            place: None,
+            agl: 0.0,
+            heading: None,
+            airport: Some(code.clone()),
+            runway: Some(end.clone()),
+            ..app.start.clone()
+        };
+        app.code = code;
+        app.airport = airport;
+        app.runway = end;
+        app.site = site;
+        let cache = app.terrain.borrow();
+        let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+            flight::apply(&app.aircraft, earth, &app.site, &app.flight, Command::StartOnRunway)
+        });
+        drop(cache);
+        app.flight = Flight { paused: app.flight.paused, ..flight };
+        remember(&app.window, &["airport", "runway", "lat", "lon", "agl", "heading", "pitch"], &[("airport", &app.code), ("runway", &app.runway)]);
+        repicture(app);
+        show_menu(app, None);
+    });
 }
 
 /// The loads the open weight and balance menu's fields say.
@@ -1392,6 +1533,7 @@ fn menu_changed(app: &mut App) {
             let (utc, weather) = weather_in_fields(app);
             Some(menus::weather_summary(utc, app.flight.state.pos, &weather))
         }
+        Some(Menu::Airport) => return airport_typed(app),
         _ => None,
     };
     if let (Some(html), Some(summary)) = (html, element(&app.window, "menu-summary")) {
@@ -1424,6 +1566,26 @@ fn apply_menu(app: &mut App) {
                 app.flight.utc = utc;
                 app.renderer.set_stars(&render_stars(&app.stars, utc));
             }
+        }
+        // The menu stays open until the flight has moved, and for good
+        // with a code that is not an airport's.
+        Some(Menu::Airport) => {
+            airport_typed(app);
+            match (app.airport_found.take(), session::index::code(&field(&app.window, "airport-code"))) {
+                (Some((code, airport, end)), _) => fly_from(app, code, airport, end),
+                (None, None) => {
+                    if let Some(note) = element(&app.window, "airport-note") {
+                        note.set_text_content(Some(menus::NOT_A_CODE));
+                    }
+                }
+                // The index has not come yet to say.
+                (None, Some(_)) if app.index.is_none() => {
+                    app.airport_apply = true;
+                    fetch_index(app);
+                }
+                (None, Some(_)) => {}
+            }
+            return;
         }
         _ => {}
     }
@@ -1460,6 +1622,12 @@ fn menu_clicked(shared: &Shared, target: Element) {
                 set_field(&app.window, "date", &date);
                 set_field(&app.window, "time", &time);
                 menu_changed(app);
+            }
+        }
+        Some("runway") => {
+            let end = button.get_attribute("data-end").unwrap_or_default();
+            if let Some((code, airport, _)) = app.airport_found.clone() {
+                fly_from(app, code, airport, end);
             }
         }
         Some("aircraft") => {
@@ -1511,24 +1679,26 @@ async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
         lights: before.lights,
         ..flight
     };
-    remember_aircraft(&app.window, id);
+    remember(&app.window, &["aircraft"], &[("aircraft", id)]);
     repicture(app);
     show_menu(app, None);
     Ok(())
 }
 
-/// Puts the aircraft's id in the page's address, so that it is what
-/// flies after a reload.
-fn remember_aircraft(window: &Window, id: &str) {
+/// Puts settings in the page's address in place of those of the keys
+/// `dropped`, so that a reload keeps them: the aircraft's id, so that
+/// it is what flies, and the airport and runway, so that the flight
+/// starts there.
+fn remember(window: &Window, dropped: &[&str], settings: &[(&str, &str)]) {
     let location = window.location();
     let (Ok(path), Ok(search)) = (location.pathname(), location.search()) else { return };
     let mut pairs: Vec<String> = search
         .trim_start_matches('?')
         .split('&')
-        .filter(|p| !p.is_empty() && p.split('=').next() != Some("aircraft"))
+        .filter(|p| !p.is_empty() && !p.split('=').next().is_some_and(|key| dropped.contains(&key)))
         .map(String::from)
         .collect();
-    pairs.push(format!("aircraft={id}"));
+    pairs.extend(settings.iter().map(|(key, value)| format!("{key}={value}")));
     if let Ok(history) = window.history() {
         let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("{path}?{}", pairs.join("&"))));
     }
@@ -1582,7 +1752,7 @@ fn watch_menu(app: &Shared) {
 #[cfg(feature = "hot_reload")]
 fn on_change(app: &Shared, paths: Vec<String>) {
     let changed = move |suffix: &str| paths.iter().any(|p| p.ends_with(suffix));
-    if changed(".wasm") || changed(".js") || changed(".html") || changed(".runways.json") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
+    if changed(".wasm") || changed(".js") || changed(".html") || changed(".runways.json") || changed("assets/airports/airports.json") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
         let app = app.borrow();
         reload::reload_page(&app.flight, &app.airport);
         return;
@@ -1738,7 +1908,14 @@ async fn run() -> Result<(), JsValue> {
     let start = start::parse(&window.location().search()?).map_err(error)?;
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
-    let (((entries, entry, text, model), shaders, (geoid, cloud_noise), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, airport)) = futures_util::future::try_join(
+    // The index of airports only when the address names an airport.
+    let index = async {
+        match start.airport {
+            Some(_) => assets::airports().await.map(|index| Some(Rc::new(index))),
+            None => Ok(None),
+        }
+    };
+    let (((entries, entry, text, model), shaders, (geoid, cloud_noise), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index))) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
@@ -1750,7 +1927,7 @@ async fn run() -> Result<(), JsValue> {
             assets::stars(),
             futures_util::future::try_join4(landmarks::open(), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
-            assets::load_text(assets::AIRPORT),
+            futures_util::future::try_join(assets::load_text(assets::AIRPORT), index),
         ),
     )
     .await?;
@@ -1789,7 +1966,8 @@ async fn run() -> Result<(), JsValue> {
     mark(&window, "renderer");
     show_page(&document);
 
-    let airport = airport::Airport::from_json(&airport).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
+    let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
+    let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
     #[cfg(feature = "hot_reload")]
     let restored = reload::take_snapshot(&airport);
     #[cfg(not(feature = "hot_reload"))]
@@ -1797,7 +1975,6 @@ async fn run() -> Result<(), JsValue> {
 
     // The ground under the runway has to be there before an aircraft can
     // be stood on it.
-    let site = airport.site(start::RUNWAY).ok_or_else(|| error(format!("{}: no runway", assets::AIRPORT)))?;
     let (lat, lon) = start::place(&start, &site);
     tiles::load_at(&terrain, lat, lon).await?;
     mark(&window, "ground");
@@ -1835,8 +2012,16 @@ async fn run() -> Result<(), JsValue> {
         meshes: HashMap::new(),
         last_used: HashMap::new(),
         frame: 0,
+        code,
         airport,
+        runway,
         site,
+        home,
+        index,
+        index_asked: false,
+        airport_found: None,
+        airport_apply: false,
+        this: std::rc::Weak::new(),
         window,
         canvas,
         aircraft,
@@ -1902,7 +2087,9 @@ async fn run() -> Result<(), JsValue> {
         }
     }
     {
+        let shared = Rc::downgrade(&app);
         let app = &mut *app.borrow_mut();
+        app.this = shared;
         app.hud.set("backend", app.renderer.backend());
     }
     watch_keyboard(&app);
@@ -1959,6 +2146,15 @@ async fn run() -> Result<(), JsValue> {
 /// whoever asks loads the page instead.
 async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     let start = start::parse(query).map_err(error)?;
+    let unindexed = start.airport.is_some() && shared.borrow().index.is_none();
+    if unindexed {
+        let index = assets::airports().await?;
+        shared.borrow_mut().index = Some(Rc::new(index));
+    }
+    let chosen = {
+        let app = shared.borrow();
+        start::chosen(&start, &app.home, app.index.as_deref()).map_err(error)?
+    };
     let (terrain, (lat, lon)) = {
         let app = shared.borrow();
         let flying = &app.entries[app.entry].id;
@@ -1968,14 +2164,18 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
         if start.driven != app.driven || start.manifest != app.start.manifest || start.buildings != app.start.buildings {
             return Err(error("another way of drawing"));
         }
-        (app.terrain.clone(), start::place(&start, &app.site))
+        (app.terrain.clone(), start::place(&start, &chosen.site))
     };
     tiles::load_at(&terrain, lat, lon).await?;
     let app = &mut *shared.borrow_mut();
     let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
     let flight = with_earth(&app.geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
-        start::flight(&start, &app.base, earth, &app.site, utc)
+        start::flight(&start, &app.base, earth, &chosen.site, utc)
     });
+    app.code = chosen.code;
+    app.airport = chosen.airport;
+    app.runway = chosen.runway;
+    app.site = chosen.site;
     app.renderer.set_atmosphere(&render_atmosphere(&app.atmosphere, &flight.weather));
     app.renderer.set_stars(&render_stars(&app.stars, utc));
     app.aircraft = app.base.clone();

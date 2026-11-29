@@ -364,3 +364,28 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# Starting at an airport by its code: in the address, typed into the
+# airport menu, a runway picked, across a reload and as a scene; and a
+# code that is no airport's changing nothing.
+browser_test(
+    name = "airport_test",
+    srcs = [
+        "tests/airport.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/airport.rs",
+    data = [
+        "//assets/airports:airports",
+        "//server:packed",
+    ],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//session",
+        "//sim",
+        "@crates//:serde_json",
+    ],
+)
