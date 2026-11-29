@@ -7,7 +7,6 @@ airport_landmark(
     name = "kpao",
     ident = "PAO",
     lidar = "@noaa_lidar//:sf_bay_2025_palo_alto",
-    paved_as_mesh = True,
     survey = "sf_bay_2025",
 )
 
@@ -130,9 +129,9 @@ rust_test(
     name = "ksql_test",
     size = "small",
     srcs = ["ksql_test.rs"],
-    data = [":ksql_airport", ":ksql_plan", ":ksql_pavement", "//assets/landmarks", "//assets/roads"],
+    data = [":ksql_airport", ":ksql_plan", ":ksql_pavement", "//assets/landmarks"],
     edition = "2024",
-    deps = ["//assets/roads:built", "//geodesy", "//landmark", "//lights", "//road", "//terrain", "@crates//:glam"],
+    deps = ["//geodesy", "//landmark", "//landmark:paving", "//lights", "@crates//:glam"],
 )
 
 # Cross-check against the classified survey, masking the building labels.

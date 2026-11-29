@@ -10,9 +10,7 @@ use landmark::{
     mesh::Model,
     pavement::{Pavement, kind},
 };
-use road::{Surface, grid, tile::UNITS};
-use std::{collections::BTreeMap, fs};
-use terrain::TileId;
+use std::fs;
 
 #[test]
 fn san_carlos_runway_and_lights_reach_the_page() {
@@ -38,25 +36,30 @@ fn san_carlos_runway_and_lights_reach_the_page() {
         assert!((wgs.lat.to_degrees() - lat).abs() * 111000. < 2.);
         assert!((wgs.lon.to_degrees() - lon).abs() * 88500. < 2.);
     }
-    // Check the delivered road tiles all along the strip. Stay one metre
-    // inside the declared edge to allow the grid and tile quantization.
-    let mut tables = BTreeMap::new();
+    // Check the pavement the page draws all along the strip: its finest
+    // level's triangles of asphalt, in the plan, hold each point. Stay
+    // one metre inside the declared edge to allow for the trace.
+    let paving = landmark_paving::Paving::decode(&fs::read(&entry.levels[0].pavement.as_ref().expect("paved as a mesh").path).unwrap()).unwrap();
+    let triangles: Vec<[DVec2; 3]> = paving
+        .chunks
+        .iter()
+        .flat_map(|c| {
+            let corner = |i: u32| {
+                let v = &c.vertices[i as usize];
+                (v, pavement.plan_of(c.origin + glam::Vec3::from_array(v.position).as_dvec3()))
+            };
+            c.indices[..c.paint as usize].chunks_exact(3).filter_map(move |t| {
+                let k = [t[0], t[1], t[2]].map(corner);
+                (k.iter().all(|(v, _)| v.push == [0.0; 3] && v.kind == kind::ASPHALT)).then(|| k.map(|(_, p)| p))
+            })
+        })
+        .collect();
+    let paved_at = |p: DVec2| {
+        triangles.iter().any(|t| (0..3).all(|k| (t[(k + 1) % 3] - t[k]).perp_dot(p - t[k]) >= -1e-9))
+    };
     for station in (1..line.length as usize).step_by(9) {
         for off in [-10.4, 0., 10.4] {
-            let p = line.at(station as f64, off);
-            let (lat, lon) = pavement.geodetic(p);
-            let id = TileId::containing(13, lat, lon);
-            let (tile, table) = tables.entry(id).or_insert_with(|| {
-                let tile = built::tile(id).unwrap();
-                let table = grid::build(&tile);
-                (tile, table)
-            });
-            let at = tile.place(lat, lon).map(|u| (u * grid::SIDE as f64 / UNITS as f64) as f32);
-            assert_eq!(
-                grid::surface_of(&table.words, grid::area_at(&table.words, at, 0.001)),
-                Some(Surface::Asphalt),
-                "runway station {station} offset {off}"
-            );
+            assert!(paved_at(line.at(station as f64, off)), "runway station {station} offset {off}");
         }
     }
     for paint in [kind::WHITE, kind::YELLOW] {
