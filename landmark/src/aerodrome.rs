@@ -9,8 +9,8 @@
 //!    lidar, from the `inventory` (the authority's record), or a
 //!    `rule`, with the rule's source.
 //! 2. `pavement`: the pavement and the paint on it, as flat shapes
-//!    (`crate::pavement`), which the paver cuts into the tiles of
-//!    roads and the terrain's shader draws on the ground itself.
+//!    (`crate::pavement`), which `landmark_paving` lays on the ground
+//!    as meshes, drawn with the airport's landmark.
 //! 3. `model`: what stands on the ground, buildings and wind cones and
 //!    the beacon, as a mesh at a tolerance (`mesh`).
 //!
@@ -1322,8 +1322,13 @@ impl Maker<'_> {
         if !plan.rectangular && tolerance < 2.0 * long {
             // An outline that is no rectangle gets a level roof: its
             // eave where the lidar's heights follow, half way up
-            // otherwise.
-            self.prism(&building.outline, bottom, level, walls, roofing)?;
+            // otherwise. Its outline straightened to half the tolerance,
+            // as a girder bridge's deck is: a terminal's hundreds of
+            // corners are a few dozen from afar.
+            let points: Vec<DVec2> = building.outline.iter().map(|p| DVec2::from_array(*p)).collect();
+            let kept: Vec<[f64; 2]> = crate::airport::simplified(&points, tolerance / 2.0).iter().map(|p| p.to_array()).collect();
+            let outline = if kept.len() >= 3 && crate::pavement::twice_area(&kept).signum() == crate::pavement::twice_area(&building.outline).signum() { kept } else { building.outline.clone() };
+            self.prism(&outline, bottom, level, walls, roofing)?;
         } else {
             let profile = |corners: Vec<[f64; 2]>| {
                 let sides = corners.len() - 1;
