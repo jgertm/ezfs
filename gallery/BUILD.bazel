@@ -1351,6 +1351,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "mount-umunhum",
+            title = "Mount Umunhum",
+            about = "The concrete tower left on the summit of the Santa Cruz Mountains.",
+            lat = 37.1595464,
+            lon = -121.8960592,
+            agl = 102,
+            heading = 310,
+            pitch = -14,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

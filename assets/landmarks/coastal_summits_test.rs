@@ -71,6 +71,23 @@ fn historic_observatory_instruments() {
     }
 }
 #[test]
+fn umunhum_tower_and_pedestal() {
+    // WJE Condition Assessment (2019), pp 22–23, 85 ft tall, about 60 ft
+    // square, the original antenna pedestal 39 in above the structural slab.
+    // https://www.openspace.org/sites/default/files/20200212_RadarTowerWJE_Contract%20Amendment_R-20-19.pdf
+    let s = survey("umunhum");
+    let wall = &s["courses"][0];
+    let corners = wall["outline"].as_array().unwrap();
+    for i in 0..4 {
+        let width = point(&corners[i]).distance(point(&corners[(i + 1) % 4]));
+        assert!((width - 60. * 0.3048).abs() < 1.);
+    }
+    assert!(
+        (number(wall, "top") - number(&s["measurements"][0], "grade") - 85. * 0.3048).abs() < 0.6
+    );
+    assert!((number(&s["courses"][1], "top") - number(wall, "top") - 39. * 0.0254).abs() < 0.2);
+}
+#[test]
 fn summit_beacon_above_its_observation_tower() {
     let s = survey("diablo");
     let set = read("diablo.lights.json");
@@ -98,7 +115,7 @@ fn summit_beacon_above_its_observation_tower() {
 fn delivered_landmarks_have_drawable_levels() {
     let index =
         Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    for id in ["candlestick", "diablo", "lick"] {
+    for id in ["candlestick", "diablo", "lick", "umunhum"] {
         let s = survey(id);
         let e = index
             .landmarks

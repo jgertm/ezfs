@@ -2369,6 +2369,11 @@ Within 5% in luminance and 0.002 in u'v'.
   telescopes. The model shows closed white shells and simplifies shutter
   seams, the several roofs of the main building and their windows. The
   remaining mapped buildings and lights come from the regional layers.
+- On Mount Umunhum the April 2020 lidar measures the concrete tower and
+  the raised antenna pedestal on its roof. The 2019 structural assessment
+  supplies the three bays and projecting pilasters on each face. The
+  exterior omits the individually sealed openings and restoration details.
+  The former antenna has been removed.
 
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
@@ -4130,6 +4135,15 @@ and 28.92 m high above grade. The engineering sheet gives 29.41 and
 28.96 m respectively.
 [Instrument positions](https://www.ucolick.org/~sla/mtham/gpos.html)
 and [120-inch telescope specifications](https://mthamilton.ucolick.org/techdocs/techref/Shane/120-inch_dimensions_specs.pdf)
+
+### Mount Umunhum tower
+
+The 2020 Santa Clara lidar separates the concrete roof slab from the
+central antenna pedestal. The slab is 25.97 m above local grade and the
+pedestal rises another 0.89 m. The original structural drawings give an
+85 ft tower and a 39 in pedestal above the structural slab. Each face has
+three structural bays with 30 in pilasters projecting 8 in.
+[Midpeninsula Regional Open Space District structural assessment, pp. 22–23](https://www.openspace.org/sites/default/files/20200212_RadarTowerWJE_Contract%20Amendment_R-20-19.pdf)
 
 ### Hoover Tower and the Stanford linear accelerator
 
