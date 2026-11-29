@@ -3,7 +3,31 @@
 
 use geodesy::{Geodetic, wgs84_to_nad83};
 
-use crate::source::Source;
+use std::path::{Path, PathBuf};
+
+use crate::source::{self, Bounds, Source, covering};
+
+/// A survey in the United States' datums, cut to `bounds`.
+pub fn survey(
+    sources: &[PathBuf],
+    geoid18: &Path,
+    egm2008: &Path,
+    fallback: Option<Box<dyn Elevation>>,
+    bounds: Bounds,
+) -> Result<Nad83Navd88, String> {
+    Ok(Nad83Navd88 {
+        heights: sources
+            .iter()
+            .map(|path| source::load(path, bounds))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect(),
+        geoid18: covering(geoid18, bounds)?,
+        sea_level: covering(egm2008, bounds)?,
+        fallback,
+    })
+}
 
 /// The surface along a line of latitude.
 pub struct Row {

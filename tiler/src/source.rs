@@ -112,6 +112,11 @@ pub fn open(path: &Path) -> Result<Grid, String> {
 
 /// The values of a GeoTIFF needed to interpolate anywhere inside
 /// `bounds`, or `None` if the file does not reach them.
+/// `load`, and an error if the file does not reach into `bounds`.
+pub fn covering(path: &Path, bounds: Bounds) -> Result<Source, String> {
+    load(path, bounds)?.ok_or(format!("{}: does not cover the block", path.display()))
+}
+
 pub fn load(path: &Path, bounds: Bounds) -> Result<Option<Source>, String> {
     open(path)?.window(bounds)
 }

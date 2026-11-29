@@ -137,7 +137,6 @@ _linked = rule(
 def _shore_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".shore")
     args = ctx.actions.args()
-    args.add("shore")
     args.add("--bounds=" + ",".join(ctx.attr.bounds))
     args.add("--leaf", ctx.attr.leaf_level)
     args.add("--datum", ctx.attr.datum)
@@ -176,7 +175,7 @@ from OpenStreetMap, under its Open Database License.""",
         "datum": attr.string(mandatory = True, values = ["nad83-navd88", "wgs84-egm2008"]),
         "egm2008": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "geoid18": attr.label(allow_single_file = [".tif"]),
-        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+        "_tiler": attr.label(default = "//tiler:shore", executable = True, cfg = "exec"),
     },
 )
 
@@ -223,7 +222,6 @@ def _water_impl(ctx):
     if len(outline) != 1:
         fail("lakes must hold exactly one .shp file")
     args = ctx.actions.args()
-    args.add("water")
     args.add("--lakes", outline[0])
     args.add("--lake-surfaces", ctx.file.lake_surfaces)
     args.add("--out", out)
@@ -250,7 +248,7 @@ height in `lake_surfaces`, or the build fails and lists it.""",
         "src": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "lakes": attr.label(mandatory = True, allow_files = True),
         "lake_surfaces": attr.label(mandatory = True, allow_single_file = [".toml"]),
-        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+        "_tiler": attr.label(default = "//tiler:water", executable = True, cfg = "exec"),
     },
 )
 

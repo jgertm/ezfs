@@ -1,7 +1,8 @@
 //! Tile addresses and the ground they cover. Angles here are degrees:
 //! tile edges are exact binary fractions of a degree.
 
-use crate::tile::GRID;
+/// Samples along each side of a tile.
+pub const GRID: usize = 257;
 
 /// A tile's place in the quadtree. `x` counts east from the antimeridian
 /// and `y` north from the south pole.

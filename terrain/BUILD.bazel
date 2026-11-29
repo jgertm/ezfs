@@ -7,7 +7,6 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "format",
     srcs = [
-        "src/address.rs",
         "src/carve.rs",
         "src/codec.rs",
         "src/format.rs",
@@ -22,11 +21,32 @@ rust_library(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        ":address",
         "@crates//:miniz_oxide",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:sha2",
     ],
+)
+
+# Where tiles are, and their lattice: what a tool that only samples on
+# the quadtree's grid links (the shore's levels, //tiler:shore), so that
+# a change to what a tile holds or how it is stored does not run it
+# again.
+rust_library(
+    name = "address",
+    srcs = ["src/address.rs"],
+    crate_name = "terrain_address",
+    crate_root = "src/address.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "address_test",
+    size = "small",
+    crate = ":address",
+    edition = "2024",
 )
 
 # The format, and the ground read from it: what the page, the simulator

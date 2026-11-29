@@ -23,12 +23,12 @@ use std::rc::Rc;
 use clap::{Parser, Subcommand, ValueEnum};
 use terrain::{Geoid, Tile, TileId};
 
-use elevation::{Elevation, Nad83Navd88, Wgs84Egm2008};
+use elevation::{Elevation, Wgs84Egm2008};
 use pages::Paging;
 use water::Water;
 use raster::Raster;
 use shore::Shore;
-use source::{Bounds, Source};
+use source::{Bounds, covering};
 
 #[derive(Parser)]
 #[command(about = "Builds the simulation's terrain data from published source data")]
@@ -103,33 +103,6 @@ enum Command {
         /// the block do nothing
         carves: Vec<PathBuf>,
     },
-    /// Cut the coastline and the waters out of an OpenStreetMap file, and find
-    /// the level of each still water in the elevation data
-    Shore {
-        /// South, west, north and east edges of the tiles to be built, degrees
-        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
-        bounds: Vec<f64>,
-        /// Finest quadtree level to be built: levels are taken on its grid
-        #[arg(long)]
-        leaf: u8,
-        /// The datums the source elevation data is in
-        #[arg(long, value_enum)]
-        datum: Datum,
-        /// GeoTIFF of the EGM2008 geoid model
-        #[arg(long)]
-        egm2008: PathBuf,
-        /// GeoTIFF of the GEOID18 geoid model; needed for nad83-navd88 sources
-        #[arg(long)]
-        geoid18: Option<PathBuf>,
-        /// An OpenStreetMap file, .osm.pbf
-        #[arg(long)]
-        osm: PathBuf,
-        /// File to write
-        #[arg(long)]
-        out: PathBuf,
-        /// GeoTIFF elevation models of the survey
-        sources: Vec<PathBuf>,
-    },
     /// Write the root of the terrain index: its sets, and the digest of each one's top pages
     Index {
         /// The sets and their root tiles, as the build wrote them
@@ -166,20 +139,6 @@ enum Command {
         out: PathBuf,
         /// Directories of tiles and index pages, as written by `block`
         dirs: Vec<PathBuf>,
-    },
-    /// Find the ocean and the lakes in a global relief model
-    Water {
-        /// Shapefile of lake outlines
-        #[arg(long)]
-        lakes: PathBuf,
-        /// TOML table of the surface heights of lakes that are not flat in the model
-        #[arg(long)]
-        lake_surfaces: PathBuf,
-        /// File to write
-        #[arg(long)]
-        out: PathBuf,
-        /// GeoTIFF of a global relief model, heights above sea level
-        source: PathBuf,
     },
     /// Thin a published global geoid model into the simulation's format
     Geoid {
@@ -230,32 +189,6 @@ fn required<'a>(path: &'a Option<PathBuf>, flag: &str) -> Result<&'a Path, Strin
     path.as_deref().ok_or(format!("this datum needs --{flag}"))
 }
 
-fn covering(path: &Path, bounds: Bounds) -> Result<Source, String> {
-    source::load(path, bounds)?.ok_or(format!("{}: does not cover the block", path.display()))
-}
-
-/// A survey in the United States' datums, cut to `bounds`.
-fn survey(
-    sources: &[PathBuf],
-    geoid18: &Path,
-    egm2008: &Path,
-    fallback: Option<Box<dyn Elevation>>,
-    bounds: Bounds,
-) -> Result<Nad83Navd88, String> {
-    Ok(Nad83Navd88 {
-        heights: sources
-            .iter()
-            .map(|path| source::load(path, bounds))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect(),
-        geoid18: covering(geoid18, bounds)?,
-        sea_level: covering(egm2008, bounds)?,
-        fallback,
-    })
-}
-
 /// A global relief model with its water brought up to the surface.
 fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<Wgs84Egm2008, String> {
     let mut grid = source::open(path)?;
@@ -281,14 +214,18 @@ fn write_levels(mut raster: Raster, top: u8, out: &Path) -> Result<(), String> {
         // Packing and deflating the tiles is half a block's work: on
         // every core, written in order.
         let tiles: Vec<_> = raster.tiles().collect();
+        laps::lap(&format!("level {}: the tiles made", raster.level));
         let files = laps::parallel::map(&tiles, |_, tile| terrain::encode(tile));
+        laps::lap(&format!("level {}: encoded", raster.level));
         for (tile, file) in tiles.iter().zip(&files) {
             write(&out.join(tile.id.path()), file)?;
         }
+        laps::lap(&format!("level {}: written", raster.level));
         if raster.level == top {
             return Ok(());
         }
         raster = raster::halve(&raster);
+        laps::lap(&format!("level {}: halved", raster.level));
     }
 }
 
@@ -350,6 +287,7 @@ fn run(command: Command) -> Result<(), String> {
             out,
             sources,
         } => {
+            laps::lap("start");
             let block = TileId { level, x, y };
             if leaf < level {
                 return Err("--leaf is above the block's level".into());
@@ -368,7 +306,7 @@ fn run(command: Command) -> Result<(), String> {
                     if shore.is_none() {
                         return Err("nad83-navd88 sources do not say what is water: this datum needs --shore".into());
                     }
-                    Box::new(survey(&sources, required(&geoid18, "geoid18")?, &egm2008, fallback, bounds)?)
+                    Box::new(elevation::survey(&sources, required(&geoid18, "geoid18")?, &egm2008, fallback, bounds)?)
                 }
                 Datum::Wgs84Egm2008 => {
                     let [path] = sources.as_slice() else {
@@ -377,44 +315,18 @@ fn run(command: Command) -> Result<(), String> {
                     Box::new(relief(path, required(&water, "water")?, &egm2008, bounds)?)
                 }
             };
-            write_levels(raster::sample(block, leaf, elevation.as_ref(), shore.as_ref())?, level, &out)?;
+            laps::lap("the sources read");
+            let raster = raster::sample(block, leaf, elevation.as_ref(), shore.as_ref())?;
+            laps::lap("sampled");
+            write_levels(raster, level, &out)?;
             let paging = Paging {
                 page_levels: &page_levels,
                 leaf_level: leaf,
                 extension: "ter",
             };
-            pages::write(&out, block, leaf, &paging, &HashMap::new())
-        }
-        Command::Shore {
-            bounds,
-            leaf,
-            datum,
-            egm2008,
-            geoid18,
-            osm,
-            out,
-            sources,
-        } => {
-            let &[south, west, north, east] = bounds.as_slice() else {
-                return Err("bounds are south, west, north, east".into());
-            };
-            let within = Bounds { south, west, north, east };
-            let bounds = within.grown(0.01);
-            let shore::Cut { mut shore, broken } = shore::from_osm(&osm, bounds)?;
-            let elevation: Box<dyn Elevation> = match datum {
-                Datum::Nad83Navd88 => Box::new(survey(&sources, required(&geoid18, "geoid18")?, &egm2008, None, bounds)?),
-                Datum::Wgs84Egm2008 => return Err("a relief model is too coarse to take the level of a pond from".into()),
-            };
-            let waters = shore.shapes.len();
-            let levels = hydro::levels(&mut shore, elevation.as_ref(), within, TileId::size_at(leaf) / (terrain::GRID - 1) as f64)?;
-            eprintln!(
-                "tiler: {} pieces of coastline; {waters} waters, {} still ones given a level, {} with no survey \
-                 inside left out, {broken} more with a broken outline left out",
-                shore.coast.len(),
-                levels.found,
-                levels.unsurveyed,
-            );
-            write(&out, &shore.encode())
+            pages::write(&out, block, leaf, &paging, &HashMap::new())?;
+            laps::lap("pages written");
+            Ok(())
         }
         Command::Top {
             level,
@@ -439,17 +351,6 @@ fn run(command: Command) -> Result<(), String> {
                 extension: "ter",
             };
             pages::write(&out, top, block_level - 1, &paging, &pages::blocks(&dirs)?)
-        }
-        Command::Water {
-            lakes,
-            lake_surfaces,
-            out,
-            source,
-        } => {
-            let mut grid = source::open(&source)?;
-            let ocean = ocean::find(&mut grid)?;
-            let lakes = lakes::find(&mut grid, &ocean, &lakes, &lake_surfaces)?;
-            Water::new(ocean, lakes).write(&out)
         }
         Command::Index { layout, out, dirs } => {
             let text = fs::read_to_string(&layout).map_err(|e| format!("{}: {e}", layout.display()))?;
