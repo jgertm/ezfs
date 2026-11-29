@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2412050,
+  "triangles": 2413484,
   "draw_calls": 203,
   "memory_mib": 320,
   "bytes_written": 157872648,
   "overdraw": 1.192,
-  "fragment_operations": 3817102746,
-  "shadow_triangles": 148607,
+  "fragment_operations": 3817095373,
+  "shadow_triangles": 148663,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 106034,
+      "triangles": 106090,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 186,
-      "triangles": 2263437,
+      "triangles": 2264815,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -211,7 +211,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 105578
+      "triangles": 105634
     },
     {
       "name": "landmark shadow, faint parts",
@@ -274,7 +274,7 @@
       "texture_reads": 14,
       "coverage": 0.25,
       "work": 2247.0,
-      "triangles": 274477
+      "triangles": 275992
     },
     {
       "name": "terrain",
@@ -292,7 +292,7 @@
       "texture_reads": 12,
       "coverage": 0.009,
       "work": 2860.0,
-      "triangles": 16572
+      "triangles": 16573
     },
     {
       "name": "aircraft",
@@ -326,8 +326,8 @@
       "operations": 2299,
       "texture_reads": 14,
       "coverage": 0.008,
-      "work": 2295.0,
-      "triangles": 442042
+      "work": 2294.0,
+      "triangles": 441904
     },
     {
       "name": "lights",
@@ -376,7 +376,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.16,
+      "gpu_ms": 8.17,
       "screen_gpu_ms": 14.11,
       "screen": [
         1920,
@@ -387,8 +387,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.16,
-      "screen_gpu_ms": 14.09,
+      "gpu_ms": 8.17,
+      "screen_gpu_ms": 14.1,
       "screen": [
         1920,
         1080
@@ -397,11 +397,11 @@
     }
   ],
   "buildings": {
-    "10": 8943,
-    "11": 40441,
-    "12": 29493,
-    "13": 63688,
-    "14": 71217,
+    "10": 9123,
+    "11": 41714,
+    "12": 29620,
+    "13": 63526,
+    "14": 71314,
     "15": 50972,
     "16": 9723
   },

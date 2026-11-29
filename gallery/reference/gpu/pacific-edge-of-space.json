@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 211572,
+  "triangles": 211524,
   "draw_calls": 84,
   "memory_mib": 197,
   "bytes_written": 157872648,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 78,
-      "triangles": 211566,
+      "triangles": 211518,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -265,7 +265,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 2065.0,
-      "triangles": 143
+      "triangles": 95
     },
     {
       "name": "terrain",
@@ -386,7 +386,7 @@
     }
   ],
   "buildings": {
-    "10": 143
+    "10": 95
   },
   "terrain": {
     "L04 s01": 67584,

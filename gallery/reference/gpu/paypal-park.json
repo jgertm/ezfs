@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1649082,
+  "triangles": 1648586,
   "draw_calls": 156,
   "memory_mib": 270,
   "bytes_written": 157872648,
   "overdraw": 1.574,
-  "fragment_operations": 6193554330,
-  "shadow_triangles": 143620,
+  "fragment_operations": 6193202278,
+  "shadow_triangles": 143380,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 20966,
+      "triangles": 20870,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 3,
-      "triangles": 26222,
+      "triangles": 26126,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 89272,
+      "triangles": 89224,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 139,
-      "triangles": 1505456,
+      "triangles": 1505200,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -166,7 +166,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 20966
+      "triangles": 20870
     },
     {
       "name": "landmark shadow, faint parts",
@@ -189,7 +189,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 23782
+      "triangles": 23686
     },
     {
       "name": "landmark shadow, faint parts",
@@ -213,7 +213,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 86832
+      "triangles": 86784
     },
     {
       "name": "landmark shadow, faint parts",
@@ -275,8 +275,8 @@
       "operations": 2294,
       "texture_reads": 14,
       "coverage": 0.387,
-      "work": 2258.0,
-      "triangles": 303318
+      "work": 2257.0,
+      "triangles": 303020
     },
     {
       "name": "terrain",
@@ -328,8 +328,8 @@
       "operations": 2299,
       "texture_reads": 14,
       "coverage": 0.005,
-      "work": 2364.0,
-      "triangles": 114692
+      "work": 2365.0,
+      "triangles": 114734
     },
     {
       "name": "lights",
@@ -399,11 +399,11 @@
     }
   ],
   "buildings": {
-    "10": 1160,
-    "11": 5468,
-    "12": 11615,
-    "13": 143935,
-    "14": 110734,
+    "10": 1074,
+    "11": 5561,
+    "12": 11784,
+    "13": 143509,
+    "14": 110686,
     "15": 26662,
     "16": 3744
   },

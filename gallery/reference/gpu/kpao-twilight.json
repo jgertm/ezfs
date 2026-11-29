@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1627127,
+  "triangles": 1628072,
   "draw_calls": 189,
   "memory_mib": 259,
   "bytes_written": 157872648,
-  "overdraw": 1.815,
-  "fragment_operations": 5869678285,
+  "overdraw": 1.817,
+  "fragment_operations": 5869329920,
   "shadow_triangles": 25534,
   "shadow_draw_calls": 7,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 176,
-      "triangles": 1601587,
+      "triangles": 1602532,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -269,8 +269,8 @@
       "operations": 2294,
       "texture_reads": 14,
       "coverage": 0.008,
-      "work": 2419.0,
-      "triangles": 44780
+      "work": 2422.0,
+      "triangles": 44645
     },
     {
       "name": "terrain",
@@ -278,7 +278,7 @@
       "operations": 4030,
       "texture_reads": 25,
       "coverage": 0.559,
-      "work": 10197.0,
+      "work": 10196.0,
       "triangles": 1256384
     },
     {
@@ -288,7 +288,7 @@
       "texture_reads": 12,
       "coverage": 0.007,
       "work": 2798.0,
-      "triangles": 26453
+      "triangles": 27639
     },
     {
       "name": "aircraft",
@@ -322,15 +322,15 @@
       "operations": 2299,
       "texture_reads": 14,
       "coverage": 0.007,
-      "work": 2266.0,
-      "triangles": 223688
+      "work": 2265.0,
+      "triangles": 223582
     },
     {
       "name": "lights",
       "pass": "scene",
       "operations": 82,
       "texture_reads": 0,
-      "coverage": 0.703,
+      "coverage": 0.705,
       "work": 82.0,
       "triangles": 18238
     },
@@ -383,8 +383,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.37,
-      "screen_gpu_ms": 11.0,
+      "gpu_ms": 6.38,
+      "screen_gpu_ms": 11.01,
       "screen": [
         1920,
         1080
@@ -393,9 +393,9 @@
     }
   ],
   "buildings": {
-    "10": 19643,
-    "11": 19792,
-    "12": 5334,
+    "10": 19900,
+    "11": 19345,
+    "12": 5389,
     "13": 11
   },
   "terrain": {

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1677006,
+  "triangles": 1677630,
   "draw_calls": 143,
   "memory_mib": 255,
   "bytes_written": 157872648,
-  "overdraw": 1.489,
-  "fragment_operations": 6293359923,
-  "shadow_triangles": 94538,
+  "overdraw": 1.49,
+  "fragment_operations": 6296483226,
+  "shadow_triangles": 94474,
   "shadow_draw_calls": 9,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 10544,
+      "triangles": 10512,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 1,
-      "triangles": 16609,
+      "triangles": 16577,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 128,
-      "triangles": 1582462,
+      "triangles": 1583150,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -166,7 +166,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 10544
+      "triangles": 10512
     },
     {
       "name": "landmark shadow, faint parts",
@@ -188,7 +188,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 16609
+      "triangles": 16577
     },
     {
       "name": "landmark shadow, faint parts",
@@ -272,9 +272,9 @@
       "pass": "scene",
       "operations": 2294,
       "texture_reads": 14,
-      "coverage": 0.263,
+      "coverage": 0.264,
       "work": 2297.0,
-      "triangles": 203354
+      "triangles": 204096
     },
     {
       "name": "terrain",
@@ -282,7 +282,7 @@
       "operations": 4030,
       "texture_reads": 25,
       "coverage": 1.092,
-      "work": 5051.0,
+      "work": 5052.0,
       "triangles": 1253312
     },
     {
@@ -327,7 +327,7 @@
       "texture_reads": 14,
       "coverage": 0.007,
       "work": 2285.0,
-      "triangles": 83894
+      "triangles": 83840
     },
     {
       "name": "lights",
@@ -397,11 +397,11 @@
     }
   ],
   "buildings": {
-    "10": 5284,
-    "11": 1310,
-    "12": 17682,
-    "13": 116078,
-    "14": 46487,
+    "10": 4953,
+    "11": 2547,
+    "12": 17896,
+    "13": 115768,
+    "14": 46419,
     "15": 15979,
     "16": 534
   },

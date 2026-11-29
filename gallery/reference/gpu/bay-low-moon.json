@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1247549,
-  "draw_calls": 213,
+  "triangles": 1247426,
+  "draw_calls": 214,
   "memory_mib": 259,
   "bytes_written": 166624968,
   "overdraw": 1.349,
-  "fragment_operations": 12875633086,
+  "fragment_operations": 12873362264,
   "shadow_triangles": 12176,
   "shadow_draw_calls": 2,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 197,
-      "triangles": 1215960,
+      "draw_calls": 198,
+      "triangles": 1215837,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -331,7 +331,7 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2301.0,
-      "triangles": 26358
+      "triangles": 25682
     },
     {
       "name": "terrain",
@@ -339,7 +339,7 @@
       "operations": 4030,
       "texture_reads": 25,
       "coverage": 0.61,
-      "work": 21750.0,
+      "work": 21746.0,
       "triangles": 928704
     },
     {
@@ -348,8 +348,8 @@
       "operations": 3031,
       "texture_reads": 12,
       "coverage": 0.006,
-      "work": 3402.0,
-      "triangles": 10240
+      "work": 3398.0,
+      "triangles": 10889
     },
     {
       "name": "aircraft",
@@ -374,7 +374,7 @@
       "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 3481.0,
+      "work": 3477.0,
       "triangles": 5407
     },
     {
@@ -384,7 +384,7 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2285.0,
-      "triangles": 207658
+      "triangles": 207562
     },
     {
       "name": "lights",
@@ -509,7 +509,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 7.04,
-      "screen_gpu_ms": 12.15,
+      "screen_gpu_ms": 12.14,
       "screen": [
         1920,
         1080
@@ -518,8 +518,8 @@
     }
   ],
   "buildings": {
-    "10": 5611,
-    "11": 20747
+    "10": 5495,
+    "11": 20187
   },
   "terrain": {
     "L07 s01": 67584,

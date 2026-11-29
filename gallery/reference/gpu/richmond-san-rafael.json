@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1600898,
+  "triangles": 1601317,
   "draw_calls": 194,
   "memory_mib": 258,
   "bytes_written": 157872648,
   "overdraw": 1.059,
-  "fragment_operations": 11172654080,
+  "fragment_operations": 11172666061,
   "shadow_triangles": 121268,
   "shadow_draw_calls": 8,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 180,
-      "triangles": 1479624,
+      "triangles": 1480043,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -273,7 +273,7 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2253.0,
-      "triangles": 38626
+      "triangles": 39107
     },
     {
       "name": "terrain",
@@ -291,7 +291,7 @@
       "texture_reads": 12,
       "coverage": 0.0,
       "work": 2366.0,
-      "triangles": 5511
+      "triangles": 5513
     },
     {
       "name": "aircraft",
@@ -316,7 +316,7 @@
       "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.013,
-      "work": 2182.0,
+      "work": 2183.0,
       "triangles": 35598
     },
     {
@@ -326,7 +326,7 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2287.0,
-      "triangles": 121594
+      "triangles": 121530
     },
     {
       "name": "lights",
@@ -376,7 +376,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 7.64,
-      "screen_gpu_ms": 13.2,
+      "screen_gpu_ms": 13.21,
       "screen": [
         1920,
         1080
@@ -386,8 +386,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.64,
-      "screen_gpu_ms": 13.19,
+      "gpu_ms": 7.65,
+      "screen_gpu_ms": 13.2,
       "screen": [
         1920,
         1080
@@ -396,10 +396,10 @@
     }
   ],
   "buildings": {
-    "10": 1000,
-    "11": 23853,
-    "12": 5729,
-    "13": 8044
+    "10": 980,
+    "11": 24353,
+    "12": 5726,
+    "13": 8048
   },
   "terrain": {
     "L07 s01": 67584,

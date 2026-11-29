@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1784583,
-  "draw_calls": 254,
+  "triangles": 1776053,
+  "draw_calls": 255,
   "memory_mib": 283,
   "bytes_written": 157872648,
   "overdraw": 1.13,
-  "fragment_operations": 3315657421,
-  "shadow_triangles": 51344,
+  "fragment_operations": 3315591066,
+  "shadow_triangles": 51460,
   "shadow_draw_calls": 6,
   "passes": [
     {
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 1,
-      "triangles": 13258,
+      "triangles": 13268,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 1,
-      "triangles": 19266,
+      "triangles": 19372,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 242,
-      "triangles": 1733233,
+      "draw_calls": 243,
+      "triangles": 1724587,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -187,7 +187,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 13258
+      "triangles": 13268
     },
     {
       "name": "landmark shadow, faint parts",
@@ -209,7 +209,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 19266
+      "triangles": 19372
     },
     {
       "name": "landmark shadow, faint parts",
@@ -270,8 +270,8 @@
       "operations": 2294,
       "texture_reads": 14,
       "coverage": 0.028,
-      "work": 2258.0,
-      "triangles": 63022
+      "work": 2257.0,
+      "triangles": 63292
     },
     {
       "name": "terrain",
@@ -280,7 +280,7 @@
       "texture_reads": 25,
       "coverage": 0.546,
       "work": 5325.0,
-      "triangles": 1322560
+      "triangles": 1324800
     },
     {
       "name": "pavement",
@@ -288,8 +288,8 @@
       "operations": 3031,
       "texture_reads": 12,
       "coverage": 0.023,
-      "work": 2740.0,
-      "triangles": 43327
+      "work": 2738.0,
+      "triangles": 32231
     },
     {
       "name": "aircraft",
@@ -314,7 +314,7 @@
       "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2184.0,
+      "work": 2182.0,
       "triangles": 17019
     },
     {
@@ -323,8 +323,8 @@
       "operations": 2299,
       "texture_reads": 14,
       "coverage": 0.004,
-      "work": 2246.0,
-      "triangles": 250928
+      "work": 2247.0,
+      "triangles": 250868
     },
     {
       "name": "lights",
@@ -373,8 +373,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.19,
-      "screen_gpu_ms": 10.69,
+      "gpu_ms": 6.16,
+      "screen_gpu_ms": 10.65,
       "screen": [
         1920,
         1080
@@ -384,8 +384,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.19,
-      "screen_gpu_ms": 10.68,
+      "gpu_ms": 6.16,
+      "screen_gpu_ms": 10.64,
       "screen": [
         1920,
         1080
@@ -394,10 +394,10 @@
     }
   ],
   "buildings": {
-    "10": 21903,
-    "11": 16301,
-    "12": 4217,
-    "13": 16078,
+    "10": 22524,
+    "11": 15926,
+    "12": 4254,
+    "13": 16065,
     "14": 3932,
     "15": 591
   },
@@ -420,7 +420,8 @@
     "L11 s32": 128,
     "L12 s01": 33792,
     "L12 s02": 113152,
-    "L12 s32": 256,
+    "L12 s04": 2304,
+    "L12 s32": 192,
     "L13 s01": 371712,
     "L13 s02": 78336,
     "L13 s04": 6912,
@@ -430,7 +431,7 @@
     "d 1-3 km": 254784,
     "d 10-30 km": 295680,
     "d 100+ km": 75520,
-    "d 3-10 km": 283008,
+    "d 3-10 km": 285248,
     "d 30-100 km": 278400,
     "shore": 1287168
   }

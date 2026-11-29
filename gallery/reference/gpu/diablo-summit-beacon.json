@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1880960,
+  "triangles": 1881602,
   "draw_calls": 183,
   "memory_mib": 253,
   "bytes_written": 157872648,
-  "overdraw": 1.397,
-  "fragment_operations": 5161399194,
+  "overdraw": 1.398,
+  "fragment_operations": 5163964928,
   "shadow_triangles": 1294,
   "shadow_draw_calls": 10,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 167,
-      "triangles": 1879660,
+      "triangles": 1880302,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -275,7 +275,7 @@
       "texture_reads": 14,
       "coverage": 0.016,
       "work": 2226.0,
-      "triangles": 41622
+      "triangles": 42238
     },
     {
       "name": "terrain",
@@ -291,9 +291,9 @@
       "pass": "scene",
       "operations": 3031,
       "texture_reads": 12,
-      "coverage": 0.001,
-      "work": 2786.0,
-      "triangles": 3422
+      "coverage": 0.002,
+      "work": 2785.0,
+      "triangles": 3424
     },
     {
       "name": "aircraft",
@@ -328,7 +328,7 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2253.0,
-      "triangles": 148028
+      "triangles": 148052
     },
     {
       "name": "lights",
@@ -378,7 +378,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 6.94,
-      "screen_gpu_ms": 11.99,
+      "screen_gpu_ms": 12.0,
       "screen": [
         1920,
         1080
@@ -398,9 +398,9 @@
     }
   ],
   "buildings": {
-    "10": 17048,
-    "11": 15196,
-    "12": 6202,
+    "10": 17422,
+    "11": 15465,
+    "12": 6175,
     "13": 3046,
     "14": 40,
     "15": 70,

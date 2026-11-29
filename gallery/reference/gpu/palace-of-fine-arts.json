@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1493757,
+  "triangles": 1494173,
   "draw_calls": 149,
   "memory_mib": 269,
   "bytes_written": 157872648,
   "overdraw": 1.346,
-  "fragment_operations": 4151464755,
-  "shadow_triangles": 211459,
+  "fragment_operations": 4152122778,
+  "shadow_triangles": 211483,
   "shadow_draw_calls": 15,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 5,
-      "triangles": 134296,
+      "triangles": 134320,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 128,
-      "triangles": 1282292,
+      "triangles": 1282684,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -211,7 +211,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 124568
+      "triangles": 124592
     },
     {
       "name": "landmark shadow, faint parts",
@@ -274,7 +274,7 @@
       "texture_reads": 14,
       "coverage": 0.58,
       "work": 2220.0,
-      "triangles": 310105
+      "triangles": 310435
     },
     {
       "name": "terrain",
@@ -282,7 +282,7 @@
       "operations": 4030,
       "texture_reads": 25,
       "coverage": 0.357,
-      "work": 7370.0,
+      "work": 7372.0,
       "triangles": 834944
     },
     {
@@ -326,7 +326,7 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2252.0,
-      "triangles": 90760
+      "triangles": 90826
     },
     {
       "name": "lights",
@@ -335,7 +335,7 @@
       "texture_reads": 0,
       "coverage": 0.0,
       "work": 82.0,
-      "triangles": 18516
+      "triangles": 18512
     },
     {
       "name": "stars",
@@ -386,7 +386,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.54,
+      "gpu_ms": 5.55,
       "screen_gpu_ms": 9.57,
       "screen": [
         1920,
@@ -396,11 +396,11 @@
     }
   ],
   "buildings": {
-    "10": 1386,
-    "11": 13235,
-    "12": 43919,
-    "13": 70916,
-    "14": 137940,
+    "10": 1316,
+    "11": 13574,
+    "12": 43908,
+    "13": 70975,
+    "14": 137953,
     "15": 16925,
     "16": 25784
   },

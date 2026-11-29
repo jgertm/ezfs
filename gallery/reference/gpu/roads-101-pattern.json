@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1494891,
-  "draw_calls": 158,
-  "memory_mib": 272,
+  "triangles": 1568219,
+  "draw_calls": 160,
+  "memory_mib": 274,
   "bytes_written": 157872648,
-  "overdraw": 1.487,
-  "fragment_operations": 5581901312,
+  "overdraw": 1.472,
+  "fragment_operations": 5511017370,
   "shadow_triangles": 64020,
   "shadow_draw_calls": 7,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 145,
-      "triangles": 1430865,
+      "draw_calls": 147,
+      "triangles": 1504193,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -272,16 +272,16 @@
       "texture_reads": 14,
       "coverage": 0.408,
       "work": 2230.0,
-      "triangles": 377533
+      "triangles": 375013
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 4030,
       "texture_reads": 25,
-      "coverage": 0.98,
-      "work": 4761.0,
-      "triangles": 934912
+      "coverage": 0.964,
+      "work": 4758.0,
+      "triangles": 1002496
     },
     {
       "name": "pavement",
@@ -290,7 +290,7 @@
       "texture_reads": 12,
       "coverage": 0.0,
       "work": 2366.0,
-      "triangles": 40396
+      "triangles": 48706
     },
     {
       "name": "aircraft",
@@ -314,7 +314,7 @@
       "pass": "scene",
       "operations": 1995,
       "texture_reads": 14,
-      "coverage": 0.0,
+      "coverage": 0.001,
       "work": 2151.0,
       "triangles": 1991
     },
@@ -324,8 +324,8 @@
       "operations": 2299,
       "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2324.0,
-      "triangles": 39666
+      "work": 2325.0,
+      "triangles": 39620
     },
     {
       "name": "lights",
@@ -374,8 +374,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.91,
-      "screen_gpu_ms": 10.21,
+      "gpu_ms": 6.11,
+      "screen_gpu_ms": 10.55,
       "screen": [
         1920,
         1080
@@ -385,8 +385,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.91,
-      "screen_gpu_ms": 10.2,
+      "gpu_ms": 6.11,
+      "screen_gpu_ms": 10.54,
       "screen": [
         1920,
         1080
@@ -395,11 +395,11 @@
     }
   ],
   "buildings": {
-    "10": 2359,
-    "11": 16491,
-    "12": 13518,
-    "13": 92553,
-    "14": 230211,
+    "10": 2203,
+    "11": 14139,
+    "12": 13539,
+    "13": 92466,
+    "14": 230265,
     "15": 21099,
     "16": 1302
   },
@@ -420,16 +420,17 @@
     "L12 s04": 27648,
     "L12 s16": 192,
     "L12 s32": 128,
-    "L13 s01": 236544,
+    "L13 s01": 202752,
     "L13 s02": 34816,
     "L13 s04": 18432,
     "L13 s08": 640,
     "L13 s32": 896,
-    "d 0-1 km": 135168,
+    "L14 s01": 101376,
+    "d 0-1 km": 202752,
     "d 1-3 km": 112896,
     "d 10-30 km": 362560,
     "d 3-10 km": 220736,
     "d 30-100 km": 103552,
-    "shore": 772352
+    "shore": 839936
   }
 }

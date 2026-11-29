@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1236204,
-  "draw_calls": 224,
+  "triangles": 1236788,
+  "draw_calls": 225,
   "memory_mib": 261,
   "bytes_written": 157872648,
   "overdraw": 1.189,
-  "fragment_operations": 8037099008,
+  "fragment_operations": 8035915674,
   "shadow_triangles": 6580,
   "shadow_draw_calls": 2,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 216,
-      "triangles": 1229618,
+      "draw_calls": 217,
+      "triangles": 1230202,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -267,7 +267,7 @@
       "texture_reads": 14,
       "coverage": 0.007,
       "work": 2288.0,
-      "triangles": 27954
+      "triangles": 27221
     },
     {
       "name": "terrain",
@@ -275,7 +275,7 @@
       "operations": 4030,
       "texture_reads": 25,
       "coverage": 0.645,
-      "work": 12580.0,
+      "work": 12578.0,
       "triangles": 959104
     },
     {
@@ -284,8 +284,8 @@
       "operations": 3031,
       "texture_reads": 12,
       "coverage": 0.006,
-      "work": 2843.0,
-      "triangles": 10210
+      "work": 2844.0,
+      "triangles": 11611
     },
     {
       "name": "aircraft",
@@ -310,7 +310,7 @@
       "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2225.0,
+      "work": 2226.0,
       "triangles": 6140
     },
     {
@@ -320,7 +320,7 @@
       "texture_reads": 14,
       "coverage": 0.009,
       "work": 2317.0,
-      "triangles": 189763
+      "triangles": 189679
     },
     {
       "name": "lights",
@@ -381,7 +381,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 5.77,
-      "screen_gpu_ms": 9.96,
+      "screen_gpu_ms": 9.97,
       "screen": [
         1920,
         1080
@@ -390,9 +390,9 @@
     }
   ],
   "buildings": {
-    "10": 3967,
-    "11": 14679,
-    "12": 9308
+    "10": 3875,
+    "11": 14016,
+    "12": 9330
   },
   "terrain": {
     "L06 s01": 33792,

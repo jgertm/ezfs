@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1567581,
+  "triangles": 1533514,
   "draw_calls": 185,
   "memory_mib": 261,
   "bytes_written": 157872648,
   "overdraw": 1.073,
-  "fragment_operations": 15289684582,
+  "fragment_operations": 15288157491,
   "shadow_triangles": 8890,
   "shadow_draw_calls": 2,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 177,
-      "triangles": 1558685,
+      "triangles": 1524618,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -267,7 +267,7 @@
       "texture_reads": 14,
       "coverage": 0.012,
       "work": 2284.0,
-      "triangles": 93606
+      "triangles": 93129
     },
     {
       "name": "terrain",
@@ -275,8 +275,8 @@
       "operations": 4030,
       "texture_reads": 25,
       "coverage": 0.829,
-      "work": 19373.0,
-      "triangles": 1232320
+      "work": 19371.0,
+      "triangles": 1198592
     },
     {
       "name": "pavement",
@@ -284,8 +284,8 @@
       "operations": 3031,
       "texture_reads": 12,
       "coverage": 0.001,
-      "work": 2977.0,
-      "triangles": 3214
+      "work": 2978.0,
+      "triangles": 3216
     },
     {
       "name": "aircraft",
@@ -320,7 +320,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1735.0,
-      "triangles": 189100
+      "triangles": 189236
     },
     {
       "name": "lights",
@@ -369,8 +369,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.59,
-      "screen_gpu_ms": 14.84,
+      "gpu_ms": 8.49,
+      "screen_gpu_ms": 14.67,
       "screen": [
         1920,
         1080
@@ -380,8 +380,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.59,
-      "screen_gpu_ms": 14.83,
+      "gpu_ms": 8.49,
+      "screen_gpu_ms": 14.66,
       "screen": [
         1920,
         1080
@@ -390,10 +390,10 @@
     }
   ],
   "buildings": {
-    "10": 9335,
-    "11": 40588,
-    "12": 17713,
-    "13": 21574,
+    "10": 9257,
+    "11": 39977,
+    "12": 17875,
+    "13": 21624,
     "14": 4396
   },
   "terrain": {
@@ -414,12 +414,12 @@
     "L12 s02": 95744,
     "L12 s04": 11520,
     "L12 s32": 704,
-    "L13 s01": 270336,
+    "L13 s01": 236544,
     "L13 s02": 156672,
     "L13 s04": 11520,
     "L13 s16": 192,
-    "L13 s32": 960,
-    "d 0-1 km": 67776,
+    "L13 s32": 1024,
+    "d 0-1 km": 34048,
     "d 1-3 km": 169344,
     "d 10-30 km": 242496,
     "d 100+ km": 69120,

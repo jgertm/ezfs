@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1385065,
+  "triangles": 1384533,
   "draw_calls": 120,
   "memory_mib": 234,
   "bytes_written": 157872648,
-  "overdraw": 1.602,
-  "fragment_operations": 6149730406,
-  "shadow_triangles": 56840,
+  "overdraw": 1.597,
+  "fragment_operations": 6140192768,
+  "shadow_triangles": 56828,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 45206,
+      "triangles": 45194,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 103,
-      "triangles": 1328219,
+      "triangles": 1327699,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -213,7 +213,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 40684
+      "triangles": 40672
     },
     {
       "name": "landmark shadow, faint parts",
@@ -276,7 +276,7 @@
       "texture_reads": 14,
       "coverage": 0.172,
       "work": 2259.0,
-      "triangles": 138859
+      "triangles": 138353
     },
     {
       "name": "terrain",
@@ -317,8 +317,8 @@
       "pass": "scene",
       "operations": 1995,
       "texture_reads": 14,
-      "coverage": 0.116,
-      "work": 2092.0,
+      "coverage": 0.111,
+      "work": 2093.0,
       "triangles": 2725
     },
     {
@@ -328,7 +328,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 2343.0,
-      "triangles": 20224
+      "triangles": 20210
     },
     {
       "name": "lights",
@@ -377,8 +377,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.73,
-      "screen_gpu_ms": 9.9,
+      "gpu_ms": 5.72,
+      "screen_gpu_ms": 9.89,
       "screen": [
         1920,
         1080
@@ -398,11 +398,11 @@
     }
   ],
   "buildings": {
-    "10": 1805,
-    "11": 12599,
-    "12": 7209,
-    "13": 61084,
-    "14": 54668,
+    "10": 1732,
+    "11": 12241,
+    "12": 7218,
+    "13": 60996,
+    "14": 54672,
     "15": 306,
     "16": 1188
   },

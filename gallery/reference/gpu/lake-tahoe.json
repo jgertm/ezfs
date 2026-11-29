@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 529658,
+  "triangles": 530611,
   "draw_calls": 99,
   "memory_mib": 189,
   "bytes_written": 157872648,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 93,
-      "triangles": 529652,
+      "triangles": 530605,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -265,7 +265,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 2065.0,
-      "triangles": 23540
+      "triangles": 24456
     },
     {
       "name": "terrain",
@@ -283,7 +283,7 @@
       "texture_reads": 12,
       "coverage": 0.002,
       "work": 2698.0,
-      "triangles": 27812
+      "triangles": 27905
     },
     {
       "name": "aircraft",
@@ -318,7 +318,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 2081.0,
-      "triangles": 9374
+      "triangles": 9318
     },
     {
       "name": "lights",
@@ -388,7 +388,7 @@
     }
   ],
   "buildings": {
-    "10": 23540
+    "10": 24456
   },
   "terrain": {
     "L06 s01": 67584,

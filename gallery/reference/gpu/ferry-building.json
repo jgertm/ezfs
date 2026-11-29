@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1717359,
+  "triangles": 1717253,
   "draw_calls": 156,
   "memory_mib": 286,
   "bytes_written": 157872648,
   "overdraw": 1.264,
   "fragment_operations": 8667383091,
-  "shadow_triangles": 147024,
+  "shadow_triangles": 146804,
   "shadow_draw_calls": 15,
   "passes": [
     {
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 3,
-      "triangles": 51014,
+      "triangles": 50904,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 62936,
+      "triangles": 62826,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 135,
-      "triangles": 1570329,
+      "triangles": 1570443,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -189,7 +189,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 43370
+      "triangles": 43260
     },
     {
       "name": "landmark shadow, faint parts",
@@ -213,7 +213,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 53936
+      "triangles": 53826
     },
     {
       "name": "landmark shadow, faint parts",
@@ -276,7 +276,7 @@
       "texture_reads": 14,
       "coverage": 0.497,
       "work": 2228.0,
-      "triangles": 393112
+      "triangles": 393294
     },
     {
       "name": "terrain",
@@ -328,7 +328,7 @@
       "texture_reads": 14,
       "coverage": 0.001,
       "work": 2286.0,
-      "triangles": 181118
+      "triangles": 181050
     },
     {
       "name": "lights",
@@ -398,11 +398,11 @@
     }
   ],
   "buildings": {
-    "10": 1386,
-    "11": 15413,
-    "12": 113660,
-    "13": 49031,
-    "14": 201907,
+    "10": 1316,
+    "11": 15585,
+    "12": 113548,
+    "13": 49117,
+    "14": 202013,
     "15": 8294,
     "16": 3421
   },

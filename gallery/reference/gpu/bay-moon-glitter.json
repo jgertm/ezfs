@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1331211,
-  "draw_calls": 232,
+  "triangles": 1331088,
+  "draw_calls": 233,
   "memory_mib": 267,
   "bytes_written": 166624968,
-  "overdraw": 1.673,
-  "fragment_operations": 8714192523,
+  "overdraw": 1.674,
+  "fragment_operations": 8725627736,
   "shadow_triangles": 12618,
   "shadow_draw_calls": 2,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 216,
-      "triangles": 1300322,
+      "draw_calls": 217,
+      "triangles": 1300199,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -331,15 +331,15 @@
       "texture_reads": 14,
       "coverage": 0.004,
       "work": 2302.0,
-      "triangles": 26358
+      "triangles": 25682
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 4030,
       "texture_reads": 25,
-      "coverage": 0.618,
-      "work": 14097.0,
+      "coverage": 0.619,
+      "work": 14094.0,
       "triangles": 1014208
     },
     {
@@ -348,8 +348,8 @@
       "operations": 3031,
       "texture_reads": 12,
       "coverage": 0.007,
-      "work": 4189.0,
-      "triangles": 10240
+      "work": 4213.0,
+      "triangles": 10889
     },
     {
       "name": "aircraft",
@@ -374,7 +374,7 @@
       "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 3090.0,
+      "work": 3088.0,
       "triangles": 5407
     },
     {
@@ -384,7 +384,7 @@
       "texture_reads": 14,
       "coverage": 0.006,
       "work": 2280.0,
-      "triangles": 207658
+      "triangles": 207562
     },
     {
       "name": "lights",
@@ -498,7 +498,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 6.22,
-      "screen_gpu_ms": 10.75,
+      "screen_gpu_ms": 10.76,
       "screen": [
         1920,
         1080
@@ -509,7 +509,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 6.23,
-      "screen_gpu_ms": 10.74,
+      "screen_gpu_ms": 10.75,
       "screen": [
         1920,
         1080
@@ -518,8 +518,8 @@
     }
   ],
   "buildings": {
-    "10": 5611,
-    "11": 20747
+    "10": 5495,
+    "11": 20187
   },
   "terrain": {
     "L06 s01": 33792,

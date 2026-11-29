@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1879520,
+  "triangles": 1879391,
   "draw_calls": 196,
   "memory_mib": 262,
   "bytes_written": 157872648,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 188,
-      "triangles": 1879386,
+      "triangles": 1879257,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -267,7 +267,7 @@
       "texture_reads": 14,
       "coverage": 0.091,
       "work": 2259.0,
-      "triangles": 118426
+      "triangles": 118483
     },
     {
       "name": "terrain",
@@ -320,7 +320,7 @@
       "texture_reads": 14,
       "coverage": 0.003,
       "work": 2200.0,
-      "triangles": 118136
+      "triangles": 117950
     },
     {
       "name": "lights",
@@ -390,11 +390,11 @@
     }
   ],
   "buildings": {
-    "10": 802,
-    "11": 6789,
+    "10": 813,
+    "11": 6856,
     "12": 9528,
-    "13": 88872,
-    "14": 12435
+    "13": 88858,
+    "14": 12428
   },
   "terrain": {
     "L06 s02": 17408,

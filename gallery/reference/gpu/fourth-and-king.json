@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1932373,
+  "triangles": 1932265,
   "draw_calls": 143,
   "memory_mib": 294,
   "bytes_written": 157872648,
-  "overdraw": 1.358,
-  "fragment_operations": 4475755520,
-  "shadow_triangles": 278379,
+  "overdraw": 1.359,
+  "fragment_operations": 4482025165,
+  "shadow_triangles": 278377,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 45358,
+      "triangles": 45382,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 2,
-      "triangles": 57369,
+      "triangles": 57393,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 153978,
+      "triangles": 153928,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 127,
-      "triangles": 1653988,
+      "triangles": 1653882,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -166,7 +166,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 45358
+      "triangles": 45382
     },
     {
       "name": "landmark shadow, faint parts",
@@ -189,7 +189,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 56130
+      "triangles": 56154
     },
     {
       "name": "landmark shadow, faint parts",
@@ -212,7 +212,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 150047
+      "triangles": 149997
     },
     {
       "name": "landmark shadow, faint parts",
@@ -275,15 +275,15 @@
       "texture_reads": 14,
       "coverage": 0.743,
       "work": 2287.0,
-      "triangles": 483275
+      "triangles": 482892
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 4030,
       "texture_reads": 25,
-      "coverage": 0.396,
-      "work": 6317.0,
+      "coverage": 0.397,
+      "work": 6318.0,
       "triangles": 907456
     },
     {
@@ -292,8 +292,8 @@
       "operations": 3031,
       "texture_reads": 12,
       "coverage": 0.013,
-      "work": 2915.0,
-      "triangles": 18738
+      "work": 2914.0,
+      "triangles": 18989
     },
     {
       "name": "aircraft",
@@ -318,7 +318,7 @@
       "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.051,
-      "work": 2045.0,
+      "work": 2047.0,
       "triangles": 9520
     },
     {
@@ -328,7 +328,7 @@
       "texture_reads": 14,
       "coverage": 0.013,
       "work": 2404.0,
-      "triangles": 197962
+      "triangles": 197988
     },
     {
       "name": "lights",
@@ -398,11 +398,11 @@
     }
   ],
   "buildings": {
-    "10": 5175,
-    "11": 10637,
-    "12": 50378,
-    "13": 193605,
-    "14": 201014,
+    "10": 4502,
+    "11": 10869,
+    "12": 50443,
+    "13": 193568,
+    "14": 201044,
     "15": 17269,
     "16": 5197
   },
