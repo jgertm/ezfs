@@ -123,8 +123,8 @@ slow.
   check a shader just edited); `//server:packed`, which the gallery and
   the browser tests start, the page as shipped, without either
   (`app/reload.bzl`). A new shader goes in `render::SHADERS` and in the
-  list in `app/src/assets.rs`. Under ibazel the server process survives rebuilds, so restart it
-  by hand after changing the server itself.
+  list in `app/src/assets.rs`. Under ibazel the server's process survives rebuilds, and starts
+  itself again after one that changed the server or a tar it serves.
 - The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
   page in a pinned headless Chrome, eight scenes to a cached build
   action, set one after another in one loaded page.

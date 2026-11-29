@@ -1615,6 +1615,7 @@ the browser what changed:
 | `render/shaders/*.wgsl` | pipelines rebuilt; errors shown on the page |
 | Rust code, `index.html` | page reloads and the flight resumes where it was |
 | the airport's runways (`kpao.runways.json`) | page reloads and the flight starts afresh on the runway |
+| the server itself, or a tar of tiles it serves from | the server starts itself again as the new program (`watch_builds`); ibazel keeps its process otherwise, and one left from before such a change served the new site with the old code |
 
 The flight is carried across a reload in the tab's session storage, and
 every reload saves it again, so a tab left open carries one flight
