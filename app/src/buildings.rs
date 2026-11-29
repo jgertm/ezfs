@@ -2,8 +2,8 @@
 //! (`building::tile`), which tiles of it to draw, and fetching them.
 //!
 //! The tree is walked as the bridges' is (`bridges`): a tile is drawn
-//! where its tolerance is no more than `FLAT_ENOUGH` pixels at the
-//! nearest point of its box, and where it is not, its children, once
+//! where its tolerance is no more than `SHARP` pixels at the nearest
+//! point of its box, and where it is not, its children, once
 //! every one of them in sight has arrived. Its tiles go into the
 //! renderer's arenas of bridges under keys of their own, and are drawn
 //! in the same draw: a building is a landmark's part, its look and its
@@ -18,6 +18,15 @@ use building::tile::{Root, Tile};
 use glam::DVec3;
 use landmark::bridges::Node;
 use scene::FLAT_ENOUGH;
+
+/// How many pixels a tile's tolerance may come to where it is drawn:
+/// half again the terrain's `FLAT_ENOUGH`. A block's outline half a
+/// pixel further from its buildings' is not seen by day; at night its
+/// windows send out the same light at every level (`window_scale`), and
+/// the meter reads cells, not the pixels they fall in (meter.wgsl). It
+/// halved the buildings' triangles at Golden Gate, PayPal Park and SAP
+/// Center and took 0.4 to 1 ms from their frames.
+const SHARP: f64 = 1.5 * FLAT_ENOUGH;
 use terrain::TileId;
 use wasm_bindgen::JsValue;
 
@@ -121,7 +130,7 @@ impl Buildings {
             ..camera.clone()
         };
         let tree = Tree { buildings: self };
-        let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
+        let chosen = scene::traverse(&tree, &view, SHARP, scene::Limits::default());
         let (mut draws, mut casters) = (Vec::new(), Vec::new());
         for node in chosen.draws {
             let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
