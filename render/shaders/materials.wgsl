@@ -172,7 +172,11 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case 11u: { // White obstruction marking.
             return Surface(vec3f(0.80, 0.80, 0.78), 0.0, 0.6, 0.04);
         }
+#if PLACED
+        case 12u, 24u: { return Surface(vec3f(0.07, 0.12, 0.14), 0.1, 0.12, 0.04); }
+#else
         case 12u: { return Surface(vec3f(0.07, 0.12, 0.14), 0.1, 0.12, 0.04); }
+#endif
         case 13u: { return Surface(vec3f(0.04, 0.055, 0.08), 0.2, 0.28, 0.04); }
         // District International Orange, nominal CMYK (0,69,100,6),
         // converted from device-independent sRGB approximation to linear.
@@ -186,6 +190,10 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
 #endif
             return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
 #if PLACED
+        // Matte seating in the stadium bowls, in shadow and daylight.
+        // Santa Clara's mapped seat sections have roof:colour #6b3a3c.
+        case 22u: { return Surface(vec3f(0.147, 0.042, 0.045), 0.0, 0.8, 0.04); }
+        case 23u: { return Surface(vec3f(0.032, 0.092, 0.070), 0.0, 0.8, 0.04); }
         // Representative matte fired-clay roof tile.
         case 21u: { return Surface(vec3f(0.43, 0.13, 0.055), 0.0, 0.9, 0.04); }
         // Buff architectural stone is carried only by the landmark draw.

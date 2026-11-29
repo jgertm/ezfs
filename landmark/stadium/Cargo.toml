@@ -1,0 +1,21 @@
+[package]
+name = "stadium"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+building = {path = "../../building"}
+glam = { workspace = true }
+landmark_format = { path = "../format" }
+serde = { workspace = true }
+
+clap = { workspace = true }
+laps = { path = "../../laps" }
+serde_json = { workspace = true }
+
+[[bin]]
+name = "modeller_stadiums"
+path = "main.rs"

@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
+
+rust_library(
+    name = "stadium",
+    crate_name = "stadium",
+    srcs = ["lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//building", "//landmark/format", "@crates//:glam", "@crates//:serde"],
+)
+
+rust_binary(
+    name = "modeller_stadiums",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":stadium", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)

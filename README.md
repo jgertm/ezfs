@@ -3845,6 +3845,29 @@ the height of the terrain the page draws there at its finest
 `terrain`): the roadway meets the road on the causeway in height as
 well as in plan, where it stood 0.2 to 0.4 m off before.
 
+### Stadium bowls
+
+The surveyor measures radial sections from the field opening to the outside
+wall of a stadium building relation in OpenStreetMap. The middle of the
+mapped pitch supplies the local WGS 84 frame. The field elevation is the
+median of the lidar returns inside the pitch. On 128 bearings, the upper
+quartile in each of 16 radial strips measures the seating or roof above
+the concourse. A missing strip uses the nearest occupied strip on its
+bearing. An entirely unmeasured bearing fails the survey. The median of
+five neighbouring bearings rejects isolated poles. The roof rim is joined
+to the rim of each adjacent section. An isotonic fit keeps
+the rake ascending toward the rim and the back descending to the street. The survey retains
+the lidar field elevation. The drawn playing plane clears the highest
+sample of the simulator's terrain under the field opening by half its
+12.5 cm height quantisation, so the regional ground cannot bury the paint.
+The stands, suites and lighting remain at their surveyed elevations.
+
+The stadium crate joins these sections around an open field. Coarser
+meshes keep the stations needed to follow the measured surface to the
+level's tolerance. Each venue streams and casts shadows through its own
+landmark entry. The survey writes the building relation and mapped
+building parts for the regional building catalogue.
+
 ### Hoover Tower and the Stanford linear accelerator
 
 The surveyor follows the mapped footprint of each tier of Hoover
