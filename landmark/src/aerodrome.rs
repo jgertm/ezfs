@@ -734,7 +734,10 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             station > -60.0 && station < r.line().length + 60.0 && offset.abs() < plan.width.value / 2.0 + 15.0
         })
     };
-    let mut blue_positions = Vec::<DVec2>::new();
+    // Where a light could go along each edge, in order; whether each is
+    // off the pavement and clear of the runways is worked out on every
+    // core, and the lights placed in that order after.
+    let mut candidates: Vec<(DVec2, f64, i64)> = Vec::new();
     for taxiway in airport.taxiways.iter().filter(|t| t.kind == crate::airport::TaxiwayKind::Taxiway) {
         let (Some(width), offset) = (taxiway.width, taxiway.offset.unwrap_or(0.0)) else {
             continue;
@@ -777,24 +780,32 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             let right = DVec2::new(along.y, -along.x);
             let at = points[i].lerp(points[i + 1], (position - intervals[i]) / (intervals[i + 1] - intervals[i])) + right * offset;
             for side in [-1.0, 1.0] {
-                let xy = at + right * side * edge;
-                // Adjoining map ways can share an end. One fixture there.
-                if paved(xy) || on_runway(xy) || blue_positions.iter().any(|p| p.distance_squared(xy) < 1.0) {
-                    continue;
-                }
-                blue_positions.push(xy);
-                light(
-                    "taxiway_edge",
-                    None,
-                    xy,
-                    azimuth(along),
-                    EDGE_MOUNT,
-                    lights::Fixture::TaxiwayEdge,
-                    "blue",
-                    format!("{LIGHTING} 2.5 and table 2-1, along OpenStreetMap way {}: rule", taxiway.way),
-                );
+                candidates.push((at + right * side * edge, azimuth(along), taxiway.way));
             }
         }
+    }
+    let open = laps::parallel::map(&candidates, |_, (xy, ..)| !paved(*xy) && !on_runway(*xy));
+    // The lights placed so far, by the metre square they are in: one
+    // within a metre is in that square or the next.
+    let mut placed = std::collections::HashMap::<(i64, i64), Vec<DVec2>>::new();
+    for (&(xy, facing, way), open) in candidates.iter().zip(open) {
+        let cell = (xy.x.floor() as i64, xy.y.floor() as i64);
+        // Adjoining map ways can share an end. One fixture there.
+        let taken = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (cell.0 + dx, cell.1 + dy))).any(|c| placed.get(&c).is_some_and(|near| near.iter().any(|p| p.distance_squared(xy) < 1.0)));
+        if !open || taken {
+            continue;
+        }
+        placed.entry(cell).or_default().push(xy);
+        light(
+            "taxiway_edge",
+            None,
+            xy,
+            facing,
+            EDGE_MOUNT,
+            lights::Fixture::TaxiwayEdge,
+            "blue",
+            format!("{LIGHTING} 2.5 and table 2-1, along OpenStreetMap way {way}: rule"),
+        );
     }
     for object in airport.objects.iter().filter(|o| o.kind == "beacon") {
         let Some(xy) = object.xy else { continue };
@@ -852,43 +863,44 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         .collect::<Result<Vec<_>, String>>()?;
 
     let tower = airport.faa.tower.is_some();
-    let holds = airport
-        .holding_positions
-        .iter()
-        .filter_map(|hold| {
-            let taxiway = &airport.taxiways[hold.taxiway?];
-            let runway = airport.runways.get(hold.runway?)?.line();
-            let p = DVec2::from_array(hold.xy);
-            // The taxiway's direction where the hold is.
-            let along = taxiway
-                .line
-                .windows(2)
-                .map(|w| (DVec2::from_array(w[0]), DVec2::from_array(w[1])))
-                .min_by(|a, b| {
-                    let off = |(a, b): &(DVec2, DVec2)| {
-                        let t = ((p - *a).dot(*b - *a) / (*b - *a).length_squared().max(1e-12)).clamp(0.0, 1.0);
-                        p.distance(a.lerp(*b, t))
-                    };
-                    off(a).total_cmp(&off(b))
-                })
-                .map(|(a, b)| (b - a).normalize())?;
-            // Towards the runway's line.
-            let (_, offset) = runway.of(p);
-            let to_runway = -runway.right * offset.signum();
-            let towards = if along.dot(to_runway) >= 0.0 { along } else { -along };
-            let left = DVec2::new(-towards.y, towards.x);
-            Some(HoldPlan {
-                xy: hold.xy,
-                towards_runway: towards.to_array(),
-                reach: measured([reach(airport, p, left, 40.0), reach(airport, p, -left, 40.0)], "the pavement's edges in the lidar"),
-                line: if tower {
-                    Sourced { value: FOOT, basis: Basis::Rule, source: format!("{AC}, 3.3.4.1; the record has a control tower") }
-                } else {
-                    Sourced { value: 0.5 * FOOT, basis: Basis::Rule, source: format!("{AC}, 3.3.4.1; the record has no control tower") }
-                },
+    // Each hold's reach to the pavement's edges is hundreds of tests
+    // against the whole pavement: on every core, in their order.
+    let holds = laps::parallel::map(&airport.holding_positions, |_, hold| {
+        let taxiway = &airport.taxiways[hold.taxiway?];
+        let runway = airport.runways.get(hold.runway?)?.line();
+        let p = DVec2::from_array(hold.xy);
+        // The taxiway's direction where the hold is.
+        let along = taxiway
+            .line
+            .windows(2)
+            .map(|w| (DVec2::from_array(w[0]), DVec2::from_array(w[1])))
+            .min_by(|a, b| {
+                let off = |(a, b): &(DVec2, DVec2)| {
+                    let t = ((p - *a).dot(*b - *a) / (*b - *a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+                    p.distance(a.lerp(*b, t))
+                };
+                off(a).total_cmp(&off(b))
             })
+            .map(|(a, b)| (b - a).normalize())?;
+        // Towards the runway's line.
+        let (_, offset) = runway.of(p);
+        let to_runway = -runway.right * offset.signum();
+        let towards = if along.dot(to_runway) >= 0.0 { along } else { -along };
+        let left = DVec2::new(-towards.y, towards.x);
+        Some(HoldPlan {
+            xy: hold.xy,
+            towards_runway: towards.to_array(),
+            reach: measured([reach(airport, p, left, 40.0), reach(airport, p, -left, 40.0)], "the pavement's edges in the lidar"),
+            line: if tower {
+                Sourced { value: FOOT, basis: Basis::Rule, source: format!("{AC}, 3.3.4.1; the record has a control tower") }
+            } else {
+                Sourced { value: 0.5 * FOOT, basis: Basis::Rule, source: format!("{AC}, 3.3.4.1; the record has no control tower") }
+            },
         })
-        .collect();
+    })
+    .into_iter()
+    .flatten()
+    .collect();
 
     let buildings = airport
         .buildings
