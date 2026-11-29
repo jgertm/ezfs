@@ -329,7 +329,10 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         "(beside the drawing, in the page's own time: frames measured)".into(),
         seconds(&spent["measuring"]),
     ));
-    let gpu_ms = serde_json::from_value(said["gpu_ms"].clone()).map_err(io::Error::other)?;
+    // Each kept frame's number, GPU time and its passes' times
+    // (`flightsimGpuTimes`): the clip keeps the first two.
+    let timed: Option<Vec<(usize, f64, serde_json::Value)>> = serde_json::from_value(said["gpu_ms"].clone()).map_err(io::Error::other)?;
+    let gpu_ms = timed.map(|times| times.into_iter().map(|(n, ms, _)| (n, ms)).collect());
     let canvas = serde_json::from_value(said["canvas"].clone()).map_err(io::Error::other)?;
     Ok(Clip { video, record, phases, loading, filming, encoders, gpu_ms, canvas, stills: pictures })
 }
