@@ -473,6 +473,8 @@ pub struct DrawStats {
     /// `FragmentCost` counts them, every trip of every loop counted:
     /// known for the draws of the counted pass, with their coverage.
     pub work: Option<f64>,
+    /// The triangles it drew.
+    pub triangles: u64,
 }
 
 /// How much work a frame asked of the GPU, and how much memory the

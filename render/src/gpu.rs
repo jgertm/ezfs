@@ -4381,6 +4381,7 @@ impl Renderer {
                 let counted = counts.as_ref().zip(channel).map(|(counts, channel)| (counts[2 * channel], counts[2 * channel + 1]));
                 let cost = self.pipelines.cost(draw);
                 stats.draws.push(DrawStats {
+                    triangles,
                     name: draw.name(),
                     pass: desc.name,
                     cost,

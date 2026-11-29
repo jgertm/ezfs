@@ -18,7 +18,7 @@ use render::{DrawStats, Stats};
 /// A frame's counts, as the tools take them. `draws` are the frame's own
 /// or, where the scene's shading has been counted, the ones that came
 /// with the count.
-pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats]) -> Counts {
+pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats], buildings: std::collections::BTreeMap<u8, u64>) -> Counts {
     Counts {
         backend: backend.into(),
         width: size.0,
@@ -50,8 +50,10 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
                 light_steps: draw.march.map(|m| (m[1] * 100.0).round() / 100.0),
                 // To an operation: the count is in half floats.
                 work: draw.work.map(f64::round),
+                triangles: draw.triangles,
             })
             .collect(),
+        buildings,
     }
 }
 

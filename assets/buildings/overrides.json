@@ -1,0 +1,12 @@
+[
+  {
+    "way": 425117759,
+    "height": 96.5,
+    "source": "Ronald V. Dellums Federal Building, north tower, 1301 Clay Street, Oakland. OpenStreetMap has 81.7 m. USGS 3DEP point cloud CA_AlamedaCo_2_2021 (@usgs_ept), 2026-11-29: the 90th percentile of the returns within 15 m of 37.805193, -122.274635 is 96.5 m over the median of the ground 40 to 80 m away, as every lidar height of the build is taken; the same measure gives the Ordway Building 121.0 m (list 123.1), the Clorox Building 100.5 m (100.6) and the Elihu M. Harris State Office Building 101.5 m (100). 'List of tallest buildings in Oakland, California', Wikipedia, revision 1364513472: 100 m."
+  },
+  {
+    "way": 425117763,
+    "height": 96.5,
+    "source": "Ronald V. Dellums Federal Building, south tower. OpenStreetMap has 81.7 m. USGS 3DEP point cloud CA_AlamedaCo_2_2021 (@usgs_ept), 2026-11-29: 96.5 m at the 90th percentile within 15 m of 37.804604, -122.275005 over the ground 40 to 80 m away, as the north tower's. 'List of tallest buildings in Oakland, California', Wikipedia, revision 1364513472: 100 m."
+  }
+]

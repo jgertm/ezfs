@@ -182,6 +182,8 @@ buildings(
         "@microsoft_buildings//:us_023012011",
     ],
     obstacles = "@faa_dof//:california",
+    # Heights the map has wrong, each with its source.
+    overrides = "overrides.json",
     # The land's light the windows send out at night.
     roads_report = "//assets/roads:report",
     osm = "@openstreetmap//:norcal",

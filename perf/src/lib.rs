@@ -102,6 +102,9 @@ pub struct Draw {
     /// and records older than the count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<f64>,
+    /// The triangles it drew. Absent from counts older than it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub triangles: u64,
 }
 
 /// What a frame asked of the GPU and what the renderer holds there. The
@@ -120,6 +123,15 @@ pub struct Counts {
     pub passes: Vec<Pass>,
     /// In the order they are drawn.
     pub draws: Vec<Draw>,
+    /// The triangles of the ordinary buildings drawn, by the level of
+    /// their tiles (`building::lod`). Absent where none are drawn, and
+    /// from counts older than it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub buildings: std::collections::BTreeMap<u8, u64>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// The name of the pass that draws the world.
@@ -519,6 +531,7 @@ pub(crate) mod tests {
                     march_steps: None,
                     light_steps: None,
                     work: None,
+                    triangles: 0,
                 },
                 Draw {
                     name: "tonemap".into(),
@@ -529,8 +542,10 @@ pub(crate) mod tests {
                     march_steps: None,
                     light_steps: None,
                     work: None,
+                    triangles: 0,
                 },
             ],
+            buildings: Default::default(),
         }
     }
 
@@ -604,7 +619,7 @@ pub(crate) mod tests {
                 0,
                 Pass { name: name.into(), draw_calls: 2, triangles: 300 + n as u64, pixels: 64, samples: 1, bytes_written: 192 },
             );
-            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None, march_steps: None, light_steps: None, work: None });
+            counts.draws.insert(0, Draw { name: name.into(), pass: name.into(), operations: 5, texture_reads: 0, coverage: None, march_steps: None, light_steps: None, work: None, triangles: 0 });
         }
         assert_eq!(counts.triangles(), 1001 + 300 + 301 + 302);
         assert_eq!((counts.shadow_triangles(), counts.shadow_draw_calls()), (301 + 302, 4));

@@ -681,6 +681,10 @@ pub struct Record {
     /// One entry for each device with a benchmark that a model can be
     /// fitted to. Empty when there is none.
     pub predicted: Vec<Predicted>,
+    /// The triangles of the ordinary buildings drawn, by their tiles'
+    /// level: `perf::Counts::buildings`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub buildings: std::collections::BTreeMap<u8, u64>,
 }
 
 fn hundredths(value: f64) -> f64 {
@@ -718,6 +722,7 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
         passes: counts.passes.clone(),
         draws: counts.draws.clone(),
         predicted: predicted.collect(),
+        buildings: counts.buildings.clone(),
     }
 }
 
@@ -973,6 +978,7 @@ mod tests {
             light_steps: None,
             // The terrain's loops run 50 operations more than its size.
             work: coverage.filter(|_| name != "tonemap").map(|_| operations as f64 + if name == "terrain" { 50.0 } else { 0.0 }),
+            triangles: 0,
         };
         Counts {
             backend: "WebGPU".into(),
@@ -987,6 +993,7 @@ mod tests {
                 // A shadow map: no fragment shader, and never counted.
                 draw("shadow", "shadow", 0, None),
             ],
+            buildings: Default::default(),
         }
     }
 

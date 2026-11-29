@@ -5215,13 +5215,15 @@ middle; anything on a runway.
 **Heights**, the first of these a building has (`building::Basis`, which
 every building records and the report counts):
 
-1. the map's `height`;
-2. a building of the FAA's Digital Obstacle File standing in the
+1. an override, a height the map has wrong with its source
+   (`assets/buildings/overrides.json`);
+2. the map's `height`;
+3. a building of the FAA's Digital Obstacle File standing in the
    footprint, if the map has no height there, no footprint within 60 m
    has the map's height within a tenth of it (an obstacle's place is good
    to tens of feet, and may fall in a neighbour's podium), and the
    footprint's levels, if any, put its walls between half and twice it;
-3. lidar: the 90th percentile of a survey's building returns inside the
+4. lidar: the 90th percentile of a survey's building returns inside the
    outline over the median of its ground returns 2 to 15 m outside it,
    both in the same survey, so that the height does not depend on the
    survey's vertical datum: NOAA's 2025 survey's tiles the build has
@@ -5232,15 +5234,15 @@ every building records and the report counts):
    buildings fall where NOAA's survey's do, and 1.34 m away read as WGS
    84 (`//surveyor:usgs_ept_test`). The county left its buildings
    unassigned, class 1, which inside an outline is read as roof;
-4. the map's `building:levels`, times a storey of CTBUH's height
+5. the map's `building:levels`, times a storey of CTBUH's height
    calculator (3.9 m for offices, shops and the like, 3.1 m for homes),
    and a metre of parapet on a flat roof;
-5. Microsoft's estimate, as it is under 12 m, and as no more than a floor
+6. Microsoft's estimate, as it is under 12 m, and as no more than a floor
    over it (`rules::TRUSTED`: against the map's heights in San Francisco,
    which came from the city's lidar, Microsoft's are 0.9 m low under
    10 m, 4 m low from 10 to 20, 12 m low from 20 to 40, and lower the
    taller, `buildings_test` holds that);
-6. a rule: the kind's usual storeys, a choice (`rules::storeys`).
+7. a rule: the kind's usual storeys, a choice (`rules::storeys`).
 
 A measured height is to the top: a pitched roof's rise, the map's or 6 in
 12 over half the short side, comes off it for the eaves. The foot is the
@@ -5260,9 +5262,13 @@ Market Tower 169 for 161.2 (+4.8%), the map's; One Sansome Street 171
 for 168 (+1.8%). The test reads the Pyramid's lidar-built landmark mesh and
 the other nineteen towers' mapped heights (`the_skyline_stands_at_its_published_heights`).
 Oakland's twelve tallest, against "List of tallest buildings in Oakland,
-California" (Wikipedia, revision 1364513472, read 2026-11-29), all of
-them with the map's heights: ten within 1.5%, the two towers of the
-Dellums Federal Building 81.7 m in the map against the list's 100 m
+California" (Wikipedia, revision 1364513472, read 2026-11-29): ten with
+the map's heights, within 1.5%; the two towers of the Dellums Federal
+Building are 81.7 m in the map, 96.5 m in USGS's point cloud (whose same
+measure puts the Ordway, Clorox and State Office buildings within 2% of
+the list) and 100 m in the list. The map is wrong there, and the build
+overrides it with the point cloud's (`assets/buildings/overrides.json`,
+each height with its source, `Basis::Override`), 3.5% under the list
 (`oakland_stands_at_its_published_heights`).
 
 **Levels of detail** (`building::lod`). A tree of tiles of the terrain's
@@ -5288,7 +5294,12 @@ can add taken off (`lod::SIMPLIFY`). A building that its rectangle of
 least area is within that of, both ways, is that rectangle: a house's
 jogs are less than a pixel. A building, or block, no taller than the
 tolerance has no walls, its roof alone being within the tolerance of it
-(`Part::walls`). A **block** is buildings no further apart than twice
+(`Part::walls`), and at level 12 and coarser, drawn from 8 km out, it is
+left out (`lod::LOW_LEFT_OUT`): its roof is within the tolerance of the
+ground, and by night the ground's points carry its light there. A flat
+roof-only block had hidden those points and sent nothing out itself:
+with them left out a city seen from high is as bright as the land's
+light makes it. A **block** is buildings no further apart than twice
 the tolerance with every top within the tolerance of the block's, the
 mean of its members' by area: their outlines filled onto cells of an
 eighth of the tolerance, closed by a disc of the tolerance (gaps up to

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1715932,
+  "triangles": 1595239,
   "draw_calls": 258,
-  "memory_mib": 294,
+  "memory_mib": 279,
   "bytes_written": 157861896,
-  "overdraw": 1.704,
-  "fragment_operations": 15931854188,
+  "overdraw": 1.705,
+  "fragment_operations": 15939460152,
   "shadow_triangles": 9484,
   "shadow_draw_calls": 2,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 251,
-      "triangles": 1706443,
+      "triangles": 1585750,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -119,21 +119,24 @@
       "pass": "sky view",
       "operations": 1844,
       "texture_reads": 24,
-      "coverage": 1.0
+      "coverage": 1.0,
+      "triangles": 1
     },
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
       "operations": 1843,
       "texture_reads": 24,
-      "coverage": 1.0
+      "coverage": 1.0,
+      "triangles": 1
     },
     {
       "name": "sun shadow",
       "pass": "sun shadow",
       "operations": 1142,
       "texture_reads": 18,
-      "coverage": 1.0
+      "coverage": 1.0,
+      "triangles": 1
     },
     {
       "name": "aircraft shadow",
@@ -231,7 +234,8 @@
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 4742
     },
     {
       "name": "bridges shadow",
@@ -245,7 +249,8 @@
       "pass": "shadow cascade 4",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 4742
     },
     {
       "name": "buildings",
@@ -253,15 +258,17 @@
       "operations": 1985,
       "texture_reads": 14,
       "coverage": 0.008,
-      "work": 2088.0
+      "work": 2088.0,
+      "triangles": 62115
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 1.183,
-      "work": 14171.0
+      "coverage": 1.184,
+      "work": 14166.0,
+      "triangles": 1382528
     },
     {
       "name": "pavement",
@@ -269,7 +276,8 @@
       "operations": 3011,
       "texture_reads": 12,
       "coverage": 0.005,
-      "work": 2896.0
+      "work": 2896.0,
+      "triangles": 5131
     },
     {
       "name": "aircraft",
@@ -285,7 +293,8 @@
       "operations": 191,
       "texture_reads": 2,
       "coverage": 0.485,
-      "work": 191.0
+      "work": 191.0,
+      "triangles": 1
     },
     {
       "name": "landmark",
@@ -293,7 +302,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 1731.0
+      "work": 1731.0,
+      "triangles": 6333
     },
     {
       "name": "bridges",
@@ -301,7 +311,8 @@
       "operations": 1986,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2043.0
+      "work": 2045.0,
+      "triangles": 103706
     },
     {
       "name": "lights",
@@ -309,7 +320,8 @@
       "operations": 50,
       "texture_reads": 0,
       "coverage": 0.0,
-      "work": 50.0
+      "work": 50.0,
+      "triangles": 7744
     },
     {
       "name": "stars",
@@ -317,29 +329,32 @@
       "operations": 15,
       "texture_reads": 0,
       "coverage": 0.021,
-      "work": 15.0
+      "work": 15.0,
+      "triangles": 18192
     },
     {
       "name": "meter",
       "pass": "meter",
       "operations": 745,
       "texture_reads": 17,
-      "coverage": 1.0
+      "coverage": 1.0,
+      "triangles": 1
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
       "operations": 60,
       "texture_reads": 2,
-      "coverage": 1.0
+      "coverage": 1.0,
+      "triangles": 1
     }
   ],
   "predicted": [
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 9.19,
-      "screen_gpu_ms": 15.88,
+      "gpu_ms": 8.83,
+      "screen_gpu_ms": 15.27,
       "screen": [
         1920,
         1080
@@ -349,13 +364,19 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 9.19,
-      "screen_gpu_ms": 15.87,
+      "gpu_ms": 8.84,
+      "screen_gpu_ms": 15.26,
       "screen": [
         1920,
         1080
       ],
       "budgeted": false
     }
-  ]
+  ],
+  "buildings": {
+    "10": 1925,
+    "11": 8249,
+    "12": 39297,
+    "13": 12644
+  }
 }

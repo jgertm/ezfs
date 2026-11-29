@@ -140,6 +140,18 @@ impl Buildings {
         }
     }
 
+    /// The triangles of the tiles `draws`, by level, as far as they
+    /// are held: what a scene's record counts of the buildings.
+    pub fn triangles_by_level(&self, draws: &[TileId]) -> std::collections::BTreeMap<u8, u64> {
+        let mut out = std::collections::BTreeMap::new();
+        for id in draws {
+            if let Some((mesh, _)) = self.meshes.get(id) {
+                *out.entry(id.level).or_default() += mesh.indices.len() as u64 / 3;
+            }
+        }
+        out
+    }
+
     /// Lets go of every tile that was not used in `frame`.
     pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
         self.on_gpu.retain(|&id, last| {

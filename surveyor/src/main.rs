@@ -327,6 +327,10 @@ enum Command {
         /// The FAA's Digital Obstacle File of the state.
         #[arg(long)]
         obstacles: PathBuf,
+        /// Heights the map has wrong, each with its source, JSON
+        /// (`buildings::Override`).
+        #[arg(long)]
+        overrides: Option<PathBuf>,
         /// What the landmarks stand for: `osm_ways` and `osm_relations`, JSON.
         #[arg(long)]
         landmarks: Vec<PathBuf>,
@@ -761,7 +765,7 @@ fn run(command: Command) -> Result<(), String> {
             Ok(())
         }
         #[cfg(tool_buildings)]
-        Command::BuildingHeights { block, osm, runways, microsoft, obstacles, landmarks, landmark_index, landmark_mesh, terrain, leaf_level, geoid18, roof_class, out, report, lidar } => {
+        Command::BuildingHeights { block, osm, runways, microsoft, obstacles, overrides, landmarks, landmark_index, landmark_mesh, terrain, leaf_level, geoid18, roof_class, out, report, lidar } => {
             let bytes = |p: &Path| fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
             let block = buildings::block(&block)?;
             let mut taken = buildings::Landmarks::default();
@@ -778,8 +782,13 @@ fn run(command: Command) -> Result<(), String> {
             let obstacles: Vec<dof::Obstacle> = text.lines().map(dof::parse).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
             let ground = landmark_ground::Ground::new(&terrain, leaf_level)?;
             laps::lap("buildings: read");
+            let overrides: Vec<buildings::Override> = match &overrides {
+                Some(path) => serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?,
+                None => Vec::new(),
+            };
             let given = buildings::Given {
                 block,
+                overrides: overrides.iter().map(|o| (o.way, o.height)).collect(),
                 osm: building::record::decode_footprints(&bytes(&osm)?).map_err(|e| format!("{}: {e}", osm.display()))?,
                 microsoft: ms,
                 runways: serde_json::from_str(&read(&runways)?).map_err(|e| format!("{}: {e}", runways.display()))?,

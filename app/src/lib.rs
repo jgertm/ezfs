@@ -161,6 +161,9 @@ struct App {
     /// What the last frame drawn took on the page's clock, ms, step by
     /// step, the renderer's own among them (`flightsimCpuLaps`).
     cpu_laps: Vec<(&'static str, f64)>,
+    /// The triangles of the buildings the last frame selected, by level
+    /// (`perf::Counts::buildings`).
+    buildings_drawn: std::collections::BTreeMap<u8, u64>,
     /// Frames are drawn when asked for: see `animate`.
     driven: bool,
     /// The canvas's size in device pixels, where the page's address
@@ -500,6 +503,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
+        app.buildings_drawn = buildings.triangles_by_level(&built.draws);
         built
     };
     laps.lap("buildings: settle");
@@ -974,7 +978,7 @@ fn measure(app: &mut App, stats: &render::Stats, counting: bool) {
         return;
     }
     let draws = measuring.counted.as_ref().unwrap_or(&stats.draws);
-    let counts = measure::counts(app.renderer.backend(), app.renderer.size(), stats, draws);
+    let counts = measure::counts(app.renderer.backend(), app.renderer.size(), stats, draws, app.buildings_drawn.clone());
     if !measuring.published {
         measuring.published = true;
         set_body(&app.window, "data-stats", serde_json::to_string(&counts).ok().as_deref());
@@ -1866,6 +1870,7 @@ async fn run() -> Result<(), JsValue> {
         exposure_held: false,
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
+        buildings_drawn: Default::default(),
         driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,

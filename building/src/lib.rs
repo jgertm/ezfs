@@ -101,10 +101,14 @@ pub enum Basis {
     MicrosoftFloor,
     /// The kind's rule, with nothing else to go by.
     Rule,
+    /// A height the build's overrides give, each with its source, where
+    /// the map's is wrong (`assets/buildings/overrides.json`): first of
+    /// all.
+    Override,
 }
 
 impl Basis {
-    pub const ALL: [Basis; 7] = [Basis::Map, Basis::Obstacle, Basis::Lidar, Basis::Levels, Basis::Microsoft, Basis::MicrosoftFloor, Basis::Rule];
+    pub const ALL: [Basis; 8] = [Basis::Map, Basis::Obstacle, Basis::Lidar, Basis::Levels, Basis::Microsoft, Basis::MicrosoftFloor, Basis::Rule, Basis::Override];
 
     pub fn code(self) -> u8 {
         Basis::ALL.iter().position(|&b| b == self).expect("every basis is listed") as u8

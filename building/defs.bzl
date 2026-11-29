@@ -94,6 +94,8 @@ def _buildings_impl(ctx):
         args.add("--runways", runways)
         args.add_all(microsoft[block], before_each = "--microsoft")
         args.add("--obstacles", ctx.file.obstacles)
+        if ctx.file.overrides:
+            args.add("--overrides", ctx.file.overrides)
         args.add_all(ctx.files.landmarks, before_each = "--landmarks")
         index = [f for f in ctx.files.landmark_index if f.basename == "landmarks.json"]
         meshes = [f for f in ctx.files.landmark_index if f.extension == "lmk"]
@@ -109,7 +111,7 @@ def _buildings_impl(ctx):
         ctx.actions.run(
             executable = ctx.executable._surveyor,
             arguments = [args],
-            inputs = [mine, runways, ctx.file.obstacles, ctx.file.geoid18] + microsoft[block] + ctx.files.landmarks + ctx.files.landmark_index + ctx.files.terrain + ctx.files.lidar,
+            inputs = [mine, runways, ctx.file.obstacles, ctx.file.geoid18] + ([ctx.file.overrides] if ctx.file.overrides else []) + microsoft[block] + ctx.files.landmarks + ctx.files.landmark_index + ctx.files.terrain + ctx.files.lidar,
             outputs = [settled, report],
             env = env,
             resource_set = cores,
@@ -222,6 +224,7 @@ the steps hand each other (`building::record`), the runways and the places, for 
         "osm": attr.label(mandatory = True, allow_single_file = [".pbf"]),
         "microsoft": attr.label_list(allow_files = [".gz"], doc = "Microsoft's files of footprints over the blocks."),
         "obstacles": attr.label(mandatory = True, allow_single_file = True, doc = "The FAA's Digital Obstacle File of the state."),
+        "overrides": attr.label(allow_single_file = [".json"], doc = "Heights the map has wrong, each with its source (surveyor/src/buildings.rs, `Override`)."),
         "landmarks": attr.label_list(allow_files = [".json"], doc = "What the landmarks stand for: `osm_ways`, `osm_relations`."),
         "landmark_index": attr.label(doc = "The list of landmarks and their meshes (`landmark_index`): a building under a landmark's own shape is the landmark's."),
         "terrain": attr.label(mandatory = True, doc = "The terrain set the page draws: its block directories."),

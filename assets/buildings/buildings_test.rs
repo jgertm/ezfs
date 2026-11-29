@@ -136,10 +136,11 @@ const OAKLAND: [(&str, f64, f64, f64); 12] = [
 
 /// Oakland's towers at their published heights. The map has a height
 /// for each of these (USGS's point cloud of the county, `@usgs_ept`,
-/// settles the buildings about them it has none for). Ten are within
-/// 1.5% of the list; the two towers of the Dellums Federal Building are
-/// 81.7 m in the map against the list's 100 m, 18% short, which nothing
-/// here settles.
+/// settles the buildings about them it has none for); ten are within
+/// 1.5% of the list. The two towers of the Dellums Federal Building are
+/// 81.7 m in the map, 96.5 m in the point cloud and 100 m in the list:
+/// the build overrides the map with the point cloud's
+/// (`overrides.json`), 3.5% under the list.
 #[test]
 fn oakland_stands_at_its_published_heights() {
     let mut report = String::new();
@@ -151,7 +152,7 @@ fn oakland_stands_at_its_published_heights() {
         worst = worst.max(off.abs());
     }
     eprintln!("{report}");
-    assert!(worst < 0.19, "an Oakland tower more than 19% from its published height:\n{report}");
+    assert!(worst < 0.05, "an Oakland tower more than 5% from its published height:\n{report}");
 }
 
 #[test]

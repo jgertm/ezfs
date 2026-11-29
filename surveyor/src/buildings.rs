@@ -491,6 +491,8 @@ impl Plans {
 /// What `building-heights` was given.
 pub struct Given<'a> {
     pub block: TileId,
+    /// Heights the map has wrong, by way (`Override`).
+    pub overrides: HashMap<i64, f64>,
     pub osm: Vec<Footprint>,
     pub microsoft: Vec<Footprint>,
     pub runways: Vec<Runway>,
@@ -564,7 +566,7 @@ const BESIDE: [f64; 2] = [2.0, 15.0];
 /// What a footprint gives as a building, its height from the first of
 /// `measured` (map, obstacle, lidar) or its levels, Microsoft's or the
 /// rule; its rise from the map, or the pitch rule.
-fn settle(f: &Footprint, obstacle: Option<f64>, lidar: Option<f64>, microsoft: Option<f64>, base: f64) -> Building {
+fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Option<f64>, microsoft: Option<f64>, base: f64) -> Building {
     let kind = f.kind;
     let roof = f.roof;
     let flat: Vec<Vec<[f64; 2]>> = {
@@ -590,7 +592,9 @@ fn settle(f: &Footprint, obstacle: Option<f64>, lidar: Option<f64>, microsoft: O
     };
     // Heights measured are to the top: the walls stop the rise short of it.
     let measured = |top: f64, basis: Basis| (basis, (top - rise).max(top / 2.0), rise.min(top / 2.0));
-    let (basis, height, rise) = if let Some(h) = f.height.filter(|_| !matches!(f.source, Source::Microsoft(..))) {
+    let (basis, height, rise) = if let Some(h) = given {
+        measured(h, Basis::Override)
+    } else if let Some(h) = f.height.filter(|_| !matches!(f.source, Source::Microsoft(..))) {
         measured(h as f64, Basis::Map)
     } else if let Some(o) = obstacle {
         measured(o, Basis::Obstacle)
@@ -609,6 +613,15 @@ fn settle(f: &Footprint, obstacle: Option<f64>, lidar: Option<f64>, microsoft: O
         (Basis::Rule, rules::walls(kind, rules::storeys(kind), roof), rise)
     };
     Building { source: f.source, kind, roof, rings: f.rings.clone(), base, height, rise, basis }
+}
+
+/// A height the map has wrong, with where the right one is from
+/// (`assets/buildings/overrides.json`): to the building's top, m.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Override {
+    pub way: i64,
+    pub height: f64,
+    pub source: String,
 }
 
 /// A block's buildings with their heights settled, and what was done.
@@ -879,7 +892,11 @@ pub fn heights(given: Given) -> Result<(Vec<Building>, Report), String> {
         }
         let heights: Option<Vec<f64>> = f.rings[0].iter().chain(std::iter::once(&m)).map(|p| given.ground.height(p[0], p[1])).collect();
         let Some(base) = heights.map(|h| h.into_iter().fold(f64::INFINITY, f64::min)) else { return Fate::NoGround };
-        Fate::Kept(settle(f, obstacle_of.get(&n).copied(), lidar_of.get(&n).copied(), *ms, base))
+        let given_height = match f.source {
+            Source::Way(id) => given.overrides.get(&id).copied(),
+            _ => None,
+        };
+        Fate::Kept(settle(f, given_height, obstacle_of.get(&n).copied(), lidar_of.get(&n).copied(), *ms, base))
     });
     let mut buildings = Vec::new();
     for fate in fates {
