@@ -10,6 +10,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "music_concourse_map": "37.767,-122.473,37.774,-122.463",
+        "fourth_king_map": "37.770,-122.403,37.780,-122.391",
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
         "marin_civic_map": "37.996,-122.536,38.004,-122.525",
@@ -174,6 +175,7 @@ landmark_index(
         ":pa_towers",
         ":de_young",
         ":cal_academy",
+        ":fourth_king",
         ":dish",
         ":marin_civic",
         ":ferry",
@@ -1140,6 +1142,8 @@ rust_test(
 
 osm_extract(name = "music_concourse_map")
 
+osm_extract(name = "fourth_king_map")
+
 genrule(
     name = "de_young_survey",
     srcs = [":music_concourse_map", "@noaa_lidar//:golden_2010_concourse", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
@@ -1162,11 +1166,22 @@ genrule(
 
 roof_surfaces(name = "cal_academy", survey = ":cal_academy.survey.json", tags = ["cpu:8"])
 
+genrule(
+    name = "fourth_king_survey",
+    srcs = [":fourth_king_map", "@noaa_lidar//:sf_bay_2025_fourth_king", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["fourth_king.survey.json", "fourth_king.lights.json"],
+    tools = ["//surveyor:surveyor_sites"],
+    cmd = "$(location //surveyor:surveyor_sites) --map $(location :fourth_king_map) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --lidar $(locations @noaa_lidar//:sf_bay_2025_fourth_king) --out $(location fourth_king.survey.json) station 7940074 --depot 28295229 --lights $(location fourth_king.lights.json)",
+    tags = ["cpu:8"],
+)
+
+roof_surfaces(name = "fourth_king", survey = ":fourth_king.survey.json", light_set = ":fourth_king.lights.json", tags = ["cpu:8"])
+
 rust_test(
     name = "concourse_test",
     size = "small",
     srcs = ["concourse_test.rs"],
-    data = [":landmarks", ":ownership", ":de_young.survey.json", ":cal_academy.survey.json"],
+    data = [":landmarks", ":ownership", ":de_young.survey.json", ":cal_academy.survey.json", ":fourth_king.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

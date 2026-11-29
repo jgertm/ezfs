@@ -1483,6 +1483,18 @@ name = "golden-gate-marine",
             time = "23:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "fourth-and-king",
+            title = "San Francisco at 4th and King",
+            about = "Six Caltrain island platforms fan out behind the terminal on Fourth Street.",
+            lat = 37.7772199,
+            lon = -122.3941804,
+            agl = 74,
+            heading = 221,
+            pitch = -26,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

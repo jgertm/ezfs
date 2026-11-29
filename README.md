@@ -2369,6 +2369,11 @@ Within 5% in luminance and 0.002 in u'v'.
   perforations and facade lighting are unresolved. The Academy’s roof follows
   the same survey, with representative glazing in place of individual panes
   around the building. The park’s tree canopy is absent from the regional terrain.
+- At San Francisco’s 4th and King station, platforms follow a straight grade
+  between the lidar samples at either end. Canopies are thin open-sided
+  sheets. The model omits canopy columns, wires, trains and passenger furniture.
+  Platform lamps use representative LED photometry and terminal windows use
+  the regional lit-window fraction.
 - At the Stanford Dish the 2020 survey fixes the reflector at one tilt.
   Its open grid, feed stays and mount use representative member sizes.
   When the grid falls below the mesh tolerance, a continuous bowl supplies
@@ -4267,6 +4272,22 @@ The museum gives 2.5 acres and
 describes the glazed piazza, roof vents and solar canopy.
 [Academy living roof](https://www.calacademy.org/exhibits/living-roof)
 and [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/)
+
+### Caltrain stations
+
+A station survey selects the platform ways from its OpenStreetMap stop
+area, collects canopy footprints over those platforms, and measures the
+depot if the station has one. The regional railway tiles supply the
+tracks. Only the modeled parts are listed in the build’s ownership file.
+At 4th and King the 2025 Bay-Delta lidar gives the six island platforms
+their longitudinal grades, the canopies their heights, and the terminal
+its roof profile. The stop area assigns each island to a pair of tracks
+from 1 through 12. The six platform outlines measure 182.0–182.2 m
+long and average 4.57–4.82 m wide. The nearby Muni platforms belong to
+a separate stop area. The map places 28 platform lamps. Six have enough
+nearby pole returns for a height measurement. The other 22 use the measured
+median mounting height of 6.75 m. All use the regional 3,000 K LED rule.
+[Caltrain’s station inventory and aerial photograph, slides 2 and 4](https://www.caltrain.com/media/1327/download)
 
 ### Candlestick Point
 

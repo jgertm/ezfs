@@ -92,3 +92,54 @@ fn academy() {
             .contains(&7533494.into())
     );
 }
+#[test]
+fn fourth_and_king() {
+    let s = survey(
+        "fourth_king",
+        &[material::PAINTED_METAL, material::CONCRETE],
+    );
+    let m = &s["measurements"];
+    let platforms = m["platforms"].as_array().unwrap();
+    // Caltrain's July 2021 SF Railyards board presentation, slide 2.
+    // https://www.caltrain.com/media/1327/download
+    assert_eq!(platforms.len(), 6);
+    let mut tracks: Vec<u8> = platforms
+        .iter()
+        .flat_map(|p| p["tracks"].as_str().unwrap().split(';'))
+        .map(|s| s.parse().unwrap())
+        .collect();
+    tracks.sort();
+    assert_eq!(tracks, (1..=12).collect::<Vec<_>>());
+    assert_eq!(m["canopy_ways"].as_array().unwrap().len(), 6);
+    // The GTFS parent station (san_francisco) lies within two platform widths
+    // of the mapped station node, as platform width is measured in the survey.
+    // https://data.trilliumtransit.com/gtfs/caltrain-ca-us/caltrain-ca-us.zip
+    let delta = position(&s, 37.776404, -122.394911).length();
+    let width = platforms
+        .iter()
+        .map(|p| p["width_m"].as_f64().unwrap())
+        .reduce(f64::max)
+        .unwrap();
+    assert!(delta < 2. * width, "GTFS offset {delta} m");
+    // The landmark owns the downlights so its raised platform mesh also
+    // receives their illumination. All six mapped island platforms have lamps.
+    let lighting = json("fourth_king.lights.json");
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    let lights = lighting["lights"].as_array().unwrap();
+    assert_eq!(lights.len(), 28);
+    let mounts: Vec<_> = lights
+        .iter()
+        .map(|l| {
+            let at = serde_json::from_value(l["at"].clone()).unwrap();
+            plan.of(at).truncate()
+        })
+        .collect();
+    for shell in &s["shells"].as_array().unwrap()[..platforms.len()] {
+        let top: Vec<glam::DVec3> = serde_json::from_value(shell["upper"][0].clone()).unwrap();
+        let outline: Vec<_> = top.iter().map(|p| p.truncate().to_array()).collect();
+        assert!(mounts.iter().any(|&p| inside(&outline, p)));
+    }
+    assert_eq!(m["lamp_heads"], 28);
+    assert!(m["measured_mounts"].as_u64().unwrap() > 0);
+    assert_eq!(m["depot_way"], 28295229);
+}
