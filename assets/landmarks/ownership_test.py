@@ -32,6 +32,13 @@ class OwnershipTest(unittest.TestCase):
         self.assertTrue({1329971884, 1330832681} < set(ownership("golden_gate")["osm_ways"]))
         self.assertIn(42127704, ownership("dumbarton")["osm_ways"])
 
+    def test_free_standing_scoreboards_and_new_athletics_center(self):
+        stanford = set(ownership("stanford_stadium")["osm_ways"])
+        # The regional building tiles used to put two full-height buildings
+        # under the black display faces beside the end zones.
+        self.assertTrue({1355821547, 1355821548, 1354428606, 1354429136} <= stanford)
+        self.assertIn(1077880724, ownership("cefcu_stadium")["osm_ways"])
+
     def test_ring_and_theater(self):
         apple = ownership("apple_park")
         self.assertEqual(apple["osm_relations"], [5281838])

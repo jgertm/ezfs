@@ -859,7 +859,7 @@ surveyed_stadium(
     lidar = "@noaa_lidar//:sclara_2020_stanford_stadium",
     credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
     tool = "bowls",
-    settings = "--relation 18564360 --opening 175928718 --field 175928719 --college-field --suite 1351984170 --stand 1864907399:north:s8,s27 1864907381:west:s8,s27 1864907387:south:s8,s27 1864907458:east:s8,s27 --seating red --exterior concrete",
+    settings = "--relation 18564360 --opening 175928718 --field 175928719 --college-field --suite 1351984170 --screen-assemblies 1355821547,1355821548 --stand 1864907399:north:s8,s27 1864907381:west:s8,s27 1864907387:south:s8,s27 1864907458:east:s8,s27 --seating red --exterior concrete",
 )
 
 # The western press box follows its curved mapped plan. The end and east

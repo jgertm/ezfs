@@ -35,6 +35,10 @@ struct Args {
     /// Closed mapped display housings with height and min_height above grade.
     #[arg(long, value_delimiter = ',')]
     screens: Vec<i64>,
+    /// Complete display structures outside the stadium wall. Each mapped
+    /// building includes its elevated screen and the parts supporting it.
+    #[arg(long, value_delimiter = ',')]
+    screen_assemblies: Vec<i64>,
     /// Display whose mapped housing has a surveyed top and whose operator
     /// publishes its face height in metres. The return at the upper decile
     /// measures the top while rejecting individual fixtures above it.
@@ -340,6 +344,54 @@ fn main() -> Result<(), String> {
         .min_by(f64::total_cmp)
         .unwrap_or(f64::INFINITY);
     let mut screens = Vec::new();
+    let mut screen_ways = BTreeSet::new();
+    for assembly in a.screen_assemblies {
+        let envelope = polygon(assembly)?;
+        let ring = arrays(&envelope);
+        let before = screens.len();
+        // Use the ground around the assembly for every part, including the
+        // narrow columns which may themselves contain no ground returns.
+        let centre = envelope.iter().sum::<DVec2>() / envelope.len() as f64;
+        let radius = envelope
+            .iter()
+            .map(|p| p.distance(centre))
+            .fold(0., f64::max);
+        let mut ground: Vec<_> = cloud
+            .iter()
+            .filter(|(class, p, _)| {
+                *class == 2
+                    && p.truncate().distance(centre) <= 2. * radius
+                    && !inside(&wall_xy, p.truncate())
+            })
+            .map(|v| v.1.z)
+            .collect();
+        let base = quantile(&mut ground, 0.5).ok_or("no ground beside display")?;
+        for w in &map.ways {
+            if !w.tags.contains_key("building:part") {
+                continue;
+            }
+            let Some(h) = w.tags.get("height").and_then(|v| v.parse::<f64>().ok()) else {
+                continue;
+            };
+            let part = polygon(w.id)?;
+            let c = part.iter().sum::<DVec2>() / part.len() as f64;
+            if inside(&ring, c) {
+                let low = w
+                    .tags
+                    .get("min_height")
+                    .map(|v| v.parse::<f64>())
+                    .transpose()
+                    .map_err(|e| e.to_string())?
+                    .unwrap_or(0.);
+                screens.push((part, base + low, base + h));
+                screen_ways.insert(w.id);
+            }
+        }
+        if screens.len() == before {
+            return Err(format!("display {assembly} has no mapped parts"));
+        }
+        screen_ways.insert(assembly);
+    }
     for id in a.screens {
         let outline = polygon(id)?;
         let centre = outline.iter().sum::<DVec2>() / outline.len() as f64;
@@ -523,6 +575,7 @@ fn main() -> Result<(), String> {
         return Err(failures.join("\n"));
     }
     let mut owned = BTreeSet::from([outer]);
+    owned.extend(screen_ways);
     for w in &map.ways {
         if w.tags.contains_key("building:part")
             && let Ok(r) = polygon(w.id)
