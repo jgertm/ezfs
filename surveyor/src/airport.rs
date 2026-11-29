@@ -393,7 +393,32 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed:
     // standing on it, and stays. A mapped building, whose cells
     // `housed` holds, is never filled, and bounds a hole as the
     // pavement does: an aircraft at a pier is its own hole.
+    //
+    // An aircraft whose hole runs on into pavement the threshold calls
+    // bright (a stand's concrete, its paint) is less than half the hole
+    // and has ground beside it in most of it: at San Francisco's
+    // international gates, a hole of 986 m², 42 % building. Whatever the
+    // hole, then, what stood in it, returns classed building that no
+    // mapped building holds, with the edge the closing adds, is paved:
+    // on an island of grass, the footprint of a shed the map does not
+    // have, which is not drawn either.
     const STOOD_ON: f64 = 2500.0;
+    // Only a group of such returns as small as an aircraft: a viaduct, a
+    // guideway or a building the map lacks is larger, and the ground
+    // under it is not known to be paved.
+    let unhoused = Mask::new(grid, |c, r| {
+        let n = r * grid.columns + c;
+        grid.cells[n].building == 0 || housed.cells[n]
+    });
+    let mut standing = Mask { cells: vec![false; unhoused.cells.len()], ..unhoused };
+    for group in unhoused.holes() {
+        if (group.len() as f64 * grid.cell * grid.cell) < STOOD_ON {
+            for n in group {
+                standing.cells[n] = true;
+            }
+        }
+    }
+    let standing = standing.dilated((2.0 / grid.cell) as usize);
     let bounded = Mask { cells: mask.cells.iter().zip(&housed.cells).map(|(a, b)| *a || *b).collect(), ..*housed };
     for hole in bounded.holes() {
         let area = hole.len() as f64 * grid.cell * grid.cell;
@@ -401,6 +426,10 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed:
         let stood = share(&|c| c.building > 0) >= 0.5 || share(&|c| c.ground > 0) < 0.4;
         if area < 30.0 || (area < STOOD_ON && stood) {
             for n in hole {
+                mask.cells[n] = true;
+            }
+        } else {
+            for n in hole.into_iter().filter(|&n| standing.cells[n]) {
                 mask.cells[n] = true;
             }
         }
