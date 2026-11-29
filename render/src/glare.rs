@@ -216,6 +216,11 @@ pub fn near_table(weights: &[f64; LEVELS]) -> [f32; NEAR_ENTRIES] {
     std::array::from_fn(|n| far(n as f64 * TABLE_STEP, weights) as f32)
 }
 
+/// Within how many metres of the eye a light draws all its glare with its
+/// own quad, not the pyramid: the aircraft's own from its cockpit or its
+/// chase camera (lights.wgsl's `GLARE_EYE`).
+pub const EYE: f64 = 20.0;
+
 /// The faintest glare drawn, exposed: a 4096th of the exposure's white.
 /// Where every light's glare at `NEAR_FADE` pixels, where only the levels
 /// draw it, would be fainter, the levels' passes are not run: under a

@@ -56,6 +56,9 @@ struct VsOut {
     // For the splat: the pixel the light is at, and log2 of how far in
     // front of the camera it is, brought towards it, m.
     @location(8) @interpolate(flat) seen_at: vec3f,
+    // 1 where the light is within GLARE_EYE of the eye and its quad draws
+    // all its glare.
+    @location(9) @interpolate(flat) whole: f32,
 }
 
 #if GLARE_SPLAT
@@ -94,6 +97,14 @@ fn veil(theta: f32) -> f32 {
 const GLARE_NEAR = 10.0;
 const GLARE_NEAR_FADE = 8.0;
 
+// A light within this many metres of the eye, the aircraft's own from
+// its cockpit or its chase camera, draws all its glare with its own quad,
+// as far as GLARE_REACH pixels, fading out over its last quarter, and is
+// not splatted into the pyramid: a handful of quads, and the pyramid's
+// passes are not run for them alone (`glare::EYE`).
+const GLARE_EYE = 20.0;
+const GLARE_REACH = 160.0;
+
 // What the pyramid draws of a light of 1 lx `r` pixels from it, within
 // GLARE_NEAR: the frame's table of it at radii of half a pixel.
 fn glare_far(r: f32) -> f32 {
@@ -127,7 +138,7 @@ fn luminance_of(c: vec3f) -> f32 {
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
-    let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0, vec3f(0.0));
+    let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0, vec3f(0.0), 0.0);
     let corners = array(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
     let distance = length(lamp.offset);
     if distance < 0.05 {
@@ -184,14 +195,19 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     // A Gaussian blur gathers 2π σ² pixels' worth of its peak.
     let peak = illuminance / (2.0 * PI * sigma * sigma * frame.viewport.z);
 
-    // The quad reaches as far as the blur and the near part of the glare.
+    // The quad reaches as far as the blur and the near part of the glare,
+    // or all the glare of a light by the eye.
     let pixel_degrees = degrees(pixel_angle);
-    let reach = max(3.0 * sigma, GLARE_NEAR);
+    let whole = distance < GLARE_EYE;
+    let reach = max(3.0 * sigma, select(GLARE_NEAR, GLARE_REACH, whole));
     // Brought towards the camera: half a metre and a hundredth of the
     // distance, never more than half of it.
     let pulled = lamp.offset * (1.0 - min(0.5 + 0.01 * distance, 0.5 * distance) / distance);
     clip = frame.view_proj * vec4f(pulled, 1.0);
 #if GLARE_SPLAT
+    if whole {
+        return nowhere;
+    }
     // A texel each way of the first level about the light, whose place
     // there the fragments are weighed by. The level is over a field
     // wider than the picture (`GLARE_FIELD`), so that a light outside it
@@ -202,11 +218,11 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     let at = pixel / GLARE_FIRST + 0.5 * (field - frame.viewport.xy / GLARE_FIRST);
     let corner = at + corners[index];
     clip = vec4f(corner.x / field.x * 2.0 - 1.0, 1.0 - corner.y / field.y * 2.0, 0.0, 1.0);
-    return VsOut(clip, at, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen_at);
+    return VsOut(clip, at, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen_at, 0.0);
 #else
     let offset = corners[index] * reach;
     clip = vec4f(clip.xy + offset * 2.0 / frame.viewport.xy * clip.w, clip.zw);
-    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, vec3f(0.0));
+    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, vec3f(0.0), select(0.0, 1.0, whole));
 #endif
 }
 
@@ -257,7 +273,8 @@ fn fs(in: VsOut) -> FsOut {
     let r = sqrt(r2);
     // The near part of the glare (`glare_near`); the far part is the
     // pyramid's, which the tone curve adds (composite.wgsl).
-    let spread = in.glare * glare_near(r, in.pixel_degrees);
+    let all = veil(r * in.pixel_degrees) * (1.0 - smoothstep(0.75 * in.reach, in.reach, r));
+    let spread = in.glare * select(glare_near(r, in.pixel_degrees), all, in.whole > 0.5);
     let glare = in.illuminance * spread;
     // The same of its mean, for the meter: the core's blur gathers
     // 2π σ² pixels' worth of its peak (`vs`); and its veil apart.

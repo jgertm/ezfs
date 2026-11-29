@@ -1001,6 +1001,8 @@ fn glare_drawn(view: &View, atmosphere: Option<&Atmosphere>, exposure: f64, pixe
             (cd / (d * d).max(0.25) * (-haze(high) * d).exp(), offset)
         })
         .filter(|&(e, _)| crate::glare::drawn(e, exposure, pixel_degrees))
+        // A light by the eye draws its own (`glare::EYE`).
+        .filter(|&(_, offset)| offset.length() >= crate::glare::EYE)
         .collect();
     lights.sort_by(|a, b| b.0.total_cmp(&a.0));
     let Some(setup) = view.clouds.as_ref() else { return !lights.is_empty() };

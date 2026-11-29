@@ -5187,9 +5187,11 @@ The glare is now drawn once for the picture (render/src/glare.rs):
   least; through the clouds as the CPU's copy of their field has them
   between the eye and the light (`clouds::field::extinction`), less the
   marine layer, whose map the page holds, and the erosion of their
-  edges. In the overcast over Palo Alto (`kpao-in-cloud`) the
-  aircraft's own lights, a few metres from the eye with no cloud
-  between, are what is seen; without them the passes are not run.
+  edges. A light within 20 m of the eye, the aircraft's own from its
+  cockpit or its chase camera, draws all its glare with its own quad, as
+  far as 160 pixels, as every light once did (`glare::EYE`), and is left
+  out of the pyramid: in the overcast over Palo Alto (`kpao-in-cloud`)
+  its own lights are all that is seen, and the passes are not run.
 
 `ksfo-final-night` is in the gallery. By day the final costs the RTX
 3060 10.2 ms at 1280 by 720, the pavement 8.7% of the picture.
