@@ -1,9 +1,7 @@
 //! One tile's heights.
 
 use crate::address::TileId;
-
-/// Samples along each side of a tile.
-pub const GRID: usize = 257;
+pub use crate::address::GRID;
 
 /// Heights are held as whole multiples of this, m: a 1024th of a metre,
 /// a millimetre near enough, the same everywhere.
@@ -18,11 +16,19 @@ pub const SPAN: i64 = 1 << 16;
 
 /// The grade a step may make between neighbouring samples: a step is the
 /// coarsest power of two of `UNIT`s no more than this times the tile's
-/// sample spacing, its shorter way. A thousandth: a tenth of a per cent,
-/// against the per cent or so a runway falls, and a step of 3.9 mm between samples 7.6 m
-/// apart at San Francisco's latitude on the finest level; finer would
-/// hold the sources' own noise, and cost its bits.
-pub const GRADE: f64 = 1.0 / 1000.0;
+/// sample spacing, its shorter way, so the slope it can add between
+/// neighbours is between half this and this. Eight thousandths, for the
+/// tiles as cut: a step of 31 mm between samples 7.6 m apart at San
+/// Francisco's latitude on the finest level, a slope of 0.41 %, against
+/// the decimetres of 3DEP's own noise. Of the grades measured
+/// (`//assets/terrain:grade_table`: 0.1, 0.2, 0.4 and 0.8 %), the
+/// coarsest, and the Bay Area's terrain 352 MB against 551 MB at 0.1 %.
+pub const GRADE: f64 = 8.0 / 1000.0;
+
+/// The grade of a tile a carve reaches, a runway or a field cut into
+/// it: a thousandth, a step of 3.9 mm on the finest level, so that a
+/// runway's surveyed profile is held to millimetres (`carve_test`).
+pub const FINE_GRADE: f64 = 1.0 / 1000.0;
 
 /// The coarsest step there is, as a power of two of `UNIT`s: an eighth
 /// of a metre, what every tile was held to before (format 2).
@@ -84,13 +90,19 @@ impl Tile {
     /// inside the tile to it, the edges left as they are: after the
     /// heights have been changed (a carve, `tiler carve`).
     pub fn quantise(&mut self) {
+        self.quantise_to(GRADE)
+    }
+
+    /// `quantise` to steps of `grade` of the sample spacing: `GRADE` for
+    /// the tiles as cut, `FINE_GRADE` for those a carve reaches.
+    pub fn quantise_to(&mut self, grade: f64) {
         let (low, high) = self.heights.iter().fold((i32::MAX, i32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
         let range = high as i64 - low as i64;
         // Fewer than SPAN - 1, so that the rounding, which may lift the
         // highest by half a step, leaves the same step chosen again.
         let spanned = (0..31u8).find(|&e| range >> e < SPAN - 1).unwrap_or(31);
         let spacing = self.id.spacing();
-        let graded = (0..=COARSEST_STEP).rev().find(|&e| UNIT * (1u64 << e) as f64 <= GRADE * spacing).unwrap_or(0);
+        let graded = (0..=COARSEST_STEP).rev().find(|&e| UNIT * (1u64 << e) as f64 <= grade * spacing).unwrap_or(0);
         let step = spanned.max(graded);
         if step > 0 {
             let half = 1i64 << (step - 1);
@@ -150,8 +162,11 @@ mod tests {
         // 2816 m over 65536 steps: 43 mm, so 64 UNITs of 62.5 mm.
         assert_eq!(ramp().step, 6);
         // A flat tile of the finest level at 37 degrees: samples 7.6 m
-        // apart east and west, a thousandth of which is 7.6 mm: 4 UNITs.
-        let flat = Tile::from_metres(TileId { level: 13, x: 2634, y: 5800 }, (0..GRID * GRID).map(|n| 10.0 + 0.001 * (n % 7) as f32));
+        // apart east and west, eight thousandths of which is 61 mm: 32
+        // UNITs; carved, a thousandth, 7.6 mm: 4 UNITs.
+        let mut flat = Tile::from_metres(TileId { level: 13, x: 2634, y: 5800 }, (0..GRID * GRID).map(|n| 10.0 + 0.001 * (n % 7) as f32));
+        assert_eq!(flat.step, 5);
+        flat.quantise_to(FINE_GRADE);
         assert_eq!(flat.step, 2);
         // A tile of the world's, samples 600 m apart: no coarser than an
         // eighth of a metre.

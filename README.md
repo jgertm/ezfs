@@ -3796,24 +3796,45 @@ height is that of its surface. The file format is described in
 
 **Heights** are held in 1024ths of a metre (`terrain::UNIT`), each tile
 to a step of its own, a power of two of them (`Tile::step`): the
-coarsest within a thousandth of the tile's sample spacing, its shorter
-way (`GRADE`; 3.9 mm on the finest level at 37 degrees, an eighth of a
-metre at most), and fine enough that its range spans fewer than 65,536
-steps (`SPAN`; a mountain's tile 2 km from lowest to highest takes 62.5
-mm). Inside a tile each height is a whole number of steps above its
-lowest; on its edges, which its neighbours share, a whole number of
-units, so that every tile with a sample decodes it alike whatever its
-own step. A tile and its parent share no sample: the parent's are its
-children's smoothed. The page, the wheels (`terrain::Surface`), the
-paver and the buildings' ground all read tiles through one decoder,
-`terrain::decode`. Before (format 2) every height was a whole number of
-eighths of a metre: on Palo Alto's runway, falling 0.7%, samples 7.6 m
-apart differ by 5 cm, and the ground was a staircase of steps of 0 and
-1.3%. The sets were 250.5 MB (Bay Area) and 913.9 MB (world); they are
-551.2 MB and 981.6 MB, the Bay Area's samples now 5.4 bits each where
-they were 2.5. Cutting a block of the Bay Area takes 43 to 52 s in a
-loaded build.
+coarsest within a grade of the tile's sample spacing, its shorter way,
+an eighth of a metre at most, and fine enough that its range spans
+fewer than 65,536 steps (`SPAN`; a mountain's tile 2 km from lowest to
+highest takes 62.5 mm). The grade is chosen by need: a tile as cut
+takes 0.8 % (`GRADE`; 31 mm on the finest level at 37 degrees), a tile
+a carve reaches 0.1 % (`FINE_GRADE`; 3.9 mm), so that a runway's
+surveyed profile is held to millimetres and the rest holds no more of
+3DEP's decimetres of noise than it must. Inside a tile each height is
+a whole number of steps above its lowest; on its edges, which its
+neighbours share, a whole number of units, so that every tile with a
+sample decodes it alike whatever its own step, a carved tile beside an
+uncarved one included. A tile and its parent share no sample: the
+parent's are its children's smoothed. The page, the wheels
+(`terrain::Surface`), the paver and the buildings' ground all read
+tiles through one decoder, `terrain::decode`. Before (format 2) every
+height was a whole number of eighths of a metre: on Palo Alto's
+runway, falling 0.7%, samples 7.6 m apart differ by 5 cm, and the
+ground was a staircase of steps of 0 and 1.3%. The grades measured
+(`bazelisk test //assets/terrain:grade_table`, manual), for the tiles
+as cut, with the largest slope a step can add between neighbouring
+samples:
 
+| Grade | Bay Area | bits a sample | world | largest slope |
+|---|---|---|---|---|
+| 0.1 % | 551.1 MB | 5.43 | 981.3 MB | 0.42 % |
+| 0.2 % | 495.0 MB | 4.88 | 963.9 MB | 0.42 % |
+| 0.4 % | 418.3 MB | 4.12 | 955.6 MB | 0.42 % |
+| 0.8 % | 352.0 MB | 3.47 | 952.0 MB | 0.42 % |
+
+The largest slope is the same at each because at the finer grades it is
+the span's: Mount Hamilton's tile of the finest level, 230 to 1291 m,
+spans more than 65,536 steps of 15.6 mm and takes 31 mm, 0.42 % over
+samples 7.45 m apart, whatever the grade. At 0.8 % the grade's step is
+the same 31 mm on every flat tile of the finest level, the coarsest
+power of two under 0.8 % of 7.45 m; so 0.8 % costs no slope the
+mountains did not already have. (The table was made from tiles cut at
+0.1 %; the tool re-quantises the set as cut, so it can only measure
+grades as coarse as `GRADE` or coarser.) Format 2 was 250.5 MB and
+913.9 MB.
 The format is a crate of its own, `//terrain:format`, which the tiler
 and the other tools that cut along the quadtree link; `//terrain` adds
 what the ground is between samples (`terrain::Surface`) and the tiles a
@@ -3994,7 +4015,7 @@ sloughs, a fringe of sea bed along the whole Pacific coast, and every
 lake and reservoir. A height cannot settle it either: Alviso and the
 islands of the Delta are below sea level and dry, behind levees.
 
-**So a map says it.** `tiler shore` (`tiler/src/shore.rs`) cuts out of
+**So a map says it.** `//tiler:shore` (`tiler/src/shore.rs`) cuts out of
 OpenStreetMap, the snapshot the landmarks use:
 
 - the **coastline**, `natural=coastline`, which by OpenStreetMap's

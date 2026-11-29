@@ -224,3 +224,15 @@ rust_test(
         "//terrain",
     ],
 )
+
+# What each grade of a tile's step costs: a count to read.
+rust_test(
+    name = "grade_table",
+    size = "large",
+    srcs = ["grade_table.rs"],
+    data = [":bay_area_ground", ":world"],
+    edition = "2024",
+    env = {"FLIGHTSIM_THREADS": "8"},
+    tags = ["cpu:8", "manual"],
+    deps = ["//laps", "//terrain"],
+)

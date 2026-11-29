@@ -305,7 +305,7 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
         // inside it rounded to it; its edges, which its neighbours share,
         // stay as carved.
         let tile = tiles.loaded.get_mut(id).and_then(|t| t.as_mut()).expect("a changed tile is loaded");
-        tile.quantise();
+        tile.quantise_to(terrain::FINE_GRADE);
         let tile = &*tile;
         let path = out.join(id.path());
         replace(&path, &terrain::encode(tile))?;

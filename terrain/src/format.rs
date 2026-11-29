@@ -17,7 +17,11 @@
 //! loaded, are `terrain` (`surface`, `store`), which re-exports all of
 //! this, so that a change there cuts no tile again.
 
-mod address;
+/// Addresses and the lattice, a crate of their own (`//terrain:address`)
+/// for the tools that only need to know where tiles are.
+mod address {
+    pub use terrain_address::*;
+}
 mod carve;
 mod codec;
 mod geoid;
@@ -32,7 +36,7 @@ pub use codec::{DecodeError, decode, encode};
 pub use geoid::Geoid;
 pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};
 pub use page::{DIGEST_BYTES, Digest, MAX_DIGESTS, Page, PageError, extent as page_extent};
-pub use tile::{GRID, SPAN, Tile, UNIT, on_edge};
+pub use tile::{FINE_GRADE, GRADE, GRID, SPAN, Tile, UNIT, on_edge};
 
 /// Indexes made up for tests, here and in `terrain`.
 #[doc(hidden)]
