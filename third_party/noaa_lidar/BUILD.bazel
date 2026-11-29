@@ -1,6 +1,7 @@
 # One target per tile, named for its survey and the tile's own number,
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
+    "sf_bay_2025_candlestick": ["01530848", "01730848", "01930848"],
     "sclara_2020_sap": ["15259450"],
     "sclara_2020_stanford_stadium": ["07759825", "07759850"],
     "sclara_2020_paypal": ["14509525", "14759525"],

@@ -1315,6 +1315,18 @@ name = "golden-gate-marine",
             time = "20:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "candlestick-point",
+            title = "Candlestick Point",
+            about = "Sunrise Point fishing pier and the shore of the former ballpark.",
+            lat = 37.7077472,
+            lon = -122.3726805,
+            agl = 57,
+            heading = 288,
+            pitch = -18,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

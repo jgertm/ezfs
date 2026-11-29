@@ -2350,6 +2350,13 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
+- At Candlestick Point the August 2025 lidar resolves the walkways, widened
+  fishing heads and rail heights of both mapped piers. Under the Old Pier
+  the returns do not separate individual piles. The deck and rail use
+  representative weathered materials. The former ballpark is open ground.
+  The regional terrain gives the redeveloping site its ground cover and
+  omits shoreline riprap, timber planks and the park's trees.
+
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
@@ -4077,6 +4084,16 @@ places the inner and outer edges of the track. A lap 0.30 m out from the
 inner kerb measures 399.85 m against the standard 400 m. USF gives 110
 by 72 yd for the soccer layout. [Spartan Athletics Center, SJSU football guide, p. 5](https://storage.googleapis.com/san-jose-state-prod/2024/09/04/XbAPm7AZCxbFDMV6n5MWGrUD77uvMik3x4Jtsc0T.pdf),
 [USF Kezar dimensions and photographs](https://usfdons.com/sports/2012/8/5/Facilities_0805120702).
+
+### Candlestick Point
+
+The park's two fishing piers follow three mapped ways. The 2025 Bay-Delta
+survey supplies deck elevations, widths, fishing heads and rail heights.
+The strongest height band halfway along each way separates the walking
+surface from the water. Under Sunrise Point, clusters of returns between
+water and deck locate twenty piles. The head measures 8.18 by 6.00 m, compared
+with the 28 by 20 ft platform in the state's general plan.
+[California State Parks general plan, p. 2-47](https://scc.ca.gov/webmaster/ftp/pdf/sccbb/2016/1612/exhibits/20161201Board03H_Candlestick_Point_Rainwater_Harvesting_Ex4.pdf)
 
 ### Hoover Tower and the Stanford linear accelerator
 

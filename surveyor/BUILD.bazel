@@ -80,6 +80,7 @@ LANDMARK = {
     "rotundas": "//landmark/records",
     "highrise": "//landmark/records",
     "halls": "//landmark/records",
+    "piers": "//landmark/records",
     "terraces": "//landmark/records",
     "bowls": "//landmark/records",
     "arenas": "//landmark/records",
@@ -167,6 +168,16 @@ rust_binary(
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = DEPS + [LANDMARK["highrise"]],
+)
+
+rust_binary(
+    name = "surveyor_piers",
+    srcs = ["src/piers.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/piers.rs",
+    aliases = {LANDMARK["piers"]: "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = DEPS + [LANDMARK["piers"]],
 )
 
 rust_binary(

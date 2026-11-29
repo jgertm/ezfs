@@ -9,6 +9,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "candlestick_map": "37.704,-122.394,37.719,-122.373",
         "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
         "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
         "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
@@ -150,6 +151,7 @@ landmark_index(
         ":klystron_gallery",
         ":hoover_tower",
         ":cow_palace",
+        ":candlestick",
         ":west_peak",
         ":coit",
         ":palace",
@@ -920,6 +922,30 @@ rust_test(
     size = "small",
     srcs = ["college_venues_test.rs"],
     data = [":landmarks", ":obstacles", ":sap_center_survey", ":stanford_stadium_survey", ":california_memorial_stadium_survey", ":paypal_park_survey", ":cefcu_stadium_survey", ":kezar_stadium_survey"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+osm_extract(name = "candlestick_map")
+
+# State Parks describes two fishing piers in its general plan and July 2026 FAQ.
+# The mapped axes start at opposite ends. Fit each to the actual 2025 deck.
+genrule(
+    name = "candlestick_survey",
+    srcs = [":candlestick_map", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_candlestick"],
+    outs = ["candlestick.survey.json"],
+    tools = ["//surveyor:surveyor_piers"],
+    cmd = "$(location //surveyor:surveyor_piers) --name 'Candlestick Point fishing piers' --map $(location :candlestick_map) --pier 23623647 --pier=-106447108,-106447101 --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_candlestick)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "candlestick", survey = ":candlestick_survey", tolerances = ["0.15", "0.8"], tags = ["cpu:8"])
+
+rust_test(
+    name = "coastal_summits_test",
+    size = "small",
+    srcs = ["coastal_summits_test.rs"],
+    data = [":landmarks", ":candlestick.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

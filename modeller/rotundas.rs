@@ -119,7 +119,7 @@ fn main() -> Result<(), String> {
         .chain(array.towers.iter().map(|t| t.height))
         // Individual shafts disappear when their diameter falls below a pixel.
         .chain(array.columns.iter().map(|c| 2. * c[3]))
-        .fold(0.0, f64::max);
+        .fold(array.thickness, f64::max);
     let entry_data = Entry {
         name: array.name,
         attribution: vec![array.attribution, array.map_credit],
@@ -160,6 +160,9 @@ struct Roof {
 }
 #[derive(Deserialize)]
 struct Campus {
+    /// Surveyed visible width for low decks and horizontal courses.
+    #[serde(default)]
+    thickness: f64,
     name: String,
     attribution: String,
     plan: Plan,
