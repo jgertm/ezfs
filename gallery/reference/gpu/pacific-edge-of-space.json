@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 211571,
-  "draw_calls": 83,
+  "triangles": 211572,
+  "draw_calls": 84,
   "memory_mib": 197,
-  "bytes_written": 157861896,
+  "bytes_written": 157872648,
   "overdraw": 1.033,
-  "fragment_operations": 2485156666,
+  "fragment_operations": 2485509632,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -95,6 +95,14 @@
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "meter cells",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1344,
+      "samples": 1,
+      "bytes_written": 10752
     },
     {
       "name": "meter",
@@ -253,10 +261,10 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1985,
+      "operations": 2278,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1864.0,
+      "work": 2049.0,
       "triangles": 143
     },
     {
@@ -305,10 +313,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1986,
+      "operations": 2279,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1530.0
+      "work": 1715.0
     },
     {
       "name": "lights",
@@ -329,10 +337,18 @@
       "triangles": 18192
     },
     {
+      "name": "meter cells",
+      "pass": "meter cells",
+      "operations": 263,
+      "texture_reads": 9,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 925,
-      "texture_reads": 20,
+      "operations": 672,
+      "texture_reads": 14,
       "coverage": 1.0,
       "triangles": 1
     },

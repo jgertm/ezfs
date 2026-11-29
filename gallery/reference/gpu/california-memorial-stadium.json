@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2298968,
-  "draw_calls": 183,
-  "memory_mib": 283,
-  "bytes_written": 157861896,
-  "overdraw": 1.232,
-  "fragment_operations": 5691039956,
-  "shadow_triangles": 310798,
+  "triangles": 2231406,
+  "draw_calls": 184,
+  "memory_mib": 278,
+  "bytes_written": 157872648,
+  "overdraw": 1.228,
+  "fragment_operations": 5726308659,
+  "shadow_triangles": 300566,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 160578,
+      "triangles": 150346,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,10 +91,18 @@
     {
       "name": "scene",
       "draw_calls": 167,
-      "triangles": 1988165,
+      "triangles": 1930834,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "meter cells",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1344,
+      "samples": 1,
+      "bytes_written": 10752
     },
     {
       "name": "meter",
@@ -205,7 +213,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 158666
+      "triangles": 148434
     },
     {
       "name": "landmark shadow, faint parts",
@@ -264,11 +272,11 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1985,
+      "operations": 2278,
       "texture_reads": 14,
-      "coverage": 0.202,
-      "work": 1963.0,
-      "triangles": 173175
+      "coverage": 0.198,
+      "work": 2194.0,
+      "triangles": 115844
     },
     {
       "name": "terrain",
@@ -317,10 +325,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1986,
+      "operations": 2279,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2017.0,
+      "work": 2202.0,
       "triangles": 204786
     },
     {
@@ -342,10 +350,18 @@
       "triangles": 18192
     },
     {
+      "name": "meter cells",
+      "pass": "meter cells",
+      "operations": 263,
+      "texture_reads": 9,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 925,
-      "texture_reads": 20,
+      "operations": 672,
+      "texture_reads": 14,
       "coverage": 1.0,
       "triangles": 1
     },
@@ -362,8 +378,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.31,
-      "screen_gpu_ms": 14.35,
+      "gpu_ms": 8.12,
+      "screen_gpu_ms": 14.02,
       "screen": [
         1920,
         1080
@@ -373,8 +389,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.31,
-      "screen_gpu_ms": 14.34,
+      "gpu_ms": 8.12,
+      "screen_gpu_ms": 14.01,
       "screen": [
         1920,
         1080
@@ -384,11 +400,11 @@
   ],
   "buildings": {
     "10": 853,
-    "11": 21352,
-    "12": 40009,
-    "13": 59985,
-    "14": 34616,
-    "15": 9986,
+    "11": 26062,
+    "12": 27619,
+    "13": 23369,
+    "14": 28970,
+    "15": 2597,
     "16": 6374
   },
   "terrain": {

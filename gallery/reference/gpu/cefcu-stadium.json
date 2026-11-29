@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2285317,
-  "draw_calls": 238,
-  "memory_mib": 320,
-  "bytes_written": 157861896,
-  "overdraw": 1.381,
-  "fragment_operations": 4619108564,
-  "shadow_triangles": 218902,
+  "triangles": 2134604,
+  "draw_calls": 239,
+  "memory_mib": 307,
+  "bytes_written": 157872648,
+  "overdraw": 1.38,
+  "fragment_operations": 4747358413,
+  "shadow_triangles": 213334,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 3,
-      "triangles": 25071,
+      "triangles": 30636,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 161725,
+      "triangles": 150592,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,10 +91,18 @@
     {
       "name": "scene",
       "draw_calls": 222,
-      "triangles": 2066410,
+      "triangles": 1921264,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "meter cells",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1344,
+      "samples": 1,
+      "bytes_written": 10752
     },
     {
       "name": "meter",
@@ -181,7 +189,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 24471
+      "triangles": 30036
     },
     {
       "name": "landmark shadow, faint parts",
@@ -205,7 +213,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 161125
+      "triangles": 149992
     },
     {
       "name": "landmark shadow, faint parts",
@@ -264,19 +272,19 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1985,
+      "operations": 2278,
       "texture_reads": 14,
-      "coverage": 0.487,
-      "work": 1978.0,
-      "triangles": 539999
+      "coverage": 0.479,
+      "work": 2234.0,
+      "triangles": 394853
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 0.744,
-      "work": 4554.0,
+      "coverage": 0.75,
+      "work": 4553.0,
       "triangles": 1148800
     },
     {
@@ -285,7 +293,7 @@
       "operations": 3011,
       "texture_reads": 12,
       "coverage": 0.012,
-      "work": 2841.0,
+      "work": 2840.0,
       "triangles": 31219
     },
     {
@@ -317,10 +325,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1986,
+      "operations": 2279,
       "texture_reads": 14,
-      "coverage": 0.017,
-      "work": 2085.0,
+      "coverage": 0.018,
+      "work": 2270.0,
       "triangles": 295188
     },
     {
@@ -342,10 +350,18 @@
       "triangles": 18192
     },
     {
+      "name": "meter cells",
+      "pass": "meter cells",
+      "operations": 263,
+      "texture_reads": 9,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 925,
-      "texture_reads": 20,
+      "operations": 672,
+      "texture_reads": 14,
       "coverage": 1.0,
       "triangles": 1
     },
@@ -362,8 +378,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.99,
-      "screen_gpu_ms": 13.81,
+      "gpu_ms": 7.58,
+      "screen_gpu_ms": 13.1,
       "screen": [
         1920,
         1080
@@ -373,8 +389,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.99,
-      "screen_gpu_ms": 13.8,
+      "gpu_ms": 7.58,
+      "screen_gpu_ms": 13.09,
       "screen": [
         1920,
         1080
@@ -383,13 +399,13 @@
     }
   ],
   "buildings": {
-    "10": 25033,
-    "11": 6960,
-    "12": 15640,
-    "13": 189589,
-    "14": 241672,
-    "15": 45898,
-    "16": 15207
+    "10": 25091,
+    "11": 5202,
+    "12": 18185,
+    "13": 116757,
+    "14": 169245,
+    "15": 51463,
+    "16": 8910
   },
   "terrain": {
     "L06 s02": 8704,

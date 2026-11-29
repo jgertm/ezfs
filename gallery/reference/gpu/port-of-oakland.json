@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2172960,
-  "draw_calls": 178,
-  "memory_mib": 293,
-  "bytes_written": 157861896,
-  "overdraw": 1.062,
-  "fragment_operations": 10969832967,
+  "triangles": 1965214,
+  "draw_calls": 179,
+  "memory_mib": 276,
+  "bytes_written": 157872648,
+  "overdraw": 1.06,
+  "fragment_operations": 10979789005,
   "shadow_triangles": 68686,
   "shadow_draw_calls": 16,
   "passes": [
@@ -91,10 +91,18 @@
     {
       "name": "scene",
       "draw_calls": 157,
-      "triangles": 2104269,
+      "triangles": 1896522,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "meter cells",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1344,
+      "samples": 1,
+      "bytes_written": 10752
     },
     {
       "name": "meter",
@@ -260,19 +268,19 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1985,
+      "operations": 2278,
       "texture_reads": 14,
-      "coverage": 0.034,
-      "work": 2043.0,
-      "triangles": 274140
+      "coverage": 0.024,
+      "work": 2228.0,
+      "triangles": 66393
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 0.591,
-      "work": 19047.0,
+      "coverage": 0.599,
+      "work": 18833.0,
       "triangles": 1496896
     },
     {
@@ -313,10 +321,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1986,
+      "operations": 2279,
       "texture_reads": 14,
       "coverage": 0.012,
-      "work": 2065.0,
+      "work": 2250.0,
       "triangles": 285158
     },
     {
@@ -338,10 +346,18 @@
       "triangles": 18192
     },
     {
+      "name": "meter cells",
+      "pass": "meter cells",
+      "operations": 263,
+      "texture_reads": 9,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 925,
-      "texture_reads": 20,
+      "operations": 672,
+      "texture_reads": 14,
       "coverage": 1.0,
       "triangles": 1
     },
@@ -358,8 +374,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 9.28,
-      "screen_gpu_ms": 16.03,
+      "gpu_ms": 8.67,
+      "screen_gpu_ms": 14.97,
       "screen": [
         1920,
         1080
@@ -369,8 +385,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 9.28,
-      "screen_gpu_ms": 16.01,
+      "gpu_ms": 8.67,
+      "screen_gpu_ms": 14.96,
       "screen": [
         1920,
         1080
@@ -379,11 +395,11 @@
     }
   ],
   "buildings": {
-    "10": 1256,
-    "11": 41542,
-    "12": 117824,
-    "13": 106858,
-    "14": 6272,
+    "10": 5839,
+    "11": 34029,
+    "12": 20623,
+    "13": 4874,
+    "14": 640,
     "15": 388
   },
   "terrain": {

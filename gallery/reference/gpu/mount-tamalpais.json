@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1378654,
-  "draw_calls": 138,
+  "triangles": 1378606,
+  "draw_calls": 139,
   "memory_mib": 223,
-  "bytes_written": 157861896,
+  "bytes_written": 157872648,
   "overdraw": 1.288,
-  "fragment_operations": 3443276909,
-  "shadow_triangles": 4606,
+  "fragment_operations": 3444146893,
+  "shadow_triangles": 4494,
   "shadow_draw_calls": 9,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 1886,
+      "triangles": 1774,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,10 +91,18 @@
     {
       "name": "scene",
       "draw_calls": 124,
-      "triangles": 1374043,
+      "triangles": 1374106,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "meter cells",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1344,
+      "samples": 1,
+      "bytes_written": 10752
     },
     {
       "name": "meter",
@@ -203,7 +211,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1558
+      "triangles": 1446
     },
     {
       "name": "landmark shadow, faint parts",
@@ -262,11 +270,11 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1985,
+      "operations": 2278,
       "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2056.0,
-      "triangles": 16008
+      "work": 2243.0,
+      "triangles": 16071
     },
     {
       "name": "terrain",
@@ -315,10 +323,10 @@
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1986,
+      "operations": 2279,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1530.0,
+      "work": 1715.0,
       "triangles": 25990
     },
     {
@@ -340,10 +348,18 @@
       "triangles": 18192
     },
     {
+      "name": "meter cells",
+      "pass": "meter cells",
+      "operations": 263,
+      "texture_reads": 9,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 925,
-      "texture_reads": 20,
+      "operations": 672,
+      "texture_reads": 14,
       "coverage": 1.0,
       "triangles": 1
     },
@@ -383,10 +399,10 @@
   "buildings": {
     "10": 160,
     "11": 1417,
-    "12": 8483,
+    "12": 8466,
     "13": 5704,
-    "14": 26,
-    "15": 218
+    "14": 116,
+    "15": 208
   },
   "terrain": {
     "L06 s01": 33792,
