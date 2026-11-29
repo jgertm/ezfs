@@ -521,7 +521,7 @@ fn dnb_per_nit() -> f64 {
 /// (Tondelli et al., "Outdoor light at night and neuropsychiatric
 /// symptoms in dementia", GeroScience, 2026, from VIIRS annual means).
 /// No VIIRS data is in the build: this checks the scale of the model,
-/// the street lights by Caltrans's levels and the rest by Kyba et al.'s
+/// the street lights by their fixture schedule and the rest by Kyba et al.'s
 /// share, against the measured scale of real cities, within a factor of
 /// two. The light is taken through the air straight up at 0.8 of it.
 #[test]

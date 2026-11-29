@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1115841,
+  "triangles": 1115843,
   "draw_calls": 192,
   "memory_mib": 251,
   "bytes_written": 157861896,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 178,
-      "triangles": 970097,
+      "triangles": 970099,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -326,7 +326,7 @@
       "texture_reads": 0,
       "coverage": 0.0,
       "work": 50.0,
-      "triangles": 19474
+      "triangles": 19476
     },
     {
       "name": "stars",

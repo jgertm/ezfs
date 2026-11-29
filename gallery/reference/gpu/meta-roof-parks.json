@@ -12,7 +12,7 @@
   "memory_mib": 281,
   "bytes_written": 157861896,
   "overdraw": 1.151,
-  "fragment_operations": 6091968773,
+  "fragment_operations": 6093793541,
   "shadow_triangles": 190086,
   "shadow_draw_calls": 8,
   "passes": [
@@ -273,7 +273,7 @@
       "operations": 3969,
       "texture_reads": 25,
       "coverage": 0.66,
-      "work": 8514.0,
+      "work": 8517.0,
       "triangles": 1560192
     },
     {
@@ -360,7 +360,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 8.09,
-      "screen_gpu_ms": 13.98,
+      "screen_gpu_ms": 13.99,
       "screen": [
         1920,
         1080

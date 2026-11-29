@@ -69,14 +69,19 @@ pub fn chain(ways: &mut Vec<Way>) {
     // Only two distinct endpoints with no other incident segment can
     // form a joint. Cap the count at three and store endpoints inline.
     #[derive(Default)]
-    struct Touch { count:u8, ends:[Option<usize>;2] }
+    struct Touch {
+        count: u8,
+        ends: [Option<usize>; 2],
+    }
     let mut touching: laps::ids::IdMap<Touch> = Default::default();
-    for (index,way) in ways.iter().enumerate(){
-        let last=way.nodes.len()-1;
-        for (n,&node) in way.nodes.iter().enumerate(){
-            let t=touching.entry(node).or_default();
-            if t.count<2 && (n==0 || n==last){t.ends[t.count as usize]=Some(index);}
-            t.count=(t.count+1).min(3);
+    for (index, way) in ways.iter().enumerate() {
+        let last = way.nodes.len() - 1;
+        for (n, &node) in way.nodes.iter().enumerate() {
+            let t = touching.entry(node).or_default();
+            if t.count < 2 && (n == 0 || n == last) {
+                t.ends[t.count as usize] = Some(index);
+            }
+            t.count = (t.count + 1).min(3);
         }
     }
     let mut parent: Vec<usize> = (0..ways.len()).collect();
@@ -104,7 +109,7 @@ pub fn chain(ways: &mut Vec<Way>) {
     for &(node, a, b) in &joints {
         let (root_a, root_b) = (find(&mut parent, a), find(&mut parent, b));
         parent[root_a.max(root_b)] = root_a.min(root_b);
-        if ways[a].described != ways[b].described {
+        if ways[a].described != ways[b].described || ways[a].lit != ways[b].lit {
             continue;
         }
         let ends_on = |way: &Way| *way.nodes.last().expect("a way has nodes") == node;
@@ -463,7 +468,7 @@ mod tests {
 
     fn way(id: i64, highway: &'static str, nodes: &[i64], points: &[(f64, f64)]) -> Way {
         let described = describe(&|key| (key == "highway").then_some(highway), Jurisdiction::UsCa).unwrap().unwrap();
-        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false }
+        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false, mapped_lit:None }
     }
 
     #[test]

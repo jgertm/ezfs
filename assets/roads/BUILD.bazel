@@ -36,7 +36,13 @@ filegroup(
     name = "report",
     srcs = [":roads"],
     output_group = "report",
-    # The buildings' windows send out the land's light it calibrates.
+)
+
+# Each building block reads the emitter rates of its own neighbourhoods.
+filegroup(
+    name = "calibration",
+    srcs = [":roads"],
+    output_group = "calibration",
     visibility = ["//assets/buildings:__pkg__"],
 )
 

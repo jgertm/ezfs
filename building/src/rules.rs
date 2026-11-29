@@ -149,11 +149,9 @@ pub const LIT: f32 = 0.35;
 
 /// How much light a square metre of a building's footprint sends out at
 /// night, relative to a shop's, by kind: the paver's weights for the
-/// land's light (`paver/src/land.rs`, `building`), which the check
-/// against VIIRS calibrates, the kinds folded as here. Times the
-/// region's lumens a unit of weight (its report's `per_weight`), a
-/// building's windows send out what the ground would have sent up for
-/// it.
+/// land's light (`paver/src/land.rs`, `building`). Each footprint uses
+/// the lumens per unit of weight in its road-light cell. The building
+/// tiles use that flux to scale their lit windows at each level.
 pub fn light_weight(kind: Kind) -> f32 {
     match kind {
         Kind::Commercial => 1.0,

@@ -4,37 +4,28 @@
 //!
 //! # Which roads, and how brightly
 //!
-//! A road is lit where it runs through built-up land (`Line::lit`, which
-//! the paver sets from the buildings the map has around it), and only if
-//! its class is lit at all. The levels are the California Department
-//! of Transportation's, "Traffic Operations Manual", chapter 205,
-//! part 1, "Roadway Lighting" (January 2025):
+//! The map's explicit `lit` tag comes first for supported classes. Where
+//! it is absent the paver tests the built-up land surrounding the OSM way.
+//! Fixture schedules are US defaults, not an inventory of installed heads.
+//! The City of Albany, California, *Street Lighting Evaluation* (2023),
+//! pp. 22–24, gives output, spacing, height and arrangement by street class:
+//! <https://www.albanyca.gov/files/assets/city/v/1/public-works/documents/albany-streetlighting-guidelines.pdf>.
+//! We use the midpoints of its continuous arterial (S1), collector (S2)
+//! and residential (S4) examples. S1 has two rows. Alternating heads at
+//! half the per-side spacing preserves their number and flux per metre.
 //!
-//! | class | lit | average maintained illuminance | source |
-//! |---|---|---|---|
-//! | motorway | no: only its interchanges | | section 3: freeway lighting is interchange lighting, "including ramps, mainlines, cross streets, gore areas"; the mainline between interchanges is not lit |
-//! | ramp | yes | 0.8 fc | table 205-1, freeway interchange lanes; "luminaires ... placed a maximum of 180 feet apart" |
-//! | trunk, primary, link | yes | 1.25 fc | table 205-4, major roads, 11 to 99 pedestrians an hour after dark |
-//! | secondary, tertiary | yes | 0.83 fc | table 205-4, collectors, the same |
-//! | street | yes | 0.42 fc | table 205-4, local roads, 10 pedestrians an hour or fewer |
-//! | service, track, cycleway, footway, path, railways | no | | lit, where at all, by the road beside them or the land's own light |
+//! | Class | Lumens per head | Feet per head | Mount (ft) |
+//! |---|---:|---:|---:|
+//! | Trunk, primary, link | 12,000 | 82.5 (165 per side) | 30 |
+//! | Secondary, tertiary | 10,000 | 205 | 30 |
+//! | Street | 6,000 | 350 | 25 |
 //!
-//! All of it in a white of 3,000 K: "Roadway lighting luminaires should
-//! have a correlated color temperature (CCT) of 3,000 kelvins" (section
-//! 2). The state's own highways are built to the manual; a city's
-//! streets to the city's standards, which are taken here to be the
-//! state's, with the same LED white (most Bay Area cities have
-//! replaced their sodium lamps with LEDs; which lamp any street has is
-//! not in any source read). That is a rule.
-//!
-//! # Heads
-//!
-//! How far apart the heads are, how high, how many lumens each, and on
-//! which side, are rules: a design that gives the manual's average on
-//! the road's usual width with a coefficient of utilisation of 0.4 (the
-//! share of a head's lumens that falls on the road), `Lighting::lumens`
-//! working the lumens out. Heads are full cutoff, the shape of
-//! `lights::fixture::roadway`. The 180 ft for ramps is the manual's.
+//! Ramps use Caltrans's *Traffic Operations Manual*, chapter 205 (2025),
+//! part 1, table 205-1: 0.8 foot-candles and a maximum spacing of 180 ft.
+//! The 7.3 m design width, 40 ft mount and 0.4 utilisation are assumptions.
+//! The default 3,000 K white is Caltrans's section 2. Motorways between
+//! interchanges and classes without a fixture schedule have no default heads.
+//! <https://dot.ca.gov/-/media/dot-media/programs/traffic-operations/documents/trafficops/202501-ch-205-part-1-roadway-lighting-a11y.pdf>.
 //!
 //! # A city's other light
 //!
@@ -43,8 +34,8 @@
 //! contribution of street lighting to satellite observations of
 //! nighttime light emissions from urban areas", Lighting Research &
 //! Technology 53, 189-211 (2021), dimmed Tucson's street lights and
-//! measured from space: the city's own street lights were 18% of what
-//! it sent up before midnight (95% interval 15 to 23%), 21% with others'
+//! estimated from satellite measurements that undimmed municipal lamps
+//! would account for 18% of emissions (95% interval 15 to 23%), 21% with others'
 //! street lights. So the rest of a city's light, from windows, car
 //! parks, signs and floodlights, is taken as `OTHER_TO_STREETS` times
 //! its street lights', and spread over the built-up land as the paver
@@ -60,6 +51,8 @@ pub const FOOT_CANDLE: f32 = 10.763_91;
 /// How a class of road is lit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lighting {
+    /// Luminous flux from one fixture, lm.
+    pub flux: f32,
     /// The average maintained illuminance on the road the design is for,
     /// lx.
     pub design: f32,
@@ -92,7 +85,7 @@ impl Lighting {
     /// The lumens of each head: what gives the design's average over
     /// the usual width, a head every `spacing` metres.
     pub fn lumens(&self) -> f32 {
-        self.design * self.spacing * self.width / UTILISATION
+        self.flux
     }
 
     /// The lumens that land on the ground for each metre of road, the
@@ -105,9 +98,10 @@ impl Lighting {
 /// How a class is lit, if it is, under a jurisdiction's rules.
 pub fn lighting(class: Class, jurisdiction: Jurisdiction) -> Option<Lighting> {
     let _ = jurisdiction;
-    let lit = |design_fc: f32, spacing: f32, staggered: bool, mount_ft: f32, width: f32| Lighting {
-        design: design_fc * FOOT_CANDLE,
-        spacing,
+    let lit = |flux: f32, spacing_ft: f32, staggered, mount_ft: f32, width| Lighting {
+        flux,
+        design: flux * UTILISATION / (spacing_ft * FOOT * width),
+        spacing: spacing_ft * FOOT,
         staggered,
         mount: mount_ft * FOOT,
         inset: 2.0,
@@ -115,10 +109,10 @@ pub fn lighting(class: Class, jurisdiction: Jurisdiction) -> Option<Lighting> {
         kelvin: 3000.0,
     };
     match class {
-        Class::Ramp => Some(lit(0.8, 180.0 * FOOT, false, 40.0, 7.3)),
-        Class::Trunk | Class::Primary | Class::Link => Some(lit(1.25, 30.0, true, 40.0, 22.0)),
-        Class::Secondary | Class::Tertiary => Some(lit(0.83, 45.0, true, 35.0, 14.0)),
-        Class::Street => Some(lit(0.42, 50.0, false, 30.0, 10.4)),
+        Class::Ramp => Some(lit(0.8 * FOOT_CANDLE * (180.0 * FOOT) * 7.3 / UTILISATION, 180.0, false, 40.0, 7.3)),
+        Class::Trunk | Class::Primary | Class::Link => Some(lit(12_000.0, 82.5, true, 30.0, 22.0)),
+        Class::Secondary | Class::Tertiary => Some(lit(10_000.0, 205.0, false, 30.0, 14.0)),
+        Class::Street => Some(lit(6_000.0, 350.0, false, 25.0, 10.4)),
         _ => None,
     }
 }

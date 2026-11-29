@@ -185,7 +185,7 @@ buildings(
     # Heights the map has wrong, each with its source.
     overrides = "overrides.json",
     # The land's light the windows send out at night.
-    roads_report = "//assets/roads:report",
+    road_light = "//assets/roads:calibration",
     osm = "@openstreetmap//:norcal",
     # Where the tests count buildings against the census.
     places = [

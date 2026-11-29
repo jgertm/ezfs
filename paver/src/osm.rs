@@ -22,6 +22,8 @@ pub struct Way {
     pub chain: u32,
     /// Whether it is lit by street lights: `land`.
     pub lit: bool,
+    /// Explicit OSM lighting takes precedence over the built-up-land fallback.
+    pub mapped_lit: Option<bool>,
 }
 
 /// What the file had.
@@ -40,6 +42,7 @@ pub struct Counts {
 
 /// A way as the first pass keeps it.
 struct Raw {
+    mapped_lit: Option<bool>,
     id: i64,
     nodes: Vec<i64>,
     described: Result<Described, Omitted>,
@@ -80,33 +83,61 @@ pub fn length(points: &[(f64, f64)]) -> f64 {
 /// Each compressed block is decoded once. Keep nodes and tagged ways in separate
 /// arrays until the references can be joined, including across PBF blocks.
 pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<(Vec<Way>, Vec<Way>, Counts, Vec<Outline>), String> {
-    let (taken,mut places) = mapfile::fold(path, || (Vec::new(),Vec::new()), |element,(out,nodes)| {
-        let way = match element {
-            Element::Node(n) => {nodes.push((n.id(),n.lat(),n.lon()));return;},
-            Element::DenseNode(n) => {nodes.push((n.id(),n.lat(),n.lon()));return;},
-            Element::Way(w) => w,
-            _ => return,
-        };
-        let tags: Vec<(&str, &str)> = way.tags().collect();
-        let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
-        if let Some(source) = crate::land::source(&tag) {
-            let nodes: Vec<i64> = way.refs().collect();
-            if nodes.len() >= 4 && nodes.first() == nodes.last() {
-                out.push(Taken::Outline(source, nodes));
+    let (taken, mut places) = mapfile::fold(
+        path,
+        || (Vec::new(), Vec::new()),
+        |element, (out, nodes)| {
+            let way = match element {
+                Element::Node(n) => {
+                    nodes.push((n.id(), n.lat(), n.lon()));
+                    return;
+                }
+                Element::DenseNode(n) => {
+                    nodes.push((n.id(), n.lat(), n.lon()));
+                    return;
+                }
+                Element::Way(w) => w,
+                _ => return,
+            };
+            let tags: Vec<(&str, &str)> = way.tags().collect();
+            let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+            if let Some(source) = crate::land::source(&tag) {
+                let nodes: Vec<i64> = way.refs().collect();
+                if nodes.len() >= 4 && nodes.first() == nodes.last() {
+                    out.push(Taken::Outline(source, nodes));
+                }
             }
-        }
-        let described = match rules::describe(&tag, jurisdiction) {
-            Ok(None) => return,
-            Ok(Some(described)) => Ok(described),
-            Err(why) => Err(why),
-        };
-        let span = (described == Err(Omitted::Bridge))
-            .then(|| rules::describe(&|key| if key == "bridge" { None } else { tag(key) }, jurisdiction).ok().flatten())
-            .flatten();
-        out.push(Taken::Road(Raw { id: way.id(), nodes: way.refs().collect(), described, span }));
-    }, |(mut ways,mut nodes),(mut w,mut n)|{
-        ways.append(&mut w);nodes.append(&mut n);(ways,nodes)
-    })?;
+            let described = match rules::describe(&tag, jurisdiction) {
+                Ok(None) => return,
+                Ok(Some(described)) => Ok(described),
+                Err(why) => Err(why),
+            };
+            let span = (described == Err(Omitted::Bridge))
+                .then(|| {
+                    rules::describe(&|key| if key == "bridge" { None } else { tag(key) }, jurisdiction)
+                        .ok()
+                        .flatten()
+                })
+                .flatten();
+            let mapped_lit = match tag("lit") {
+                Some("yes" | "24/7" | "automatic") => Some(true),
+                Some("no") => Some(false),
+                _ => None,
+            };
+            out.push(Taken::Road(Raw {
+                mapped_lit,
+                id: way.id(),
+                nodes: way.refs().collect(),
+                described,
+                span,
+            }));
+        },
+        |(mut ways, mut nodes), (mut w, mut n)| {
+            ways.append(&mut w);
+            nodes.append(&mut n);
+            (ways, nodes)
+        },
+    )?;
     laps::lap("reading the map: ways and nodes");
     let (mut raw, mut outlines) = (Vec::new(), Vec::new());
     for t in taken {
@@ -125,21 +156,24 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
     // Node IDs are sparse but cluster within each PBF block. Search the
     // occupied 64k-ID bucket instead of the whole regional coordinate array.
     let mut ranges = laps::ids::IdMap::default();
-    for (i,p) in places.iter().enumerate() {
-        ranges.entry(p.0 >> 16).or_insert(i..i+1).end=i+1;
+    for (i, p) in places.iter().enumerate() {
+        ranges.entry(p.0 >> 16).or_insert(i..i + 1).end = i + 1;
     }
-    let place = |id:i64| {
-        let slice=&places[ranges.get(&(id >> 16))?.clone()];
-        let i=slice.binary_search_by_key(&id,|p|p.0).ok()?;
-        Some((slice[i].1,slice[i].2))
+    let place = |id: i64| {
+        let slice = &places[ranges.get(&(id >> 16))?.clone()];
+        let i = slice.binary_search_by_key(&id, |p| p.0).ok()?;
+        Some((slice[i].1, slice[i].2))
     };
     // lay() uses the mean vertex position to decide which region owns
     // an outline. Avoid writing Northern California's other outlines.
     let outlines: Vec<Outline> = laps::parallel::map(&outlines, |_, (source, nodes)| {
-        let points:Vec<_>=nodes.iter().map(|&id|place(id)).collect::<Option<_>>()?;
-        let middle=crate::land::middle(&points);
-        region.in_blocks(middle).then_some(Outline {source:*source,points})
-    }).into_iter().flatten().collect();
+        let points: Vec<_> = nodes.iter().map(|&id| place(id)).collect::<Option<_>>()?;
+        let middle = crate::land::middle(&points);
+        region.in_blocks(middle).then_some(Outline { source: *source, points })
+    })
+    .into_iter()
+    .flatten()
+    .collect();
 
     let mut counts = Counts::default();
     let (mut ways, mut spans) = (Vec::new(), Vec::new());
@@ -158,7 +192,15 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
                 nodes.reverse();
                 points.reverse();
             }
-            Way { id: way.id, described, nodes, points, chain: 0, lit: false }
+            Way {
+                id: way.id,
+                described,
+                nodes,
+                points,
+                chain: 0,
+                lit: false,
+                mapped_lit: way.mapped_lit,
+            }
         };
         match way.described {
             Ok(described) => {

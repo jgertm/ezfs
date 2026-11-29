@@ -66,6 +66,7 @@ def _road_tiles_impl(ctx):
     maps = file("ways")
     outlines = file("outlines")
     land = file("land")
+    lit = file("lit")
     net = file("network")
     inventory = file("network.json")
     light = file("light.json")
@@ -113,8 +114,9 @@ def _road_tiles_impl(ctx):
         )
 
     action("map", [ctx.file.src], [maps, outlines], 16)
-    action("land", [outlines], [land], 8)
-    action("network", [maps, land] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries, [net, inventory] + ways.values(), 8)
+    calibration = [file(key(g) + ".calibration.json") for b in block_ids for g in fine[b]]
+    action("land", [outlines, maps], [land, lit] + calibration, 8)
+    action("network", [maps, lit] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries, [net, inventory] + ways.values(), 8)
     for g in groups:
         action("cut", [ways[g]], [ids[g], lines[g]], 2, g)
     action("light", [net, land] + ids.values(), [light] + glows.values(), 8)
@@ -163,6 +165,7 @@ def _road_tiles_impl(ctx):
         OutputGroupInfo(
             index = depset([index]),
             tiles = depset(dirs),
+            calibration = depset(calibration),
             packed = depset(parts.values() + page_tars.values()),
             report = depset([report]),
         ),

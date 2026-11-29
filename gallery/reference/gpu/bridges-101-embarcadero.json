@@ -9,10 +9,10 @@
   "height": 720,
   "triangles": 2247698,
   "draw_calls": 206,
-  "memory_mib": 298,
+  "memory_mib": 299,
   "bytes_written": 157861896,
   "overdraw": 1.255,
-  "fragment_operations": 3380397624,
+  "fragment_operations": 3380795756,
   "shadow_triangles": 226270,
   "shadow_draw_calls": 9,
   "passes": [
@@ -274,7 +274,7 @@
       "operations": 3969,
       "texture_reads": 25,
       "coverage": 0.432,
-      "work": 5522.0,
+      "work": 5523.0,
       "triangles": 1215872
     },
     {

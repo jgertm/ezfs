@@ -198,16 +198,49 @@ fn run(cli: Cli) -> Result<(), String> {
         }
         Phase::Land => {
             let outlines: Vec<osm::Outline> = load(&path("outlines"))?;
-            store(&path("land"), &land::lay(&outlines, &region, cli.leaf))
+            let mut land = land::lay(&outlines, &region, cli.leaf);
+            drop(outlines);
+            let (ways, bridges, _, _): (Vec<osm::Way>, Vec<osm::Way>, osm::Counts, i64) =
+                load(&path("ways"))?;
+            let classify = |list: &[osm::Way]| {
+                laps::parallel::map(list, |_, way| {
+                    road::lighting::lighting(way.described.class, jurisdiction).is_some()
+                        && land.lit(way)
+                })
+            };
+            let mut flags = classify(&ways);
+            flags.extend(classify(&bridges));
+            let rates = land.illuminate(&ways, &bridges, &flags, jurisdiction);
+            store(&path("lit"), &flags)?;
+            for g in groups.iter().filter(|g| g.level == cli.partition_level) {
+                let values = g
+                    .descendants(cli.leaf)
+                    .map(|id| rates.get(&id).copied().unwrap_or(0.))
+                    .collect::<Vec<_>>();
+                let record =
+                    serde_json::json!({"level":cli.leaf,"block":[g.level,g.x,g.y],"rates":values});
+                write(
+                    &path(&format!("{}.calibration.json", key(*g))),
+                    &serde_json::to_vec(&record).map_err(|e| e.to_string())?,
+                )?;
+            }
+            store(&path("land"), &land)
         }
         Phase::Network => {
-            let (mut ways, spans, mut counts, snapshot): (
+            let (ways, spans, mut counts, snapshot): (
                 Vec<osm::Way>,
                 Vec<osm::Way>,
                 osm::Counts,
                 i64,
             ) = load(&path("ways"))?;
-            let land = load::<land::Land>(&path("land"))?;
+            let flags: Vec<bool> = load(&path("lit"))?;
+            let (mut ways, mut spans) = (ways, spans);
+            if flags.len() != ways.len() + spans.len() {
+                return Err("road light flags do not match the mapped ways".into());
+            }
+            for (way, lit) in ways.iter_mut().chain(&mut spans).zip(flags) {
+                way.lit = lit;
+            }
             let bridges = cli
                 .bridge
                 .iter()
@@ -239,18 +272,6 @@ fn run(cli: Cli) -> Result<(), String> {
             laps::lap("the bridges joined");
             network::chain(&mut ways);
             laps::lap("the ways chained");
-            // Which ways are lit: those of a lit class through built-up land.
-
-            laps::lap("the land laid");
-            let lit = laps::parallel::map(&ways, |_, way| {
-                road::lighting::lighting(way.described.class, jurisdiction).is_some()
-                    && land.lit(way)
-            });
-            for (way, lit) in ways.iter_mut().zip(lit) {
-                way.lit = lit;
-            }
-            laps::lap("the lit ways found");
-
             for way in &mut ways {
                 way.nodes.clear();
             }

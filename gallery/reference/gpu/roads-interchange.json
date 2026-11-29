@@ -12,7 +12,7 @@
   "memory_mib": 235,
   "bytes_written": 157861896,
   "overdraw": 1.085,
-  "fragment_operations": 4662202220,
+  "fragment_operations": 4662890655,
   "shadow_triangles": 73818,
   "shadow_draw_calls": 7,
   "passes": [
@@ -272,7 +272,7 @@
       "operations": 3969,
       "texture_reads": 25,
       "coverage": 0.747,
-      "work": 5324.0,
+      "work": 5325.0,
       "triangles": 834560
     },
     {

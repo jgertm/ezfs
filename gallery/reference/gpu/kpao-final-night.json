@@ -11,8 +11,8 @@
   "draw_calls": 226,
   "memory_mib": 281,
   "bytes_written": 157861896,
-  "overdraw": 1.267,
-  "fragment_operations": 3187485548,
+  "overdraw": 1.347,
+  "fragment_operations": 3187348229,
   "shadow_triangles": 98918,
   "shadow_draw_calls": 8,
   "passes": [
@@ -271,7 +271,7 @@
       "operations": 3969,
       "texture_reads": 25,
       "coverage": 0.561,
-      "work": 4692.0,
+      "work": 4683.0,
       "triangles": 1373760
     },
     {
@@ -280,7 +280,7 @@
       "operations": 3011,
       "texture_reads": 12,
       "coverage": 0.036,
-      "work": 3529.0,
+      "work": 3554.0,
       "triangles": 72101
     },
     {
@@ -323,7 +323,7 @@
       "pass": "scene",
       "operations": 50,
       "texture_reads": 0,
-      "coverage": 0.142,
+      "coverage": 0.222,
       "work": 50.0,
       "triangles": 18884
     },

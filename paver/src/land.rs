@@ -14,16 +14,16 @@
 //! Land is built up where that share, averaged over the cell and its
 //! eight neighbours (115 m square), is at least `BUILT_UP`. A way is lit
 //! where at least half of it runs over built-up land and its class is
-//! lit (`road::lighting`). The threshold is a rule: a suburb of houses
+//! lit (`road::lighting`), unless the way itself specifies `lit`. The threshold is a rule: a suburb of houses
 //! on lots of a sixth of an acre has buildings over 15 to 30% of its
 //! ground, farmland and parks under 2%.
 //!
 //! **Light.** Each source is weighted by what it is (`weight`, rules:
 //! a shop's or an office's floor sends up more than a house's, a lit car
 //! park more than a house's roof), and the weights are scaled so that
-//! the region's light other than its street lights' is
+//! each road contributes to buildings and land in its own neighbourhood at
 //! `road::lighting::OTHER_TO_STREETS` times what its street lights
-//! send up (Kyba et al. 2021): the lumens the lit roads' heads shed,
+//! send up (Kyba et al. 2021): the lumens its heads shed,
 //! times `road::lighting::GROUND_REFLECTANCE`.
 //!
 //! A tile's grid also holds the street lights of classes too fine to be
@@ -130,9 +130,9 @@ fn measure(points: &[(f64, f64)]) -> (f64, (f64, f64)) {
     (area, middle(points))
 }
 
-pub fn middle(points:&[(f64,f64)]) -> (f64,f64) {
-    let n=points.len().max(1) as f64;
-    points.iter().fold((0.0,0.0), |s,p| (s.0+p.0/n,s.1+p.1/n))
+pub fn middle(points: &[(f64, f64)]) -> (f64, f64) {
+    let n = points.len().max(1) as f64;
+    points.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n))
 }
 
 fn inside(points: &[(f64, f64)], lat: f64, lon: f64) -> bool {
@@ -276,6 +276,7 @@ impl Land {
     /// Whether a way runs through built-up land for at least half its
     /// length, judged every 20 m.
     pub fn lit(&self, way: &Way) -> bool {
+        if let Some(lit) = way.mapped_lit { return lit; }
         let (mut on, mut all) = (0usize, 0usize);
         for pair in way.points.windows(2) {
             let m = metres_per_degree(pair[0].0);
@@ -292,6 +293,73 @@ impl Land {
     }
 }
 
+/// Estimate the non-street light attributable to each mapped road from its
+/// own length and fixture schedule, before any modelled deck clips it. A
+/// road contributes only to its own neighbourhood. Allocate the flux to
+/// mapped emitters in the same finest tile and the eight next to it, with
+/// a separable tent (1,2,1). This finite support and smooth overlap are
+/// modelling choices. Summing the allocations conserves the estimated
+/// lumens even beside water or the edge of a survey.
+impl Land {
+    pub fn illuminate(&mut self, ways: &[Way], bridges: &[Way], flags: &[bool], jurisdiction: Jurisdiction) -> BTreeMap<TileId, f64> {
+        assert_eq!(flags.len(), ways.len() + bridges.len());
+        let mut energy = BTreeMap::<TileId, f64>::new();
+        for (way, &lit) in ways.iter().chain(bridges).zip(flags) {
+            let Some(head) = lighting(way.described.class, jurisdiction) else { continue };
+            if !lit {
+                continue;
+            }
+            for segment in way.points.windows(2) {
+                let m = metres_per_degree((segment[0].0 + segment[1].0) * 0.5);
+                let delta = (segment[1].0 - segment[0].0, segment[1].1 - segment[0].1);
+                let length = (delta.0 * m[1]).hypot(delta.1 * m[0]);
+                // Sample at most a quarter leaf cell apart in either axis.
+                let count = (4. * delta.0.abs().max(delta.1.abs()) / TileId::size_at(self.leaf)).ceil().max(1.) as usize;
+                let flux = length * head.lumens_per_metre() as f64 * GROUND_REFLECTANCE as f64 * OTHER_TO_STREETS as f64 / count as f64;
+                for i in 0..count {
+                    let t = (i as f64 + 0.5) / count as f64;
+                    let id = TileId::containing(self.leaf, segment[0].0 + t * delta.0, segment[0].1 + t * delta.1);
+                    *energy.entry(id).or_default() += flux;
+                }
+            }
+        }
+        let weights: BTreeMap<_, f64> = self.light.iter().map(|(&id, cells)| (id, cells.iter().map(|&w| f64::from(w)).sum())).collect();
+        let mut rates = BTreeMap::<TileId, f64>::new();
+        for (id, flux) in energy {
+            let mut neighbours = Vec::with_capacity(9);
+            let mut total = 0.;
+            for dy in -1i32..=1 {
+                for dx in -1i32..=1 {
+                    let Some(y) = id.y.checked_add_signed(dy).filter(|&y| y < (1u32 << id.level)) else {
+                        continue;
+                    };
+                    let x = (i64::from(id.x) + i64::from(dx)).rem_euclid(2i64 << id.level) as u32;
+                    let target = TileId { level: id.level, x, y };
+                    if let Some(&w) = weights.get(&target) {
+                        let k = f64::from((2 - dx.abs()) * (2 - dy.abs()));
+                        total += w * k;
+                        neighbours.push((target, k));
+                    }
+                }
+            }
+            if total > 0. {
+                for (target, k) in neighbours {
+                    *rates.entry(target).or_default() += flux * k / total;
+                }
+            }
+        }
+        for grid in [&mut self.light, &mut self.buildings] {
+            for (id, cells) in grid.iter_mut() {
+                let rate = rates.get(id).copied().unwrap_or(0.);
+                for w in cells {
+                    *w = (f64::from(*w) * rate) as f32;
+                }
+            }
+        }
+        rates
+    }
+}
+
 /// What the light of the land came to, for the report.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub struct Totals {
@@ -299,10 +367,8 @@ pub struct Totals {
     /// the ground sends up.
     pub street_lumens: f64,
     pub street_up: f64,
-    /// Lumens the rest of the land sends up, and the exitance a unit of
-    /// weight comes to, lm/m².
+    /// Estimated upward lumens allocated to mapped emitters near the roads.
     pub other_up: f64,
-    pub per_weight: f64,
     pub lit_ways: usize,
 }
 
@@ -310,7 +376,7 @@ pub struct Totals {
 /// drawn, their `lit` set.
 pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut std::collections::BTreeMap<TileId, RoadTile>) -> Totals {
     let mut totals = Totals::default();
-    // The street lights' lumens, for the calibration, and for each level
+    // The street lights' lumens for the report and, for each level,
     // those of the classes too fine for it.
     let levels: Vec<u8> = {
         let mut l: Vec<u8> = tiles.keys().map(|id| id.level).collect();
@@ -358,9 +424,7 @@ pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut s
     });
     let streets: HashMap<TileId, Vec<f32>> = by_level.into_iter().flatten().collect();
     totals.street_up = totals.street_lumens * GROUND_REFLECTANCE as f64;
-    let weighted: f64 = land.light.values().flatten().map(|&w| w as f64).sum();
-    totals.per_weight = if weighted > 0.0 { OTHER_TO_STREETS as f64 * totals.street_up / weighted } else { 0.0 };
-    totals.other_up = totals.per_weight * weighted;
+    totals.other_up = land.light.values().flatten().map(|&lm|f64::from(lm)).sum();
 
     // The other light: exitance at the finest level, then each level
     // above the mean of the four below.
@@ -370,7 +434,7 @@ pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut s
         let finest: Vec<(&TileId, &Vec<f32>)> = weights.iter().collect();
         let exitances = laps::parallel::map(&finest, |_, &(id, cells)| {
             let areas: Vec<f64> = (0..GLOW).map(|row| cell_area(*id, id.south() + (row as f64 + 0.5) / GLOW as f64 * id.size())).collect();
-            cells.iter().enumerate().map(|(n, w)| (*w as f64 * totals.per_weight / areas[n / GLOW]) as f32).collect::<Vec<f32>>()
+            cells.iter().enumerate().map(|(n, w)| (*w as f64 / areas[n / GLOW]) as f32).collect::<Vec<f32>>()
         });
         let mut other: HashMap<TileId, Vec<f32>> = finest.iter().map(|(id, _)| **id).zip(exitances).collect();
         for level in (levels[0]..land.leaf).rev() {
@@ -410,6 +474,54 @@ pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_road_only_funds_nearby_emitters() {
+        let near = TileId::containing(13, 37.4, -122.1);
+        let far = TileId { x: near.x + 12, ..near };
+        let fixture = |id: TileId, way_id| {
+            let (lat, lon) = (id.south() + id.size() * 0.5, id.west() + id.size() * 0.5);
+            let described = road::rules::describe(&|key| (key == "highway").then_some("residential"), Jurisdiction::UsCa)
+                .unwrap()
+                .unwrap();
+            Way {
+                id: way_id,
+                described,
+                nodes: vec![way_id, way_id + 1],
+                points: vec![(lat, lon), (lat, lon + 0.001)],
+                chain: 0,
+                lit: true,
+                mapped_lit: Some(true),
+            }
+        };
+        let measure = |ways: &[Way]| {
+            let grid = BTreeMap::from([(near, vec![10.]), (far, vec![10.])]);
+            let mut land = Land {
+                leaf: 13,
+                light: grid.clone(),
+                buildings: grid,
+                up: BTreeMap::new(),
+            };
+            assert!(land.lit(&ways[0]));
+            let mut unlit = ways[0].clone();
+            unlit.mapped_lit = Some(false);
+            assert!(!land.lit(&unlit));
+            let rates = land.illuminate(ways, &[], &vec![true; ways.len()], Jurisdiction::UsCa);
+            assert_eq!(land.light, land.buildings);
+            rates
+        };
+        let near_way = fixture(near, 1);
+        let expected = crate::osm::length(&near_way.points)
+            * f64::from(lighting(road::Class::Street, Jurisdiction::UsCa).unwrap().lumens_per_metre())
+            * f64::from(GROUND_REFLECTANCE)
+            * f64::from(OTHER_TO_STREETS);
+        let one = measure(std::slice::from_ref(&near_way));
+        assert!((one[&near] * 10. - expected).abs() < 1e-6);
+        assert!(!one.contains_key(&far));
+        let both = measure(&[near_way, fixture(far, 3)]);
+        assert_eq!(one[&near], both[&near]);
+        assert!(both[&far] > 0.);
+    }
 
     #[test]
     fn an_outline_has_its_area() {

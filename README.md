@@ -1423,7 +1423,8 @@ byte, at 4, 8, 16 and 40 threads, and before and after the change.
 A test that tells Bazel it takes N cores (`tags = ["cpu:N"]`) gives its
 pool as many: `env = {"FLIGHTSIM_THREADS": "N"}`.
 
-The build's actions do not declare their cores. Tried on 2026-11-28
+The regional block jobs for roads and buildings declare their cores.
+The older regional actions run on the shared pool. Tried on 2026-11-28
 with each step's number from how it scales alone, an uncached regional
 rebuild took 191 s, against 179 s with every tool on every core and 182
 s with this pool and nothing declared. The rebuild is as long as its
@@ -3323,17 +3324,16 @@ hidden in the code: the module named says the same.
   of the night's cap on the brightest. The landing light on a landmark
   is counted among the brightest, being rare.
 - **Night** (Night, below):
-  - *Where the lights come from.* Street lights are by rule from the
-    class of road and whether the land is built up, not from any
-    inventory of poles; every city is taken to light its streets to
-    Caltrans's levels, in Caltrans's 3,000 K LED white, though some
-    still have sodium lamps or light less. Which land is built up is a
-    rule on the map's buildings. The land's other light is spread over
-    buildings, car parks and commercial land by weights that are rules,
-    and its total is Tucson's share (Kyba et al. 2021), not measured
-    here: no satellite radiance (VIIRS) is in the build, only a test
-    against published values (Night, "Against the satellite"), which
-    the suburbs pass at about twice the benchmark. It is all
+  - *Where the lights come from.* Mapped `lit` tags establish whether a road of a
+    supported class has lamps. Elsewhere the build uses the buildings
+    around the way and a fixture schedule for its class. Municipal heads
+    use the midpoints in Albany's street-lighting evaluation, ramps use
+    Caltrans's interchange design, and all heads share Caltrans's 3,000 K
+    white. Each lit way contributes light to nearby mapped buildings,
+    parking and commercial land. Their relative weights and Tucson's
+    estimated ratio of other light to street light are estimates for places
+    without local inventories. The independent VIIRS test checks the
+    resulting radiance of five suburbs and downtown San José. It is all
     one white, and all of it Lambertian light from the ground: a
     building's walls and windows, and light sent up directly by
     fixtures that are not full cutoff, are not modelled, and nor are
@@ -5881,17 +5881,21 @@ does not hide it, and is tested against depth without writing it.
   and the landmarks they shine on (`spot_light`, common.wgsl).
 
 **Street lights** (`road/src/lighting.rs`, `render/shaders/roads.wgsl`).
-A road is lit where it runs through built-up land, by its class, to
-the average illuminance of Caltrans's Traffic Operations Manual,
-chapter 205 (2025): ramps 0.8 fc with heads 180 ft apart, major roads
-1.25, collectors 0.83, local streets 0.42; freeways only at their
-interchanges, which is their ramps; nothing else. The heads are full
-cutoff, in 3,000 K, their spacing, height and lumens rules that give
-those averages: a local street's heads are 5,900 lm every 50 m, a
-primary road's 22,000 lm every 30 m, staggered (the San Diego Street
-Design Manual, 2017, chapter 4, has 6,500 lm heads at intersections
-and staggered ones 300 ft apart between); the primary road's average
-is 13 lx, about 0.4 cd/m² on asphalt.
+The build reads each original way's `lit=yes`, `24/7`, `automatic` or
+`no` for classes with a fixture schedule. Otherwise the presence of
+buildings along the way determines whether it is lit. Municipal design
+values are the midpoints of the published ranges for the corresponding
+road class. An arterial has 12,000 lm heads with 165 ft between heads on
+each side, modelled as alternate sides every 82.5 ft. Collectors have
+10,000 lm heads every 205 ft and residential streets 6,000 lm every
+350 ft on one side. These are fallback designs for the supported US
+jurisdictions. [City of Albany, street lighting evaluation, pp. 22–24](https://www.albanyca.gov/files/assets/city/v/1/public-works/documents/albany-streetlighting-guidelines.pdf).
+
+Ramps use a 0.8 foot-candle design and 180 ft spacing. The assumed
+7.3 m width and 40% utilisation determine the head's lumens. The heads
+are full cutoff and share a 3,000 K white. [Caltrans, Traffic Operations
+Manual, chapter 205, part 1](https://dot.ca.gov/-/media/dot-media/programs/traffic-operations/documents/trafficops/202501-ch-205-part-1-roadway-lighting-a11y.pdf).
+
 The terrain's shader works out, for every pixel near a lit road, the
 illuminance of the heads along it, each head belonging to one
 segment, pool by pool, lit on whatever is there. Where a pixel is long
@@ -5903,8 +5907,7 @@ roads' heads over its cells: a few percent of a pool's luminance, not
 the pool. And that mean is seen as points, not as an even band: from
 afar a lit road is a chain of heads and pools, so its light, sent up
 off ground of reflectance 0.1, is drawn with the land's points
-(below). 188,139 ways are lit, shedding
-7.1 billion lumens. They come on below 1.5 foot-candles on a surface
+(below). The report counts the lit ways and their lumens. They come on below 1.5 foot-candles on a surface
 facing north, a rule.
 
 **The land's light** (`paver/src/land.rs`). Kyba et al. (2021) measured
@@ -5913,9 +5916,16 @@ it sends up. The rest, from windows, car parks, signs, is spread over
 the map's buildings, car parks and commercial land, weighted by kind
 per square metre: shops, offices, hotels and hospitals 1, industry
 0.6, schools and the like 0.3, flats 0.1, houses 0.03, garages and
-sheds 0.01, other buildings 0.05, car parks 1, commercial land 0.3, and scaled so that it is
-0.82/0.18 of what the street lights send back up off ground of
-reflectance 0.1. Each tile of roads carries a 64 by 64 grid of it, and
+sheds 0.01, other buildings 0.05, car parks 1 and commercial land 0.3.
+Each original mapped road supplies its local share. Its length times
+head lumens divided by spacing gives its emitted lumens. Modelled ground
+reflectance of 0.1 and the observed ratio 82/18 give an estimate of the
+other light nearby. This is distributed among mapped emitters in the
+same level-13 tile and its eight neighbours, with a separable 1, 2, 1
+weight along each axis. Where all nine tiles lack emitters there is no
+other light to draw. Each building block reads only its own light rates.
+Trimming a bridge approach subsequently changes the road and its own
+lamps where it meets the deck. It leaves the neighbourhood estimates intact. Each tile of roads carries a 64 by 64 grid of it, and
 of the street lights of classes too fine for the tile, so a coarse
 tile is as bright as its finer ones together. It is drawn as points,
 not as a glow: each cell of the noise lattice the ground passes
@@ -5937,10 +5947,9 @@ times 0.8 for the air, over a 750 m pixel. Tondelli et al. (2026) put
 suburbs at 20 to 30 nW/cm²/sr and dense city centres above 50. The
 test holds suburbs (Crescent Park, Midtown Palo Alto, Los Altos,
 Waverly Park, Willow Glen) to 10 to 60 and downtown San José to 25 to
-200; they come out near 50 and 167. Suburbs are 1.7 to 2 times the
-benchmark: VIIRS passes at half past one in the morning, when some of
-the light is off, and Tucson's share of light that was not its
-streets' was measured before midnight.
+200. The five suburbs average 40.4 and downtown San José measures 108.9
+in the model. The satellite and the estimate represent different hours: VIIRS passes at half past one in the morning, when some of
+the light is off, and the Tucson estimate used here represents undimmed municipal lamps.
 
 **The sky's glow and the eye.** The page makes a glow field around the
 camera from the tiles of roads of one level, 9, whose grids of the

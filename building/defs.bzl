@@ -107,8 +107,10 @@ def _buildings_impl(ctx):
     env = {"FLIGHTSIM_THREADS": str(threads)} if threads else {}
     cores = _CORES[threads] if threads else None
     dirs, nodes, reports, settled_all = [], [], [], []
+    light = {f.basename: f for f in ctx.files.road_light}
     for block, mine, landmarks_of in zip(blocks, footprints, theirs):
         b = _block_name(block)
+        road_light = light[b + ".calibration.json"]
         settled = ctx.actions.declare_file("{}_work/{}.buildings".format(name, b))
         report = ctx.actions.declare_file("{}_work/{}.heights.json".format(name, b))
         args = ctx.actions.args()
@@ -164,11 +166,11 @@ def _buildings_impl(ctx):
                 args.add("--items", files.items)
                 args.add("--nodes", files.nodes)
                 args.add("--report", files.report)
-                args.add("--roads-report", ctx.file.roads_report)
+                args.add("--road-light", road_light)
                 ctx.actions.run(
                     executable = ctx.executable._modeller,
                     arguments = [args],
-                    inputs = [settled, ctx.file.roads_report],
+                    inputs = [settled, road_light],
                     outputs = [files.out, files.items, files.nodes, files.report],
                     env = env,
                     resource_set = cores,
@@ -193,11 +195,11 @@ def _buildings_impl(ctx):
         args.add("--prefix", prefix)
         args.add("--nodes", node)
         args.add("--report", made)
-        args.add("--roads-report", ctx.file.roads_report)
+        args.add("--road-light", road_light)
         ctx.actions.run(
             executable = ctx.executable._modeller,
             arguments = [args],
-            inputs = [settled, ctx.file.roads_report] + [f for q in quarters for f in [q.items, q.nodes, q.report]],
+            inputs = [settled, road_light] + [f for q in quarters for f in [q.items, q.nodes, q.report]],
             outputs = [out, node, made],
             mnemonic = "BuildingTop",
             progress_message = "Making the tile of the buildings of %{label} of " + block,
@@ -251,7 +253,7 @@ the steps hand each other (`building::record`), the runways and the places, for 
         "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "lidar": attr.label_list(allow_files = [".laz", ".las"], doc = "Surveys' files in NAD 83(2011): NOAA's, UTM, classifying buildings, and USGS's point clouds, Web Mercator, leaving them unassigned (surveyor/src/lidar.rs)."),
         "root": attr.string(default = "buildings.json"),
-        "roads_report": attr.label(mandatory = True, allow_single_file = [".json"], doc = "The roads' report (`road_tiles`): the lumens of the land's light a unit of weight comes to."),
+        "road_light": attr.label(mandatory = True, doc = "The local lighting rates of each block, from road_tiles."),
         "places": attr.string_list(doc = "Cities, by their names in the map, whose bounds the tests count buildings in (`places.json`)."),
         "threads": attr.int(default = 0, values = [0, 1, 2, 4, 8], doc = "The threads of each block's actions, and the cores they declare; 0 for every core, undeclared."),
         "_surveyor": attr.label(default = "//surveyor:surveyor_buildings", executable = True, cfg = "exec"),
