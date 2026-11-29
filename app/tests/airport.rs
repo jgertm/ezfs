@@ -2,7 +2,7 @@
 //! the page's address, and in the airport menu (I), typed or with a
 //! runway picked; kept across a reload; and set as a scene of the page
 //! loaded. At each the aircraft stands on the runway's centreline, 30 m
-//! past its threshold, displaced or not, pointing down it, on its
+//! from its end, displaced threshold or not, pointing down it, on its
 //! parking brake. Its place is held to the runway's ends in the index
 //! the page fetches (`assets/airports/airports.json`), worked out here
 //! on the ellipsoid, not by the page's own `session::airport::Site`.
@@ -29,7 +29,7 @@ const WINDOW: (u32, u32) = (1280, 800);
 const A: f64 = 6_378_137.0;
 const E2: f64 = 6.694_379_990_14e-3;
 
-/// How far past the threshold a flight starts, m.
+/// How far down the runway from its end a flight starts, m.
 const DOWN_THE_RUNWAY: f64 = 30.0;
 
 fn index() -> Index {
@@ -76,7 +76,9 @@ fn assert_at(chrome: &mut Chrome, code: &str, runway: &str, when: &str) -> io::R
     let right = e * along_n - n * along_e;
     let heading = along_e.atan2(along_n).to_degrees();
     let off = (shown["heading"].as_f64().unwrap_or(f64::NAN) - heading + 540.0).rem_euclid(360.0) - 180.0;
-    let expected = end.displaced + DOWN_THE_RUNWAY;
+    // From the end, not a displaced threshold: a take-off may use the
+    // pavement before one.
+    let expected = DOWN_THE_RUNWAY;
     assert!(right.abs() < 1.0, "{when}: {right:.2} m right of the centreline ({shown})");
     assert!((down - expected).abs() < 1.0, "{when}: {down:.2} m down the runway, not {expected:.2} ({shown})");
     assert!(off.abs() < 0.5, "{when}: pointing {off:.2}° off the runway ({shown})");
@@ -148,8 +150,9 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     assert_eq!(menu(chrome)?, "");
     assert_at(chrome, "KSQL", "30", "typed KSQL")?;
 
-    // A runway picked: Half Moon Bay's 12, whose threshold is displaced
-    // 229 m, downwind.
+    // A runway picked: Half Moon Bay's 12, downwind, whose threshold is
+    // displaced 229 m: the flight starts at the pavement's end all the
+    // same.
     type_code(chrome, "KHAF")?;
     found(chrome, "HALF MOON BAY")?;
     click(chrome, "#menu button[data-end='12']")?;

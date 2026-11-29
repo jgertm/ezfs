@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | `airport` | the airport, by its four-letter location indicator, of any case: one of the index of airports (`session::index`), which the page then fetches | Palo Alto, `KPAO`, from its own file |
 //! | `runway` | the end of the airport's runway to start from, as `31` or `28R` | at Palo Alto with no `airport`, 31; otherwise the end most into the wind (`session::airport::Airport::into_wind`) |
-//! | `lat`, `lon` | position, degrees | the runway, `DOWN_THE_RUNWAY` past its threshold |
+//! | `lat`, `lon` | position, degrees | the runway, `DOWN_THE_RUNWAY` from its end |
 //! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
 //! | `heading` | true heading, degrees | the runway's |
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |

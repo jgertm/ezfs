@@ -157,8 +157,9 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   runway's, so that a calm takes the longest runway from its first end
   (`session::airport::Airport::into_wind`). Clicking an end, or Apply
   (Enter) for the marked one, starts the flight there as the page
-  starts one at Palo Alto: on the centreline 30 m past the threshold,
-  past a displaced threshold if the end has one, pointing down the
+  starts one at Palo Alto: on the centreline 30 m from the runway's
+  end, before any displaced threshold (which is displaced for landing;
+  a take-off may use the pavement before it), pointing down the
   runway, on the parking brake, in the same weather and time, with the
   same aircraft and loading. A code that is no airport's says
   "unknown" beside the field, one that is not four letters "4 letters",
@@ -2391,10 +2392,6 @@ Within 5% in luminance and 0.002 in u'v'.
   Virgin Islands GEOID18's own grid of them, and the airports of other
   countries in the data say nothing of their datums; until each is
   converted, they are left out, not placed in the wrong one.
-- A flight starts past a displaced threshold, as it starts past a
-  threshold (`session::airport::Site::start`), though a take-off may
-  usually use the pavement before it: at San José that leaves 30R
-  773 m short of its full length.
 - At NVIDIA the survey resolves patches of glass, including some that merge or
   split at the 0.6 m sampling interval. The structural grid sets the scale of
   the roof facets. Panel seams, the side glazing and occupied office bays are

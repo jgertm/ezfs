@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn a_flight_starts_past_the_threshold_displaced_or_not() {
+    fn a_flight_starts_at_the_end_whatever_its_displaced_threshold() {
         let airport = sfo().airport();
         for (id, displaced) in [("28R", 150.0), ("10L", 0.0)] {
             let site = airport.takeoff(id).unwrap();
@@ -201,7 +201,7 @@ mod tests {
             let start = site.start();
             let end = airport.takeoff(id).map(|s| s.on_centreline(-s.length / 2.0)).unwrap();
             let apart = sim::geodesy::to_ecef(start).distance(sim::geodesy::to_ecef(end));
-            assert!((apart - (displaced + airport::DOWN_THE_RUNWAY)).abs() < 1e-3, "{id}: {apart} m from the end");
+            assert!((apart - airport::DOWN_THE_RUNWAY).abs() < 1e-3, "{id}: {apart} m from the end");
         }
         assert!(airport.takeoff("28C").is_none());
         assert_eq!(airport.site("28C").map(|s| s.heading), airport.takeoff("01L").map(|s| s.heading));

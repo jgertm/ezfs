@@ -69,11 +69,13 @@ pub struct Site {
     pub width: f64,
     /// How far the landing threshold of the end taken off from is from
     /// that end, m: the length of its displaced threshold, or nothing.
+    /// For landing (and its paint): a take-off may use the pavement
+    /// before it, and starts at the end.
     pub displaced: f64,
 }
 
-/// How far down the runway from its threshold a flight starts, m: the
-/// whole aircraft on the pavement, its tail clear of the threshold.
+/// How far down the runway from its end a flight starts, m: the whole
+/// aircraft on the pavement, its tail clear of the end.
 pub const DOWN_THE_RUNWAY: f64 = 30.0;
 
 /// How much less headwind than the most an end may have, m/s, and still
@@ -146,10 +148,11 @@ impl Airport {
 }
 
 impl Site {
-    /// Where a flight starts: on the centreline, `DOWN_THE_RUNWAY` past
-    /// the threshold of the end taken off from, displaced or not.
+    /// Where a flight starts: on the centreline, `DOWN_THE_RUNWAY` from
+    /// the end taken off from. Not from a displaced threshold, which is
+    /// displaced for landing: a take-off may use the pavement before it.
     pub fn start(&self) -> Geodetic {
-        self.on_centreline(DOWN_THE_RUNWAY + self.displaced - self.length / 2.0)
+        self.on_centreline(DOWN_THE_RUNWAY - self.length / 2.0)
     }
 
     /// Latitude and longitude of the point `along` metres down the runway
