@@ -443,15 +443,26 @@ fn run(command: Command) -> Result<(), String> {
                 },
             )?;
             // What it lays on the ground, at each level, on the ground
-            // the page draws.
-            let pavings = match leaf_level {
-                Some(leaf) => lay(&paved, &terrain, leaf, &tolerances, &pavement_out, pavement_path)?,
-                None => vec![None; tolerances.len()],
-            };
+            // the page draws; and, on a thread of its own meanwhile, what
+            // stands on it at each level, which does not depend on that.
+            let (pavings, models) = std::thread::scope(|scope| -> Result<_, String> {
+                let models = scope.spawn(|| {
+                    tolerances
+                        .iter()
+                        .map(|&tolerance| Ok(landmark::occlusion::bake(&aerodrome::model(&airport, &made, tolerance)?)))
+                        .collect::<Result<Vec<_>, String>>()
+                });
+                let pavings = match leaf_level {
+                    Some(leaf) => lay(&paved, &terrain, leaf, &tolerances, &pavement_out, pavement_path)?,
+                    None => vec![None; tolerances.len()],
+                };
+                let models = models.join().expect("modelling the airport")?;
+                Ok((pavings, models))
+            })?;
+            laps::lap("the airport modelled");
             let mut levels = Vec::new();
             let mut finest = None;
-            for (((&tolerance, out), path), paving) in tolerances.iter().zip(&out).zip(path).zip(pavings) {
-                let model = landmark::occlusion::bake(&aerodrome::model(&airport, &made, tolerance)?);
+            for ((((&tolerance, out), path), paving), model) in tolerances.iter().zip(&out).zip(path).zip(pavings).zip(models) {
                 let bytes = model.encode();
                 fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
                 let mesh = model.mesh();

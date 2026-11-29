@@ -821,6 +821,7 @@ impl PavedIndex {
 }
 
 /// A piece of pavement or paint in one triangle of the lattice.
+#[derive(Clone)]
 struct Piece {
     cell: Cell,
     points: Vec<Point>,
@@ -895,6 +896,9 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
         first
     };
     let triangulations = Triangulations::default();
+    // The last level cut at the finest lattice, as cut, for a level that
+    // is the same one (`same_as_finer`).
+    let mut finest_cut: Option<Vec<Piece>> = None;
     for (k, &tolerance) in tolerances.iter().enumerate() {
         // A level no coarser lattice than the finest holds to half its
         // tolerance is the finer level itself, outline, paint and all,
@@ -948,7 +952,16 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
         // level itself, the finest.
         let (stride, pieces, lifts, error) = match found {
             Some(found) => found,
-            None => (1, pieces(drawn, next, gone_at, &ring_of_area, 1, &to_uv, &to_plan, &triangulations)?, HashMap::new(), 0.0),
+            None => {
+                // At the finest lattice: the finer level's cut, when this
+                // level is the finer one, faded for its own next level.
+                let cut = match finest_cut.take() {
+                    Some(cut) if same_as_finer => cut,
+                    _ => cut_polygons(drawn, &ring_of_area, 1, &to_uv, &triangulations)?,
+                };
+                finest_cut = Some(cut.clone());
+                (1, fanned(faded(cut, drawn, next, gone_at, &to_plan)), HashMap::new(), 0.0)
+            }
         };
         laps::lap("paving: cut, and lifted at each stride tried");
         let mut pieces = mended(pieces);
@@ -1390,6 +1403,43 @@ fn pieces(
     to_plan: &(dyn Fn(DVec2) -> DVec2 + Sync),
     triangulations: &Triangulations,
 ) -> Result<Vec<Piece>, String> {
+    let cut = cut_polygons(drawn, ring_of_area, stride, to_uv, triangulations)?;
+    Ok(fanned(faded(cut, drawn, next, gone_at, to_plan)))
+}
+
+/// A level's pieces once cut (`cut_polygons`): what the next level does
+/// not have fades out before it is drawn, a piece of pavement by where
+/// its middle is, a mark by whether the next level has it.
+fn faded(mut cut: Vec<Piece>, drawn: &Drawn, next: Option<&Drawn>, gone_at: f32, to_plan: &(dyn Fn(DVec2) -> DVec2 + Sync)) -> Vec<Piece> {
+    let Some(next) = next else { return cut };
+    let index = PavedIndex::new(next);
+    let kept: std::collections::HashSet<(u8, [[u64; 2]; 4])> = next.marks.iter().map(mark_key).collect();
+    let faded: Vec<bool> = laps::parallel::map(&cut, |_, piece| match piece.of {
+        Source::Area => {
+            let middle = piece.points.iter().map(|p| p.uv).sum::<DVec2>() / piece.points.len() as f64;
+            !index.paved(to_plan(middle))
+        }
+        Source::Mark(m) => !kept.contains(&mark_key(&drawn.marks[m])),
+    });
+    for (piece, faded) in cut.iter_mut().zip(faded) {
+        if faded {
+            piece.fade = gone_at;
+        }
+    }
+    cut
+}
+
+/// A level's pavement and paint cut along the lattice of `stride` cells,
+/// as polygons, none faded: what `pieces` fades and fans into triangles.
+/// The same for every next level, so a level that is the finer one cuts
+/// no more than once.
+fn cut_polygons(
+    drawn: &Drawn,
+    ring_of_area: &[u32],
+    stride: i64,
+    to_uv: &(dyn Fn(DVec2) -> DVec2 + Sync),
+    triangulations: &Triangulations,
+) -> Result<Vec<Piece>, String> {
     laps::lap("paving: before a cut (lifting the one before)");
     let mut out = Vec::new();
     for (n, area) in drawn.areas.iter().enumerate() {
@@ -1397,37 +1447,18 @@ fn pieces(
     }
     eprintln!("cut at stride {stride}: {} pieces of {} areas", out.len(), drawn.areas.len());
     laps::lap("paving pieces: the areas");
-    // Pieces the next level does not pave fade out before it is drawn.
-    if let Some(next) = next {
-        let index = PavedIndex::new(next);
-        let faded: Vec<bool> = laps::parallel::map(&out, |_, piece| {
-            let middle = piece.points.iter().map(|p| p.uv).sum::<DVec2>() / piece.points.len() as f64;
-            !index.paved(to_plan(middle))
-        });
-        for (piece, faded) in out.iter_mut().zip(faded) {
-            if faded {
-                piece.fade = gone_at;
-            }
-        }
-    }
     // The triangles of pavement in each triangle of the lattice.
     let whole = (stride * stride) as f64 / 2.0;
     let mut paved_in: HashMap<Cell, Vec<Vec<Point>>> = HashMap::new();
     for piece in &out {
         paved_in.entry(piece.cell).or_default().push(piece.points.clone());
     }
-    // The next level's marks, to tell those it leaves out.
-    let kept: std::collections::HashSet<(u8, [[u64; 2]; 4])> =
-        next.map_or_else(Default::default, |next| next.marks.iter().map(mark_key).collect());
     let marks: Vec<(usize, &Mark)> = drawn.marks.iter().enumerate().collect();
     // Each mark's pieces on a thread, in the marks' order.
     let cut_marks: Vec<Vec<Piece>> = laps::parallel::map(&marks, |_, &(m, mark)| {
         let mut out = Vec::new();
         let corners: Vec<Point> = (0..4).map(|i| Point { uv: to_uv(DVec2::from_array(mark.corners[i])), on: On::Corner(0, i as u32), next: On::Side(0, i as u32), seg: None }).collect();
-        let fade = match next {
-            Some(_) if !kept.contains(&mark_key(mark)) => gone_at,
-            _ => 0.0,
-        };
+        let fade = 0.0;
         for (cell, points) in cut(&corners, stride) {
             // Paint is only where there is pavement: the piece clipped
             // to each triangle of pavement in its triangle of the
@@ -1450,9 +1481,13 @@ fn pieces(
     });
     out.extend(cut_marks.into_iter().flatten());
     laps::lap("paving pieces: the marks");
-    // Every piece as triangles, each side of each tagged with whether it
-    // is an outline's: lines are chosen triangle by triangle.
-    Ok(out
+    Ok(out)
+}
+
+/// Every piece as triangles, each side of each tagged with whether it is
+/// an outline's: lines are chosen triangle by triangle.
+fn fanned(out: Vec<Piece>) -> Vec<Piece> {
+    out
         .into_iter()
         .flat_map(|piece| {
             let n = piece.points.len();
@@ -1469,7 +1504,7 @@ fn pieces(
                 .filter(|t| polygon_area(&t.points) > 1e-10)
                 .collect::<Vec<_>>()
         })
-        .collect())
+        .collect()
 }
 
 /// A point where a ring's side crosses a line of the lattice of `s`
