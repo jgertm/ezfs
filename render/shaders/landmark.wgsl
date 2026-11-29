@@ -387,7 +387,8 @@ fn vs(in: VsIn) -> VsOut {
         // section. The ring stores its floor and the template its bays/m.
         texture.y *= in.place.x * length(in.reach_right);
     }
-    if finish == 31u || finish == 32u || finish == 33u || finish == 34u || finish == 36u || finish == 41u {
+    let seating = finish == 22u || finish == 23u || finish == 25u || finish == 45u;
+    if finish == 31u || finish == 32u || finish == 33u || finish == 34u || finish == 36u || finish == 41u || finish >= 43u || seating {
         // Finish coordinates in metres from the model origin. The same
         // plane continues across adjoining roof triangles and wall panels.
         let vertical = landmark_up(landmark_offset(tag));
@@ -395,7 +396,12 @@ fn vs(in: VsIn) -> VsOut {
         let n = in.normal_light.xyz;
         let tangent = normalize(cross(vertical, n) + 1e-7 * east);
         texture = vec2f(dot(in.position, vertical), dot(in.position, tangent));
-        if abs(dot(n, vertical)) > 0.5 {
+        if seating {
+            // Horizontal run across the rows from elevation and the surveyed
+            // rake. Constant elevation contours follow the bowl around bends.
+            let cosine = clamp(abs(dot(normalize(n), vertical)), 0.0, 1.0);
+            texture.x *= cosine / sqrt(max(0.01, 1.0 - cosine * cosine));
+        } else if abs(dot(n, vertical)) > 0.5 {
             texture = vec2f(dot(in.position, cross(vertical, east)), dot(in.position, east));
         }
     }

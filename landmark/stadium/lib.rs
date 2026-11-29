@@ -504,7 +504,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
     let football = s.sport == "american_football";
     let seat = match s.seating.as_str() {
         "red" => material::RED_SEATING,
-        "aluminum" => material::GALVANIZED_STEEL,
+        "aluminum" => material::BENCH_SEATING,
         "green" => material::GREEN_SEATING,
         _ => return Err(format!("unknown seating colour {}", s.seating)),
     };

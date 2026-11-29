@@ -49,9 +49,9 @@ impl Panel {
             })
             .collect::<Vec<_>>();
         let mat = match self.finish {
-            Finish::Aluminum => material::GALVANIZED_STEEL,
+            Finish::Aluminum => material::BENCH_SEATING,
             Finish::Blue => material::BLUE_SEATING,
-            Finish::Roof => material::AVIATION_WHITE,
+            Finish::Roof => material::CANOPY_METAL,
             Finish::Concrete => material::PALE_MASONRY,
         };
         let lo = self.ring.iter().copied().reduce(DVec2::min).unwrap();

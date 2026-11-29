@@ -38,12 +38,12 @@ fn venue(id: &str, name: &str, reference: [f64; 2]) -> (Value, Vec<(u8, DVec3)>)
     // fades line-like parts by projected size. A zero-length roof sweep
     // made full-size pieces disappear when sighted across its long axis.
     if survey.get("shell").is_some() {
-        assert!(
-            mesh.vertices
-                .iter()
-                .filter(|v| v.material == material::AVIATION_WHITE)
-                .all(|v| v.reach > 0.)
-        );
+        let mut roof = mesh
+            .vertices
+            .iter()
+            .filter(|v| v.material == material::LIGHT_MEMBRANE)
+            .peekable();
+        assert!(roof.peek().is_some() && roof.all(|v| v.reach > 0.));
     }
     let vertices = mesh
         .vertices
@@ -199,6 +199,6 @@ fn chase_center_matches_the_facade_contractors_height() {
         "roof {agl:.2} m above local grade"
     );
     assert_eq!(s["osm_ways"], serde_json::json!([579646390]));
-    assert!(v.iter().any(|v| v.0 == material::UNLIT_GLAZING));
+    assert!(v.iter().any(|v| v.0 == material::ARENA_GLASS));
     println!("roof {agl:.2} m AGL");
 }

@@ -238,15 +238,42 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case 39u: { return material_look_wall(18u); } // Concrete office frame
         case 40u: { return Surface(material_look_wall(24u).color, 0.0, 0.05, 0.04); }
         case 41u: { return material_look_roof(11u); }
-        // Matte seating in the stadium bowls, in shadow and daylight.
-        // Santa Clara's mapped seat sections have roof:colour #6b3a3c.
-        case 22u: { return Surface(vec3f(0.147, 0.042, 0.045), 0.0, 0.8, 0.04); }
+        case 47u: { // The unoccupied arena's recessed glass and aluminium mullions.
+            let mullion = max(material_cover_repeating(texture.x, 0.09, 3.6, footprint.x),
+                              material_cover_repeating(texture.y, 0.08, 1.8, footprint.y));
+            return Surface(mix(material_look_wall(24u).color, material_look_roof(1u).color, mullion),
+                           0.0, mix(0.05, 0.48, mullion), 0.04);
+        }
+        case 43u: { // Single-ply light membrane over the surveyed roof
+            var s = material_look_roof(0u);
+            // Runoff and patches on the light membrane remain visible after
+            // the smaller surface grain has fallen below a pixel.
+            let wear = (material_noise(at, 8u) - 0.5) * material_visible(16.0, grain);
+            s.color *= 1.0 + 0.35 * mottle + 0.11 * wear;
+            return s;
+        }
+        case 44u, 46u: { // Painted sheet and its folded joints
+            var s = material_look_roof(select(1u, 0u, id == 46u));
+            let joint = material_cover_repeating(texture.y, 0.055, 1.45, footprint.y);
+            s.color *= 1.0 + 0.18 * mottle - 0.42 * joint;
+            s.roughness = 0.48;
+            return s;
+        }
+        case 22u, 23u, 25u, 45u: {
+            var color = vec3f(0.147, 0.042, 0.045);
+            if id == 23u { color = vec3f(0.032, 0.092, 0.070); }
+            if id == 25u { color = vec3f(0.025, 0.058, 0.14); }
+            if id == 45u { color = material_look_roof(1u).color; }
+            // Architectural Record, January 1931: typical backed and unbacked
+            // row depths of 30 and 28 inches. Exposed tread between seat rows.
+            let pitch = select(0.762, 0.7112, id == 45u);
+            let tread = material_cover_repeating(texture.x, pitch * 0.32, pitch, footprint.x);
+            return Surface(color * (1.12 - 0.48 * tread), 0.0, 0.8, 0.04);
+        }
         // Representative matte brown patina of architectural copper.
         case 28u: { return Surface(vec3f(0.16, 0.095, 0.066), 0.25, 0.65, 0.04); }
         case 26u: { return Surface(vec3f(0.17, 0.40, 0.62), 0.0, 0.6, 0.04); }
         case 27u: { return Surface(vec3f(0.76, 0.47, 0.10), 0.6, 0.4, 0.04); }
-        case 25u: { return Surface(vec3f(0.025, 0.058, 0.14), 0.0, 0.8, 0.04); }
-        case 23u: { return Surface(vec3f(0.032, 0.092, 0.070), 0.0, 0.8, 0.04); }
         // Representative matte fired-clay roof tile.
         case 21u: { return Surface(vec3f(0.43, 0.13, 0.055), 0.0, 0.9, 0.04); }
         // Buff architectural stone is carried only by the landmark draw.

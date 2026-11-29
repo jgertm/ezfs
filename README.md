@@ -2593,7 +2593,13 @@ hidden in the code: the module named says the same.
   | Kezar | 3.61 | −2.98 | −0.04 | +0.07 |
 
   The venues show empty stands. Event floodlights, team lettering, screens
-  in use and individual seats are omitted. SAP Center has a continuous
+  in use and individual seats are omitted. Row shading follows the surveyed
+  rake. Where the survey does not resolve treads, it uses representative
+  backed and bench row depths of 30 and 28 inches from the
+  [Architectural Record stadium design study](https://www.usmodernist.org/AR/AR-1931-01-06.pdf).
+  The exposed tread fraction, roof weathering, glass mullion and sheet joint spacing, and finish
+  colours are estimates. SAP Center’s pale single-ply roof is documented by
+  its [roof engineer](https://abbae.com/project/sap-center/). SAP Center has a continuous
   metal facade without the separate glazed entrance structures. At CEFCU
   the Spartan Athletics Center opened after the lidar flight. Its footprint
   is mapped, its 9.4 m facade height is estimated from the university

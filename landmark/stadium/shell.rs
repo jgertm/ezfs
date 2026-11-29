@@ -50,10 +50,10 @@ enum Finish {
 impl Finish {
     fn material(self) -> u8 {
         match self {
-            Self::Membrane => material::AVIATION_WHITE,
-            Self::Metal => material::PAINTED_METAL,
+            Self::Membrane => material::LIGHT_MEMBRANE,
+            Self::Metal => material::ARENA_CLADDING,
             Self::Concrete => material::PALE_MASONRY,
-            Self::Glass => material::UNLIT_GLAZING,
+            Self::Glass => material::ARENA_GLASS,
         }
     }
 }
@@ -125,7 +125,7 @@ impl Shell {
                 out.skin(
                     [point(b, u), point(a, u), point(b, v), point(a, v)],
                     if glass {
-                        material::UNLIT_GLAZING
+                        material::ARENA_GLASS
                     } else {
                         self.rows[v].finish.material()
                     },

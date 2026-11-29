@@ -58,7 +58,7 @@ fn built_venues_agree_with_the_gazetteer_and_the_sporting_records() {
             let height = lamp["mount"].as_f64().unwrap(); // FAA 77 ft AGL.
             let peaks = points
                 .iter()
-                .filter(|(_, m)| *m == material::AVIATION_WHITE)
+                .filter(|(_, m)| *m == material::CANOPY_METAL)
                 .map(|(p, _)| p.z - v["floor"].as_f64().unwrap());
             let crown = peaks.fold(f64::NEG_INFINITY, f64::max);
             assert!((height - crown).abs() < 1.5, "FAA {height}, canopy {crown}");
