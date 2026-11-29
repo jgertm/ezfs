@@ -4236,7 +4236,11 @@ impl Renderer {
                 let first = starts[LINES] + lines.len() as u32;
                 lines.extend(part.lines.iter().take(crate::landmark::MAX_LINES).map(crate::bridges::line_uniform));
                 crate::bridges::PartUniform {
-                    lines: [first, part.lines.len().min(crate::landmark::MAX_LINES) as u32, starts[TILES], part.building.packed()],
+                    // A building has no lines: its words are its look.
+                    lines: match part.building.words() {
+                        [0, 0, 0] => [first, part.lines.len().min(crate::landmark::MAX_LINES) as u32, starts[TILES], 0],
+                        [x, y, w] => [x, y, starts[TILES], w],
+                    },
                     fade: [part.fade[0], part.fade[1], part.building.look, part.building.window],
                 }
             })

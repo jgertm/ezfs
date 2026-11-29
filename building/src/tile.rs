@@ -12,7 +12,7 @@
 //!
 //! # The file
 //!
-//! Little-endian, `BLD3`, the length of the body once inflated as a
+//! Little-endian, `BLD4`, the length of the body once inflated as a
 //! u32, then the body as raw DEFLATE. The tile's address is not in it:
 //! whoever reads a tile knows which it asked for. The body:
 //!
@@ -40,6 +40,7 @@
 //! | rings | how many rings, and for each how many corners |
 //! | x, y | the corners, of the anchor in the building's own tangent plane turned by its angle, in quanta, each from the one before |
 //! | angle | the angle of its longest wall from east, u8, 256ths of a turn |
+//! | look | its walls and its roof, indices into `look::WALLS` and `look::ROOFS`, a byte each |
 //!
 //! The quantum is a quarter of the tolerance. What a building holds that
 //! the file does not is worked out when it is read: its roof's triangles
@@ -56,12 +57,12 @@ use terrain::TileId;
 
 use crate::{Kind, Roof};
 
-pub const MAGIC: [u8; 4] = *b"BLD3";
-pub const FORMAT: u32 = 3;
+pub const MAGIC: [u8; 4] = *b"BLD4";
+pub const FORMAT: u32 = 4;
 
 /// A tile's origin: over the middle of the tile, at `base` above the
 /// ellipsoid. The build makes every tile's so, and a file holds `base`
-/// alone (BLD3, above).
+/// alone (BLD4, above).
 pub fn origin_of(id: TileId, base: f32) -> DVec3 {
     let middle = |lo: f64| lo + id.size() / 2.0;
     geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle(id.south()), middle(id.west()), base as f64))
@@ -105,6 +106,10 @@ pub struct Part {
     /// Whether it is drawn with walls: not where it is no taller than the
     /// tile's tolerance, which a roof alone is within of it.
     pub walls: bool,
+    /// What its walls and its roof are made of: indices into
+    /// `look::WALLS` and `look::ROOFS`.
+    pub wall: u8,
+    pub roofing: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -286,7 +291,8 @@ pub fn quantum(tolerance: f32) -> f64 {
 
 /// A part as a tile of `tolerance` reads it, from what the file holds:
 /// its triangles, fade, look and walls worked out.
-fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: Vec<Vec<[f32; 2]>>, origin: DVec3, tolerance: f32) -> Part {
+#[allow(clippy::too_many_arguments)]
+fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: Vec<Vec<[f32; 2]>>, origin: DVec3, tolerance: f32, look: (u8, u8)) -> Part {
     let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|c| [c[0] as f64, c[1] as f64]).collect()).collect();
     let roof_triangles = if rings.len() == 1 && convex(&rings[0]) { fan(rings[0].len()) } else { crate::shape::triangulate(&flat).unwrap_or_default() };
     let thickness = ((height + rise) as f64).min(crate::shape::area(&flat).sqrt()).max(0.5);
@@ -301,6 +307,8 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
         rings,
         roof_triangles,
         walls: height + rise > tolerance,
+        wall: look.0,
+        roofing: look.1,
     }
 }
 
@@ -335,7 +343,7 @@ impl Tile {
         out.extend((self.parts.len() as u32).to_le_bytes());
         let q = quantum(self.tolerance);
         let [east, north, up] = crate::mesh::axes(self.origin);
-        let mut cols: [Vec<u8>; 10] = Default::default();
+        let mut cols: [Vec<u8>; 11] = Default::default();
         let (mut last_ref, mut last) = (0i64, [0i64; 3]);
         for (n, p) in self.parts.iter().enumerate() {
             let inherited = self.inherited.get(n).copied().flatten();
@@ -356,6 +364,7 @@ impl Tile {
                 varint(&mut cols[col], zigzag(at[k] - last[k]));
             }
             last = at;
+            cols[10].extend([p.wall, p.roofing]);
             varint(&mut cols[5], (p.height * 10.0).round().max(0.0) as u64);
             if p.roof != Roof::Flat {
                 varint(&mut cols[5], (p.rise * 10.0).round().max(0.0) as u64);
@@ -415,7 +424,7 @@ impl Tile {
     /// none).
     pub fn decode(bytes: &[u8], id: TileId, parent: Option<&Tile>) -> Result<Tile, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a tile of buildings: it does not begin BLD3".into());
+            return Err("not a tile of buildings: it does not begin BLD4".into());
         }
         let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
@@ -454,8 +463,8 @@ impl Tile {
         let tolerance = r.f32()?;
         let window_scale = r.f32()?;
         let count = r.u32()? as usize;
-        let mut cols: Vec<Reader> = Vec::with_capacity(10);
-        for _ in 0..10 {
+        let mut cols: Vec<Reader> = Vec::with_capacity(11);
+        for _ in 0..11 {
             let n = r.varint()? as usize;
             let slice = body.get(r.at..r.at + n).ok_or("a column runs past the file")?;
             r.at += n;
@@ -481,6 +490,10 @@ impl Tile {
                 last[k] += unzigzag(cols[2 + k].varint()?);
             }
             let anchor = (east * (last[0] as f64 * q) + north * (last[1] as f64 * q) + up * (last[2] as f64 / 100.0)).as_vec3();
+            let look = (cols[10].u8()?, cols[10].u8()?);
+            if look.0 as usize >= crate::look::WALLS.len() || look.1 as usize >= crate::look::ROOFS.len() {
+                return Err(format!("no such walls or roof as {look:?}"));
+            }
             let height = cols[5].varint()? as f32 / 10.0;
             let rise = if roof != Roof::Flat { cols[5].varint()? as f32 / 10.0 } else { 0.0 };
             let turn = cols[9].u8()?;
@@ -514,7 +527,7 @@ impl Tile {
             if rings.is_empty() || rings[0].len() < 3 {
                 return Err("a building with no outline".to_string());
             }
-            parts.push(finish(kind, roof, anchor, height, rise, rings, origin, tolerance));
+            parts.push(finish(kind, roof, anchor, height, rise, rings, origin, tolerance, look));
             inherited.push(None);
         }
         Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited })
@@ -530,8 +543,8 @@ impl Tile {
 
 /// A part as `lod` makes it, before the file rounds it.
 #[allow(clippy::too_many_arguments)]
-pub fn part(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: Vec<Vec<[f32; 2]>>, origin: DVec3, tolerance: f32) -> Part {
-    finish(kind, roof, anchor, height, rise, rings, origin, tolerance)
+pub fn part(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: Vec<Vec<[f32; 2]>>, origin: DVec3, tolerance: f32, look: (u8, u8)) -> Part {
+    finish(kind, roof, anchor, height, rise, rings, origin, tolerance, look)
 }
 
 #[cfg(test)]
@@ -551,8 +564,8 @@ mod tests {
     #[test]
     fn a_tile_round_trips_within_its_quantum() {
         let origin = origin_of(here(), 0.0);
-        let a = part(Kind::Commercial, Roof::Flat, Vec3::new(10.0, -20.5, 3.25), 40.0, 0.0, vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]], origin, 0.4);
-        let l = part(Kind::House, Roof::Gabled, Vec3::new(-30.0, 12.0, -1.0), 5.0, 2.0, vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0], [0.0, 10.0]]], origin, 0.4);
+        let a = part(Kind::Commercial, Roof::Flat, Vec3::new(10.0, -20.5, 3.25), 40.0, 0.0, vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]], origin, 0.4, (14, 0));
+        let l = part(Kind::House, Roof::Gabled, Vec3::new(-30.0, 12.0, -1.0), 5.0, 2.0, vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0], [0.0, 10.0]]], origin, 0.4, (0, 7));
         let t = tile(vec![a, l], origin);
         let back = Tile::decode(&t.encode(), t.id, None).unwrap();
         assert_eq!(back.parts.len(), 2);

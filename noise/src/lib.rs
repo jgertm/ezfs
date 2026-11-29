@@ -40,6 +40,6 @@ pub use field::{fractal, gradient, value};
 pub use hash::xxh32;
 pub use lattice::{Point, layered, surface, timed, volume};
 pub use stream::{
-    BUILDING_LOOK, BUILDING_WINDOWS, CLOUD_COVER, CLOUD_SHAPE, GROUND_DETAIL, Key, LIGHT_PHASE, STREAMS, Stream, TURBULENCE, WAVE_PHASE, WORLD_SEED, wgsl,
+    BUILDING_LOOK, BUILDING_MATERIALS, BUILDING_WINDOWS, CLOUD_COVER, CLOUD_SHAPE, GROUND_DETAIL, Key, LIGHT_PHASE, STREAMS, Stream, TURBULENCE, WAVE_PHASE, WORLD_SEED, wgsl,
 };
 pub use time::{Epoch, advected, blended, epochs};

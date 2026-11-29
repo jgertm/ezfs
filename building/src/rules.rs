@@ -138,8 +138,9 @@ pub fn albedo(kind: Kind) -> [f32; 2] {
 pub const ALBEDO_SPREAD: f32 = 0.25;
 
 /// How much of a storey and of a bay of a wall is window, by kind, in
-/// the order of `Kind::ALL`: choices, the shader's own
-/// (`BUILDING_ALONG`, `BUILDING_ACROSS` in render/shaders/landmark.wgsl).
+/// the order of `Kind::ALL`: choices. The ordinary buildings' are their
+/// walls' now (`look::Wall`); these stand for a kind's where a wall is
+/// not chosen, as the landmarks' roofs have them (landmark/roofs).
 pub const WINDOW_ALONG: [f32; 7] = [0.45, 0.5, 0.6, 0.25, 0.5, 0.0, 0.45];
 pub const WINDOW_ACROSS: [f32; 7] = [0.35, 0.45, 0.65, 0.25, 0.5, 0.0, 0.4];
 
@@ -182,16 +183,18 @@ pub const WINDOW_LUMINANCE: [f32; 7] = {
 };
 
 /// The lit glass of a building, m²: its walls' area times the share of
-/// them that is window and the share of windows lit.
-pub fn lit_glass(kind: Kind, perimeter: f64, height: f64) -> f64 {
-    let k = kind.code() as usize;
-    perimeter * height * (WINDOW_ALONG[k] * WINDOW_ACROSS[k] * LIT) as f64
+/// them that is window, its wall's (`look::Wall`, `across` and `along`:
+/// the panes by day and the lit windows by night), and the share of
+/// windows lit.
+pub fn lit_glass(wall: u8, perimeter: f64, height: f64) -> f64 {
+    let w = crate::look::WALLS[wall as usize];
+    perimeter * height * (w.across * w.along * LIT) as f64
 }
 
 /// What a building's lit windows send out at night, lm, at its kind's
 /// `WINDOW_LUMINANCE`: each window a diffuse source, `π L A`.
-pub fn window_lumens(kind: Kind, perimeter: f64, height: f64) -> f64 {
-    std::f64::consts::PI * WINDOW_LUMINANCE[kind.code() as usize] as f64 * lit_glass(kind, perimeter, height)
+pub fn window_lumens(kind: Kind, wall: u8, perimeter: f64, height: f64) -> f64 {
+    std::f64::consts::PI * WINDOW_LUMINANCE[kind.code() as usize] as f64 * lit_glass(wall, perimeter, height)
 }
 
 /// The length round every ring of an outline in a plane, m.
@@ -206,7 +209,9 @@ fn perimeter(rings: impl IntoIterator<Item = Vec<[f64; 2]>>) -> f64 {
 /// luminance, lm: `window_lumens` of its walls round every ring.
 pub fn building_window_lumens(b: &crate::Building) -> f64 {
     let plane = crate::shape::Plane::new(b.rings[0][0]);
-    window_lumens(b.kind, perimeter(b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect())), b.height)
+    let flat: Vec<Vec<[f64; 2]>> = b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
+    let (wall, _) = crate::look::of(b, crate::shape::area(&flat));
+    window_lumens(b.kind, wall, perimeter(flat), b.height)
 }
 
 /// What a part of a tile sends out of its windows at its kind's
@@ -218,7 +223,7 @@ pub fn part_window_lumens(p: &crate::tile::Part) -> f64 {
     if !p.walls {
         return 0.0;
     }
-    window_lumens(p.kind, perimeter(p.rings.iter().map(|r| r.iter().map(|q| [q[0] as f64, q[1] as f64]).collect())), p.height as f64)
+    window_lumens(p.kind, p.wall, perimeter(p.rings.iter().map(|r| r.iter().map(|q| [q[0] as f64, q[1] as f64]).collect())), p.height as f64)
 }
 
 #[cfg(test)]

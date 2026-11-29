@@ -2,7 +2,7 @@
 //! a source (`Footprint`, `*.footprints`) and buildings with their
 //! heights settled (`Building`, `*.buildings`). Not for the page.
 //!
-//! Little-endian. A file is its magic (`FPT1` or `BLG1`), a count as
+//! Little-endian. A file is its magic (`FPT2` or `BLG2`), a count as
 //! u32, then each record. Corners are latitude and longitude in units
 //! of 10⁻⁷ degree as i32, OpenStreetMap's own precision (a centimetre).
 //! A ring is its count of corners, u32, then the corners. A record:
@@ -13,6 +13,7 @@
 //! | 1, 1 | kind (the top bit: a `building:part`; the next: a structure), roof | kind, roof |
 //! | 4 × 4 | height, levels, roof height, roof levels: f32, NaN where not known | base, height, rise as f32 after base as f64: 8 + 4 + 4; basis u8 |
 //! | 1 | how many rings | the same |
+//! | 3 to 9 | what the map says it is made of (`look::Style`): `building:material`'s family and `roof:material`'s, each its index plus one or 0; a byte with a bit for each colour given, wall then roof; each colour given, sRGB, 3 bytes | the same |
 
 use crate::{Basis, Building, Kind, Roof, Source};
 
@@ -39,6 +40,8 @@ pub struct Footprint {
     /// A structure that is not a building, a tower or a mast: left out,
     /// and any part in it with it.
     pub structure: bool,
+    /// What the map says it is made of.
+    pub style: crate::look::Style,
 }
 
 const SCALE: f64 = 1e7;
@@ -46,6 +49,15 @@ const SCALE: f64 = 1e7;
 struct Writer(Vec<u8>);
 
 impl Writer {
+    fn style(&mut self, s: &crate::look::Style) {
+        use crate::look::{Family, RoofFamily};
+        self.0.push(s.wall.map_or(0, |w| Family::ALL.iter().position(|&f| f == w.0).unwrap() as u8 + 1));
+        self.0.push(s.roof.map_or(0, |r| RoofFamily::ALL.iter().position(|&f| f == r.0).unwrap() as u8 + 1));
+        self.0.push(u8::from(s.wall_colour.is_some()) | u8::from(s.roof_colour.is_some()) << 1);
+        for c in [s.wall_colour, s.roof_colour].into_iter().flatten() {
+            self.0.extend(c);
+        }
+    }
     fn f32(&mut self, v: f32) {
         self.0.extend(v.to_le_bytes());
     }
@@ -70,6 +82,21 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    fn style(&mut self) -> Result<crate::look::Style, String> {
+        use crate::look::{Family, RoofFamily, RoofTag, WallTag};
+        let wall = match self.u8()? {
+            0 => None,
+            n => Some(WallTag(*Family::ALL.get(n as usize - 1).ok_or(format!("no wall family {n}"))?)),
+        };
+        let roof = match self.u8()? {
+            0 => None,
+            n => Some(RoofTag(*RoofFamily::ALL.get(n as usize - 1).ok_or(format!("no roof family {n}"))?)),
+        };
+        let given = self.u8()?;
+        let wall_colour = if given & 1 != 0 { Some(self.take::<3>()?) } else { None };
+        let roof_colour = if given & 2 != 0 { Some(self.take::<3>()?) } else { None };
+        Ok(crate::look::Style { wall, roof, wall_colour, roof_colour })
+    }
     fn take<const N: usize>(&mut self) -> Result<[u8; N], String> {
         let b = self.bytes.get(self.at..self.at + N).ok_or("the file ends early")?;
         self.at += N;
@@ -111,7 +138,7 @@ fn header<'a>(magic: &[u8; 4], bytes: &'a [u8]) -> Result<(usize, Reader<'a>), S
 }
 
 pub fn encode_footprints(footprints: &[Footprint]) -> Vec<u8> {
-    let mut w = Writer(b"FPT1".to_vec());
+    let mut w = Writer(b"FPT2".to_vec());
     w.0.extend((footprints.len() as u32).to_le_bytes());
     for f in footprints {
         w.0.extend(f.source.code().to_le_bytes());
@@ -122,12 +149,13 @@ pub fn encode_footprints(footprints: &[Footprint]) -> Vec<u8> {
         w.maybe(f.roof_height);
         w.maybe(f.roof_levels);
         w.rings(&f.rings);
+        w.style(&f.style);
     }
     w.0
 }
 
 pub fn decode_footprints(bytes: &[u8]) -> Result<Vec<Footprint>, String> {
-    let (count, mut r) = header(b"FPT1", bytes)?;
+    let (count, mut r) = header(b"FPT2", bytes)?;
     (0..count)
         .map(|_| {
             let source = Source::from_code(i64::from_le_bytes(r.take()?));
@@ -143,13 +171,14 @@ pub fn decode_footprints(bytes: &[u8]) -> Result<Vec<Footprint>, String> {
                 roof_height: r.maybe()?,
                 roof_levels: r.maybe()?,
                 rings: r.rings()?,
+                style: r.style()?,
             })
         })
         .collect()
 }
 
 pub fn encode_buildings(buildings: &[Building]) -> Vec<u8> {
-    let mut w = Writer(b"BLG1".to_vec());
+    let mut w = Writer(b"BLG2".to_vec());
     w.0.extend((buildings.len() as u32).to_le_bytes());
     for b in buildings {
         w.0.extend(b.source.code().to_le_bytes());
@@ -160,12 +189,13 @@ pub fn encode_buildings(buildings: &[Building]) -> Vec<u8> {
         w.f32(b.rise as f32);
         w.0.push(b.basis.code());
         w.rings(&b.rings);
+        w.style(&b.style);
     }
     w.0
 }
 
 pub fn decode_buildings(bytes: &[u8]) -> Result<Vec<Building>, String> {
-    let (count, mut r) = header(b"BLG1", bytes)?;
+    let (count, mut r) = header(b"BLG2", bytes)?;
     (0..count)
         .map(|_| {
             let source = Source::from_code(i64::from_le_bytes(r.take()?));
@@ -175,7 +205,8 @@ pub fn decode_buildings(bytes: &[u8]) -> Result<Vec<Building>, String> {
             let height = r.f32()? as f64;
             let rise = r.f32()? as f64;
             let basis = Basis::from_code(r.u8()?)?;
-            Ok(Building { source, kind, roof, rings: r.rings()?, base, height, rise, basis })
+            let rings = r.rings()?;
+            Ok(Building { source, kind, roof, rings, base, height, rise, basis, style: r.style()? })
         })
         .collect()
 }
@@ -187,9 +218,9 @@ mod tests {
     #[test]
     fn records_round_trip() {
         let rings = vec![vec![[37.7897, -122.3972], [37.79, -122.3972], [37.79, -122.397]]];
-        let f = Footprint { source: Source::Way(431972186), kind: Kind::Commercial, roof: Roof::Flat, rings: rings.clone(), height: Some(326.0), levels: None, roof_height: None, roof_levels: Some(2.0), part: true, structure: false };
+        let f = Footprint { source: Source::Way(431972186), kind: Kind::Commercial, roof: Roof::Flat, rings: rings.clone(), height: Some(326.0), levels: None, roof_height: None, roof_levels: Some(2.0), part: true, structure: false, style: crate::look::Style { wall: Some(crate::look::WallTag(crate::look::Family::Glass)), roof: None, wall_colour: Some([10, 20, 30]), roof_colour: None } };
         assert_eq!(decode_footprints(&encode_footprints(&[f.clone()])).unwrap(), vec![f]);
-        let b = Building { source: Source::Microsoft(3, 77), kind: Kind::House, roof: Roof::Gabled, rings, base: -31.25, height: 5.5, rise: 2.0, basis: Basis::Microsoft };
+        let b = Building { source: Source::Microsoft(3, 77), kind: Kind::House, roof: Roof::Gabled, rings, base: -31.25, height: 5.5, rise: 2.0, basis: Basis::Microsoft, style: crate::look::Style { roof: Some(crate::look::RoofTag(crate::look::RoofFamily::Tile)), roof_colour: Some([200, 80, 60]), ..Default::default() } };
         assert_eq!(decode_buildings(&encode_buildings(&[b.clone()])).unwrap(), vec![b]);
         assert_eq!(Source::from_code(Source::Relation(-5).code()), Source::Relation(-5));
     }

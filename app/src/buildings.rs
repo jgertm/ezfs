@@ -245,15 +245,26 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
     render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS, buildings: true }
 }
 
-/// What the shader knows of a building: its albedos as its kind's varied
-/// by its look (`building::rules::albedo`, `ALBEDO_SPREAD`), its storey,
-/// and its lit windows' luminance, its kind's times its block's scale
+/// How far a building's colours are varied from its material's, either
+/// way, by its look: a tenth, as paint and weather vary. ESTIMATE.
+const SPREAD: f32 = 0.1;
+
+/// What the shader knows of a building: its walls and roof as its
+/// materials have them (`building::look`), their colours varied a little
+/// by its look, whether its ground floor is a shop's, its storey, and its
+/// lit windows' luminance, its kind's times its tile's scale
 /// (`building::rules::WINDOW_LUMINANCE`, `Tile::window_scale`).
 pub fn look(part: &building::tile::Part, window_scale: f32) -> render::bridges::Building {
-    let [walls, roof] = building::rules::albedo(part.kind);
-    let vary = 1.0 + building::rules::ALBEDO_SPREAD * (2.0 * part.look - 1.0);
+    let (wall, roof) = (building::look::WALLS[part.wall as usize], building::look::ROOFS[part.roofing as usize]);
+    let vary = 1.0 + SPREAD * (2.0 * part.look - 1.0);
     render::bridges::Building {
-        albedo: [walls * vary, roof * vary],
+        wall: if wall.form == building::look::Form::Curtain { wall.color } else { wall.color.map(|c| c * vary) },
+        roof: roof.color.map(|c| c * vary),
+        form: wall.form.code() as u32,
+        storefront: building::look::storefront(part.kind, part.wall, part.height as f64),
+        pitched: roof.pitched,
+        across: wall.across,
+        along: wall.along,
         kind: part.kind.code() as u32,
         storey: building::rules::storey(part.kind) as f32,
         look: part.look,

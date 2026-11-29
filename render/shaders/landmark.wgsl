@@ -43,10 +43,8 @@ const BUILDING_LIT = 0.35;
 // A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
 // street lights' is), linear sRGB of luminance 1.
 const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
-// How much of a storey and of a bay is window, by kind (`building::Kind`:
-// house, flats, commercial, industrial, civic, shed, other): choices.
-const BUILDING_ACROSS = array<f32, 7>(0.35, 0.45, 0.65, 0.25, 0.5, 0.0, 0.4);
-const BUILDING_ALONG = array<f32, 7>(0.45, 0.5, 0.6, 0.25, 0.5, 0.0, 0.45);
+// How much of a storey and of a bay is window is the wall's
+// (`building::look::Wall`, the part's `lines.w`), by day and by night.
 
 // A wall's lit windows seen from too far for their panes: points, as the
 // land's light is (roads.wgsl, `land_points`). A window's cell, a storey
@@ -148,16 +146,93 @@ struct BuildingLook {
     glow: vec3f,
 }
 
-// `roof`: whether the face is turned up rather than out. `jacobian` is
-// how `texture` changes from pixel to pixel, and `night` whether the
-// windows' light is wanted at all.
-fn building_look(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3) -> BuildingLook {
+// What a building's part says of it (`render::bridges::Building::words`).
+struct BuildingPart {
+    kind: u32,
+    wall: vec3f,
+    roof: vec3f,
+    // 0 punched, 1 strip, 2 curtain, 3 panel (`building::look::Form`).
+    form: u32,
+    storefront: bool,
+    pitched: bool,
+    across: f32,
+    along: f32,
+    storey: f32,
+}
+
+// A colour of a part's word: 255ths, red lowest.
+fn building_rgb(w: u32) -> vec3f {
+    return vec3f(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
+}
+
+fn building_part(part: BridgePart) -> BuildingPart {
+    let w = part.lines.w;
+    return BuildingPart(
+        min(max(w & 15u, 1u) - 1u, 6u),
+        building_rgb(part.lines.x),
+        building_rgb(part.lines.y),
+        (part.lines.x >> 24u) & 3u,
+        ((part.lines.x >> 26u) & 1u) == 1u,
+        ((part.lines.x >> 27u) & 1u) == 1u,
+        f32((w >> 4u) & 255u) / 255.0,
+        f32((w >> 12u) & 255u) / 255.0,
+        max(f32(w >> 20u) / 10.0, 2.5),
+    );
+}
+
+// A curtain wall's mullions and spandrels: anodised aluminium. ESTIMATE.
+const BUILDING_MULLION = vec3f(0.40, 0.41, 0.42);
+// Rooftop plant: units of a few metres on a flat roof's grid of 8 m
+// cells, one cell in six; grey metal, each casting a shadow of its own
+// down the sunlight. ESTIMATE.
+const BUILDING_PLANT_CELL = 8.0;
+const BUILDING_PLANT_SHARE = 0.17;
+const BUILDING_PLANT = vec3f(0.46, 0.47, 0.48);
+
+// A point's place on the ground in metres east and north, within 65 km:
+// for things laid out on a roof, from the noise's lattice, whose cells
+// are 4,096 m.
+fn building_plan(at: NoiseAt3) -> vec2f {
+    let w = (vec3f(at.cell & vec3i(15)) + at.frac) * 4096.0;
+    return vec2f(dot(w, frame.field_east.xyz), dot(w, frame.field_north.xyz));
+}
+
+// How much of a pixel `footprint` metres wide at `p` lies inside the box
+// from `lo` to `hi`: a box filter each way.
+fn building_box(p: vec2f, lo: vec2f, hi: vec2f, footprint: f32) -> f32 {
+    return material_cover(p.x, lo.x, hi.x, footprint) * material_cover(p.y, lo.y, hi.y, footprint);
+}
+
+// The plant on a flat roof at `p`: how much of the pixel is a unit and
+// how much its shadow, by sunlight `sun` along the ground.
+fn building_plant(p: vec2f, footprint: f32, sun: vec2f) -> vec2f {
+    let here = floor(p / BUILDING_PLANT_CELL);
+    var unit = 0.0;
+    var shade = 0.0;
+    for (var dy = -1; dy <= 0; dy++) {
+        for (var dx = -1; dx <= 0; dx++) {
+            let cell = here + vec2f(f32(dx), f32(dy));
+            let h = noise_hash2(NOISE_BUILDING_MATERIALS, vec2u(vec2i(cell) + vec2i(1 << 20)));
+            if f32(h & 255u) / 256.0 >= BUILDING_PLANT_SHARE {
+                continue;
+            }
+            let size = vec2f(2.0 + 3.0 * f32((h >> 8u) & 15u) / 15.0, 1.5 + 2.0 * f32((h >> 12u) & 15u) / 15.0);
+            let lo = cell * BUILDING_PLANT_CELL + vec2f(f32((h >> 16u) & 255u), f32(h >> 24u)) / 255.0 * (BUILDING_PLANT_CELL - size);
+            unit = max(unit, building_box(p, lo, lo + size, footprint));
+            // Its shadow: the same box moved down the sunlight by about
+            // its height (1.5 m) over the sun's slope.
+            shade = max(shade, building_box(p, lo - sun, lo + size - sun, footprint));
+        }
+    }
+    return vec2f(unit, max(shade - unit, 0.0));
+}
+
+// `roof`: whether the face is turned up rather than out, and `flat`
+// whether it is level. `jacobian` is how `texture` changes from pixel to
+// pixel, and `night` whether the windows' light is wanted at all.
+fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
     let part = bridge_parts[tag];
-    let packed = part.lines.w;
-    let kind = min(max(packed & 15u, 1u) - 1u, 6u);
-    let walls = f32((packed >> 4u) & 255u) / 255.0;
-    let roof = f32((packed >> 12u) & 255u) / 255.0;
-    let storey = max(f32(packed >> 20u) / 10.0, 2.5);
+    let b = building_part(part);
     let look = part.fade.z;
     let grain = sqrt(footprint.x * footprint.y);
     // Mottling 2 m across, where a pixel can show it.
@@ -166,35 +241,72 @@ fn building_look(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     if shown > 0.0 {
         mottle = 0.5 * (material_noise(at, 11u) - 0.5) * shown;
     }
-    // Homes warm, stucco and wood; the rest grey; `look` between.
-    let warm = vec3f(1.06, 0.99, 0.88);
-    let grey = vec3f(0.98, 1.0, 1.03);
-    let homes = select(look, 0.15 * look, kind <= 1u);
-    let tint = mix(warm, grey, select(homes, 0.85 + 0.15 * look, kind >= 2u && kind <= 4u));
     if roof_face {
-        return BuildingLook(Surface(roof * tint * (1.0 + 0.6 * mottle), 0.0, 0.9, 0.04), vec3f(0.0));
+        var roof = b.roof;
+        // Plant on a level roof of a building at least 6 m thick, as
+        // shading only, gone into its mean where a pixel cannot show it.
+        if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
+            let sun = frame.sun_dir.xyz;
+            let level = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
+            let rise = max(dot(sun, up), 0.05);
+            let plant = building_plant(building_plan(at), grain, 1.5 * level / rise);
+            let fade = material_visible(3.0, grain);
+            let mean_unit = 0.17 * 10.5 / 64.0;
+            let unit = mix(mean_unit, plant.x, fade);
+            let shadow = mix(0.0, plant.y, fade);
+            roof = mix(roof, BUILDING_PLANT, unit) * (1.0 - 0.6 * shadow);
+        }
+        return BuildingLook(Surface(roof * (1.0 + 0.3 * mottle), 0.0, 0.9, 0.04), vec3f(0.0));
     }
-    let wall = Surface(walls * tint * (1.0 + 0.3 * mottle), 0.0, 0.85, 0.04);
+    var across = b.across;
+    var along = b.along;
+    // A shop's ground floor: glass most of its storey, by day.
+    let ground = b.storefront && texture.x < 1.3 * b.storey;
+    if ground {
+        across = 0.85;
+        along = 0.75;
+    }
+    var wall_color = b.wall;
+    if b.form == 2u {
+        wall_color = BUILDING_MULLION;
+    }
+    // A shed's panels: a metal one's ribs a metre apart as light and
+    // shade, a tilt-up wall's joints every 7.5 m.
+    if b.form == 3u {
+        if b.along <= 0.0 {
+            let rib = (material_cover_repeating(texture.y, 0.5, 1.0, footprint.y) - 0.5) * 0.16 * material_visible(1.0, footprint.y);
+            wall_color *= 1.0 + rib;
+        } else {
+            wall_color *= 1.0 - 0.5 * material_cover_repeating(texture.y, 0.15, 7.5, footprint.y);
+        }
+    }
+    let wall = Surface(wall_color * (1.0 + 0.3 * mottle), 0.0, 0.85, 0.04);
     // Windows: a box-filtered grid of panes, the storeys' from the foot
     // up and the bays' round the walls.
-    let across = BUILDING_ACROSS[kind];
-    let along = BUILDING_ALONG[kind];
     let u = material_cover_repeating(texture.y - 0.5 * (1.0 - across) * BUILDING_BAY, across * BUILDING_BAY, BUILDING_BAY, footprint.y);
-    let v = material_cover_repeating(texture.x - 0.5 * (1.0 - along) * storey, along * storey, storey, footprint.x);
-    let pane = select(u * v, 0.0, texture.x < 0.0);
-    let glass = Surface(vec3f(0.02), 0.0, 0.1, 0.04);
-    let surface = Surface(mix(wall.color, glass.color, pane), 0.0, mix(wall.roughness, glass.roughness, pane), 0.04);
-    // Which panes are lit: by `noise` of the building's look, the storey
-    // and the bay; where a pixel spans several, their share.
+    let v = material_cover_repeating(texture.x - 0.5 * (1.0 - along) * b.storey, along * b.storey, b.storey, footprint.x);
+    let pane = select(u * v, 0.0, texture.x < 0.0 || along <= 0.0);
+    // Glass: tinted, smooth, mirroring the sky (`lit`, `surroundings`); a
+    // curtain wall's its own tint.
+    let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);
+    let surface = Surface(mix(wall.color, tint, pane), 0.0, mix(wall.roughness, 0.05, pane), 0.04);
     if !night {
         return BuildingLook(surface, vec3f(0.0));
     }
-    let cell = vec2u(vec2i(floor(vec2f(texture.x / storey, texture.y / BUILDING_BAY))) + vec2i(1 << 20));
+    // Which panes are lit, of the wall's own grid: by `noise` of the
+    // building's look, the storey and the bay; where a pixel spans
+    // several, their share.
+    let cell = vec2u(vec2i(floor(vec2f(texture.x / b.storey, texture.y / BUILDING_BAY))) + vec2i(1 << 20));
     let seed = u32(look * 16777216.0);
     let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)) >> 8u) / 16777216.0 < BUILDING_LIT;
-    let resolved = pane * select(0.0, 1.0, lit);
-    let panes = across * BUILDING_BAY * along * storey;
-    let windows = building_windows(resolved, texture, jacobian, vec2f(storey, BUILDING_BAY), seed, panes);
+    // At night, the wall's own glass: a shop's ground floor is lit as the
+    // storeys above, as the light the tile sends out is counted.
+    let night_u = material_cover_repeating(texture.y - 0.5 * (1.0 - b.across) * BUILDING_BAY, b.across * BUILDING_BAY, BUILDING_BAY, footprint.y);
+    let night_v = material_cover_repeating(texture.x - 0.5 * (1.0 - b.along) * b.storey, b.along * b.storey, b.storey, footprint.x);
+    let night_pane = select(night_u * night_v, 0.0, texture.x < 0.0 || b.along <= 0.0);
+    let resolved = night_pane * select(0.0, 1.0, lit);
+    let panes = b.across * BUILDING_BAY * b.along * b.storey;
+    let windows = building_windows(resolved, texture, jacobian, vec2f(b.storey, BUILDING_BAY), seed, panes);
     return BuildingLook(surface, BUILDING_WARM * part.fade.w * windows);
 }
 #endif
@@ -327,7 +439,7 @@ fn fs(in: VsOut) -> FsOut {
     let dark = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
     if material == BUILDING_WALL {
         let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
-        let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, in.texture, footprint, jacobian, night, at);
+        let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up);
         surface = b.surface;
         glow = b.glow;
     }

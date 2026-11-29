@@ -10,6 +10,7 @@
 //! (`shape::Plane`), metres east and north: a few hundred metres across,
 //! that plane is the ellipsoid to well under a millimetre.
 
+pub mod look;
 pub mod lod;
 pub mod mesh;
 pub mod record;
@@ -171,6 +172,8 @@ pub struct Building {
     /// From the eaves to the ridge of a pitched roof, m; 0 when flat.
     pub rise: f64,
     pub basis: Basis,
+    /// What the map says it is made of (`look`).
+    pub style: look::Style,
 }
 
 impl Building {

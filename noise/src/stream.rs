@@ -75,6 +75,9 @@ streams! {
     BUILDING_LOOK = 8, version 1;
     /// Which of a building's windows are lit at night (materials.wgsl).
     BUILDING_WINDOWS = 9, version 1;
+    /// Which of the plausible materials a building's walls and roof are
+    /// (`building::look`).
+    BUILDING_MATERIALS = 10, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

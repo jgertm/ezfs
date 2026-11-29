@@ -57,11 +57,23 @@ pub struct Part {
 }
 
 /// What the shader knows of a building, beside its fade: none for a deck.
+/// What it is made of is `building::look`'s, which the page unpacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Building {
-    /// Its walls' and roof's albedo, each in 255ths, its kind's code
-    /// and its storey's height in decimetres: `packed`.
-    pub albedo: [f32; 2],
+    /// Its walls' reflectance (a curtain wall's glass's tint) and its
+    /// roof's, linear RGB.
+    pub wall: [f32; 3],
+    pub roof: [f32; 3],
+    /// Its walls' form (`building::look::Form::code`): punched, strip,
+    /// curtain or panel; whether its ground floor is a shop's, glass most
+    /// of its storey; whether its roof is a steep roof's material,
+    /// shingle or tile, however its level draws it.
+    pub form: u32,
+    pub storefront: bool,
+    pub pitched: bool,
+    /// How much of a bay and of a storey is glass.
+    pub across: f32,
+    pub along: f32,
     pub kind: u32,
     pub storey: f32,
     /// From 0 to 1, by `noise` of its place: which windows are lit.
@@ -71,15 +83,24 @@ pub struct Building {
 }
 
 impl Building {
-    /// One word for the shader: the kind plus one in the low four bits
-    /// (0 for a deck), the walls' albedo in the next eight, the roof's
-    /// in the eight after, the storey in decimetres in the last twelve.
-    pub fn packed(&self) -> u32 {
+    /// Three words for the shader (`BridgePart::lines` x, y and w): the
+    /// walls' colour in 255ths, red lowest, with the form in the next two
+    /// bits, then a bit for a shop's ground floor and one for a steep
+    /// roof's material; the roof's colour likewise; and the kind plus one
+    /// in the low four bits (0 for a deck), the glass across a bay and
+    /// along a storey in 255ths in the next eight each, the storey in
+    /// decimetres in the last twelve.
+    pub fn words(&self) -> [u32; 3] {
         if self.storey <= 0.0 {
-            return 0;
+            return [0; 3];
         }
         let byte = |a: f32| (a.clamp(0.0, 1.0) * 255.0).round() as u32;
-        (self.kind + 1).min(15) | byte(self.albedo[0]) << 4 | byte(self.albedo[1]) << 12 | ((self.storey * 10.0).round() as u32).min(4095) << 20
+        let rgb = |c: [f32; 3]| byte(c[0]) | byte(c[1]) << 8 | byte(c[2]) << 16;
+        [
+            rgb(self.wall) | (self.form & 3) << 24 | u32::from(self.storefront) << 26 | u32::from(self.pitched) << 27,
+            rgb(self.roof),
+            (self.kind + 1).min(15) | byte(self.across) << 4 | byte(self.along) << 12 | ((self.storey * 10.0).round() as u32).min(4095) << 20,
+        ]
     }
 }
 

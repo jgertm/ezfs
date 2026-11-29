@@ -208,7 +208,7 @@ mod tests {
     fn part(roof: Roof, ring: Vec<[f32; 2]>) -> Part {
         let rings = vec![ring];
         let roof_triangles = crate::shape::triangulate(&rings.iter().map(|r| r.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect::<Vec<_>>()).unwrap();
-        Part { kind: Kind::House, roof, fade: [100.0, 200.0], look: 0.5, anchor: Vec3::ZERO, height: 5.0, rise: 2.0, rings, roof_triangles, walls: true }
+        Part { kind: Kind::House, roof, fade: [100.0, 200.0], look: 0.5, anchor: Vec3::ZERO, height: 5.0, rise: 2.0, rings, roof_triangles, walls: true, wall: 0, roofing: 5 }
     }
 
     /// Each triangle's normal, from its corners.

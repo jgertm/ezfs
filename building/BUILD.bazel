@@ -28,6 +28,8 @@ rust_library(
 rust_test(
     name = "building_test",
     size = "small",
+    # The materials the shaders are given (`look::wgsl`).
+    compile_data = ["//render:shaders"],
     crate = ":building",
     edition = "2024",
 )

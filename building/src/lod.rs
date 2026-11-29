@@ -89,14 +89,14 @@ pub const SIMPLIFY: f64 = 1.0 - std::f64::consts::SQRT_2 / 8.0;
 
 /// A shape as a tile's part of `level`, about `origin`.
 #[allow(clippy::too_many_arguments)]
-pub fn part(origin: DVec3, kind: Kind, roof: Roof, rings: &[Vec<[f64; 2]>], base: f64, height: f64, rise: f64, level: u8) -> Part {
+pub fn part(origin: DVec3, kind: Kind, roof: Roof, rings: &[Vec<[f64; 2]>], base: f64, height: f64, rise: f64, level: u8, look: (u8, u8)) -> Part {
     let first = Plane::new(rings[0][0]);
     let flat: Vec<Vec<[f64; 2]>> = rings.iter().map(|r| r.iter().map(|&p| first.to_plane(p)).collect()).collect();
     let middle = first.from_plane(shape::centroid(&flat));
     let plane = Plane::new(middle);
     let local: Vec<Vec<[f32; 2]>> = rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).map(|p| [p[0] as f32, p[1] as f32]).collect()).collect();
     let foot = geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle[0], middle[1], base));
-    crate::tile::part(kind, roof, (foot - origin).as_vec3(), height as f32, rise as f32, local, origin, tolerance(level) as f32)
+    crate::tile::part(kind, roof, (foot - origin).as_vec3(), height as f32, rise as f32, local, origin, tolerance(level) as f32, look)
 }
 
 /// A ring simplified to `tolerance` in its building's plane: its
@@ -141,7 +141,7 @@ pub fn individuals(level: u8, buildings: &[&Building], origin: DVec3) -> Vec<(Pa
             let (rings, whole) = simplified(&b.rings, SIMPLIFY * t);
             let (roof, height, rise) = if level >= ROOFS || b.roof == Roof::Flat { (b.roof, b.height, b.rise) } else { (Roof::Flat, b.height + b.rise / 2.0, 0.0) };
             let own = whole && (level >= ROOFS || b.roof == Roof::Flat);
-            (part(origin, b.kind, roof, &rings, b.base, height, rise, level), own)
+            (part(origin, b.kind, roof, &rings, b.base, height, rise, level, crate::look::of(b, shape_area(b))), own)
         })
         .collect()
 }
@@ -163,6 +163,8 @@ pub struct Item {
     pub high: f64,
     /// The ground each kind covers, m², by `Kind::code`.
     pub kinds: [f64; 7],
+    /// What its buildings are made of, over their ground (`look::Mix`).
+    pub mix: crate::look::Mix,
 }
 
 impl Item {
@@ -171,7 +173,9 @@ impl Item {
         let top = b.base + b.top();
         let mut kinds = [0.0; 7];
         kinds[b.kind.code() as usize] = area;
-        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, kinds }
+        let (wall, roof) = crate::look::of(b, area);
+        let mix = crate::look::Mix::of(wall, roof, area);
+        Item { rings: b.rings.clone(), base: b.base, area, weighted: area * top, low: top, high: top, kinds, mix }
     }
 
     /// Its top: the mean of its buildings' weighted by their areas.
@@ -202,7 +206,7 @@ pub fn parts(level: u8, items: &[Item], origin: DVec3) -> Vec<Part> {
     items
         .iter()
         .filter(|i| level > LOW_LEFT_OUT || i.top() - i.base > t)
-        .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, level))
+        .map(|i| part(origin, i.kind(), Roof::Flat, &i.rings, i.base, i.top() - i.base, 0.0, level, i.mix.choice()))
         .collect()
 }
 
@@ -332,10 +336,12 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
             }
         };
         let mut kinds = [0.0; 7];
+        let mut mix = crate::look::Mix::default();
         for &m in members {
             for k in 0..7 {
                 kinds[k] += items[m].kinds[k];
             }
+            mix.add(&items[m].mix);
         }
         Item {
             rings,
@@ -345,6 +351,7 @@ pub fn blocks(items: &[Item], t: f64) -> Vec<Item> {
             low: members.iter().map(|&m| items[m].low).fold(f64::INFINITY, f64::min),
             high: members.iter().map(|&m| items[m].high).fold(f64::NEG_INFINITY, f64::max),
             kinds,
+            mix,
         }
     })
 }
@@ -357,7 +364,7 @@ mod tests {
     fn house(at: [f64; 2], height: f64, side: f64) -> Building {
         let plane = Plane::new(at);
         let ring = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]].map(|p| plane.from_plane(p)).to_vec();
-        Building { source: Source::Way(1), kind: Kind::House, roof: Roof::Flat, rings: vec![ring], base: 10.0, height, rise: 0.0, basis: Basis::Rule }
+        Building { source: Source::Way(1), kind: Kind::House, roof: Roof::Flat, rings: vec![ring], base: 10.0, height, rise: 0.0, basis: Basis::Rule, style: Default::default() }
     }
 
     #[test]

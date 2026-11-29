@@ -70,6 +70,7 @@ struct Said {
     levels: Option<f32>,
     roof_height: Option<f32>,
     roof_levels: Option<f32>,
+    style: building::look::Style,
 }
 
 fn said(tag: &dyn Fn(&str) -> Option<String>) -> Option<Said> {
@@ -98,6 +99,12 @@ fn said(tag: &dyn Fn(&str) -> Option<String>) -> Option<Said> {
         levels: number("building:levels").filter(|l| *l >= 1.0),
         roof_height: tag("roof:height").and_then(|v| rules::length(&v)).map(|v| v as f32),
         roof_levels: number("roof:levels"),
+        style: building::look::Style {
+            wall: tag("building:material").and_then(|v| building::look::Family::of_tag(v.trim())).map(building::look::WallTag),
+            roof: tag("roof:material").and_then(|v| building::look::RoofFamily::of_tag(v.trim())).map(building::look::RoofTag),
+            wall_colour: tag("building:colour").and_then(|v| building::look::colour_of_tag(&v)),
+            roof_colour: tag("roof:colour").and_then(|v| building::look::colour_of_tag(&v)),
+        },
     })
 }
 
@@ -273,7 +280,7 @@ pub fn footprints(path: &Path, blocks: &[TileId], places: &[String]) -> Result<(
         }
         let m = middle(&rings);
         let block = *index.get(&TileId::containing(level, m[0], m[1]))?;
-        Some((block, Footprint { source, kind: said.kind, roof: said.roof, rings, height: said.height, levels: said.levels, roof_height: said.roof_height, roof_levels: said.roof_levels, part: said.part, structure: said.structure }))
+        Some((block, Footprint { source, kind: said.kind, roof: said.roof, rings, height: said.height, levels: said.levels, roof_height: said.roof_height, roof_levels: said.roof_levels, part: said.part, structure: said.structure, style: said.style }))
     });
     let mut out: Vec<Vec<Footprint>> = vec![Vec::new(); blocks.len()];
     for (block, f) in made.into_iter().flatten() {
@@ -378,7 +385,7 @@ pub fn microsoft(path: &Path, file: u32) -> Result<Vec<Footprint>, String> {
             return Ok(None);
         }
         let height = f.properties.height.filter(|h| *h > 0.0).map(|h| h as f32);
-        Ok(Some(Footprint { source: Source::Microsoft(file, n as u32), kind: Kind::Other, roof: Roof::Flat, rings, height, levels: None, roof_height: None, roof_levels: None, part: false, structure: false }))
+        Ok(Some(Footprint { source: Source::Microsoft(file, n as u32), kind: Kind::Other, roof: Roof::Flat, rings, height, levels: None, roof_height: None, roof_levels: None, part: false, structure: false, style: Default::default() }))
     });
     let out: Vec<Footprint> = made.into_iter().collect::<Result<Vec<_>, String>>()?.into_iter().flatten().collect();
     laps::lap("buildings: Microsoft's footprints");
@@ -629,7 +636,7 @@ fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Optio
     } else {
         (Basis::Rule, rules::walls(kind, rules::storeys(kind), roof), rise)
     };
-    Building { source: f.source, kind, roof, rings: f.rings.clone(), base, height, rise, basis }
+    Building { source: f.source, kind, roof, rings: f.rings.clone(), base, height, rise, basis, style: f.style }
 }
 
 /// A height the map has wrong, with where the right one is from
