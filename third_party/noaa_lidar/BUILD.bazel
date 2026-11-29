@@ -2,6 +2,7 @@
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
     "sclara_2020_sap": ["15259450"],
+    "sclara_2020_stanford_stadium": ["07759825", "07759850"],
     "sf_bay_2025_coliseum": ["06930988", "06931008"],
     "sf_bay_2025_oakland_arena": ["06730988", "06930988"],
     "sf_bay_2025_chase": ["01531068"],

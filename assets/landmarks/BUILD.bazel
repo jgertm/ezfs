@@ -10,6 +10,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
+        "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
@@ -136,6 +137,7 @@ landmark_index(
         ":oakland_arena",
         ":chase_center",
         ":sap_center",
+        ":stanford_stadium",
         ":hangar_one",
         ":klystron_gallery",
         ":hoover_tower",
@@ -820,6 +822,7 @@ rust_test(
 )
 
 osm_extract(name = "sap_map")
+osm_extract(name = "stanford_stadium_map")
 
 # Arena Authority: a 425 ft square main roof, 117 ft high, on the steel-clad
 # shell. The laser's centre ridge is at 60–61 m NAVD88, the roof at the eaves
@@ -833,4 +836,16 @@ surveyed_stadium(
     credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
     tool = "arenas",
     settings = "--way 24169210 --roof-drop 8 --steel-wall",
+)
+
+# Picks fall inside the lower and upper decks on each side of the measured
+# 17–19 m step. Section breaks are mapped corners of the field opening.
+surveyed_stadium(
+    name = "stanford_stadium",
+    title = "Stanford Stadium",
+    map = ":stanford_stadium_map",
+    lidar = "@noaa_lidar//:sclara_2020_stanford_stadium",
+    credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
+    tool = "bowls",
+    settings = "--relation 18564360 --opening 175928718 --field 175928719 --college-field --suite 1351984170 --stand 1864907399:north:s8,s27 1864907381:west:s8,s27 1864907387:south:s8,s27 1864907458:east:s8,s27 --seating red --exterior concrete",
 )

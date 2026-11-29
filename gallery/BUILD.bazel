@@ -1255,6 +1255,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "stanford-stadium",
+            title = "Stanford Stadium and Hoover Tower",
+            about = "The two football decks with Hoover Tower beyond the west stand.",
+            lat = 37.4357613,
+            lon = -122.1595161,
+            agl = 121,
+            heading = 225,
+            pitch = -29,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
