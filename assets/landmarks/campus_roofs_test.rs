@@ -100,7 +100,8 @@ fn nvidia_roof_glazing_and_voyager_height() {
     let equivalent = (4. * areas[areas.len() / 2] / 3f64.sqrt()).sqrt();
     // Edge recovery is limited by the 0.6 m reflectance pixel.
     assert!((equivalent - 9. * 0.3048).abs() < 0.6);
-    delivered("nvidia", &[material::GLAZING, material::AVIATION_WHITE]);
+    // Skylights, pale faceted sheets, and both states of the facade.
+    delivered("nvidia", &[material::GLAZING, 58, 61, 62]);
 }
 #[test]
 fn meta_planted_roofs() {
@@ -128,7 +129,7 @@ fn meta_planted_roofs() {
     assert!(west(&r[1]) < west(&r[0]));
     delivered(
         "meta",
-        &[material::FOLIAGE, material::FILL, material::PHOTOVOLTAIC],
+        &[material::FOLIAGE, 57, material::PHOTOVOLTAIC],
     );
 }
 #[test]
@@ -165,6 +166,7 @@ fn shoreline_twin_peaks_and_span() {
         &[
             material::AVIATION_WHITE,
             material::AVIATION_ORANGE,
+            material::LIGHT_MEMBRANE,
             material::RED_SEATING,
         ],
     );
@@ -213,6 +215,7 @@ fn ames_inlet_and_obstacle() {
     delivered(
         "ames",
         &[
+            material::ARENA_CLADDING,
             material::GALVANIZED_STEEL,
             material::PALE_MASONRY,
             material::ROOFING,

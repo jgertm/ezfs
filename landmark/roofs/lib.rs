@@ -11,6 +11,13 @@ use landmark_format::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+// Finish rows in render/shaders/materials.wgsl. Reflecting glass, skylights
+// and the lit subset of facade panes each retain their own surveyed footprint.
+const PLANTED_ROOF: u8 = 57;
+const PALE_SHEET: u8 = 58;
+const DARK_FACADE: u8 = 61;
+const OCCUPIED_FACADE: u8 = 62;
+
 #[derive(Deserialize)]
 pub struct Survey {
     pub name: String,
@@ -581,17 +588,18 @@ impl Roof {
                     let centre = poly.iter().sum::<DVec2>() / poly.len() as f64;
                     let exterior = self.wall_material.unwrap_or(match self.kind {
                         Kind::Facets | Kind::Park | Kind::Depot | Kind::Living => material::GLAZING,
-                        _ => material::GALVANIZED_STEEL,
+                        _ => material::ARENA_CLADDING,
                     });
                     if self.kind == Kind::Living {
                         Self::planted_panel(out, &poly, &garden, &holes, &z, extent)?;
                     } else {
                         let sheet = match self.kind {
-                            Kind::Facets | Kind::Membrane => material::AVIATION_WHITE,
-                            Kind::MetalShell | Kind::Intake => material::GALVANIZED_STEEL,
+                            Kind::Facets => PALE_SHEET,
+                            Kind::Membrane => material::LIGHT_MEMBRANE,
+                            Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
                             Kind::Depot => self.roof_material.unwrap_or(material::PAINTED_METAL),
                             Kind::Living => unreachable!("living roof has its own partitions"),
-                            Kind::Park if inside(&self.garden, centre) => material::FILL,
+                            Kind::Park if inside(&self.garden, centre) => PLANTED_ROOF,
                             Kind::Park => material::PALE_MASONRY,
                         };
                         let mut surfaces = vec![poly.clone()];
@@ -689,7 +697,7 @@ impl Roof {
         // Three metres is BUILDING_BAY in the regional facade shader.
         let bay = 3.;
         let width = bay * f64::from(rules::WINDOW_ACROSS[k]);
-        let dark = material::UNLIT_GLAZING;
+        let dark = DARK_FACADE;
         if tol >= bay {
             // Preserve the illuminated pane area when individual bays are unresolved.
             let height = lit_height * f64::from(rules::LIT * rules::WINDOW_ACROSS[k]);
@@ -705,7 +713,7 @@ impl Roof {
             );
             out.face(
                 [pane[0], pane[1], p.extend(z(p)), q.extend(z(q))],
-                material::GLAZING,
+                OCCUPIED_FACADE,
                 extent,
             );
             return;
@@ -745,7 +753,7 @@ impl Roof {
                     out.face([foot[0], foot[1], pane[0], pane[1]], dark, storey);
                     out.face(
                         [pane[0], pane[1], cap[0], cap[1]],
-                        material::GLAZING,
+                        OCCUPIED_FACADE,
                         storey,
                     );
                 } else {

@@ -4432,6 +4432,22 @@ centrifuge building has its own footprint and remains in the regional tiles.
 [NASA fact sheet and photograph, p. 9](https://ntrs.nasa.gov/citations/20190000815)
 and [NASA inlet description](https://ntrs.nasa.gov/citations/20210000290)
 
+The campus and hall finishes use the same glass and roof palette as the
+regional buildings. The photographs and engineering surveys cited for each
+landmark identify materials or colour families. The following reflectances,
+gloss, weathering and construction joint pitches are estimates.
+
+| Landmark | Surface evidence and treatment |
+| --- | --- |
+| NVIDIA | Gensler's photographs show pale roof facets and dark skylights. The surveyed facets take a pale sheet finish. Glass facades use the regional commercial storey and bay defaults of 3.9 and 3 m. |
+| Meta MPK 20 and 21 | The landscape plan and Meta photographs put planted cover on the roof. Its seasonal green is estimated. Lidar supplies the canopy. Glazed walls use the same pane boundaries for daylight reflections and occupied windows at night. |
+| Shoreline Amphitheatre | The architect identifies a tensile roof. The pale membrane uses broad, subtle variations over the measured folds. Red seat and mast colours follow venue photographs. |
+| Ames wind tunnel | NASA photographs show a pale inlet and closed sheet-clad circuit and drive housing. The vanes and dark openings remain separate. |
+| Hangar One | HAER CA-335 distinguishes the metal sides and upper roof membrane. The restoration-era lidar locates their shoulders. Both the grey cladding and darker crown are estimates. |
+| Cow Palace | The arena photographs show a light metal barrel roof. Its seams are representative and follow the measured roof surface. |
+| Lick Observatory | The observatory photographs show pale panelled domes. Moving shutter parts and panel widths are unresolved. |
+| Palace of Fine Arts | The reconstructed cast ornament imitates travertine. The warm dome and buff columns follow the city's photographs, with separate coat colours and weathering. The hall has a metal upper section. [City landmark nomination and photographs](https://ohp.parks.ca.gov/pages/1067/files/CHL_San%20Francisco_Palace%20of%20Fine%20Arts.pdf). |
+
 ### Stanford Dish
 
 The April 2020 Santa Clara County lidar supplies the rim in 48 angular

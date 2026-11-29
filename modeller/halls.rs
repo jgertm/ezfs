@@ -173,8 +173,8 @@ impl RoofSurface {
     fn material(&self) -> u8 {
         use landmark_format::mesh::material;
         match self {
-            Self::MetalSides | Self::PaintedMetal => material::PAINTED_METAL,
-            Self::Roofing => material::ROOFING,
+            Self::MetalSides | Self::PaintedMetal => material::ARENA_CLADDING,
+            Self::Roofing => hall::DARK_MEMBRANE,
         }
     }
 }

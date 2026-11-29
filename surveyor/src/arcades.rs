@@ -226,9 +226,10 @@ fn main() -> Result<(), String> {
         [radius, profile.last().unwrap()[1]],
         stone
     ]));
-    // The NPS lagoon photograph shows the shell much paler than the buff attic.
+    // City landmark nomination, photos 2–4: warm restored dome above the buff rotunda.
+    const ROTUNDA_DOME: u8 = 63;
     for pair in profile.windows(2) {
-        section.push(json!([pair[1], pair[0], material::PALE_MASONRY]));
+        section.push(json!([pair[1], pair[0], ROTUNDA_DOME]));
     }
     let towers =
         vec![json!({"base":centre.extend(ground),"height":height,"surfaces":section,"struts":[]})];
@@ -272,7 +273,7 @@ fn main() -> Result<(), String> {
         east.push(DVec2::new(q(x.iter().copied(), 0.98)?, y));
     }
     west.extend(east.into_iter().rev());
-    courses.push(course(&west, lower, upper, material::PAINTED_METAL));
+    courses.push(course(&west, lower, upper, material::ARENA_CLADDING));
     for r in &rings[4..] {
         let pts = select(r);
         let top = q(pts.iter().map(|p| p.z), 0.55)?;

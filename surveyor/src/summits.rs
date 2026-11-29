@@ -214,7 +214,8 @@ fn main() -> Result<(), String> {
             let mut last = [radius, profile[0][1]];
             for next in profile.into_iter().chain([[0., top - foot]]) {
                 // White painted sheet exterior visible in UC’s Mount Hamilton photograph.
-                surfaces.push((last, next, material::AVIATION_WHITE));
+                const WHITE_DOME_SHEET: u8 = 58;
+                surfaces.push((last, next, WHITE_DOME_SHEET));
                 last = next;
             }
             towers.push(json!({"base":centre.extend(foot),"height":top-foot,"surfaces":surfaces,"struts":[]}));

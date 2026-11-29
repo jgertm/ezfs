@@ -163,7 +163,7 @@ const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(LOOK_WALLS[3], 0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF);
 const FINISHES = array<Finish, 77>(
-    Finish(vec3f(.66,.48,.30), 0, .85, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 19 Palace travertine
+    Finish(vec3f(.66,.48,.30), 0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM), // 19 Palace travertine
     Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE), // 20 Floodlit concrete
     Finish(vec3f(.43,.13,.055), 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 21 Terracotta
     Finish(vec3f(.147,.042,.045), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 22 Cardinal seats
@@ -201,9 +201,13 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.78,.79,.77), 0, .52, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 54 White painted structural steel
     Finish(vec3f(.70,.10,.025), 0, .58, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 55 Aviation orange paint
     Finish(vec3f(.80,.80,.78), 0, .58, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 56 Aviation white paint
-    UNUSED, UNUSED, UNUSED, // 57–59
+    Finish(vec3f(.13,.22,.07), 0, .95, .55, PATCHES, vec4f(.20,0,0,0), METRIC, CLOSED, OFF), // 57 Planted roof
+    Finish(LOOK_ROOFS[0], 0, .55, .15, RIBS, vec4f(1.45,.055/1.45,-.32,1), METRIC, CLOSED, OFF), // 58 Pale roof sheets
+    Finish(LOOK_ROOFS[3], 0, .90, .35, PATCHES, vec4f(.12,0,0,0), METRIC, CLOSED, OFF), // 59 Dark roof membrane
     UNUSED, // 60 Concrete riding surface: survey UVs for lane paint in landmark.wgsl
-    UNUSED, UNUSED, UNUSED, // 61–63
+    Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), OFF), // 61 Unlit campus facade
+    Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), LIT_PANE), // 62 Same facade, occupied pane
+    Finish(vec3f(.62,.36,.20), 0, .85, .15, PATCHES, vec4f(.08,0,0,0), METRIC, CLOSED, OFF), // 63 Rotunda dome
     UNUSED, UNUSED, UNUSED, UNUSED, // 64–67
     UNUSED, UNUSED, UNUSED, UNUSED, // 68–71
     UNUSED, UNUSED, UNUSED, UNUSED, // 72–75

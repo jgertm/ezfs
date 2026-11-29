@@ -118,6 +118,9 @@ pub fn vault(
     }
 }
 
+/// Weathered dark roofing felt or membrane, surface table row 59.
+pub const DARK_MEMBRANE: u8 = 59;
+
 /// HAER CA-335 pp. 16–18: the upper membrane covers the crown
 /// above the change from the nearly straight metal sides to the roof.
 /// Locate that shoulder on each side from the measured section.
@@ -138,7 +141,7 @@ pub fn clad(template: &mut Template, roof: &[DVec2]) {
         let middle = f64::from((pair[0].u + pair[1].u) / 2.);
         if crown.contains(&middle) {
             for v in pair {
-                v.material = material::ROOFING;
+                v.material = DARK_MEMBRANE;
             }
         }
     }
