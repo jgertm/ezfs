@@ -83,7 +83,8 @@ slow.
 - Two builds or tests run at a time on this machine, whichever
   checkouts or agents start them: `tools/bazel` queues `build`, `test`,
   `coverage` and the building of what a `run` runs, in the order they
-  came, and says whose builds it waits for. Give a
+  came, and says whose builds it waits for; a checkout has one place
+  at most, so call Bazel one at a time. Give a
   `timeout` room for the wait. Only a run whose work is on the GPU
   worker goes round it, with `FLIGHTSIM_NO_QUEUE=1`: a gallery draw or
   a browser test whose targets a queued build has just built in the

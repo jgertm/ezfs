@@ -50,7 +50,7 @@ esac
 # take as many times longer, and tests time out; one alone left three
 # agents waiting twice as long as they built. A build, test or coverage
 # run waits here for a place, in the order they came, saying whose
-# builds it waits for. A `run` waits likewise for the building of what
+# builds it waits for; a checkout has one place at most. A `run` waits likewise for the building of what
 # it runs and then runs it outside the queue: it may be a server that
 # never ends. Queries and everything else do not wait.
 # FLIGHTSIM_NO_QUEUE=1 skips the queue: for a run whose work is on the
@@ -74,6 +74,17 @@ slots=${FLIGHTSIM_BUILD_SLOTS:-2}
 in_queue() {
   local queue=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/queue
   mkdir -p "$queue"
+  # One place at most for a checkout, so that the other stays free for
+  # someone else: two calls from one checkout (a build and a run of the
+  # same target, asked in the same second) held both, and the second
+  # waited for the first anyway. A call waits for its checkout's own
+  # lock before it takes a ticket.
+  exec 8>>"$queue/checkout.$(basename "$workspace")"
+  local own=0
+  until flock --wait 15 8; do
+    own=$((own + 15))
+    echo "tools/bazel: waiting ${own} s for this checkout's other build to finish" >&2
+  done
   # In the order they came: each waiter takes a ticket named for when it
   # came, and only the oldest ticket whose process still lives tries for
   # a place. The locks alone have no order, and an agent calling one
@@ -126,7 +137,7 @@ in_queue() {
   # Bazel does not get the lock's descriptor: its server outlives this
   # and would hold the lock with it. A signal to this script is passed
   # on, so that `timeout` still stops the build.
-  "$real" "$@" 9>&- &
+  "$real" "$@" 9>&- 8>&- &
   local pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null' TERM
   trap 'kill -INT "$pid" 2>/dev/null' INT
@@ -137,7 +148,7 @@ in_queue() {
   done
   trap - TERM INT
   : >"$queue/holder$suffix"
-  exec 9>&-
+  exec 9>&- 8>&-
   return "$status"
 }
 

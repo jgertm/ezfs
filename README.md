@@ -1377,8 +1377,9 @@ ones. A `run` waits likewise while what it runs is built, as a `build`
 with the run's options and a profile of its own, and then runs outside
 the queue, since it may be a server that never ends: before that a
 `run` after a rebase rebuilt the region beside another's suite.
-Queries do not wait. A `timeout` around a build covers its wait in the
-queue.
+A checkout has one place at most: a second call from it waits for
+the first, so the other place stays free for someone else. Queries do
+not wait. A `timeout` around a build covers its wait in the queue.
 `FLIGHTSIM_NO_QUEUE=1` goes round it: for a run whose work is on the GPU
 worker and whose targets a queued build has just built in the same
 checkout (a gallery draw, a browser test), which would otherwise hold

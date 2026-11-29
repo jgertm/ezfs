@@ -32,4 +32,19 @@ if [[ ! -x "$bin" ]]; then
   trap - EXIT
 fi
 
-exec "$bin" "$@"
+# ibazel takes every word that begins with a dash for a flag of Bazel's
+# and every other for a target, so `-c opt` reached Bazel as `-c` with
+# ibazel's next flag as its value ("Not a valid compilation mode:
+# '--isatty=1'"). The flags of Bazel that take their value as a second
+# word are given to it joined.
+args=()
+while (( $# )); do
+  case $1 in
+    -c) args+=("--compilation_mode=${2:?"tools/ibazel: -c needs a mode"}"); shift 2 ;;
+    -j) args+=("--jobs=${2:?"tools/ibazel: -j needs a number"}"); shift 2 ;;
+    -k) args+=(--keep_going); shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+
+exec "$bin" "${args[@]}"
