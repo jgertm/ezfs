@@ -804,6 +804,17 @@ stadium = rule(
         "_modeller": attr.label(default = "//landmark/stadium:modeller_stadiums", executable = True, cfg = "exec"),
     },
 )
+roof_surfaces = rule(
+    implementation = _surveyed_meshes_impl,
+    attrs = {
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
+        "_ownership_kind": attr.string(default = "survey"),
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "tolerances": attr.string_list(default = ["0.65", "3.2", "12.8", "32"]),
+        "_mnemonic": attr.string(default = "RoofSurfaces"),
+        "_modeller": attr.label(default = "//landmark/roofs:modeller_roofs", executable = True, cfg = "exec"),
+    },
+)
 radome = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {

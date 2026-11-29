@@ -1746,6 +1746,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "roofs"
+version = "0.1.0"
+dependencies = [
+ "building",
+ "clap",
+ "glam",
+ "landmark_format",
+ "laps",
+ "noise",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rotunda"
 version = "0.1.0"
 dependencies = [

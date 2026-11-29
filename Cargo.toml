@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "modeller", "model", "noise", "paver", "perf", "render", "road", "scene", "server", "session", "sim", "sky", "surveyor", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "building", "clouds", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "modeller", "model", "noise", "paver", "perf", "render", "road", "scene", "server", "session", "sim", "sky", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

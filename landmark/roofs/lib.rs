@@ -1,0 +1,609 @@
+//! A surface fitted to classified roof returns, clipped to the mapped eaves.
+//! Sample a triangular lattice at each level. Every panel and the top of
+//! every adjoining wall use the same plane. Glazing replaces roof material
+//! within its measured outline without a second coplanar surface.
+use building::shape;
+use glam::{DVec2, DVec3};
+use landmark_format::{
+    mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},
+    plan::{Plan, inside},
+};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+pub struct Survey {
+    pub name: String,
+    pub attribution: Vec<String>,
+    pub plan: Plan,
+    roofs: Vec<Roof>,
+}
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    Facets,
+    Park,
+    Membrane,
+    Intake,
+}
+#[derive(Deserialize)]
+struct Roof {
+    outline: Vec<[f64; 2]>,
+    garden: Vec<[f64; 2]>,
+    base: f64,
+    pitch: f64,
+    kind: Kind,
+    cell: f64,
+    inlet: Vec<f64>,
+    solar: Vec<Vec<DVec2>>,
+    surface: Vec<[i32; 3]>,
+    windows: Vec<Vec<DVec2>>,
+    canopy: Vec<(DVec2, f64)>,
+    collars: Vec<(DVec2, Vec<[f64; 2]>)>,
+    seating: Vec<(Vec<DVec2>, DVec2, f64)>,
+}
+struct Skin {
+    model: Model,
+    plan: Plan,
+}
+impl Skin {
+    fn face(&mut self, points: [DVec3; 4], mat: u8, extent: f64) {
+        let [a, b, c, d] = points.map(|p| self.plan.position(p) - self.model.origin);
+        let Some(axis) = (b - a).try_normalize() else {
+            return;
+        };
+        let Some(normal) = (b - a).cross(c + d - a - b).try_normalize() else {
+            return;
+        };
+        let ring = |p: DVec3, q: DVec3| {
+            let width = p.distance(q) * 0.5;
+            let half = width.max(extent);
+            let k = (width / half) as f32;
+            Ring {
+                anchor: ((p + q) * 0.5).as_vec3(),
+                right: (q - p).try_normalize().unwrap_or(axis).as_vec3(),
+                up: normal.as_vec3(),
+                half: [half as f32; 2],
+                along: 0.,
+                light: 1.,
+                shape: vec![[-k, 0.], [k, 0.]],
+                sky: vec![],
+            }
+        };
+        let template = self
+            .model
+            .templates
+            .iter()
+            .position(|t| t.vertices[0].material == mat)
+            .unwrap_or_else(|| {
+                self.model.templates.push(Template {
+                    vertices: [-1., 1.]
+                        .map(|u| TemplateVertex {
+                            u,
+                            v: 0.,
+                            normal: [0., 1., 0.],
+                            material: mat,
+                            light: 1.,
+                            across: 0.,
+                        })
+                        .to_vec(),
+                    edges: vec![[0, 1]],
+                });
+                self.model.templates.len() - 1
+            });
+        self.model.sweeps.push(Sweep {
+            template: template as u16,
+            reach: extent as f32,
+            rings: vec![ring(a, b), ring(c, d)],
+        });
+    }
+    fn polygon(
+        &mut self,
+        rings: &[Vec<DVec2>],
+        z: &impl Fn(DVec2) -> f64,
+        mat: u8,
+        extent: f64,
+    ) -> Result<(), String> {
+        let xy = rings
+            .iter()
+            .map(|r| r.iter().map(|p| p.to_array()).collect())
+            .collect::<Vec<_>>();
+        let vertices = rings.iter().flatten().collect::<Vec<_>>();
+        for t in shape::triangulate(&xy)?.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| {
+                let p = *vertices[i as usize];
+                p.extend(z(p))
+            });
+            self.face([a, b, c, c], mat, extent);
+        }
+        Ok(())
+    }
+}
+fn edges<T>(v: &[T]) -> impl Iterator<Item = (&T, &T)> {
+    v.iter().zip(v.iter().cycle().skip(1))
+}
+fn clipped(poly: &[DVec2], tri: &[DVec2; 3]) -> Vec<DVec2> {
+    let mut out = poly.to_vec();
+    for (&a, &b) in edges(tri) {
+        let old = std::mem::take(&mut out);
+        let side = |p| (b - a).perp_dot(p - a);
+        for (&p, &q) in edges(&old) {
+            let (dp, dq) = (side(p), side(q));
+            if (dp > 0.) != (dq > 0.) {
+                out.push(p.lerp(q, dp / (dp - dq)));
+            }
+            if dq > 0. {
+                out.push(q);
+            }
+        }
+    }
+    out
+}
+struct Heights {
+    cell: f64,
+    samples: BTreeMap<(i32, i32), f64>,
+}
+impl Heights {
+    fn at(&self, p: DVec2) -> f64 {
+        let centre = p / self.cell - DVec2::splat(0.5);
+        let x = centre.x.round() as i32;
+        let y = centre.y.round() as i32;
+        // Outside a clipped panel use its nearest measured eave. The local
+        // inverse-distance fit also spans small gaps where glass reflects away.
+        for r in [1, 3, 8, 18] {
+            let (mut sum, mut weights) = (0., 0.);
+            for i in x - r..=x + r {
+                for j in y - r..=y + r {
+                    if let Some(&h) = self.samples.get(&(i, j)) {
+                        let w = 1.
+                            / (0.05 + centre.distance_squared(DVec2::new(i as f64, j as f64)))
+                                .powi(2);
+                        sum += w * h;
+                        weights += w;
+                    }
+                }
+            }
+            if weights > 0. {
+                return sum / weights;
+            }
+        }
+        self.samples
+            .iter()
+            .min_by(|((x, y), _), ((i, j), _)| {
+                centre
+                    .distance_squared(DVec2::new(*x as f64, *y as f64))
+                    .total_cmp(&centre.distance_squared(DVec2::new(*i as f64, *j as f64)))
+            })
+            .map(|(_, h)| *h)
+            .unwrap()
+    }
+}
+impl Roof {
+    fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
+        let simple = shape::simplify(&self.outline, tol)
+            .or_else(|| shape::simplify(&self.outline, self.cell))
+            .ok_or("roof lost its boundary")?;
+        let mut ring = simple
+            .iter()
+            .copied()
+            .map(DVec2::from_array)
+            .collect::<Vec<_>>();
+        if shape::signed_area2(&simple) < 0. {
+            ring.reverse()
+        }
+        let field = Heights {
+            cell: self.cell,
+            samples: self
+                .surface
+                .iter()
+                .map(|&[x, y, z]| ((x, y), z as f64 * 0.01))
+                .collect(),
+        };
+        if field.samples.is_empty() {
+            return Err("roof has no elevations".into());
+        }
+        let (&start, &end) = edges(&ring)
+            .max_by(|(a, b), (c, d)| a.distance_squared(**b).total_cmp(&c.distance_squared(**d)))
+            .ok_or("empty outline")?;
+        let u = (end - start).normalize();
+        let v = DVec2::new(-u.y, u.x);
+        let size = self.pitch.max(tol * 4.);
+        let row = size * 3f64.sqrt() / 2.;
+        let local = |p: DVec2| DVec2::new((p - start).dot(u) / size, (p - start).dot(v) / row);
+        let lo = ring.iter().map(|&p| local(p)).reduce(DVec2::min).unwrap();
+        let hi = ring.iter().map(|&p| local(p)).reduce(DVec2::max).unwrap();
+        let extent = (hi.x - lo.x) * size * 0.25;
+        let at = |i: i32, j: i32| {
+            start + u * (size * (i as f64 + 0.5 * j.rem_euclid(2) as f64)) + v * (row * j as f64)
+        };
+        let mut heights = BTreeMap::new();
+        for j in lo.y.floor() as i32 - 1..=hi.y.ceil() as i32 {
+            for i in lo.x.floor() as i32 - 1..=hi.x.ceil() as i32 {
+                let k = j.rem_euclid(2);
+                for keys in [
+                    [(i, j), (i + 1, j), (i + k, j + 1)],
+                    [(i, j), (i + k, j + 1), (i + k - 1, j + 1)],
+                ] {
+                    let tri = keys.map(|(x, y)| at(x, y));
+                    let poly = clipped(&ring, &tri);
+                    if poly.len() < 3 {
+                        continue;
+                    }
+                    let zs = keys.map(|key| {
+                        *heights
+                            .entry(key)
+                            .or_insert_with(|| field.at(at(key.0, key.1)))
+                    });
+                    let [a, b, c] = tri;
+                    let z = |p: DVec2| {
+                        let den = (b - a).perp_dot(c - a);
+                        zs[0]
+                            + (p - a).perp_dot(c - a) / den * (zs[1] - zs[0])
+                            + (b - a).perp_dot(p - a) / den * (zs[2] - zs[0])
+                    };
+                    let centre = poly.iter().sum::<DVec2>() / poly.len() as f64;
+                    let exterior = match self.kind {
+                        Kind::Facets | Kind::Park => material::GLAZING,
+                        _ => material::GALVANIZED_STEEL,
+                    };
+                    let sheet = match self.kind {
+                        Kind::Facets | Kind::Membrane => material::AVIATION_WHITE,
+                        Kind::Intake => material::GALVANIZED_STEEL,
+                        Kind::Park if inside(&self.garden, centre) => material::FILL,
+                        Kind::Park => material::PALE_MASONRY,
+                    };
+                    let mut surfaces = vec![poly.clone()];
+                    for (window, finish) in self
+                        .windows
+                        .iter()
+                        .map(|w| (w, material::GLAZING))
+                        .chain(self.solar.iter().map(|w| (w, material::PHOTOVOLTAIC)))
+                    {
+                        let dlo = window.iter().copied().reduce(DVec2::min).unwrap();
+                        let dhi = window.iter().copied().reduce(DVec2::max).unwrap();
+                        if (dhi - dlo).max_element() < tol * 2.
+                            || tri.iter().all(|p| p.x < dlo.x)
+                            || tri.iter().all(|p| p.x > dhi.x)
+                            || tri.iter().all(|p| p.y < dlo.y)
+                            || tri.iter().all(|p| p.y > dhi.y)
+                        {
+                            continue;
+                        }
+                        let glass = clipped(window, &tri);
+                        if glass.len() < 3 {
+                            continue;
+                        }
+                        out.polygon(std::slice::from_ref(&glass), &z, finish, extent)?;
+                        surfaces.push(glass);
+                    }
+                    out.polygon(&surfaces, &z, sheet, extent)?;
+                    if self.kind == Kind::Membrane {
+                        continue;
+                    }
+                    for (&p, &q) in edges(&poly) {
+                        let mid = (p + q) * 0.5;
+                        if q.distance_squared(p) < 1e-8 {
+                            continue;
+                        }
+                        if let Some((&e, &f)) = edges(&ring).find(|(e, f)| {
+                            let d = **f - **e;
+                            let t = (mid - **e).dot(d) / d.length_squared();
+                            (0.0..=1.).contains(&t) && mid.distance(**e + t * d) < 1e-5
+                        }) {
+                            let inlet = self.kind == Kind::Intake && e == start && f == end;
+                            if inlet {
+                                self.mouth(out, start, end, p, q, &z, tol)?;
+                            } else if exterior == material::GLAZING {
+                                self.office_wall(out, e, f, p, q, &z, tol);
+                            } else {
+                                out.face(
+                                    [
+                                        p.extend(self.base),
+                                        q.extend(self.base),
+                                        p.extend(z(p)),
+                                        q.extend(z(q)),
+                                    ],
+                                    exterior,
+                                    extent,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (seat, gradient, offset) in &self.seating {
+            out.polygon(
+                std::slice::from_ref(seat),
+                &|p| gradient.dot(p) + offset,
+                material::RED_SEATING,
+                extent,
+            )?;
+        }
+        self.details(out, &field, tol);
+        Ok(())
+    }
+    /// A representative occupied office floor below the roof. The regional
+    /// office rule gives the pane and lit fractions; a stable bay belongs to
+    /// the same room on both sides of a roof triangle boundary.
+    fn office_wall(
+        &self,
+        out: &mut Skin,
+        e: DVec2,
+        f: DVec2,
+        p: DVec2,
+        q: DVec2,
+        z: &impl Fn(DVec2) -> f64,
+        tol: f64,
+    ) {
+        use building::{Kind as BuildingKind, rules};
+        let axis = (f - e).normalize();
+        let x0 = (p - e).dot(axis);
+        let x1 = (q - e).dot(axis);
+        let storey = rules::storey(BuildingKind::Commercial);
+        let k = BuildingKind::Commercial.code() as usize;
+        let lit_height = storey * f64::from(rules::WINDOW_ALONG[k]);
+        // Three metres is BUILDING_BAY in the regional facade shader.
+        let bay = 3.;
+        let width = bay * f64::from(rules::WINDOW_ACROSS[k]);
+        let dark = material::UNLIT_GLAZING;
+        if tol >= bay {
+            // Preserve the illuminated pane area when individual bays are unresolved.
+            let height = lit_height * f64::from(rules::LIT * rules::WINDOW_ACROSS[k]);
+            let pane = [
+                p.extend((z(p) - height).max(self.base)),
+                q.extend((z(q) - height).max(self.base)),
+            ];
+            let extent = p.distance(q).max(storey);
+            out.face(
+                [p.extend(self.base), q.extend(self.base), pane[0], pane[1]],
+                dark,
+                extent,
+            );
+            out.face(
+                [pane[0], pane[1], p.extend(z(p)), q.extend(z(q))],
+                material::GLAZING,
+                extent,
+            );
+            return;
+        }
+        let seed = noise::BUILDING_WINDOWS.key().0;
+        for i in (x0 / bay).floor() as i32..(x1 / bay).ceil() as i32 {
+            let from = (i as f64 * bay).max(x0);
+            let to = ((i + 1) as f64 * bay).min(x1);
+            let lit = noise::xxh32(
+                seed,
+                &[
+                    e.x.round() as i32 as u32,
+                    e.y.round() as i32 as u32,
+                    i as u32,
+                ],
+            ) as f64
+                / (u32::MAX as f64 + 1.)
+                < rules::LIT as f64;
+            let mut cuts = vec![from, to];
+            if lit {
+                let w = i as f64 * bay + width;
+                if w > from && w < to {
+                    cuts.push(w);
+                    cuts.sort_by(f64::total_cmp);
+                }
+            }
+            for pair in cuts.windows(2) {
+                let a = e + axis * pair[0];
+                let b = e + axis * pair[1];
+                let cap = [a.extend(z(a)), b.extend(z(b))];
+                let foot = [a.extend(self.base), b.extend(self.base)];
+                if lit && (pair[0] + pair[1]) * 0.5 < i as f64 * bay + width {
+                    let pane = [
+                        a.extend((z(a) - lit_height).max(self.base)),
+                        b.extend((z(b) - lit_height).max(self.base)),
+                    ];
+                    out.face([foot[0], foot[1], pane[0], pane[1]], dark, storey);
+                    out.face(
+                        [pane[0], pane[1], cap[0], cap[1]],
+                        material::GLAZING,
+                        storey,
+                    );
+                } else {
+                    out.face([foot[0], foot[1], cap[0], cap[1]], dark, storey);
+                }
+            }
+        }
+    }
+    /// NASA Ames NFAC fact sheet, p. 9, gives the clear opening as 360 by
+    /// 130 feet. Its two jambs share the remainder of the mapped front edge.
+    /// https://ntrs.nasa.gov/citations/20190000815
+    /// The exterior grille has 102 vertical vanes (Dromiack & Wagner, 2021).
+    /// https://ntrs.nasa.gov/citations/20210000290
+    fn mouth(
+        &self,
+        out: &mut Skin,
+        start: DVec2,
+        end: DVec2,
+        p: DVec2,
+        q: DVec2,
+        roof: &impl Fn(DVec2) -> f64,
+        tol: f64,
+    ) -> Result<(), String> {
+        let axis = (end - start).normalize();
+        let [width, height, count] = *self.inlet.as_slice() else {
+            return Err("missing intake dimensions".into());
+        };
+        let jamb = (end.distance(start) - width) * 0.5;
+        if jamb <= 0. {
+            return Err("mapped inlet lip is narrower than the published opening".into());
+        }
+        let x0 = (p - start).dot(axis);
+        let x1 = (q - start).dot(axis);
+        let mut breaks = vec![x0, x1];
+        let count = count as usize;
+        let pitch = width / count as f64;
+        for x in [jamb, jamb + width] {
+            if x0 < x && x < x1 {
+                breaks.push(x);
+            }
+        }
+        if pitch > tol {
+            for i in 0..count {
+                // Alternating facets represent the lit edges and shaded gaps
+                // of the grille. The bird screen itself is below resolution.
+                for f in [0., 0.5] {
+                    let x = jamb + (i as f64 + f) * pitch;
+                    if x0 < x && x < x1 {
+                        breaks.push(x);
+                    }
+                }
+            }
+        }
+        breaks.sort_by(f64::total_cmp);
+        for pair in breaks.windows(2) {
+            let x = (pair[0] + pair[1]) * 0.5;
+            let a = start + axis * pair[0];
+            let b = start + axis * pair[1];
+            let top = [a.extend(roof(a)), b.extend(roof(b))];
+            let foot = [a.extend(self.base), b.extend(self.base)];
+            if x < jamb || x > jamb + width {
+                out.face(
+                    [foot[0], foot[1], top[0], top[1]],
+                    material::PALE_MASONRY,
+                    jamb,
+                );
+            } else {
+                let cap = [a.extend(self.base + height), b.extend(self.base + height)];
+                let mat = if pitch > tol && ((x - jamb) / pitch).fract() < 0.5 {
+                    material::GALVANIZED_STEEL
+                } else {
+                    material::ROOFING
+                };
+                out.face([foot[0], foot[1], cap[0], cap[1]], mat, height);
+                out.face(
+                    [cap[0], cap[1], top[0], top[1]],
+                    material::PALE_MASONRY,
+                    jamb,
+                );
+            }
+        }
+        Ok(())
+    }
+    fn details(&self, out: &mut Skin, heights: &Heights, tol: f64) {
+        // Locate each crown at its local maximum and constrain its diameter
+        // by the connected half-height foliage on the four cardinal rays.
+        let mut canopy: BTreeMap<_, _> = self
+            .canopy
+            .iter()
+            .map(|&(p, z)| {
+                (
+                    (
+                        (p.x / self.cell).floor() as i32,
+                        (p.y / self.cell).floor() as i32,
+                    ),
+                    z,
+                )
+            })
+            .collect();
+        let measured = canopy.clone();
+        let mut peaks = self.canopy.clone();
+        peaks.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (p, z) in peaks {
+            let (x, y) = (
+                (p.x / self.cell).floor() as i32,
+                (p.y / self.cell).floor() as i32,
+            );
+            if canopy.remove(&(x, y)).is_none() {
+                continue;
+            }
+            let base = heights.at(p);
+            let h = z - base;
+            if h < self.cell {
+                continue;
+            }
+            let mut widths = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|(dx, dy)| {
+                let mut n = 1;
+                while measured
+                    .get(&(x + dx * n, y + dy * n))
+                    .is_some_and(|v| *v > base + h * 0.5)
+                {
+                    n += 1
+                }
+                (n as f64 - 0.5) * self.cell
+            });
+            widths.sort_by(f64::total_cmp);
+            let r = ((widths[1] + widths[2]) * 0.5).min(h);
+            let limit = (r / self.cell).ceil() as i32;
+            for i in -limit..=limit {
+                for j in -limit..=limit {
+                    if (i as f64).hypot(j as f64) * self.cell <= r {
+                        canopy.remove(&(x + i, y + j));
+                    }
+                }
+            }
+            if r < self.cell || r < tol {
+                continue;
+            }
+            let mut rim = vec![];
+            for i in 0..6 {
+                rim.push(
+                    (p + r * DVec2::from_angle(std::f64::consts::TAU * i as f64 / 6.))
+                        .extend(base + h * 0.5),
+                )
+            }
+            for (&a, &b) in edges(&rim) {
+                out.face([a, b, p.extend(z), p.extend(z)], material::FOLIAGE, r);
+                out.face([b, a, p.extend(base), p.extend(base)], material::FOLIAGE, r);
+            }
+        }
+        for (p, profile) in &self.collars {
+            // The fabric narrows to a collar. Its first nearly vertical
+            // band locates the painted metal above it on each surveyed peak.
+            let mut collar = false;
+            for band in profile.windows(2) {
+                let [bottom, r0] = band[0];
+                let [top, r1] = band[1];
+                collar |= (r1 - r0).abs() < 0.15 * (top - bottom);
+                let finish = if r0.max(r1) < self.cell * 0.5 {
+                    material::GALVANIZED_STEEL
+                } else if collar {
+                    material::AVIATION_ORANGE
+                } else {
+                    material::AVIATION_WHITE
+                };
+                if tol > self.cell && r0.max(r1) < tol * 0.5 {
+                    continue;
+                }
+                let ring =
+                    |angle: f64, r: f64, z: f64| (*p + r * DVec2::from_angle(angle)).extend(z);
+                for j in 0..8 {
+                    let a = j as f64 * std::f64::consts::TAU / 8.;
+                    let b = a + std::f64::consts::TAU / 8.;
+                    out.face(
+                        [
+                            ring(a, r0, bottom),
+                            ring(b, r0, bottom),
+                            ring(a, r1, top),
+                            ring(b, r1, top),
+                        ],
+                        finish,
+                        r0.max(r1),
+                    );
+                }
+            }
+        }
+    }
+}
+pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
+    let mut out = Skin {
+        plan: s.plan,
+        model: Model {
+            origin: s.plan.origin(),
+            tolerance: tol as f32,
+            lines: vec![],
+            templates: vec![],
+            sweeps: vec![],
+        },
+    };
+    for roof in &s.roofs {
+        roof.draw(&mut out, tol)?;
+    }
+    Ok(out.model)
+}
