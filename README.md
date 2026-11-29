@@ -2356,6 +2356,14 @@ Within 5% in luminance and 0.002 in u'v'.
   representative weathered materials. The former ballpark is open ground.
   The regional terrain gives the redeveloping site its ground cover and
   omits shoreline riprap, timber planks and the park's trees.
+- Mount Diablo's Summit Building uses the mapped stone hall and octagonal
+  lookout. January 2019 lidar places the observation roof and exposed beacon.
+  The model groups the lookout windows into one band and omits the spiral
+  stair, small antennas and railing. The historic white beam turns on the
+  night of December 7 local time, through dawn on December 8. Its ten-second
+  rotation and nominal ten-million-candlepower beam follow published accounts.
+  Its 0.1-second pass and vertical beam spread approximate a period airway
+  beacon. The calendar omits exceptional ceremonies.
 
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
@@ -4094,6 +4102,17 @@ surface from the water. Under Sunrise Point, clusters of returns between
 water and deck locate twenty piles. The head measures 8.18 by 6.00 m, compared
 with the 28 by 20 ft platform in the state's general plan.
 [California State Parks general plan, p. 2-47](https://scc.ca.gov/webmaster/ftp/pdf/sccbb/2016/1612/exhibits/20161201Board03H_Candlestick_Point_Rainwater_Harvesting_Ex4.pdf)
+
+### Mount Diablo summit beacon
+
+The January 2019 Northern California lidar tile covers the stone hall,
+octagonal lookout and beacon. The survey fits the lookout roof to the
+densest upper layer and locates the optic from the returns above it. The
+National Geodetic Survey independently places its station bolt directly
+beneath the tower. A separate FAA obstacle stands 73 m away at its listed
+coordinates. The museum beacon rotates on its December memorial night.
+[NGS station HS5120](https://geodesy.noaa.gov/cgi-bin/ds_mark.prl?PidBox=HS5120)
+and [Save Mount Diablo's lighting ceremony](https://savemountdiablo.org/experience/events-outings/beacon-lighting/)
 
 ### Hoover Tower and the Stanford linear accelerator
 

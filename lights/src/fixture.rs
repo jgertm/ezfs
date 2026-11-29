@@ -137,6 +137,9 @@ pub enum Fixture {
     /// L-801A, a medium intensity airport beacon: white and green
     /// beams turning (AC 150/5345-12F).
     Beacon,
+    /// The preserved, single white airway beam at Mount Diablo. The page
+    /// enables it on the December 7 memorial night only.
+    MemorialAirway,
     /// Obstruction lights, AC 150/5345-43J: L-810 steady red, L-810
     /// flashing red, L-864 flashing red, L-865 flashing white, the
     /// dual L-864/L-865 (white by day and twilight, red at night), and
@@ -228,12 +231,17 @@ pub const AIRPORT_SWITCH: [f64; 2] = [47.5 * FOOT_CANDLE, 47.5 * FOOT_CANDLE];
 /// the level was read. Mirrored in roads.wgsl.
 pub const ROADWAY_SWITCH: [f64; 2] = [1.5 * FOOT_CANDLE, 1.5 * FOOT_CANDLE];
 
+// Representative 0.1 s sweep of a 1920s airway beacon. The observed
+// time between passes on Mount Diablo is approximately ten seconds.
+// https://www.elivermore.com/photos/diablo_beacon01.htm
+const MEMORIAL_FLASH: Flash = Flash { period: 10., duration: 0.1 };
+
 impl Fixture {
     /// The illuminance at which its control changes its mode, lx: see
     /// `OBSTRUCTION_SWITCH`. A light that is always on never switches.
     pub fn switch(&self) -> [f64; 2] {
         match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
             Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
@@ -246,6 +254,7 @@ impl Fixture {
     fn flashes(&self) -> [Option<Flash>; 3] {
         let all = |f: Flash| [Some(f); 3];
         match *self {
+            Fixture::MemorialAirway => all(MEMORIAL_FLASH),
             Fixture::Reil => all(REIL_FLASH),
             Fixture::Dcb24 { flash, .. } => all(flash),
             // A beam sweeps past twice a turn, white and green: each its
@@ -290,6 +299,7 @@ impl Fixture {
             // The middle of the white beam's pass, at phase 0: az / 360
             // of a turn taken back.
             Fixture::Beacon => self.intensity(toward, 0.5 * BEACON_FLASH - toward.azimuth() / 360.0 * BEACON_TURN, 0.0),
+            Fixture::MemorialAirway => self.intensity(toward, (0.5 * MEMORIAL_FLASH.duration - toward.azimuth() / 360. * MEMORIAL_FLASH.period).rem_euclid(MEMORIAL_FLASH.period), 0.),
             // Every `Flash` shows from the start of its period.
             _ => self.intensity(toward, 0.0, 0.0),
         }
@@ -323,7 +333,7 @@ impl Fixture {
             Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge => 0.06,
             Fixture::Reil => 0.1,
             Fixture::Papi { .. } => 0.2,
-            Fixture::Beacon | Fixture::Dcb24 { .. } => 0.3,
+            Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => 0.3,
             Fixture::L810 | Fixture::L810Flashing => 0.08,
             Fixture::L864 | Fixture::L865 | Fixture::L864L865 => 0.2,
             Fixture::L856 | Fixture::L856L864 => 0.4,
@@ -402,6 +412,15 @@ impl Fixture {
                 // Green 0.15 of the white (the note under table 1).
                 let green = if (turn - 0.5).rem_euclid(1.0) < width { Colour::AviationGreen.rgb() * (0.15 * drawn) as f32 } else { Vec3::ZERO };
                 Modes::night_only(white + green)
+            }
+            Fixture::MemorialAirway => {
+                // California State Parks, Mount Diablo brochure: 10 million
+                // candlepower. The 1928 AIEE description of an airway beacon
+                // gives six revolutions/min and a two-degree upward aim.
+                // Approximate the pencil beam by a Gaussian in elevation.
+                let v = 0.5_f64.powf(((el-2.) / 2.).powi(2));
+                let on = MEMORIAL_FLASH.showing(utc, phase + az / 360.);
+                Modes::night_only(INCANDESCENT.rgb() * if on { (1.0e7*v) as f32 } else { 0. })
             }
             Fixture::Dcb24 { range_nm, flash } => {
                 // IALA R0202, Allard's law: the nighttime threshold is

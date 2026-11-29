@@ -200,5 +200,6 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         ("sf_bay_2025", "14673/zone_3", "20250831_01530848", "sha256-wgU02l1tJdJSrUH06O7TYIOMtzL8+Mi54B25N8/1N14="),
         ("sf_bay_2025", "14673/zone_3", "20250831_01730848", "sha256-OAxrjoBjWvne1xCqUx5S+KfdtbNnsWqelbu8Rc35a6M="),
         ("sf_bay_2025", "14673/zone_3", "20250831_01930848", "sha256-fnj3T1y/7I9fz138FyBUcU3f9URyadaKMvEEl8exCH4="),
+        ("norcal_2019", "9036/block_5b", "20190128_CA_NoCAL_Wildfires_B5b_w2230n1955", "sha256-dN3VDWSqnX9PehmUKkOXnDPkjKJWgs4Q8W/PCg6QbPE="),
     ]
 ]

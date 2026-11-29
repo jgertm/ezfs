@@ -182,6 +182,9 @@ impl Lights {
 
 /// A light as the renderer takes it, if it sends enough to be seen.
 fn push(out: &mut Vec<Lamp>, fixture: &lights::Fixture, position: DVec3, axes: [DVec3; 3], phase: f32, eye: DVec3, utc: f64) {
+    if matches!(fixture, lights::Fixture::MemorialAirway) && !diablo_memorial_night(utc) {
+        return;
+    }
     let Some(seen) = lights::seen(fixture, position, axes, phase, eye, utc) else { return };
     let d2 = seen.offset.length_squared() as f64;
     let mean = seen.mean.iter().fold(0.0f32, |a, &b| a.max(b));
@@ -317,4 +320,13 @@ pub fn aircraft(
             }
         }
     }
+}
+
+/// Save Mount Diablo operates the restored beacon from dusk Dec 7 until
+/// dawn Dec 8. Noon PST (20:00 UTC) divides lighting nights in December.
+/// The fixture's dusk control chooses the lit portion of this window.
+/// https://savemountdiablo.org/experience/events-outings/beacon-lighting/
+fn diablo_memorial_night(utc: f64) -> bool {
+    let days = ((utc - 20. * 3600.) / 86_400.).floor() as i64;
+    matches!(sky::time::civil_from_days(days), (_, 12, 7))
 }

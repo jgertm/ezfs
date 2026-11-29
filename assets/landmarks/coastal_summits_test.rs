@@ -38,10 +38,34 @@ fn fishing_platform_at_sunrise_point() {
     assert!(number(p, "rail") > number(p, "deck") && number(p, "deck") > number(p, "soffit"));
 }
 #[test]
+fn summit_beacon_above_its_observation_tower() {
+    let s = survey("diablo");
+    let set = read("diablo.lights.json");
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    let lamp = &set["lights"][0];
+    assert_eq!(lamp["fixture"]["kind"], "memorial_airway");
+    let p = plan.of(serde_json::from_value::<DVec3>(lamp["at"].clone()).unwrap());
+    // In 1946 the Coast and Geodetic Survey described the apex as directly
+    // above the station bolt HS5120 in the basement. NOAA NCAT/NADCON5
+    // transforms the adjusted HARN position to NAD83(2011) at epoch 2010.
+    // https://geodesy.noaa.gov/cgi-bin/ds_mark.prl?PidBox=HS5120
+    let mark = geodesy::nad83_to_wgs84(geodesy::Geodetic::from_degrees(
+        37.8816999808, -121.9141575512, 0.,
+    ));
+    assert!(p.truncate().distance(plan.of(geodesy::to_ecef(mark)).truncate()) < 2.);
+    let tower = &s["towers"][0];
+    let base = serde_json::from_value::<DVec3>(tower["base"].clone()).unwrap();
+    assert!(
+        p.truncate().distance(base.truncate()) < 0.01
+            && p.z > base.z
+            && p.z < base.z + number(tower, "height")
+    );
+}
+#[test]
 fn delivered_landmarks_have_drawable_levels() {
     let index =
         Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
-    for id in ["candlestick"] {
+    for id in ["candlestick", "diablo"] {
         let s = survey(id);
         let e = index
             .landmarks
