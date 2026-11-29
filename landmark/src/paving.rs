@@ -81,7 +81,7 @@ use std::sync::Arc;
 use glam::{DVec2, DVec3};
 use terrain::{Tile, TileId};
 
-pub use landmark::paving::{Chunk, FAR, MAGIC, Paving, Vertex, f16_bits, f16_value};
+pub use landmark::paving::{BLOCK, BLOCKS, Chunk, FAR, MAGIC, Paving, Vertex, f16_bits, f16_value};
 
 use landmark::airport::{borders, simplified};
 use landmark::pavement::{Area, Mark, Pavement, kind, twice_area};
@@ -647,7 +647,7 @@ fn mitre(out1: DVec2, out2: DVec2) -> DVec2 {
 }
 
 /// A level's outlines and marks: what it draws.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     pub areas: Vec<Area>,
     pub marks: Vec<Mark>,
@@ -880,7 +880,7 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
     laps::lap("paving: the ground");
 
     let finest = tolerances[0];
-    let mut levels: Vec<Drawn> = tolerances.iter().enumerate().map(|(k, &t)| drawn(pavement, t, k == 0 || t <= finest)).collect();
+    let levels: Vec<Drawn> = tolerances.iter().enumerate().map(|(k, &t)| drawn(pavement, t, k == 0 || t <= finest)).collect();
     laps::lap("paving: the outlines of each level");
     let east = DVec3::from_array(plan.east);
     let north = DVec3::from_array(plan.north);
@@ -901,9 +901,13 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
     let mut finest_cut: Option<Vec<Piece>> = None;
     for (k, &tolerance) in tolerances.iter().enumerate() {
         // A level no coarser lattice than the finest holds to half its
-        // tolerance is the finer level itself, outline, paint and all,
-        // and the finer level takes its mesh: the two are one file
-        // (`modeller airport`).
+        // tolerance is cut along the finest from its own outline, which
+        // is straightened to its own tolerance whatever the ground: the
+        // lattice bounds the error in height, the outline the error in
+        // plan, and a level is drawn where both are within a pixel. Where
+        // its outline and marks are the finer level's too, it is the
+        // finer level itself and the finer level takes its mesh: the two
+        // are one file (`modeller airport`).
         // The coarsest lattice that holds it, which the level is then
         // cut along, as it was found: no second search.
         let mut found = None;
@@ -927,12 +931,9 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
                 found = Some((stride, pieces, lifts, error));
                 stride *= 2;
             }
-            found.is_none()
+            found.is_none() && levels[k] == levels[k - 1]
         };
         laps::lap("paving: whether a coarser lattice holds the level");
-        if same_as_finer {
-            levels[k] = levels[k - 1].clone();
-        }
         let drawn = &levels[k];
         let next = levels.get(k + 1);
         let gone_at = tolerances.get(k + 1).copied().unwrap_or(0.0) as f32;
@@ -948,13 +949,14 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
 
         // The coarsest lattice whose triangles stray from the finest
         // ground by no more than half the tolerance, once lifted: the one
-        // found above, or, for the finest level and one that is the finer
-        // level itself, the finest.
+        // found above, or, for the finest level and one no coarser lattice
+        // holds, the finest.
         let (stride, pieces, lifts, error) = match found {
             Some(found) => found,
             None => {
                 // At the finest lattice: the finer level's cut, when this
-                // level is the finer one, faded for its own next level.
+                // level is the finer one, faded for its own next level, or
+                // its own.
                 let cut = match finest_cut.take() {
                     Some(cut) if same_as_finer => cut,
                     _ => cut_polygons(drawn, &ring_of_area, 1, &to_uv, &triangulations)?,
@@ -1115,18 +1117,21 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
         // Each chunk's pieces, in their order, and the chunk made from them
         // on a thread of its own: a chunk's vertices and triangles depend
         // on its own pieces alone.
-        let mut by_tile: HashMap<TileId, Vec<usize>> = HashMap::new();
+        let mut by_tile: HashMap<(TileId, u32), Vec<usize>> = HashMap::new();
         for (n, piece) in pieces.iter().enumerate() {
             let [c0, ..] = piece.cell.corners(stride);
-            by_tile.entry(lattice.tile_of(c0).0).or_default().push(n);
+            let (tile, offset) = lattice.tile_of(c0);
+            let (i, j) = ((c0.0 as f64 + offset.x) as u32 / BLOCK, (c0.1 as f64 + offset.y) as u32 / BLOCK);
+            by_tile.entry((tile, i + j * BLOCKS)).or_default().push(n);
         }
-        let mut tiles: Vec<TileId> = by_tile.keys().copied().collect();
+        let mut tiles: Vec<(TileId, u32)> = by_tile.keys().copied().collect();
         tiles.sort();
         let made = &made;
-        let chunks: Vec<Chunk> = laps::parallel::map(&tiles, |_, &tile| {
-            let (lat, lon) = tile.sample_position(128, 128);
+        let chunks: Vec<Chunk> = laps::parallel::map(&tiles, |_, &(tile, block)| {
+            let middle = |n: u32| (n * BLOCK + BLOCK / 2) as usize;
+            let (lat, lon) = tile.sample_position(middle(block % BLOCKS), middle(block / BLOCKS));
             let mut b = Building { vertices: Vec::new(), seen: HashMap::new(), paved: Vec::new(), paint: Vec::new(), origin: geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, pavement.height)) };
-            for &n in &by_tile[&tile] {
+            for &n in &by_tile[&(tile, block)] {
                 let piece = &pieces[n];
                 for vertices in &made[n] {
                     let indices: Vec<u32> = vertices
@@ -1156,7 +1161,7 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
             let paint = b.paved.len() as u32;
             let mut indices = b.paved;
             indices.extend(b.paint);
-            Chunk { tile, origin: b.origin, radius, vertices: b.vertices, indices, paint }
+            Chunk { tile, block, origin: b.origin, radius, vertices: b.vertices, indices, paint }
         });
         laps::lap("paving: vertices");
         if same_as_finer {

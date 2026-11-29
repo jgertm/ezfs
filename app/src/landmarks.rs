@@ -88,11 +88,27 @@ pub struct Selection {
     pub complete: bool,
 }
 
+/// The pavement to draw this frame.
+#[derive(Default)]
+pub struct Pavement {
+    /// Each chunk: its level, which of the level's chunks, and the tile
+    /// it is cut from.
+    pub draws: Vec<(Level, usize, terrain::TileId)>,
+    /// The levels it is drawn from, which are kept while they are.
+    pub used: Vec<Level>,
+    /// Levels a chunk in sight asks for that have not arrived.
+    pub fetch: Vec<Level>,
+    /// Whether every chunk in sight is drawn at the level it asks for.
+    pub complete: bool,
+}
+
 /// A chunk of an airport's pavement: the finest terrain tile it is cut
-/// from, and a sphere about it.
+/// from and which block of it (`landmark::paving::BLOCK`), and a sphere
+/// about it.
 #[derive(Clone, Copy, Debug)]
 pub struct Chunk {
     pub tile: terrain::TileId,
+    pub block: u32,
     pub centre: glam::DVec3,
     pub radius: f64,
 }
@@ -215,25 +231,66 @@ impl Landmarks {
         });
     }
 
-    /// The chunks of pavement of the levels drawn that are in sight and
-    /// at least a pixel across, as a landmark must be
-    /// (`landmark::index::SPECK`): the level, which of its chunks, and the
-    /// tile it is cut from.
-    pub fn pavement(&self, drawn: &[Level], view: &scene::View) -> Vec<(Level, usize, terrain::TileId)> {
-        drawn
-            .iter()
-            .filter_map(|level| self.paved.get(level).map(|chunks| (level, chunks)))
-            .flat_map(|(level, chunks)| {
-                chunks
+    /// The chunks of pavement of the airports drawn that are in sight and
+    /// at least a pixel across, each at its own level: the level its tolerance would be at the
+    /// chunk's nearest point were the chunk a landmark of its own
+    /// (`Entry::level`), so that the far end of an airport seen from a
+    /// runway's final is drawn as coarsely as the near end is finely.
+    /// Every level is cut into chunks along the same blocks of the finest
+    /// tiles of the terrain, so a chunk of one level stands in for the
+    /// same block's of another; where they meet, the two outlines differ by less than
+    /// the coarser tolerance, under a pixel. What the coarser level
+    /// leaves out has faded out in the finer by then (`pavement.wgsl`),
+    /// the pixel's footprint on the ground being no less than at the
+    /// chunk's nearest point. A chunk whose level has not arrived is
+    /// drawn at the nearest that has, a coarser one first, and the level
+    /// is fetched.
+    pub fn pavement(&self, drawn: &[Level], view: &scene::View) -> Pavement {
+        let mut out = Pavement { complete: true, ..Pavement::default() };
+        for &(n, _) in drawn {
+            let entry = &self.index.landmarks[n];
+            if entry.levels.iter().all(|l| l.pavement.is_none()) {
+                continue;
+            }
+            let loaded: Vec<(usize, &Vec<Chunk>)> = (0..entry.levels.len()).filter_map(|l| self.paved.get(&(n, l)).map(|c| (l, c))).collect();
+            // Each block's chunk at each loaded level, and a sphere about
+            // all of them.
+            let mut tiles: HashMap<(terrain::TileId, u32), (glam::DVec3, f64, Vec<(usize, usize)>)> = HashMap::new();
+            for &(l, chunks) in &loaded {
+                for (k, c) in chunks.iter().enumerate() {
+                    let t = tiles.entry((c.tile, c.block)).or_insert((c.centre, 0.0, Vec::new()));
+                    t.1 = t.1.max(c.radius + c.centre.distance(t.0));
+                    t.2.push((l, k));
+                }
+            }
+            let mut tiles: Vec<_> = tiles.into_iter().collect();
+            tiles.sort_unstable_by_key(|(tile, _)| *tile);
+            for ((tile, _), (centre, radius, at)) in tiles {
+                // In sight and at least a pixel across, as a landmark must
+                // be (`landmark::index::SPECK`).
+                let sphere = scene::Volume::sphere(centre, radius + PUSHED);
+                if !view.sees(&sphere) || 2.0 * radius * view.pixels_per_metre(&sphere) < index::SPECK {
+                    continue;
+                }
+                let want = entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius)));
+                let drawn = at
                     .iter()
-                    .enumerate()
-                    .filter(|(_, c)| {
-                        let sphere = scene::Volume::sphere(c.centre, c.radius + PUSHED);
-                        view.sees(&sphere) && 2.0 * c.radius * view.pixels_per_metre(&sphere) >= index::SPECK
-                    })
-                    .map(move |(n, c)| (*level, n, c.tile))
-            })
-            .collect()
+                    .copied()
+                    .min_by_key(|&(l, _)| if l >= want { (0, l - want) } else { (1, want - l) })
+                    .expect("a tile of a loaded level");
+                if drawn.0 != want {
+                    out.complete = false;
+                    if entry.levels[want].pavement.is_some() && !self.failed.contains(&(n, want)) && !out.fetch.contains(&(n, want)) {
+                        out.fetch.push((n, want));
+                    }
+                }
+                out.draws.push(((n, drawn.0), drawn.1, tile));
+                if !out.used.contains(&(n, drawn.0)) {
+                    out.used.push((n, drawn.0));
+                }
+            }
+        }
+        out
     }
 
     /// Hands the renderer the meshes that have arrived, notes what was
@@ -310,7 +367,7 @@ fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
 /// where its chunks are.
 fn paving(paving: &landmark::paving::Paving) -> (render::pavement::Mesh, Vec<Chunk>) {
     const _: () = assert!(landmark::paving::Vertex::BYTES == render::pavement::VERTEX_BYTES);
-    let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, centre: c.origin, radius: c.radius }).collect();
+    let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, block: c.block, centre: c.origin, radius: c.radius }).collect();
     let mesh = render::pavement::Mesh {
         below: 0.0,
         chunks: paving

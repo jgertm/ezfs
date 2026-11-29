@@ -3313,6 +3313,14 @@ hidden in the code: the module named says the same.
       3DEP's at 10 m and is within half a metre of the lidar's runway
       (`//assets/airports:kpao_test`). It is not the lidar's surface:
       a kerb, a crown or a drain 10 m samples do not hold is not there.
+      At San Francisco that terrain steps a metre and more between
+      neighbouring samples along the runways, so the pavement's 1.6 m
+      level is on the finest lattice, 493,744 triangles where a smooth
+      ground would allow a coarser one: until the runways are cut into
+      the terrain, the near half of the airport seen from a final costs
+      several times what the view needs.
+    - An aircraft parked at the pavement's edge, not wholly on it, is
+      no hole in it and stays out of the pavement, in its own shape.
     - The pavement is a mesh of each landmark's (`landmark_paving`):
       where two airports' pavements overlap, both are drawn, blended
       one over the other.
@@ -4924,11 +4932,18 @@ metre.
 - *Pavement* sends back less of the near-infrared pulse than grass. The
   runway says how much less here: the dividing intensity is set between
   that of the runway beside its centreline and that of the ground 15 to
-  30 m outside its edges. Gaps under paint and parked aircraft are
-  closed, what hangs on by a neck under 3 m is cut off, and what is
-  joined to a runway is the airport's pavement: at Palo Alto one area
-  of 17 hectares with 54 holes in it, the grass between the taxiways
-  and the hangars. Its outline is traced to a quarter of a metre.
+  30 m outside its edges. Gaps under paint are closed, and a hole
+  under something that stood on the pavement when the lidar flew and
+  is not a mapped building: up to 2,500 m², an A380 seen from above
+  with the closing's edge, where the survey classes half its cells as
+  building (it has no class for an aircraft) or sees the ground in
+  fewer than four in ten. A mapped building bounds a hole as the
+  pavement does, so an aircraft at a pier is a hole of its own. What
+  hangs on by a neck under 3 m is cut off, and what is joined to a
+  runway is the airport's pavement: at Palo Alto one area of 17
+  hectares with 48 holes in it, the grass between the taxiways and the
+  hangars; its parked light aircraft, 30 to 155 m² each, are paved
+  over. Its outline is traced to a quarter of a metre.
 - *The runway* is sectioned every 5 m along the line between the
   published ends: the pavement's edges, the ground's height, paint on
   the line, bars of paint across it, paint along the edges.
@@ -4960,8 +4975,9 @@ metre.
 
 **Pavement as a mesh.** An airport's pavement and paint are meshes laid
 on the ground the page draws, content of the airport's landmark: fetched
-with its levels, culled chunk by chunk, chosen by the same projected
-error (`landmark/src/paving.rs`, which has the file; the page,
+with its levels, culled chunk by chunk and each chunk's level chosen
+by the same projected error at its own nearest point
+(`landmark/src/paving.rs`, which has the file; the page,
 `render/shaders/pavement.wgsl`). Palo Alto's and San Carlos's are, and
 Pier 80's apron (`paved`, `landmark/defs.bzl`, lays any landmark's
 `pavement.json` so). The tiles of roads held pavement as outlines the
@@ -5028,15 +5044,38 @@ lays them on the ground:
   pixel; a mark is left out of the levels whose tolerance is longer
   than it. What a level leaves out is faded out in the level before as
   a pixel's footprint grows from half that tolerance to it, a function
-  of the view alone. A level that only the finest lattice holds to its
-  tolerance is the finer level and shares its file. Palo Alto: 42,567
-  triangles at 0.1 and 0.4 m, one file of 889 kB, 16,019 at 1.6 m
-  (383 kB), 3,157 at 6.4 m (96 kB) and 1,616 at 25.6 m (43 kB), fringes
-  included, paint cut along the pavement's triangles; San Carlos's
-  files are 1,342, 523, 111 and 33 kB, Pier 80's 95 and 3 kB. Palo
-  Alto's at 25.6 m leaves out the taxiways, a fifth of the pavement. A taxiway is in
-  every level whatever the map says of its width: the levels follow the
-  surveyed pavement.
+  of the view alone. The lattice bounds a level's error in height and
+  its straightened outline its error in plan, apart: a level that only
+  the finest lattice holds is still cut from its own outline, and only
+  one whose outline and marks are the finer level's too is that level
+  and shares its file. Palo Alto: 41,677 triangles at 0.1 and 0.4 m,
+  one file of 891 kB, 15,757 at 1.6 m (388 kB), 2,987 at 6.4 m (92 kB)
+  and 1,685 at 25.6 m (45 kB), fringes included, paint cut along the
+  pavement's triangles; San Carlos's files are 1,364, 538, 116 and
+  34 kB. San Francisco: 720,172 at 0.1 and 0.4 m (15.6 MB), 493,744 at
+  1.6 m (10.4 MB), 183,228 at 6.4 m (4.3 MB), 18,303 at 25.6 m (556 kB);
+  its 0.1 m level is 401,519 triangles of pavement, 241,230 of fringe
+  and 77,394 of paint. Palo Alto's at 25.6 m leaves out the taxiways, a
+  fifth of the pavement. A taxiway is in every level whatever the map
+  says of its width: the levels follow the surveyed pavement.
+- *Chunks.* A level is cut into chunks of 64 by 64 cells of the finest
+  tiles (`BLOCK`, `landmark/src/paving_file.rs`), about 600 m at San
+  Francisco, the same blocks at every level, and the page draws each
+  chunk in sight at the level its own nearest point asks for
+  (`Landmarks::pavement`, `app/src/landmarks.rs`), whatever level the
+  airport's buildings are drawn at: seen from the 28R final the near
+  end is drawn at 0.4 m and the far end at 1.6 and 6.4 m. Two chunks
+  of different levels meet with outlines less than the coarser
+  tolerance apart, under a pixel, and what the coarser one leaves out
+  has faded out of the finer one by then. Until a chunk's level has
+  arrived it is drawn at the nearest that has, a coarser one first.
+  San Francisco's 1.6 m level is on the finest lattice: the ten-metre
+  terrain under its runways steps a metre and more between neighbouring
+  samples (lifts of 0.8 to 1.1 m at 94 corners, all along the 28s and
+  the 1s), more than half of 1.6 m, so no coarser lattice holds it
+  anywhere (World, "Airports"). From the 28R final the pavement drawn
+  comes to about 500,000 triangles, by an offline count of the files
+  against the camera, where one level for the airport drew 720,143.
 - *Night.* The street lights' pools and the land's light on the
   pavement are the terrain's, from the tile of roads under it. An
   airport's own lamps do not light its pavement, nor a bridge's its

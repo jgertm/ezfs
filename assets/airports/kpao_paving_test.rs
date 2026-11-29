@@ -374,9 +374,13 @@ fn fringes_are_blurred_and_the_pavement_has_no_seams() {
             }
             // Every side of the pavement's own triangles is another's, to
             // the last bit, or the outline's, or on the chunk's edge.
+            // A chunk is a block of its tile (`BLOCK`): its edges are
+            // the block's.
+            let (block, blocks) = (landmark_paving::BLOCK as f32, landmark_paving::BLOCKS);
+            let low = [(chunk.block % blocks) as f32 * block, (chunk.block / blocks) as f32 * block];
             let on_edge = |a: At| {
                 let g = chunk.vertices.iter().find(|v| v.position.map(f32::to_bits) == a).unwrap().grid;
-                g.iter().any(|&c| c.abs() < 1e-3 || (c - 256.0).abs() < 1e-3)
+                g.iter().zip(low).any(|(&c, low)| (c - low).abs() < 1e-3 || (c - low - block).abs() < 1e-3)
             };
             if std::env::var_os("SHOW").is_some() {
                 let grid = |a: At| chunk.vertices.iter().find(|v| v.position.map(f32::to_bits) == a).unwrap().grid;

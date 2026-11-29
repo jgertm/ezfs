@@ -493,22 +493,23 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("roads");
     // What can cast a shadow into each cascade of the shadow maps.
     let casting = casters::views(&eye, view.sun.direction);
-    // The landmarks in sight, each at the level its distance asks for.
-    let standing = {
+    // The landmarks in sight, each at the level its distance asks for,
+    // and the pavement of the airports drawn, chunk by chunk, each at
+    // the level its own distance asks for and lit from the tile of roads
+    // the terrain under it is drawn with.
+    let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades(eye.position, view.sun.direction);
         let standing = landmarks.select(&eye, &casting, &cascades);
-        landmarks.settle(&mut app.renderer, &standing.casters, app.frame);
-        standing
+        let paving = landmarks.pavement(&standing.draws, &eye.view());
+        let kept: Vec<landmarks::Level> = standing.casters.iter().chain(&paving.used).copied().collect();
+        landmarks.settle(&mut app.renderer, &kept, app.frame);
+        (standing, paving)
     };
-    // The pavement of the airports drawn, chunk by chunk, each lit from
-    // the tile of roads the terrain under it is drawn with.
-    let pavement: Vec<render::pavement::Draw> = app
-        .landmarks
-        .borrow()
-        .pavement(&standing.draws, &eye.view())
-        .into_iter()
-        .map(|(level, chunk, tile)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile) })
+    let pavement: Vec<render::pavement::Draw> = paving
+        .draws
+        .iter()
+        .map(|&(level, chunk, tile)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile) })
         .collect();
     laps.lap("landmarks");
     // The bridges in sight, each tile as fine as its distance asks.
@@ -545,6 +546,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         && !waiting
         && cache.is_idle()
         && standing.complete
+        && paving.complete
         && app.landmarks.borrow().is_idle()
         && spanning.complete
         && app.bridges.borrow().is_idle()
@@ -590,7 +592,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
         app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
     }
-    landmarks::request(&app.landmarks, standing.fetch.iter().copied());
+    landmarks::request(&app.landmarks, standing.fetch.iter().chain(&paving.fetch).copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());

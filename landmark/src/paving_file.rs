@@ -4,7 +4,7 @@
 //!
 //! # The file
 //!
-//! Little-endian: `PAV1`, the length of the body once inflated, u32,
+//! Little-endian: `PAV2`, the length of the body once inflated, u32,
 //! then the body as raw DEFLATE (RFC 1951):
 //!
 //! | Bytes | What |
@@ -14,6 +14,7 @@
 //! | 4 | the number of chunks, u32 |
 //! | | for each chunk: |
 //! | 12 | the finest terrain tile it is cut from: level, x, y, u32 each |
+//! | 4 | `block`, u32: which `BLOCK` by `BLOCK` square of the tile's cells, `x + y * BLOCKS` from its south-west |
 //! | 24 | `origin`, ECEF, 3 × f64 |
 //! | 4 | `radius`, f32: of a sphere about the origin holding every vertex |
 //! | 12 | the numbers of vertices and indices, and the first index of the paint, u32 each |
@@ -33,7 +34,18 @@
 use glam::DVec3;
 use terrain::TileId;
 
-pub const MAGIC: [u8; 4] = *b"PAV1";
+pub const MAGIC: [u8; 4] = *b"PAV2";
+
+/// The side of a chunk, in cells of its tile: a tile of 256 is cut into
+/// `BLOCKS` by `BLOCKS` chunks, so that the page chooses each one's
+/// level by its own distance and culls it by its own sphere. At San
+/// Francisco, whose finest tiles are 1.2 km across, 64 cells, 600 m,
+/// make 47 chunks of its 8 tiles; seen from the 28R final, a level for
+/// each tile draws 584,236 triangles, a level for each block of 64 cells
+/// 499,510, of 32 cells 494,113 in 147 chunks: 64 is where more chunks
+/// stop paying for their draws. PAV1 had a chunk to a tile.
+pub const BLOCK: u32 = 64;
+pub const BLOCKS: u32 = 256 / BLOCK;
 
 /// A distance written where there is no line near: as far as matters.
 pub const FAR: f32 = 4096.0;
@@ -141,6 +153,8 @@ pub fn f16_value(h: u16) -> f32 {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chunk {
     pub tile: TileId,
+    /// Which block of the tile: `BLOCK`.
+    pub block: u32,
     pub origin: DVec3,
     pub radius: f64,
     pub vertices: Vec<Vertex>,
@@ -180,7 +194,7 @@ impl Paving {
         out.extend((self.error as f32).to_le_bytes());
         out.extend((self.chunks.len() as u32).to_le_bytes());
         for chunk in &self.chunks {
-            for v in [chunk.tile.level as u32, chunk.tile.x, chunk.tile.y] {
+            for v in [chunk.tile.level as u32, chunk.tile.x, chunk.tile.y, chunk.block] {
                 out.extend(v.to_le_bytes());
             }
             for v in chunk.origin.to_array() {
@@ -212,7 +226,7 @@ impl Paving {
 
     pub fn decode(bytes: &[u8]) -> Result<Paving, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a PAV1 file".into());
+            return Err("not a PAV2 file".into());
         }
         let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
@@ -229,7 +243,7 @@ impl Paving {
         let count = u32_(take(4)?);
         let mut chunks = Vec::new();
         for _ in 0..count {
-            let (level, x, y) = (u32_(take(4)?), u32_(take(4)?), u32_(take(4)?));
+            let (level, x, y, block) = (u32_(take(4)?), u32_(take(4)?), u32_(take(4)?), u32_(take(4)?));
             let origin = DVec3::new(
                 f64::from_le_bytes(take(8)?.try_into().unwrap()),
                 f64::from_le_bytes(take(8)?.try_into().unwrap()),
@@ -244,7 +258,7 @@ impl Paving {
             if indices.iter().any(|&i| i as usize >= vertices.len()) || paint as usize > indices.len() {
                 return Err("an index past the vertices".into());
             }
-            chunks.push(Chunk { tile: TileId { level: level as u8, x, y }, origin, radius, vertices, indices, paint });
+            chunks.push(Chunk { tile: TileId { level: level as u8, x, y }, block, origin, radius, vertices, indices, paint });
         }
         Ok(Paving { tolerance, error, chunks })
     }
@@ -285,6 +299,7 @@ mod tests {
             error: 0.0,
             chunks: vec![Chunk {
                 tile: TileId { level: 13, x: 2634, y: 5800 },
+                block: 5,
                 origin: DVec3::new(-2694804.25, -4293378.5, 3858140.125),
                 radius: 1234.5,
                 vertices: vec![vertex.rounded(); 3],
