@@ -37,6 +37,17 @@ def _page_levels(root_level, block_level, leaf_level):
         levels.append(level)
     return sorted(levels)
 
+# A block is cut on four threads, four cores declared to Bazel. The
+# Bay Area's nine blocks and the world's 128 go at once, and each on
+# every core made some thirty actions each take all forty: one whole
+# terrain build took 97.1 s, its critical path 90.2 s, its longest cut
+# 89 s and the load 273 at its peak; on four, 85.7 s, 47.5 s, 32 s (and
+# 15 s waiting for cores) and 212, the same files (2026-11-29, both cut
+# afresh on this machine with other agents' builds about). Alone, the
+# nine blocks on every core take 21.8 s.
+_BLOCK_THREADS = 4
+_BLOCK_CORES = 4
+
 def _block_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     args = ctx.actions.args()
@@ -66,6 +77,8 @@ def _block_impl(ctx):
         arguments = [args],
         inputs = inputs,
         outputs = [out],
+        env = {"FLIGHTSIM_THREADS": str(ctx.attr.threads)} if ctx.attr.threads else {},
+        execution_requirements = {"cpu:%d" % ctx.attr.cores: ""} if ctx.attr.cores else {},
         mnemonic = "TerrainBlock",
         progress_message = "Cutting terrain tiles for %{label}",
     )
@@ -75,6 +88,8 @@ _block = rule(
     implementation = _block_impl,
     doc = "One quadtree tile and everything below it, as a directory of tile files and their index pages.",
     attrs = {
+        "threads": attr.int(default = _BLOCK_THREADS, doc = "Threads to cut on (`FLIGHTSIM_THREADS`); every core if 0."),
+        "cores": attr.int(default = _BLOCK_CORES, doc = "Cores declared to Bazel (`cpu:N`); none if 0."),
         "level": attr.int(mandatory = True),
         "x": attr.int(mandatory = True),
         "y": attr.int(mandatory = True),
