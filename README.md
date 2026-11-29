@@ -2358,6 +2358,9 @@ Within 5% in luminance and 0.002 in u'v'.
   neighbouring returns into crowns and uses one garden surface beneath them.
   Individual paths, species and the pattern of office occupancy are approximate.
   Regional buildings supply the older campus across Bayfront Expressway.
+- At Shoreline the canopy and seating follow the surveyed surfaces. The model
+  omits individual seats, rigging and event lighting. The night view shows
+  the venue between performances.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4135,6 +4138,17 @@ including hardscape. Lidar resolves 3.12 acres of canopy there. Meta
 reports 3.6 planted acres.
 [Landscape plan and photographs](https://asla-ncc.org/portfolio-items/facebook-mpk20/)
 and [Meta's MPK 21 photographs](https://about.fb.com/news/2018/09/expanding-our-home-in-menlo-park/)
+
+### Shoreline Amphitheatre
+
+The Bay-Delta survey measures the tensile roof, its two peak collars and
+the slopes of five mapped seating areas. The mapped fabric tips span
+146.3 m. The renovation architect gives a nominal 460 ft (140.2 m)
+span and a height of 200 ft (61.0 m). The highest mast return is 56.1 m
+above the lowest surveyed ground around the canopy. The architect's height
+datum and survey extremities cannot be matched more closely.
+[Architect's dimensions](https://www.hellermanus.com/shoreline-amphitheatre)
+and [venue photographs](https://specialevents.livenation.com/venues/shoreline-amphitheatre)
 
 ### Candlestick Point
 

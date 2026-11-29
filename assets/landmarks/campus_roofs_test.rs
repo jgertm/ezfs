@@ -131,6 +131,44 @@ fn meta_planted_roofs() {
         &[material::FOLIAGE, material::FILL, material::PHOTOVOLTAIC],
     );
 }
+#[test]
+fn shoreline_twin_peaks_and_span() {
+    let s = survey("shoreline");
+    let r = &s["roofs"][0];
+    let ring = outline(r);
+    let span = ring
+        .iter()
+        .flat_map(|&a| {
+            ring.iter()
+                .map(move |&b| DVec2::from_array(a).distance(DVec2::from_array(b)))
+        })
+        .fold(0., f64::max);
+    // The renovation architect describes a 460 ft span. OSM traces the
+    // fabric's projecting tips at the corners of the four-sided canopy.
+    // https://www.hellermanus.com/shoreline-amphitheatre
+    assert!((span - 460. * 0.3048).abs() < 7.);
+    // USGS GNIS 1828478 locates the outdoor venue on the audience lawn.
+    // The canopy stands within one roof span of the listed site position.
+    // https://edits.nationalmap.gov/apps/gaz-domestic/public/summary/1828478
+    assert!(distance_to_outline(&s, r, 37.427717, -122.081629) < span);
+    let collars = r["collars"].as_array().unwrap();
+    assert_eq!(collars.len(), 2);
+    let peak = |c: &Value| {
+        c[1].as_array().unwrap().last().unwrap()[0]
+            .as_f64()
+            .unwrap()
+    };
+    assert!((peak(&collars[0]) - peak(&collars[1])).abs() < 2.);
+    assert_eq!(r["seating"].as_array().unwrap().len(), 5);
+    delivered(
+        "shoreline",
+        &[
+            material::AVIATION_WHITE,
+            material::AVIATION_ORANGE,
+            material::RED_SEATING,
+        ],
+    );
+}
 fn delivered(id: &str, materials: &[u8]) {
     let s = survey(id);
     let index =
