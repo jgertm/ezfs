@@ -20,7 +20,9 @@
 //! under carves, `tiler fine`) names instead the directory they are
 //! in, `"roots_from": "<directory>"`, one of those given: its roots are
 //! the directories in it named for tiles, each a block at the root
-//! level, and a set with none is left out of the index.
+//! level, and a set with none is left out of the index. Such a set says
+//! `"finer": true`, which the index keeps (`TileSet::finer`): the page
+//! draws it only where it differs from the set above it.
 
 use std::collections::HashMap;
 use std::fs;
@@ -49,6 +51,9 @@ struct SetLayout {
     roots: Vec<(u32, u32)>,
     #[serde(default)]
     roots_from: Option<String>,
+    /// The set above made finer where a carve asks (`TileSet::finer`).
+    #[serde(default)]
+    finer: bool,
 }
 
 fn terrain_extension() -> String {
@@ -97,6 +102,7 @@ pub fn build(layout: &str, dirs: &[PathBuf]) -> Result<String, String> {
             page_levels: set.page_levels,
             extension: set.extension,
             roots: set.roots.into_iter().map(|root| (root, Digest([0; 8]))).collect(),
+            finer: set.finer,
         };
         let pages: Vec<Digest> = set
             .roots

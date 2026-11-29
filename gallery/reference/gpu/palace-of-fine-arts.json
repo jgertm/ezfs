@@ -9,7 +9,7 @@
   "height": 720,
   "triangles": 1494173,
   "draw_calls": 149,
-  "memory_mib": 276,
+  "memory_mib": 277,
   "bytes_written": 157872648,
   "overdraw": 1.346,
   "fragment_operations": 3815054029,
@@ -405,8 +405,9 @@
     "16": 25784
   },
   "terrain": {
-    "L07 s01": 67584,
+    "L07 s01": 33792,
     "L07 s32": 64,
+    "L08 s01": 33792,
     "L09 s01": 33792,
     "L09 s02": 8704,
     "L09 s32": 256,

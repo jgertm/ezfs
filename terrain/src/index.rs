@@ -127,6 +127,11 @@ pub struct TileSet {
     /// page rooted there.
     #[serde(with = "roots")]
     pub roots: BTreeMap<(u32, u32), Digest>,
+    /// Whether its tiles are the set above them made finer where a carve
+    /// asks for it, and that set's leaves' own triangles elsewhere
+    /// (`tiler fine`): drawn only where they differ from them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finer: bool,
 }
 
 fn terrain_extension() -> String {
@@ -383,11 +388,9 @@ impl Index {
     }
 
     /// The set that could hold a tile.
-    /// Whether a tile is of its set's finest level: what is under it is
-    /// of another set, finer ground where a carve asks for it
-    /// (`tiler fine`), if anything.
-    pub fn is_set_leaf(&self, id: TileId) -> bool {
-        self.set_of(id).is_some_and(|set| set.leaf_level == id.level)
+    /// Whether a tile is of a set of finer ground (`TileSet::finer`).
+    pub fn is_finer(&self, id: TileId) -> bool {
+        self.set_of(id).is_some_and(|set| set.finer)
     }
 
     fn set_of(&self, id: TileId) -> Option<&TileSet> {
@@ -585,6 +588,7 @@ pub mod testing {
             page_levels,
             extension: "ter".into(),
             roots: roots.iter().map(|&root| (root, Digest([0; 8]))).collect(),
+            finer: false,
         }
     }
 

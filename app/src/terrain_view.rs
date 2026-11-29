@@ -342,14 +342,14 @@ impl scene::Tree for Quadtree<'_> {
                 (centre.distance(around) - radius > reach).then(|| scene::Volume::sphere(centre, radius))
             }
         };
-        // A tile of its set's finest level is replaced by the finer ground
-        // under it (`tiler fine`) only as far out as that differs from it
-        // by a pixel: outside its carve the finer ground is this tile's
+        // A tile with finer ground under it (`tiler fine`,
+        // `TileSet::finer`) is replaced by it only as far out as that
+        // differs from it by a pixel: outside its carve the finer ground is this tile's
         // own triangles, and drawing it there costs four times the
         // triangles for nothing (Palo Alto's final at night, 145,000).
         // Until all of its children are meshed, as any tile.
-        let error = if self.tiles.index.is_set_leaf(id) {
-            let children = id.children();
+        let children = id.children();
+        let error = if children.iter().any(|&c| self.tiles.index.is_finer(c)) && !self.tiles.index.is_finer(id) {
             let present: Vec<TileId> = children.iter().copied().filter(|c| self.tiles.index.presence(*c) != Presence::Absent).collect();
             let known: Vec<f64> = present.iter().filter_map(|c| self.bounds.get(c).map(|b| b.beyond_parent)).collect();
             if !present.is_empty() && known.len() == present.len() && known.iter().all(|e| e.is_finite()) {
@@ -374,11 +374,11 @@ impl scene::Tree for Quadtree<'_> {
     }
 
     fn status(&self, id: TileId, _level: usize) -> scene::Status {
-        // Finer ground under a set's leaf that is within a pixel of the
-        // leaf there is as good as absent: the leaf's quarter is drawn.
+        // Finer ground (`TileSet::finer`) that is within a pixel of the
+        // tile above it there is as good as absent: that tile's quarter is
+        // drawn.
         if let Some(b) = self.bounds.get(&id)
-            && id.level > 0
-            && self.tiles.index.is_set_leaf(id.ancestor(id.level - 1))
+            && self.tiles.index.is_finer(id)
             && b.beyond_parent * self.view.pixels_per_metre(&scene::Volume::sphere(b.centre, b.radius)) <= FLAT_ENOUGH
         {
             return scene::Status::Absent;
@@ -401,7 +401,7 @@ impl scene::Tree for Quadtree<'_> {
 
     fn draw(&self, id: TileId, _level: usize, parts: u64) -> Option<TileDraw> {
         let bounds = &self.bounds[&id];
-        let finer_ground = id.level > 0 && self.tiles.index.is_set_leaf(id.ancestor(id.level - 1));
+        let finer_ground = self.tiles.index.is_finer(id);
         let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, quadrant, &bounds.quadrants[quadrant], finer_ground) } else { 0 });
         (strides != [0; 4]).then(|| TileDraw {
             key: key(id),

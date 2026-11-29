@@ -394,7 +394,7 @@ def _terrain_index_impl(ctx):
                 "block_level": s.block_level,
                 "leaf_level": s.leaf_level,
                 "page_levels": s.page_levels,
-            } | ({"roots": s.roots} if s.roots != None else {"roots_from": s.name})
+            } | ({"roots": s.roots} if s.roots != None else {"roots_from": s.name, "finer": True})
             for s in sets
         ],
     }, indent = "  ") + "\n")
