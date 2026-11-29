@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2450276,
-  "draw_calls": 203,
+  "triangles": 2449576,
+  "draw_calls": 202,
   "memory_mib": 316,
   "bytes_written": 157861896,
   "overdraw": 1.179,
   "fragment_operations": 3656511749,
-  "shadow_triangles": 182444,
+  "shadow_triangles": 181808,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 2294,
+      "triangles": 2018,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 10266,
+      "triangles": 9906,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 187,
-      "triangles": 2267827,
+      "draw_calls": 186,
+      "triangles": 2267763,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -219,7 +219,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1149
+      "triangles": 1011
     },
     {
       "name": "bridges shadow",
@@ -234,7 +234,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1145
+      "triangles": 1007
     },
     {
       "name": "landmark shadow",
@@ -242,7 +242,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 4283
+      "triangles": 4103
     },
     {
       "name": "bridges shadow",
@@ -257,7 +257,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 5983
+      "triangles": 5803
     },
     {
       "name": "buildings",
@@ -310,7 +310,7 @@
       "texture_reads": 14,
       "coverage": 0.013,
       "work": 1599.0,
-      "triangles": 5863
+      "triangles": 5799
     },
     {
       "name": "bridges",
@@ -371,7 +371,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.24,
+      "gpu_ms": 8.23,
       "screen_gpu_ms": 14.21,
       "screen": [
         1920,

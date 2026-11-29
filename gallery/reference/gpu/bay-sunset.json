@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2520755,
-  "draw_calls": 169,
+  "triangles": 2520655,
+  "draw_calls": 168,
   "memory_mib": 303,
   "bytes_written": 157861896,
   "overdraw": 1.2,
   "fragment_operations": 3187872620,
-  "shadow_triangles": 291054,
+  "shadow_triangles": 290974,
   "shadow_draw_calls": 15,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 6,
-      "triangles": 16536,
+      "triangles": 16496,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 6,
-      "triangles": 18812,
+      "triangles": 18772,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 149,
-      "triangles": 2229696,
+      "draw_calls": 148,
+      "triangles": 2229676,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -217,7 +217,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 7972
+      "triangles": 7952
     },
     {
       "name": "bridges shadow",
@@ -232,7 +232,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8564
+      "triangles": 8544
     },
     {
       "name": "landmark shadow",
@@ -240,7 +240,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 6574
+      "triangles": 6554
     },
     {
       "name": "bridges shadow",
@@ -255,7 +255,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12238
+      "triangles": 12218
     },
     {
       "name": "buildings",
@@ -308,7 +308,7 @@
       "texture_reads": 14,
       "coverage": 0.005,
       "work": 1679.0,
-      "triangles": 12854
+      "triangles": 12834
     },
     {
       "name": "bridges",

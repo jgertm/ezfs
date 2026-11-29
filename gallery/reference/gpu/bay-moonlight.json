@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1671099,
-  "draw_calls": 195,
+  "triangles": 1635561,
+  "draw_calls": 194,
   "memory_mib": 240,
   "bytes_written": 157861896,
   "overdraw": 1.181,
   "fragment_operations": 6635118341,
-  "shadow_triangles": 71333,
+  "shadow_triangles": 35827,
   "shadow_draw_calls": 6,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 51679,
+      "triangles": 16173,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 184,
-      "triangles": 1599761,
+      "draw_calls": 183,
+      "triangles": 1599729,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -239,7 +239,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 25623
+      "triangles": 7870
     },
     {
       "name": "bridges shadow",
@@ -254,7 +254,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 26056
+      "triangles": 8303
     },
     {
       "name": "buildings",
@@ -306,8 +306,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1682.0,
-      "triangles": 8179
+      "work": 1683.0,
+      "triangles": 8147
     },
     {
       "name": "bridges",
@@ -357,8 +357,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.69,
-      "screen_gpu_ms": 11.57,
+      "gpu_ms": 6.59,
+      "screen_gpu_ms": 11.39,
       "screen": [
         1920,
         1080
@@ -368,8 +368,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.7,
-      "screen_gpu_ms": 11.56,
+      "gpu_ms": 6.59,
+      "screen_gpu_ms": 11.38,
       "screen": [
         1920,
         1080

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2228158,
-  "draw_calls": 179,
+  "triangles": 2172962,
+  "draw_calls": 178,
   "memory_mib": 285,
   "bytes_written": 157861896,
   "overdraw": 1.059,
   "fragment_operations": 10913388293,
-  "shadow_triangles": 123818,
+  "shadow_triangles": 68686,
   "shadow_draw_calls": 16,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 69216,
+      "triangles": 14084,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 158,
-      "triangles": 2104335,
+      "draw_calls": 157,
+      "triangles": 2104271,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -240,7 +240,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 32010
+      "triangles": 4426
     },
     {
       "name": "bridges shadow",
@@ -255,7 +255,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 37206
+      "triangles": 9658
     },
     {
       "name": "buildings",
@@ -308,7 +308,7 @@
       "texture_reads": 14,
       "coverage": 0.012,
       "work": 1604.0,
-      "triangles": 5503
+      "triangles": 5439
     },
     {
       "name": "bridges",
@@ -358,8 +358,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 9.42,
-      "screen_gpu_ms": 16.28,
+      "gpu_ms": 9.26,
+      "screen_gpu_ms": 16.0,
       "screen": [
         1920,
         1080
@@ -369,8 +369,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 9.43,
-      "screen_gpu_ms": 16.27,
+      "gpu_ms": 9.26,
+      "screen_gpu_ms": 15.99,
       "screen": [
         1920,
         1080

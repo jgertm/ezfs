@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1470548,
-  "draw_calls": 137,
+  "triangles": 1470484,
+  "draw_calls": 135,
   "memory_mib": 224,
   "bytes_written": 157861896,
   "overdraw": 1.618,
   "fragment_operations": 6011988639,
-  "shadow_triangles": 30908,
-  "shadow_draw_calls": 4,
+  "shadow_triangles": 30844,
+  "shadow_draw_calls": 2,
   "passes": [
     {
       "name": "sky view",
@@ -82,8 +82,8 @@
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 2,
-      "triangles": 64,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -236,8 +236,7 @@
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 32
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -251,8 +250,7 @@
       "pass": "shadow cascade 4",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 32
+      "coverage": null
     },
     {
       "name": "buildings",

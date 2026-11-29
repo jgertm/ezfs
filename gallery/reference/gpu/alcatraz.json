@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1691301,
+  "triangles": 1689685,
   "draw_calls": 188,
   "memory_mib": 283,
   "bytes_written": 157861896,
   "overdraw": 1.157,
   "fragment_operations": 13013626220,
-  "shadow_triangles": 44579,
+  "shadow_triangles": 42963,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 4,
-      "triangles": 17350,
+      "triangles": 16802,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 24936,
+      "triangles": 23868,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -217,7 +217,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8972
+      "triangles": 8698
     },
     {
       "name": "bridges shadow",
@@ -232,7 +232,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8378
+      "triangles": 8104
     },
     {
       "name": "landmark shadow",
@@ -240,7 +240,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12282
+      "triangles": 11730
     },
     {
       "name": "bridges shadow",
@@ -255,7 +255,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12654
+      "triangles": 12138
     },
     {
       "name": "buildings",
@@ -359,7 +359,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 8.37,
-      "screen_gpu_ms": 14.47,
+      "screen_gpu_ms": 14.46,
       "screen": [
         1920,
         1080
@@ -369,8 +369,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.38,
-      "screen_gpu_ms": 14.46,
+      "gpu_ms": 8.37,
+      "screen_gpu_ms": 14.45,
       "screen": [
         1920,
         1080

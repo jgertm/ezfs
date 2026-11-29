@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1960980,
-  "draw_calls": 288,
+  "triangles": 1959588,
+  "draw_calls": 284,
   "memory_mib": 279,
   "bytes_written": 157861896,
   "overdraw": 1.386,
   "fragment_operations": 4612386975,
-  "shadow_triangles": 6312,
+  "shadow_triangles": 5288,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 576,
+      "triangles": 64,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 4442,
+      "triangles": 3930,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 273,
-      "triangles": 1954663,
+      "draw_calls": 269,
+      "triangles": 1954295,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -220,7 +220,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 288
+      "triangles": 32
     },
     {
       "name": "bridges shadow",
@@ -235,7 +235,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 288
+      "triangles": 32
     },
     {
       "name": "landmark shadow",
@@ -243,7 +243,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2224
+      "triangles": 1968
     },
     {
       "name": "bridges shadow",
@@ -258,7 +258,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2218
+      "triangles": 1962
     },
     {
       "name": "buildings",
@@ -311,7 +311,7 @@
       "texture_reads": 14,
       "coverage": 0.009,
       "work": 1519.0,
-      "triangles": 13478
+      "triangles": 13110
     },
     {
       "name": "bridges",
@@ -361,8 +361,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.04,
-      "screen_gpu_ms": 12.16,
+      "gpu_ms": 7.03,
+      "screen_gpu_ms": 12.15,
       "screen": [
         1920,
         1080
@@ -372,8 +372,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.04,
-      "screen_gpu_ms": 12.15,
+      "gpu_ms": 7.03,
+      "screen_gpu_ms": 12.14,
       "screen": [
         1920,
         1080

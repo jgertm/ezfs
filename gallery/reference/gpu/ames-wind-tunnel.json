@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1893138,
+  "triangles": 1868188,
   "draw_calls": 199,
   "memory_mib": 278,
   "bytes_written": 157861896,
   "overdraw": 1.218,
   "fragment_operations": 4342899154,
-  "shadow_triangles": 111972,
+  "shadow_triangles": 87022,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 11106,
+      "triangles": 4824,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 24500,
+      "triangles": 5832,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -220,7 +220,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 9839
+      "triangles": 3557
     },
     {
       "name": "bridges shadow",
@@ -243,7 +243,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12251
+      "triangles": 2917
     },
     {
       "name": "bridges shadow",
@@ -258,7 +258,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12249
+      "triangles": 2915
     },
     {
       "name": "buildings",
@@ -361,8 +361,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.77,
-      "screen_gpu_ms": 11.69,
+      "gpu_ms": 6.69,
+      "screen_gpu_ms": 11.57,
       "screen": [
         1920,
         1080
@@ -372,8 +372,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.77,
-      "screen_gpu_ms": 11.68,
+      "gpu_ms": 6.7,
+      "screen_gpu_ms": 11.56,
       "screen": [
         1920,
         1080
