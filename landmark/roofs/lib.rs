@@ -25,6 +25,7 @@ enum Kind {
     Park,
     Membrane,
     Intake,
+    MetalShell,
 }
 #[derive(Deserialize)]
 struct Roof {
@@ -248,7 +249,7 @@ impl Roof {
                     };
                     let sheet = match self.kind {
                         Kind::Facets | Kind::Membrane => material::AVIATION_WHITE,
-                        Kind::Intake => material::GALVANIZED_STEEL,
+                        Kind::MetalShell | Kind::Intake => material::GALVANIZED_STEEL,
                         Kind::Park if inside(&self.garden, centre) => material::FILL,
                         Kind::Park => material::PALE_MASONRY,
                     };

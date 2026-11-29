@@ -21,6 +21,7 @@ enum Kind {
     Park,
     Membrane,
     Intake,
+    MetalShell,
 }
 
 #[derive(Parser)]
@@ -35,8 +36,9 @@ struct Args {
     way: Vec<i64>,
     #[arg(long, value_delimiter = ',')]
     garden: Vec<i64>,
-    #[arg(long, value_enum)]
-    kind: Kind,
+    /// One surface kind for all ways, or one for each way in order.
+    #[arg(long, value_enum, value_delimiter = ',', required = true)]
+    kind: Vec<Kind>,
     /// Clear exterior width and height in metres, and number of vertical vanes.
     #[arg(long, num_args = 3)]
     inlet: Vec<f64>,
@@ -78,6 +80,7 @@ struct Samples {
 }
 fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, String> {
     let id = a.way[index];
+    let kind = a.kind[if a.kind.len() == 1 { 0 } else { index }];
     let outline = |id| -> Result<Vec<[f64; 2]>, String> {
         Ok(ring(map, id)?
             .into_iter()
@@ -150,19 +153,19 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
             ground.push(p.z);
             continue;
         }
-        if matches!(a.kind, Kind::Membrane) && matches!(r.class, 1 | 6 | 15) {
+        if matches!(kind, Kind::Membrane) && matches!(r.class, 1 | 6 | 15) {
             collar_returns.push(p);
         }
         let key = ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32);
-        if matches!(a.kind, Kind::Facets) && r.class == 6 {
+        if matches!(kind, Kind::Facets) && r.class == 6 {
             reflectance.add(p.truncate(), r.intensity);
         }
         let cell = cells.entry(key).or_default();
         match r.class {
             6 => cell.roof.push(p.z),
-            15 if matches!(a.kind, Kind::Intake) => cell.roof.push(p.z),
-            15 if matches!(a.kind, Kind::Membrane) => cell.steel.push(p.z),
-            5 if matches!(a.kind, Kind::Park) => cell.leaves.push(p.z),
+            15 if matches!(kind, Kind::Intake | Kind::MetalShell) => cell.roof.push(p.z),
+            15 if matches!(kind, Kind::Membrane) => cell.steel.push(p.z),
+            5 if matches!(kind, Kind::Park) => cell.leaves.push(p.z),
             _ => (),
         }
     }
@@ -197,7 +200,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
             poles.push((p, z));
         }
     }
-    let windows = if matches!(a.kind, Kind::Facets) {
+    let windows = if matches!(kind, Kind::Facets) {
         reflectance.windows(&boundary)
     } else {
         vec![]
@@ -258,7 +261,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
         .collect::<Result<Vec<_>, _>>()?;
     let mut solar = vec![];
     let mut solar_ways = vec![];
-    if matches!(a.kind, Kind::Park) {
+    if matches!(kind, Kind::Park) {
         for w in &map.ways {
             if w.tags.get("generator:source").is_some_and(|t| t == "solar")
                 && w.nodes.first() == w.nodes.last()
@@ -278,7 +281,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
     let area = building::shape::signed_area2(&boundary).abs() * 0.5;
     Ok(
         json!({"way":id,"outline":boundary,"garden":garden,"area":area,"park_area":park_area,
-        "base":base,"pitch":a.pitch,"kind":a.kind,"cell":CELL,"surface":surface,
+        "base":base,"pitch":a.pitch,"kind":kind,"cell":CELL,"surface":surface,
         "solar":solar,"solar_ways":solar_ways,"inlet":a.inlet,"windows":windows,"canopy":canopy,"collars":collars,"seating":seating}),
     )
 }
@@ -286,11 +289,12 @@ fn main() -> Result<(), String> {
     let a = Args::parse();
     if !a.pitch.is_finite()
         || a.pitch <= 0.
+        || (a.kind.len() != 1 && a.kind.len() != a.way.len())
         || (!a.garden.is_empty() && a.garden.len() != a.way.len())
     {
         return Err("invalid pitch or unmatched roof gardens".into());
     }
-    if matches!(a.kind, Kind::Intake)
+    if a.kind.iter().any(|kind| matches!(kind, Kind::Intake))
         && (a.inlet.len() != 3
             || a.inlet.iter().any(|v| !v.is_finite() || *v <= 0.)
             || a.inlet[2].fract() != 0.)

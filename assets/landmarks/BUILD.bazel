@@ -1046,7 +1046,7 @@ genrule(
     srcs = [":ames_map", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_ames"],
     outs = ["ames.survey.json"],
     tools = ["//surveyor:surveyor_roofs"],
-    cmd = "$(location //surveyor:surveyor_roofs) --name 'Ames 80- by 120-foot wind tunnel' --map $(location :ames_map) --way 461717887 --kind intake --pitch 6 --inlet 109.728 39.624 102 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_ames)",
+    cmd = "$(location //surveyor:surveyor_roofs) --name 'Ames 80- by 120-foot wind tunnel' --map $(location :ames_map) --way 461717887,41841254 --kind intake,metal-shell --pitch 6 --inlet 109.728 39.624 102 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_ames)",
     tags = ["cpu:8"],
 )
 

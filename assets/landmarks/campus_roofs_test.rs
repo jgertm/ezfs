@@ -173,6 +173,8 @@ fn shoreline_twin_peaks_and_span() {
 fn ames_inlet_and_obstacle() {
     let s = survey("ames");
     let r = &s["roofs"][0];
+    assert_eq!(s["roofs"][1]["way"], 41841254);
+    assert_eq!(s["roofs"][1]["kind"], "metal_shell");
     // DOF 06-025926, verified building, 167 ft above ground. NASA Ames
     // gives the exterior aperture as 360 x 130 ft. The test-section sizes
     // in the name would produce an opening less than a quarter its area.

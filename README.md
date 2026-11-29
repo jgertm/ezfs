@@ -4159,8 +4159,9 @@ The 80 by 120 ft designation describes the test section. NASA gives the
 exterior inlet as 360 ft wide by 130 ft high (109.73 by 39.62 m), with
 102 vertical vanes. Its pale surround spans the mapped 124.4 m front.
 The highest measured roof or steel cell is 50.72 m above grade, against
-167 ft (50.90 m) in FAA obstacle 06-025926. The adjoining buildings and
-Hangar One appear together in the view from the inlet.
+167 ft (50.90 m) in FAA obstacle 06-025926. The survey also covers the connected 40 by 80 ft circuit and drive housing on
+OSM way 41841254. Their windowless metal shell follows the lidar. The neighbouring
+centrifuge building has its own footprint and remains in the regional tiles.
 [NASA fact sheet and photograph, p. 9](https://ntrs.nasa.gov/citations/20190000815)
 and [NASA inlet description](https://ntrs.nasa.gov/citations/20210000290)
 
