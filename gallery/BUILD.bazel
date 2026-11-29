@@ -1303,6 +1303,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "kezar-stadium",
+            title = "Kezar Stadium",
+            about = "The running track and the two straight grandstands in Golden Gate Park.",
+            lat = 37.7673152,
+            lon = -122.4542293,
+            agl = 109,
+            heading = 258,
+            pitch = -33,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

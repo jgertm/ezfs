@@ -5,6 +5,7 @@ SURVEYS = {
     "sclara_2020_stanford_stadium": ["07759825", "07759850"],
     "sclara_2020_paypal": ["14509525", "14759525"],
     "sclara_2020_cefcu": ["16259400"],
+    "golden_2010_kezar": ["0915"],
     "norcal_2019_cal_memorial": ["w2259n1962"],
     "sf_bay_2025_coliseum": ["06930988", "06931008"],
     "sf_bay_2025_oakland_arena": ["06730988", "06930988"],

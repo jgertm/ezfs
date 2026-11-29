@@ -14,6 +14,7 @@ regional_maps(
         "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
         "paypal_map": "37.34850,-121.92840,37.35390,-121.92160",
         "cefcu_map": "37.31710,-121.87180,37.32250,-121.86500",
+        "kezar_map": "37.76430,-122.45950,37.76970,-122.45270",
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
@@ -141,6 +142,7 @@ landmark_index(
         ":chase_center",
         ":paypal_park",
         ":cefcu_stadium",
+        ":kezar_stadium",
         ":sap_center",
         ":stanford_stadium",
         ":california_memorial_stadium",
@@ -832,6 +834,7 @@ osm_extract(name = "stanford_stadium_map")
 osm_extract(name = "cal_memorial_map")
 osm_extract(name = "paypal_map")
 osm_extract(name = "cefcu_map")
+osm_extract(name = "kezar_map")
 
 # Arena Authority: a 425 ft square main roof, 117 ft high, on the steel-clad
 # shell. The laser's centre ridge is at 60–61 m NAVD88, the roof at the eaves
@@ -897,4 +900,26 @@ surveyed_stadium(
     credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
     tool = "terraces",
     settings = "--field 285841346 --hall 1077880724 --hall-height 9.4 --tier 503822366:0:6:34:aluminum --tier 503822366:2:6:19:aluminum --tier 503822366:3:7:31:blue --tier 503822366:3:31:54:aluminum",
+)
+
+# USF records the 110 by 72 yard soccer layout; the narrower rectangle on
+# OSM locates its axis. The mapped inner track encloses the whole pitch.
+# https://usfdons.com/sports/2012/8/5/Facilities_0805120702
+surveyed_stadium(
+    name = "kezar_stadium",
+    title = "Kezar Stadium",
+    map = ":kezar_map",
+    lidar = "@noaa_lidar//:golden_2010_kezar",
+    credit = "2010 USGS Golden Gate lidar, NOAA Digital Coast",
+    tool = "terraces",
+    settings = "--field 30675231 --track 476260393 476260389 --soccer 100.584 65.8368 --tier 476260390:1:21:37:aluminum --tier 476260391:3:21:37:aluminum",
+)
+
+rust_test(
+    name = "college_venues_test",
+    size = "small",
+    srcs = ["college_venues_test.rs"],
+    data = [":landmarks", ":obstacles", ":sap_center_survey", ":stanford_stadium_survey", ":california_memorial_stadium_survey", ":paypal_park_survey", ":cefcu_stadium_survey", ":kezar_stadium_survey"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )
