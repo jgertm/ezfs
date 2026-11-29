@@ -15,6 +15,10 @@ struct Args {
     survey: PathBuf,
     #[arg(long)]
     entry: PathBuf,
+    #[arg(long, requires = "lights_path")]
+    lights: Option<PathBuf>,
+    #[arg(long, requires = "lights")]
+    lights_path: Option<String>,
     #[arg(long, value_delimiter = ',', required = true)]
     tolerances: Vec<f64>,
     #[arg(long, value_delimiter = ',', required = true)]
@@ -76,6 +80,14 @@ fn main() -> Result<(), String> {
     let radius = extent.length();
     let levels = results.into_iter().map(|v| v.0).collect();
     let tile = index::owner(centre, radius);
+    let lights = match args.lights.zip(args.lights_path) {
+        Some((file, path)) => {
+            let data = fs::read_to_string(file).map_err(|e| e.to_string())?;
+            let set = serde_json::from_str(&data).map_err(|e| format!("invalid lights: {e}"))?;
+            Some(index::Lights::of(&set, &data, path))
+        }
+        None => None,
+    };
     let entry = Entry {
         name: s.name,
         attribution: s.attribution,
@@ -90,7 +102,7 @@ fn main() -> Result<(), String> {
         thickness: extent.z * 2.,
         tile: [tile.level as u32, tile.x, tile.y],
         levels,
-        lights: None,
+        lights,
     };
     fs::write(
         &args.entry,

@@ -784,18 +784,23 @@ def _surveyed_meshes_impl(ctx):
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
     args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    lights = []
+    if hasattr(ctx.attr, "light_set") and ctx.file.light_set:
+        lights = [ctx.file.light_set]
+        args.add("--lights", ctx.file.light_set)
+        args.add("--lights-path", ctx.file.light_set.short_path)
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [ctx.file.survey],
+        inputs = [ctx.file.survey] + lights,
         outputs = [entry] + meshes,
         mnemonic = ctx.attr._mnemonic,
     )
     ownership = _ownership(ctx, ctx.file.survey, ctx.attr._ownership_kind)
     return [
-        DefaultInfo(files = depset(meshes)),
+        DefaultInfo(files = depset(meshes + lights)),
         OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry])),
-        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + lights),
     ]
 
 lattice_masts = rule(
@@ -835,6 +840,7 @@ stadium = rule(
 roof_surfaces = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {
+        "light_set": attr.label(allow_single_file = [".json"]),
         "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
         "_ownership_kind": attr.string(default = "survey"),
         "survey": attr.label(allow_single_file = True, mandatory = True),

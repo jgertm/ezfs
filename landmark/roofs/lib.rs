@@ -17,6 +17,8 @@ pub struct Survey {
     pub attribution: Vec<String>,
     pub plan: Plan,
     roofs: Vec<Roof>,
+    #[serde(default)]
+    shells: Vec<Shell>,
 }
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -26,11 +28,15 @@ enum Kind {
     Membrane,
     Intake,
     MetalShell,
+    Living,
+    Depot,
 }
 #[derive(Deserialize)]
 struct Roof {
     outline: Vec<[f64; 2]>,
     garden: Vec<[f64; 2]>,
+    #[serde(default)]
+    garden_holes: Vec<Vec<[f64; 2]>>,
     base: f64,
     pitch: f64,
     kind: Kind,
@@ -180,6 +186,79 @@ impl Heights {
     }
 }
 impl Roof {
+    /// Split the local height panel along each nearby finish boundary.
+    /// Classify the resulting faces in plan. Splitting the faces avoids
+    /// asking the roof triangulator to treat a cut reaching an outside
+    /// edge as a hole, and a skylight only adds vertices to nearby panels.
+    fn planted_panel(
+        out: &mut Skin,
+        panel: &[DVec2],
+        garden: &[DVec2],
+        holes: &[Vec<DVec2>],
+        z: &impl Fn(DVec2) -> f64,
+        extent: f64,
+    ) -> Result<(), String> {
+        let mut pieces = vec![panel.to_vec()];
+        let low = panel.iter().copied().reduce(DVec2::min).unwrap();
+        let high = panel.iter().copied().reduce(DVec2::max).unwrap();
+        for ring in std::iter::once(garden).chain(holes.iter().map(Vec::as_slice)) {
+            for (&a, &b) in edges(ring) {
+                if a.max(b).cmplt(low).any() || a.min(b).cmpgt(high).any() {
+                    continue;
+                }
+                let mut next = Vec::new();
+                let side = |p: DVec2| (b - a).perp_dot(p - a);
+                for poly in pieces {
+                    if poly.iter().all(|&p| side(p) >= -1e-8)
+                        || poly.iter().all(|&p| side(p) <= 1e-8)
+                    {
+                        next.push(poly);
+                        continue;
+                    }
+                    let mut left = vec![];
+                    let mut right = vec![];
+                    for (&p, &q) in edges(&poly) {
+                        let (dp, dq) = (side(p), side(q));
+                        if dp >= 0. {
+                            left.push(p);
+                        }
+                        if dp <= 0. {
+                            right.push(p);
+                        }
+                        if dp * dq < 0. {
+                            let cut = p.lerp(q, dp / (dp - dq));
+                            left.push(cut);
+                            right.push(cut);
+                        }
+                    }
+                    next.extend([left, right].into_iter().filter(|p| p.len() >= 3));
+                }
+                pieces = next;
+            }
+        }
+        for piece in pieces {
+            let middle = piece.iter().sum::<DVec2>() / piece.len() as f64;
+            let covered = |r: &[DVec2]| {
+                edges(r)
+                    .filter(|(a, b)| {
+                        (a.y > middle.y) != (b.y > middle.y)
+                            && middle.x < a.x + (middle.y - a.y) * (b.x - a.x) / (b.y - a.y)
+                    })
+                    .count()
+                    % 2
+                    == 1
+            };
+            let finish = if !covered(garden) {
+                material::PHOTOVOLTAIC
+            } else if holes.iter().any(|r| covered(r)) {
+                material::UNLIT_GLAZING
+            } else {
+                material::FILL
+            };
+            out.polygon(&[piece], z, finish, extent)?;
+        }
+        Ok(())
+    }
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
         let simple = shape::simplify(&self.outline, tol)
             .or_else(|| shape::simplify(&self.outline, self.cell))
@@ -217,6 +296,34 @@ impl Roof {
         let at = |i: i32, j: i32| {
             start + u * (size * (i as f64 + 0.5 * j.rem_euclid(2) as f64)) + v * (row * j as f64)
         };
+        // Apply the level's tolerance to the finishes as well as the eaves.
+        // Otherwise the edge of a distant skylight can split an entire roof panel.
+        let finish_ring = |outline: &[[f64; 2]]| {
+            let ring = if tol < self.cell {
+                Some(outline.to_vec())
+            } else {
+                shape::simplify(outline, tol)
+            };
+            ring.map(|r| r.into_iter().map(DVec2::from_array).collect::<Vec<_>>())
+        };
+        let garden = finish_ring(&self.garden).unwrap_or_default();
+        let mut holes: Vec<_> = self
+            .garden_holes
+            .iter()
+            .filter_map(|r| finish_ring(r))
+            .collect();
+        if self.kind == Kind::Living {
+            holes.extend(
+                self.windows
+                    .iter()
+                    .filter(|vent| {
+                        let size = vent.iter().copied().reduce(DVec2::max).unwrap()
+                            - vent.iter().copied().reduce(DVec2::min).unwrap();
+                        size.max_element() >= 2. * tol
+                    })
+                    .cloned(),
+            );
+        }
         let mut heights = BTreeMap::new();
         for j in lo.y.floor() as i32 - 1..=hi.y.ceil() as i32 {
             for i in lo.x.floor() as i32 - 1..=hi.x.ceil() as i32 {
@@ -244,40 +351,46 @@ impl Roof {
                     };
                     let centre = poly.iter().sum::<DVec2>() / poly.len() as f64;
                     let exterior = match self.kind {
-                        Kind::Facets | Kind::Park => material::GLAZING,
+                        Kind::Facets | Kind::Park | Kind::Depot | Kind::Living => material::GLAZING,
                         _ => material::GALVANIZED_STEEL,
                     };
-                    let sheet = match self.kind {
-                        Kind::Facets | Kind::Membrane => material::AVIATION_WHITE,
-                        Kind::MetalShell | Kind::Intake => material::GALVANIZED_STEEL,
-                        Kind::Park if inside(&self.garden, centre) => material::FILL,
-                        Kind::Park => material::PALE_MASONRY,
-                    };
-                    let mut surfaces = vec![poly.clone()];
-                    for (window, finish) in self
-                        .windows
-                        .iter()
-                        .map(|w| (w, material::GLAZING))
-                        .chain(self.solar.iter().map(|w| (w, material::PHOTOVOLTAIC)))
-                    {
-                        let dlo = window.iter().copied().reduce(DVec2::min).unwrap();
-                        let dhi = window.iter().copied().reduce(DVec2::max).unwrap();
-                        if (dhi - dlo).max_element() < tol * 2.
-                            || tri.iter().all(|p| p.x < dlo.x)
-                            || tri.iter().all(|p| p.x > dhi.x)
-                            || tri.iter().all(|p| p.y < dlo.y)
-                            || tri.iter().all(|p| p.y > dhi.y)
+                    if self.kind == Kind::Living {
+                        Self::planted_panel(out, &poly, &garden, &holes, &z, extent)?;
+                    } else {
+                        let sheet = match self.kind {
+                            Kind::Facets | Kind::Membrane => material::AVIATION_WHITE,
+                            Kind::MetalShell | Kind::Intake => material::GALVANIZED_STEEL,
+                            Kind::Depot => material::PAINTED_METAL,
+                            Kind::Living => unreachable!("living roof has its own partitions"),
+                            Kind::Park if inside(&self.garden, centre) => material::FILL,
+                            Kind::Park => material::PALE_MASONRY,
+                        };
+                        let mut surfaces = vec![poly.clone()];
+                        for (window, finish) in self
+                            .windows
+                            .iter()
+                            .map(|w| (w, material::GLAZING))
+                            .chain(self.solar.iter().map(|w| (w, material::PHOTOVOLTAIC)))
                         {
-                            continue;
+                            let dlo = window.iter().copied().reduce(DVec2::min).unwrap();
+                            let dhi = window.iter().copied().reduce(DVec2::max).unwrap();
+                            if (dhi - dlo).max_element() < tol * 2.
+                                || tri.iter().all(|p| p.x < dlo.x)
+                                || tri.iter().all(|p| p.x > dhi.x)
+                                || tri.iter().all(|p| p.y < dlo.y)
+                                || tri.iter().all(|p| p.y > dhi.y)
+                            {
+                                continue;
+                            }
+                            let glass = clipped(window, &tri);
+                            if glass.len() < 3 {
+                                continue;
+                            }
+                            out.polygon(std::slice::from_ref(&glass), &z, finish, extent)?;
+                            surfaces.push(glass);
                         }
-                        let glass = clipped(window, &tri);
-                        if glass.len() < 3 {
-                            continue;
-                        }
-                        out.polygon(std::slice::from_ref(&glass), &z, finish, extent)?;
-                        surfaces.push(glass);
+                        out.polygon(&surfaces, &z, sheet, extent)?;
                     }
-                    out.polygon(&surfaces, &z, sheet, extent)?;
                     if self.kind == Kind::Membrane {
                         continue;
                     }
@@ -606,5 +719,61 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
     for roof in &s.roofs {
         roof.draw(&mut out, tol)?;
     }
+    for shell in &s.shells {
+        shell.draw(&mut out, tol)?;
+    }
     Ok(out.model)
+}
+
+// A wall band joins corresponding vertices of two surveyed contours. Holes
+// have the opposite winding from the outer contour. Coordinates are metres
+// in the survey's tangent frame. The optional cap uses the upper vertices.
+#[derive(Deserialize)]
+struct Shell {
+    lower: Vec<Vec<DVec3>>,
+    upper: Vec<Vec<DVec3>>,
+    wall: u8,
+    cap: Option<u8>,
+    max_tolerance: Option<f64>,
+}
+impl Shell {
+    fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
+        if self.max_tolerance.is_some_and(|limit| tol > limit) {
+            return Ok(());
+        }
+        if self.lower.is_empty() || self.upper.len() != self.lower.len() {
+            return Err("invalid shell contours".into());
+        }
+        let mut rings = vec![];
+        let mut vertices = vec![];
+        for (bottom, top) in self.lower.iter().zip(&self.upper) {
+            if bottom.len() < 3 || bottom.len() != top.len() {
+                return Err("unmatched shell vertices".into());
+            }
+            let xy: Vec<_> = top.iter().map(|v| v.truncate().to_array()).collect();
+            let simple = shape::simplify(&xy, tol);
+            if simple.is_none() && !rings.is_empty() {
+                continue;
+            }
+            let indices: Vec<_> = (0..xy.len())
+                .filter(|&i| simple.as_ref().is_none_or(|ring| ring.contains(&xy[i])))
+                .collect();
+            for (&i, &j) in edges(&indices) {
+                out.face(
+                    [bottom[i], bottom[j], top[i], top[j]],
+                    self.wall,
+                    bottom[i].distance(bottom[j]) * 0.5,
+                );
+            }
+            rings.push(indices.iter().map(|&i| xy[i]).collect());
+            vertices.extend(indices.into_iter().map(|i| top[i]));
+        }
+        if let Some(mat) = self.cap {
+            for t in shape::triangulate(&rings)?.chunks_exact(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
+                out.face([a, b, c, c], mat, a.distance(b) * 0.5);
+            }
+        }
+        Ok(())
+    }
 }

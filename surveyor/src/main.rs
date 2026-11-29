@@ -12,6 +12,8 @@
 mod airport;
 #[cfg(tool_buildings)]
 mod buildings;
+#[cfg(tool_buildings)]
+mod rings;
 #[cfg(any(tool_bridge, tool_airport, tool_spans))]
 mod axis;
 #[cfg(any(tool_bridge, tool_airport, tool_spans, tool_masts, tool_buildings))]
