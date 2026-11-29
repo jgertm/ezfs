@@ -11,8 +11,8 @@
   "draw_calls": 256,
   "memory_mib": 286,
   "bytes_written": 157861896,
-  "overdraw": 1.505,
-  "fragment_operations": 9749954002,
+  "overdraw": 1.507,
+  "fragment_operations": 9755293752,
   "shadow_triangles": 4786,
   "shadow_draw_calls": 2,
   "passes": [
@@ -268,7 +268,7 @@
       "pass": "scene",
       "operations": 3011,
       "texture_reads": 12,
-      "coverage": 0.0,
+      "coverage": 0.002,
       "work": 2897.0
     },
     {
@@ -349,7 +349,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.47,
+      "gpu_ms": 7.48,
       "screen_gpu_ms": 12.9,
       "screen": [
         1920,

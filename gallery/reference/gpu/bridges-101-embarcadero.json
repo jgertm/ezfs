@@ -11,8 +11,8 @@
   "draw_calls": 277,
   "memory_mib": 333,
   "bytes_written": 157861896,
-  "overdraw": 1.294,
-  "fragment_operations": 3669565292,
+  "overdraw": 1.297,
+  "fragment_operations": 3677572152,
   "shadow_triangles": 154864,
   "shadow_draw_calls": 12,
   "passes": [
@@ -268,8 +268,8 @@
       "pass": "scene",
       "operations": 3011,
       "texture_reads": 12,
-      "coverage": 0.0,
-      "work": 2897.0
+      "coverage": 0.003,
+      "work": 2896.0
     },
     {
       "name": "aircraft",
@@ -350,7 +350,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 8.38,
-      "screen_gpu_ms": 14.46,
+      "screen_gpu_ms": 14.47,
       "screen": [
         1920,
         1080

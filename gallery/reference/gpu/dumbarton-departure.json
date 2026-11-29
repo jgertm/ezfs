@@ -11,8 +11,8 @@
   "draw_calls": 257,
   "memory_mib": 316,
   "bytes_written": 157861896,
-  "overdraw": 1.175,
-  "fragment_operations": 4266910469,
+  "overdraw": 1.177,
+  "fragment_operations": 4272248376,
   "shadow_triangles": 42813,
   "shadow_draw_calls": 6,
   "passes": [
@@ -268,8 +268,8 @@
       "pass": "scene",
       "operations": 3011,
       "texture_reads": 12,
-      "coverage": 0.0,
-      "work": 2894.0
+      "coverage": 0.002,
+      "work": 2896.0
     },
     {
       "name": "aircraft",
