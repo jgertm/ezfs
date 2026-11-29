@@ -12,7 +12,7 @@
   "memory_mib": 197,
   "bytes_written": 157872648,
   "overdraw": 1.033,
-  "fragment_operations": 2502789632,
+  "fragment_operations": 2506591232,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -270,10 +270,10 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4019,
+      "operations": 4030,
       "texture_reads": 25,
       "coverage": 0.375,
-      "work": 5699.0,
+      "work": 5710.0,
       "triangles": 179456
     },
     {
@@ -305,18 +305,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1991,
+      "operations": 1995,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1648.0
+      "work": 1652.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 2295,
+      "operations": 2299,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1731.0
+      "work": 1735.0
     },
     {
       "name": "lights",
