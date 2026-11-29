@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1795668,
-  "draw_calls": 281,
-  "memory_mib": 333,
+  "triangles": 1819707,
+  "draw_calls": 286,
+  "memory_mib": 335,
   "bytes_written": 175626248,
-  "overdraw": 1.293,
-  "fragment_operations": 5853581522,
-  "shadow_triangles": 131272,
+  "overdraw": 1.296,
+  "fragment_operations": 5861190252,
+  "shadow_triangles": 130682,
   "shadow_draw_calls": 5,
   "passes": [
     {
@@ -91,15 +91,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 7906,
+      "triangles": 7316,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 268,
-      "triangles": 1664388,
+      "draw_calls": 273,
+      "triangles": 1689017,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -270,7 +270,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3727
+      "triangles": 3432
     },
     {
       "name": "bridges shadow",
@@ -285,7 +285,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 4179
+      "triangles": 3884
     },
     {
       "name": "buildings",
@@ -310,9 +310,9 @@
       "pass": "scene",
       "operations": 3011,
       "texture_reads": 12,
-      "coverage": 0.001,
-      "work": 2964.0,
-      "triangles": 4470
+      "coverage": 0.004,
+      "work": 2809.0,
+      "triangles": 24327
     },
     {
       "name": "aircraft",
@@ -337,8 +337,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 1759.0,
-      "triangles": 10183
+      "work": 1738.0,
+      "triangles": 12481
     },
     {
       "name": "bridges",
@@ -346,7 +346,7 @@
       "operations": 1986,
       "texture_reads": 14,
       "coverage": 0.005,
-      "work": 2090.0,
+      "work": 2091.0,
       "triangles": 198062
     },
     {
@@ -356,7 +356,7 @@
       "texture_reads": 0,
       "coverage": 0.001,
       "work": 50.0,
-      "triangles": 6556
+      "triangles": 9030
     },
     {
       "name": "stars",
@@ -406,8 +406,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.86,
-      "screen_gpu_ms": 11.86,
+      "gpu_ms": 6.94,
+      "screen_gpu_ms": 11.99,
       "screen": [
         1920,
         1080
@@ -417,8 +417,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.87,
-      "screen_gpu_ms": 11.85,
+      "gpu_ms": 6.94,
+      "screen_gpu_ms": 11.98,
       "screen": [
         1920,
         1080
