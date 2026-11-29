@@ -5,6 +5,7 @@ mod lidar;
 mod light_banks;
 mod local_cloud;
 mod nadcon;
+mod tiers;
 
 use clap::Parser;
 use geodesy::Geodetic;
@@ -26,6 +27,13 @@ struct Args {
     /// Closed mapped display housings with height and min_height above grade.
     #[arg(long, value_delimiter = ',')]
     screens: Vec<i64>,
+    /// Display whose mapped housing has a surveyed top and whose operator
+    /// publishes its face height in metres. The return at the upper decile
+    /// measures the top while rejecting individual fixtures above it.
+    #[arg(long, requires = "display_height")]
+    display: Option<i64>,
+    #[arg(long, requires = "display")]
+    display_height: Option<f64>,
     /// Optional box of suites beside the stands, measured separately.
     #[arg(long)]
     suite: Option<i64>,
@@ -41,6 +49,11 @@ struct Args {
     /// Nested playing surfaces in the grass, outermost first (clay, grass, clay).
     #[arg(long, value_delimiter = ',')]
     infield: Vec<i64>,
+    /// Mapped nodes of the first field-facing corner of each structural side,
+    /// in counterclockwise order. Each side has an OSM node, name and ordered
+    /// picks in metres from the field edge (s=seats, r=roof, c=concourse).
+    #[arg(long, num_args = 1.., required = true)]
+    stand: Vec<String>,
     /// Representative colours/materials of the seating and outside walls.
     #[arg(long, value_parser = ["red", "green"])]
     seating: String,
@@ -84,29 +97,6 @@ fn boundary(ring: &[DVec2], direction: DVec2) -> Option<f64> {
             ((0.0..=1.0).contains(&u) && r > 0.).then_some(r)
         })
         .min_by(f64::total_cmp)
-}
-
-// Isotonic least-squares fit using the pool-adjacent-violators algorithm.
-fn increasing(z: &mut [f64]) {
-    let mut blocks: Vec<(f64, usize)> = Vec::new();
-    for &h in z.iter() {
-        blocks.push((h, 1));
-        while blocks.len() > 1 {
-            let i = blocks.len() - 2;
-            let (a, n) = blocks[i];
-            let (b, m) = blocks[i + 1];
-            if a / n as f64 <= b / m as f64 {
-                break;
-            }
-            blocks.pop();
-            blocks[i] = (a + b, n + m);
-        }
-    }
-    let mut start = 0;
-    for (sum, count) in blocks {
-        z[start..start + count].fill(sum / count as f64);
-        start += count;
-    }
 }
 
 fn main() -> Result<(), String> {
@@ -171,25 +161,81 @@ fn main() -> Result<(), String> {
         &a.nadcon,
     )?;
     laps::lap("read stadium returns in the local plane");
-    // 128 bearings, 16 strips from field to wall. A bin spans about 3–8 m
-    // along the seats. Its upper quartile follows the upper occupied surface
-    // above concourse returns without taking the light standards for seating.
+    // 128 field-to-wall bearings. A one-metre bin runs across the seats;
+    // its upper quartile rejects returns under a deck. Each bearing has
+    // one vote in the median trace, regardless of laser return density.
     const N: usize = 128;
-    const R: usize = 16;
-    let mut bins = vec![vec![Vec::new(); R]; N];
+    let mut against_suite = Vec::new();
     let mut bounds = Vec::with_capacity(N);
     for i in 0..N {
         let d = DVec2::from_angle(TAU * i as f64 / N as f64);
         let inner = boundary(&opening, d).ok_or("opening does not surround field")?;
         let mut outer = boundary(&wall, d).ok_or("outside wall does not surround field")?;
-        if let Some(r) = boundary(&suite, d) {
-            outer = outer.min(r);
+        let suite_front = boundary(&suite, d).filter(|&r| r < outer);
+        against_suite.push(suite_front.is_some());
+        if let Some(r) = suite_front {
+            outer = r;
         }
         if outer <= inner {
             return Err(format!("inverted stadium section {i}"));
         }
         bounds.push([inner, outer]);
     }
+    // Width is the shortest horizontal distance to the mapped front. The
+    // parallel curves round a doorway recess without bridging across a
+    // whole bleacher or turning its upper rows into a copy of the doorway.
+    let edges: Vec<_> = opening
+        .iter()
+        .zip(opening.iter().cycle().skip(1))
+        .filter_map(|(&a, &b)| {
+            let line = b - a;
+            (line.length_squared() > 0.).then(|| (a, line, 1. / line.length_squared()))
+        })
+        .collect();
+    let depth = |p: DVec2| {
+        edges
+            .iter()
+            .map(|&(a, line, inv)| {
+                let v = p - a;
+                (v - line * (v.dot(line) * inv).clamp(0., 1.)).length_squared()
+            })
+            .fold(f64::INFINITY, f64::min)
+            .sqrt()
+    };
+    let mut metre_bins: Vec<Vec<Vec<f64>>> = bounds
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let dir = DVec2::from_angle(TAU * i as f64 / N as f64);
+            vec![Vec::new(); depth(dir * b[1]).ceil() as usize + 1]
+        })
+        .collect();
+    let mut starts = Vec::new();
+    for stand in &a.stand {
+        let spec: Vec<_> = stand.split(':').collect();
+        let [node, name, tiers] = spec.as_slice() else {
+            return Err(format!("invalid stand {stand}"));
+        };
+        let id = node.parse::<i64>().map_err(|e| e.to_string())?;
+        let idx = map
+            .way(a.opening)
+            .unwrap()
+            .nodes
+            .iter()
+            .position(|&n| n == id)
+            .ok_or_else(|| format!("{id} is not on the field opening"))?;
+        let angle = opening[idx].y.atan2(opening[idx].x);
+        let first = ((angle / TAU * N as f64).round() as i64).rem_euclid(N as i64) as usize;
+        starts.push((
+            first,
+            *name,
+            tiers
+                .split(',')
+                .map(tiers::Pick::parse)
+                .collect::<Result<Vec<_>, _>>()?,
+        ));
+    }
+    starts.sort_by_key(|v| v.0);
     let highs = if a.banks == 0 {
         Vec::new()
     } else {
@@ -239,6 +285,19 @@ fn main() -> Result<(), String> {
         }
         screens.push((outline, bottom, top));
     }
+    if let (Some(id), Some(height)) = (a.display, a.display_height) {
+        let outline = polygon(id)?;
+        let ring = arrays(&outline);
+        let mut z = cloud
+            .iter()
+            .filter(|(class, p)| {
+                !matches!(class, 7 | 9 | 18) && p.z < bank_floor && inside(&ring, p.truncate())
+            })
+            .map(|(_, p)| p.z)
+            .collect::<Vec<_>>();
+        let top = quantile(&mut z, 0.9).ok_or("no returns on the display housing")?;
+        screens.push((outline, top - height, top));
+    }
     let screen_areas: Vec<_> = screens.iter().map(|(p, z, _)| (arrays(p), *z)).collect();
     let mut turf = Vec::new();
     let mut suite_heights = Vec::new();
@@ -258,68 +317,111 @@ fn main() -> Result<(), String> {
             continue;
         }
         if inside(&pitch_xy, xy) {
-            turf.push(p.z);
+            turf.push(p);
             continue;
         }
         let i = ((xy.y.atan2(xy.x) / TAU * N as f64).round() as i64).rem_euclid(N as i64) as usize;
         let [start, end] = bounds[i];
         let along = (xy.length() - start) / (end - start);
         if (0.0..1.0).contains(&along) {
-            bins[i][(along * R as f64) as usize].push(p.z);
+            let x = depth(xy);
+            if x >= 0.
+                && let Some(bin) = metre_bins[i].get_mut(x as usize)
+            {
+                bin.push(p.z);
+            }
         }
     }
-    let floor = quantile(&mut turf, 0.5).ok_or("no playing surface returns")?;
+    let floor = quantile(&mut turf.iter().map(|p| p.z).collect::<Vec<_>>(), 0.5)
+        .ok_or("no playing surface returns")?;
     let terrain = landmark_ground::Ground::new(&landmark_ground::blocks(&a.terrain), a.leaf_level)?;
     let field_plane = field_grade::field_plane(&terrain, &plan, &opening, floor)?;
-    let mut profiles = Vec::new();
-    for (i, row) in bins.iter_mut().enumerate() {
-        let z: Vec<_> = row.iter_mut().map(|v| quantile(v, 0.75)).collect();
-        if z.iter().all(Option::is_none) {
-            return Err(format!("no seating returns on bearing {i}"));
-        }
-        let filled = std::array::from_fn::<_, R, _>(|j| {
-            z.iter()
-                .enumerate()
-                .filter_map(|(k, h)| Some((j.abs_diff(k), (*h)?)))
-                .min_by_key(|v| v.0)
-                .unwrap()
-                .1
-                .max(floor)
-        });
-        profiles.push(filled);
-    }
-    let mut sections = Vec::new();
-    for (i, &[start, end]) in bounds.iter().enumerate() {
-        // Five neighbouring bearings span one run of stands. Their median
-        // removes the occasional view through the deck to a concourse or up
-        // to a pole. Fit the continuous roof/rake, not those individual hits.
-        let mut z: [f64; R] = std::array::from_fn(|j| {
-            let mut v: [f64; 5] = std::array::from_fn(|k| profiles[(i + N + k - 2) % N][j]);
-            v.sort_by(f64::total_cmp);
-            v[2]
-        });
-        let rim = (0..R).max_by(|&a, &b| z[a].total_cmp(&z[b])).unwrap();
-        increasing(&mut z[..=rim]);
-        z[rim..].reverse();
-        increasing(&mut z[rim..]);
-        z[rim..].reverse();
-        let sample = |at: f64| {
-            let j = at.floor() as usize;
-            let h = z[j] + (at - j as f64) * (z[(j + 1).min(R - 1)] - z[j]);
-            [start + (end - start) * (at + 0.5) / R as f64, h]
+    let depths: Vec<Vec<_>> = metre_bins
+        .iter_mut()
+        .map(|row| row.iter_mut().map(|v| quantile(v, 0.75)).collect())
+        .collect();
+    let mut stand_profiles = Vec::new();
+    let mut failures = Vec::new();
+    for k in 0..starts.len() {
+        let (start, name, picks) = &starts[k];
+        let start = *start;
+        let stop = if k + 1 == starts.len() {
+            starts[0].0 + N
+        } else {
+            starts[k + 1].0
         };
-        // Join rim to rim even when its distance from the field varies.
-        // Connecting a roof ridge to the underside of the next section
-        // instead puts diagonal creases across otherwise continuous tiers.
-        let mut section = vec![[start, floor], [start, z[0]]];
-        for j in 0..=8 {
-            section.push(sample(rim as f64 * j as f64 / 8.));
+        let rays = start..stop;
+        let max = rays
+            .clone()
+            .map(|i| depths[i % N].len())
+            .max()
+            .ok_or("empty side")?;
+        let mut profile = Vec::new();
+        for j in 0..max {
+            let mut z = rays
+                .clone()
+                .filter_map(|i| depths[i % N].get(j).copied().flatten())
+                .collect::<Vec<_>>();
+            if z.len() * 2 < rays.len() {
+                break;
+            }
+            profile.push(quantile(&mut z, 0.5).ok_or("empty side profile")?);
         }
-        for j in 1..=3 {
-            section.push(sample(rim as f64 + (R - 1 - rim) as f64 * j as f64 / 3.));
+        let bands = match tiers::fit(&profile, picks) {
+            Ok(b) => b,
+            Err(e) => {
+                failures.push(format!(
+                    "{name}: {e}; measured elevation strip by strip above field: {:?}",
+                    profile
+                        .iter()
+                        .map(|h| (h - floor).round() as i32)
+                        .collect::<Vec<_>>()
+                ));
+                continue;
+            }
+        };
+        let mut outside = rays
+            .clone()
+            .filter(|i| !against_suite[i % N])
+            .filter_map(|i| depths[i % N].iter().rev().flatten().next().copied())
+            .collect::<Vec<_>>();
+        let exterior_top = quantile(&mut outside, 0.5)
+            .unwrap_or(bands.last().unwrap().back[1])
+            .max(floor);
+        // Save the shared bands and their intersections with the mapped
+        // offset curves. Bisection to a millimetre is finer than the lidar.
+        let mut stations = Vec::new();
+        for i in start..=stop {
+            let i = i % N;
+            let dir = DVec2::from_angle(TAU * i as f64 / N as f64);
+            let [foot, outside] = bounds[i];
+            let width = depth(dir * outside);
+            let mut radii = vec![foot];
+            for band in &bands {
+                let x = band.back[0];
+                let (mut lo, mut hi) = (foot, outside);
+                if x >= width {
+                    lo = outside;
+                }
+                while hi - lo > 0.001 {
+                    let mid = (lo + hi) * 0.5;
+                    if depth(dir * mid) < x {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                radii.push((lo + hi) * 0.5);
+            }
+            stations.push(json!({"radii":radii,"width":width}));
         }
-        section.extend([[end, z[R - 1]], [end, floor]]);
-        sections.push(section);
+        stand_profiles.push(
+            json!({"name":name,"bands":bands,"start":start,"stop":stop,"stations":stations,
+            "median_profile":profile,"exterior_top":exterior_top}),
+        );
+    }
+    if !failures.is_empty() {
+        return Err(failures.join("\n"));
     }
     let mut owned = BTreeSet::from([outer]);
     for w in &map.ways {
@@ -370,12 +472,13 @@ fn main() -> Result<(), String> {
         "sport": sport,
         "seating": a.seating,
         "exterior": a.exterior,
-        "sections": sections,
+        "stands":stand_profiles,"bounds":bounds,"against_suite":against_suite,
         "opening": opening,
         "floor": floor,
         "field_plane": field_plane,
         "field": pitch,
         "field_returns": turf.len(),
+        "terrain_minus_turf": field_grade::terrain_error(&terrain, &plan, &turf)?,
         "infield": infield,
         "fence": fence,
         "fence_height": a.fence_height,

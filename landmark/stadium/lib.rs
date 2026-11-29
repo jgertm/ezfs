@@ -20,7 +20,9 @@ pub struct Survey {
     pub sport: String,
     pub seating: String,
     pub exterior: String,
-    pub sections: Vec<Vec<[f64; 2]>>,
+    pub bounds: Vec<[f64; 2]>,
+    pub against_suite: Vec<bool>,
+    pub stands: Vec<Stand>,
     pub field: Vec<DVec2>,
     pub fence: Vec<DVec2>,
     pub fence_height: Option<f64>,
@@ -29,6 +31,35 @@ pub struct Survey {
     pub suite_top: Option<f64>,
     pub banks: Vec<Bank>,
     pub screens: Vec<(Vec<DVec2>, f64, f64)>,
+}
+
+// Depths are metres perpendicular to the field-facing edge. One profile
+// supplies every station on a side, including both ends of each tier.
+#[derive(Deserialize)]
+pub struct Stand {
+    start: usize,
+    stop: usize,
+    bands: Vec<Band>,
+    stations: Vec<Station>,
+    exterior_top: f64,
+}
+#[derive(Deserialize)]
+struct Station {
+    radii: Vec<f64>,
+    width: f64,
+}
+#[derive(Deserialize)]
+struct Band {
+    front: [f64; 2],
+    back: [f64; 2],
+    kind: Finish,
+}
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Finish {
+    Seats,
+    Concourse,
+    Roof,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +100,10 @@ impl Builder {
     // Two line segments of a ruled face, in the same direction. Coincident
     // ends make a single triangle. The first edge and the advance set winding.
     fn face(&mut self, p: [DVec3; 4], mat: u8) {
+        // A clipped band can end at a point on either bearing. Make the
+        // non-degenerate edge the first ring so the last triangle survives.
+        let [a, b, c, d] = p;
+        let p = if a == b { [d, c, b, a] } else { p };
         let [a, b, c, d] = p.map(|p| self.plan.position(p) - self.plan.origin());
         let Some(right) = (b - a).try_normalize() else {
             return;
@@ -215,31 +250,153 @@ impl Builder {
     }
 }
 
-pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
-    let n = s.sections.len();
-    let m = s.sections.first().map_or(0, Vec::len);
-    if n < 4 || m < 4 || s.sections.iter().any(|r| r.len() != m) || tol <= 0. {
-        return Err("incomplete stadium sections or invalid tolerance".into());
-    }
-    let xyz = |i: usize, j: usize| {
-        let [r, mut z] = s.sections[i % n][j];
-        if j < 2 {
-            z = z.max(s.field_plane);
+impl Stand {
+    fn section(&self, s: &Survey, bearing: usize, seat: u8, wall: u8) -> Vec<(DVec3, Option<u8>)> {
+        let i = bearing % s.bounds.len();
+        let st = &self.stations[bearing - self.start];
+        let [foot, outside] = s.bounds[i];
+        let dir = DVec2::from_angle(TAU * i as f64 / s.bounds.len() as f64);
+        let width = st.width;
+        let mut line = vec![((dir * foot).extend(s.field_plane), Some(wall))];
+        for (j, band) in self.bands.iter().enumerate() {
+            let mat = match band.kind {
+                Finish::Seats => seat,
+                Finish::Roof => material::ROOFING,
+                Finish::Concourse => material::CONCRETE,
+            };
+            if band.front[0] >= width {
+                let last = line.last().unwrap().0;
+                line.extend([(last, None), (last, Some(mat))]);
+                continue;
+            }
+            line.push((
+                (dir * st.radii[j]).extend(band.front[1]),
+                if matches!(band.kind, Finish::Roof) {
+                    None
+                } else {
+                    Some(material::CONCRETE)
+                },
+            ));
+            let [x, z] = band.back;
+            let fraction = ((width - band.front[0]) / (x - band.front[0])).min(1.);
+            line.push((
+                (dir * st.radii[j + 1]).extend(band.front[1] + fraction * (z - band.front[1])),
+                Some(mat),
+            ));
         }
-        (DVec2::from_angle(TAU * (i % n) as f64 / n as f64) * r).extend(z)
+        let rear = line.last().unwrap().0;
+        let top = if s.against_suite[i] {
+            rear.z
+        } else {
+            self.exterior_top
+        };
+        line.push((rear.truncate().extend(top), Some(wall)));
+        line.push(((dir * outside).extend(top), Some(material::CONCRETE)));
+        line.push((
+            (dir * outside).extend(s.floor),
+            (!s.against_suite[i]).then_some(wall),
+        ));
+        line
+    }
+}
+
+// At the end of a stand, close the difference of the two profiles. Shared
+// internal walls would otherwise put two surfaces in the same depth plane.
+fn close_step(
+    out: &mut Builder,
+    left: &[(DVec3, Option<u8>)],
+    right: &[(DVec3, Option<u8>)],
+    wall: u8,
+) {
+    let spans = |p: &[(DVec3, Option<u8>)]| {
+        p.windows(2)
+            .filter_map(|w| {
+                let (a, b) = (w[0].0, w[1].0);
+                let (r, t) = (a.truncate().length(), b.truncate().length());
+                (t - r > 1e-6).then_some((r, t, a, b))
+            })
+            .collect::<Vec<_>>()
     };
-    let span = |a, b, i| (i - a) as f64 / (b - a) as f64;
-    let bearings = stations(n, tol, |a, b, i| {
-        (0..m)
-            .map(|j| xyz(i, j).distance(xyz(a, j).lerp(xyz(b, j), span(a, b, i))))
-            .fold(0., f64::max)
-    });
-    let rows = stations(m - 1, tol, |a, b, j| {
-        bearings
+    let other = spans(right);
+    for (r, t, a, b) in spans(left) {
+        for &(u, v, c, d) in &other {
+            let (lo, hi) = (r.max(u), t.min(v));
+            if hi <= lo {
+                continue;
+            }
+            let points = |x| [a.lerp(b, (x - r) / (t - r)), c.lerp(d, (x - u) / (v - u))];
+            let start = points(lo);
+            let end = points(hi);
+            let z0 = start[0].z - start[1].z;
+            let z1 = end[0].z - end[1].z;
+            let face = |out: &mut Builder, [a, b]: [DVec3; 2], [c, d]: [DVec3; 2]| {
+                out.face([a, c, b, d], wall);
+            };
+            if z0 * z1 < 0. {
+                let mid = points(lo + (hi - lo) * z0 / (z0 - z1));
+                face(out, start, mid);
+                face(out, mid, end);
+            } else {
+                face(out, start, end);
+            }
+        }
+    }
+}
+
+// Keep matching cross-section edges on all bearings. At distant levels a
+// short fascia can disappear into its seating tier; its colour then comes
+// from the face spanning most of the merged section on this side.
+fn reduce_rows(sections: &mut [Vec<(DVec3, Option<u8>)>], tol: f64) {
+    let last = sections[0].len() - 1;
+    let rows = stations(last, tol, |a, b, i| {
+        sections
             .iter()
-            .map(|&i| xyz(i, j).distance(xyz(i, a).lerp(xyz(i, b), span(a, b, j))))
+            .map(|s| {
+                let [start, end, p] = [s[a].0, s[b].0, s[i].0];
+                let line = end - start;
+                let t = if line.length_squared() > 0. {
+                    ((p - start).dot(line) / line.length_squared()).clamp(0., 1.)
+                } else {
+                    0.
+                };
+                p.distance(start + t * line)
+            })
             .fold(0., f64::max)
     });
+    let colours: Vec<_> = rows
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            (a + 1..=b)
+                .max_by(|&i, &j| {
+                    let weight = |i: usize| {
+                        sections
+                            .iter()
+                            .map(|s| s[i].0.distance(s[i - 1].0))
+                            .sum::<f64>()
+                    };
+                    weight(i).total_cmp(&weight(j))
+                })
+                .unwrap()
+        })
+        .collect();
+    for s in sections {
+        let mut reduced = vec![s[0]];
+        reduced.extend(
+            rows[1..]
+                .iter()
+                .zip(&colours)
+                .map(|(&i, &mat)| (s[i].0, s[mat].1)),
+        );
+        *s = reduced;
+    }
+}
+
+pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
+    let n = s.bounds.len();
+    if n < 4 || s.against_suite.len() != n || s.stands.is_empty() || tol <= 0. {
+        return Err("incomplete stadium survey or invalid tolerance".into());
+    }
     let mut out = Builder {
         plan: s.plan,
         model: Model {
@@ -258,36 +415,56 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
     };
     let wall = match s.exterior.as_str() {
         "brick" => material::TERRACOTTA,
-        "concrete" => material::CONCRETE,
+        "concrete" => material::PALE_MASONRY,
         _ => return Err(format!("unknown exterior {}", s.exterior)),
     };
-    for pair in bearings.windows(2) {
-        for row in rows.windows(2) {
-            let [a, b, c, d] = [
-                xyz(pair[0], row[0]),
-                xyz(pair[0], row[1]),
-                xyz(pair[1], row[0]),
-                xyz(pair[1], row[1]),
-            ];
-            // Only faces ascending away from the playing surface carry seats.
-            // A return over an outer concourse, or the back of the rake, is the
-            // grandstand structure. Do not wrap seat colour around its facade.
-            let rise = (b.z + d.z - a.z - c.z) * 0.5;
-            let run = ((b - a).truncate().length() + (d - c).truncate().length()) * 0.5;
-            let mat = if row[0] == 0 || row[1] == m - 1 {
-                wall
-            } else if rise <= 0.0 || rise > run {
-                material::CONCRETE
-            } else {
-                seat
-            };
-            out.face([a, b, c, d], mat);
+    let mut opening = Vec::new();
+    let mut ends = Vec::new();
+    for (k, stand) in s.stands.iter().enumerate() {
+        let other = &s.stands[(k + 1) % s.stands.len()];
+        if stand.start >= stand.stop
+            || stand.stop % n != other.start
+            || stand.bands.is_empty()
+            || stand.stations.len() != stand.stop - stand.start + 1
+            || stand
+                .stations
+                .iter()
+                .any(|p| p.radii.len() != stand.bands.len() + 1)
+        {
+            return Err("disconnected stadium stands".into());
         }
+        let mut sections: Vec<_> = (stand.start..=stand.stop)
+            .map(|i| stand.section(s, i, seat, wall))
+            .collect();
+        if tol > 2. {
+            reduce_rows(&mut sections, tol);
+        }
+        let count = stand.stop - stand.start;
+        let bearings = stations(count, tol, |a, b, i| {
+            let f = (i - a) as f64 / (b - a) as f64;
+            let left = &sections[a];
+            let right = &sections[b];
+            sections[i]
+                .iter()
+                .zip(left.iter().zip(right))
+                .map(|(&(p, _), (&(a, _), &(b, _)))| p.distance(a.lerp(b, f)))
+                .fold(0., f64::max)
+        });
+        for pair in bearings.windows(2) {
+            let a = &sections[pair[0]];
+            let b = &sections[pair[1]];
+            opening.push(a[0].0.truncate());
+            for (p, q) in a.windows(2).zip(b.windows(2)) {
+                if let Some(mat) = p[1].1.or(q[1].1) {
+                    out.face([p[0].0, p[1].0, q[0].0, q[1].0], mat);
+                }
+            }
+        }
+        ends.push((sections[0].clone(), sections.last().unwrap().clone()));
     }
-    let opening: Vec<_> = bearings[..bearings.len() - 1]
-        .iter()
-        .map(|&i| xyz(i, 0).truncate())
-        .collect();
+    for ((_, left), (right, _)) in ends.iter().zip(ends.iter().cycle().skip(1)) {
+        close_step(&mut out, left, right, wall);
+    }
     // The coarsest field is one patch when even its narrower dimension
     // spans just a couple of tolerances. The survey's outer edge meets the
     // same first row used by the simplified stands.

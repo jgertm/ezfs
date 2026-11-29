@@ -67,6 +67,45 @@ fn waterfront_ballpark_matches_the_giants_inventory() {
     let mesh = Model::decode(&fs::read(&entry.levels[0].path).unwrap())
         .unwrap()
         .mesh();
+    // The three infield decks share their rear rail along both foul lines
+    // and around home plate. Test the actual mesh; isolated peaks do not
+    // give a green rim in each of these three quadrants.
+    let grandstand = s["stands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "grandstand")
+        .unwrap();
+    let bands = grandstand["bands"].as_array().unwrap();
+    let seats: Vec<_> = bands.iter().filter(|b| b["kind"] == "seats").collect();
+    assert_eq!(seats.len(), 3);
+    for tier in seats {
+        let rim = tier["back"][1].as_f64().unwrap();
+        let mut quadrants = std::collections::BTreeSet::new();
+        for v in mesh
+            .vertices
+            .iter()
+            .filter(|v| v.material == material::GREEN_SEATING)
+        {
+            let p = plan.of(mesh.origin + v.position.as_dvec3());
+            if (p.z - rim).abs() < 0.06 {
+                quadrants.insert((p.x >= 0., p.y >= 0.));
+            }
+        }
+        assert!(
+            quadrants.len() >= 3,
+            "shared green rim at {rim:.2} m reaches {quadrants:?}"
+        );
+    }
+    let roof = bands.iter().find(|b| b["kind"] == "roof").unwrap();
+    assert_eq!(roof["front"][1], roof["back"][1]);
+    assert!(mesh.vertices.iter().any(|v| {
+        v.material == material::ROOFING
+            && (plan.of(mesh.origin + v.position.as_dvec3()).z - roof["front"][1].as_f64().unwrap())
+                .abs()
+                < 0.06
+    }));
+    assert_eq!(s["screens"].as_array().unwrap().len(), 1);
     let drawn_floor = s["field_plane"].as_f64().unwrap();
     for corner in &mound {
         assert!(

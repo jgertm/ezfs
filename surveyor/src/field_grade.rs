@@ -66,3 +66,32 @@ pub fn field_plane(
     }
     Ok(highest)
 }
+
+/// Compare the regional terrain triangles with the lidar, one vote for each
+/// occupied square metre of playing surface. The median in a square rejects
+/// sparse returns from people or equipment. Both heights use the survey plane.
+pub fn terrain_error(
+    ground: &Ground,
+    plan: &Plan,
+    turf: &[glam::DVec3],
+) -> Result<serde_json::Value, String> {
+    let mut cells = std::collections::BTreeMap::<(i32, i32), Vec<f64>>::new();
+    for p in turf {
+        let key = (p.x.floor() as i32, p.y.floor() as i32);
+        let ll = geodesy::from_ecef(plan.position(*p));
+        let height = ground
+            .height(ll.lat.to_degrees(), ll.lon.to_degrees())
+            .ok_or("playing field outside terrain")?;
+        let terrain_z = plan.of(geodesy::to_ecef(Geodetic { height, ..ll })).z;
+        cells.entry(key).or_default().push(terrain_z - p.z);
+    }
+    let mut errors = cells
+        .into_values()
+        .filter_map(|mut v| super::quantile(&mut v, 0.5))
+        .collect::<Vec<_>>();
+    errors.sort_by(f64::total_cmp);
+    let q = |fraction: f64| errors[((errors.len() - 1) as f64 * fraction).round() as usize];
+    Ok(
+        serde_json::json!({"square_metres_sampled":errors.len(),"min":q(0.),"median":q(0.5),"p05":q(0.05),"p95":q(0.95),"max":q(1.)}),
+    )
+}

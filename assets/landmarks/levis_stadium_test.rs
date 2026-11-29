@@ -29,6 +29,39 @@ fn the_county_stadium_has_a_regulation_football_field() {
     let mesh = Model::decode(&fs::read(&entry.levels[0].path).unwrap())
         .unwrap()
         .mesh();
+    // On the upper east sideline the rear edge runs either side of
+    // midfield. A separate radial ridge for each section loses that line.
+    let east = s["stands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "east")
+        .unwrap();
+    let tiers: Vec<_> = east["bands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| b["kind"] == "seats")
+        .collect();
+    assert_eq!(tiers.len(), 4);
+    let rim = tiers.last().unwrap()["back"][1].as_f64().unwrap();
+    let mut north = false;
+    let mut south = false;
+    for v in mesh
+        .vertices
+        .iter()
+        .filter(|v| v.material == material::RED_SEATING)
+    {
+        let p = plan.of(mesh.origin + v.position.as_dvec3());
+        if (p.z - rim).abs() < 0.06 && p.x > 0. {
+            north |= p.y > 0.;
+            south |= p.y < 0.;
+        }
+    }
+    assert!(
+        north && south,
+        "upper east seating rim does not cross midfield"
+    );
     let mapped: Vec<DVec2> = serde_json::from_value(s["field"].clone()).unwrap();
     let short = (mapped[1] - mapped[0]).normalize();
     let long = short.perp();

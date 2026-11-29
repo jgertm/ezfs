@@ -712,12 +712,16 @@ rust_test(
 osm_extract(name = "oracle_map")
 osm_extract(name = "levis_map")
 
+# The central display is 70.87 ft high, per the operator:
+# https://www.mlb.com/giants/ballpark/videoboard. The survey measures its top.
+# Each stand begins at a mapped opening node. The metre picks on its median
+# lidar trace identify the seating tiers, the upper canopy and the concourses.
 genrule(
     name = "oracle_park_survey",
     srcs = ["//assets/terrain:bay_area", ":oracle_map", "@noaa_lidar//:sf_bay_2025_oracle", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
     outs = ["oracle_park.survey.json"],
     tools = ["//surveyor:surveyor_bowls"],
-    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :oracle_map) --name 'Oracle Park' --seating green --exterior brick --banks 5 --fence 500286117 --fence-height 2.5908 --relation 7330762 --opening 98224507 --field 500283910 --infield 500533912,500533911,656674365 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_oracle)",
+    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :oracle_map) --name 'Oracle Park' --stand 4908344446:bleachers:s12,c24,c34 4913811943:grandstand:s12,s28,s40,r50,c57 1136317596:arcade:s2,c7 13106059100:plaza:c15 --display 499568649 --display-height 21.601176 --seating green --exterior brick --banks 5 --fence 500286117 --fence-height 2.5908 --relation 7330762 --opening 98224507 --field 500283910 --infield 500533912,500533911,656674365 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_oracle)",
     tags = ["cpu:8"],
 )
 
@@ -726,7 +730,7 @@ genrule(
     srcs = ["//assets/terrain:bay_area", ":levis_map", "@noaa_lidar//:sclara_2020_levis", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
     outs = ["levis_stadium.survey.json"],
     tools = ["//surveyor:surveyor_bowls"],
-    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :levis_map) --name 'Levi’s Stadium' --seating red --exterior concrete --relation 14507664 --opening 311170818 --field 357300430 --suite 357300432 --screens 1351962029,1358220509 --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sclara_2020_levis)",
+    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :levis_map) --name 'Levi’s Stadium' --stand 3167470493:north:s12,s35,s47,c56 3167470500:suites:s12,s32 3167470492:south:s12,s36,s47,c56 3167470502:east:s12,s35,s45,s60,c75 --seating red --exterior concrete --relation 14507664 --opening 311170818 --field 357300430 --suite 357300432 --screens 1351962029,1358220509 --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sclara_2020_levis)",
     tags = ["cpu:8"],
 )
 

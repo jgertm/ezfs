@@ -2342,12 +2342,19 @@ hidden in the code: the module named says the same.
 
 - **Oracle Park.** The gallery shows the empty ballpark. Sloping sections
   represent banks of seats, with no individual seats, spectators or video.
-  The drawn field is 0.92 m above the lidar turf to clear the terrain grid.
+  The drawn field is 0.92 m too high. Across 10,017 sampled square metres
+  of the mapped playing field, terrain minus lidar ranges from +0.06 to
+  +0.76 m (median +0.12 m).
   The field shows the mapped clay and grass. Chalk and bases are omitted.
   The five floodlight banks have simplified steel supports. Event floodlights
   are off in the night view.
 - **Levi’s Stadium.** The seating and suite roof follow the 2020 survey.
-  The drawn field clears the regional terrain 0.91 m above the lidar turf.
+  The drawn field is 0.91 m too high. Across 6,117 sampled square metres
+  of the playing field, terrain minus lidar ranges from −0.08 to +0.21 m
+  (median −0.02 m). Both stadiums clear the wider field opening and adjacent
+  terrain grid corners. To place their turf at its surveyed elevation, the
+  regional ground needs the playing surface carved into its height tiles,
+  including the transition at the field edge, as for a runway cut into a hill.
   The exterior represents the envelope of the stands. Open steel concourses,
   individual seats, advertising, field lettering, live screens and
   event lighting are omitted. The two dark display housings follow their mapped
@@ -3863,23 +3870,32 @@ well as in plan, where it stood 0.2 to 0.4 m off before.
 The surveyor measures radial sections from the field opening to the outside
 wall of a stadium building relation in OpenStreetMap. The middle of the
 mapped pitch supplies the local WGS 84 frame. The field elevation is the
-median of the lidar returns inside the pitch. On 128 bearings, the upper
-quartile in each of 16 radial strips measures the seating or roof above
-the concourse. A missing strip uses the nearest occupied strip on its
-bearing. An entirely unmeasured bearing fails the survey. The median of
-five neighbouring bearings rejects isolated poles. The roof rim is joined
-to the rim of each adjacent section. An isotonic fit keeps
-the rake ascending toward the rim and the back descending to the street. The survey retains
-the lidar field elevation. The drawn playing plane clears the highest
-sample of the simulator's terrain under the field opening by half its
-12.5 cm height quantisation, so the regional ground cannot bury the paint.
-The stands, suites and lighting remain at their surveyed elevations.
+median of the lidar returns inside the pitch. Each side begins at a mapped
+node on the field opening. The survey takes the upper quartile of returns in
+one-metre strips on 128 bearings. The shortest horizontal distance to the
+mapped field opening gives the depth across the seating. Each shared rail
+follows a parallel offset of that outline. A recessed access tunnel meets
+the first row locally while the upper rails continue across it. The median
+across the bearings of a side gives its cross-section. A strip needs returns
+on at least half those bearings. The venue data picks one strip on each
+recognisable deck, roof or concourse. The survey chooses the joins between
+them by minimising the sum of absolute height residuals. Each seating tier
+uses the median pairwise slope and median intercept of its fitted strips.
+Each roof or concourse uses one median elevation.
 
-The stadium crate joins these sections around an open field. Coarser
-meshes keep the stations needed to follow the measured surface to the
-level's tolerance. Each venue streams and casts shadows through its own
-landmark entry. The survey writes the building relation and mapped
-building parts for the regional building catalogue.
+Every station along a side shares the resulting rail heights and rake. The
+model clips a tier where it reaches the mapped wall or suite tower. It
+closes the height difference at a change of stand and leaves the space under
+the canopy's leading edge open. Coarser levels simplify both the rails in
+plan and the profile across the rows within their tolerance. Roofs, concrete
+concourses, coloured seats and the outer facade have their own surfaces.
+Individual rows and canopy framing are unresolved. The survey compares the
+terrain triangles with each lidar return inside the mapped pitch and reports
+the range and percentiles of the one-metre cell medians. The drawn field
+clears all terrain grid corners that can meet the wider opening by half a
+terrain height quantum. Each venue streams and casts shadows through its own
+landmark entry. The survey writes the building relation and mapped building
+parts for the regional building catalogue.
 
 #### Oracle Park
 
@@ -3888,7 +3904,10 @@ right-field arcade and the high stands behind home plate. OpenStreetMap
 supplies the infield clay, grass diamond, mound and centre-field fence.
 The Giants give the centre-field fence as 8½ feet high, including the
 wire, and the tallest of five light standards as 178 feet. The surveyor
-fits the axes and lengths of the five floodlight banks to connected groups
+fits the centre-field video housing to its mapped outline and upper-decile
+lidar elevation. The panel stands 70.87 ft high according to the
+[Giants’ display specifications](https://www.mlb.com/giants/ballpark/videoboard).
+The survey fits the axes and lengths of the five floodlight banks to connected groups
 of high returns. Their supports start at the surface measured beneath
 each bank. The test checks the park's position, the height of the banks
 and the distances down both lines and to centre field. [Giants ballpark
