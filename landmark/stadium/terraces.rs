@@ -52,7 +52,7 @@ impl Panel {
             Finish::Aluminum => material::BENCH_SEATING,
             Finish::Blue => material::BLUE_SEATING,
             Finish::Roof => material::CANOPY_METAL,
-            Finish::Concrete => material::PALE_MASONRY,
+            Finish::Concrete => material::FORMED_CONCRETE,
         };
         let lo = self.ring.iter().copied().reduce(DVec2::min).unwrap();
         let hi = self.ring.iter().copied().reduce(DVec2::max).unwrap();
@@ -65,7 +65,7 @@ impl Panel {
             for (&a, &b) in rim.iter().zip(rim.iter().cycle().skip(1)) {
                 out.panel(
                     [a.truncate().extend(base), b.truncate().extend(base), a, b],
-                    material::PALE_MASONRY,
+                    material::FORMED_CONCRETE,
                 );
             }
         }

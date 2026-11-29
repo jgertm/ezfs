@@ -241,7 +241,7 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
                     let next = facade_height * (floor + 1) as f64 / 4.;
                     let wall = radius - sign * 1.8;
                     for (a, b, mat) in [
-                        ([wall, z], [wall, next - 0.3], material::GLAZING),
+                        ([wall, z], [wall, next - 0.3], material::CAMPUS_GLASS),
                         (
                             [wall, next - 0.3],
                             [radius, next - 0.3],
@@ -280,12 +280,16 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
             // https://www.eocengineers.com/projects/steve-jobs-theater-293/
             let wall = 20.5;
             section.extend([
-                edge([wall, 0.], [wall, 7.], material::GLAZING),
+                edge([wall, 0.], [wall, 7.], material::THEATER_GLASS),
                 edge([wall, 7.], [r.outer, 7.], material::PAINTED_METAL),
                 edge([r.outer, 7.], [0., h], material::PAINTED_METAL),
             ]);
         }
         revolve(&mut m, &campus.plan, r.xy.extend(r.ground), &section);
+        // The last section occupies the same position as the first, but its
+        // glass is at the end of a full turn in the unwrapped facade.
+        let last = m.sweeps.last_mut().unwrap().rings.last_mut().unwrap();
+        last.along = std::f32::consts::TAU * last.half[0];
     }
     // Duck Pond is mapped as a nearly circular body of water. Preserve its
     // mapped centre and area; the terrain supplies its surroundings.

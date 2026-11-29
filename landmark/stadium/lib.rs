@@ -509,8 +509,8 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
         _ => return Err(format!("unknown seating colour {}", s.seating)),
     };
     let wall = match s.exterior.as_str() {
-        "brick" => material::TERRACOTTA,
-        "concrete" => material::PALE_MASONRY,
+        "brick" => material::BALLPARK_BRICK,
+        "concrete" => material::FORMED_CONCRETE,
         _ => return Err(format!("unknown exterior {}", s.exterior)),
     };
     let mut opening = Vec::new();
@@ -605,7 +605,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             &s.suite,
             s.floor,
             top,
-            material::UNLIT_GLAZING,
+            material::ARENA_GLASS,
             if s.college_field {
                 material::ROOFING
             } else {

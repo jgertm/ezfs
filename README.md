@@ -2598,7 +2598,9 @@ hidden in the code: the module named says the same.
   backed and bench row depths of 30 and 28 inches from the
   [Architectural Record stadium design study](https://www.usmodernist.org/AR/AR-1931-01-06.pdf).
   The exposed tread fraction, roof weathering, glass mullion and sheet joint spacing, and finish
-  colours are estimates. SAP Center’s pale single-ply roof is documented by
+  colours are estimates. Stadium concrete uses representative formwork joints,
+  and Oracle Park’s brick exterior has staggered bed and end joints. The
+  suites use the same glazing finish as the unoccupied arenas. SAP Center’s pale single-ply roof is documented by
   its [roof engineer](https://abbae.com/project/sap-center/). SAP Center has a continuous
   metal facade without the separate glazed entrance structures. At CEFCU
   the Spartan Athletics Center opened after the lidar flight. Its footprint
@@ -3983,6 +3985,15 @@ it has no lakes and stops at the border.
 
 ## Landmarks
 
+Architectural finishes are rows in `FINISHES` in `render/shaders/materials.wgsl`,
+indexed by the mesh material. Each row selects a base colour, roughness,
+surface pattern, window shape and lighting. The vertex shader reads the row
+and supplies its parameters to the whole face. Seat rows and sheet joints
+share a filtered repeating stripe. Brick and concrete panel joints share
+staggered courses. Window openings use the same coverage for the reflected
+glass and the visible interior light. A new colour or panel pitch using
+these forms requires only a material record and its mesh ID.
+
 The build target `//assets/landmarks:ownership` supplies one
 `<landmark>.ownership.json` beside each generated `.landmark.json`. Each
 file has two sorted, unique lists of integer OpenStreetMap IDs, for example
@@ -4945,7 +4956,13 @@ The ring measures 474.1 m across, the inner opening 343.6 m, and the
 theater roof 46.1 m. The generator turns a section about a vertical
 axis, selecting the number of chords from each level's tolerance.
 The theater's supporting glazing takes its dimensions from its
-engineers. The daylight gallery view shows both buildings. A separate night render checked the glazing.
+engineers. The ring’s glazing follows the arc of each facade using the
+engineer’s 14 m by 3.2 m panels. The theater’s 44 panes rise the full
+7 m, with 30 mm joints. Ring joint widths and the interior brightness are
+estimates. The same pane mask controls the glass by day and its light at
+night. [Ring facade engineer](https://www.eocengineers.com/projects/apple-campus/),
+[theater facade contractor](https://www.frener-reifer.com/references/steve-jobs-theater/).
+The daylight gallery view shows both buildings. A separate night render checked the glazing.
 [Theater engineering](https://www.eocengineers.com/projects/steve-jobs-theater-293/).
 
 ### Airports

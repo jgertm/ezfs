@@ -33,7 +33,7 @@ fn both_roofs_are_at_the_mapped_sites_and_have_the_published_dimensions() {
             for v in mesh
                 .vertices
                 .iter()
-                .filter(|v| matches!(v.material, material::GLAZING | material::PAINTED_METAL | material::PHOTOVOLTAIC))
+                .filter(|v| matches!(v.material, material::CAMPUS_GLASS | material::THEATER_GLASS | material::PAINTED_METAL | material::PHOTOVOLTAIC))
             {
                 let p = plan.of(mesh.origin + v.position.as_dvec3());
                 let r = p.truncate().length();

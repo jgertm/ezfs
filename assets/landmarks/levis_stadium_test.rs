@@ -90,7 +90,7 @@ fn the_county_stadium_has_a_regulation_football_field() {
     assert!(
         mesh.vertices
             .iter()
-            .any(|v| v.material == material::UNLIT_GLAZING)
+            .any(|v| v.material == material::ARENA_GLASS)
     );
     assert!(
         s["osm_relations"]

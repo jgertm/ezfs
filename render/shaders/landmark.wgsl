@@ -331,6 +331,14 @@ struct VsOut {
     // How far the part reaches either way across the sunlight: what it
     // casts into the shadow maps of itself (`landmark_shadow`).
     @location(10) own: f32,
+#if PLACED
+    // Look the material up per vertex. Each face has a single finish.
+    @location(11) @interpolate(flat) base: vec4f,
+    @location(12) @interpolate(flat) response: vec2f,
+    @location(13) @interpolate(flat) modes: vec3u,
+    @location(14) @interpolate(flat) detail: vec4f,
+    @location(15) @interpolate(flat) window: vec4f,
+#endif
 }
 
 // Up, at a point relative to the camera: away from the centre of the
@@ -382,13 +390,18 @@ fn vs(in: VsIn) -> VsOut {
     var texture = in.texture;
 #if PLACED
     let finish = in.material & 255u;
-    if finish == 30u {
+    let record = finish_of(finish);
+    let coordinates = record.coordinates;
+    if finish >= 19u && coordinates == TAPER {
         // A tapered face retains its window pitch along each horizontal
         // section. The ring stores its floor and the template its bays/m.
         texture.y *= in.place.x * length(in.reach_right);
     }
-    let seating = finish == 22u || finish == 23u || finish == 25u || finish == 45u;
-    if finish == 31u || finish == 32u || finish == 33u || finish == 34u || finish == 36u || finish == 41u || finish >= 43u || seating {
+    if finish >= 19u && coordinates == CYLINDER {
+        texture = vec2f(in.place.y * length(in.reach_up), in.texture.x * in.place.x);
+    }
+    let seating = coordinates == RAKE;
+    if finish >= 19u && (seating || coordinates == METRIC) {
         // Finish coordinates in metres from the model origin. The same
         // plane continues across adjoining roof triangles and wall panels.
         let vertical = landmark_up(landmark_offset(tag));
@@ -405,6 +418,7 @@ fn vs(in: VsIn) -> VsOut {
             texture = vec2f(dot(in.position, cross(vertical, east)), dot(in.position, east));
         }
     }
+    if record.form == BAYS { texture /= record.detail.xy; }
 #endif
     return VsOut(
         clip,
@@ -419,6 +433,10 @@ fn vs(in: VsIn) -> VsOut {
         haze.added,
         haze.transmittance,
         half_thickness(in, -frame.sun_dir.xyz, normalize(cross(frame.sun_dir.xyz, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)))),
+#if PLACED
+        vec4f(record.color, record.roughness), vec2f(record.metallic, record.grain),
+        vec3u(record.form, record.coordinates, record.light), record.detail, record.window,
+#endif
     );
 }
 
@@ -444,6 +462,10 @@ fn fs(in: VsOut) -> FsOut {
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
     let foot = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, (in.position - up * height) / 4096.0);
     let material = in.material & 255u;
+#if PLACED
+    let finish = Finish(in.base.rgb, in.response.x, in.base.w, in.response.y,
+                        in.modes.x, in.detail, in.modes.y, in.window, in.modes.z);
+#endif
     var paint = vec4f(0.0);
     if material == MATERIAL_ROAD || material == MATERIAL_BALLAST {
         var lines: array<PaintedLine, MAX_LINES>;
@@ -455,10 +477,18 @@ fn fs(in: VsOut) -> FsOut {
     // worked out as a material's first.
     var surface: Surface;
     if material != BUILDING_WALL {
-        surface = material_surface(material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+        surface = material_surface(
+#if PLACED
+        finish,
+#endif
+        material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
     }
 #else
-    var surface = material_surface(material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+    var surface = material_surface(
+#if PLACED
+        finish,
+#endif
+        material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
 #endif
 #if BATCH
     var glow = vec3f(0.0);
@@ -475,26 +505,16 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // The survey supplies coordinates in storeys and bays. Use the same
     // pixel-filtered pane in the daylight surface and in its night emission.
-    var window_light = 0.0;
-    if material == 29u || material == 30u || material == 35u || material == 37u || material == 38u || material == 39u || material == 42u {
-        var glass_width = 0.70;
-        var glass_height = 0.58;
-        if material == 29u {
-            // Hines' 10 ft vision glass in a 14 ft 9 in typical storey.
-            glass_width = 0.97;
-            glass_height = 10.0 / 14.75;
-        } else if material == 35u {
-            glass_width = 0.90;
-            glass_height = 0.81;
-        } else if material == 37u {
-            glass_width = 0.75;
-            glass_height = 0.89;
-        }
+    let dusk = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+    var window_light = select(0.0, 1.0, material >= 19u && finish.light == LIT_PANE);
+    if material >= 19u && finish.window.w != 0.0 {
+        let glass_width = finish.window.x;
+        let glass_height = finish.window.y;
         let tex = in.texture;
         let u = material_cover_repeating(tex.y - (1.0 - glass_width) * 0.5, glass_width, 1.0, footprint.y);
         let v = material_cover_repeating(tex.x - (1.0 - glass_height) * 0.5, glass_height, 1.0, footprint.x);
         var pane = u * v;
-        if material == 37u {
+        if finish.window.w == ARCH {
             // Round heads over the three tall window groups in the waiting
             // room. Average the curved cap into its area when unresolved.
             let p = (fract(tex.y) - 0.5) / (glass_width * 0.5);
@@ -502,18 +522,19 @@ fn fs(in: VsOut) -> FsOut {
             let top = 0.71 + 0.235 * mix(PI * 0.25, cap, material_visible(1.0, footprint.y));
             pane = u * material_cover(tex.x, 0.055, top, footprint.x);
         }
-        if material == 42u {
+        if finish.window.w == PAIRED {
             let left = material_cover_repeating(tex.y - 0.26, 0.18, 1.0, footprint.y);
             let right = material_cover_repeating(tex.y - 0.56, 0.18, 1.0, footprint.y);
             pane = (left + right) * material_cover(tex.x, 0.84, 0.91, footprint.x);
             let recess = material_cover_repeating(tex.y - 0.25, 0.50, 1.0, footprint.y);
             surface.color *= 1.0 - 0.09 * recess * material_cover(tex.x, 0.0, 0.92, footprint.x);
         }
-        let tint = material_look_wall(select(24u, 22u, material == 29u)).color;
+        let tint = material_look_wall(u32(finish.window.z)).color;
         surface = Surface(mix(surface.color, tint, pane), 0.0, mix(surface.roughness, 0.05, pane), 0.04);
         // Salesforce's Day for Night crown and the occupied Palo Alto
         // panes are separate surfaces. Leave those lighting surveys intact.
-        if material != 29u && material != 39u {
+        window_light *= pane;
+        if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
             let cell = vec2u(vec2i(floor(tex)));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
             let occupied = select(0.0, 1.0, f32(hash >> 8u) < 0.35 * 16777216.0);
@@ -572,13 +593,11 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    let dusk = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
-    luminance += vec3f(12.0, 9.5, 7.0) * dusk * (window_light + select(0.0, 1.0, material == 40u));
-    if material == 19u || material == 20u || material == 32u || material == 42u {
-        let night = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+    luminance += vec3f(12.0, 9.5, 7.0) * dusk * window_light;
+    if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE)) != 0u {
         // White architectural floodlighting uses a representative reflected luminance.
-        let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), material == 20u);
-        luminance += flood * night * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
+        let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE);
+        luminance += flood * dusk * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
     }
 #endif
     let seen = luminance * in.through + in.added;

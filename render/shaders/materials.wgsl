@@ -57,7 +57,7 @@ const MAX_LINES = 16u;
 // `ROOFS`, as `building::look::wgsl` writes them): a wall's colour, a
 // curtain wall's its glass's tint, and a roof's. For a landmark's
 // generator to name one as its own material, so that the two do not
-// drift apart; none does yet.
+// drift apart.
 const LOOK_WALLS = array<vec3f, 30>(vec3f(0.72, 0.7, 0.64), vec3f(0.66, 0.58, 0.44), vec3f(0.52, 0.43, 0.32), vec3f(0.56, 0.56, 0.54), vec3f(0.64, 0.64, 0.62), vec3f(0.34, 0.38, 0.42), vec3f(0.35, 0.39, 0.31), vec3f(0.54, 0.48, 0.38), vec3f(0.3, 0.14, 0.1), vec3f(0.72, 0.7, 0.64), vec3f(0.66, 0.58, 0.44), vec3f(0.52, 0.43, 0.32), vec3f(0.3, 0.14, 0.1), vec3f(0.5, 0.5, 0.48), vec3f(0.36, 0.35, 0.33), vec3f(0.5, 0.48, 0.44), vec3f(0.3, 0.14, 0.1), vec3f(0.46, 0.37, 0.26), vec3f(0.7, 0.68, 0.62), vec3f(0.36, 0.35, 0.33), vec3f(0.5, 0.48, 0.44), vec3f(0.46, 0.37, 0.26), vec3f(0.02, 0.04, 0.05), vec3f(0.05, 0.035, 0.025), vec3f(0.03, 0.032, 0.035), vec3f(0.62, 0.63, 0.62), vec3f(0.33, 0.35, 0.37), vec3f(0.5, 0.45, 0.36), vec3f(0.52, 0.5, 0.46), vec3f(0.38, 0.37, 0.35));
 const LOOK_ROOFS = array<vec3f, 12>(vec3f(0.7, 0.7, 0.68), vec3f(0.55, 0.54, 0.5), vec3f(0.4, 0.4, 0.39), vec3f(0.24, 0.23, 0.21), vec3f(0.1, 0.1, 0.1), vec3f(0.07, 0.07, 0.07), vec3f(0.15, 0.15, 0.15), vec3f(0.14, 0.1, 0.07), vec3f(0.22, 0.2, 0.17), vec3f(0.3, 0.17, 0.11), vec3f(0.24, 0.2, 0.17), vec3f(0.33, 0.35, 0.37));
 
@@ -127,12 +127,125 @@ fn material_lines(lines: ptr<function, array<PaintedLine, MAX_LINES>>, count: u3
 // from level, 0 to 1: rain streaks what is upright, and a streak is the
 // same all the way down, so it is read at the foot. `paint` is what
 // `material_lines` gave, for a road.
-fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foot: NoiseAt3, steep: f32, paint: vec4f) -> Surface {
-    let grain = sqrt(footprint.x * footprint.y);
-    // Mottling 2 m, 0.25 m and 3 cm across, each while a pixel can show it.
-    let mottle = 0.5 * (material_noise(at, 11u) - 0.5) * material_visible(2.0, grain)
+
+#if PLACED
+// Each mesh material from BUFF_STONE on indexes one architectural finish.
+// Dimensions are metres unless the survey provides normalised bay coordinates.
+struct Finish {
+    color: vec3f, metallic: f32, roughness: f32, grain: f32,
+    form: u32, detail: vec4f, coordinates: u32, window: vec4f, light: u32,
+}
+const PLAIN = 0u;
+const RIBS = 1u;     // pitch, covered fraction, contrast, base
+const COURSES = 2u;  // height, length, joint width, contrast
+const PATCHES = 3u;  // weathering amplitude
+const BAYS = 4u;     // divide metric coordinates by storey height and bay width
+const SURVEY = 0u;
+const METRIC = 1u;
+const TAPER = 2u;
+const RAKE = 3u;
+const CYLINDER = 4u; // arc length and elevation on a revolved section
+const RECT = 1.;
+const ARCH = 2.;
+const PAIRED = 3.;
+const NONE = vec4f(0.);
+const CLOSED = vec4f(0.);
+const STANDARD = vec4f(.70,.58,24,RECT); // width, height, glass tint, opening
+const QUARTZ = vec3f(.77,.76,.72);
+const OFF = 0u;
+const OCCUPIED = 1u;
+const LIT_PANE = 2u;
+const FLOOD_WARM = 4u;
+const FLOOD_WHITE = 8u;
+const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
+const FINISHES = array(
+    Finish(vec3f(.66,.48,.30), 0, .85, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 19 Palace travertine
+    Finish(vec3f(.73,.72,.69), 0, .9, .10, PLAIN, NONE, METRIC, CLOSED, FLOOD_WHITE), // 20 Floodlit concrete
+    Finish(vec3f(.43,.13,.055), 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 21 Terracotta
+    Finish(vec3f(.147,.042,.045), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 22 Cardinal seats
+    Finish(vec3f(.032,.092,.070), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 23 Green seats
+    Finish(vec3f(.07,.12,.14), .1, .12, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 24 Unoccupied glass
+    Finish(vec3f(.025,.058,.14), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 25 Blue seats
+    Finish(vec3f(.17,.40,.62), 0, .6, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 26 Blue roof
+    Finish(vec3f(.76,.47,.10), .6, .4, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 27 Gilt
+    Finish(vec3f(.16,.095,.066), .25, .65, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 28 Patinated copper
+    Finish(LOOK_WALLS[25], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.97,10./14.75,22,RECT), OFF), // 29 Curtain wall, 10 ft of glass per 14 ft 9 in storey
+    Finish(QUARTZ, 0, .78, .14, PLAIN, NONE, TAPER, STANDARD, OCCUPIED), // 30 Quartz window courses
+    Finish(QUARTZ, 0, .78, .14, PLAIN, NONE, METRIC, CLOSED, OFF), // 31 Quartz wings
+    Finish(LOOK_WALLS[1], 0, .85, .18, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 32 Buff stucco
+    Finish(LOOK_ROOFS[9], 0, .9, .18, RIBS, vec4f(.22,.09/.22,.32,1.-.32*.09/.22), METRIC, CLOSED, OFF), // 33 Clay pan tile
+    Finish(vec3f(.46,.44,.36), 0, .88, .20, COURSES, vec4f(.45,.9,.015,.40), METRIC, CLOSED, OFF), // 34 Colusa sandstone
+    Finish(LOOK_WALLS[1], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.90,.81,24,RECT), OCCUPIED), // 35 Recessed arcade glass
+    Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, METRIC, CLOSED, OFF), // 36 Tapestry brick
+    Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, SURVEY, vec4f(.75,.89,24,ARCH), OCCUPIED), // 37 Arched waiting-room windows
+    Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, SURVEY, STANDARD, OCCUPIED), // 38 Wing casements
+    Finish(LOOK_WALLS[18], 0, .85, 0, PLAIN, NONE, SURVEY, STANDARD, OFF), // 39 Concrete office frame
+    Finish(LOOK_WALLS[24], 0, .05, 0, PLAIN, NONE, METRIC, CLOSED, LIT_PANE), // 40 Illuminated glass
+    Finish(LOOK_ROOFS[11], 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 41 Metal roof
+    Finish(LOOK_WALLS[1], 0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.18,.07,24,PAIRED), FLOOD_WINDOWS), // 42 Campanile paired openings
+    Finish(LOOK_ROOFS[0], 0, .9, .35, PATCHES, vec4f(.11,0,0,0), METRIC, CLOSED, OFF), // 43 Roof membrane
+    Finish(LOOK_ROOFS[1], 0, .48, .18, RIBS, vec4f(1.45,.055/1.45,-.42,1), METRIC, CLOSED, OFF), // 44 Sheet cladding
+    Finish(LOOK_ROOFS[1], 0, .8, 0, RIBS, vec4f(.7112,.32,-.48,1.12), RAKE, CLOSED, OFF), // 45 Bench seating
+    Finish(LOOK_ROOFS[0], 0, .48, .18, RIBS, vec4f(1.45,.055/1.45,-.42,1), METRIC, CLOSED, OFF), // 46 Canopy metal
+    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.6,1.8,0,0), METRIC, vec4f(1.-0.08/(1.8),1.-0.09/3.6,24,RECT), OFF), // 47 Arena curtain wall
+    Finish(LOOK_WALLS[16], 0, .9, .35, COURSES, vec4f(.067,.203,.01,.40), METRIC, CLOSED, OFF), // 48 Ballpark brickwork
+    Finish(LOOK_WALLS[18], 0, .9, .30, COURSES, vec4f(1.2,3.6,.025,.25), METRIC, CLOSED, OFF), // 49 Stadium concrete
+    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.2,14.0,0,0), CYLINDER, vec4f(1.-0.07/(14.0),1.-0.06/3.2,24,RECT), LIT_PANE), // 50 Apple Park, 14 m by 3.2 m glazing
+    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(7.0,2.*3.14159265*20.5/44.,0,0), CYLINDER, vec4f(1.-0.03/(2.*3.14159265*20.5/44.),1.-0.0/7.0,24,RECT), LIT_PANE), // 51 Theater, 44 full-height panes
+);
+
+fn finish_of(id: u32) -> Finish {
+    return FINISHES[max(id, 19u) - 19u];
+}
+
+fn finish_surface(f: Finish, texture: vec2f, footprint: vec2f, at: NoiseAt3, mottle: f32) -> Surface {
+    let d = f.detail;
+    var shade = 1.0 + f.grain * mottle;
+    var s = Surface(f.color, f.metallic, f.roughness, 0.04);
+    switch f.form {
+        case RIBS: {
+            let along = select(texture.y, texture.x, f.coordinates == RAKE);
+            let width = select(footprint.y, footprint.x, f.coordinates == RAKE);
+            shade += d.w - 1.0 + d.z * material_cover_repeating(along, d.x * d.y, d.x, width);
+        }
+        case COURSES: {
+            let row = floor(texture.x / d.x);
+            let bed = material_cover_repeating(texture.x, d.z, d.x, footprint.x);
+            let end = material_cover_repeating(texture.y + 0.5 * d.y * row, d.z, d.y, footprint.y);
+            shade -= d.w * max(bed, end);
+        }
+        case PATCHES: {
+            shade += d.x * (material_noise(at, 8u) - 0.5) * material_visible(16.0, sqrt(footprint.x * footprint.y));
+        }
+        default: {}
+    }
+    s.color *= shade;
+    return s;
+}
+#endif
+
+fn material_grain(at: NoiseAt3, grain: f32) -> f32 {
+    return 0.5 * (material_noise(at, 11u) - 0.5) * material_visible(2.0, grain)
         + 0.3 * (material_noise(at, 14u) - 0.5) * material_visible(0.25, grain)
         + 0.2 * (material_noise(at, 17u) - 0.5) * material_visible(0.03, grain);
+}
+
+fn material_surface(
+#if PLACED
+    finish: Finish,
+#endif
+    id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foot: NoiseAt3, steep: f32, paint: vec4f) -> Surface {
+    let grain = sqrt(footprint.x * footprint.y);
+    // Mottling 2 m, 0.25 m and 3 cm across, each while a pixel can show it.
+#if PLACED
+    var mottle = 0.0;
+    if id < 19u || finish.grain > 0.0 {
+        mottle = material_grain(at, grain);
+    }
+    if id >= 19u { return finish_surface(finish, texture, footprint, at, mottle); }
+#else
+    let mottle = material_grain(at, grain);
+#endif
     switch id {
         case MATERIAL_ROAD: {
             // Tyres polish and darken the lanes; the mottling is finer
@@ -199,86 +312,8 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
         case 16u: { return Surface(vec3f(0.869, 0.069, 0.0), 0.0, 0.6, 0.04); }
         // The Alcatraz light station survey calls the concrete tower white.
         // A pale, rough surface with representative weathering and reflectance.
-#if PLACED
-        case 17u, 20u: {
-#else
         case 17u: {
-#endif
             return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
-#if PLACED
-        // Landmark finishes. Shared wall/roof colours are generated from
-        // building::look. The architectural colours are estimates in linear RGB.
-        case 29u: { return material_look_wall(25u); } // Curtain spandrel
-        case 30u, 31u: { // Precast white quartz aggregate, Transamerica
-            return Surface(vec3f(0.77, 0.76, 0.72) * (1.0 + 0.14 * mottle), 0.0, 0.78, 0.04);
-        }
-        case 32u, 42u: { // Sand-beige stucco
-            var s = material_look_wall(1u);
-            s.color *= 1.0 + 0.18 * mottle;
-            return s;
-        }
-        case 33u: { // Clay pan tile, with its flutes filtered to the pixel
-            var s = material_look_roof(9u);
-            let ridge = material_cover_repeating(texture.y, 0.09, 0.22, footprint.y) - 0.09 / 0.22;
-            s.color *= (1.0 + 0.32 * ridge + 0.18 * mottle);
-            return s;
-        }
-        case 34u: { // Greenish-brown Colusa sandstone (Port Commission)
-            let row = floor(texture.x / 0.45);
-            let horizontal = material_cover_repeating(texture.x, 0.015, 0.45, footprint.x);
-            let end = material_cover_repeating(texture.y + 0.45 * row, 0.015, 0.9, footprint.y);
-            return Surface(vec3f(0.46, 0.44, 0.36) * (1.0 + 0.20 * mottle - 0.4 * max(horizontal, end)), 0.0, 0.88, 0.04);
-        }
-        case 35u: { return material_look_wall(1u); } // Recessed arcade framing
-        case 36u, 37u, 38u: {
-            var s = material_look_wall(16u); // Diridon's tapestry brick
-            s.color *= 1.0 + 0.55 * mottle;
-            return s;
-        }
-        case 39u: { return material_look_wall(18u); } // Concrete office frame
-        case 40u: { return Surface(material_look_wall(24u).color, 0.0, 0.05, 0.04); }
-        case 41u: { return material_look_roof(11u); }
-        case 47u: { // The unoccupied arena's recessed glass and aluminium mullions.
-            let mullion = max(material_cover_repeating(texture.x, 0.09, 3.6, footprint.x),
-                              material_cover_repeating(texture.y, 0.08, 1.8, footprint.y));
-            return Surface(mix(material_look_wall(24u).color, material_look_roof(1u).color, mullion),
-                           0.0, mix(0.05, 0.48, mullion), 0.04);
-        }
-        case 43u: { // Single-ply light membrane over the surveyed roof
-            var s = material_look_roof(0u);
-            // Runoff and patches on the light membrane remain visible after
-            // the smaller surface grain has fallen below a pixel.
-            let wear = (material_noise(at, 8u) - 0.5) * material_visible(16.0, grain);
-            s.color *= 1.0 + 0.35 * mottle + 0.11 * wear;
-            return s;
-        }
-        case 44u, 46u: { // Painted sheet and its folded joints
-            var s = material_look_roof(select(1u, 0u, id == 46u));
-            let joint = material_cover_repeating(texture.y, 0.055, 1.45, footprint.y);
-            s.color *= 1.0 + 0.18 * mottle - 0.42 * joint;
-            s.roughness = 0.48;
-            return s;
-        }
-        case 22u, 23u, 25u, 45u: {
-            var color = vec3f(0.147, 0.042, 0.045);
-            if id == 23u { color = vec3f(0.032, 0.092, 0.070); }
-            if id == 25u { color = vec3f(0.025, 0.058, 0.14); }
-            if id == 45u { color = material_look_roof(1u).color; }
-            // Architectural Record, January 1931: typical backed and unbacked
-            // row depths of 30 and 28 inches. Exposed tread between seat rows.
-            let pitch = select(0.762, 0.7112, id == 45u);
-            let tread = material_cover_repeating(texture.x, pitch * 0.32, pitch, footprint.x);
-            return Surface(color * (1.12 - 0.48 * tread), 0.0, 0.8, 0.04);
-        }
-        // Representative matte brown patina of architectural copper.
-        case 28u: { return Surface(vec3f(0.16, 0.095, 0.066), 0.25, 0.65, 0.04); }
-        case 26u: { return Surface(vec3f(0.17, 0.40, 0.62), 0.0, 0.6, 0.04); }
-        case 27u: { return Surface(vec3f(0.76, 0.47, 0.10), 0.6, 0.4, 0.04); }
-        // Representative matte fired-clay roof tile.
-        case 21u: { return Surface(vec3f(0.43, 0.13, 0.055), 0.0, 0.9, 0.04); }
-        // Buff architectural stone is carried only by the landmark draw.
-        case 19u: { return Surface(vec3f(0.66, 0.48, 0.30) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
-#endif
         // Pale aluminium louvers; diffuse light from inside is added in landmark.wgsl.
         case 18u: { return Surface(vec3f(0.70, 0.71, 0.72), 0.6, 0.5, 0.04); }
         case 15u: { return Surface(vec3f(0.035, 0.095, 0.09), 0.0, 0.15, 0.02); }
