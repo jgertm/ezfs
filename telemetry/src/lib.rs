@@ -196,7 +196,9 @@ pub struct Second {
 
 /// A kind's fetches in a second: started, come and failed, the bytes
 /// that came; how many wait to start and how many are on the wire at its
-/// end; and the longest a fetch started in it had waited, ms.
+/// end; the longest a fetch started in it had waited at the page's gate,
+/// ms; and the longest a file that came in it took from being asked for
+/// to coming, ms, the browser's own queue and the wire included.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Fetches {
     pub started: u32,
@@ -206,6 +208,8 @@ pub struct Fetches {
     pub waiting: u32,
     pub on_wire: u32,
     pub longest_wait_ms: f64,
+    #[serde(default)]
+    pub longest_ms: f64,
 }
 
 fn full() -> f64 {

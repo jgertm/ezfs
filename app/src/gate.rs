@@ -179,6 +179,8 @@ impl Gate {
 /// A file on the wire: its slot is given back when this is dropped.
 pub struct Slot {
     kind: Kind,
+    /// When the file was asked for, ms.
+    asked: f64,
     bytes: u64,
     ok: bool,
 }
@@ -201,6 +203,7 @@ impl Drop for Slot {
                 gate.come[kind] += 1;
                 gate.counts[kind].done += 1;
                 gate.counts[kind].bytes += self.bytes;
+                gate.counts[kind].longest_ms = gate.counts[kind].longest_ms.max((now() - self.asked).round());
             } else {
                 gate.counts[kind].failed += 1;
             }
@@ -233,8 +236,9 @@ pub async fn slot(path: &str) -> Slot {
         gate.dispatch();
         ticket
     });
+    let asked = ticket.asked;
     Wait(ticket).await;
-    Slot { kind, bytes: 0, ok: false }
+    Slot { kind, asked, bytes: 0, ok: false }
 }
 
 /// How many files of the kinds other than terrain, and than those the

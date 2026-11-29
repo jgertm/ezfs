@@ -2,16 +2,21 @@
 //! a city, where terrain, roads, landmarks, buildings, bridges and
 //! lights all load at once, from a server that answers each file
 //! `LATENCY_MS` late, as one across a LAN does, the ground reaches its
-//! full detail within `TERRAIN_WITHIN` of the renderer's start, with
-//! more than `LEFT` of the other kinds' files still to come; and
-//! telemetry counts each kind's fetches.
+//! full detail within `TERRAIN_WITHIN` of the renderer's start, and no
+//! terrain tile takes from being asked for to coming more than `FIRST`
+//! of what the other kinds' longest do; and telemetry counts each kind's
+//! fetches.
 //!
-//! Measured on the GPU worker, 2026-11-29: the ground complete 4.7 s
-//! after the renderer started and 2.8 s before everything; with every
-//! kind fetching as it pleased, as before the gate, 5.7 s after and
-//! 0.1 s before, the ground the last thing to come. With the rest of
-//! the tests running beside it, the renderer starts later and the ground
-//! takes up to twice as long.
+//! Measured on the GPU worker, 2026-11-29: the ground complete 5.0 s
+//! after the renderer started, no terrain tile more than 0.7 s from
+//! being asked for to coming, the other kinds' longest 2.7 to 6.4 s;
+//! with every kind fetching as it pleased, as before the gate, 6.3 s,
+//! and a terrain tile up to 1.5 s, the others' 0.6 to 1.3. With the rest
+//! of the tests running beside it, the renderer starts later and the
+//! ground takes up to twice as long. How much else is still to come
+//! when the ground is complete says less: since the ground is drawn
+//! finer only where it shows, its last tiles are asked for after most
+//! of the rest has come.
 
 mod page;
 
@@ -30,9 +35,9 @@ const LATENCY_MS: u64 = 40;
 /// renderer's start, s: what a stall of the kind the gate is for, a
 /// minute and more, cannot meet.
 const TERRAIN_WITHIN: f64 = 20.0;
-/// The share of the other kinds' files that must still be to come when
-/// the ground is complete.
-const LEFT: f64 = 0.2;
+/// The most a terrain tile may take from being asked for to coming, as
+/// a share of the median of the other kinds' longest.
+const FIRST: f64 = 0.5;
 
 #[test]
 fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
@@ -59,6 +64,8 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
 
     // Each kind's fetches, all told, from the server's file.
     let mut totals: std::collections::BTreeMap<String, (u32, u32, u64)> = Default::default();
+    // And the longest a file of each took from being asked for to coming.
+    let mut longest: std::collections::BTreeMap<String, f64> = Default::default();
     for file in std::fs::read_dir(&dir)?.flatten() {
         if let Ok(out) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
             std::fs::copy(file.path(), Path::new(&out).join(file.file_name()))?;
@@ -67,10 +74,12 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
             let record = Record::from_json(line).map_err(io::Error::other)?;
             if let Body::Second(second) = record.body {
                 for (kind, f) in second.fetches {
-                    let t = totals.entry(kind).or_default();
+                    let t = totals.entry(kind.clone()).or_default();
                     t.0 += f.started;
                     t.1 += f.done;
                     t.2 += f.bytes;
+                    let l = longest.entry(kind).or_default();
+                    *l = l.max(f.longest_ms);
                 }
             }
         }
@@ -81,8 +90,11 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     }
     assert!(terrain - renderer < TERRAIN_WITHIN, "the ground took {:.1} s from the renderer's start to reach its full detail, more than {TERRAIN_WITHIN} s", terrain - renderer);
     let others: u32 = totals.iter().filter(|(k, _)| *k != "terrain" && *k != "start").map(|(_, t)| t.1).sum();
-    let left = 1.0 - before / others as f64;
-    println!("of the other kinds' {others} files, {before} had come when the ground was complete: {:.0}% still to come", left * 100.0);
-    assert!(left > LEFT, "only {:.0}% of the other kinds' files were still to come when the ground was complete: it did not come first", left * 100.0);
+    println!("of the other kinds' {others} files, {before} had come when the ground was complete");
+    println!("the longest from asking to coming, ms: {longest:?}");
+    let mut other: Vec<f64> = longest.iter().filter(|(k, _)| *k != "terrain" && *k != "start").map(|(_, ms)| *ms).collect();
+    other.sort_by(f64::total_cmp);
+    let (ground, median) = (longest["terrain"], other[other.len() / 2]);
+    assert!(ground < FIRST * median, "a terrain tile waited up to {ground} ms, the other kinds' longest {median} ms (their median): the ground did not come first");
     Ok(())
 }

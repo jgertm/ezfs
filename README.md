@@ -1430,7 +1430,8 @@ it runs, about every second; the panel at the top right says
   triangles, draws and bytes of the last frame; terrain tiles loaded,
   waited for and failed, landmarks waited for; each kind of file's
   fetches (`app/src/gate.rs`): started, come, failed, bytes, waiting and
-  on the wire, and the longest a fetch waited; where the camera is;
+  on the wire, the longest a fetch waited at the gate and the longest a
+  file took from being asked for to coming; where the camera is;
   simulated time over real time (a frame moves the flight by at most
   0.1 s, so below ten frames a second the flight runs slow); and what
   went wrong since the last record: script errors, promises rejected
@@ -3821,10 +3822,10 @@ them as they are needed, starting from the two tiles that cover the world.
   two dozen terrain tiles behind buildings, bridges, landmarks and
   lights, which asked for theirs without limit, for a minute and a half.
   `//app:fetching_test` opens the page over San Francisco from a server
-  answering each file 40 ms late (`--latency-ms`): the ground is at its
-  full detail 4.7 s after the renderer starts and 2.8 s before the rest
-  has come, with 83% of the other kinds' files still to come; without
-  the gate it took 5.7 s and came last, with 2% to come. Every tile and every page is
+  answering each file 40 ms late (`--latency-ms`): no terrain tile takes
+  more than 0.7 s from being asked for to coming, where the other
+  kinds' longest take 2.7 to 6.4 s; without the gate a terrain tile took
+  up to 1.5 s, as long as the rest. Every tile and every page is
   asked for under a digest, taken from the index, and the server marks
   such answers immutable. So after the first visit a reload asks for the
   root of the index and nothing else, and after a rebuild for the root
