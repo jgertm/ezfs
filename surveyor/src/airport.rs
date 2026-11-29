@@ -326,7 +326,7 @@ pub struct Paved {
 /// neighbours are. What is left and joined to a runway is the
 /// airport's pavement; where the map has the airport's outline, nothing
 /// more than 30 m outside it.
-fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Result<Paved, String> {
+fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>, housed: &Mask) -> Result<Paved, String> {
     let intensity = smoothed(grid);
     laps::lap("paving: the intensity smoothed");
     let at = |p: DVec2| grid.index(p.x, p.y).and_then(|n| intensity[n]);
@@ -379,11 +379,27 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Resu
     for (n, cell) in grid.cells.iter().enumerate() {
         mask.cells[n] &= cell.building == 0;
     }
-    for hole in mask.holes() {
+    // A hole is pavement when it is small, or when something stood on
+    // it that is not a mapped building. An aircraft parked on an apron
+    // when the lidar flew hides the pavement under it in its own shape:
+    // the survey classes it a building (the ASPRS LAS 1.4 classes have
+    // none for a vehicle), or, where no pulse came back, the ground is seen
+    // in fewer than four cells in ten. The largest, an A380, is 79.8 m
+    // across its wings and 72.7 m long, 845 m² of wing (Airbus, "A380
+    // Aircraft Characteristics: Airport and Maintenance Planning",
+    // section 2), about 1,600 m² with its fuselage and tail seen from
+    // above; 2,500 m² with the edge the closing adds. An island of grass
+    // is seen from the air, ground in nearly every cell and nothing
+    // standing on it, and stays. A mapped building, whose cells
+    // `housed` holds, is never filled, and bounds a hole as the
+    // pavement does: an aircraft at a pier is its own hole.
+    const STOOD_ON: f64 = 2500.0;
+    let bounded = Mask { cells: mask.cells.iter().zip(&housed.cells).map(|(a, b)| *a || *b).collect(), ..*housed };
+    for hole in bounded.holes() {
         let area = hole.len() as f64 * grid.cell * grid.cell;
-        let built = hole.iter().any(|&n| grid.cells[n].building > 0);
-        let seen = hole.iter().filter(|&&n| grid.cells[n].ground > 0).count() as f64 / hole.len() as f64;
-        if !built && (area < 30.0 || (area < 400.0 && seen < 0.4)) {
+        let share = |f: &dyn Fn(&crate::grid::Cell) -> bool| hole.iter().filter(|&&n| f(&grid.cells[n])).count() as f64 / hole.len() as f64;
+        let stood = share(&|c| c.building > 0) >= 0.5 || share(&|c| c.ground > 0) < 0.4;
+        if area < 30.0 || (area < STOOD_ON && stood) {
             for n in hole {
                 mask.cells[n] = true;
             }
@@ -882,8 +898,9 @@ fn fill(grid: &Grid, mask: &mut Mask, points: &[DVec2], margin: f64, contains: i
     }
 }
 
-/// Rasterise an apron by the same even-odd crossings as airport::inside.
-fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]]) {
+/// Rasterise an apron by the same even-odd crossings as airport::inside,
+/// setting the cells `take` accepts.
+fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]], take: impl Fn(&crate::grid::Cell) -> bool) {
     let south = outline.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
     let north = outline.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
     let start = ((south - grid.south) / grid.cell).floor() as usize;
@@ -904,12 +921,18 @@ fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]]) {
             for column in start..end {
                 let (x, _) = grid.middle(column, row);
                 let n = row * grid.columns + column;
-                if x >= span[0] && x < span[1] && grid.cells[n].building == 0 {
+                if x >= span[0] && x < span[1] && take(&grid.cells[n]) {
                     mask.cells[n] = true;
                 }
             }
         }
     }
+}
+
+/// A way the airport's buildings are made from: a building, or a part
+/// of one with its height.
+fn is_building(way: &Way) -> bool {
+    way.tags.get("building").is_some_and(|v| v != "no") || (way.tags.get("building:part").is_some_and(|v| v != "no") && way.tags.contains_key("height"))
 }
 
 /// What the measuring is given.
@@ -953,7 +976,15 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     let height = reference.height;
     let boundary = aerodrome(extract, &facility).map(|way| way_line(extract, &plan, way, height)).transpose()?.and_then(outline);
     let mut runways = runways(&facility, &plan, geoid18)?;
-    let paved = paved(grid, &runways, boundary.as_deref())?;
+    // The cells inside a mapped building, which no hole in the
+    // pavement under them is filled over.
+    let mut housed = Mask { columns: grid.columns, rows: grid.rows, cells: vec![false; grid.cells.len()] };
+    for way in extract.ways.iter().filter(|way| is_building(way)) {
+        if let Some(outline) = way_line(extract, &plan, way, height).ok().and_then(outline) {
+            fill_apron(grid, &mut housed, &outline, |_| true);
+        }
+    }
+    let paved = paved(grid, &runways, boundary.as_deref(), &housed)?;
     laps::lap("classifying the pavement");
     for runway in &mut runways {
         runway.surveyed = survey(grid, &paved, runway);
@@ -989,7 +1020,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             return Err("expected a positive published taxiway width".into());
         }
         for apron in &aprons {
-            fill_apron(grid, &mut paved.mask, apron);
+            fill_apron(grid, &mut paved.mask, apron, |cell| cell.building == 0);
         }
         for taxi in taxiways.iter_mut().filter(|t| t.kind == TaxiwayKind::Taxiway) {
             let width = *taxi.width.get_or_insert(width);
@@ -1044,7 +1075,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     let footprints: Vec<_> = extract
         .ways
         .iter()
-        .filter(|way| way.tags.get("building").is_some_and(|v| v != "no") || (way.tags.get("building:part").is_some_and(|v| v != "no") && way.tags.contains_key("height")))
+        .filter(|way| is_building(way))
         .filter_map(|way| Some((way, outline(way_line(extract, &plan, way, height).ok()?)?)))
         .filter(|(_, outline)| outline.iter().all(|p| within(DVec2::from_array(*p))))
         .collect();
