@@ -1600,13 +1600,16 @@ name = "golden-gate-marine",
         # aircraft's own lights' share of it as well (meter.wgsl), 30
         # bytes more. The copy of
         # the clouds kept for the next frame is not a pass's and is not
-        # counted. That is a sky with clouds, 175,626,248 bytes; a clear
-        # one runs none of their passes, the march, the resolve and the
-        # weather map, and writes 100 bytes a pixel, 157,861,896 in all.
+        # counted. And what the meter reads, its 48 by 27 cells and a row
+        # for the lights' veil, two 32-bit floats each (meter.wgsl,
+        # `CELLS`): 10,752 bytes. That is a sky with clouds, 175,637,000
+        # bytes; a clear one runs none of their passes, the march, the
+        # resolve and the weather map, and writes 100 bytes a pixel,
+        # 157,872,648 in all.
         # The budget is the clouded sum. It depends on nothing else in a
         # scene, so there is nothing to spare: a new render target means
         # new numbers here.
-        bytes_written = 117 * 1280 * 720 + 2787336 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
+        bytes_written = 117 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the
