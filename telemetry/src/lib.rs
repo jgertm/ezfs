@@ -172,11 +172,30 @@ pub struct Second {
     pub tiles_failed: u32,
     /// Where the camera is: degrees, and m above the WGS 84 ellipsoid.
     pub camera: [f64; 3],
+    /// The page's fetches in the second, by kind of file (`app/src/gate.rs`):
+    /// `start`, `terrain`, `roads`, `landmarks`, `buildings`, `bridges`,
+    /// `lights`. A kind that did nothing is left out.
+    #[serde(default)]
+    pub fetches: BTreeMap<String, Fetches>,
     /// Simulated time over real time: under 1 when frames take longer
     /// than the longest step a frame may take (0.1 s).
     pub sim_rate: f64,
     /// What went wrong since the last record.
     pub messages: Vec<Message>,
+}
+
+/// A kind's fetches in a second: started, come and failed, the bytes
+/// that came; how many wait to start and how many are on the wire at its
+/// end; and the longest a fetch started in it had waited, ms.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fetches {
+    pub started: u32,
+    pub done: u32,
+    pub failed: u32,
+    pub bytes: u64,
+    pub waiting: u32,
+    pub on_wire: u32,
+    pub longest_wait_ms: f64,
 }
 
 /// The page's end, when it cannot go on.
@@ -285,6 +304,7 @@ pub struct Now {
     pub landmarks_waited_for: u32,
     pub tiles_failed: u32,
     pub camera: [f64; 3],
+    pub fetches: BTreeMap<String, Fetches>,
     pub said: Vec<(String, String)>,
 }
 
@@ -335,6 +355,7 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         landmarks_waited_for: now.landmarks_waited_for,
         tiles_failed: now.tiles_failed,
         camera: [round(now.camera[0], 6), round(now.camera[1], 6), round(now.camera[2], 1)],
+        fetches: now.fetches,
         sim_rate: if now.seconds > 0.0 { round(tally.simulated / now.seconds, 3) } else { 0.0 },
         messages: messages(&now.said),
     }

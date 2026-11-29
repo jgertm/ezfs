@@ -4,6 +4,7 @@
 mod assets;
 mod beacon;
 mod gamepad;
+mod gate;
 mod fetch;
 mod heightfield;
 mod hud;
@@ -141,6 +142,9 @@ struct App {
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
+    /// Whether the terrain has been complete since the page or the
+    /// scene started: marked `flightsim:terrain` the first time.
+    terrain_completed: bool,
     /// Whether a scene has just been set in the page (`rescene`) and
     /// not yet drawn: its first frame lets go of the scene before's.
     rescened: bool,
@@ -558,10 +562,16 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     // The picture is complete once nothing would make it better, and
     // settled once the exposure has caught up with it too.
-    let complete = selection.fetch.is_empty()
-        && selection.mesh.is_empty()
-        && !waiting
-        && cache.is_idle()
+    // The ground at its full detail, whatever else is still coming: how
+    // long it takes is what the order of the fetches is for (`gate`).
+    let terrain = selection.fetch.is_empty() && selection.mesh.is_empty() && !waiting && cache.is_idle();
+    if terrain && !app.terrain_completed {
+        app.terrain_completed = true;
+        mark(&app.window, "terrain");
+        // How much of the rest had come by then (//app:fetching_test).
+        set_body(&app.window, "data-others-before-terrain", Some(&gate::others_come().to_string()));
+    }
+    let complete = terrain
         && standing.complete
         && paving.complete
         && app.landmarks.borrow().is_idle()
@@ -2126,6 +2136,7 @@ async fn run() -> Result<(), JsValue> {
         frames: hud::FrameCounter::default(),
         settled: false,
         completed: false,
+        terrain_completed: false,
         rescened: false,
         rested: None,
         drawing: Vec::new(),
@@ -2271,6 +2282,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.pixels = start.pixels;
     app.pad_readout = start.pad;
     app.completed = false;
+    app.terrain_completed = false;
     app.rescened = true;
     app.field = None;
     app.heightfield = None;

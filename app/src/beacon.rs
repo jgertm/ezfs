@@ -219,6 +219,7 @@ pub fn tick(app: &mut App, now: f64) {
             landmarks_waited_for: landmarks as u32,
             tiles_failed: failed as u32,
             camera: sender.camera,
+            fetches: crate::gate::take(),
             said: take_said(),
         },
     );

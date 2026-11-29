@@ -392,6 +392,27 @@ browser_test(
     ],
 )
 
+# The order the page fetches in, end to end: over a city, from a server
+# that answers late as one across a LAN does, the ground reaches its full
+# detail first, and telemetry counts each kind's fetches.
+browser_test(
+    name = "fetching_test",
+    srcs = [
+        "tests/fetching.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/fetching.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
 # Telemetry from the page to the server, end to end: nothing posted
 # without the setting; with it, the server's file has the start, naming
 # the adapter, and seconds that agree with what the page shows.

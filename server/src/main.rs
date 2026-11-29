@@ -69,6 +69,12 @@ struct Cli {
     #[arg(long)]
     log_requests: bool,
 
+    /// Answer each file this many milliseconds late, as a network
+    /// farther than the loopback would: for tests of the order the page
+    /// fetches in (app/src/gate.rs)
+    #[arg(long, default_value_t = 0)]
+    latency_ms: u64,
+
     /// Directory to keep telemetry from pages opened with `telemetry`
     /// in: by default ~/.local/state/flightsim/telemetry
     #[arg(long)]
@@ -158,6 +164,8 @@ struct Site {
     last_benchmark: Arc<Mutex<Option<String>>>,
     /// Whether to print each request.
     log_requests: bool,
+    /// How late each file is answered (`--latency-ms`).
+    latency: std::time::Duration,
     telemetry: Arc<Telemetry>,
 }
 
@@ -257,6 +265,11 @@ fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
 /// if that is the build served: otherwise 409, and the page that asked
 /// reloads rather than run code of one build with files of another.
 async fn file(State(site): State<Site>, uri: Uri, headers: HeaderMap) -> Response {
+    if !site.latency.is_zero() {
+        // On a blocking thread: the runtime is built without its timer.
+        let latency = site.latency;
+        let _ = tokio::task::spawn_blocking(move || std::thread::sleep(latency)).await;
+    }
     let build = tokio::fs::read_to_string(site.root.join(BUILD)).await.map(|b| b.trim().to_string()).unwrap_or_default();
     let asked = uri.query().into_iter().flat_map(|q| q.split('&')).find_map(|pair| pair.strip_prefix("build="));
     let (mut response, sent) = match asked {
@@ -557,6 +570,7 @@ async fn serve() -> io::Result<()> {
         perf_dir: perf_dir.map(Arc::new),
         last_benchmark: Arc::default(),
         log_requests: cli.log_requests,
+        latency: std::time::Duration::from_millis(cli.latency_ms),
         telemetry: Arc::new(Telemetry {
             dir: cli.telemetry_dir.unwrap_or_else(|| {
                 PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/telemetry")

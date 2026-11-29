@@ -1401,7 +1401,9 @@ it runs, about every second; the panel at the top right says
   the page's own time a frame step by step (`render::Laps`); the GPU's
   time by pass where it is measured, and where it is not, why not;
   triangles, draws and bytes of the last frame; terrain tiles loaded,
-  waited for and failed, landmarks waited for; where the camera is;
+  waited for and failed, landmarks waited for; each kind of file's
+  fetches (`app/src/gate.rs`): started, come, failed, bytes, waiting and
+  on the wire, and the longest a fetch waited; where the camera is;
   simulated time over real time (a frame moves the flight by at most
   0.1 s, so below ten frames a second the flight runs slow); and what
   went wrong since the last record: script errors, promises rejected
@@ -3779,8 +3781,23 @@ them as they are needed, starting from the two tiles that cover the world.
   above them arriving, from where they are rather than what is in them,
   and pages of the index ahead of the pages above them, so the ground
   under the camera does not take a round trip per quadtree level. Up to
-  24 requests are in flight; over HTTP/2 they share a connection, over
-  HTTP/1.1 the browser sends six at a time. Every tile and every page is
+  24 terrain requests are asked for at once, but every file of the
+  site, of every kind, goes on the wire through one gate
+  (`app/src/gate.rs`): the site is plain HTTP/1.1, on which a browser
+  opens six connections to a host and queues the rest in an order the
+  page cannot change, and browsers speak HTTP/2 only over TLS, which a
+  server on a LAN has no certificate for. The gate holds five on the
+  wire (the sixth is the dev server's event stream's and telemetry's):
+  the files the page starts with first, then terrain, up to four, and
+  the fifth for the other kinds in turn, so that none starves; a kind
+  alone takes them all. Before it, a climb over a city on a LAN held
+  two dozen terrain tiles behind buildings, bridges, landmarks and
+  lights, which asked for theirs without limit, for a minute and a half.
+  `//app:fetching_test` opens the page over San Francisco from a server
+  answering each file 40 ms late (`--latency-ms`): the ground is at its
+  full detail 4.7 s after the renderer starts and 2.8 s before the rest
+  has come, with 83% of the other kinds' files still to come; without
+  the gate it took 5.7 s and came last, with 2% to come. Every tile and every page is
   asked for under a digest, taken from the index, and the server marks
   such answers immutable. So after the first visit a reload asks for the
   root of the index and nothing else, and after a rebuild for the root

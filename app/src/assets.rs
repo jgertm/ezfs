@@ -89,17 +89,24 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
 
 /// Fetches a binary data file. These are too large to compile in, so
 /// they come over the network in every build.
+/// It waits its turn at the gate (`gate`).
 pub async fn load_bytes(path: &str) -> Result<Vec<u8>, JsValue> {
+    let slot = crate::gate::slot(path).await;
     let buffer = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.array_buffer()?).await?;
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+    let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+    slot.done(bytes.len());
+    Ok(bytes)
 }
 
 /// Fetches a text file that is never compiled in.
 pub async fn load_text(path: &str) -> Result<String, JsValue> {
-    wasm_bindgen_futures::JsFuture::from(fetch(path).await?.text()?)
+    let slot = crate::gate::slot(path).await;
+    let text = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.text()?)
         .await?
         .as_string()
-        .ok_or_else(|| format!("{path}: not text").into())
+        .ok_or_else(|| JsValue::from(format!("{path}: not text")))?;
+    slot.done(text.len());
+    Ok(text)
 }
 
 #[cfg(feature = "hot_reload")]

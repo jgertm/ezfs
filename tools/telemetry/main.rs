@@ -107,6 +107,12 @@ fn table(records: &[Record]) -> String {
                     s.camera[2],
                     s.sim_rate,
                 );
+                // Each kind's fetches started, and those waiting and on
+                // the wire at the second's end.
+                if !s.fetches.is_empty() {
+                    let kinds: Vec<String> = s.fetches.iter().map(|(kind, f)| format!("{kind} {} ({} waiting, {} on the wire)", f.started, f.waiting, f.on_wire)).collect();
+                    let _ = writeln!(out, "      fetched: {}", kinds.join(", "));
+                }
                 for m in &s.messages {
                     let _ = writeln!(out, "      {} x{}: {}", m.level, m.count, m.text);
                 }
