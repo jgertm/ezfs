@@ -14,6 +14,8 @@ pub struct Rectangular {
     /// Local elevation and the two half widths. The last section may be a ridge or point.
     pub sections: Vec<(f64, DVec2)>,
     pub cap: bool,
+    /// Storey height and horizontal window pitch in metres.
+    pub window_grid: Option<[f64; 2]>,
     /// Rise per metre along the first axis on the uppermost section.
     #[serde(default)]
     pub roof_slope: f64,
@@ -40,7 +42,13 @@ fn select(sections: &[(f64, DVec2)], tolerance: f64) -> Vec<usize> {
     kept
 }
 
-fn panel(model: &mut Model, template: u16, bottom: [DVec3; 2], top: [DVec3; 2]) {
+fn panel(
+    model: &mut Model,
+    template: u16,
+    bottom: [DVec3; 2],
+    top: [DVec3; 2],
+    vertical: [f32; 2],
+) {
     let horizontal = (bottom[1] - bottom[0]) + (top[1] - top[0]);
     let Some(right) = horizontal.try_normalize() else {
         return;
@@ -54,7 +62,7 @@ fn panel(model: &mut Model, template: u16, bottom: [DVec3; 2], top: [DVec3; 2]) 
     // These are panels of a solid, so subpixel widening applies to the
     // width of the face. A sloping roof has different end-edge directions.
     let radius = 0.5 * bottom[0].distance(bottom[1]).max(top[0].distance(top[1]));
-    let ring = |[a, b]: [DVec3; 2]| {
+    let ring = |[a, b]: [DVec3; 2], along| {
         let edge = b - a;
         let half = edge.length() * 0.5;
         let f = (half / radius) as f32;
@@ -67,7 +75,7 @@ fn panel(model: &mut Model, template: u16, bottom: [DVec3; 2], top: [DVec3; 2]) 
             } else {
                 [radius as f32; 2]
             },
-            along: 0.,
+            along,
             light: 1.,
             shape: vec![[-f, 0.], [f, 0.]],
             sky: vec![],
@@ -76,7 +84,7 @@ fn panel(model: &mut Model, template: u16, bottom: [DVec3; 2], top: [DVec3; 2]) 
     model.sweeps.push(Sweep {
         template,
         reach: 0.,
-        rings: vec![ring(bottom), ring(top)],
+        rings: vec![ring(bottom, vertical[0]), ring(top, vertical[1])],
     });
 }
 
@@ -110,7 +118,7 @@ pub fn model(plan: Plan, solids: &[Rectangular], tolerance: f64) -> Result<Model
                     normal: [0., 1., 0.],
                     material: s.material,
                     light: 1.,
-                    across: 0.,
+                    across: s.window_grid.map_or(0., |g| (1. / g[1]) as f32),
                 })
                 .to_vec(),
             edges: vec![[0, 1]],
@@ -132,12 +140,16 @@ pub fn model(plan: Plan, solids: &[Rectangular], tolerance: f64) -> Result<Model
             let (lo, hi) = (corners(pair[0]), corners(pair[1]));
             for j in 0..4 {
                 let k = (j + 1) % 4;
-                panel(&mut model, template, [lo[j], lo[k]], [hi[j], hi[k]]);
+                let floors = [pair[0], pair[1]].map(|i| {
+                    s.window_grid
+                        .map_or(0., |g| ((s.sections[i].0 - s.sections[0].0) / g[0]) as f32)
+                });
+                panel(&mut model, template, [lo[j], lo[k]], [hi[j], hi[k]], floors);
             }
         }
         if s.cap {
             let [a, b, c, d] = corners(*kept.last().unwrap());
-            panel(&mut model, template, [a, b], [d, c]);
+            panel(&mut model, template, [a, b], [d, c], [0.; 2]);
         }
     }
     Ok(model)

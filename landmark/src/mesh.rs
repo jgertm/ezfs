@@ -140,7 +140,22 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// How many there are.
-    pub const COUNT: u8 = 29;
+    pub const COUNT: u8 = 43;
+    /// Architectural facade textures count storeys and bays from their survey.
+    pub const CURTAIN_WALL: u8 = 29;
+    pub const QUARTZ_WINDOWS: u8 = 30;
+    pub const WHITE_QUARTZ: u8 = 31;
+    pub const BUFF_STUCCO: u8 = 32;
+    pub const CLAY_TILE: u8 = 33;
+    pub const COLUSA_STONE: u8 = 34;
+    pub const ARCADE_GLASS: u8 = 35;
+    pub const TAPESTRY_BRICK: u8 = 36;
+    pub const HALL_WINDOWS: u8 = 37;
+    pub const WING_WINDOWS: u8 = 38;
+    pub const OFFICE_STRIP: u8 = 39;
+    pub const OFFICE_PANE: u8 = 40;
+    pub const CAMPANILE_FACE: u8 = 42;
+    pub const METAL_ROOF: u8 = 41;
     pub const WEATHERED_COPPER: u8 = 28;
     pub const SKY_BLUE_ROOF: u8 = 26;
     pub const GOLD_FINISH: u8 = 27;

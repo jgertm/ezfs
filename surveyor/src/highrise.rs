@@ -218,7 +218,15 @@ fn main() -> Result<(), String> {
             sections.insert(i, (crown_base, shape));
         }
     }
-    let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":owned,"osm_relations":[],"plan":plan,"ground":base,"top":top,"crown_base":crown_base,"sections":sections,"map_credit":map.attribution,"attribution":args.attribution});
+    // Salesforce Tower, structural engineers' typical storey of 14 ft 9 in
+    // (CGS SMIP18 proceedings). Column bays are 45 ft wide. The lower
+    // curtain's surveyed perimeter sets their number around the building.
+    // https://www.conservation.ca.gov/cgs/documents/program-smi/SMIP18-Proceedings.pdf
+    let radii = &sections[0].1;
+    let corner = |j: usize| DVec2::from_angle(std::f64::consts::TAU * j as f64 / radii.len() as f64) * radii[j];
+    let perimeter: f64 = (0..radii.len()).map(|j| corner(j).distance(corner((j + 1) % radii.len()))).sum();
+    let bays = (perimeter / (45. * 0.3048)).round() as usize;
+    let data = serde_json::json!({"name":way.tags.get("name"),"osm_ways":owned,"osm_relations":[],"plan":plan,"storey":14.75*0.3048,"bays":bays,"ground":base,"top":top,"crown_base":crown_base,"sections":sections,"map_credit":map.attribution,"attribution":args.attribution});
     fs::write(
         args.out,
         serde_json::to_vec(&data).map_err(|e| e.to_string())?,

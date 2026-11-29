@@ -112,4 +112,11 @@ def caltrain_stations():
             ]),
             tags = ["cpu:8"],
         )
-        roof_surfaces(name = name, survey = ":" + survey, light_set = ":" + lights, tags = ["cpu:8"])
+        # Diridon's ridges and stepped eaves are resolved in its close view.
+        roof_surfaces(
+            name = name,
+            survey = ":" + survey,
+            light_set = ":" + lights,
+            tags = ["cpu:8"],
+            **({"tolerances": ["0.25", "3.2", "12.8", "32"]} if name == "ct_sj_diridon" else {})
+        )

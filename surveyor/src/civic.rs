@@ -111,6 +111,11 @@ impl Site<'_> {
             .collect())
     }
 }
+fn glazed(r: &[DVec2], lo: f64, hi: f64, mat: u8, grid: [f64; 3]) -> Value {
+    let mut wall = course(r, lo, hi, mat);
+    wall["window_grid"] = json!(grid);
+    wall
+}
 fn course(r: &[DVec2], lo: f64, hi: f64, mat: u8) -> Value {
     json!({"outline":r,"bottom":lo,"top":hi,"material":mat})
 }
@@ -181,7 +186,7 @@ fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
             details.push(json!([
                 0.,
                 cutoff,
-                course(&perimeter, lo, mid, material::UNLIT_GLAZING)
+                glazed(&perimeter, lo, mid, material::OFFICE_STRIP, [1., floor, bays as f64])
             ]));
             // Use the ordinary buildings' lit-window fraction and noise stream.
             // Subdivide the long slab facades into storey-sized bays where
@@ -212,7 +217,7 @@ fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
                         &[u - normal, v - normal, v + normal, u + normal],
                         lo + 0.3,
                         mid - 0.2,
-                        material::GLAZING,
+                        material::OFFICE_PANE,
                     );
                     pane["opening"] = json!(u.distance(v));
                     details.push(json!([0., cutoff, pane]));
@@ -257,7 +262,7 @@ fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
         details.push(json!([
             cutoff,
             1e10,
-            course(&ring, base, eave, material::PALE_MASONRY)
+            glazed(&ring, base, eave, material::OFFICE_STRIP, [levels as f64, floor, bays as f64])
         ]));
         out["course_levels"].as_array_mut().unwrap().extend(details);
         let courses = out["courses"].as_array_mut().unwrap();

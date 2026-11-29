@@ -69,7 +69,7 @@ fn spire_and_both_wings_stand_above_the_four_sided_facade() {
         // Both opaque shaft roofs project east and west of the lit spire.
         let roofs: Vec<_> = pts
             .iter()
-            .filter(|(p, m)| *m == material::PALE_MASONRY && p.z > lit + 1.)
+            .filter(|(p, m)| *m == material::WHITE_QUARTZ && p.z > lit + 1.)
             .map(|(p, _)| p.x - beacon.x)
             .collect();
         assert!(

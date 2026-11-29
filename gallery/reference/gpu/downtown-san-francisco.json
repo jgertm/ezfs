@@ -12,7 +12,7 @@
   "memory_mib": 264,
   "bytes_written": 157872648,
   "overdraw": 1.178,
-  "fragment_operations": 10665553818,
+  "fragment_operations": 10674826957,
   "shadow_triangles": 280700,
   "shadow_draw_calls": 11,
   "passes": [
@@ -314,10 +314,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1511,
+      "operations": 1898,
       "texture_reads": 14,
       "coverage": 0.026,
-      "work": 1695.0,
+      "work": 2082.0,
       "triangles": 36174
     },
     {
@@ -376,7 +376,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.17,
+      "gpu_ms": 8.18,
       "screen_gpu_ms": 14.13,
       "screen": [
         1920,
@@ -388,7 +388,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 8.18,
-      "screen_gpu_ms": 14.11,
+      "screen_gpu_ms": 14.12,
       "screen": [
         1920,
         1080

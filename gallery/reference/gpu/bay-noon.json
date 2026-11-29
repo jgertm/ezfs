@@ -310,10 +310,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1511,
+      "operations": 1898,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1702.0,
+      "work": 2089.0,
       "triangles": 4240
     },
     {

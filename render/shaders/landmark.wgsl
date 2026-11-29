@@ -379,11 +379,32 @@ fn vs(in: VsIn) -> VsOut {
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let at = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let haze = haze(at, normalize(position), length(position));
+    var texture = in.texture;
+#if PLACED
+    let finish = in.material & 255u;
+    if finish == 30u {
+        // A tapered face retains its window pitch along each horizontal
+        // section. The ring stores its floor and the template its bays/m.
+        texture.y *= in.place.x * length(in.reach_right);
+    }
+    if finish == 31u || finish == 32u || finish == 33u || finish == 34u || finish == 36u || finish == 41u {
+        // Finish coordinates in metres from the model origin. The same
+        // plane continues across adjoining roof triangles and wall panels.
+        let vertical = landmark_up(landmark_offset(tag));
+        let east = normalize(cross(vec3f(0., 0., 1.), vertical) + vec3f(1e-10, 0., 0.));
+        let n = in.normal_light.xyz;
+        let tangent = normalize(cross(vertical, n) + 1e-7 * east);
+        texture = vec2f(dot(in.position, vertical), dot(in.position, tangent));
+        if abs(dot(n, vertical)) > 0.5 {
+            texture = vec2f(dot(in.position, cross(vertical, east)), dot(in.position, east));
+        }
+    }
+#endif
     return VsOut(
         clip,
         position,
         in.normal_light.xyz,
-        in.texture,
+        texture,
         in.material,
         vec2f(cover, in.normal_light.w),
         light.sun,
@@ -445,6 +466,56 @@ fn fs(in: VsOut) -> FsOut {
     }
 #endif
 
+#if PLACED
+    // The survey supplies coordinates in storeys and bays. Use the same
+    // pixel-filtered pane in the daylight surface and in its night emission.
+    var window_light = 0.0;
+    if material == 29u || material == 30u || material == 35u || material == 37u || material == 38u || material == 39u || material == 42u {
+        var glass_width = 0.70;
+        var glass_height = 0.58;
+        if material == 29u {
+            // Hines' 10 ft vision glass in a 14 ft 9 in typical storey.
+            glass_width = 0.97;
+            glass_height = 10.0 / 14.75;
+        } else if material == 35u {
+            glass_width = 0.90;
+            glass_height = 0.81;
+        } else if material == 37u {
+            glass_width = 0.75;
+            glass_height = 0.89;
+        }
+        let tex = in.texture;
+        let u = material_cover_repeating(tex.y - (1.0 - glass_width) * 0.5, glass_width, 1.0, footprint.y);
+        let v = material_cover_repeating(tex.x - (1.0 - glass_height) * 0.5, glass_height, 1.0, footprint.x);
+        var pane = u * v;
+        if material == 37u {
+            // Round heads over the three tall window groups in the waiting
+            // room. Average the curved cap into its area when unresolved.
+            let p = (fract(tex.y) - 0.5) / (glass_width * 0.5);
+            let cap = sqrt(max(0.0, 1.0 - p * p));
+            let top = 0.71 + 0.235 * mix(PI * 0.25, cap, material_visible(1.0, footprint.y));
+            pane = u * material_cover(tex.x, 0.055, top, footprint.x);
+        }
+        if material == 42u {
+            let left = material_cover_repeating(tex.y - 0.26, 0.18, 1.0, footprint.y);
+            let right = material_cover_repeating(tex.y - 0.56, 0.18, 1.0, footprint.y);
+            pane = (left + right) * material_cover(tex.x, 0.84, 0.91, footprint.x);
+            let recess = material_cover_repeating(tex.y - 0.25, 0.50, 1.0, footprint.y);
+            surface.color *= 1.0 - 0.09 * recess * material_cover(tex.x, 0.0, 0.92, footprint.x);
+        }
+        let tint = material_look_wall(select(24u, 22u, material == 29u)).color;
+        surface = Surface(mix(surface.color, tint, pane), 0.0, mix(surface.roughness, 0.05, pane), 0.04);
+        // Salesforce's Day for Night crown and the occupied Palo Alto
+        // panes are separate surfaces. Leave those lighting surveys intact.
+        if material != 29u && material != 39u {
+            let cell = vec2u(vec2i(floor(tex)));
+            let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
+            let occupied = select(0.0, 1.0, f32(hash >> 8u) < 0.35 * 16777216.0);
+            window_light = pane * mix(0.35, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
+        }
+    }
+#endif
+
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.
     let sunlit = terrain_shadow(in.position, above_ground(in.position)) * aircraft_shadow(in.position + normal * 0.02)
@@ -495,7 +566,9 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    if material == 19u || material == 20u {
+    let dusk = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+    luminance += vec3f(12.0, 9.5, 7.0) * dusk * (window_light + select(0.0, 1.0, material == 40u));
+    if material == 19u || material == 20u || material == 32u || material == 42u {
         let night = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
         // White architectural floodlighting uses a representative reflected luminance.
         let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), material == 20u);

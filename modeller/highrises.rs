@@ -47,7 +47,9 @@ fn main() -> Result<(), String> {
             Shape::Radial {
                 sections,
                 crown_base,
-            } => highrise::loft(array.plan, sections, *crown_base, tolerance),
+                storey,
+                bays,
+            } => highrise::loft(array.plan, sections, *crown_base, *storey, *bays, tolerance),
         };
         let model = landmark_format::occlusion::bake(&shape);
         let bytes = model.encode();
@@ -122,6 +124,8 @@ enum Shape {
     },
     Radial {
         crown_base: f64,
+        storey: f64,
+        bays: usize,
         sections: Vec<(f64, Vec<f64>)>,
     },
 }

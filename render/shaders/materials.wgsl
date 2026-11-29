@@ -206,6 +206,38 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
 #endif
             return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
 #if PLACED
+        // Landmark finishes. Shared wall/roof colours are generated from
+        // building::look. The architectural colours are estimates in linear RGB.
+        case 29u: { return material_look_wall(25u); } // Curtain spandrel
+        case 30u, 31u: { // Precast white quartz aggregate, Transamerica
+            return Surface(vec3f(0.77, 0.76, 0.72) * (1.0 + 0.14 * mottle), 0.0, 0.78, 0.04);
+        }
+        case 32u, 42u: { // Sand-beige stucco
+            var s = material_look_wall(1u);
+            s.color *= 1.0 + 0.18 * mottle;
+            return s;
+        }
+        case 33u: { // Clay pan tile, with its flutes filtered to the pixel
+            var s = material_look_roof(9u);
+            let ridge = material_cover_repeating(texture.y, 0.09, 0.22, footprint.y) - 0.09 / 0.22;
+            s.color *= (1.0 + 0.32 * ridge + 0.18 * mottle);
+            return s;
+        }
+        case 34u: { // Greenish-brown Colusa sandstone (Port Commission)
+            let row = floor(texture.x / 0.45);
+            let horizontal = material_cover_repeating(texture.x, 0.015, 0.45, footprint.x);
+            let end = material_cover_repeating(texture.y + 0.45 * row, 0.015, 0.9, footprint.y);
+            return Surface(vec3f(0.46, 0.44, 0.36) * (1.0 + 0.20 * mottle - 0.4 * max(horizontal, end)), 0.0, 0.88, 0.04);
+        }
+        case 35u: { return material_look_wall(1u); } // Recessed arcade framing
+        case 36u, 37u, 38u: {
+            var s = material_look_wall(16u); // Diridon's tapestry brick
+            s.color *= 1.0 + 0.55 * mottle;
+            return s;
+        }
+        case 39u: { return material_look_wall(18u); } // Concrete office frame
+        case 40u: { return Surface(material_look_wall(24u).color, 0.0, 0.05, 0.04); }
+        case 41u: { return material_look_roof(11u); }
         // Matte seating in the stadium bowls, in shadow and daylight.
         // Santa Clara's mapped seat sections have roof:colour #6b3a3c.
         case 22u: { return Surface(vec3f(0.147, 0.042, 0.045), 0.0, 0.8, 0.04); }

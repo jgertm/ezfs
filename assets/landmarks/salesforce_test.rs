@@ -49,6 +49,14 @@ fn the_tapered_tower_reaches_the_faa_obstacle_height() {
             "tower height {}",
             hi - lo
         );
+        // The occupied curtain has continuous floor coordinates even in the
+        // coarsest loft. The duplicated meridian closes on a whole bay.
+        let glass: Vec<_> = mesh.vertices.iter().filter(|v|
+            v.material == landmark::mesh::material::CURTAIN_WALL).collect();
+        let floors = glass.iter().map(|v| v.texture[0]).fold(0f32, f32::max);
+        assert!((floors * (14.75 * 0.3048) - (hi - lo - 150. * 0.3048) as f32).abs() < 0.02);
+        let bays = glass.iter().map(|v| v.texture[1]).fold(0f32, f32::max);
+        assert!(bays > 4. && bays.fract() == 0.);
         // The artist gives the lit crown as 150 ft. Verify the actual
         // emissive material extent after each level is encoded and read.
         let lowest_lit = mesh.vertices.iter().zip(&positions)

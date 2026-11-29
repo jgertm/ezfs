@@ -49,7 +49,7 @@ fn reflector() {
 }
 #[test]
 fn downtown_towers() {
-    let s = delivered("pa_towers", material::UNLIT_GLAZING);
+    let s = delivered("pa_towers", material::OFFICE_STRIP);
     let m = &s["measurements"];
     let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
     // FAA DOF 06-002202, verified, 241 ft AGL; horizontal code 1 (20 ft)

@@ -119,9 +119,16 @@ pub fn survey(
     };
     let solid = |centre: DVec2, material: u8, sections: Vec<(f64, [f64; 2])>, cap: bool| json!({"centre":centre,"axis":axis,"material":material,"sections":sections,"cap":cap});
     let mut solids = vec![
-        solid(centre, material::PALE_MASONRY, rects(base, split), false),
+        solid(centre, material::QUARTZ_WINDOWS, rects(base, split), false),
         solid(centre, material::LIT_ALUMINIUM, rects(split, top), true),
     ];
+    // SHVO describes 48 floors and more than 3,000 pivot windows. Use
+    // the elevation's regular pitch on the surveyed facade. The number of
+    // windows on a floor falls with its perimeter (and the wings hide some).
+    // https://www.shvo.com/portfolio/transamerica-pyramid-center/
+    let storey = (split - base) / 48.;
+    let perimeter_sum: f64 = (0..48).map(|i| 8. * radius_at(base + (i as f64 + 0.5) * storey)).sum();
+    solids[0]["window_grid"] = json!([storey, perimeter_sum / 3678.]);
     // For each shaft, use just the points beyond the square facade, within
     // the mapped rectangle. Two strips of roof returns give its outward pitch.
     // Its buried inner end stays inside the main envelope throughout.
@@ -179,7 +186,7 @@ pub fn survey(
         let offset = centre + axis * (middle.x + sign * end * 0.5) + across * middle.y;
         let mut shaft = solid(
             offset,
-            material::PALE_MASONRY,
+            material::WHITE_QUARTZ,
             vec![(foot, [end * 0.5, half.y]), (roof_mid, [end * 0.5, half.y])],
             true,
         );

@@ -2529,6 +2529,11 @@ Within 5% in luminance and 0.002 in u'v'.
   Its open grid, feed stays and mount use representative member sizes.
   When the grid falls below the mesh tolerance, a continuous bowl supplies
   the distant silhouette. There is no site-specific floodlighting.
+- Landmark wall and roof finishes use the ordinary buildings’ linear colour
+  tables for glass, brick, metal, stucco and tile. Quartz and Colusa sandstone
+  have their own estimated reflectances. Pane proportions, occupancy at night,
+  joint widths and surface weathering are representative. Glass reflects the
+  sky and ground using the same lighting calculation as other buildings.
 - At 525 University Avenue and 101 Alma Street the mapped floors divide
   the surveyed facade into repeated bands. Balcony edges, piers and the
   window divisions are representative. Night windows use the regional lit fraction. Small rooftop
@@ -2537,10 +2542,12 @@ Within 5% in luminance and 0.002 in u'v'.
   roof to a diameter of 42 m. The county describes an 80 ft (24.38 m)
   dome. These figures describe different extents in the exterior model.
   The mapped spire completes the 2.87 m above the last lidar echo.
-  Each wing repeats a representative arcade bay and skylight. The
+  Each wing repeats a representative arcade bay and skylight. The sand-beige
+  stucco frames the recessed glass on the surveyed storeys. The
   bridges across the ravines, ornament and landscaping are simplified.
 - At the Ferry Building the model keeps the hall, arcades, tower stages,
-  clock faces and flagstaff. The clock faces glow at night. The dials omit
+  clock faces and flagstaff. Greenish-brown Colusa sandstone surrounds
+  the recessed glazing on the 22-bay hall. The clock faces glow at night. The dials omit
   hands and numerals, and the gallery lights use representative luminance.
   Ferry slips, passenger bridges and boats use the surrounding scenery.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
@@ -2635,8 +2642,9 @@ hidden in the code: the module named says the same.
   records supply the red obstruction lights.
 - **Stanford.** The 2020 lidar resolves Hoover Tower's stepped exterior.
   The eight belfry openings share a measured clear span. One lower roof
-  uses its mapped 21.9 m height. Stone ornament and individual tiles
-  are unresolved. Warm light on the masonry represents floodlighting;
+  uses its mapped 21.9 m height. The tower has pigmented cement stucco and a red
+  clay-tile roof. Three paired openings sit near the head of each shaft face.
+  The detailed carved ornament is unresolved. Warm light represents floodlighting;
   the FAA beacon is positioned at the measured top. SLAC's westernmost
   285 m are outside that survey. The gallery continues there at its
   published grade. Roof ventilators and separate service buildings are
@@ -2828,16 +2836,18 @@ hidden in the code: the module named says the same.
   lettering and event lighting. The pale painted-metal material
   approximates the light roof in the operator’s aerial photograph.
   The base uses median nearby ground.
-- **Transamerica Pyramid.** The main facade uses a single pale quartz-concrete
-  surface. Individual windows, aluminium louvers and the open trusswork at
-  street level are unresolved. The spire has a representative steady white
+- **Transamerica Pyramid.** The white quartz-aggregate cladding surrounds a grid of
+  pivot windows. Its mean pitch divides the surveyed perimeters of 48
+  occupied floors among 3,678 windows. The projecting shafts are solid.
+  The model omits individual spire louvers and the open street-level truss. The spire has a representative steady white
   glow. The ceremonial Crown Jewel and special-event colours are omitted
   from the ordinary night scene. The red obstruction lights follow the FAA
   record.
 - **Salesforce Tower.** The facade represents the curving envelope. The
   150 ft crown uses the existing emissive facade material at a steady
-  luminance. The shaft uses the zinc material to approximate its metal
-  sunshades at flight distances. The model omits the
+  luminance. The shaft has reflective curtain glass, 10 ft high in
+  a typical 14 ft 9 in storey. The 45 ft structural bays repeat around the
+  surveyed perimeter. The shaft stays dark after dusk. The model omits the
   individual sunshades, the perforations in the crown and the changing
   images in Jim Campbell’s *Day for Night* installation.
 - **Roofs in unclassified lidar.** For an airport survey without a building class, the surveyor can fit the
@@ -4485,7 +4495,10 @@ Point-mapped waiting shelters use a contiguous patch of level overhead echoes.
 The survey lists unresolved shelter IDs alongside the modeled inventory.
 
 Diridon's five platforms serve nine tracks. The depot's measured central
-volume rises above its two wings. The mesh begins with triangles across
+volume rises above its two wings. The central hall's three arched bays
+and the wings' rectangular casements use the high roof's longitudinal span,
+measured in 1.5 m lidar cells. At close range the roof fit is within 0.25 m.
+The depot has tapestry brick walls and a clay tile roof. The mesh begins with triangles across
 the mapped eaves. It subdivides each triangle at the lidar cell with the
 largest elevation error until the retained surface fits the interior cell
 centres to the level’s tolerance. A flat or pitched panel can therefore

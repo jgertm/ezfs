@@ -19,8 +19,8 @@ pub fn survey(
     cloud: &[DVec3],
     base: f64,
 ) -> Result<(Value, DVec3), String> {
-    let stone = material::BUFF_STONE;
-    let tile = material::TERRACOTTA;
+    let stone = material::BUFF_STUCCO;
+    let tile = material::CLAY_TILE;
     let height = percentile(cloud.iter().map(|p| p.z).collect(), 0.9999)? - base;
     let tips: Vec<_> = cloud.iter().filter(|p| p.z >= base + height - 1.).collect();
     let centre = tips.iter().map(|p| p.truncate()).sum::<DVec2>() / tips.len() as f64;
@@ -135,9 +135,16 @@ pub fn survey(
             Some(points) => (percentile(points, 0.5)?.min(sill), "lidar"),
             None => (base + h, "mapped height"),
         };
-        courses.push(
-            json!({"outline":poly,"bottom":base,"top":top,"material":stone,"height_source":source}),
-        );
+        let mut course = json!({"outline":poly,"bottom":base,"top":top,"material":stone,"height_source":source});
+        if i + 1 == bell {
+            // Three paired openings at the head of each tall face, as shown
+            // in the university architect's elevation photograph. Heights
+            // and spacing follow the surveyed shaft and mapped face width.
+            // https://architectplanning.stanford.edu/hoover-tower
+            course["material"] = json!(material::CAMPANILE_FACE);
+            course["window_grid"] = json!([1., 1., 3.]);
+        }
+        courses.push(course);
     }
     // The raised platform ends at the sill of the eight arched openings.
     let below = parts[..bell]

@@ -13,12 +13,12 @@ fn rect(start: DVec2, end: DVec2, w: f64) -> Vec<DVec2> {
     let n = (end - start).normalize().perp() * w;
     vec![start - n, end - n, end + n, start + n]
 }
-fn arcade(out: &mut Value, start: DVec2, end: DVec2, spacing: f64, z: f64, rise: f64) {
+fn arcade(out: &mut Value, start: DVec2, end: DVec2, spacing: f64, z: f64, rise: f64, finish: u8) {
     let n = (end.distance(start) / spacing).round().max(1.) as usize;
     let span = start.distance(end) / n as f64;
     let clear = (span * 0.86).min(rise * 1.8);
     for i in 0..n {
-        out["arches"].as_array_mut().unwrap().push(json!({"from":start.lerp(end,i as f64/n as f64),"to":start.lerp(end,(i+1) as f64/n as f64),"width":0.8,"max_tolerance":2.0,"clear":clear,"spring":z,"crown":z+rise,"material":material::BUFF_STONE}));
+        out["arches"].as_array_mut().unwrap().push(json!({"from":start.lerp(end,i as f64/n as f64),"to":start.lerp(end,(i+1) as f64/n as f64),"width":0.8,"max_tolerance":2.0,"clear":clear,"spring":z,"crown":z+rise,"material":finish}));
     }
 }
 fn profile(points: &[DVec3], start: DVec2, end: DVec2, half: f64) -> Result<Vec<[f64; 2]>, String> {
@@ -92,7 +92,7 @@ pub(super) fn marin(s: &Site, out: &mut Value) -> Result<(), String> {
     let mut edges = vec![edge(
         [r, 0.],
         [r, (dome_base - 2.) - grade(&pts)?],
-        material::BUFF_STONE,
+        material::BUFF_STUCCO,
     )];
     let base = grade(&pts)?;
     edges.push(edge(
@@ -176,17 +176,26 @@ pub(super) fn marin(s: &Site, out: &mut Value) -> Result<(), String> {
             0.25,
         )?;
         let storey = (eave - grade) / levels as f64;
-        out["courses"].as_array_mut().unwrap().push(course(
+        out["courses"].as_array_mut().unwrap().push(glazed(
             &rect(start, end, half - 2.),
             grade,
             eave - 0.6,
-            material::UNLIT_GLAZING,
+            material::ARCADE_GLASS,
+            [levels as f64, storey * 1.8, 0.],
         ));
         for sign in [-1., 1.] {
             let shift = sign * axis.perp() * half;
             for f in 0..levels {
                 let z = grade + storey * f as f64;
-                arcade(out, start + shift, end + shift, storey * 1.8, z, storey);
+                arcade(
+                    out,
+                    start + shift,
+                    end + shift,
+                    storey * 1.8,
+                    z,
+                    storey,
+                    material::BUFF_STUCCO,
+                );
             }
         }
         wings.push(json!({"length":long,"width":2.*half,"eave":eave}));
@@ -223,12 +232,18 @@ pub(super) fn ferry(s: &Site, out: &mut Value) -> Result<(), String> {
         })
         .collect();
     out["courses"] = json!([
-        course(&core, ground, eave, material::UNLIT_GLAZING),
-        course(&hall, eave - 1.1, eave, material::PALE_MASONRY)
+        glazed(
+            &core,
+            ground,
+            eave,
+            material::ARCADE_GLASS,
+            [2., (b - a) / 22., 0.]
+        ),
+        course(&hall, eave - 1.1, eave, material::COLUSA_STONE)
     ]);
     // The skylit nave lies above the main cornice. Fit its roof inside the hall.
     let section = profile(&roofs, start, end, half * 0.80)?;
-    out["vaults"] = json!([{"start":start,"end":end,"profile":section,"bottom":eave-0.5,"material":material::ROOFING}]);
+    out["vaults"] = json!([{"start":start,"end":end,"profile":section,"bottom":eave-0.5,"skylight":true,"skylight_material":material::UNLIT_GLAZING,"material":material::METAL_ROOF}]);
     for sign in [-1., 1.] {
         let shift = axis.perp() * half * sign;
         arcade(
@@ -238,6 +253,7 @@ pub(super) fn ferry(s: &Site, out: &mut Value) -> Result<(), String> {
             (b - a) / 22.,
             ground + 1.,
             (eave - ground) * 0.70,
+            material::COLUSA_STONE,
         );
     }
     let mut tiers = vec![];
@@ -271,7 +287,7 @@ pub(super) fn ferry(s: &Site, out: &mut Value) -> Result<(), String> {
             if i >= 4 {
                 material::GALVANIZED_STEEL
             } else {
-                material::PALE_MASONRY
+                material::COLUSA_STONE
             },
         ));
         if i == 0 {

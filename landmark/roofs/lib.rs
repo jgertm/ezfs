@@ -32,7 +32,13 @@ enum Kind {
     Depot,
 }
 #[derive(Deserialize)]
+struct Hall {
+    axis: DVec2,
+    ends: [f64; 2],
+}
+#[derive(Deserialize)]
 struct Roof {
+    hall: Option<Hall>,
     outline: Vec<[f64; 2]>,
     garden: Vec<[f64; 2]>,
     #[serde(default)]
@@ -65,6 +71,18 @@ impl Skin {
     }
 
     fn face_with_tip(&mut self, points: [DVec3; 4], mat: u8, extent: f64, tip: bool) {
+        self.textured_face(points, mat, extent, tip, [0.; 2], [0.; 2]);
+    }
+
+    fn textured_face(
+        &mut self,
+        points: [DVec3; 4],
+        mat: u8,
+        extent: f64,
+        tip: bool,
+        bays: [f32; 2],
+        floors: [f32; 2],
+    ) {
         let [a, b, c, d] = points.map(|p| self.plan.position(p) - self.model.origin);
         let Some(axis) = (b - a).try_normalize() else {
             return;
@@ -72,7 +90,7 @@ impl Skin {
         let Some(normal) = (b - a).cross(c + d - a - b).try_normalize() else {
             return;
         };
-        let ring = |p: DVec3, q: DVec3| {
+        let ring = |p: DVec3, q: DVec3, along| {
             let width = p.distance(q) * 0.5;
             let half = width.max(extent);
             let k = (width / half) as f32;
@@ -81,7 +99,7 @@ impl Skin {
                 right: (q - p).try_normalize().unwrap_or(axis).as_vec3(),
                 up: normal.as_vec3(),
                 half: [half as f32; 2],
-                along: 0.,
+                along,
                 light: 1.,
                 shape: vec![[-k, 0.], [k, 0.]],
                 sky: vec![],
@@ -91,7 +109,11 @@ impl Skin {
             .model
             .templates
             .iter()
-            .position(|t| t.vertices[0].material == mat)
+            .position(|t| {
+                t.vertices[0].material == mat
+                    && t.vertices[0].across == bays[0]
+                    && t.vertices[1].across == bays[1]
+            })
             .unwrap_or_else(|| {
                 self.model.templates.push(Template {
                     vertices: [-1., 1.]
@@ -101,21 +123,21 @@ impl Skin {
                             normal: [0., 1., 0.],
                             material: mat,
                             light: 1.,
-                            across: 0.,
+                            across: bays[usize::from(u > 0.)],
                         })
                         .to_vec(),
                     edges: vec![[0, 1]],
                 });
                 self.model.templates.len() - 1
             });
-        let mut end = ring(c, d);
+        let mut end = ring(c, d, floors[1]);
         if tip {
             end.half = [0.; 2];
         }
         self.model.sweeps.push(Sweep {
             template: template as u16,
             reach: extent as f32,
-            rings: vec![ring(a, b), end],
+            rings: vec![ring(a, b, floors[0]), end],
         });
     }
     fn polygon(
@@ -343,16 +365,37 @@ impl Roof {
         }
         if let Some(wall) = self.wall_material {
             for (&a, &b) in edges(&corners) {
-                out.face(
-                    [
-                        a.truncate().extend(self.base),
-                        b.truncate().extend(self.base),
-                        a,
-                        b,
-                    ],
-                    wall,
-                    a.distance(b) * 0.5,
-                );
+                let points = [
+                    a.truncate().extend(self.base),
+                    b.truncate().extend(self.base),
+                    a,
+                    b,
+                ];
+                if let Some(hall) = &self.hall {
+                    let [lo, hi] = hall.ends;
+                    let along = [a, b].map(|p| p.truncate().dot(hall.axis));
+                    let middle = (along[0] + along[1]) * 0.5;
+                    let length = a.truncate().distance(b.truncate());
+                    if (along[1] - along[0]).abs() > 0.8 * length {
+                        let central = (lo..=hi).contains(&middle);
+                        let bays = along.map(|t| (3. * (t - lo) / (hi - lo)) as f32);
+                        let mat = if central {
+                            material::HALL_WINDOWS
+                        } else {
+                            material::WING_WINDOWS
+                        };
+                        out.textured_face(
+                            points,
+                            mat,
+                            length * 0.5,
+                            false,
+                            bays,
+                            [0., if central { 1. } else { 2. }],
+                        );
+                        continue;
+                    }
+                }
+                out.face(points, wall, a.distance(b) * 0.5);
             }
         }
         Ok(())

@@ -9,7 +9,14 @@ use landmark_format::{
 
 /// Each section has one radius per equally spaced direction, starting
 /// at local east. A shaped sweep carries the measured outline at each level.
-pub fn loft(plan: Plan, sections: &[(f64, Vec<f64>)], crown_base: f64, tolerance: f64) -> Model {
+pub fn loft(
+    plan: Plan,
+    sections: &[(f64, Vec<f64>)],
+    crown_base: f64,
+    storey: f64,
+    bays: usize,
+    tolerance: f64,
+) -> Model {
     let mut model = Model {
         origin: plan.origin(),
         tolerance: tolerance as f32,
@@ -60,7 +67,7 @@ pub fn loft(plan: Plan, sections: &[(f64, Vec<f64>)], crown_base: f64, tolerance
     }
     let mut vertices = Vec::new();
     let mut edges = Vec::new();
-    for j in (0..count).step_by(step) {
+    for j in (0..=count).step_by(step) {
         let angle = std::f64::consts::TAU * j as f64 / count as f64;
         let (s, c) = angle.sin_cos();
         vertices.push(TemplateVertex {
@@ -69,22 +76,24 @@ pub fn loft(plan: Plan, sections: &[(f64, Vec<f64>)], crown_base: f64, tolerance
             normal: [c as f32, s as f32, 0.],
             material: material::GLAZING,
             light: 1.,
-            across: 0.,
+            across: j as f32 / count as f32,
         });
-        edges.push([(j / step) as u16, ((j / step + 1) % (count / step)) as u16]);
+        if j < count {
+            edges.push([(j / step) as u16, (j / step + 1) as u16]);
+        }
     }
     let ring = |z: f64, radii: &[f64]| Ring {
         anchor: (plan.position(DVec3::Z * z) - model.origin).as_vec3(),
         right: plan.east().as_vec3(),
         up: plan.north().as_vec3(),
         half: [radius as f32; 2],
-        along: z as f32,
+        along: ((z - sections[0].0) / storey) as f32,
         light: 1.,
         shape: vertices
             .iter()
             .enumerate()
             .map(|(j, v)| {
-                let r = (radii[j * step] / radius) as f32;
+                let r = (radii[j * step % count] / radius) as f32;
                 [r * v.u, r * v.v]
             })
             .collect(),
@@ -112,7 +121,8 @@ pub fn loft(plan: Plan, sections: &[(f64, Vec<f64>)], crown_base: f64, tolerance
     let split = selected.partition_point(|i| *i < crown);
     let lit = vertices.clone();
     for vertex in &mut vertices {
-        vertex.material = material::GALVANIZED_STEEL;
+        vertex.material = material::CURTAIN_WALL;
+        vertex.across *= bays as f32;
     }
     model.templates.push(Template { vertices, edges });
     model.sweeps.push(Sweep {

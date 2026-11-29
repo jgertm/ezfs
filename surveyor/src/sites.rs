@@ -74,7 +74,7 @@ impl DepotFinish {
     fn materials(self) -> (u8, u8) {
         use landmark::mesh::material::*;
         match self {
-            Self::BrickTile => (TERRACOTTA, TERRACOTTA),
+            Self::BrickTile => (TAPESTRY_BRICK, CLAY_TILE),
             Self::StuccoTile => (PALE_MASONRY, TERRACOTTA),
             Self::Sandstone => (BUFF_STONE, ROOFING),
             Self::PaintedSiding => (BUFF_STONE, ROOFING),
@@ -227,7 +227,9 @@ fn band(low: Vec<Vec<DVec3>>, high: Vec<Vec<DVec3>>, wall: u8, cap: Option<u8>) 
 /// Three-metre bins on the local plane. Reject low wall/ground returns.
 /// The upper quartile follows the exterior inclines while suppressing isolated returns.
 fn roof(ring: &Ring, pts: &[DVec3], base: f64, kind: &str, pitch: f64) -> Result<Value, String> {
-    let cell = 3.;
+    roof_grid(ring, pts, base, kind, pitch, 3.)
+}
+fn roof_grid(ring: &Ring, pts: &[DVec3], base: f64, kind: &str, pitch: f64, cell: f64) -> Result<Value, String> {
     let mut grid = BTreeMap::<(i32, i32), Vec<f64>>::new();
     for p in pts.iter().filter(|p| p.z > base + 2.) {
         grid.entry(((p.x / cell).floor() as i32, (p.y / cell).floor() as i32))

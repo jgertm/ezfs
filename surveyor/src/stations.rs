@@ -346,7 +346,38 @@ pub(super) fn station(
             })
             .collect();
         let base = q(adjacent, 0.5).map_err(|_| "missing ground at the depot")?;
-        let mut sheet = roof(&ring, &returns, base, "depot", 4.)?;
+        let brick_hall = depot_finish.is_some_and(|(w, _)| w == material::TAPESTRY_BRICK);
+        let cell = if brick_hall { 1.5 } else { 3. };
+        let mut sheet = roof_grid(&ring, &returns, base, "depot", 4., cell)?;
+        if brick_hall {
+            // California HSR cultural resources inventory 0497: three tall
+            // glazed arches across the central three-storey hall, rectangular
+            // casements in the lower wings. Find the hall's longitudinal
+            // limits at the jump in median roof height, in sections along
+            // the mapped depot. No windows on the blank short end walls.
+            let axis = axis(&ring);
+            let mut rows = BTreeMap::<i32, Vec<f64>>::new();
+            for p in &returns {
+                rows.entry((p.truncate().dot(axis) / cell).floor() as i32)
+                    .or_default()
+                    .push(p.z);
+            }
+            let rows = rows
+                .into_iter()
+                .map(|(i, z)| Ok((i, q(z, 0.5)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            let mut heights: Vec<f64> = rows.iter().map(|r| r.1).collect();
+            heights.sort_unstable_by(f64::total_cmp);
+            // The largest gap above the median separates the high roof.
+            let gap = heights[heights.len() / 2..]
+                .windows(2)
+                .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
+                .ok_or("no measured hall roof")?;
+            let high: Vec<_> = rows.iter().filter(|r| r.1 >= gap[1]).collect();
+            let lo = high.first().ok_or("missing high hall")?.0 as f64 * cell;
+            let hi = (high.last().unwrap().0 + 1) as f64 * cell;
+            sheet["hall"] = json!({"axis":axis,"ends":[lo,hi]});
+        }
         let way = s.map.way(depot.unwrap()).ok_or("missing depot")?;
         if way.tags.get("layer").is_some_and(|v| v == "1") {
             // Airborne lidar gives the roof of the elevated Millbrae concourse.

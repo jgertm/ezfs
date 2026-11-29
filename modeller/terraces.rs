@@ -16,6 +16,8 @@ pub struct Course {
     pub material: u8,
     /// An arcade pier retains its section until the opening closes.
     pub opening: Option<f64>,
+    /// Storeys, nominal bay width in metres, optional exact bays across a face.
+    pub window_grid: Option<[f64; 3]>,
 }
 
 pub fn add(m: &mut Model, plan: Plan, course: &Course) -> Result<(), String> {
@@ -58,7 +60,7 @@ fn prism(
         edges: vec![[0, 1]],
     });
 
-    let mut face = |a: DVec3, b: DVec3, c: DVec3, d: DVec3| {
+    let mut face = |a: DVec3, b: DVec3, c: DVec3, d: DVec3, wall: bool| {
         let edge = b - a;
         let Some(right) = edge.try_normalize() else {
             return;
@@ -67,14 +69,28 @@ fn prism(
             return;
         };
         let radius = edge.length() / 2.;
-        let ring = |p: DVec3, q: DVec3| {
+        let grid = course.window_grid.filter(|_| wall);
+        let template = if let Some([_, pitch, fixed]) = grid {
+            let bays = if fixed > 0. {
+                fixed
+            } else {
+                (edge.length() / pitch).round().max(1.)
+            };
+            let mut side = m.templates[template as usize].clone();
+            side.vertices[1].across = bays as f32;
+            m.templates.push(side);
+            (m.templates.len() - 1) as u16
+        } else {
+            template
+        };
+        let ring = |p: DVec3, q: DVec3, along| {
             let k = (p.distance(q) / (2. * radius)) as f32;
             Ring {
                 anchor: ((p + q) / 2.).as_vec3(),
                 right: (q - p).try_normalize().unwrap_or(right).as_vec3(),
                 up: n.as_vec3(),
                 half: [radius as f32; 2],
-                along: 0.,
+                along,
                 light: 1.,
                 shape: vec![[-k, 0.], [k, 0.]],
                 sky: vec![],
@@ -83,7 +99,7 @@ fn prism(
         m.sweeps.push(Sweep {
             template,
             reach: 0.,
-            rings: vec![ring(a, b), ring(c, d)],
+            rings: vec![ring(a, b, 0.), ring(c, d, grid.map_or(0., |g| g[0] as f32))],
         });
     };
     for i in 0..xy.len() {
@@ -93,6 +109,7 @@ fn prism(
             point(b, course.bottom),
             point(a, course.top),
             point(b, course.top),
+            true,
         );
     }
     for t in tris.chunks_exact(3) {
@@ -102,12 +119,14 @@ fn prism(
             point(b, course.top),
             point(c, course.top),
             point(c, course.top),
+            false,
         );
         face(
             point(b, course.bottom),
             point(a, course.bottom),
             point(c, course.bottom),
             point(c, course.bottom),
+            false,
         );
     }
     Ok(())
@@ -153,6 +172,7 @@ pub fn arch(m: &mut Model, plan: Plan, a: &Arch) -> Result<(), String> {
         outline,
         bottom: -a.width / 2.,
         top: a.width / 2.,
+        window_grid: None,
         opening: a.material.map(|_| a.clear),
         material: a
             .material
@@ -203,6 +223,7 @@ pub fn shaft(m: &mut Model, plan: Plan, s: &Shaft) -> Result<(), String> {
         bottom: s.bottom,
         top: s.top,
         material: s.material,
+        window_grid: None,
         opening: None,
     };
     prism(m, &course, |xy, z| {
@@ -218,6 +239,7 @@ pub fn shaft(m: &mut Model, plan: Plan, s: &Shaft) -> Result<(), String> {
 pub struct Vault {
     #[serde(default)]
     skylight: bool,
+    skylight_material: Option<u8>,
     start: DVec2,
     end: DVec2,
     profile: Vec<[f64; 2]>,
@@ -248,6 +270,7 @@ pub fn vault(m: &mut Model, plan: Plan, v: &Vault) -> Result<(), String> {
             bottom: 0.,
             top: v.end.distance(v.start),
             material,
+            window_grid: None,
             opening: None,
         };
         prism(m, &slab, |p, d| {
@@ -265,7 +288,7 @@ pub fn vault(m: &mut Model, plan: Plan, v: &Vault) -> Result<(), String> {
             v,
             axis,
             &v.profile[mid - 1..=mid + 1],
-            landmark_format::mesh::material::GLAZING,
+            v.skylight_material.unwrap_or(landmark_format::mesh::material::GLAZING),
         )?;
         section(m, plan, v, axis, &v.profile[mid + 1..], v.material)
     } else {

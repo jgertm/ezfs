@@ -12,7 +12,7 @@
   "memory_mib": 320,
   "bytes_written": 157872648,
   "overdraw": 1.192,
-  "fragment_operations": 3775204045,
+  "fragment_operations": 3779840614,
   "shadow_triangles": 148607,
   "shadow_draw_calls": 11,
   "passes": [
@@ -314,10 +314,10 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1511,
+      "operations": 1898,
       "texture_reads": 14,
       "coverage": 0.013,
-      "work": 1599.0,
+      "work": 1986.0,
       "triangles": 5799
     },
     {

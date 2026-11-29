@@ -144,6 +144,10 @@ fn all_stations_reach_the_page_with_their_inventory() {
                 .unwrap()
                 .model
                 .mesh();
+            for finish in [landmark::mesh::material::CLAY_TILE, landmark::mesh::material::HALL_WINDOWS,
+                landmark::mesh::material::WING_WINDOWS, landmark::mesh::material::TAPESTRY_BRICK] {
+                assert!(mesh.vertices.iter().any(|v| v.material == finish), "missing Diridon finish {finish}");
+            }
             let sheet = &s["roofs"][0];
             let cell = sheet["cell"].as_f64().unwrap();
             let outline: Vec<[f64; 2]> = serde_json::from_value(sheet["outline"].clone()).unwrap();
@@ -160,7 +164,7 @@ fn all_stations_reach_the_page_with_their_inventory() {
                 interior += 1;
                 let mut error = f64::INFINITY;
                 for t in mesh.indices.chunks_exact(3) {
-                    if mesh.vertices[t[0] as usize].material != landmark::mesh::material::TERRACOTTA
+                    if mesh.vertices[t[0] as usize].material != landmark::mesh::material::CLAY_TILE
                     {
                         continue;
                     }
