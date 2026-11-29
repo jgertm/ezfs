@@ -78,12 +78,36 @@ def _buildings_impl(ctx):
         for block, out in zip(blocks, outs):
             microsoft[block].append(out)
 
+    # What of the landmarks is each block's: a landmark added makes again
+    # only the blocks it is in.
+    index = [f for f in ctx.files.landmark_index if f.basename == "landmarks.json"]
+    meshes = [f for f in ctx.files.landmark_index if f.extension == "lmk"]
+    theirs = [ctx.actions.declare_file("{}_work/{}.landmarks.json".format(name, _block_name(b))) for b in blocks]
+    args = ctx.actions.args()
+    args.add("landmark-blocks")
+    args.add_all(ctx.files.landmarks, before_each = "--landmarks")
+    if index:
+        args.add("--landmark-index", index[0])
+        args.add_all(meshes, before_each = "--landmark-mesh")
+    for block, mine, out in zip(blocks, footprints, theirs):
+        args.add("--block", block)
+        args.add("--footprints", mine)
+        args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = ctx.files.landmarks + ctx.files.landmark_index + footprints,
+        outputs = theirs,
+        mnemonic = "LandmarkBlocks",
+        progress_message = "Sharing out the landmarks of %{label} among its blocks",
+    )
+
     # Each block's heights, then its tiles, each on `threads` threads.
     threads = ctx.attr.threads
     env = {"FLIGHTSIM_THREADS": str(threads)} if threads else {}
     cores = _CORES[threads] if threads else None
     dirs, nodes, reports, settled_all = [], [], [], []
-    for block, mine in zip(blocks, footprints):
+    for block, mine, landmarks_of in zip(blocks, footprints, theirs):
         b = _block_name(block)
         settled = ctx.actions.declare_file("{}_work/{}.buildings".format(name, b))
         report = ctx.actions.declare_file("{}_work/{}.heights.json".format(name, b))
@@ -96,12 +120,7 @@ def _buildings_impl(ctx):
         args.add("--obstacles", ctx.file.obstacles)
         if ctx.file.overrides:
             args.add("--overrides", ctx.file.overrides)
-        args.add_all(ctx.files.landmarks, before_each = "--landmarks")
-        index = [f for f in ctx.files.landmark_index if f.basename == "landmarks.json"]
-        meshes = [f for f in ctx.files.landmark_index if f.extension == "lmk"]
-        if index:
-            args.add("--landmark-index", index[0])
-            args.add_all(meshes, before_each = "--landmark-mesh")
+        args.add("--landmarks", landmarks_of)
         args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
         args.add("--leaf-level", ctx.attr.terrain_leaf_level)
         args.add("--geoid18", ctx.file.geoid18)
@@ -111,7 +130,7 @@ def _buildings_impl(ctx):
         ctx.actions.run(
             executable = ctx.executable._surveyor,
             arguments = [args],
-            inputs = [mine, runways, ctx.file.obstacles, ctx.file.geoid18] + ([ctx.file.overrides] if ctx.file.overrides else []) + microsoft[block] + ctx.files.landmarks + ctx.files.landmark_index + ctx.files.terrain + ctx.files.lidar,
+            inputs = [mine, runways, ctx.file.obstacles, ctx.file.geoid18, landmarks_of] + ([ctx.file.overrides] if ctx.file.overrides else []) + microsoft[block] + ctx.files.terrain + ctx.files.lidar,
             outputs = [settled, report],
             env = env,
             resource_set = cores,

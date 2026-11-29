@@ -311,6 +311,29 @@ enum Command {
         input: PathBuf,
     },
     #[cfg(tool_buildings)]
+    /// What of the landmarks is each block's: the ids among its
+    /// footprints that they stand for, and their shapes' triangles that
+    /// reach into it (`buildings::BlockLandmarks`). One file a block, so
+    /// that a landmark added makes again only the blocks it is in.
+    LandmarkBlocks {
+        /// What the landmarks stand for: `osm_ways` and `osm_relations`, JSON.
+        #[arg(long)]
+        landmarks: Vec<PathBuf>,
+        /// The list of landmarks, `landmarks.json`, and their meshes.
+        #[arg(long)]
+        landmark_index: Option<PathBuf>,
+        #[arg(long)]
+        landmark_mesh: Vec<PathBuf>,
+        /// The blocks, `level,x,y`, each with its footprints from the map
+        /// (`building-footprints`) and its `--out`, in the same order.
+        #[arg(long, required = true)]
+        block: Vec<String>,
+        #[arg(long, required = true)]
+        footprints: Vec<PathBuf>,
+        #[arg(long, required = true)]
+        out: Vec<PathBuf>,
+    },
+    #[cfg(tool_buildings)]
     /// A block's buildings with their heights and feet settled.
     BuildingHeights {
         /// The block, `level,x,y`.
@@ -331,14 +354,9 @@ enum Command {
         /// (`buildings::Override`).
         #[arg(long)]
         overrides: Option<PathBuf>,
-        /// What the landmarks stand for: `osm_ways` and `osm_relations`, JSON.
+        /// What of the landmarks is the block's (`landmark-blocks`).
         #[arg(long)]
-        landmarks: Vec<PathBuf>,
-        /// The list of landmarks, `landmarks.json`, and their meshes.
-        #[arg(long)]
-        landmark_index: Option<PathBuf>,
-        #[arg(long)]
-        landmark_mesh: Vec<PathBuf>,
+        landmarks: PathBuf,
         /// The block directories of the terrain set the page draws.
         #[arg(long, value_delimiter = ',', required = true)]
         terrain: Vec<PathBuf>,
@@ -765,15 +783,51 @@ fn run(command: Command) -> Result<(), String> {
             Ok(())
         }
         #[cfg(tool_buildings)]
-        Command::BuildingHeights { block, osm, runways, microsoft, obstacles, overrides, landmarks, landmark_index, landmark_mesh, terrain, leaf_level, geoid18, roof_class, out, report, lidar } => {
-            let bytes = |p: &Path| fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
-            let block = buildings::block(&block)?;
+        Command::LandmarkBlocks { landmarks, landmark_index, landmark_mesh, block, footprints, out } => {
+            if block.len() != footprints.len() || block.len() != out.len() {
+                return Err("a --footprints and an --out for each --block".into());
+            }
             let mut taken = buildings::Landmarks::default();
             for path in &landmarks {
                 let more: buildings::Landmarks = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
                 taken.osm_ways.extend(more.osm_ways);
                 taken.osm_relations.extend(more.osm_relations);
             }
+            let plans = match &landmark_index {
+                Some(path) => {
+                    let index: landmark::index::Index = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+                    buildings::Plans::new(&index, &landmark_mesh)?
+                }
+                None => buildings::Plans::default(),
+            };
+            laps::lap("landmarks: read");
+            let (ways, relations): (std::collections::BTreeSet<i64>, std::collections::BTreeSet<i64>) = (taken.osm_ways.iter().copied().collect(), taken.osm_relations.iter().copied().collect());
+            for ((block, path), out) in block.iter().zip(&footprints).zip(&out) {
+                let block = buildings::block(block)?;
+                let list = building::record::decode_footprints(&fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))?;
+                let mut mine = buildings::BlockLandmarks { triangles: plans.of_block(block), ..Default::default() };
+                for f in &list {
+                    match f.source {
+                        building::Source::Way(id) if ways.contains(&id) => mine.osm_ways.push(id),
+                        building::Source::Relation(id) if relations.contains(&id) => mine.osm_relations.push(id),
+                        _ => {}
+                    }
+                }
+                for ids in [&mut mine.osm_ways, &mut mine.osm_relations] {
+                    ids.sort_unstable();
+                    ids.dedup();
+                }
+                write(out, &mine)?;
+            }
+            laps::lap("landmarks: shared out");
+            Ok(())
+        }
+        #[cfg(tool_buildings)]
+        Command::BuildingHeights { block, osm, runways, microsoft, obstacles, overrides, landmarks, terrain, leaf_level, geoid18, roof_class, out, report, lidar } => {
+            let bytes = |p: &Path| fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+            let block = buildings::block(&block)?;
+            let theirs: buildings::BlockLandmarks = serde_json::from_str(&read(&landmarks)?).map_err(|e| format!("{}: {e}", landmarks.display()))?;
+            let taken = buildings::Landmarks { osm_ways: theirs.osm_ways, osm_relations: theirs.osm_relations };
             let mut ms = Vec::new();
             for path in &microsoft {
                 ms.extend(building::record::decode_footprints(&bytes(path)?).map_err(|e| format!("{}: {e}", path.display()))?);
@@ -794,13 +848,7 @@ fn run(command: Command) -> Result<(), String> {
                 runways: serde_json::from_str(&read(&runways)?).map_err(|e| format!("{}: {e}", runways.display()))?,
                 obstacles,
                 landmarks: taken,
-                plans: match &landmark_index {
-                    Some(path) => {
-                        let index: landmark::index::Index = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
-                        buildings::Plans::new(&index, &landmark_mesh)?
-                    }
-                    None => buildings::Plans::default(),
-                },
+                plans: buildings::Plans::from_triangles(theirs.triangles),
                 ground: &ground,
                 lidar: &lidar,
                 geoid18: &geoid18,

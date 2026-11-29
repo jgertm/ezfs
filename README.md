@@ -5402,7 +5402,12 @@ was 66 MB for the four blocks of then that are 26.9 MB in the second and
 less in this, whose children and origins are 7% smaller.
 
 **The build** (`building/defs.bzl`): one read of the map for every block,
-each of Microsoft's files once, then each block's heights, its tiles a
+each of Microsoft's files once, the landmarks shared out among the blocks
+(`landmark-blocks`: for each block the ids among its footprints that a
+landmark stands for, and the triangles of the landmarks' shapes that reach
+into it, so that a landmark added makes again only the heights of the
+blocks it is in: one way added took 144 blocks' heights, 810 s of
+actions, and now takes one, 14 s), then each block's heights, its tiles a
 quarter at a time (levels 11 to 16 of each level-11 quarter, an action
 each), and the block's own tile from its quarters' blocks of buildings
 (`buildings-top`), the same bytes as the block made whole. Each action

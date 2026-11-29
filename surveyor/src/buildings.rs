@@ -414,7 +414,7 @@ pub fn microsoft(path: &Path, file: u32) -> Result<Vec<Footprint>, String> {
 /// The OpenStreetMap ids of what the landmarks stand for: their
 /// footprints are theirs (README, "Buildings", "Landmarks are not
 /// doubled").
-#[derive(Default, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub struct Landmarks {
     #[serde(default)]
     pub osm_ways: Vec<i64>,
@@ -431,6 +431,23 @@ pub struct Landmarks {
 pub struct Plans {
     triangles: Vec<[[f64; 2]; 3]>,
     cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+/// A triangle's box, `[lat, lon]` lowest and highest.
+fn bounds_of(tri: &[[f64; 2]; 3]) -> ([f64; 2], [f64; 2]) {
+    (tri.iter().fold([f64::INFINITY; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]), tri.iter().fold([f64::NEG_INFINITY; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]))
+}
+
+/// What a block's heights take of the landmarks (`landmark-blocks`): the
+/// ids among its footprints that landmarks stand for, and the
+/// triangles of their shapes that reach into it. A landmark added
+/// elsewhere leaves it as it is, and the block's heights are not made
+/// again.
+#[derive(Default, Serialize, Deserialize)]
+pub struct BlockLandmarks {
+    pub osm_ways: Vec<i64>,
+    pub osm_relations: Vec<i64>,
+    pub triangles: Vec<[[f64; 2]; 3]>,
 }
 
 /// A cell of `Plans`, degrees.
@@ -461,18 +478,44 @@ impl Plans {
             }
             let placed: Vec<u32> = (0..copies as u32).flat_map(|copy| indices.iter().map(move |i| i + copy * vertices.len() as u32)).collect();
             for t in placed.chunks(3) {
-                let tri = [at[t[0] as usize], at[t[1] as usize], at[t[2] as usize]];
-                let n = plans.triangles.len();
-                let (lo, hi) = (tri.iter().fold([f64::INFINITY; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]), tri.iter().fold([f64::NEG_INFINITY; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]));
-                for i in (lo[0] / PLAN_CELL).floor() as i64..=(hi[0] / PLAN_CELL).floor() as i64 {
-                    for j in (lo[1] / PLAN_CELL).floor() as i64..=(hi[1] / PLAN_CELL).floor() as i64 {
-                        plans.cells.entry((i, j)).or_default().push(n);
-                    }
-                }
-                plans.triangles.push(tri);
+                plans.add([at[t[0] as usize], at[t[1] as usize], at[t[2] as usize]]);
             }
         }
         Ok(plans)
+    }
+
+    /// From triangles, as `of_block` gives them.
+    pub fn from_triangles(triangles: Vec<[[f64; 2]; 3]>) -> Plans {
+        let mut plans = Plans::default();
+        for tri in triangles {
+            plans.add(tri);
+        }
+        plans
+    }
+
+    fn add(&mut self, tri: [[f64; 2]; 3]) {
+        let n = self.triangles.len();
+        let (lo, hi) = bounds_of(&tri);
+        for i in (lo[0] / PLAN_CELL).floor() as i64..=(hi[0] / PLAN_CELL).floor() as i64 {
+            for j in (lo[1] / PLAN_CELL).floor() as i64..=(hi[1] / PLAN_CELL).floor() as i64 {
+                self.cells.entry((i, j)).or_default().push(n);
+            }
+        }
+        self.triangles.push(tri);
+    }
+
+    /// The triangles that reach into a block, in their order: all that
+    /// can hold the middle of a building of it (`covers`).
+    pub fn of_block(&self, block: TileId) -> Vec<[[f64; 2]; 3]> {
+        let [south, west, north, east] = edges(block);
+        self.triangles
+            .iter()
+            .filter(|tri| {
+                let (lo, hi) = bounds_of(tri);
+                hi[0] >= south && lo[0] <= north && hi[1] >= west && lo[1] <= east
+            })
+            .copied()
+            .collect()
     }
 
     /// Whether a point is under a landmark.

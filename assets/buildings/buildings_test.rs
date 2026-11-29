@@ -276,23 +276,44 @@ fn ground() -> &'static landmark_ground::Ground {
 fn nothing_stands_in_the_bay_or_on_a_runway() {
     let runways: Vec<Runway> = serde_json::from_str(&fs::read_to_string(format!("{WORK}/runways.json")).unwrap()).unwrap();
     assert!(runways.len() >= 4, "the runways of San Francisco's and Palo Alto's airports at least");
-    for b in buildings() {
-        let m = middle(&b.rings);
-        let water = ground().water(m[0], m[1]).expect("terrain under every building");
-        assert!(water <= 0.5, "{:?} stands in water at {m:?}", b.source);
-        for r in &runways {
-            let plane = Plane::new(m);
-            let line: Vec<[f64; 2]> = r.line.iter().map(|&q| plane.to_plane(q)).collect();
-            for w in line.windows(2) {
-                let (a, d) = (w[0], [w[1][0] - w[0][0], w[1][1] - w[0][1]]);
-                let t = ((-a[0] * d[0] - a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0.0, 1.0);
-                assert!((a[0] + t * d[0]).hypot(a[1] + t * d[1]) >= r.width / 2.0, "{:?} stands on a runway at {m:?}", b.source);
-            }
+    // Each runway's box, a kilometre beyond its line every way: far wider
+    // than any runway, so a building outside it is off that runway.
+    let boxes: Vec<[f64; 4]> = runways
+        .iter()
+        .map(|r| {
+            let (lo, hi) = r.line.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+            [lo[0] - 0.01, lo[1] - 0.013, hi[0] + 0.01, hi[1] + 0.013]
+        })
+        .collect();
+    let all = buildings();
+    // On the test's threads (its tag's eight), a share each.
+    std::thread::scope(|scope| {
+        for share in all.chunks(all.len().div_ceil(8)) {
+            let (runways, boxes) = (&runways, &boxes);
+            scope.spawn(move || {
+                for b in share {
+                    let m = middle(&b.rings);
+                    let water = ground().water(m[0], m[1]).expect("terrain under every building");
+                    assert!(water <= 0.5, "{:?} stands in water at {m:?}", b.source);
+                    for (r, bx) in runways.iter().zip(boxes) {
+                        if m[0] < bx[0] || m[0] > bx[2] || m[1] < bx[1] || m[1] > bx[3] {
+                            continue;
+                        }
+                        let plane = Plane::new(m);
+                        let line: Vec<[f64; 2]> = r.line.iter().map(|&q| plane.to_plane(q)).collect();
+                        for w in line.windows(2) {
+                            let (a, d) = (w[0], [w[1][0] - w[0][0], w[1][1] - w[0][1]]);
+                            let t = ((-a[0] * d[0] - a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0.0, 1.0);
+                            assert!((a[0] + t * d[0]).hypot(a[1] + t * d[1]) >= r.width / 2.0, "{:?} stands on a runway at {m:?}", b.source);
+                        }
+                    }
+                    // And on the ground: its foot is the terrain's under it.
+                    let ground = ground().height(m[0], m[1]).unwrap();
+                    assert!(ground - b.base > -0.01 && ground - b.base < 60.0, "{:?}: foot {} under ground {ground}", b.source, b.base);
+                }
+            });
         }
-        // And on the ground: its foot is the terrain's under it.
-        let ground = ground().height(m[0], m[1]).unwrap();
-        assert!(ground - b.base > -0.01 && ground - b.base < 60.0, "{:?}: foot {} under ground {ground}", b.source, b.base);
-    }
+    });
 }
 
 #[test]

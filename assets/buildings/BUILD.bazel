@@ -222,7 +222,8 @@ rust_test(
         ":report",
         ":work",
         "//assets/landmarks",
-        "//assets/terrain",
+        # The bay area's terrain alone: the feet are held to it.
+        "//assets/terrain:bay_area",
     ],
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
