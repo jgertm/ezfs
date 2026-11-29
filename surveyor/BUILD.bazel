@@ -215,7 +215,7 @@ rust_test(
     size = "small",
     srcs = ["usgs_ept_test.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "usgs_ept_test.rs",
-    aliases = {"//terrain:format": "terrain"},
+    aliases = {"//terrain:format": "terrain", LANDMARK["buildings"]: "landmark"},
     data = [
         "@geoids//:geoid18",
         "@noaa_lidar//:sf_bay_2025_04531168",
@@ -227,7 +227,7 @@ rust_test(
         "NOAA": "$(rootpaths @noaa_lidar//:sf_bay_2025_04531168)",
         "USGS": "$(rootpaths @usgs_ept//:alameda_2021_oakland_berkeley)",
     },
-    deps = DEPS,
+    deps = DEPS + [LANDMARK["buildings"]],
 )
 
 rust_test(

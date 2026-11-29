@@ -216,6 +216,27 @@ fn sun_shadow_uv(plane: vec2f, level: u32) -> vec3f {
     return vec3f(c.x, (c.y + f32(level)) * 0.5, inside);
 }
 
+// How high a camera-relative point is above the ground under it, m, as
+// the heightfield has the ground there (the sun-shadow table's third
+// channel, `sun_shadow.wgsl`): what `terrain_shadow` asks of a thing
+// that stands on the ground away from the camera, a landmark or a
+// building, whose height above the ground under the camera is not its
+// own where the ground rises or falls between them. Where the table has
+// no ground, `terrain_shadow` takes the point to be in the sun.
+fn above_ground(p: vec3f) -> f32 {
+    let rel = p - frame.field_origin.xyz;
+    let plane = vec2f(dot(rel, frame.field_east.xyz), dot(rel, frame.field_north.xyz));
+    let near = sun_shadow_uv(plane, 0u);
+    let far = sun_shadow_uv(plane, 1u);
+    let g_near = textureSampleLevel(sun_shadow, lut_sampler, near.xy, 0.0).b;
+    let g_far = textureSampleLevel(sun_shadow, lut_sampler, far.xy, 0.0).b;
+    let fine = 1.0 - smoothstep(0.42, 0.48, near.z);
+    let ground = mix(g_far, g_near, fine);
+    // On the curved earth, as the table's points are (`sun_shadow.wgsl`).
+    let height = dot(rel, frame.field_up.xyz) + dot(plane, plane) / (2.0 * frame.field_up.w) - frame.field_origin.w;
+    return height - ground;
+}
+
 // How much of the sun the terrain leaves a point `above` metres above
 // the ground under it: 1 in the sun, 0 in the shadow of a hill. Points
 // outside the heightfield are taken to be in the sun.

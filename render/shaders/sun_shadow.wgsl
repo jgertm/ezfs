@@ -58,11 +58,13 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let sin_e = dot(sun, up);
     let toward = vec2f(dot(sun, frame.field_east.xyz), dot(sun, frame.field_north.xyz));
     let level_length = length(toward);
+    // The ground here, kept in the third channel for what stands on it
+    // away from the camera (`above_ground`, common.wgsl).
+    let ground = height_at(level, vec2f(texel) + 0.5);
     if sin_e < -0.02 {
         // Below this point's horizon: the earth itself is in the way.
-        return vec4f(1e4, 0.0, 0.0, 1.0);
+        return vec4f(1e4, 0.0, ground, 1.0);
     }
-    let ground = height_at(level, vec2f(texel) + 0.5);
     // The ground here relative to the camera, on the curved earth.
     let point = frame.field_origin.xyz + plane.x * frame.field_east.xyz + plane.y * frame.field_north.xyz
         + frame.field_up.xyz * (ground + frame.field_origin.w - dot(plane, plane) / (2.0 * radius));
@@ -76,7 +78,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         let h = height_at(level, vec2f(texel) + 0.5 + step * f32(k));
         needed = max(needed, h - s * tan_e - s * s / (2.0 * radius));
     }
-    return vec4f(needed - ground, clouded, 0.0, 1.0);
+    return vec4f(needed - ground, clouded, ground, 1.0);
 }
 
 // The heightfield's height at a point of a level, in texels from its

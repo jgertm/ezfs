@@ -1865,8 +1865,12 @@ they are free to change, and have not been yet.
   123 km across), made from the loaded tiles (`app/src/heightfield.rs`)
   whenever the camera has moved 2 km, and marched towards the sun every
   frame over the curved earth. It stores the clearance a point needs
-  above the ground to see the sun, so the same table shades the ground
-  and the aircraft. The aircraft casts its shadow, on itself and the
+  above the ground to see the sun, and the ground's height, so the same
+  table shades the ground, the aircraft, and the landmarks and buildings
+  by their own height above the ground under them (`above_ground`,
+  common.wgsl). Until 2026-11-29 a landmark's was its height above the
+  ground under the camera, which put the houses of a valley below a
+  hillside camera in the hill's shadow, sky-lit only. The aircraft casts its shadow, on itself and the
   ground, from a shadow map fitted to the sphere that holds it. This is
   instead of cascaded shadow maps of the terrain, which would draw its
   quarter of a thousand tiles and two million triangles again every
@@ -5042,17 +5046,19 @@ tiles first in its run, in a draw of their own before the terrain, so
 that the ground under them is not shaded (`Draw::Buildings`; a part's
 cover of a pixel, widened or fading, is which of its samples it
 covers, alpha to coverage, there being nothing behind yet to blend
-over). For now four
-level-10 tiles: San Francisco (327, 726 and 727) and the peninsula from
-Palo Alto to Cupertino (329, 724 and 725), 487,000 buildings.
+over). The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
+the terrain and the roads are made over: its 144 level-10 blocks, 116
+of them with buildings, 3,722,538 buildings.
 
 **Footprints.** OpenStreetMap's buildings, outlines with courtyards and
 multipolygons, and its `building:part`s: an outline with parts in it is
 drawn as its parts (Simple 3D Buildings), each with the outline's kind,
 and a part with no height of its own has the outline's, in proportion to
 its levels where it has them. Then Microsoft's Global ML Building
-Footprints (`third_party/microsoft_buildings`, CDLA Permissive 2.0) where
-the map has none: one of Microsoft's that lies on one of the map's (its
+Footprints (`third_party/microsoft_buildings`, CDLA Permissive 2.0; the
+15 files of the box's 20 level-9 quadkeys, each shared out among the
+blocks by the middle of its footprints, so that a block's heights read
+only theirs) where the map has none: one of Microsoft's that lies on one of the map's (its
 middle in the map's, or the map's middle in it) is left out, and gives
 the map's its height where they are one building (its middle in the
 map's, their areas within a factor of two). Left out: the ways and
@@ -5074,7 +5080,14 @@ every building records and the report counts):
 3. lidar: the 90th percentile of a survey's building returns inside the
    outline over the median of its ground returns 2 to 15 m outside it,
    both in the same survey, so that the height does not depend on the
-   survey's vertical datum; the 2025 survey's tiles the build has pinned;
+   survey's vertical datum: NOAA's 2025 survey's tiles the build has
+   pinned, and USGS's point cloud of western Alameda County of 2021
+   over downtown Oakland and Berkeley (`third_party/usgs_ept`, its
+   octree's nodes to 1.45 m, 77 MB). Those are Web Mercator of NAD
+   83(2011), though their files call it WGS 84: over West Oakland their
+   buildings fall where NOAA's survey's do, and 1.34 m away read as WGS
+   84 (`//surveyor:usgs_ept_test`). The county left its buildings
+   unassigned, class 1, which inside an outline is read as roof;
 4. the map's `building:levels`, times a storey of CTBUH's height
    calculator (3.9 m for offices, shops and the like, 3.1 m for homes),
    and a metre of parapet on a flat roof;
@@ -5087,9 +5100,12 @@ every building records and the report counts):
 
 A measured height is to the top: a pitched roof's rise, the map's or 6 in
 12 over half the short side, comes off it for the eaves. The foot is the
-lowest of the finest terrain under the corners and the middle. In San
-Francisco's tile: 134,000 from the map, 52,000 Microsoft's, 30,000 by the
-rule, 1,300 by levels, 63 the FAA's, 122 the lidar's.
+lowest of the finest terrain under the corners and the middle. Over the
+region: 2,478,300 Microsoft's (67%), 738,616 by the rule (20%), 453,628
+from the map (12%), 36,947 by levels, 8,850 the lidar's, 5,372 Microsoft's
+as a floor, 825 the FAA's. No survey of the build's reaches downtown
+Sacramento, Walnut Creek, San Mateo or Redwood City: USGS's bucket has
+no county survey there, only state-wide ones whose boxes cover them.
 
 **The skyline**, against "List of tallest buildings in San Francisco"
 (Wikipedia, read 2026-11-28; architectural heights): the twenty tallest
@@ -5099,6 +5115,11 @@ the map's own height; One Front Street 171 for 164 (+4.3%) and First
 Market Tower 169 for 161.2 (+4.8%), the map's; One Sansome Street 171
 for 168 (+1.8%). The test reads the Pyramid's lidar-built landmark mesh and
 the other nineteen towers' mapped heights (`the_skyline_stands_at_its_published_heights`).
+Oakland's twelve tallest, against "List of tallest buildings in Oakland,
+California" (Wikipedia, revision 1364513472, read 2026-11-29), all of
+them with the map's heights: ten within 1.5%, the two towers of the
+Dellums Federal Building 81.7 m in the map against the list's 100 m
+(`oakland_stands_at_its_published_heights`).
 
 **Levels of detail** (`building::lod`). A tree of tiles of the terrain's
 addresses, levels 10 to 16, each a quarter of its parent; a tile is drawn
@@ -5133,34 +5154,50 @@ above the houses round it. A level's blocks are made from the level
 below's. Only levels 15 and 16, drawn within 1.1 km, cast shadows, into
 the three cascades the bridges cast into (to 900 m).
 
-**Tiles** (`building::tile` has the format, `BLD2`). Each field of every
+**Tiles** (`building::tile` has the format, `BLD3`). Each field of every
 building is written before the next, as the roads' tables are: the
 anchor in quanta of the tile's plane, the corners in a frame turned to
 the building's longest wall (its walls then step along an axis), a
 parallelogram as three corners, a building that is the same as in the
 parent tile (level 16's where level 15 simplified nothing away) as a
 reference to it. Roofs' triangles, fade, look and walls are worked out
-when the tile is read. The four blocks:
+when the tile is read. A tile's children are a quarter each, their boxes
+three extents along the axes of the child's middle, from this tile's
+origin; its origin a height over its middle. A block's tiles are one tar
+(`<block>.tar`), at the paths the site serves them at: a block's
+thousands of files are one output, which the server serves from where
+each is in it. The region:
 
 | Level | Tiles | Buildings | Of the parent's | Triangles | Bytes |
 |---|---|---|---|---|---|
-| 10 | 4 | 1,270 | | 22,086 | 0.0 MB |
-| 11 | 16 | 8,808 | | 115,653 | 0.2 MB |
-| 12 | 62 | 34,482 | | 423,100 | 0.8 MB |
-| 13 | 207 | 73,166 | | 1,952,703 | 1.9 MB |
-| 14 | 679 | 240,235 | | 6,746,929 | 5.9 MB |
-| 15 | 2,340 | 487,736 | | 10,273,188 | 10.5 MB |
-| 16 | 8,090 | 487,736 | 249,127 | 11,819,686 | 7.6 MB |
-| all | 11,398 | | | 31,353,345 | 26.9 MB |
+| 16 | 133,245 | 3,722,538 | 2,879,746 | 74,530,469 | 33.6 MB |
+| 15 | 49,134 | 3,722,538 | | 69,308,299 | 78.6 MB |
+| 14 | 17,471 | 2,291,054 | | 55,274,243 | 51.8 MB |
+| 13 | 5,754 | 876,918 | | 16,868,312 | 19.6 MB |
+| 12 | 1,679 | 501,952 | | 3,186,960 | 9.0 MB |
+| 11 | 448 | 196,541 | | 1,068,443 | 3.2 MB |
+| 10 | 116 | 16,864 | | 136,191 | 0.4 MB |
+| all | 207,847 | | | 220,372,917 | 196.1 MB |
 
-The region's 3.6 million buildings would be 7.3 times that, 197 MB, beside
-the terrain's 230 MB and the roads' 283 MB. It was 66 MB in the first
-format: the anchor as three f32 (5.4 MB of level 16 alone), the light as
-a f32 the page can work out, the roofs' triangles, and level 16 written
-whole. The build: one read of the map for every block (11 s), each of
-Microsoft's files (under 10 s), then each block's heights (the lidar's
-coarser levels only, under 10 s) and tiles (under 15 s); an edit to the
-generator makes the tiles again and nothing else.
+196 MB of tiles, beside the terrain's 230 MB and the roads' 283 MB; the
+tars are 375 MB, a tar's header and padding taking 512 to 1,023 bytes
+for each of tiles of 940 on average. The first format, of 2026-11-28,
+was 66 MB for the four blocks of then that are 26.9 MB in the second and
+less in this, whose children and origins are 7% smaller.
+
+**The build** (`building/defs.bzl`): one read of the map for every block,
+each of Microsoft's files once, then each block's heights and its tiles,
+each block's two on four threads with four cores declared to Bazel
+(`threads`), so that the blocks share the machine and do not each take
+it. Uncached, on 40 cores, 2026-11-29: 134 s, at most 84 threads running
+and 43 at the median. With every action's pool on every core it was 151
+s with 425 threads running at the median, with one thread an action 204
+s, the largest block alone on the critical path. The tiles of San José's
+block take 33 s alone, most of it closing blocks of houses at level 14
+(`shape::merge`, its distances `shape::within`, made 2.7 times faster
+without changing a byte). Written as directories, the region's 208,000
+files took Bazel 1,829 s of uploads to its caches, summed over its
+threads; as tars, 43 s.
 
 **Look.** Walls and roofs of the albedos of T. R. Oke's "Boundary Layer
 Climates" (table 8.2) by kind, varied a quarter either way by `noise` of

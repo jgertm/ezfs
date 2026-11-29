@@ -335,7 +335,7 @@ fn fs(in: VsOut) -> FsOut {
 
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.
-    let sunlit = terrain_shadow(in.position, frame.up.w + dot(in.position, frame.up.xyz)) * aircraft_shadow(in.position + normal * 0.02)
+    let sunlit = terrain_shadow(in.position, above_ground(in.position)) * aircraft_shadow(in.position + normal * 0.02)
         * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
     // The sky's light as far as the surface sees the sky: under a deck,
     // little (`landmark::girder`).
