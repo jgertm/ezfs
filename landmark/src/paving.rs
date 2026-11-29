@@ -848,7 +848,25 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
 /// final: once the next level has said whether it is this one (`pave`'s
 /// levels that share a file), and the last at the end. What is made of
 /// a level, its file, can then be made while the coarser levels are cut.
-pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut done: impl FnMut(usize, &Paving)) -> Result<Vec<Paving>, String> {
+pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], done: impl FnMut(usize, &Paving)) -> Result<Vec<Paving>, String> {
+    pave_levels(pavement, ground, tolerances, None, done).map(|(out, _)| out)
+}
+
+/// One level of `pave`, the `k`th of `tolerances`, by itself: a build
+/// step of its own (`modeller pave-level`). The level as cut from its
+/// own outline, and whether it is the finer level itself, whose file
+/// `pave` makes this level's mesh (`same_as_finer`): what a step that
+/// has every level then decides the files by (`modeller pave-join`).
+/// The same level `pave` gives, to the byte.
+pub fn pave_level(pavement: &Pavement, ground: &Ground, tolerances: &[f64], k: usize) -> Result<(Paving, bool), String> {
+    let (mut out, same) = pave_levels(pavement, ground, tolerances, Some(k), |_, _| {})?;
+    Ok((out.pop().ok_or("no such level")?, same))
+}
+
+/// `pave_with`, or with `only` its one level; and whether that level is
+/// the finer level itself.
+fn pave_levels(pavement: &Pavement, ground: &Ground, tolerances: &[f64], only: Option<usize>, mut done: impl FnMut(usize, &Paving)) -> Result<(Vec<Paving>, bool), String> {
+    let mut only_same = false;
     let level = ground.leaf_level();
     let start = {
         let (lat, lon) = pavement.geodetic(DVec2::from_array(pavement.areas.first().map_or([0.0, 0.0], |a| a.outline[0])));
@@ -880,7 +898,14 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
     laps::lap("paving: the ground");
 
     let finest = tolerances[0];
-    let levels: Vec<Drawn> = tolerances.iter().enumerate().map(|(k, &t)| drawn(pavement, t, k == 0 || t <= finest)).collect();
+    // One level by itself needs its own outlines, the finer level's,
+    // which it may be, and the next's, which it fades for.
+    let needed = |k: usize| only.is_none_or(|only| k + 1 >= only && k <= only + 1);
+    let levels: Vec<Drawn> = tolerances
+        .iter()
+        .enumerate()
+        .map(|(k, &t)| if needed(k) { drawn(pavement, t, k == 0 || t <= finest) } else { Drawn { areas: Vec::new(), marks: Vec::new() } })
+        .collect();
     laps::lap("paving: the outlines of each level");
     let east = DVec3::from_array(plan.east);
     let north = DVec3::from_array(plan.north);
@@ -900,6 +925,9 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
     // is the same one (`same_as_finer`).
     let mut finest_cut: Option<Vec<Piece>> = None;
     for (k, &tolerance) in tolerances.iter().enumerate() {
+        if only.is_some_and(|only| only != k) {
+            continue;
+        }
         // A level no coarser lattice than the finest holds to half its
         // tolerance is cut along the finest from its own outline, which
         // is straightened to its own tolerance whatever the ground: the
@@ -1164,12 +1192,13 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
             Chunk { tile, block, origin: b.origin, radius, vertices: b.vertices, indices, paint }
         });
         laps::lap("paving: vertices");
-        if same_as_finer {
+        only_same = same_as_finer;
+        if same_as_finer && only.is_none() {
             let finer: &mut Paving = &mut out[k - 1];
             finer.chunks = chunks.clone();
             finer.error = error;
         }
-        if k > 0 {
+        if k > 0 && only.is_none() {
             done(k - 1, &out[k - 1]);
         }
         out.push(Paving { tolerance, error, chunks });
@@ -1177,7 +1206,7 @@ pub fn pave_with(pavement: &Pavement, ground: &Ground, tolerances: &[f64], mut d
     if let Some(last) = out.last() {
         done(out.len() - 1, last);
     }
-    Ok(out)
+    Ok((out, only_same))
 }
 
 /// A vertex being made: its attributes, and where it is in ECEF.

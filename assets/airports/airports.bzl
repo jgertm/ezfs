@@ -7,6 +7,11 @@ alone (`record_only_airport`): its paved runways as published, their
 paint by the FAA's rules. Giving an airport a survey here takes it off
 the record-only airports in the same change.
 
+Each says the blocks of the `bay_area` terrain, `<x>,<y>` of level 8,
+its pavement may lie on (`terrain_blocks`): those within 3 km of its
+reference point in the FAA's record, and only those the steps that lay
+it read.
+
 These are the airports of the index (`:airports`) in the `bay_area`
 terrain with a paved runway; `//assets/airports:record_only_test`
 holds the list to that.
@@ -21,11 +26,13 @@ AIRPORTS = {
         "taxiway_width_ft": "75",
         "lidar": "@noaa_lidar//:sf_bay_2025_sfo",
         "survey": "sf_bay_2025",
+        "terrain_blocks": ["81,181"],
     },
     "kpao": {
         "ident": "PAO",
         "lidar": "@noaa_lidar//:sf_bay_2025_palo_alto",
         "survey": "sf_bay_2025",
+        "terrain_blocks": ["82,181"],
     },
     "ksql": {
         "ident": "SQL",
@@ -37,34 +44,35 @@ AIRPORTS = {
         "beacon_obstacle": "06-028454",
         "lidar": "@noaa_lidar//:sf_bay_2025_san_carlos",
         "survey": "sf_bay_2025",
+        "terrain_blocks": ["82,181"],
     },
-    "kapc": {"ident": "APC"},
-    "kccr": {"ident": "CCR"},
-    "kcvh": {"ident": "CVH"},
-    "kdvo": {"ident": "DVO"},
-    "kdwa": {"ident": "DWA"},
-    "kedu": {"ident": "EDU"},
-    "khaf": {"ident": "HAF"},
-    "khes": {"ident": "HES"},
-    "khwd": {"ident": "HWD"},
-    "klvk": {"ident": "LVK"},
-    "kmhr": {"ident": "MHR"},
-    "kmod": {"ident": "MOD"},
-    "kmry": {"ident": "MRY"},
-    "knuq": {"ident": "NUQ"},
-    "koak": {"ident": "OAK"},
-    "koar": {"ident": "OAR"},
-    "krhv": {"ident": "RHV"},
-    "kriu": {"ident": "RIU"},
-    "ksac": {"ident": "SAC"},
-    "ksck": {"ident": "SCK"},
-    "ksjc": {"ident": "SJC"},
-    "ksns": {"ident": "SNS"},
-    "ksts": {"ident": "STS"},
-    "ksuu": {"ident": "SUU"},
-    "ktcy": {"ident": "TCY"},
-    "kvcb": {"ident": "VCB"},
-    "kwvi": {"ident": "WVI"},
+    "kapc": {"ident": "APC", "terrain_blocks": ["82,182"]},
+    "kccr": {"ident": "CCR", "terrain_blocks": ["82,181", "82,182"]},
+    "kcvh": {"ident": "CVH", "terrain_blocks": ["83,180"]},
+    "kdvo": {"ident": "DVO", "terrain_blocks": ["81,182"]},
+    "kdwa": {"ident": "DWA", "terrain_blocks": ["82,182"]},
+    "kedu": {"ident": "EDU", "terrain_blocks": ["82,182"]},
+    "khaf": {"ident": "HAF", "terrain_blocks": ["81,181"]},
+    "khes": {"ident": "HES", "terrain_blocks": ["81,182", "81,183"]},
+    "khwd": {"ident": "HWD", "terrain_blocks": ["82,181"]},
+    "klvk": {"ident": "LVK", "terrain_blocks": ["82,181"]},
+    "kmhr": {"ident": "MHR", "terrain_blocks": ["83,182"]},
+    "kmod": {"ident": "MOD", "terrain_blocks": ["83,181", "84,181"]},
+    "kmry": {"ident": "MRY", "terrain_blocks": ["82,179", "82,180"]},
+    "knuq": {"ident": "NUQ", "terrain_blocks": ["82,181"]},
+    "koak": {"ident": "OAK", "terrain_blocks": ["82,181"]},
+    "koar": {"ident": "OAR", "terrain_blocks": ["82,180"]},
+    "krhv": {"ident": "RHV", "terrain_blocks": ["82,181"]},
+    "kriu": {"ident": "RIU", "terrain_blocks": ["83,182"]},
+    "ksac": {"ident": "SAC", "terrain_blocks": ["83,182"]},
+    "ksck": {"ident": "SCK", "terrain_blocks": ["83,181"]},
+    "ksjc": {"ident": "SJC", "terrain_blocks": ["82,181"]},
+    "ksns": {"ident": "SNS", "terrain_blocks": ["82,180", "83,180"]},
+    "ksts": {"ident": "STS", "terrain_blocks": ["81,182"]},
+    "ksuu": {"ident": "SUU", "terrain_blocks": ["82,182"]},
+    "ktcy": {"ident": "TCY", "terrain_blocks": ["83,181"]},
+    "kvcb": {"ident": "VCB", "terrain_blocks": ["82,182"]},
+    "kwvi": {"ident": "WVI", "terrain_blocks": ["82,180"]},
 }
 
 def surveyed(airport):

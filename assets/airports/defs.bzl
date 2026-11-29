@@ -2,11 +2,13 @@
 
 load("//landmark:defs.bzl", "aerodrome", "airport", "faa_airport", "osm_extract")
 
-def airport_landmark(name, ident, lidar, survey, taxiway_width_ft = "", beacon_obstacle = ""):
+def airport_landmark(name, ident, lidar, survey, terrain_blocks, taxiway_width_ft = "", beacon_obstacle = ""):
     """An airport as a landmark.
 
     Its pavement and paint are meshes laid on the `bay_area` terrain,
-    drawn with its landmark (landmark/src/paving.rs)."""
+    drawn with its landmark (landmark/src/paving.rs), on its
+    `terrain_blocks` alone, `<x>,<y>` of level 8: what the steps that lay
+    it read, so that another airport's carve lays it again not."""
     osm_extract(name = name + "_map")
     faa_airport(name = name + "_record", src = "@faa_nasr//:apt", ident = ident)
     airport(
@@ -64,7 +66,7 @@ _record_airport = rule(
     },
 )
 
-def record_only_airport(name, ident):
+def record_only_airport(name, ident, terrain_blocks):
     """An airport drawn from its record alone, where there is no survey of
     it: its paved runways as published, their paint by the FAA's rules,
     the lights the record names, laid on the `bay_area` terrain as a
@@ -80,6 +82,7 @@ def record_only_airport(name, ident):
         name = name,
         airport = ":" + name + "_airport",
         terrain = "//assets/terrain:bay_area",
+        terrain_blocks = terrain_blocks,
         leaf_level = 13,
         visibility = ["//visibility:public"],
     )
@@ -98,7 +101,7 @@ def drawn_airports(airports):
         if "lidar" in airport:
             airport_landmark(name = name, **airport)
         else:
-            record_only_airport(name = name, ident = airport["ident"])
+            record_only_airport(name = name, ident = airport["ident"], terrain_blocks = airport["terrain_blocks"])
 
 def _airport_index_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".json")

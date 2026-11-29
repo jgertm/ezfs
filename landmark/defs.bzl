@@ -559,7 +559,8 @@ with what it rests on; and `entry`, `<name>.landmark.json`, for
 def _aerodrome_impl(ctx):
     name = ctx.label.name
     plan = ctx.actions.declare_file(name + ".plan.json")
-    entry = ctx.actions.declare_file(name + ".landmark.json")
+    # The entry as modelled, without the pavement where it is laid after.
+    entry = ctx.actions.declare_file(name + ("_levels/models.json" if ctx.attr.terrain else ".landmark.json"))
     pavement = ctx.actions.declare_file(name + ".pavement.json")
     lights = ctx.actions.declare_file(name + ".lights.json")
     runways = ctx.actions.declare_file(name + ".runways.json")
@@ -576,21 +577,69 @@ def _aerodrome_impl(ctx):
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
     args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
-    pavings = []
-    if ctx.attr.terrain:
-        pavings = [ctx.actions.declare_file("%s.%d.pav" % (name, n)) for n in range(len(ctx.attr.tolerances))]
-        args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
-        args.add("--leaf-level", ctx.attr.leaf_level)
-        args.add_joined("--pavement-out", pavings, join_with = ",")
-        args.add_joined("--pavement-path", [paving.short_path for paving in pavings], join_with = ",")
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [ctx.file.airport] + ctx.files.terrain,
-        outputs = [plan, entry, pavement, lights, runways] + meshes + pavings,
+        inputs = [ctx.file.airport],
+        outputs = [plan, entry, pavement, lights, runways] + meshes,
         mnemonic = "Aerodrome",
         progress_message = "Making %{label}",
     )
+    pavings = []
+    if ctx.attr.terrain:
+        # Each level of the pavement laid by a step of its own, on the
+        # blocks of terrain it lies on alone, and cached apart; then the
+        # files made of them and the entry with them (`pave-join`).
+        terrain = [
+            block
+            for block in ctx.files.terrain
+            if not ctx.attr.terrain_blocks or [b for b in ctx.attr.terrain_blocks if block.basename.endswith("_" + b.replace(",", "_"))]
+        ]
+        if not terrain:
+            fail("no block of %s is among terrain_blocks %s" % (ctx.attr.terrain.label, ctx.attr.terrain_blocks))
+        laid, same = [], []
+        for n in range(len(ctx.attr.tolerances)):
+            level = ctx.actions.declare_file("%s_levels/%d.pav" % (name, n))
+            finer = ctx.actions.declare_file("%s_levels/%d.same" % (name, n))
+            level_args = ctx.actions.args()
+            level_args.add("pave-level")
+            level_args.add("--pavement", pavement)
+            level_args.add_joined("--terrain", terrain, join_with = ",", expand_directories = False)
+            level_args.add("--leaf-level", ctx.attr.leaf_level)
+            level_args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+            level_args.add("--level", n)
+            level_args.add("--out", level)
+            level_args.add("--same", finer)
+            ctx.actions.run(
+                executable = ctx.executable._modeller,
+                arguments = [level_args],
+                inputs = [pavement] + terrain,
+                outputs = [level, finer],
+                execution_requirements = {"cpu:8": ""},
+                mnemonic = "PaveLevel",
+                progress_message = "Laying level %d of the pavement of %%{label}" % n,
+            )
+            laid.append(level)
+            same.append(finer)
+        pavings = [ctx.actions.declare_file("%s.%d.pav" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+        laid_entry = ctx.actions.declare_file(name + ".landmark.json")
+        join = ctx.actions.args()
+        join.add("pave-join")
+        join.add("--entry", entry)
+        join.add_joined("--laid", laid, join_with = ",")
+        join.add_joined("--same", same, join_with = ",")
+        join.add("--out", laid_entry)
+        join.add_joined("--pavement-out", pavings, join_with = ",")
+        join.add_joined("--pavement-path", [paving.short_path for paving in pavings], join_with = ",")
+        ctx.actions.run(
+            executable = ctx.executable._modeller,
+            arguments = [join],
+            inputs = [entry] + laid + same,
+            outputs = [laid_entry] + pavings,
+            mnemonic = "PaveJoin",
+            progress_message = "Writing the pavement of %{label}",
+        )
+        entry = laid_entry
     ownership = _ownership(ctx, plan, "airport")
     return [
         DefaultInfo(files = depset(meshes + pavings + [runways, lights])),
@@ -618,6 +667,7 @@ which `road_tiles` cuts into the tiles of roads, where the terrain's shader draw
             doc = "How far each level of detail may be from the finest, m, finest first.",
         ),
         "terrain": attr.label(doc = "The terrain set (`terrain_tiles`) the page draws the airport on: its pavement is laid on its finest ground, `<name>.<level>.pav` (landmark/src/paving.rs)."),
+        "terrain_blocks": attr.string_list(doc = "The blocks of `terrain` the pavement lies on, `<x>,<y>`: what its steps read of it, so that a change to another block lays it again not. All of them if none are given."),
         "leaf_level": attr.int(doc = "The terrain set's finest level."),
         "_modeller": attr.label(default = "//modeller:modeller_airports", executable = True, cfg = "exec"),
     },

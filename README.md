@@ -5058,6 +5058,15 @@ lays them on the ground:
   and 77,394 of paint. Palo Alto's at 25.6 m leaves out the taxiways, a
   fifth of the pavement. A taxiway is in every level whatever the map
   says of its width: the levels follow the surveyed pavement.
+- *Laid a level at a time.* Each level is a build step of its own
+  (`modeller pave-level`, `landmark_paving::pave_level`), which reads
+  the airport's pavement and the blocks of terrain it lies on alone
+  (`terrain_blocks`); a last step decides which levels share a file and
+  writes the files and the entry (`modeller pave-join`), the same files
+  to the byte as laying every level in one step made. At San Francisco
+  the levels take 12, 15, 12, 9 and 4 s, the last step 8, the airport's
+  models 7: another airport's survey or carve, or a change to the
+  description that leaves the pavement as it is, lays none of it again.
 - *Chunks.* A level is cut into chunks of 64 by 64 cells of the finest
   tiles (`BLOCK`, `landmark/src/paving_file.rs`), about 600 m at San
   Francisco, the same blocks at every level, and the page draws each

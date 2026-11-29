@@ -200,6 +200,55 @@ enum Command {
         out: PathBuf,
     },
     #[cfg(tool_airports)]
+    /// Lays one level of a pavement on the ground the page draws
+    /// (`landmark_paving::pave_level`): a build step of its own, so that
+    /// the levels are laid apart and cached apart, and `pave-join` makes
+    /// the files of them.
+    PaveLevel {
+        /// What it lays on the ground: `landmark::pavement`.
+        #[arg(long)]
+        pavement: PathBuf,
+        /// The block directories of the terrain the pavement lies on, and
+        /// the set's finest level.
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        #[arg(long)]
+        leaf_level: u8,
+        /// Every level's tolerance, finest first, and which level this is.
+        #[arg(long, value_delimiter = ',', required = true)]
+        tolerances: Vec<f64>,
+        #[arg(long)]
+        level: usize,
+        /// The level as laid, and whether it is the finer level itself.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        same: PathBuf,
+    },
+    #[cfg(tool_airports)]
+    /// The files of a pavement's levels, each laid by `pave-level`, and
+    /// the landmark's entry with them: where a level is the finer level
+    /// itself, the finer level's file is its mesh, and the two share a
+    /// file, as `lay` makes them in one step.
+    PaveJoin {
+        /// The landmark's entry, as its generator wrote it.
+        #[arg(long)]
+        entry: PathBuf,
+        /// Each level's `--out` and `--same` from `pave-level`.
+        #[arg(long, value_delimiter = ',', required = true)]
+        laid: Vec<PathBuf>,
+        #[arg(long, value_delimiter = ',', required = true)]
+        same: Vec<PathBuf>,
+        /// Where to write the entry with the pavement, each level's file,
+        /// and where each will be served.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, value_delimiter = ',', required = true)]
+        pavement_out: Vec<PathBuf>,
+        #[arg(long, value_delimiter = ',', required = true)]
+        pavement_path: Vec<String>,
+    },
+    #[cfg(tool_airports)]
     /// Lays a landmark's pavement and paint on the ground the page draws
     /// (`landmark_paving`), and adds them to its entry, a file to each
     /// of its levels: what a port's yard or a pier lays down.
@@ -569,6 +618,70 @@ fn run(command: Command) -> Result<(), String> {
                 .collect::<Result<Vec<_>, String>>()?;
             let attribution = vec![landmark::osm::ATTRIBUTION.to_string(), building::tile::MICROSOFT.to_string()];
             write(&out, &buildings::root(blocks, &dir, block_level, attribution))
+        }
+        #[cfg(tool_airports)]
+        Command::PaveLevel { pavement, terrain, leaf_level, tolerances, level, out, same } => {
+            let paved = landmark::pavement::Pavement::from_json(&read(&pavement)?)?;
+            let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf_level)?;
+            let (paving, is_finer) = landmark_paving::pave_level(&paved, &ground, &tolerances, level)?;
+            laps::lap("the level laid");
+            fs::write(&out, paving.encode()).map_err(|e| format!("{}: {e}", out.display()))?;
+            fs::write(&same, if is_finer { "true\n" } else { "false\n" }).map_err(|e| format!("{}: {e}", same.display()))?;
+            laps::lap("the level written");
+            Ok(())
+        }
+        #[cfg(tool_airports)]
+        Command::PaveJoin { entry, laid, same, out, pavement_out, pavement_path } => {
+            let mut entry: Entry = serde_json::from_str(&read(&entry)?).map_err(|e| format!("{}: {e}", entry.display()))?;
+            let n = entry.levels.len();
+            if [laid.len(), same.len(), pavement_out.len(), pavement_path.len()].iter().any(|&l| l != n) {
+                return Err(format!("{n} levels: as many --laid, --same, --pavement-out and --pavement-path"));
+            }
+            let bytes = |path: &PathBuf| fs::read(path).map_err(|e| format!("{}: {e}", path.display()));
+            let is_finer: Vec<bool> = same.iter().map(|p| read(p).map(|t| t.trim() == "true")).collect::<Result<_, _>>()?;
+            // Each level's file: its own, or, where the next level is
+            // this one itself, the next level's mesh with this level's
+            // tolerance (`pave_with`), deflated anew on a thread of its own.
+            let files: Vec<Vec<u8>> = std::thread::scope(|scope| {
+                let made: Vec<_> = (0..n)
+                    .map(|k| {
+                        let (laid, tolerance, finer) = (&laid, entry.levels[k].tolerance, k + 1 < n && is_finer[k + 1]);
+                        scope.spawn(move || -> Result<Vec<u8>, String> {
+                            if !finer {
+                                return bytes(&laid[k]);
+                            }
+                            let next = landmark_paving::Paving::decode(&bytes(&laid[k + 1])?)?;
+                            Ok(landmark_paving::Paving { tolerance, ..next }.encode())
+                        })
+                    })
+                    .collect();
+                made.into_iter().map(|h| h.join().expect("a level's file")).collect::<Result<_, _>>()
+            })?;
+            laps::lap("the levels' files");
+            let pavings: Vec<landmark_paving::Paving> = files.iter().map(|f| landmark_paving::Paving::decode(f)).collect::<Result<_, _>>()?;
+            let mut written: Vec<Option<index::Paved>> = Vec::new();
+            for (k, ((paving, file), (to, path))) in pavings.iter().zip(&files).zip(pavement_out.iter().zip(pavement_path)).enumerate() {
+                fs::write(to, file).map_err(|e| format!("{}: {e}", to.display()))?;
+                // As `lay`: a level whose mesh is the finer one's names the
+                // finer one's file.
+                if let Some(finer) = k.checked_sub(1).filter(|&m| pavings[m].chunks == paving.chunks && pavings[m].error == paving.error) {
+                    eprintln!("pavement at {} m: the same as at {} m, which it shares", paving.tolerance, pavings[finer].tolerance);
+                    written.push(written[finer].clone());
+                    continue;
+                }
+                eprintln!("pavement at {} m: {} triangles in {} chunks, {:.3} m above the finest ground at most, {} bytes", paving.tolerance, paving.triangles(), paving.chunks.len(), paving.error, file.len());
+                written.push(Some(index::Paved {
+                    path,
+                    bytes: file.len() as u64,
+                    inflated: paving.inflated_size() as u64,
+                    digest: index::digest(file),
+                    triangles: paving.triangles() as u64,
+                }));
+            }
+            for (level, paving) in entry.levels.iter_mut().zip(written) {
+                level.pavement = paving;
+            }
+            write(&out, &entry)
         }
         #[cfg(tool_airports)]
         Command::Pave { entry, pavement, terrain, leaf_level, out, pavement_out, pavement_path } => {
