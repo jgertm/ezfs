@@ -5186,16 +5186,21 @@ was 66 MB for the four blocks of then that are 26.9 MB in the second and
 less in this, whose children and origins are 7% smaller.
 
 **The build** (`building/defs.bzl`): one read of the map for every block,
-each of Microsoft's files once, then each block's heights and its tiles,
-each block's two on four threads with four cores declared to Bazel
-(`threads`), so that the blocks share the machine and do not each take
-it. Uncached, on 40 cores, 2026-11-29: 134 s, at most 84 threads running
-and 43 at the median. With every action's pool on every core it was 151
-s with 425 threads running at the median, with one thread an action 204
-s, the largest block alone on the critical path. The tiles of San José's
-block take 33 s alone, most of it closing blocks of houses at level 14
-(`shape::merge`, its distances `shape::within`, made 2.7 times faster
-without changing a byte). Written as directories, the region's 208,000
+each of Microsoft's files once, then each block's heights, its tiles a
+quarter at a time (levels 11 to 16 of each level-11 quarter, an action
+each), and the block's own tile from its quarters' blocks of buildings
+(`buildings-top`), the same bytes as the block made whole. Each action
+runs on four threads with four cores declared to Bazel (`threads`), so
+that the blocks share the machine and do not each take it. Uncached, on
+40 cores, 2026-11-29, with the blocks whole: 134 s, at most 84 threads
+running and 43 at the median; with every action's pool on every core
+151 s with 425 threads running at the median, with one thread an action
+204 s, the largest block alone on the critical path. Cut into quarters,
+the densest blocks' tiles (San José's and San Francisco's, 70 and 55 s
+in a loaded suite whole) are four actions of 20 to 32 s. Most of a
+quarter's time is closing blocks of houses at level 14 (`shape::merge`,
+its distances `shape::within`, made 2.7 times faster without changing a
+byte). Written as directories, the region's 208,000
 files took Bazel 1,829 s of uploads to its caches, summed over its
 threads; as tars, 43 s.
 

@@ -148,7 +148,7 @@ pub fn individuals(level: u8, buildings: &[&Building], origin: DVec3) -> Vec<(Pa
 
 /// A building, or a block of them, as the blocks of the next level up
 /// are made from it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     /// `[lat, lon]`, degrees, as `Building::rings`.
     pub rings: Vec<Vec<[f64; 2]>>,

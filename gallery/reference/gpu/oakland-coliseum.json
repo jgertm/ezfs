@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2235749,
+  "triangles": 2811666,
   "draw_calls": 278,
-  "memory_mib": 301,
+  "memory_mib": 351,
   "bytes_written": 157861896,
-  "overdraw": 1.45,
-  "fragment_operations": 7917316460,
-  "shadow_triangles": 133296,
+  "overdraw": 1.436,
+  "fragment_operations": 7199259192,
+  "shadow_triangles": 167356,
   "shadow_draw_calls": 13,
   "passes": [
     {
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 1,
-      "triangles": 31086,
+      "triangles": 31410,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 40424,
+      "triangles": 74160,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 260,
-      "triangles": 2102448,
+      "triangles": 2644305,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -250,18 +250,18 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1946,
-      "texture_reads": 12,
-      "coverage": 0.01,
-      "work": 2040.0
+      "operations": 1985,
+      "texture_reads": 14,
+      "coverage": 0.244,
+      "work": 2023.0
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 1.249,
-      "work": 6358.0
+      "coverage": 1.005,
+      "work": 6658.0
     },
     {
       "name": "pavement",
@@ -290,18 +290,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1472,
-      "texture_reads": 12,
-      "coverage": 0.122,
-      "work": 1548.0
+      "operations": 1511,
+      "texture_reads": 14,
+      "coverage": 0.121,
+      "work": 1587.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1947,
-      "texture_reads": 12,
-      "coverage": 0.017,
-      "work": 2101.0
+      "operations": 1986,
+      "texture_reads": 14,
+      "coverage": 0.014,
+      "work": 2146.0
     },
     {
       "name": "lights",
@@ -338,8 +338,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.68,
-      "screen_gpu_ms": 15.01,
+      "gpu_ms": 10.2,
+      "screen_gpu_ms": 17.63,
       "screen": [
         1920,
         1080
@@ -349,8 +349,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.69,
-      "screen_gpu_ms": 14.99,
+      "gpu_ms": 10.2,
+      "screen_gpu_ms": 17.61,
       "screen": [
         1920,
         1080

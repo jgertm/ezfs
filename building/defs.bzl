@@ -117,30 +117,71 @@ def _buildings_impl(ctx):
             progress_message = "Settling the heights of the buildings of %{label} in " + block,
         )
         level, x, y = block.split(",")
-        # The block's tiles in one tar, at the paths the site serves them
-        # at: a block's tens of thousands of files are one output.
+        prefix = "{}/{}/{}_{}_{}".format(ctx.label.package, name, level, x, y)
+
+        # The block's tiles a quarter at a time, levels 11 to 16 of each:
+        # a dense block's are four actions, not one. Each tar at the
+        # paths the site serves them at.
+        quarters = []
+        for dy in [0, 1]:
+            for dx in [0, 1]:
+                quarter = "{},{},{}".format(int(level) + 1, 2 * int(x) + dx, 2 * int(y) + dy)
+                q = _block_name(quarter)
+                files = struct(
+                    out = ctx.actions.declare_file("{}/{}_{}_{}.{}.tar".format(name, level, x, y, q)),
+                    items = ctx.actions.declare_file("{}_work/{}.items.json".format(name, q)),
+                    nodes = ctx.actions.declare_file("{}_work/{}.nodes.json".format(name, q)),
+                    report = ctx.actions.declare_file("{}_work/{}.quarter.json".format(name, q)),
+                )
+                args = ctx.actions.args()
+                args.add("buildings")
+                args.add("--block", block)
+                args.add("--quarter", quarter)
+                args.add("--buildings", settled)
+                args.add("--out", files.out)
+                args.add("--prefix", prefix)
+                args.add("--items", files.items)
+                args.add("--nodes", files.nodes)
+                args.add("--report", files.report)
+                args.add("--roads-report", ctx.file.roads_report)
+                ctx.actions.run(
+                    executable = ctx.executable._modeller,
+                    arguments = [args],
+                    inputs = [settled, ctx.file.roads_report],
+                    outputs = [files.out, files.items, files.nodes, files.report],
+                    env = env,
+                    resource_set = cores,
+                    mnemonic = "BuildingTiles",
+                    progress_message = "Making the tiles of the buildings of %{label} in " + quarter,
+                )
+                quarters.append(files)
+
+        # The block's own tile, from its quarters'.
         out = ctx.actions.declare_file("{}/{}_{}_{}.tar".format(name, level, x, y))
         node = ctx.actions.declare_file("{}_work/{}.nodes.json".format(name, b))
         made = ctx.actions.declare_file("{}_work/{}.tiles.json".format(name, b))
         args = ctx.actions.args()
-        args.add("buildings")
+        args.add("buildings-top")
         args.add("--block", block)
         args.add("--buildings", settled)
+        for files in quarters:
+            args.add("--items", files.items)
+            args.add("--quarter-nodes", files.nodes)
+            args.add("--quarter-report", files.report)
         args.add("--out", out)
-        args.add("--prefix", "{}/{}/{}_{}_{}".format(ctx.label.package, name, level, x, y))
+        args.add("--prefix", prefix)
         args.add("--nodes", node)
         args.add("--report", made)
         args.add("--roads-report", ctx.file.roads_report)
         ctx.actions.run(
             executable = ctx.executable._modeller,
             arguments = [args],
-            inputs = [settled, ctx.file.roads_report],
+            inputs = [settled, ctx.file.roads_report] + [f for q in quarters for f in [q.items, q.nodes, q.report]],
             outputs = [out, node, made],
-            env = env,
-            resource_set = cores,
-            mnemonic = "BuildingTiles",
-            progress_message = "Making the tiles of the buildings of %{label} in " + block,
+            mnemonic = "BuildingTop",
+            progress_message = "Making the tile of the buildings of %{label} of " + block,
         )
+        dirs += [q.out for q in quarters]
         dirs.append(out)
         settled_all.append(settled)
         nodes.append(node)

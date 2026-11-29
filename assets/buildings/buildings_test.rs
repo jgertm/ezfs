@@ -337,36 +337,81 @@ fn reports(kind: &str) -> Vec<serde_json::Value> {
 #[test]
 fn the_tree_is_whole_and_within_its_budget() {
     let root = Root::from_json(&fs::read_to_string("assets/buildings/buildings.json").unwrap()).unwrap();
-    // Every tile, by its path, from the blocks' tars.
-    let mut tiles: HashMap<String, Vec<u8>> = HashMap::new();
-    for entry in fs::read_dir(&root.dir).unwrap() {
-        let path = entry.unwrap().path();
+    // Every tile, by its path, from the blocks' tars, read on the
+    // test's threads (its tag's eight).
+    const THREADS: usize = 8;
+    let tars: Vec<PathBuf> = fs::read_dir(&root.dir).unwrap().map(|e| e.unwrap().path()).collect();
+    for path in &tars {
         assert_eq!(path.extension().and_then(|e| e.to_str()), Some("tar"), "{}: not a block's tar", path.display());
-        let mut archive = tar::Archive::new(fs::File::open(&path).unwrap());
-        for file in archive.entries().unwrap() {
-            let mut file = file.unwrap();
-            let name = file.path().unwrap().to_string_lossy().into_owned();
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut file, &mut bytes).unwrap();
-            assert!(tiles.insert(name.clone(), bytes).is_none(), "{name} twice");
-        }
+    }
+    let read: Vec<Vec<(String, Vec<u8>)>> = std::thread::scope(|scope| {
+        let shares: Vec<_> = tars
+            .chunks(tars.len().div_ceil(THREADS))
+            .map(|share| {
+                scope.spawn(move || {
+                    let mut out = Vec::new();
+                    for path in share {
+                        let mut archive = tar::Archive::new(fs::File::open(path).unwrap());
+                        for file in archive.entries().unwrap() {
+                            let mut file = file.unwrap();
+                            let name = file.path().unwrap().to_string_lossy().into_owned();
+                            let mut bytes = Vec::new();
+                            std::io::Read::read_to_end(&mut file, &mut bytes).unwrap();
+                            out.push((name, bytes));
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        shares.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut tiles: HashMap<String, Vec<u8>> = HashMap::new();
+    for (name, bytes) in read.into_iter().flatten() {
+        assert!(tiles.insert(name.clone(), bytes).is_none(), "{name} twice");
     }
     // A root for every block with a building.
     assert_eq!(root.roots.len(), reports("tiles").iter().filter(|r| r["buildings"].as_u64().unwrap() > 0).count());
-    // Each tile read with its parent, as the page reads it.
-    let mut stack: Vec<(landmark::bridges::Node, Option<std::rc::Rc<Tile>>)> = root.roots.iter().map(|n| (n.clone(), None)).collect();
+    // Each tile read with its parent, as the page reads it: each root's
+    // tree on a thread, the roots shared out.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let walked: Vec<(Vec<String>, u64, u64)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..THREADS)
+            .map(|_| {
+                scope.spawn(|| {
+                    let (mut seen, mut bytes, mut largest) = (Vec::new(), 0u64, 0u64);
+                    loop {
+                        let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(first) = root.roots.get(n) else { break };
+                        let mut stack: Vec<(landmark::bridges::Node, Option<std::rc::Rc<Tile>>)> = vec![(first.clone(), None)];
+                        while let Some((node, parent)) = stack.pop() {
+                            let path = root.path(node.id());
+                            let file = tiles.get(&path).unwrap_or_else(|| panic!("{path}: in no block's tar"));
+                            assert_eq!(landmark::index::digest(file), node.digest, "{path}");
+                            let tile = std::rc::Rc::new(Tile::decode(file, node.id(), parent.as_deref()).unwrap_or_else(|e| panic!("{path}: {e}")));
+                            assert_eq!(tile.id, node.id());
+                            bytes += file.len() as u64;
+                            largest = largest.max(file.len() as u64);
+                            stack.extend(tile.children.iter().map(|c| (c.clone(), Some(tile.clone()))));
+                            seen.push(path);
+                        }
+                    }
+                    (seen, bytes, largest)
+                })
+            })
+            .collect();
+        workers.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let (mut files, mut bytes, mut largest) = (0, 0u64, 0u64);
-    while let Some((node, parent)) = stack.pop() {
-        let path = root.path(node.id());
-        let file = tiles.remove(&path).unwrap_or_else(|| panic!("{path}: in no block's tar"));
-        assert_eq!(landmark::index::digest(&file), node.digest, "{path}");
-        let tile = std::rc::Rc::new(Tile::decode(&file, node.id(), parent.as_deref()).unwrap_or_else(|e| panic!("{path}: {e}")));
-        assert_eq!(tile.id, node.id());
-        files += 1;
-        bytes += file.len() as u64;
-        largest = largest.max(file.len() as u64);
-        stack.extend(tile.children.iter().map(|c| (c.clone(), Some(tile.clone()))));
+    let mut named = std::collections::HashSet::new();
+    for (seen, b, l) in walked {
+        files += seen.len();
+        bytes += b;
+        largest = largest.max(l);
+        named.extend(seen);
     }
+    assert_eq!(named.len(), files, "a tile named twice");
+    tiles.retain(|path, _| !named.contains(path));
     eprintln!("{files} tiles, {bytes} bytes, the largest {largest}");
     assert!(tiles.is_empty(), "{} tiles in the tars that no tile names", tiles.len());
     assert!(largest < 300_000, "a tile of {largest} bytes");

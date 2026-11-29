@@ -250,10 +250,10 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1946,
-      "texture_reads": 12,
+      "operations": 1985,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1490.0
+      "work": 1529.0
     },
     {
       "name": "terrain",
@@ -290,18 +290,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1472,
-      "texture_reads": 12,
+      "operations": 1511,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1129.0
+      "work": 1168.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1947,
-      "texture_reads": 12,
+      "operations": 1986,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1491.0
+      "work": 1530.0
     },
     {
       "name": "lights",

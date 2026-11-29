@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2147927,
+  "triangles": 2247039,
   "draw_calls": 286,
-  "memory_mib": 302,
+  "memory_mib": 311,
   "bytes_written": 157861896,
-  "overdraw": 1.234,
-  "fragment_operations": 16129300536,
+  "overdraw": 1.238,
+  "fragment_operations": 16120149970,
   "shadow_triangles": 96,
   "shadow_draw_calls": 2,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 279,
-      "triangles": 2147826,
+      "triangles": 2246938,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -250,18 +250,18 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 1946,
-      "texture_reads": 12,
-      "coverage": 0.003,
-      "work": 2009.0
+      "operations": 1985,
+      "texture_reads": 14,
+      "coverage": 0.014,
+      "work": 2079.0
     },
     {
       "name": "terrain",
       "pass": "scene",
       "operations": 3969,
       "texture_reads": 25,
-      "coverage": 1.0,
-      "work": 17057.0
+      "coverage": 0.993,
+      "work": 17144.0
     },
     {
       "name": "pavement",
@@ -290,18 +290,18 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 1472,
-      "texture_reads": 12,
+      "operations": 1511,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1129.0
+      "work": 1168.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 1947,
-      "texture_reads": 12,
+      "operations": 1986,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1491.0
+      "work": 1530.0
     },
     {
       "name": "lights",
@@ -338,8 +338,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 10.51,
-      "screen_gpu_ms": 18.17,
+      "gpu_ms": 10.8,
+      "screen_gpu_ms": 18.67,
       "screen": [
         1920,
         1080
@@ -349,8 +349,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 10.52,
-      "screen_gpu_ms": 18.15,
+      "gpu_ms": 10.81,
+      "screen_gpu_ms": 18.65,
       "screen": [
         1920,
         1080

@@ -124,6 +124,15 @@ enum Command {
         /// The block, `level,x,y`.
         #[arg(long)]
         block: String,
+        /// The quarter of it whose tiles to make, `level,x,y`, of the
+        /// level below the block's: a block's tiles are made a quarter
+        /// at a time, its own tile from theirs (`buildings-top`).
+        #[arg(long)]
+        quarter: String,
+        /// Where to write the blocks of buildings the quarter's tile
+        /// holds, JSON, for the block's tile to be made from.
+        #[arg(long)]
+        items: PathBuf,
         /// Its buildings, from `surveyor building-heights`.
         #[arg(long)]
         buildings: PathBuf,
@@ -142,6 +151,35 @@ enum Command {
         report: PathBuf,
         /// The roads' report (`paver`): the lumens a unit of the land's
         /// weight of light comes to, which the windows send out.
+        #[arg(long)]
+        roads_report: PathBuf,
+    },
+    #[cfg(tool_buildings)]
+    /// A block's own tile, from its quarters' (`buildings`).
+    BuildingsTop {
+        /// The block, `level,x,y`.
+        #[arg(long)]
+        block: String,
+        /// Its buildings, from `surveyor building-heights`.
+        #[arg(long)]
+        buildings: PathBuf,
+        /// Each quarter's `--items`, `--nodes` and `--report`.
+        #[arg(long)]
+        items: Vec<PathBuf>,
+        #[arg(long)]
+        quarter_nodes: Vec<PathBuf>,
+        #[arg(long)]
+        quarter_report: Vec<PathBuf>,
+        /// The block's tile's tar, and its path's prefix, as `buildings`.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        prefix: String,
+        /// The nodes of the block's tile, and the block's report.
+        #[arg(long)]
+        nodes: PathBuf,
+        #[arg(long)]
+        report: PathBuf,
         #[arg(long)]
         roads_report: PathBuf,
     },
@@ -439,38 +477,65 @@ fn run(command: Command) -> Result<(), String> {
             )
         }
         #[cfg(tool_buildings)]
-        Command::Buildings { block, buildings: path, out, prefix, nodes, report, roads_report } => {
-            let roads: serde_json::Value = serde_json::from_str(&read(&roads_report)?).map_err(|e| format!("{}: {e}", roads_report.display()))?;
-            let per_weight = roads["light"]["per_weight"].as_f64().ok_or(format!("{}: no light.per_weight", roads_report.display()))?;
-            let numbers: Vec<u32> = block.split(',').map(|p| p.trim().parse::<u32>().map_err(|_| format!("{block}: not level,x,y"))).collect::<Result<_, _>>()?;
-            let &[level, x, y] = numbers.as_slice() else { return Err(format!("{block}: not level,x,y")) };
-            let block = terrain::TileId { level: level as u8, x, y };
-            let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let list = building::record::decode_buildings(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-            laps::lap("buildings: read");
-            // The land's light of the block's buildings (the paver's rule,
-            // by footprint), against what their lit windows send out at
-            // their kinds' luminances: what those luminances are scaled by
-            // so that the block's windows send out what the ground leaves
-            // out for them. README, "Buildings", "At night".
-            let shape = |b: &building::Building| {
-                let plane = building::shape::Plane::new(b.rings[0][0]);
-                let flat: Vec<Vec<[f64; 2]>> = b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
-                let perimeter: f64 = flat.iter().map(|r| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>()).sum();
-                (building::shape::area(&flat), perimeter)
-            };
-            let (mut grid, mut windows) = (0.0, 0.0);
-            for b in &list {
-                let (area, perimeter) = shape(b);
-                grid += per_weight * building::rules::light_weight(b.kind) as f64 * area;
-                windows += building::rules::window_lumens(b.kind, perimeter, b.height);
+        Command::Buildings { block, quarter, items, buildings: path, out, prefix, nodes, report, roads_report } => {
+            let (block, list, window_scale) = block_buildings(&block, &path, &roads_report)?;
+            let quarter = tile_id(&quarter)?;
+            if quarter.level != block.level + 1 || quarter.ancestor(block.level) != block {
+                return Err(format!("{quarter:?} is not a quarter of {block:?}"));
             }
-            let window_scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
-            eprintln!("modeller buildings: {:.0} lm of the land's light for the block's buildings, {:.0} lm out of their windows at their kinds' luminances: scaled by {window_scale:.3}", grid, windows);
-            let (files, roots, made) = buildings::run(block, &list, window_scale)?;
+            let mine: Vec<building::Building> = list.into_iter().filter(|b| buildings::leaf(b).ancestor(quarter.level) == quarter).collect();
+            let made = buildings::run(quarter, &mine, window_scale)?;
+            write_tar(&out, &prefix, &made.files)?;
+            write(&items, &made.items)?;
+            write(&nodes, &made.roots)?;
+            write(&report, &made.report)
+        }
+        #[cfg(tool_buildings)]
+        Command::BuildingsTop { block, buildings: path, items, quarter_nodes, quarter_report, out, prefix, nodes, report, roads_report } => {
+            let (block, list, window_scale) = block_buildings(&block, &path, &roads_report)?;
+            let json = |path: &PathBuf| -> Result<serde_json::Value, String> { serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display())) };
+            let (mut held, mut below, mut reports) = (std::collections::HashMap::new(), std::collections::HashMap::new(), Vec::new());
+            for ((items, nodes), report) in items.iter().zip(&quarter_nodes).zip(&quarter_report) {
+                let report: buildings::Report = serde_json::from_value(json(report)?).map_err(|e| format!("{}: {e}", report.display()))?;
+                let quarter = terrain::TileId { level: report.block[0] as u8, x: report.block[1], y: report.block[2] };
+                let found: Vec<building::lod::Item> = serde_json::from_value(json(items)?).map_err(|e| format!("{}: {e}", items.display()))?;
+                held.insert(quarter, found);
+                let roots: Vec<landmark::bridges::Node> = serde_json::from_value(json(nodes)?).map_err(|e| format!("{}: {e}", nodes.display()))?;
+                for node in roots {
+                    below.insert(node.id(), node);
+                }
+                reports.push(report);
+            }
+            if reports.len() != 4 {
+                return Err(format!("{} quarters' reports, not four", reports.len()));
+            }
+            let made = buildings::top(block, &list, &held, &below, window_scale)?;
+            // The block's report: its quarters' levels added up, and its own.
+            let mut levels: Vec<building::tile::LevelReport> = Vec::new();
+            for level in reports.iter().flat_map(|r| r.levels.iter()) {
+                match levels.iter_mut().find(|l| l.level == level.level) {
+                    Some(l) => {
+                        l.tiles += level.tiles;
+                        l.parts += level.parts;
+                        l.inherited += level.inherited;
+                        l.triangles += level.triangles;
+                        l.bytes += level.bytes;
+                        l.largest = l.largest.max(level.largest);
+                    }
+                    None => levels.push(level.clone()),
+                }
+            }
+            let (files, roots) = match made {
+                Some((files, node, level)) => {
+                    levels.push(level);
+                    (files, vec![node])
+                }
+                None => (Vec::new(), Vec::new()),
+            };
+            levels.sort_by_key(|l| l.level);
             write_tar(&out, &prefix, &files)?;
             write(&nodes, &roots)?;
-            write(&report, &made)
+            write(&report, &buildings::Report { block: [block.level as u32, block.x, block.y], buildings: list.len(), window_scale, levels })
         }
         #[cfg(tool_buildings)]
         Command::BuildingsRoot { nodes, dir, block_level, out } => {
@@ -576,5 +641,42 @@ fn write_tar(out: &std::path::Path, prefix: &str, files: &[(String, Vec<u8>)]) -
     }
     tar.into_inner().map_err(describe)?.into_inner().map_err(|e| describe(e.into_error()))?;
     Ok(())
+}
+
+#[cfg(tool_buildings)]
+fn tile_id(text: &str) -> Result<terrain::TileId, String> {
+    let numbers: Vec<u32> = text.split(',').map(|p| p.trim().parse::<u32>().map_err(|_| format!("{text}: not level,x,y"))).collect::<Result<_, _>>()?;
+    let &[level, x, y] = numbers.as_slice() else { return Err(format!("{text}: not level,x,y")) };
+    Ok(terrain::TileId { level: level as u8, x, y })
+}
+
+/// A block, its buildings, and what its lit windows' luminances are
+/// scaled by: the land's light of the block's buildings (the paver's
+/// rule, by footprint), against what their lit windows send out at their
+/// kinds' luminances, so that the block's windows send out what the
+/// ground leaves out for them. README, "Buildings", "At night".
+#[cfg(tool_buildings)]
+fn block_buildings(block: &str, path: &PathBuf, roads_report: &PathBuf) -> Result<(terrain::TileId, Vec<building::Building>, f32), String> {
+    let roads: serde_json::Value = serde_json::from_str(&read(roads_report)?).map_err(|e| format!("{}: {e}", roads_report.display()))?;
+    let per_weight = roads["light"]["per_weight"].as_f64().ok_or(format!("{}: no light.per_weight", roads_report.display()))?;
+    let block = tile_id(block)?;
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let list = building::record::decode_buildings(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    laps::lap("buildings: read");
+    let shape = |b: &building::Building| {
+        let plane = building::shape::Plane::new(b.rings[0][0]);
+        let flat: Vec<Vec<[f64; 2]>> = b.rings.iter().map(|r| r.iter().map(|&p| plane.to_plane(p)).collect()).collect();
+        let perimeter: f64 = flat.iter().map(|r| (0..r.len()).map(|i| { let (a, c) = (r[i], r[(i + 1) % r.len()]); (c[0] - a[0]).hypot(c[1] - a[1]) }).sum::<f64>()).sum();
+        (building::shape::area(&flat), perimeter)
+    };
+    let (mut grid, mut windows) = (0.0, 0.0);
+    for b in &list {
+        let (area, perimeter) = shape(b);
+        grid += per_weight * building::rules::light_weight(b.kind) as f64 * area;
+        windows += building::rules::window_lumens(b.kind, perimeter, b.height);
+    }
+    let window_scale = if windows > 0.0 { (grid / windows) as f32 } else { 0.0 };
+    eprintln!("modeller buildings: {grid:.0} lm of the land's light for the block's buildings, {windows:.0} lm out of their windows at their kinds' luminances: scaled by {window_scale:.3}");
+    Ok((block, list, window_scale))
 }
 
