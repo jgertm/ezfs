@@ -2344,6 +2344,27 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **The college and soccer fields.** The regional terrain still includes
+  the banks around recessed fields. Until the terrain is cut, the drawn turf
+  clears the highest terrain cell touching the field opening (the track at
+  Kezar). The uncut banks can also intersect the lower stands. The table gives metres. The last three columns compare terrain
+  and lidar *within the mapped playing field*.
+
+  | Venue | Drawn turf above lidar | Minimum terrain minus turf | Median | Maximum |
+  |---|---:|---:|---:|---:|
+  | Stanford | 5.11 | −0.08 | +0.01 | +0.26 |
+  | California Memorial | 5.22 | −4.87 | +0.04 | +0.53 |
+  | PayPal Park | 1.31 | −1.50 | 0.00 | +0.77 |
+  | CEFCU | 4.36 | −0.07 | +0.03 | +2.13 |
+  | Kezar | 3.61 | −2.98 | −0.04 | +0.07 |
+
+  The venues show empty stands. Event floodlights, team lettering, screens
+  in use and individual seats are omitted. SAP Center has a continuous
+  metal facade without the separate glazed entrance structures. At CEFCU
+  the Spartan Athletics Center opened after the lidar flight. Its footprint
+  is mapped, its 9.4 m facade height is estimated from the university
+  photograph, and its plaza is assumed level with the surveyed rear access
+  road. The model omits the window bays and ramp.
 - **Oakland Coliseum.** The August 2025 survey shows a soccer pitch. The
   two goals determine its length and bearing. Its width comes from the
   club's preseason announcement. The model shows the empty venue with
@@ -4005,6 +4026,48 @@ compares the centre with the city's permit address point and the roof
 against the contractor's 134 ft. [Facade specifications and photographs](https://enclos.com/project/chase-center-arena/),
 [engineers’ description](https://www.asce.org/publications-and-news/civil-engineering-source/civil-engineering-magazine/issues/magazine-issue/article/2020/12/chase-center-arena-in-san-francisco-excels-above-and-below-ground/),
 [city permit](https://data.sfgov.org/resource/i98e-djp9.json?permit_number=202202168133).
+
+#### SAP Center, Stanford and California Memorial
+
+The April 2020 Santa Clara County survey supplies SAP Center's metal shell,
+diagonal ridge and lower roof. The model crown is 32.6–37.5 m above the
+survey's exterior grade deciles, which bracket the San José Arena
+Authority's 117 ft (35.66 m). The same survey measures Stanford Stadium's
+two decks and west press box. The two elevated video boards use the mapped
+heights and footprints of their housings and supports. Stanford's kept view looks back toward Hoover
+Tower. [Arena Authority](https://www.sjaa.com/sap-center-at-san-jose.html),
+[Sharks arena guide and exterior photograph](https://media.d3.nhle.com/image/private/t_document/prd/g6mcjieqwnynj1sjailm.pdf),
+[Stanford Athletics](https://gostanford.com/facilities/stanford-stadium).
+
+The March 2019 Northern California Wildfires survey measures California
+Memorial Stadium's seating slopes and the curved press box on the west.
+Its mapped bowl opening measures 140.3 by 82.2 m on the field axes. The 1924
+engineering account gives 459½ by 267½ ft (140.1 by 81.5 m). The three college football
+fields use their mapped centre and bearing and NCAA field dimensions.
+[Original stadium dimensions](https://usmodernist.org/AECA/AECA-1924-07-12.pdf),
+[California Memorial Stadium, Structural Engineers Association of Northern California](https://legacy.seaonc.org/structure/uc-berkeley-california-memorial-stadium/).
+
+#### PayPal Park, CEFCU and Kezar
+
+Separate grandstands use the same stadium generator. Each side's mapped
+outline bounds its seating tiers. For each metre across a tier, the
+surveyor takes the median return over the middle half of the side,
+then fits a plane with the median pairwise slope. The three roofs at
+PayPal Park hide the rear seats. The architect's 30° rake extends the
+exposed rows under the canopies. The survey measures the open-end screen
+from its mapped face. The FAA's 77 ft stadium obstruction agrees with
+the canopy within 1.5 m. The regional light file carries the stadium,
+sign and pole obstruction lights. [Earthquakes venue photographs](https://www.sjearthquakes.com/paypalpark/),
+[architect's account of the seating](https://www.si.com/soccer/2015/03/13/san-jose-earthquakes-avaya-stadium-mls).
+
+CEFCU's April 2020 survey measures the west and end stands. The mapped
+east-side Athletics Center opened in 2023. Its roof height uses a scaled
+photograph and exterior road grade, as described in World above. At Kezar,
+the 2010 Golden Gate survey measures the two straight stands. The map
+places the inner and outer edges of the track. A lap 0.30 m out from the
+inner kerb measures 399.85 m against the standard 400 m. USF gives 110
+by 72 yd for the soccer layout. [Spartan Athletics Center, SJSU football guide, p. 5](https://storage.googleapis.com/san-jose-state-prod/2024/09/04/XbAPm7AZCxbFDMV6n5MWGrUD77uvMik3x4Jtsc0T.pdf),
+[USF Kezar dimensions and photographs](https://usfdons.com/sports/2012/8/5/Facilities_0805120702).
 
 ### Hoover Tower and the Stanford linear accelerator
 

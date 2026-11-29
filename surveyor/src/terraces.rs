@@ -148,6 +148,7 @@ fn main() -> Result<(), String> {
         &a.geoid18,
         &a.nadcon,
     )?;
+    laps::lap("read terrace returns in the local plane");
     let ring = pitch.iter().map(|p| p.to_array()).collect::<Vec<_>>();
     let turf = points
         .iter()
@@ -224,6 +225,7 @@ fn main() -> Result<(), String> {
         }
         panels.push(json!({"ring":ring,"gradient":n*slope,"offset":offset,"floor":(finish!="roof").then_some(floor),"finish":if finish=="covered" {"blue"} else {finish}}));
     }
+    laps::lap("fit the surveyed grandstands");
     let mut hall_grade = None;
     if let (Some(ring), Some(height), Some(id)) = (hall, a.hall_height, a.hall) {
         // The lidar predates the hall. Sample the exterior access road beyond

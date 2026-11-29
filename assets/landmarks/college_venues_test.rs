@@ -101,12 +101,33 @@ fn built_venues_agree_with_the_gazetteer_and_the_sporting_records() {
                 .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
                 .unwrap()
                 .normalize();
-            // The end lines, 10 yards inside each end zone, and the full
+            if id == "california_memorial_stadium" {
+                // Architect and Engineer, 1924, dimensions of the field opening.
+                // https://usmodernist.org/AECA/AECA-1924-07-12.pdf
+                let opening: Vec<DVec2> = serde_json::from_value(v["opening"].clone()).unwrap();
+                for (axis, feet) in [(along, 459.5), (along.perp(), 267.5)] {
+                    let projection = opening.iter().map(|p| p.dot(axis));
+                    let width = projection.clone().fold(f64::NEG_INFINITY, f64::max)
+                        - projection.fold(f64::INFINITY, f64::min);
+                    assert!(
+                        (width - feet * 0.3048).abs() < 1.,
+                        "Berkeley opening {width} m"
+                    );
+                }
+            }
+            // The goal lines, 10 yards inside each end zone, and the full
             // transverse stripe width: NCAA Football Rules, Appendix D.
+            let field_height = v
+                .get("field_plane")
+                .unwrap_or(&v["terraces"]["field_plane"])
+                .as_f64()
+                .unwrap();
             for (axis, span) in [(along, 100. * 0.9144), (along.perp(), 160. * 0.3048)] {
                 let v = points
                     .iter()
-                    .filter(|(_, m)| *m == material::AVIATION_WHITE)
+                    .filter(|(p, m)| {
+                        *m == material::AVIATION_WHITE && (p.z - field_height).abs() < 0.03
+                    })
                     .map(|(p, _)| p.truncate().dot(axis));
                 let width =
                     v.clone().fold(f64::NEG_INFINITY, f64::max) - v.fold(f64::INFINITY, f64::min);
