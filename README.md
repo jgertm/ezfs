@@ -3545,14 +3545,23 @@ in metres, a thickness for thin things, and children that replace it
 (the landmarks, filed in cells of a loose quadtree in their index; the
 lights, likewise). A node is fine enough where its error comes to no
 more than a pixel at its nearest point, and gone where its thickness
-comes to less than a sixteenth of one. The walk returns what to draw at
+comes to less than a sixteenth of one; a landmark also where its sphere
+comes to less than a pixel across (`landmark::index::SPECK`), as a
+thickness no more than a sixteenth of the sphere's (`culled_thickness`),
+so that a tower 250 km off is not drawn as a speck under a pixel. A
+landmark's lights are chosen apart and stay. The walk returns what to draw at
 which level, what to keep, and what it wanted and did not have, coarsest
 first: the fetch queue.
 
 The camera walks it with its pyramid and its horizon; each cascade of
 the shadow maps with its cube swept towards the sun (Rendering), sizes
 always from the camera's eye, so that a caster comes into sight at the
-level its shadow was drawn at. The horizon is that of a ball as small as
+level its shadow was drawn at. Into each cascade a landmark casts at
+the coarser of that level and the one the cascade's texel asks for, as
+a pixel does (`Selection::cascaded`, app/src/landmarks.rs): the finest
+cascades, whose texels are smaller than the pixels at what they hold,
+take the level in sight, and the two farthest, texels of 5 and 23 m,
+a coarse one, fetched as any level is. The horizon is that of a ball as small as
 the WGS 84 ellipsoid is under the line of sight, less the depth of the
 lowest ground there is, the Dead Sea's shore: never in front of what
 can be seen, at any latitude, from the ground to orbit. The ground is

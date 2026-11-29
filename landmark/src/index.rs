@@ -87,6 +87,23 @@ pub const FORMAT: u32 = 2;
 /// `render/shaders/landmark.wgsl`). The scene's, for everything drawn.
 pub use scene::{FLAT_ENOUGH, GONE};
 
+/// How many pixels across a landmark's sphere must come to at its
+/// nearest point for it to be drawn at all: one, a choice. Smaller, it
+/// would be a speck fainter than its thickness makes it, under a pixel;
+/// its lights, which a beacon is seen by from far beyond, are chosen by
+/// their own rule (`Lights`, app/src/lights.rs) and stay.
+pub const SPECK: f64 = 1.0;
+
+/// The thickness a landmark is taken to have for the scene's traversal,
+/// which passes over a node thinner than `GONE` of a pixel: the lesser
+/// of its own and what its sphere comes to `SPECK` pixels across at,
+/// so that one test leaves out both. A sphere of radius r comes to
+/// fewer than `SPECK` pixels where a metre is fewer than SPECK / 2r, and
+/// a thickness of GONE * 2r / SPECK to fewer than GONE there.
+pub fn culled_thickness(thickness: f64, radius: f64) -> f64 {
+    thickness.min(GONE * 2.0 * radius / SPECK)
+}
+
 /// The thickest a part may be to be left out of a level of `tolerance`.
 pub fn left_out(tolerance: f64) -> f64 {
     GONE * tolerance / FLAT_ENOUGH
@@ -309,7 +326,9 @@ pub struct Cell {
     /// A sphere holding everything under it, ECEF, m.
     pub centre: [f64; 3],
     pub radius: f64,
-    /// The thickest thing under it, m: `Entry::thickness`.
+    /// The thickest thing under it, m, as the traversal takes it: the
+    /// most `culled_thickness` of a landmark comes to, so that a cell
+    /// all of whose landmarks are specks is passed over whole.
     pub thickness: f64,
     /// The cells under it, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -323,7 +342,7 @@ pub struct Cell {
 pub fn cells(landmarks: &[Entry]) -> Vec<Cell> {
     let filed: Vec<Filed> = landmarks
         .iter()
-        .map(|e| Filed { tile: TileId { level: e.tile[0] as u8, x: e.tile[1], y: e.tile[2] }, centre: e.centre(), radius: e.radius, thickness: e.thickness })
+        .map(|e| Filed { tile: TileId { level: e.tile[0] as u8, x: e.tile[1], y: e.tile[2] }, centre: e.centre(), radius: e.radius, thickness: culled_thickness(e.thickness, e.radius) })
         .collect();
     cells_of(&filed)
 }
@@ -457,7 +476,7 @@ impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
                 scene::Node {
                     volume: Some(scene::Volume::obb(obb, entry.radius)),
                     error: 0.0,
-                    thickness: entry.thickness,
+                    thickness: culled_thickness(entry.thickness, entry.radius),
                     refine: scene::Refine::Add,
                     levels: entry.levels.len(),
                 }
@@ -642,7 +661,7 @@ mod tests {
             let mut under: Vec<(DVec3, f64, f64)> = cell.landmarks.iter().map(|&l| {
                 seen[l as usize] += 1;
                 let e = &landmarks[l as usize];
-                (e.centre(), e.radius, e.thickness)
+                (e.centre(), e.radius, culled_thickness(e.thickness, e.radius))
             }).collect();
             for &c in &cell.cells {
                 assert!(c > n, "a cell after those over it");
@@ -708,8 +727,36 @@ mod tests {
         let eye = scene::Eye { position: at, rotation, fov_y: 1.0, aspect: 1.5, pixels: 720.0 };
         looked.set(0);
         let chosen = scene::traverse(&tree, &eye.view(), FLAT_ENOUGH, scene::Limits::default());
+        // Those 35 m across and farther than about 30 km under the slant
+        // of the view are under a pixel (`SPECK`) and passed over.
         assert!(chosen.draws.len() > 50 && chosen.draws.len() < 500, "{}", chosen.draws.len());
         assert!(looked.get() < 4 * chosen.draws.len() + 100, "{} looked at for {}", looked.get(), chosen.draws.len());
+    }
+
+    #[test]
+    fn a_landmark_under_a_pixel_is_passed_over() {
+        // A tower 300 m tall and 30 m thick on Sutro's hill, seen from
+        // the level at Lake Tahoe's height, 250 km east, and from 20 km.
+        let mut e = entry();
+        let centre = geodesy::to_ecef(Geodetic::from_degrees(37.755, -122.453, 400.0));
+        e.centre = centre.to_array();
+        e.half = [[15.0, 0.0, 0.0], [0.0, 15.0, 0.0], [0.0, 0.0, 150.0]];
+        e.radius = 151.5;
+        e.thickness = 30.0;
+        let tile = owner(centre, e.radius);
+        e.tile = [tile.level as u32, tile.x, tile.y];
+        let index = Index::new(vec![e], Vec::new());
+        let tree = Tree { index: &index, status: |_, _| scene::Status::Ready };
+        let seen_from = |lon: f64, height: f64| {
+            let at = geodesy::to_ecef(Geodetic::from_degrees(37.755, lon, height));
+            let rotation = glam::DQuat::from_rotation_arc(DVec3::NEG_Z, (centre - at).normalize());
+            let eye = scene::Eye { position: at, rotation, fov_y: 1.0, aspect: 1.5, pixels: 720.0 };
+            scene::traverse(&tree, &eye.view(), FLAT_ENOUGH, scene::Limits::default()).draws.len()
+        };
+        // 300 m at 250 km is 0.6 of a pixel here, though 30 m is more
+        // than GONE of one.
+        assert_eq!(seen_from(-119.6, 8000.0), 0);
+        assert_eq!(seen_from(-122.226, 2000.0), 1);
     }
 
     #[test]
