@@ -7,6 +7,12 @@
 //! the model: no markings but those seen, no lights but those a source
 //! names, no guesses.
 //!
+//! An airport may also be made from its record alone, by `surveyor
+//! record-airport`, where there is no survey of it yet: its runways as
+//! published, each paved runway's pavement the rectangle of its ends
+//! and width, the lights the record names, and nothing else; its
+//! `sources` have no map or lidar. README, Landmarks, "Airports".
+//!
 //! # Frames
 //!
 //! - **Positions** given as three numbers are metres in WGS 84's
@@ -70,8 +76,13 @@ pub struct LidarSource {
 pub struct Sources {
     /// The authority's record: `faa.cycle` says which.
     pub record: String,
-    pub osm: OsmSource,
-    pub lidar: LidarSource,
+    /// The map and the survey the airport was measured from: neither
+    /// for an airport made from its record alone, whose
+    /// file then has no `osm` or `lidar`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osm: Option<OsmSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lidar: Option<LidarSource>,
 }
 
 /// One end of a runway, as the authority has it.

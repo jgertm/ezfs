@@ -37,6 +37,69 @@ def airport_landmark(name, ident, lidar, survey, taxiway_width_ft = "", beacon_o
             visibility = ["//visibility:public"] if group in ["pavement", "runways"] else ["//visibility:private"],
         )
 
+def _record_airport_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".airport.json")
+    args = ctx.actions.args()
+    args.add("record-airport")
+    args.add("--record", ctx.file.record)
+    args.add("--geoid18", ctx.file.geoid18)
+    args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._surveyor,
+        arguments = [args],
+        inputs = [ctx.file.record, ctx.file.geoid18],
+        outputs = [out],
+        mnemonic = "RecordAirport",
+        progress_message = "Making %{label} from its record",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_record_airport = rule(
+    implementation = _record_airport_impl,
+    doc = """An airport from its record alone: `<name>.airport.json` (landmark/src/airport.rs), no map, no lidar.""",
+    attrs = {
+        "record": attr.label(mandatory = True, allow_single_file = [".json"], doc = "The airport's `faa_airport`."),
+        "geoid18": attr.label(mandatory = True, allow_single_file = [".tif"]),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_airport", executable = True, cfg = "exec"),
+    },
+)
+
+def record_only_airport(name, ident):
+    """An airport drawn from its record alone, where there is no survey of
+    it: its paved runways as published, their paint by the FAA's rules,
+    the lights the record names, laid on the `bay_area` terrain as a
+    surveyed airport's are. The same targets as `airport_landmark`'s."""
+    faa_airport(name = name + "_record", src = "@faa_nasr//:apt", ident = ident)
+    _record_airport(
+        name = name + "_airport",
+        record = ":" + name + "_record",
+        geoid18 = "@geoids//:geoid18",
+        visibility = ["//visibility:public"],
+    )
+    aerodrome(
+        name = name,
+        airport = ":" + name + "_airport",
+        terrain = "//assets/terrain:bay_area",
+        leaf_level = 13,
+        visibility = ["//visibility:public"],
+    )
+    for group in ["plan", "pavement", "entry", "runways"]:
+        native.filegroup(
+            name = name + "_" + group,
+            srcs = [":" + name],
+            output_group = group,
+            visibility = ["//visibility:public"] if group in ["pavement", "runways"] else ["//visibility:private"],
+        )
+
+def drawn_airports(airports):
+    """Each airport of `airports` (airports.bzl), surveyed or from its
+    record alone."""
+    for name, airport in airports.items():
+        if "lidar" in airport:
+            airport_landmark(name = name, **airport)
+        else:
+            record_only_airport(name = name, ident = airport["ident"])
+
 def _airport_index_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".json")
     tables = {f.basename: f for f in ctx.files.src}

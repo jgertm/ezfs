@@ -1100,36 +1100,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         objects.push(unplaced("segmented_circle"));
     }
 
-    let mut lights = Vec::new();
-    let light = |kind: &str, runway: Option<&str>, xy: Option<[f64; 2]>, colour: Option<&str>, detail: String, source: &str| Light {
-        kind: kind.into(),
-        runway: runway.map(str::to_string),
-        xy,
-        colour: colour.map(str::to_string),
-        detail,
-        source: source.to_string(),
-    };
-    for runway in &runways {
-        if let Some(code) = &runway.edge_lights {
-            lights.push(light("runway_edge", Some(&runway.id), None, None, code.clone(), &record));
-        }
-        for end in &runway.ends {
-            if end.end_identifier_lights {
-                lights.push(light("runway_end_identifier", Some(&end.id), None, None, "RWY_END_LGTS_FLAG Y".into(), &record));
-            }
-            if let Some(code) = &end.glide_slope_indicator {
-                let detail = format!(
-                    "{code}, {} degrees, threshold crossing height {} m",
-                    end.glide_angle.map_or("unknown".into(), |a| a.to_string()),
-                    end.threshold_crossing_height.map_or("unknown".into(), |h| format!("{h:.2}"))
-                );
-                lights.push(light("glide_slope_indicator", Some(&end.id), None, None, detail, &record));
-            }
-            if let Some(code) = &end.approach_lights {
-                lights.push(light("approach", Some(&end.id), None, None, code.clone(), &record));
-            }
-        }
-    }
+    let mut lights = runway_lights(&runways, &record);
     if let Some(lens) = &facility.beacon {
         let colour = match lens.as_str() {
             "WG" => Some("white-green"),
@@ -1160,8 +1131,8 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         attribution,
         sources: Sources {
             record: record.clone(),
-            osm: OsmSource { snapshot: extract.snapshot.clone() },
-            lidar: LidarSource { survey: survey_name, crs, returns, cell: grid.cell },
+            osm: Some(OsmSource { snapshot: extract.snapshot.clone() }),
+            lidar: Some(LidarSource { survey: survey_name, crs, returns, cell: grid.cell }),
         },
         plan,
         reference: geodesy::to_ecef(reference).to_array(),
@@ -1185,6 +1156,103 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             .collect(),
         lights,
         boundary,
+        faa: facility,
+    })
+}
+
+/// A light the record names, placed or not.
+fn light(kind: &str, runway: Option<&str>, xy: Option<[f64; 2]>, colour: Option<&str>, detail: String, source: &str) -> Light {
+    Light { kind: kind.into(), runway: runway.map(str::to_string), xy, colour: colour.map(str::to_string), detail, source: source.to_string() }
+}
+
+/// The lights the record names on its runways: edge lights, end
+/// identifier lights, glide slope indicators and approach lights,
+/// unplaced; the rules place them (`landmark::aerodrome`).
+fn runway_lights(runways: &[Runway], record: &str) -> Vec<Light> {
+    let mut lights = Vec::new();
+    for runway in runways {
+        if let Some(code) = &runway.edge_lights {
+            lights.push(light("runway_edge", Some(&runway.id), None, None, code.clone(), record));
+        }
+        for end in &runway.ends {
+            if end.end_identifier_lights {
+                lights.push(light("runway_end_identifier", Some(&end.id), None, None, "RWY_END_LGTS_FLAG Y".into(), record));
+            }
+            if let Some(code) = &end.glide_slope_indicator {
+                let detail = format!(
+                    "{code}, {} degrees, threshold crossing height {} m",
+                    end.glide_angle.map_or("unknown".into(), |a| a.to_string()),
+                    end.threshold_crossing_height.map_or("unknown".into(), |h| format!("{h:.2}"))
+                );
+                lights.push(light("glide_slope_indicator", Some(&end.id), None, None, detail, record));
+            }
+            if let Some(code) = &end.approach_lights {
+                lights.push(light("approach", Some(&end.id), None, None, code.clone(), record));
+            }
+        }
+    }
+    lights
+}
+
+/// Whether a record's surface code is pavement: asphalt or concrete,
+/// alone or as part of a mixed runway's code (`ASPH-TURF`), and none of
+/// turf, dirt, gravel, sand or water.
+pub fn paved_surface(code: &str) -> bool {
+    let parts: Vec<&str> = code.split('-').collect();
+    parts.iter().any(|p| matches!(*p, "ASPH" | "CONC" | "PEM")) && !parts.iter().any(|p| matches!(*p, "TURF" | "DIRT" | "GRAVEL" | "GRVL" | "WATER" | "SAND"))
+}
+
+/// An airport from its record alone, where there is no survey of it:
+/// its runways as published; as its pavement, the rectangle of each
+/// paved runway's ends and published width; the lights the record names
+/// on its runways, which the rules place. No map and no lidar: nothing
+/// else of the airport, and nothing the record does not say.
+pub fn from_record(facility: Facility, geoid18: &Source) -> Result<Airport, String> {
+    let reference = published(facility.lat, facility.lon, facility.elevation, geoid18)?;
+    let plan = Plan::at(reference);
+    let runways = runways(&facility, &plan, geoid18)?;
+    let pavement: Vec<Pavement> = runways
+        .iter()
+        .filter(|r| paved_surface(&r.surface))
+        .map(|r| {
+            let line = r.line();
+            let half = r.width / 2.0;
+            // Anticlockwise seen from above: along the right edge, back
+            // along the left.
+            let corners = [(0.0, half), (line.length, half), (line.length, -half), (0.0, -half)].map(|(station, offset)| line.at(station, offset).to_array());
+            let mut outline = corners.to_vec();
+            if airport::area(&outline) < 0.0 {
+                outline.reverse();
+            }
+            Pavement { outline, holes: Vec::new() }
+        })
+        .collect();
+    if pavement.is_empty() {
+        return Err(format!("{}: no paved runway with both ends placed", facility.ident));
+    }
+    let record = format!("FAA NASR, cycle {}", facility.cycle);
+    Ok(Airport {
+        format: airport::FORMAT,
+        name: facility.name.clone(),
+        ident: facility.ident.clone(),
+        icao: facility.icao.clone(),
+        attribution: Vec::new(),
+        sources: Sources { record: record.clone(), osm: None, lidar: None },
+        plan,
+        reference: geodesy::to_ecef(reference).to_array(),
+        elevation: reference.height,
+        pavement,
+        pavement_tolerance: 0.0,
+        lights: runway_lights(&runways, &record),
+        runways,
+        taxiways: Vec::new(),
+        aprons: Vec::new(),
+        holding_positions: Vec::new(),
+        parking_positions: Vec::new(),
+        buildings: Vec::new(),
+        objects: Vec::new(),
+        fences: Vec::new(),
+        boundary: None,
         faa: facility,
     })
 }

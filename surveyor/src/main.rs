@@ -205,6 +205,19 @@ enum Command {
         out: PathBuf,
     },
     #[cfg(tool_airport)]
+    /// Make an airport from its record alone, where there is no survey
+    /// of it: its runways and their pavement as published.
+    RecordAirport {
+        /// The airport's record, from faa-airport.
+        #[arg(long)]
+        record: PathBuf,
+        /// GEOID18, the geoid model of the record's elevations.
+        #[arg(long)]
+        geoid18: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    #[cfg(tool_airport)]
     /// Measure an airport.
     Airport {
         /// The airport's record, from faa-airport.
@@ -713,6 +726,13 @@ fn run(command: Command) -> Result<(), String> {
             };
             laps::lap("its cells");
             fs::write(&out, partial.encode()).map_err(|e| format!("{}: {e}", out.display()))
+        }
+        #[cfg(tool_airport)]
+        Command::RecordAirport { record, geoid18, out } => {
+            let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
+            let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
+            let geoid = source::load(&geoid18, around)?.ok_or(format!("{}: does not reach the airport", geoid18.display()))?;
+            write(&out, &airport::from_record(facility, &geoid)?)
         }
         #[cfg(tool_airport)]
         Command::Airport { record, osm, geoid18, survey, out, cells, taxiway_width_ft, obstacles, beacon_obstacle, unclassified_roof_accuracy } => {

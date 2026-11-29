@@ -173,14 +173,13 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   ships holds it: 2,261 airports with 3,778 runways, 850 kB, 185 kB as
   served compressed, fetched when the menu first opens or the address
   names an airport. With none named the page starts at Palo Alto's
-  31, from Palo Alto's own file, and fetches no index. Only Palo Alto,
-  San Carlos and San Francisco have their pavement and paint drawn
-  (Landmarks, "Airports"); at any other the aircraft stands on the
-  terrain where the record puts the runway: in the Bay Area the 10 m
-  terrain is as flat there as the field, coloured as land of its
-  height and slope, with no pavement, paint or lights; beyond it the
-  world's relief, 600 m between samples, which can tilt or lift a
-  runway by metres.
+  31, from Palo Alto's own file, and fetches no index. Every airport
+  of the index in the Bay Area's terrain has its runways drawn: Palo
+  Alto, San Carlos and San Francisco as surveyed, the other 27 from
+  their records alone (Landmarks, "Airports"). Beyond the Bay Area the
+  aircraft stands on the world's relief, 600 m between samples, where
+  the record puts the runway, with nothing drawn of it: the relief can
+  tilt or lift a runway by metres.
 
 - **Connecting.** The browser's Gamepad API needs a secure context:
   HTTPS, or `localhost`. A browser shows a pad to a page only once a
@@ -4807,6 +4806,32 @@ widths, thresholds, surfaces and kinds of marking; the paved area;
 taxiways with their lines, names and widths; aprons; buildings with
 outlines, heights and roofs; the fixed objects; every light a source
 names. Palo Alto's (KPAO), where flights start, is the first.
+
+**From the record alone.** Where there is no survey of an airport,
+it is drawn from the record alone (`surveyor record-airport`,
+`record_only_airport` in `assets/airports/defs.bzl`): its runways as
+published, each paved one's pavement the rectangle of its ends and
+width, the lights the record names on its runways, placed by the
+rules, and the same rules' paint from the record's marking codes:
+plain pavement before a displaced threshold, then the threshold bar,
+stripes, number, centreline and aiming points as the code asks. No
+taxiway, apron, building, blast pad or arrows before a displaced
+threshold: the record has none of them. Its `airport.json` names no
+map and no lidar. One list, `assets/airports/airports.bzl`, has every
+airport drawn in the Bay Area: one with a survey is measured, one
+without is from its record, so giving an airport a survey there takes
+it off the record-only ones in the same change; the landmark index
+takes the same list. `//assets/airports:record_only_test` holds every
+record-only runway's ends and width to the index of airports, and the
+list to the index's airports in the `bay_area` terrain: 30, all with a
+paved runway, 27 of them record-only. Their pavement is 10.6 MB over
+all levels, from 0.9 MB for Oakland's finest to 10 kB for Half Moon
+Bay's coarsest, fetched as for any airport; their lights 1 MB of the
+landmarks' lights. Each takes 1 to 7 s to make. Drawn, each is one
+draw a chunk, two for most, at its coarsest level wherever it is in
+view: the gallery's scenes draw 3 to 68 more, `tahoe-dawn` 153 where
+it drew 85, and up to 31,000 more triangles of pavement and 8,000 of
+lights. `khaf-short-final-30` is one of them from short final.
 
 **Four sources.** The three the bridge has, and one more:
 

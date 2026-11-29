@@ -693,6 +693,17 @@ gallery(
             camera = "cockpit",
         ),
         scene(
+            name = "khaf-short-final-30",
+            title = "Short final for Half Moon Bay's runway 30",
+            about = "150 m from the runway's end, 100 ft up: an airport drawn from its record alone, with no survey of it (assets/airports/airports.bzl). Its one runway as published, 5,000 by 150 ft, the threshold displaced 762 ft; on it the paint the FAA's rules give its record's markings, plain before the displaced threshold, then the threshold bar and stripes, the number and the centreline; round it the terrain, with no taxiway, apron or building.",
+            lat = 37.507437,
+            lon = -122.494133,
+            agl = 30,
+            heading = 317,
+            pitch = -8,
+            camera = "cockpit",
+        ),
+        scene(
             name = "kpao-short-final-13",
             title = "Short final for runway 13",
             about = "300 m from the threshold on the 4 degree path, over the dike: a visual runway's markings, the chevrons, the bar, the number and the centreline, with the hangars beyond the far end on the right.",

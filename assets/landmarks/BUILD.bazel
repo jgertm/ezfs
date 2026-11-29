@@ -1,5 +1,6 @@
 load(":caltrain.bzl", "STATIONS", "STATION_BOXES", "caltrain_stations")
 load(":stadiums.bzl", "surveyed_stadium")
+load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
@@ -197,11 +198,9 @@ landmark_index(
         ":bay_west",
         ":bay_east",
         ":richmond_truss",
-        # Palo Alto's airport: what stands on it, and its pavement.
-        "//assets/airports:kpao",
-        "//assets/airports:ksql",
-        "//assets/airports:ksfo",
-    ],
+        # The airports, surveyed or from their records alone: what
+        # stands on them, and their pavement (assets/airports/airports.bzl).
+    ] + ["//assets/airports:" + name for name in AIRPORTS],
     # The lights of the region's obstacles.
     lights = [":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json"],
     visibility = ["//visibility:public"],

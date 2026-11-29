@@ -1,7 +1,8 @@
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//landmark:defs.bzl", "airport", "airport_heights", "lidar_pictures")
 
-load(":defs.bzl", "airport_index", "airport_landmark")
+load(":airports.bzl", "AIRPORTS", "RECORD_ONLY")
+load(":defs.bzl", "airport_index", "drawn_airports")
 
 # The airports flights can start at, by their four-letter location
 # indicators, from the FAA's airport data: `airports.json`, fetched by
@@ -14,36 +15,9 @@ airport_index(
     visibility = ["//visibility:public"],
 )
 
-airport_landmark(
-    name = "ksfo",
-    ident = "SFO",
-    # SFO Airport Development Plan, chapter 4.2: all taxiways meet a 75 ft
-    # minimum; some exceed 82 ft. Use measured widths when available.
-    # https://www.flysfo.com/sites/default/files/default/about/Chapter_4_Requirements_Draft_Final.pdf
-    taxiway_width_ft = "75",
-    lidar = "@noaa_lidar//:sf_bay_2025_sfo",
-    survey = "sf_bay_2025",
-)
-
-airport_landmark(
-    name = "kpao",
-    ident = "PAO",
-    lidar = "@noaa_lidar//:sf_bay_2025_palo_alto",
-    survey = "sf_bay_2025",
-)
-
-airport_landmark(
-    name = "ksql",
-    ident = "SQL",
-    # Existing taxiway width in the county airport layout plan, sheet 2:
-    # https://ccag.ca.gov/wp-content/uploads/2026/01/SQL_FinalALUCP_Oct15_with-amendments.pdf
-    taxiway_width_ft = "30",
-    # The beacon star northeast of the terminal on FAA diagram 09219AD
-    # coincides with this verified tower in the Digital Obstacle File.
-    beacon_obstacle = "06-028454",
-    lidar = "@noaa_lidar//:sf_bay_2025_san_carlos",
-    survey = "sf_bay_2025",
-)
+# Every airport drawn, surveyed or from its record alone: the list is
+# airports.bzl.
+drawn_airports(AIRPORTS)
 
 # The 2025 survey's returns over the airport as pictures, to look at:
 # half a metre a pixel. Nothing is built from them, so they are made
@@ -212,4 +186,20 @@ rust_test(
         "//session",
         "@crates//:serde_json",
     ],
+)
+
+# The airports drawn from their records alone against the index: their
+# runways' ends and widths, and the list against the index's airports in
+# the Bay Area's terrain (airports.bzl).
+rust_test(
+    name = "record_only_test",
+    size = "small",
+    srcs = ["record_only_test.rs"],
+    data = [":airports"] + [":" + name + "_runways" for name in RECORD_ONLY],
+    edition = "2024",
+    env = {
+        "AIRPORTS": ",".join(AIRPORTS.keys()),
+        "RECORD_ONLY": ",".join(RECORD_ONLY),
+    },
+    deps = ["//session"],
 )
