@@ -366,7 +366,7 @@ impl Roof {
                 panels[j] = fit(second);
             }
         }
-        let cap = self.roof_material.unwrap_or(material::PAINTED_METAL);
+        let cap = self.roof_material.unwrap_or(material::CANOPY_METAL);
         for ([a, b, c], _, _) in panels {
             out.face_with_tip([a, b, c, c], cap, a.distance(b) * 0.5, true);
         }
@@ -474,7 +474,7 @@ impl Roof {
             } else if holes.iter().any(|r| covered(r)) {
                 material::UNLIT_GLAZING
             } else {
-                material::FILL
+                PLANTED_ROOF
             };
             out.polygon(&[piece], z, finish, extent)?;
         }
@@ -597,7 +597,7 @@ impl Roof {
                             Kind::Facets => PALE_SHEET,
                             Kind::Membrane => material::LIGHT_MEMBRANE,
                             Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
-                            Kind::Depot => self.roof_material.unwrap_or(material::PAINTED_METAL),
+                            Kind::Depot => self.roof_material.unwrap_or(material::CANOPY_METAL),
                             Kind::Living => unreachable!("living roof has its own partitions"),
                             Kind::Park if inside(&self.garden, centre) => PLANTED_ROOF,
                             Kind::Park => material::PALE_MASONRY,

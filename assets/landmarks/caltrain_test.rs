@@ -129,7 +129,7 @@ fn all_stations_reach_the_page_with_their_inventory() {
                     let gap = mesh
                         .vertices
                         .iter()
-                        .filter(|v| v.material == landmark::mesh::material::CONCRETE)
+                        .filter(|v| v.material == landmark::mesh::material::FORMED_CONCRETE)
                         .map(|v| expected.distance(v.position.as_dvec3()))
                         .fold(f64::INFINITY, f64::min);
                     assert!(

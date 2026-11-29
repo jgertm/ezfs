@@ -201,7 +201,7 @@ pub(super) fn tower(s: &mut Survey, building: i64, shaft: i64) -> Result<(), Str
         let next = roof + (h - bottom) / (end - bottom) * (apex - roof);
         let upper = vec![ring.clone()];
         let mat = if h == glass {
-            material::UNLIT_GLAZING
+            material::ARENA_GLASS
         } else {
             copper
         };

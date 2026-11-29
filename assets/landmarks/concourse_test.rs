@@ -49,7 +49,7 @@ fn position(s: &Value, lat: f64, lon: f64) -> DVec2 {
 fn de_young() {
     let s = survey(
         "de_young",
-        &[material::WEATHERED_COPPER, material::UNLIT_GLAZING],
+        &[material::WEATHERED_COPPER, material::ARENA_GLASS],
     );
     assert!(
         s["osm_relations"]
@@ -73,7 +73,7 @@ fn academy() {
     let s = survey(
         "cal_academy",
         &[
-            material::FILL,
+            57, // planted roof around the skylights
             material::PHOTOVOLTAIC,
             material::UNLIT_GLAZING,
         ],
@@ -96,7 +96,7 @@ fn academy() {
 fn fourth_and_king() {
     let s = survey(
         "fourth_king",
-        &[material::PAINTED_METAL, material::CONCRETE],
+        &[material::CANOPY_METAL, material::FORMED_CONCRETE],
     );
     let m = &s["measurements"];
     let platforms = m["platforms"].as_array().unwrap();

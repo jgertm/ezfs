@@ -172,7 +172,7 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.025,.058,.14), 0, .8, 0, RIBS, vec4f(.762,.32,-.48,1.12), RAKE, CLOSED, OFF), // 25 Blue seats
     Finish(vec3f(.17,.40,.62), 0, .6, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 26 Blue roof
     Finish(vec3f(.76,.47,.10), .6, .4, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 27 Gilt
-    Finish(vec3f(.16,.095,.066), .25, .65, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 28 Patinated copper
+    Finish(vec3f(.16,.095,.066), .25, .65, .22, PATCHES, vec4f(.23,0,0,0), METRIC, CLOSED, OFF), // 28 Patinated copper
     Finish(LOOK_WALLS[25], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.97,10./14.75,22,RECT), OFF), // 29 Curtain wall, 10 ft of glass per 14 ft 9 in storey
     Finish(QUARTZ, 0, .78, .14, PLAIN, NONE, TAPER, STANDARD, OCCUPIED), // 30 Quartz window courses
     Finish(QUARTZ, 0, .78, .14, PLAIN, NONE, METRIC, CLOSED, OFF), // 31 Quartz wings
@@ -208,7 +208,10 @@ const FINISHES = array<Finish, 77>(
     Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), OFF), // 61 Unlit campus facade
     Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), LIT_PANE), // 62 Same facade, occupied pane
     Finish(vec3f(.62,.36,.20), 0, .85, .15, PATCHES, vec4f(.08,0,0,0), METRIC, CLOSED, OFF), // 63 Rotunda dome
-    UNUSED, UNUSED, UNUSED, UNUSED, // 64–67
+    Finish(LOOK_WALLS[17], 0, .92, .28, COURSES, vec4f(.36,.80,.015,.35), METRIC, CLOSED, OFF), // 64 Quarry-faced depot sandstone
+    Finish(LOOK_WALLS[9], 0, .80, .12, COURSES, vec4f(.15,3.65,.009,.32), METRIC, CLOSED, OFF), // 65 Painted lap siding
+    Finish(LOOK_WALLS[0], 0, .89, .24, PLAIN, NONE, METRIC, CLOSED, OFF), // 66 Pale station stucco
+    UNUSED, // 67
     UNUSED, UNUSED, UNUSED, UNUSED, // 68–71
     UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
     UNUSED, UNUSED, UNUSED, UNUSED, // 76–79

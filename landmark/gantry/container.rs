@@ -2,9 +2,9 @@
 //! The portal, waterside mast and triangular backstay follow figure 8 of
 //! the Port of Oakland Outer Harbor PIDP narrative (2024). The ship boom
 //! pivots separately from the runway, and each crane has its own attitude.
-use super::members;
+use super::{members, STRUCTURAL_WHITE};
 use glam::DVec3;
-use landmark_format::mesh::{Model, material};
+use landmark_format::mesh::Model;
 
 pub struct Frame {
     pub width: f64,
@@ -23,7 +23,7 @@ pub fn frame(model: &mut Model, f: &Frame) {
     let o = model.origin;
     let point = |x, y, z| o + DVec3::new(x, y, z);
     let tolerance = model.tolerance as f64;
-    let mut beam = members(model, DVec3::X, DVec3::Z, f.leg, material::AVIATION_WHITE);
+    let mut beam = members(model, DVec3::X, DVec3::Z, f.leg, STRUCTURAL_WHITE);
     // At long range keep the open gap under the portal and a single
     // profile of the trolley runway and the mast and backstay above it.
     let offsets = if tolerance >= f.jib_width {
@@ -89,6 +89,6 @@ pub fn frame(model: &mut Model, f: &Frame) {
 /// section with their measured translations, rotations and cross sections.
 pub fn member(model: &mut Model, length: f64) {
     let o = model.origin;
-    let mut beam = members(model, DVec3::X, DVec3::Z, 0., material::AVIATION_WHITE);
+    let mut beam = members(model, DVec3::X, DVec3::Z, 0., STRUCTURAL_WHITE);
     beam(o, o + DVec3::Y * length, 1., 1.);
 }

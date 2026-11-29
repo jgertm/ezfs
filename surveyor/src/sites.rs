@@ -73,12 +73,16 @@ enum DepotFinish {
 impl DepotFinish {
     fn materials(self) -> (u8, u8) {
         use landmark::mesh::material::*;
+        const DARK_MEMBRANE: u8 = 59;
+        const SANDSTONE_BLOCKS: u8 = 64;
+        const PAINTED_SIDING: u8 = 65;
+        const STATION_STUCCO: u8 = 66;
         match self {
             Self::BrickTile => (TAPESTRY_BRICK, CLAY_TILE),
-            Self::StuccoTile => (PALE_MASONRY, TERRACOTTA),
-            Self::Sandstone => (BUFF_STONE, ROOFING),
-            Self::PaintedSiding => (BUFF_STONE, ROOFING),
-            Self::Masonry => (PALE_MASONRY, ROOFING),
+            Self::StuccoTile => (STATION_STUCCO, CLAY_TILE),
+            Self::Sandstone => (SANDSTONE_BLOCKS, DARK_MEMBRANE),
+            Self::PaintedSiding => (PAINTED_SIDING, DARK_MEMBRANE),
+            Self::Masonry => (FORMED_CONCRETE, DARK_MEMBRANE),
         }
     }
 }

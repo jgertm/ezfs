@@ -4520,7 +4520,24 @@ describes the glazed piazza, roof vents and solar canopy.
 [Academy living roof](https://www.calacademy.org/exhibits/living-roof)
 and [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/)
 
+Herzog & de Meuron's photographs identify the de Young's perforated,
+patinated copper. Its brown tones and the degree of variation in the
+panels are estimated. The perforations fall below gallery resolution.
+The gallery glazing uses unlit reflective bays. At the Academy the museum
+documents the planted roof, skylights and photovoltaic canopy. Their
+green, glass and solar-panel reflectances are estimates.
+
 ### Caltrain stations
+
+Caltrain's historic station register and its photographs identify the
+distinctive depot finishes. Burlingame and Gilroy use pale stucco with red
+tile, San Carlos uses coursed sandstone, and Menlo Park and Santa Clara use
+painted lap siding. Palo Alto uses concrete masonry and Diridon uses its
+existing tapestry brick, arched windows and tile. Colour, weathering and
+the typical siding and block dimensions are estimates. Every station uses
+the same concrete platform and metal canopy rule where those parts are
+mapped. A station with no documented finish uses the shared roof and
+glazing defaults. [Caltrain historic stations](https://www.caltrain.com/about/historic-stations).
 
 A station survey selects the platform ways from its OpenStreetMap stop
 area, collects canopy footprints over those platforms, and measures the
@@ -4900,6 +4917,15 @@ box section make the fleet. Each level carries the placement transforms in
 its own compressed mesh. The scene tree culls the group by the bounds of
 all its placements. The wharves have their own concrete surface down to
 EGM2008 mean sea level. [Port drawings and berth photographs, figures 5 and 8](https://www.portofoakland.com/wp-content/uploads/2024/12/Narrative_PortOakland_PIDP_20240510.pdf).
+
+Oakland's white crane coats follow the Port's berth photographs.
+At Pier 80 the survey distinguishes the light and dark machines. Both
+coats use estimated reflectances and gloss. The shared frame and boom
+placements carry the finish once per mesh, independent of the number of
+cranes. The transit sheds take the surveyed hall's sheet or membrane
+finish. The cellhouse on Alcatraz and SLAC's Klystron Gallery also use
+the hall generator, respectively dark membrane and grey painted sheets,
+with estimated reflectances.
 
 ### Pier 80
 

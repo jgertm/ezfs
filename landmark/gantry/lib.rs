@@ -2,10 +2,13 @@
 //! its survey frame are across the rails, along the boom, and up in metres.
 use glam::{DVec2, DVec3};
 use landmark_format::{
-    mesh::{Model, Ring, Sweep, Template, TemplateVertex, material},
+    mesh::{Model, Ring, Sweep, Template, TemplateVertex},
     plan::Plan,
 };
 use serde::Deserialize;
+
+const STRUCTURAL_WHITE: u8 = 54;
+const SILVER_GREY: u8 = 53;
 
 #[derive(Deserialize)]
 pub struct Gantry {
@@ -42,9 +45,9 @@ pub fn build(model: &mut Model, plan: Plan, c: &Gantry) {
         plan.up(),
         c.leg_width,
         if c.pale {
-            material::PAINTED_METAL
+            STRUCTURAL_WHITE
         } else {
-            material::PAINTED_STEEL
+            SILVER_GREY
         },
     );
     // Once neither side of the raised jib can be resolved, retain

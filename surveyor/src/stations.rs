@@ -181,8 +181,8 @@ pub(super) fn station(
         let mut platform = band(
             level(parts, |p| z(p) - 1.),
             level(parts, z),
-            material::CONCRETE,
-            Some(material::CONCRETE),
+            material::FORMED_CONCRETE,
+            Some(material::FORMED_CONCRETE),
         );
         // Keep the opposite boarding edges separated at coarse levels. Otherwise
         // a collapsed outline falls back to the full set of original vertices.
@@ -296,8 +296,8 @@ pub(super) fn station(
         let mut shell = band(
             level(r, |_| z - 0.2),
             level(r, |_| z),
-            material::PAINTED_METAL,
-            Some(material::PAINTED_METAL),
+            material::CANOPY_METAL,
+            Some(material::CANOPY_METAL),
         );
         let direction = axis(ring);
         let (lo, hi) = ring
@@ -314,8 +314,8 @@ pub(super) fn station(
         let mut shell = band(
             level(r, |_| top - 0.2),
             level(r, |_| *top),
-            material::PAINTED_METAL,
-            Some(material::PAINTED_METAL),
+            material::CANOPY_METAL,
+            Some(material::CANOPY_METAL),
         );
         let direction = axis(ring);
         let projected: Vec<_> = ring
