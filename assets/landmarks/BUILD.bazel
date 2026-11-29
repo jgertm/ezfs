@@ -10,6 +10,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "dish_map": "37.406,-122.183,37.411,-122.176",
+        "pa_towers_map": "37.438,-122.168,37.457,-122.151",
         "ames_map": "37.409,-122.071,37.422,-122.052",
         "shoreline_map": "37.422,-122.087,37.430,-122.073",
         "meta_map": "37.474,-122.169,37.489,-122.143",
@@ -166,6 +167,7 @@ landmark_index(
         ":meta",
         ":shoreline",
         ":ames",
+        ":pa_towers",
         ":dish",
         ":umunhum",
         ":west_peak",
@@ -1066,9 +1068,20 @@ rust_test(
 
 osm_extract(name = "dish_map")
 
+osm_extract(name = "pa_towers_map")
 
 
 
+genrule(
+    name = "pa_towers_survey",
+    srcs = [":pa_towers_map", "@geoids//:geoid18", "@noaa_lidar//:sclara_2020_pa_towers"],
+    outs = ["pa_towers.survey.json"],
+    tools = ["//surveyor:surveyor_civic"],
+    cmd = "$(location //surveyor:surveyor_civic) --name 'Downtown Palo Alto towers' --map $(location :pa_towers_map) --way 35772230,120174917 --form office --bays 11,0 --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sclara_2020_pa_towers)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "pa_towers", survey = ":pa_towers.survey.json", tolerances = ["0.25", "1.6", "5.0"], tags = ["cpu:8"])
 
 genrule(
     name = "dish_survey",
@@ -1088,7 +1101,7 @@ rust_test(
     name = "civic_test",
     size = "small",
     srcs = ["civic_test.rs"],
-    data = [":landmarks", ":ownership", ":dish.survey.json"],
+    data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

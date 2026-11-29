@@ -47,3 +47,43 @@ fn reflector() {
     assert!(s["measurements"][0]["rim_offset"].as_f64().unwrap() < d / 4.);
     assert!(s["measurements"][0]["sag"].as_f64().unwrap() > 0.);
 }
+#[test]
+fn downtown_towers() {
+    let s = delivered("pa_towers", material::UNLIT_GLAZING);
+    let m = &s["measurements"];
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    // FAA DOF 06-002202, verified, 241 ft AGL; horizontal code 1 (20 ft)
+    // and vertical A (3 ft). The return quantile includes roof equipment.
+    let p = plan
+        .of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(
+            37. + 26. / 60. + 55.69 / 3600.,
+            -(122. + 9. / 60. + 32.5 / 3600.),
+            0.,
+        )))
+        .truncate();
+    let r: Vec<[f64; 2]> = serde_json::from_value(m[0]["outline"].clone()).unwrap();
+    let distance = r
+        .iter()
+        .zip(r.iter().cycle().skip(1))
+        .map(|(a, b)| {
+            let a = DVec2::from_array(*a);
+            let d = DVec2::from_array(*b) - a;
+            p.distance(a + d * ((p - a).dot(d) / d.length_squared()).clamp(0., 1.))
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(landmark::plan::inside(&r, p) || distance <= 20. * 0.3048);
+    assert!((m[0]["height"].as_f64().unwrap() - 241. * 0.3048).abs() < 3. * 0.3048);
+    // City historic resource evaluation: square 100 ft plan and 15 floors.
+    let area = 0.5
+        * r.iter()
+            .zip(r.iter().cycle().skip(1))
+            .map(|(a, b)| a[0] * b[1] - a[1] * b[0])
+            .sum::<f64>()
+            .abs();
+    assert!((area.sqrt() - 100. * 0.3048).abs() < 2.);
+    assert_eq!(m[0]["levels"], 15);
+    // Planning and Transportation Commission minutes, 24 October 2012:
+    // 101 Alma, fourteen storeys and over 140 ft.
+    assert_eq!(m[1]["levels"], 14);
+    assert!(m[1]["height"].as_f64().unwrap() > 140. * 0.3048);
+}

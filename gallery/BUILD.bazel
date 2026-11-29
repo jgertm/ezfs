@@ -1423,6 +1423,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "palo-alto-towers",
+            title = "Downtown Palo Alto",
+            about = "101 Alma Street beside Caltrain and 525 University Avenue across downtown.",
+            lat = 37.449297,
+            lon = -122.1574695,
+            agl = 100,
+            heading = 250,
+            pitch = -20,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

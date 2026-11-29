@@ -2368,6 +2368,10 @@ Within 5% in luminance and 0.002 in u'v'.
   Its open grid, feed stays and mount use representative member sizes.
   When the grid falls below the mesh tolerance, a continuous bowl supplies
   the distant silhouette. There is no site-specific floodlighting.
+- At 525 University Avenue and 101 Alma Street the mapped floors divide
+  the surveyed facade into repeated bands. Balcony edges, piers and the
+  window divisions are representative. Night windows use the regional lit fraction. Small rooftop
+  fittings are grouped into the penthouse envelope.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4178,6 +4182,19 @@ aperture, compared with SRI’s 150 ft (45.72 m). The reflector falls 6.64 m
 from rim to vertex. OpenStreetMap supplies the mount outline. The build
 rotates the reflector into the survey frame and fits the stays to the
 highest returns. [SRI’s description and photograph](https://www.sri.com/press/story/sris-the-dish-and-its-long-history/)
+
+### Downtown Palo Alto towers
+
+The 2020 lidar identifies the two towers as 525 University Avenue
+(73.66 m) and 101 Alma Street beside Caltrain (43.02 m). The occupied
+roof planes stand 63.37 m and 38.07 m above local grade. The tower and
+the low annex at 525 have separate outlines. The landmark owns only
+the tower. Its 15 floors, eleven repeated window bays and mechanical
+penthouse follow the city’s architectural survey. The FAA lists the top
+including equipment at 241 ft (73.46 m). Alma’s mapped 14 floors agree
+with the planning commission’s description of a building over 140 ft.
+[City historic resource evaluation](https://www.cityofpaloalto.org/files/assets/public/v/1/planning-amp-development-services/historic-preservation/historic-inventory/universityavenue_525.pdf)
+and [commission minutes](https://www.cityofpaloalto.org/files/assets/public/v/1/agendas-minutes-reports/agendas-minutes/planning-and-transportation-commission/00-archived-agendas-minutes-and-reports/2012-agendas-minutes-staff-reports/oct24mins.pdf)
 
 ### Candlestick Point
 

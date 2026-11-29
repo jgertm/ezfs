@@ -180,7 +180,7 @@ rust_binary(
     aliases = {LANDMARK["civic"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = DEPS + [LANDMARK["civic"]],
+    deps = DEPS + [LANDMARK["civic"], "//noise"],
 )
 
 rust_binary(

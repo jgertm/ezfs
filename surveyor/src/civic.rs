@@ -135,7 +135,7 @@ fn grade(points: &[(u8, DVec3)]) -> Result<f64, String> {
     )
 }
 fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
-    for &id in &s.args.way {
+    for (index, &id) in s.args.way.iter().enumerate() {
         let ring = s.ring(id)?;
         let points = s.points(&ring, 8.)?;
         let base = grade(&points)?;
@@ -154,17 +154,15 @@ fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
             .parse::<usize>()
             .map_err(|e| e.to_string())?;
         // The balcony/slab to glass ratio is illustrative. The floor count is mapped.
+        if levels == 0 || eave <= base {
+            return Err(format!("unresolved storeys for way {id}"));
+        }
         let floor = (eave - base) / levels as f64;
         // 525 University has a recessed three-storey base, eleven repeated
         // bays across each facade of the shaft, and a setback penthouse.
         // City historic resource evaluation (2020), pp. 7–15.
         // https://www.paloalto.gov/files/assets/public/v/1/planning-amp-development-services/historic-preservation/historic-inventory/universityavenue_525.pdf
-        let bays = s
-            .args
-            .bays
-            .get(s.args.way.iter().position(|x| *x == id).unwrap())
-            .copied()
-            .unwrap_or(0);
+        let bays = s.args.bays[index];
         let ct = centre(&ring);
         let mut details = vec![];
         let cutoff = floor * 0.65;
@@ -180,13 +178,46 @@ fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
                 .iter()
                 .map(|p| ct + (*p - ct) * inset)
                 .collect::<Vec<_>>();
-            // A few window bands give the occupied building light at night.
-            let glass = if i % 4 == 2 {
-                material::GLAZING
-            } else {
-                material::UNLIT_GLAZING
-            };
-            details.push(json!([0., cutoff, course(&perimeter, lo, mid, glass)]));
+            details.push(json!([
+                0.,
+                cutoff,
+                course(&perimeter, lo, mid, material::UNLIT_GLAZING)
+            ]));
+            // Use the ordinary buildings' lit-window fraction and noise stream.
+            // Subdivide the long slab facades into storey-sized bays where
+            // the map has no window spacing. Only occupied panes emit light.
+            for (side, (&a, &b)) in perimeter
+                .iter()
+                .zip(perimeter.iter().cycle().skip(1))
+                .enumerate()
+            {
+                let segment = b - a;
+                let count = if bays > 0 {
+                    bays
+                } else {
+                    (segment.length() / floor).round() as usize
+                };
+                for j in 0..count {
+                    let hash = noise::xxh32(
+                        noise::BUILDING_WINDOWS.key().0,
+                        &[id as u32, side as u32, i as u32, j as u32],
+                    );
+                    if hash as f64 / (u32::MAX as f64 + 1.) >= building::rules::LIT as f64 {
+                        continue;
+                    }
+                    let u = a + segment * ((j as f64 + 0.15) / count as f64);
+                    let v = a + segment * ((j as f64 + 0.85) / count as f64);
+                    let normal = segment.normalize().perp() * 0.06;
+                    let mut pane = course(
+                        &[u - normal, v - normal, v + normal, u + normal],
+                        lo + 0.3,
+                        mid - 0.2,
+                        material::GLAZING,
+                    );
+                    pane["opening"] = json!(u.distance(v));
+                    details.push(json!([0., cutoff, pane]));
+                }
+            }
             details.push(json!([
                 0.,
                 cutoff,
@@ -275,6 +306,21 @@ fn offices(s: &Site, out: &mut Value) -> Result<(), String> {
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
+    match a.form {
+        Form::Office if a.bays.len() != a.way.len() => {
+            return Err("one facade bay count per office footprint is required".into());
+        }
+        Form::Reflector if a.way.len() != 1 => {
+            return Err("a reflector needs its mount outline".into());
+        }
+        Form::CivicWings if a.way.len() < 2 => {
+            return Err("civic wings need a hall and spire outline".into());
+        }
+        Form::ClockHall if a.way.len() < 3 => {
+            return Err("a clock hall needs a building, hall and tower tiers".into());
+        }
+        _ => (),
+    }
     let m = Extract::from_json(&fs::read_to_string(&a.map).map_err(|e| e.to_string())?)?;
     let first = ll(&m, a.way[0])?;
     let c = first.iter().map(|(y, x)| DVec2::new(*y, *x)).sum::<DVec2>() / first.len() as f64;
