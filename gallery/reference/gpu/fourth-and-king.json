@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2091371,
-  "draw_calls": 141,
-  "memory_mib": 297,
+  "triangles": 2089934,
+  "draw_calls": 142,
+  "memory_mib": 305,
   "bytes_written": 157861896,
-  "overdraw": 1.343,
-  "fragment_operations": 4125104799,
+  "overdraw": 1.349,
+  "fragment_operations": 4181776186,
   "shadow_triangles": 310047,
   "shadow_draw_calls": 10,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 126,
-      "triangles": 1781319,
+      "draw_calls": 127,
+      "triangles": 1779882,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -285,7 +285,7 @@
       "texture_reads": 12,
       "coverage": 0.011,
       "work": 2896.0,
-      "triangles": 20173
+      "triangles": 18738
     },
     {
       "name": "aircraft",
@@ -325,11 +325,11 @@
     {
       "name": "lights",
       "pass": "scene",
-      "operations": 50,
+      "operations": 82,
       "texture_reads": 0,
-      "coverage": 0.0,
-      "work": 50.0,
-      "triangles": 18846
+      "coverage": 0.006,
+      "work": 82.0,
+      "triangles": 18844
     },
     {
       "name": "stars",
@@ -343,16 +343,16 @@
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 745,
-      "texture_reads": 17,
+      "operations": 925,
+      "texture_reads": 20,
       "coverage": 1.0,
       "triangles": 1
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 60,
-      "texture_reads": 2,
+      "operations": 121,
+      "texture_reads": 3,
       "coverage": 1.0,
       "triangles": 1
     }
@@ -361,8 +361,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.3,
-      "screen_gpu_ms": 12.61,
+      "gpu_ms": 7.31,
+      "screen_gpu_ms": 12.63,
       "screen": [
         1920,
         1080
@@ -372,8 +372,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.3,
-      "screen_gpu_ms": 12.59,
+      "gpu_ms": 7.31,
+      "screen_gpu_ms": 12.61,
       "screen": [
         1920,
         1080

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 355444,
-  "draw_calls": 53,
-  "memory_mib": 177,
-  "bytes_written": 157861896,
+  "triangles": 369817,
+  "draw_calls": 61,
+  "memory_mib": 186,
+  "bytes_written": 166614216,
   "overdraw": 1.041,
-  "fragment_operations": 1951744364,
+  "fragment_operations": 2097239084,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -95,6 +95,70 @@
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "glare splat",
+      "draw_calls": 1,
+      "triangles": 14366,
+      "pixels": 518400,
+      "samples": 1,
+      "bytes_written": 4147200
+    },
+    {
+      "name": "glare 1",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 129600,
+      "samples": 1,
+      "bytes_written": 2073600
+    },
+    {
+      "name": "glare 2",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 32400,
+      "samples": 1,
+      "bytes_written": 518400
+    },
+    {
+      "name": "glare 3",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 8040,
+      "samples": 1,
+      "bytes_written": 128640
+    },
+    {
+      "name": "glare 4",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1980,
+      "samples": 1,
+      "bytes_written": 31680
+    },
+    {
+      "name": "glare 5",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 480,
+      "samples": 1,
+      "bytes_written": 7680
+    },
+    {
+      "name": "glare 6",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 120,
+      "samples": 1,
+      "bytes_written": 1920
+    },
+    {
+      "name": "glare sum",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 230400,
+      "samples": 1,
+      "bytes_written": 1843200
     },
     {
       "name": "meter",
@@ -311,10 +375,10 @@
     {
       "name": "lights",
       "pass": "scene",
-      "operations": 50,
+      "operations": 82,
       "texture_reads": 0,
       "coverage": 0.0,
-      "work": 50.0,
+      "work": 82.0,
       "triangles": 14366
     },
     {
@@ -327,18 +391,82 @@
       "triangles": 18192
     },
     {
+      "name": "glare splat",
+      "pass": "glare splat",
+      "operations": 35,
+      "texture_reads": 1,
+      "coverage": null,
+      "triangles": 14366
+    },
+    {
+      "name": "glare 1",
+      "pass": "glare 1",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 2",
+      "pass": "glare 2",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 3",
+      "pass": "glare 3",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 4",
+      "pass": "glare 4",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 5",
+      "pass": "glare 5",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 6",
+      "pass": "glare 6",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare sum",
+      "pass": "glare sum",
+      "operations": 374,
+      "texture_reads": 6,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 745,
-      "texture_reads": 17,
+      "operations": 925,
+      "texture_reads": 20,
       "coverage": 1.0,
       "triangles": 1
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 60,
-      "texture_reads": 2,
+      "operations": 121,
+      "texture_reads": 3,
       "coverage": 1.0,
       "triangles": 1
     }
@@ -347,8 +475,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 1.63,
-      "screen_gpu_ms": 2.81,
+      "gpu_ms": 1.71,
+      "screen_gpu_ms": 2.95,
       "screen": [
         1920,
         1080
@@ -358,8 +486,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 1.63,
-      "screen_gpu_ms": 2.82,
+      "gpu_ms": 1.71,
+      "screen_gpu_ms": 2.95,
       "screen": [
         1920,
         1080

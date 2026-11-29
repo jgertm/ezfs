@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1240479,
-  "draw_calls": 204,
-  "memory_mib": 251,
-  "bytes_written": 157861896,
-  "overdraw": 1.137,
-  "fragment_operations": 12644509752,
+  "triangles": 1259681,
+  "draw_calls": 212,
+  "memory_mib": 260,
+  "bytes_written": 166614216,
+  "overdraw": 1.343,
+  "fragment_operations": 12806475308,
   "shadow_triangles": 12176,
   "shadow_draw_calls": 2,
   "passes": [
@@ -91,10 +91,74 @@
     {
       "name": "scene",
       "draw_calls": 197,
-      "triangles": 1228298,
+      "triangles": 1228093,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
+    },
+    {
+      "name": "glare splat",
+      "draw_calls": 1,
+      "triangles": 19400,
+      "pixels": 518400,
+      "samples": 1,
+      "bytes_written": 4147200
+    },
+    {
+      "name": "glare 1",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 129600,
+      "samples": 1,
+      "bytes_written": 2073600
+    },
+    {
+      "name": "glare 2",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 32400,
+      "samples": 1,
+      "bytes_written": 518400
+    },
+    {
+      "name": "glare 3",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 8040,
+      "samples": 1,
+      "bytes_written": 128640
+    },
+    {
+      "name": "glare 4",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 1980,
+      "samples": 1,
+      "bytes_written": 31680
+    },
+    {
+      "name": "glare 5",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 480,
+      "samples": 1,
+      "bytes_written": 7680
+    },
+    {
+      "name": "glare 6",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 120,
+      "samples": 1,
+      "bytes_written": 1920
+    },
+    {
+      "name": "glare sum",
+      "draw_calls": 1,
+      "triangles": 1,
+      "pixels": 230400,
+      "samples": 1,
+      "bytes_written": 1843200
     },
     {
       "name": "meter",
@@ -276,8 +340,8 @@
       "operations": 3011,
       "texture_reads": 12,
       "coverage": 0.006,
-      "work": 3282.0,
-      "triangles": 10443
+      "work": 3392.0,
+      "triangles": 10240
     },
     {
       "name": "aircraft",
@@ -317,11 +381,11 @@
     {
       "name": "lights",
       "pass": "scene",
-      "operations": 50,
+      "operations": 82,
       "texture_reads": 0,
-      "coverage": 0.01,
-      "work": 50.0,
-      "triangles": 19402
+      "coverage": 0.216,
+      "work": 82.0,
+      "triangles": 19400
     },
     {
       "name": "stars",
@@ -333,18 +397,82 @@
       "triangles": 18192
     },
     {
+      "name": "glare splat",
+      "pass": "glare splat",
+      "operations": 35,
+      "texture_reads": 1,
+      "coverage": null,
+      "triangles": 19400
+    },
+    {
+      "name": "glare 1",
+      "pass": "glare 1",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 2",
+      "pass": "glare 2",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 3",
+      "pass": "glare 3",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 4",
+      "pass": "glare 4",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 5",
+      "pass": "glare 5",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare 6",
+      "pass": "glare 6",
+      "operations": 18,
+      "texture_reads": 1,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
+      "name": "glare sum",
+      "pass": "glare sum",
+      "operations": 374,
+      "texture_reads": 6,
+      "coverage": 1.0,
+      "triangles": 1
+    },
+    {
       "name": "meter",
       "pass": "meter",
-      "operations": 745,
-      "texture_reads": 17,
+      "operations": 925,
+      "texture_reads": 20,
       "coverage": 1.0,
       "triangles": 1
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 60,
-      "texture_reads": 2,
+      "operations": 121,
+      "texture_reads": 3,
       "coverage": 1.0,
       "triangles": 1
     }
@@ -353,8 +481,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.95,
-      "screen_gpu_ms": 12.01,
+      "gpu_ms": 7.05,
+      "screen_gpu_ms": 12.18,
       "screen": [
         1920,
         1080
@@ -364,8 +492,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.96,
-      "screen_gpu_ms": 12.01,
+      "gpu_ms": 7.05,
+      "screen_gpu_ms": 12.18,
       "screen": [
         1920,
         1080

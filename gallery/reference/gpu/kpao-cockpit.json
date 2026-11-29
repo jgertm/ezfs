@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2035264,
+  "triangles": 2032809,
   "draw_calls": 216,
-  "memory_mib": 278,
+  "memory_mib": 286,
   "bytes_written": 157861896,
-  "overdraw": 1.923,
-  "fragment_operations": 4348091448,
+  "overdraw": 1.931,
+  "fragment_operations": 4404913978,
   "shadow_triangles": 113162,
   "shadow_draw_calls": 11,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 200,
-      "triangles": 1922097,
+      "triangles": 1919642,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -286,7 +286,7 @@
       "texture_reads": 12,
       "coverage": 0.62,
       "work": 2671.0,
-      "triangles": 74422
+      "triangles": 71969
     },
     {
       "name": "aircraft",
@@ -326,11 +326,11 @@
     {
       "name": "lights",
       "pass": "scene",
-      "operations": 50,
+      "operations": 82,
       "texture_reads": 0,
-      "coverage": 0.0,
-      "work": 50.0,
-      "triangles": 19526
+      "coverage": 0.008,
+      "work": 82.0,
+      "triangles": 19524
     },
     {
       "name": "stars",
@@ -344,16 +344,16 @@
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 745,
-      "texture_reads": 17,
+      "operations": 925,
+      "texture_reads": 20,
       "coverage": 1.0,
       "triangles": 1
     },
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 60,
-      "texture_reads": 2,
+      "operations": 121,
+      "texture_reads": 3,
       "coverage": 1.0,
       "triangles": 1
     }
@@ -363,7 +363,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 7.19,
-      "screen_gpu_ms": 12.42,
+      "screen_gpu_ms": 12.43,
       "screen": [
         1920,
         1080
@@ -373,8 +373,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.19,
-      "screen_gpu_ms": 12.41,
+      "gpu_ms": 7.2,
+      "screen_gpu_ms": 12.42,
       "screen": [
         1920,
         1080
