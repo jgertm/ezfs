@@ -2766,9 +2766,8 @@ hidden in the code: the module named says the same.
   alone: 8 sides of Palo Alto's 37,173 at its finest level, and 12 of
   683 at its coarsest, drawn from 18 km. Paint is laid over
   asphalt's look whatever the pavement under it is. The pavement lies
-  on the terrain's ground, 3DEP's 10 m, which is within half a metre
-  of the lidar's runway; the build does not yet carve the surveyed
-  runway into the terrain. San Carlos's pavement and Pier 80's apron
+  on the terrain's ground, carved to the lidar's under a surveyed
+  airport (Terrain tiles, "Carves"). San Carlos's pavement and Pier 80's apron
   are meshes the same way (`paved`, `landmark/defs.bzl`, lays any
   landmark's `pavement.json`); the tiles of roads hold roads alone. An
   airport's own lamps do not light its pavement. Paint thinner than a
@@ -3976,17 +3975,42 @@ water step.
   finer ones changed; everything else is left to the byte. 34 of the
   12,285 tiles differ: 19 about San Francisco, 15 about Palo Alto, San
   Carlos and the Coliseum.
+- *Finer ground.* A carve says the level of terrain its ground needs
+  (`level`). An airport's is the coarsest from the leaves with five
+  samples across its narrowest runway, enough to hold a crown
+  (`airport::carve_level`): Palo Alto's and San Carlos's runways, 21
+  and 23 m wide, ask for level 14, samples 3.8 by 4.8 m apart; San
+  Francisco's, 61 m, for the leaves. On the leaves, Palo Alto's runway,
+  on an embankment half a metre above the ground beside it, was under
+  three samples across: the triangles under its centreline were of the
+  ridge and of its flank in turn, and an aircraft left at the start with
+  its brakes off stood in such a hollow (`kpao_model_test`). A carve
+  finer than the leaves has a set of its own under its block,
+  `bay_area_fine_<x>_<y>` (`tiler fine`, tiler/src/fine_main.rs): a root
+  of level 14 for each tile its outlines and shoulder reach, sampled on
+  the leaves' triangles and carved, to the fine step. Its roots are
+  known only when it is built, so the index reads them from its
+  directory (`roots_from`, tiler/src/index.rs). The leaves under it are
+  carved with the grid coarsened to them, each node the 1, 2, 1 blend
+  of the finer ones (`CarveArea::coarsened`). Where it ends no carve
+  reaches, and its samples are on the triangles of the leaves beside it
+  (`the_finer_ground_meets_the_leaves_at_its_edges`). An airport's
+  pavement is laid on the lattice of the finest ground at it. It costs
+  six tiles, 107 kB, cut in under a second; Palo Alto's finest level of
+  pavement grows from 0.88 to 1.44 MB, San Carlos's from 1.35 to 1.98 MB.
 - *Against the lidar.* The wheels on each runway's centreline are within
-  0.06 m rms and 0.14 m at most of the lidar's profile of it (Palo Alto
-  was 0.22 m rms and 0.30 m before), and over every 10 m within 0.075
-  m of its rise (`the_runways_profiles_have_no_steps`). What is left is
-  what a lattice of 7.6 by 9.5 m cannot hold: a runway's crown, and Palo
-  Alto's embankment, 21 m wide and half a metre above the ground beside
-  it, across the lattice, so that the triangles under its centreline are
-  of the ridge and of its flank in turn, a per cent or two of slope
-  every few metres. An aircraft left at Palo Alto's start with its brakes
-  off stands on such a hollow (`kpao_model_test`): finer ground under
-  the airports is to be done.
+  0.10 m of the lidar's profile of it, and over every 10 m within 0.07 m
+  of its rise (`the_runways_profiles_have_no_steps`): Palo Alto's 0.038
+  and 0.048 m, from 0.130 and 0.075 m on the leaves; San Carlos's 0.050
+  and 0.044 m; San Francisco's, on the leaves, 0.091 and 0.065 m at
+  worst (28R). What is left is the crown between samples.
+- *Airports drawn from their records alone* are not carved. With no
+  survey a carve could only lay each runway on the straight line
+  between its ends' recorded heights. Their ends are within 0.2 m of the
+  terrain but at a few (KSUU a metre, KMOD up to 1.9 m, KOAK's 12 and
+  KHES's 31 0.9 and 0.8 m), and the terrain along their runways is 0.3 to 3.1 m from
+  that line: the humps and sags 3DEP's lidar has of them, which such a
+  carve would take away (`//assets/airports:record_ends_test`, manual).
 
 Not carved yet: the other stadiums' fields, which are drawn above their
 surveyed height to clear the terrain until their surveys write carves.
