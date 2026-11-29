@@ -80,9 +80,10 @@ slow.
 - `bazelisk test //...` runs everything, in about a minute when nothing
   is cached but the data. The first run downloads about 4 GB of source
   data.
-- One build or test runs at a time on this machine, whichever checkout
-  or agent starts it: `tools/bazel` queues `build`, `test` and
-  `coverage` on one lock and says whose build it waits for. Give a
+- Two builds or tests run at a time on this machine, whichever
+  checkouts or agents start them: `tools/bazel` queues `build`, `test`,
+  `coverage` and the building of what a `run` runs, in the order they
+  came, and says whose builds it waits for. Give a
   `timeout` room for the wait. Only a run whose work is on the GPU
   worker goes round it, with `FLIGHTSIM_NO_QUEUE=1`: a gallery draw or
   a browser test whose targets a queued build has just built in the

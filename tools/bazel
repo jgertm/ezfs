@@ -44,46 +44,47 @@ case $command in
     ;;
 esac
 
-# One build or test at a time on this machine, whichever checkout or
-# agent starts it: the tools and the tests use every core they find, so
-# two at once take twice as long each, and tests time out. A build,
-# test or coverage run waits here for the one before it, saying whose
-# it waits for, and then runs alone. Queries, `run` (which may be a
-# server that never ends) and everything else do not wait.
+# Two builds or tests at a time on this machine, whichever checkouts or
+# agents start them ($FLIGHTSIM_BUILD_SLOTS says another number): the
+# tools and the tests use every core they find, so many at once each
+# take as many times longer, and tests time out; one alone left three
+# agents waiting twice as long as they built. A build, test or coverage
+# run waits here for a place, in the order they came, saying whose
+# builds it waits for. A `run` waits likewise for the building of what
+# it runs and then runs it outside the queue: it may be a server that
+# never ends. Queries and everything else do not wait.
 # FLIGHTSIM_NO_QUEUE=1 skips the queue: for a run whose work is on the
 # GPU worker and whose targets a queued build has already built here (a
-# gallery draw, a browser test), which would hold the machine for
-# minutes while using none of it. So does a timing run
+# gallery draw, a browser test), which would hold a place for minutes
+# while using none of the machine. So does a timing run
 # (`test --config=bench`): it goes to a worker of its own, one at a
 # time, and waits there.
 queued=0
 case $command in
-  build | test | coverage) [[ -n ${FLIGHTSIM_NO_QUEUE:-} ]] || queued=1 ;;
+  build | test | coverage | run) [[ -n ${FLIGHTSIM_NO_QUEUE:-} ]] || queued=1 ;;
 esac
 if [[ $command == test ]]; then
   for arg in "${rest[@]}"; do
     [[ $arg == --config=bench ]] && queued=0
   done
 fi
+slots=${FLIGHTSIM_BUILD_SLOTS:-2}
 
-# Runs Bazel: in the queue if `queued`, in this process's place if not.
-run_bazel() {
-  if (( ! queued )); then
-    exec "$real" "$@"
-  fi
+# Runs Bazel in the queue and returns its exit status.
+in_queue() {
   local queue=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/queue
   mkdir -p "$queue"
-  exec 9>>"$queue/lock"
   # In the order they came: each waiter takes a ticket named for when it
   # came, and only the oldest ticket whose process still lives tries for
-  # the lock. The lock alone has no order, and an agent calling one
+  # a place. The locks alone have no order, and an agent calling one
   # build after another passed one that had waited five minutes.
   local tickets=$queue/tickets
   mkdir -p "$tickets"
   local ticket
   ticket=$(printf '%s-%d' "$(date -u +%Y%m%dT%H%M%S%N)" $$)
   : >"$tickets/$ticket"
-  trap 'rm -f "$tickets/$ticket"' EXIT
+  # shellcheck disable=SC2064 # named now: they are this function's
+  trap "rm -f '$tickets/$ticket'" EXIT
   first() {
     local t
     for t in $(command ls "$tickets" | sort); do
@@ -94,16 +95,34 @@ run_bazel() {
       rm -f "$tickets/$t"
     done
   }
+  # A place is a lock and a note of who has it: `lock` and `holder`
+  # for the first, which a checkout whose queue still has one place
+  # shares, `lock.<n>` and `holder.<n>` for the others.
+  local slot= suffix=
+  take() {
+    local n
+    for (( n = 0; n < slots; n++ )); do
+      suffix=
+      (( n == 0 )) || suffix=.$n
+      exec 9>>"$queue/lock$suffix"
+      if flock --nonblock 9; then
+        slot=$n
+        return 0
+      fi
+      exec 9>&-
+    done
+    return 1
+  }
   local waited=0
-  until [[ $(first) == "$ticket" ]] && flock --wait 1 9; do
-    [[ $(first) == "$ticket" ]] || sleep 1
+  until [[ $(first) == "$ticket" ]] && take; do
+    sleep 1
     waited=$((waited + 1))
     if (( waited % 15 == 0 )); then
-      echo "tools/bazel: waiting ${waited} s for another build to finish: $(cat "$queue/holder" 2>/dev/null || echo unknown)" >&2
+      echo "tools/bazel: waiting ${waited} s for one of $slots builds to finish: $(cat "$queue"/holder* 2>/dev/null | paste -sd';' || echo unknown)" >&2
     fi
   done
   rm -f "$tickets/$ticket"
-  echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder"
+  echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder$suffix"
   # Bazel does not get the lock's descriptor: its server outlives this
   # and would hold the lock with it. A signal to this script is passed
   # on, so that `timeout` still stops the build.
@@ -116,7 +135,40 @@ run_bazel() {
     wait "$pid" && status=0 || status=$?
     kill -0 "$pid" 2>/dev/null || break
   done
-  exit "$status"
+  trap - TERM INT
+  : >"$queue/holder$suffix"
+  exec 9>&-
+  return "$status"
+}
+
+# Runs Bazel: in the queue if `queued`, in this process's place if not.
+# Called with the startup options, the command and its arguments.
+run_bazel() {
+  if (( ! queued )); then
+    exec "$real" "$@"
+  fi
+  if [[ $command != run ]]; then
+    in_queue "$@" && exit 0 || exit $?
+  fi
+  # A run: what it runs is built in the queue, as `build` with the run's
+  # own options and target (all before `--`, without those only `run`
+  # takes) and a profile of its own, and then run outside it.
+  local build=() arg seen=0
+  for arg in "$@"; do
+    [[ $arg == -- ]] && break
+    if (( ! seen )) && [[ $arg == run ]]; then
+      seen=1
+      build+=(build)
+      continue
+    fi
+    case $arg in
+      --run_under=* | --script_path=* | --norun | --run) ;;
+      --profile=*) build+=("${arg/-run-/-build-}") ;;
+      *) build+=("$arg") ;;
+    esac
+  done
+  in_queue "${build[@]}" || exit $?
+  exec "$real" "$@"
 }
 
 gpu=0

@@ -661,6 +661,7 @@ impl Chrome {
 
     pub fn wait_for(&mut self, expression: &str, limit: Duration) -> io::Result<Value> {
         let start = Instant::now();
+        let mut polls = 0u32;
         loop {
             let value = self.evaluate(expression)?;
             let falsy = matches!(&value, Value::Null | Value::Bool(false))
@@ -682,6 +683,16 @@ impl Chrome {
                     eprintln!("waited {:.1} s for {short} (the page's marks: {marks})", start.elapsed().as_secs_f64());
                 }
                 return Ok(value);
+            }
+            // A page that could not start says so and will never be
+            // what is waited for: it failed, and at once, not after the
+            // limit. (A test of that message itself asks for it.)
+            polls += 1;
+            if polls % 25 == 0 && !expression.contains("fatal") {
+                let fatal = self.evaluate("document.querySelector('#status.fatal')?.textContent ?? ''")?;
+                if let Some(message) = fatal.as_str().filter(|m| !m.is_empty()) {
+                    return Err(other(format!("the page could not start: {message}")));
+                }
             }
             if start.elapsed() > limit {
                 // What the page shows says more than a console with

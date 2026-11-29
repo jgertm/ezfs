@@ -1329,22 +1329,31 @@ JavaScript, read the console, take a screenshot. To update Chrome, change
 the version and checksum in `third_party/chrome/MODULE.bazel`; to update
 its libraries, rerun `third_party/chrome/resolve.py`.
 
-## One build at a time on a machine
+## Two builds at a time on a machine
 
-`tools/bazel` runs one `build`, `test` or `coverage` at a time on the
-machine, across every checkout and every agent: each waits on one lock
-(`~/.local/state/flightsim/queue/lock`) for the one before it, saying
-every 15 s whose it waits for, and then has the machine to itself. The
-tools and the tests use every core there is, so two builds at once
-each took twice as long, and tests timed out for it. Queries and `run`
-do not wait. A `timeout` around a build covers its wait in the queue.
+`tools/bazel` runs two `build`s, `test`s or `coverage`s at a time on
+the machine, across every checkout and every agent
+(`FLIGHTSIM_BUILD_SLOTS` says another number): each takes a ticket and
+waits in the order it came for one of the places
+(`~/.local/state/flightsim/queue/lock`, `lock.1`), saying every 15 s
+whose builds it waits for (`holder`, `holder.1`). The tools and the
+tests use every core there is, so many builds at once each take as
+many times longer and tests time out; but one at a time left three
+agents waiting twice as long as they built (1,369 s for 741 s of Bazel
+in ten minutes on 2026-11-29), most of it small builds behind large
+ones. A `run` waits likewise while what it runs is built, as a `build`
+with the run's options and a profile of its own, and then runs outside
+the queue, since it may be a server that never ends: before that a
+`run` after a rebase rebuilt the region beside another's suite.
+Queries do not wait. A `timeout` around a build covers its wait in the
+queue.
 `FLIGHTSIM_NO_QUEUE=1` goes round it: for a run whose work is on the GPU
 worker and whose targets a queued build has just built in the same
 checkout (a gallery draw, a browser test), which would otherwise hold
-the machine for minutes while using none of it; three agents lost a
-third of their time to that on 2026-11-28. Nothing is compiled or made
-here outside the queue. A timing run (`test --config=bench`) skips the
-queue by itself: it waits on a worker of its own.
+a place for minutes while using none of the machine; three agents lost
+a third of their time to that on 2026-11-28. Nothing is compiled or
+made here outside the queue. A timing run (`test --config=bench`) skips
+the queue by itself: it waits on a worker of its own.
 
 ## Threads
 
