@@ -1471,6 +1471,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "music-concourse",
+            title = "The Music Concourse",
+            about = "The copper de Young tower and the planted roof of the California Academy of Sciences across the concourse.",
+            lat = 37.7723639,
+            lon = -122.4652469,
+            agl = 146,
+            heading = 233,
+            pitch = -24,
+            time = "23:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

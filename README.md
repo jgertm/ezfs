@@ -2364,6 +2364,11 @@ Within 5% in luminance and 0.002 in u'v'.
 - At Ames the inlet grille resolves vertical vanes at close range. Its fine
   mesh screen, horizontal framing and any working lights are omitted. The FAA
   obstacle record gives the lighting as unknown.
+- At the de Young the 2010 survey sets the crown and gallery roof elevations.
+  The tower skin joins mapped horizontal outlines. The individual copper
+  perforations and facade lighting are unresolved. The Academy’s roof follows
+  the same survey, with representative glazing in place of individual panes
+  around the building. The park’s tree canopy is absent from the regional terrain.
 - At the Stanford Dish the 2020 survey fixes the reflector at one tilt.
   Its open grid, feed stays and mount use representative member sizes.
   When the grid falls below the mesh tolerance, a continuous bowl supplies
@@ -4235,6 +4240,33 @@ architectural crown. The Port gives 235 ft (71.63 m) and four 22 ft
 (6.71 m) dials. The rear piers remain separate from the landmark.
 [Historic American Buildings Survey](https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca0600/ca0641/data/ca0641data.pdf)
 and [Port Commission elevations and clock dimensions](https://www.sfport.com/media/9505/download)
+
+### The Music Concourse
+
+The de Young and the California Academy of Sciences share a view across
+Golden Gate Park. Both buildings were open by the time of the 2010 Golden
+Gate lidar survey. NADCON5 carries its horizontal coordinates from
+NAD83(NSRS2007) to NAD83(2011), and GEOID18 supplies ellipsoid heights
+from NAVD88. At the de Young, stitched OpenStreetMap ways form the hall
+and its four open courts. The mapped tower sections rotate on the way up.
+The surveyed crown stands 45.18 m above median grade around the hall.
+The city gives 144 ft (43.89 m). The 51 m map tag supplies only the
+relative spacing of the sections between the measured roof and crown.
+Registering both pairs of mapped roof edges to the returns moves the tower
+4.42 m west and 2.47 m south.
+[City architectural description](https://sfrecpark.org/Facilities/Facility/Details/de-Young-Museum-37)
+and [architect’s photographs](https://www.herzogdemeuron.com/projects/173-de-young-museum/)
+
+At the Academy, three-metre lidar cells resolve the round roof hills.
+The mapped planted area less its openings is 10,172 m² (2.51 acres).
+A photovoltaic skirt surrounds it. Compact areas of weak or missing
+returns on the hills locate 26 candidate skylights. The model draws their
+measured areas as round glazing at close range. This is an incomplete
+count, and the lidar cannot resolve the window frames or opening angles.
+The museum gives 2.5 acres and
+describes the glazed piazza, roof vents and solar canopy.
+[Academy living roof](https://www.calacademy.org/exhibits/living-roof)
+and [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/)
 
 ### Candlestick Point
 

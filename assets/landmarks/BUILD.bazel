@@ -9,6 +9,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "music_concourse_map": "37.767,-122.473,37.774,-122.463",
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
         "marin_civic_map": "37.996,-122.536,38.004,-122.525",
@@ -171,6 +172,8 @@ landmark_index(
         ":shoreline",
         ":ames",
         ":pa_towers",
+        ":de_young",
+        ":cal_academy",
         ":dish",
         ":marin_civic",
         ":ferry",
@@ -1130,6 +1133,40 @@ rust_test(
     size = "small",
     srcs = ["civic_test.rs"],
     data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json", ":ferry.survey.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    aliases = {"//landmark/format": "landmark"},
+)
+
+osm_extract(name = "music_concourse_map")
+
+genrule(
+    name = "de_young_survey",
+    srcs = [":music_concourse_map", "@noaa_lidar//:golden_2010_concourse", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["de_young.survey.json"],
+    tools = ["//surveyor:surveyor_sites"],
+    cmd = "$(location //surveyor:surveyor_sites) --map $(location :music_concourse_map) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --attribution '2010 Golden Gate lidar, USGS and NOAA Digital Coast' --lidar $(locations @noaa_lidar//:golden_2010_concourse) --out $@ tower-hall 1652482 444230154",
+    tags = ["cpu:8"],
+)
+
+roof_surfaces(name = "de_young", survey = ":de_young.survey.json", tags = ["cpu:8"])
+
+genrule(
+    name = "cal_academy_survey",
+    srcs = [":music_concourse_map", "@noaa_lidar//:golden_2010_concourse", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["cal_academy.survey.json"],
+    tools = ["//surveyor:surveyor_sites"],
+    cmd = "$(location //surveyor:surveyor_sites) --map $(location :music_concourse_map) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --attribution '2010 Golden Gate lidar, USGS and NOAA Digital Coast' --lidar $(locations @noaa_lidar//:golden_2010_concourse) --out $@ living 28695389 7533494",
+    tags = ["cpu:8"],
+)
+
+roof_surfaces(name = "cal_academy", survey = ":cal_academy.survey.json", tags = ["cpu:8"])
+
+rust_test(
+    name = "concourse_test",
+    size = "small",
+    srcs = ["concourse_test.rs"],
+    data = [":landmarks", ":ownership", ":de_young.survey.json", ":cal_academy.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
