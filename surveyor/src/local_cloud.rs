@@ -13,6 +13,19 @@ pub fn measured(
     geoid18: &Path,
     nadcon: &Path,
 ) -> Result<Vec<(u8, DVec3)>, String> {
+    samples(files, plan, bounds, geoid18, nadcon, |class, p, _| {
+        (class, p)
+    })
+}
+
+pub fn samples<T>(
+    files: &[PathBuf],
+    plan: &Plan,
+    bounds: [f64; 4],
+    geoid18: &Path,
+    nadcon: &Path,
+    sample: impl Fn(u8, DVec3, u16) -> T,
+) -> Result<Vec<T>, String> {
     let origin = geodesy::from_ecef(plan.origin());
     let survey = lidar::within(files, plan, bounds, geoid18)?;
     let mut adjustment = nadcon::Adjustment::open(nadcon)?;
@@ -49,7 +62,7 @@ pub fn measured(
                     navd88 + geoid.at(lat, lon).ok_or("outside GEOID18")?,
                 ));
             }
-            Ok((r.class, plan.of(geodesy::to_ecef(g))))
+            Ok(sample(r.class, plan.of(geodesy::to_ecef(g)), r.intensity))
         })
         .collect()
 }

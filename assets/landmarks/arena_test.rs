@@ -64,6 +64,16 @@ fn coliseum_has_the_roots_pitch_and_the_two_grandstands() {
         "Oakland Coliseum",
         [37.751511, -122.200698],
     );
+    // The inner turf and outer track follow the lidar all the way around.
+    // The OSM field alone used to draw grass up to the front rows.
+    let edge: Vec<DVec2> = serde_json::from_value(s["soccer"]["turf_edge"].clone()).unwrap();
+    let opening: Vec<DVec2> = serde_json::from_value(s["opening"].clone()).unwrap();
+    assert_eq!(edge.len(), 128);
+    assert_eq!(edge.len(), opening.len());
+    for (grass, stands) in edge.iter().zip(opening) {
+        assert!(grass.dot(stands) > 0. && grass.perp_dot(stands).abs() < 1e-8);
+        assert!(grass.length() + 1. < stands.length());
+    }
     let goals: [DVec2; 2] = serde_json::from_value(s["soccer"]["goals"].clone()).unwrap();
     let length = goals[0].distance(goals[1]);
     // The two movable goals in the August 2025 survey are 2.27 m closer

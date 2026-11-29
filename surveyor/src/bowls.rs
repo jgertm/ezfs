@@ -25,6 +25,9 @@ struct Args {
     opening: i64,
     #[arg(long)]
     field: i64,
+    /// The map locates a collegiate field, whose paint is laid out to NCAA Rule 1.
+    #[arg(long)]
+    college_field: bool,
     /// Pitch width in metres from the operator, when the map traces the
     /// entire grass opening. The two goal positions are measured from lidar.
     #[arg(long)]
@@ -63,7 +66,7 @@ struct Args {
     #[arg(long, num_args = 1.., required = true)]
     stand: Vec<String>,
     /// Representative colours/materials of the seating and outside walls.
-    #[arg(long, value_parser = ["red", "green"])]
+    #[arg(long, value_parser = ["red", "green", "aluminum"])]
     seating: String,
     #[arg(long, value_parser = ["brick", "concrete"])]
     exterior: String,
@@ -162,23 +165,85 @@ fn main() -> Result<(), String> {
     let (wall_xy, pitch_xy, suite_xy) = (arrays(&wall), arrays(&pitch), arrays(&suite));
     let limit = wall.iter().map(|p| p.abs()).fold(DVec2::ZERO, DVec2::max)
         + DVec2::splat(5.0f64.max(a.bank_margin));
-    let cloud = local_cloud::measured(
+    let cloud = local_cloud::samples(
         &a.lidar,
         &plan,
         [-limit.x, -limit.y, limit.x, limit.y],
         &a.geoid18,
         &a.nadcon,
+        |c, p, i| (c, p, i),
     )?;
     laps::lap("read stadium returns in the local plane");
     // 128 field-to-wall bearings. A one-metre bin runs across the seats;
     // its upper quartile rejects returns under a deck. Each bearing has
     // one vote in the median trace, regardless of laser return density.
     const N: usize = 128;
+    let mapped_opening = opening;
+    let mut turf_edge = Vec::new();
+    let opening = if a.soccer_width.is_some() {
+        // The map records the old baseball layout. Separate the bright turf,
+        // darker warning track and rising stands in one-metre radial bins.
+        // The fifth percentile at midfield sets the grass threshold within
+        // this flight strip, independently of the scanner's intensity units.
+        let centre: Vec<_> = cloud
+            .iter()
+            .filter(|(_, p, _)| p.truncate().length() < 20.)
+            .collect();
+        let grass = quantile(
+            &mut centre.iter().map(|p| p.2 as f64).collect::<Vec<_>>(),
+            0.05,
+        )
+        .ok_or("no midfield intensity")?;
+        let base = quantile(&mut centre.iter().map(|p| p.1.z).collect::<Vec<_>>(), 0.5).unwrap();
+        let mut bins = vec![vec![Vec::new(); limit.length().ceil() as usize + 1]; N];
+        for &(class, p, intensity) in &cloud {
+            if matches!(class, 7 | 18) {
+                continue;
+            }
+            let i =
+                ((p.y.atan2(p.x) / TAU * N as f64).round() as i64).rem_euclid(N as i64) as usize;
+            bins[i][p.truncate().length() as usize].push((p.z, intensity));
+        }
+        let mut measured = Vec::new();
+        for (i, ray) in bins.iter().enumerate() {
+            let d = DVec2::from_angle(TAU * i as f64 / N as f64);
+            let mapped = boundary(&mapped_opening, d).ok_or("missing mapped field edge")?;
+            let start = (mapped * 0.7) as usize;
+            let end = boundary(&wall, d).ok_or("missing exterior")? as usize;
+            let trace = ray[start..end]
+                .iter()
+                .map(|bin| {
+                    let z = quantile(&mut bin.iter().map(|p| p.0).collect::<Vec<_>>(), 0.5);
+                    let intensity =
+                        quantile(&mut bin.iter().map(|p| p.1 as f64).collect::<Vec<_>>(), 0.5);
+                    (z, intensity)
+                })
+                .collect::<Vec<_>>();
+            let seats = trace
+                .windows(3)
+                .position(|w| w.iter().all(|p| p.0.is_some_and(|z| z > base + 0.45)))
+                .ok_or(format!("missing front row at bearing {i}"))?;
+            let grass_end = trace[..seats]
+                .iter()
+                .rposition(|p| p.1.is_some_and(|v| v >= grass))
+                .ok_or("missing grass at edge")?
+                + 1;
+            measured.push(d * ((start + seats) as f64));
+            turf_edge.push(d * ((start + grass_end) as f64));
+        }
+        measured
+    } else {
+        mapped_opening.clone()
+    };
     let mut against_suite = Vec::new();
     let mut bounds = Vec::with_capacity(N);
     for i in 0..N {
         let d = DVec2::from_angle(TAU * i as f64 / N as f64);
-        let inner = boundary(&opening, d).ok_or("opening does not surround field")?;
+        let inner = if !turf_edge.is_empty() {
+            opening[i].length()
+        } else {
+            boundary(&opening, d).ok_or("opening does not surround field")?
+        };
         let mut outer = boundary(&wall, d).ok_or("outside wall does not surround field")?;
         let suite_front = boundary(&suite, d).filter(|&r| r < outer);
         against_suite.push(suite_front.is_some());
@@ -233,7 +298,7 @@ fn main() -> Result<(), String> {
             .iter()
             .position(|&n| n == id)
             .ok_or_else(|| format!("{id} is not on the field opening"))?;
-        let angle = opening[idx].y.atan2(opening[idx].x);
+        let angle = mapped_opening[idx].y.atan2(mapped_opening[idx].x);
         let first = ((angle / TAU * N as f64).round() as i64).rem_euclid(N as i64) as usize;
         starts.push((
             first,
@@ -250,7 +315,7 @@ fn main() -> Result<(), String> {
     } else {
         cloud
             .iter()
-            .filter(|(class, p)| {
+            .filter(|(class, p, _)| {
                 !matches!(class, 7 | 9 | 18)
                     && (inside(&wall_xy, p.truncate())
                         || (a.bank_margin > 0.
@@ -265,7 +330,7 @@ fn main() -> Result<(), String> {
                                         <= a.bank_margin * a.bank_margin
                                 })))
             })
-            .map(|(_, p)| *p)
+            .map(|(_, p, _)| *p)
             .collect()
     };
     let banks = light_banks::measure(&highs, a.banks)?;
@@ -293,12 +358,12 @@ fn main() -> Result<(), String> {
             .fold(0.0, f64::max);
         let mut grade = cloud
             .iter()
-            .filter(|(class, p)| {
+            .filter(|(class, p, _)| {
                 *class == 2
                     && p.truncate().distance(centre) <= length
                     && !inside(&wall_xy, p.truncate())
             })
-            .map(|(_, p)| p.z)
+            .map(|(_, p, _)| p.z)
             .collect::<Vec<_>>();
         let ground = quantile(&mut grade, 0.5).ok_or("no ground outside screen")?;
         let bottom = ground + height("min_height")?;
@@ -313,10 +378,10 @@ fn main() -> Result<(), String> {
         let ring = arrays(&outline);
         let mut z = cloud
             .iter()
-            .filter(|(class, p)| {
+            .filter(|(class, p, _)| {
                 !matches!(class, 7 | 9 | 18) && p.z < bank_floor && inside(&ring, p.truncate())
             })
-            .map(|(_, p)| p.z)
+            .map(|(_, p, _)| p.z)
             .collect::<Vec<_>>();
         let top = quantile(&mut z, 0.9).ok_or("no returns on the display housing")?;
         screens.push((outline, top - height, top));
@@ -325,7 +390,7 @@ fn main() -> Result<(), String> {
     let mut exterior_grade: Vec<_> = if a.soccer_width.is_some() {
         cloud
             .iter()
-            .filter(|(class, p)| *class == 2 && !inside(&wall_xy, p.truncate()))
+            .filter(|(class, p, _)| *class == 2 && !inside(&wall_xy, p.truncate()))
             .map(|p| p.1.z)
             .collect()
     } else {
@@ -333,7 +398,7 @@ fn main() -> Result<(), String> {
     };
     let mut turf = Vec::new();
     let mut suite_heights = Vec::new();
-    for (class, p) in cloud {
+    for (class, p, _) in cloud {
         if matches!(class, 7 | 9 | 18) || p.z >= bank_floor {
             continue;
         }
@@ -350,7 +415,9 @@ fn main() -> Result<(), String> {
         }
         if inside(&pitch_xy, xy) {
             turf.push(p);
-            continue;
+            if a.soccer_width.is_none() {
+                continue;
+            }
         }
         let i = ((xy.y.atan2(xy.x) / TAU * N as f64).round() as i64).rem_euclid(N as i64) as usize;
         let [start, end] = bounds[i];
@@ -532,8 +599,12 @@ fn main() -> Result<(), String> {
         "banks": banks,
         "screens": screens,
     });
+    if a.college_field {
+        data["college_field"] = json!(true);
+    }
     if let Some(pitch) = soccer {
         data["soccer"] = pitch;
+        data["soccer"]["turf_edge"] = json!(turf_edge);
         let mut grade = Vec::new();
         for fraction in [0.25, 0.5, 0.75] {
             grade.push(

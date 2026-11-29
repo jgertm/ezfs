@@ -10,6 +10,8 @@ use serde::Deserialize;
 pub(super) struct Soccer {
     goals: [DVec2; 2],
     width: f64,
+    #[serde(default)]
+    turf_edge: Vec<DVec2>,
 }
 impl Soccer {
     pub(super) fn draw(
@@ -19,7 +21,13 @@ impl Soccer {
         z: f64,
         tol: f64,
     ) -> Result<(), String> {
-        if tol > 0.5 {
+        let opening = if !self.turf_edge.is_empty() && tol <= 0.5 {
+            out.surface(opening, Some(&self.turf_edge), z, material::TERRACOTTA)?;
+            &self.turf_edge
+        } else {
+            opening
+        };
+        if tol > 2. {
             return out.surface(opening, None, z, material::FILL);
         }
         let [a, b] = self.goals;

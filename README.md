@@ -3972,7 +3972,12 @@ the old home-to-centre line at 55° true. The Roots laid their field along the t
 surveyed goals stand 101.98 m apart at 10.1° true. The team's December 2024
 announcement gave 114 by 74 yd (104.24 by 67.67 m). The build uses the
 August goal spacing and the published width. Its paint follows IFAB Law 1.
-The gallery shows the two Oakland venues together. [Original design, pp. 42–43](https://www.usmodernist.org/AW/AW-1966-09.pdf),
+The old mapped baseball opening gave the grass a ragged edge. In the 2025
+survey the build follows 128 radii out from midfield. The grass ends where
+the intensity falls below the fifth percentile of midfield returns. Three
+successive metre bins above turf by 0.45 m locate the front rows. Between
+them the warning track is 2–11 m wide (median 6 m). The gallery shows the
+two Oakland venues together. [Field contractor’s aerial photograph](https://mcguireandhester.com/oakland-roots-sc-coliseum-field-conversion/). [Original design, pp. 42–43](https://www.usmodernist.org/AW/AW-1966-09.pdf),
 [MLB inventory](https://statsapi.mlb.com/api/v1/venues/10?hydrate=location,fieldInfo),
 [Roots field orientation](https://www.oaklandrootssc.com/news/2024/08/22/oakland-roots-sports-club-announces-field-orientation-and-general-capacity-for-2025-at-the-oakland-coliseum/),
 [field dimensions at the unveiling](https://www.ktvu.com/news/oakland-roots-unveil-soccer-field-oakland-coliseum).
