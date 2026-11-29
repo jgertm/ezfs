@@ -11,6 +11,7 @@ regional_maps(
     boxes = {
         "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
         "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
+        "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
@@ -138,6 +139,7 @@ landmark_index(
         ":chase_center",
         ":sap_center",
         ":stanford_stadium",
+        ":california_memorial_stadium",
         ":hangar_one",
         ":klystron_gallery",
         ":hoover_tower",
@@ -823,6 +825,7 @@ rust_test(
 
 osm_extract(name = "sap_map")
 osm_extract(name = "stanford_stadium_map")
+osm_extract(name = "cal_memorial_map")
 
 # Arena Authority: a 425 ft square main roof, 117 ft high, on the steel-clad
 # shell. The laser's centre ridge is at 60–61 m NAVD88, the roof at the eaves
@@ -848,4 +851,16 @@ surveyed_stadium(
     credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
     tool = "bowls",
     settings = "--relation 18564360 --opening 175928718 --field 175928719 --college-field --suite 1351984170 --stand 1864907399:north:s8,s27 1864907381:west:s8,s27 1864907387:south:s8,s27 1864907458:east:s8,s27 --seating red --exterior concrete",
+)
+
+# The western press box follows its curved mapped plan. The end and east
+# sections have a second, steeper rake above the lower aisle.
+surveyed_stadium(
+    name = "california_memorial_stadium",
+    title = "California Memorial Stadium",
+    map = ":cal_memorial_map",
+    lidar = "@noaa_lidar//:norcal_2019_cal_memorial",
+    credit = "2018–19 USGS Northern California Wildfires QL2 lidar, NOAA Digital Coast",
+    tool = "bowls",
+    settings = "--relation 1734979 --opening 128461824 --field 109191425 --college-field --suite 621412774 --stand 1419619823:north:s8,s32 1419619842:west:s10,s25 1419619832:south:s8,s32 1419619838:east:s8,s32 --seating aluminum --exterior concrete",
 )

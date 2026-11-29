@@ -1267,6 +1267,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "california-memorial-stadium",
+            title = "California Memorial Stadium",
+            about = "The bowl at the foot of Strawberry Canyon with its western press box.",
+            lat = 37.8703582,
+            lon = -122.2530803,
+            agl = 160,
+            heading = 65,
+            pitch = -35,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

@@ -41,3 +41,13 @@ licence_source = "https://www.fisheries.noaa.gov/inport/item/49640"
 licence_checked = "2026-11-28"
 url = "https://www.fisheries.noaa.gov/inport/item/49640"
 use = "Measures the Cow Palace arena and its roof, the Golden Gate Bridge deck, and the western Bay Bridge."
+
+[[source]]
+name = "2018 - 2019 USGS QL2 Lidar: Northern California Wildfires"
+provider = "U.S. Geological Survey, via NOAA Digital Coast"
+licence = "No licence stated"
+licence_statement = 'NOAA gives "Access Constraints: None" and states "Users should not use this data for critical applications without a full awareness of its limitations."'
+licence_source = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18/9036/metadata_ca2018_wildfire_ql2.xml"
+licence_checked = "2026-11-29"
+url = "https://www.fisheries.noaa.gov/inport/item/58957"
+use = "Measures California Memorial Stadium in Berkeley after its renovation."
