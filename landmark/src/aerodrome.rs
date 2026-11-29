@@ -571,7 +571,63 @@ fn taxi_light_spacing(radius: f64) -> f64 {
     200. * FOOT
 }
 
+/// The steady bars of the FAA approach light systems. The fixtures
+/// available in the simulator give their colours and night switching.
+/// JO 6850.2C, chapter 2, figures 2-1, 2-3 and 2-4.
+fn approach(end: &crate::airport::RunwayEnd, from_end: crate::airport::Line, threshold: f64, half_width: f64) -> Vec<LightPlan> {
+    let Some(system @ ("ALSF2" | "MALSR" | "MALSF")) = end.approach_lights.as_deref() else { return Vec::new() };
+    let mut bars = Vec::new();
+    let outward = azimuth(-from_end.along);
+    let mut lamp = |feet_before: f64, feet_right: f64, colour: &str| {
+        let (fixture, facing) = match colour {
+            "red" => (lights::Fixture::Threshold, azimuth(from_end.along)),
+            "green" => (lights::Fixture::Threshold, outward),
+            _ => (lights::Fixture::RunwayEdge { yellow_ahead: false }, outward),
+        };
+        bars.push(LightPlan {
+            kind: "approach".into(), runway: Some(end.id.clone()),
+            xy: from_end.at(threshold-feet_before*FOOT, feet_right*FOOT).to_array(),
+            facing, mount: 0., height: Some(end.height + EDGE_MOUNT), fixture, colour: colour.into(),
+            source: format!("FAA JO 6850.2C chapter 2, {system}; level installation at threshold elevation"),
+        });
+    };
+    if system == "ALSF2" {
+        for station in 1..=24 {
+            let feet = f64::from(station)*100.;
+            for i in -2..=2 { lamp(feet, f64::from(i)*40.5/12., "white"); }
+            for side in [-1.,1.] {
+                if station == 10 {
+                    for i in 0..8 { lamp(feet, side*(15.+5.*f64::from(i)), "white"); }
+                }
+                if station <= 9 {
+                    for i in 0..3 { lamp(feet, side*(35.+5.*f64::from(i)), "red"); }
+                }
+                if station == 5 {
+                    for i in 0..4 { lamp(feet, side*(12.5+5.*f64::from(i)), "white"); }
+                }
+            }
+        }
+        let outer = ((half_width/FOOT+45.)/5.).round() as i32;
+        for i in -outer..=outer { lamp(10., f64::from(i)*5., "green"); }
+    } else {
+        for station in 1..=7 {
+            let feet = f64::from(station)*200.;
+            for i in -2..=2 {
+                let offset = f64::from(i)*2.5;
+                lamp(feet, offset, "white");
+                if station == 5 {
+                    for side in [-1.,1.] { lamp(feet, side*28.+offset, "white"); }
+                }
+            }
+        }
+        let count = (half_width * 2. / (10.*FOOT)).round() as i32 + 3;
+        for i in 0..count { lamp(10., (f64::from(i)-f64::from(count-1)/2.)*10., "green"); }
+    }
+    bars
+}
+
 fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
+    let mut approach_lights = Vec::new();
     let mut out = Vec::new();
     let mut light = |kind: &str, runway: Option<&str>, xy: DVec2, facing: f64, mount: f64, fixture: lights::Fixture, colour: &str, source: String| {
         out.push(LightPlan { kind: kind.into(), runway: runway.map(String::from), xy: xy.to_array(), facing, mount, height: None, fixture, colour: colour.into(), source });
@@ -620,6 +676,7 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
         for (n, end) in runway.ends.iter().enumerate() {
             let from_end = if n == 0 { line } else { line.reversed() };
             let threshold = plan.ends[n].threshold.value;
+            approach_lights.extend(approach(end, from_end, threshold, half));
             if end.end_identifier_lights {
                 for side in [-1.0, 1.0] {
                     // Aimed down the approach, 15 degrees outward: away
@@ -754,6 +811,7 @@ fn lights(airport: &Airport, runways: &[RunwayPlan]) -> Vec<LightPlan> {
             source: format!("{source}; at the surveyed top"),
         });
     }
+    out.extend(approach_lights);
     out
 }
 
@@ -836,6 +894,21 @@ pub fn plan(airport: &Airport) -> Result<Plan, String> {
         .buildings
         .iter()
         .filter_map(|b| {
+            if let (Some(base), Some(height)) = (b.part_base, b.mapped_height) {
+                if height <= base { return None; }
+                let site = b.ground.or_else(|| airport.buildings.iter()
+                    .filter(|p| p.part_base.is_none() && crate::airport::inside(&p.outline, DVec2::from_array(b.centre)))
+                    .find_map(|p| p.ground))?;
+                let source = "OpenStreetMap building part above the lidar ground at its building";
+                return Some(BuildingPlan {
+                    way: b.way, kind: b.kind.clone(), ground: inventory(site + base, source),
+                    eave: inventory(site + height, source), top: inventory(site + height, source),
+                    roof: rule(RoofKind::Flat, "the mapped part has one height"),
+                    walls: rule(material::CONCRETE, "unclassified airport building walls"),
+                    roofing: rule(material::ROOFING, "unclassified airport roofing"),
+                    rectangular: false,
+                });
+            }
             let (roof, ground) = (b.roof.as_ref()?, b.ground?);
             let lidar = if b.unclassified_roof { "single non-ground returns inside the inset mapped outline" } else { "returns classified as building inside the mapped outline" };
             let hangar = b.kind == "hangar";
@@ -1034,7 +1107,35 @@ pub fn pavement(airport: &Airport, plan: &Plan) -> Result<Pavement, String> {
             return Err(format!("a mark of kind {} runs clockwise", shape.kind));
         }
     }
-    Ok(Pavement { plan: airport.plan, height: airport.elevation, areas, marks: shapes })
+    let mut footprints = Vec::new();
+    let mut footprint = |width: f64, corners: Vec<[f64; 2]>| {
+        if width > 0.0 && corners.len() >= 3 {
+            footprints.push((width, Area { kind: plan.surface.value, outline: ring(&corners, true), holes: Vec::new() }));
+        }
+    };
+    for runway in &airport.runways {
+        let line = runway.line();
+        footprint(runway.width, stripe(line.start, line.at(line.length,0.), runway.width, WHITE).corners.to_vec());
+    }
+    for apron in &airport.aprons {
+        // Area divided by the longest span gives a rectangle's width;
+        // use the longest side of the axis-aligned box as a span.
+        let (lo,hi) = apron.iter().map(|p| DVec2::from_array(*p)).fold(
+            (DVec2::splat(f64::INFINITY),DVec2::splat(f64::NEG_INFINITY)),
+            |(lo,hi),p| (lo.min(p),hi.max(p)));
+        footprint(pavement::twice_area(apron).abs() / (2. * (hi-lo).max_element()), apron.clone());
+    }
+    for taxiway in &airport.taxiways {
+        if let Some(width) = taxiway.width {
+            for ends in taxiway.line.windows(2) {
+                let (a,b) = (DVec2::from_array(ends[0]),DVec2::from_array(ends[1]));
+                if a != b {
+                    footprint(width, stripe(a,b,width,WHITE).corners.to_vec());
+                }
+            }
+        }
+    }
+    Ok(Pavement { plan: airport.plan, height: airport.elevation, areas, footprints, marks: shapes })
 }
 
 // ---------------------------------------------------------------------

@@ -70,6 +70,11 @@ pub struct Pavement {
     /// millimetre.
     pub height: f64,
     pub areas: Vec<Area>,
+    /// Individual runway, taxiway and apron footprints and their effective
+    /// widths in metres. The paver can resolve them by width before the
+    /// finest tile supplies the joined, surveyed surface.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub footprints: Vec<(f64, Area)>,
     /// In the order they are laid down.
     pub marks: Vec<Mark>,
 }
@@ -191,6 +196,7 @@ mod tests {
                 outline: vec![[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]],
                 holes: vec![vec![[10.0, 10.0], [10.0, 20.0], [20.0, 20.0], [20.0, 10.0]]],
             }],
+            footprints: Vec::new(),
             marks: vec![Mark { kind: kind::WHITE, corners: [[5.0, 29.85], [35.0, 29.85], [35.0, 30.15], [5.0, 30.15]] }],
         };
         let json = serde_json::to_string(&pavement).unwrap();

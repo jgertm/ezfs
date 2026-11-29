@@ -16,6 +16,7 @@ def airport_landmark(name, ident, lidar, survey, taxiway_width_ft = "", beacon_o
         osm = ":" + name + "_map",
         record = ":" + name + "_record",
         survey = survey,
+        tags = ["cpu:8"],
         taxiway_width_ft = taxiway_width_ft,
         beacon_obstacle = beacon_obstacle,
         obstacles = "@faa_dof//:california" if beacon_obstacle else None,

@@ -36,11 +36,11 @@ pub struct Return {
     pub single: bool,
 }
 
-pub struct Survey {
+pub struct Survey<T = Return> {
     /// The coordinate system its files name.
     pub crs: String,
     pub adjustment: Nad83,
-    pub returns: Vec<Return>,
+    pub returns: Vec<T>,
 }
 
 /// The coordinate system a file says it is in: the WKT record of its
@@ -91,7 +91,10 @@ fn thin(line: &[(f64, f64)], spacing: f64) -> Vec<(f64, f64)> {
 /// line are read (`taken`): a road is a strip across a tile of a few
 /// square kilometres, and reading the whole of each tile was most of a
 /// measurement's time.
-fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Source) -> Result<(String, Nad83, Vec<Return>), String> {
+///
+/// Each return is given to `locate`, and what it makes of it kept: a
+/// measurement that files returns by place keeps no more than it needs.
+fn read<T: Send>(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Source, locate: &(impl Fn(Return) -> Option<T> + Sync)) -> Result<(String, Nad83, Vec<T>), String> {
     let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let header = las::Reader::from_path(path).map_err(|e| describe(&e))?.header().clone();
     let (crs, name) = crs(path, &header)?;
@@ -121,7 +124,7 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
 
     // The returns of some points that are within reach, added to `returns`.
     let (grid, crs_ref) = (&grid, &crs);
-    let take = |points: &las::PointData, returns: &mut Vec<Return>| -> Result<(), String> {
+    let take = |points: &las::PointData, returns: &mut Vec<T>| -> Result<(), String> {
         for (((((x, y), z), class), intensity), count) in points.x().zip(points.y()).zip(points.z()).zip(points.classification()).zip(points.intensity()).zip(points.number_of_returns()) {
             if x < west || x > east || y < south || y > north || (strip && distance_squared(grid, x, y) > reach * reach) {
                 continue;
@@ -133,14 +136,14 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
                 .at(lat.to_degrees(), lon.to_degrees())
                 .ok_or_else(|| describe(&format!("GEOID18 does not cover {}, {}", lat.to_degrees(), lon.to_degrees())))?;
             let wgs = geodesy::nad83_to_wgs84(Geodetic { lat, lon, height: z + geoid });
-            returns.push(Return {
+            returns.extend(locate(Return {
                 lat: wgs.lat,
                 lon: wgs.lon,
                 height: wgs.height,
                 class,
                 intensity,
                 single: count == 1,
-            });
+            }));
         }
         Ok(())
     };
@@ -172,13 +175,13 @@ fn read(path: &Path, line: &[Geodetic], reach: f64, strip: bool, geoid18: &Sourc
 /// that far apart, m, are read: the coarser levels hold a thinner but
 /// even sample of the whole (the COPC specification, "spacing", halved
 /// at each level), for a measurement that needs no more.
-fn taken(
+fn taken<T: Send>(
     path: &Path,
     header: &las::Header,
     wanted: &(dyn Fn(&las::Bounds) -> bool + Sync),
-    take: &(dyn Fn(&las::PointData, &mut Vec<Return>) -> Result<(), String> + Sync),
+    take: &(dyn Fn(&las::PointData, &mut Vec<T>) -> Result<(), String> + Sync),
     spacing: Option<f64>,
-) -> Result<Vec<Return>, String> {
+) -> Result<Vec<T>, String> {
     let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let Some(info) = header.copc_info_vlr() else {
         // A file far from what is wanted is not read at all, as a COPC
@@ -204,7 +207,7 @@ fn taken(
         .filter(|entry| entry.point_count > 0 && spacing.is_none_or(|s| info.spacing / 2f64.powi(entry.key.l) >= s) && wanted(&entry.key.bounds(&info)))
         .collect();
     chunks.sort_by_key(|entry| entry.offset);
-    let read_chunk = |entry: &las::copc::Entry| -> Result<Vec<Return>, String> {
+    let read_chunk = |entry: &las::copc::Entry| -> Result<Vec<T>, String> {
         READERS.with_borrow_mut(|held| {
             // A reader a thread for each of the last few files it read
             // chunks of: a thread goes on to another file's chunks when
@@ -243,11 +246,12 @@ const READERS_KEPT: usize = 4;
 /// line of WGS 84 positions close enough together to be straight
 /// between. Every file must be in the same coordinate system.
 pub fn near(paths: &[PathBuf], line: &[Geodetic], reach: f64, geoid18: &Path) -> Result<Survey, String> {
-    about(paths, line, reach, true, geoid18)
+    about(paths, line, reach, true, geoid18, &Some)
 }
 
-/// `near`; without `strip`, every return of the box around what is near.
-fn about(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool, geoid18: &Path) -> Result<Survey, String> {
+/// `near`; without `strip`, every return of the box around what is
+/// near; each made what `locate` makes of it.
+fn about<T: Send>(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool, geoid18: &Path, locate: &(impl Fn(Return) -> Option<T> + Sync)) -> Result<Survey<T>, String> {
     let (south, north) = line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(s, n), g| {
         (s.min(g.lat.to_degrees()), n.max(g.lat.to_degrees()))
     });
@@ -259,8 +263,8 @@ fn about(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool, geoid18:
 
     // A file is a few seconds of decompression, its chunks shared out
     // over the threads with every other file's (`taken`).
-    let files: Vec<Result<_, String>> = laps::parallel::map_singly(paths, |_, path| read(path, line, reach, strip, geoid18));
-    let mut survey: Option<Survey> = None;
+    let files: Vec<Result<_, String>> = laps::parallel::map_singly(paths, |_, path| read(path, line, reach, strip, geoid18, locate));
+    let mut survey: Option<Survey<T>> = None;
     for (file, path) in files.into_iter().zip(paths) {
         let (crs, adjustment, mut returns) = file?;
         match &mut survey {
@@ -275,6 +279,18 @@ fn about(paths: &[PathBuf], line: &[Geodetic], reach: f64, strip: bool, geoid18:
 /// The returns of a survey's files over a rectangle of a plan, from
 /// `(west, south)` to `(east, north)`, m.
 pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east, north]: [f64; 4], geoid18: &Path) -> Result<Survey, String> {
+    let mut survey = covering(paths, plan, [west, south, east, north], geoid18, &Some)?;
+    survey.returns.retain(|r| {
+        let p = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
+        (west..=east).contains(&p.x) && (south..=north).contains(&p.y)
+    });
+    Ok(survey)
+}
+
+/// The returns over a rectangle of a plan and some way around it, in
+/// the order of the files and their chunks, each made what `locate`
+/// makes of it: `locate` says which are in the rectangle.
+pub fn covering<T: Send>(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east, north]: [f64; 4], geoid18: &Path, locate: &(impl Fn(Return) -> Option<T> + Sync)) -> Result<Survey<T>, String> {
     // Lines from west to east, close enough together that everything in
     // the rectangle is within reach of one.
     let spacing = 100.0;
@@ -290,13 +306,9 @@ pub fn within(paths: &[PathBuf], plan: &landmark::plan::Plan, [west, south, east
         })
         .map(|(x, y)| geodesy::from_ecef(plan.on_ellipsoid(glam::DVec2::new(x, y), 0.0)))
         .collect();
-    // The rectangle's own test follows: no need to measure to the line.
-    let mut survey = about(paths, &line, step / 2.0 + 1.0, false, geoid18)?;
-    survey.returns.retain(|r| {
-        let p = plan.of(geodesy::to_ecef(Geodetic { lat: r.lat, lon: r.lon, height: r.height }));
-        (west..=east).contains(&p.x) && (south..=north).contains(&p.y)
-    });
-    Ok(survey)
+    // The rectangle's own test is `locate`'s: no need to measure to
+    // the line.
+    about(paths, &line, step / 2.0 + 1.0, false, geoid18, locate)
 }
 
 /// The returns of one class in a survey's files, every one of them in

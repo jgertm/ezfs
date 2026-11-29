@@ -300,6 +300,10 @@ pub struct Building {
     pub shift: Option<[f64; 2]>,
     /// The map's own `height` tag, m.
     pub mapped_height: Option<f64>,
+    /// For a mapped three-dimensional building part, the bottom of
+    /// its walls above local ground. An omitted min_height means zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_base: Option<f64>,
 }
 
 /// A fixed object that is not a building.

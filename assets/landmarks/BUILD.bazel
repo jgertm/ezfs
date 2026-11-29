@@ -45,6 +45,7 @@ regional_maps(
         "golden_gate_map": "37.806,-122.484,37.834,-122.472",
         "kpao_map": "37.452,-122.124,37.469,-122.105",
         "ksql_map": "37.505,-122.257,37.520,-122.243",
+        "ksfo_map": "37.598,-122.403,37.645,-122.347",
         "oakland_port_map": "37.782,-122.350,37.830,-122.275",
         "pier80_map": "37.7475,-122.385,37.753,-122.375",
         "palo_alto_map": "37.435,-122.135,37.470,-122.100",
@@ -191,6 +192,7 @@ landmark_index(
         # Palo Alto's airport: what stands on it, and its pavement.
         "//assets/airports:kpao",
         "//assets/airports:ksql",
+        "//assets/airports:ksfo",
     ],
     # The lights of the region's obstacles.
     lights = [":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json"],

@@ -256,6 +256,7 @@ def _airport_impl(ctx):
         arguments = [args],
         inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + ctx.files.lidar + ctx.files.obstacles,
         outputs = [out],
+        execution_requirements = {"cpu:8": ""},
         mnemonic = "MeasureAirport",
         progress_message = "Measuring %{label}",
     )

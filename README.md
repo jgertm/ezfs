@@ -4875,6 +4875,24 @@ its source (`lights`), and the plan places it by the FAA's circular
 identifier lights and a two-box PAPI at each end, 26 blue taxiway edge
 lights, the beacon. `kpao.lights.json` is what the page draws of them.
 
+**San Francisco International (KSFO).** The four FAA runway records give
+lengths of 7,650, 8,650, 11,870 and 11,381 feet. Each runway is 200 feet
+wide. The mapped taxiways and aprons fill gaps in the lidar intensity
+survey. The published 75-foot minimum supplies taxiway widths where no
+measurement is available. The survey covers 235 million returns from 42
+tiles of NOAA's 2025 Bay Area lidar. Terminal and hangar outlines come
+from OpenStreetMap. The control tower shaft and cab have separate mapped
+outlines and heights of 60 and 67.36 m above local ground.
+[FAA airport diagram](https://aeronav.faa.gov/d-tpp/2612/00375AD.PDF).
+[SFO Airport Development Plan, chapter 4](https://www.flysfo.com/sites/default/files/default/about/Chapter_4_Requirements_Draft_Final.pdf).
+
+The fixed approach bars follow the FAA layouts for 28R (ALSF-2), 28L
+(MALSR) and 19L (MALSF). The generator uses the existing white,
+green and red runway fixtures at a constant height above the ellipsoid
+on each approach. The light piers, sequenced flashers, touchdown-zone
+and runway centreline fixtures, and the high-intensity beam patterns
+remain simplified. [FAA Order JO 6850.2C, chapter 2](https://www.faa.gov/documentLibrary/media/Order/FAA_Order_6850.2C.pdf).
+
 **San Carlos (KSQL).** Runway 12/30 measures 2,621 by 75 feet in the
 FAA record. Nine tiles of NOAA's 2025 survey (347 MB) supply the
 ground and roof heights. The map supplies eight apron outlines and

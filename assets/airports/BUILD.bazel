@@ -4,6 +4,17 @@ load("//landmark:defs.bzl", "airport", "airport_heights", "lidar_pictures")
 load(":defs.bzl", "airport_landmark")
 
 airport_landmark(
+    name = "ksfo",
+    ident = "SFO",
+    # SFO Airport Development Plan, chapter 4.2: all taxiways meet a 75 ft
+    # minimum; some exceed 82 ft. Use measured widths when available.
+    # https://www.flysfo.com/sites/default/files/default/about/Chapter_4_Requirements_Draft_Final.pdf
+    taxiway_width_ft = "75",
+    lidar = "@noaa_lidar//:sf_bay_2025_sfo",
+    survey = "sf_bay_2025",
+)
+
+airport_landmark(
     name = "kpao",
     ident = "PAO",
     lidar = "@noaa_lidar//:sf_bay_2025_palo_alto",
@@ -159,4 +170,13 @@ rust_test(
     data = [":kpao_airport", ":kpao_unclassified", ":ksql_airport", ":ksql_unclassified"],
     edition = "2024",
     deps = ["//landmark"],
+)
+
+rust_test(
+    name = "ksfo_test",
+    size = "small",
+    srcs = ["ksfo_test.rs"],
+    data = [":ksfo_airport", ":ksfo_plan", ":ksfo_pavement", ":ksfo_entry"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

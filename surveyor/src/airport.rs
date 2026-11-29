@@ -115,9 +115,30 @@ pub struct Mask {
     pub cells: Vec<bool>,
 }
 
+/// Fill independent raster rows in place. Each pass has one output
+/// image, and every thread reads the same immutable source image.
+fn raster<T: Default + Clone + Send>(columns: usize, rows: usize, at: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
+    let mut out = vec![T::default(); columns * rows];
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let lines = rows.div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        for (block, output) in out.chunks_mut(lines * columns).enumerate() {
+            let at = &at;
+            scope.spawn(move || {
+                for (r, row) in output.chunks_mut(columns).enumerate() {
+                    for (column, value) in row.iter_mut().enumerate() {
+                        *value = at(column, block * lines + r);
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
 impl Mask {
-    fn new(grid: &Grid, f: impl Fn(usize, usize) -> bool) -> Mask {
-        let cells = (0..grid.rows).flat_map(|row| (0..grid.columns).map(move |column| (column, row))).map(|(c, r)| f(c, r)).collect();
+    fn new(grid: &Grid, f: impl Fn(usize, usize) -> bool + Sync) -> Mask {
+        let cells = raster(grid.columns, grid.rows, f);
         Mask { columns: grid.columns, rows: grid.rows, cells }
     }
 
@@ -128,36 +149,50 @@ impl Mask {
     /// Every cell within `radius` cells of a set one, by rows and then
     /// by columns: a square, which for closing gaps is as good as a disc.
     fn dilated(&self, radius: usize) -> Mask {
-        let pass = |cells: &[bool], along_rows: bool| -> Vec<bool> {
-            let (outer, inner) = if along_rows { (self.rows, self.columns) } else { (self.columns, self.rows) };
-            let at = |o: usize, i: usize| if along_rows { o * self.columns + i } else { i * self.columns + o };
-            let mut out = vec![false; cells.len()];
-            for o in 0..outer {
-                // How far back the last set cell is.
-                let mut since = usize::MAX;
-                for i in 0..inner {
-                    since = if cells[at(o, i)] { 0 } else { since.saturating_add(1) };
-                    out[at(o, i)] = since <= radius;
-                }
-                since = usize::MAX;
-                for i in (0..inner).rev() {
-                    since = if cells[at(o, i)] { 0 } else { since.saturating_add(1) };
-                    out[at(o, i)] |= since <= radius;
-                }
+        // Scan contiguous rows in both directions. A counter per column
+        // in the vertical pass avoids walking the image a column at a time.
+        let mut horizontal = self.cells.clone();
+        for (source, dest) in self.cells.chunks_exact(self.columns).zip(horizontal.chunks_exact_mut(self.columns)) {
+            let mut remaining = 0;
+            for (value, out) in source.iter().zip(dest.iter_mut()) {
+                if *value { remaining = radius + 1; }
+                *out = remaining > 0;
+                remaining = remaining.saturating_sub(1);
             }
-            out
+            remaining = 0;
+            for (value, out) in source.iter().zip(dest.iter_mut()).rev() {
+                if *value { remaining = radius + 1; }
+                *out |= remaining > 0;
+                remaining = remaining.saturating_sub(1);
+            }
+        }
+        let mut vertical = horizontal.clone();
+        let mut remaining = vec![0; self.columns];
+        let visit = |input: &[bool], output: &mut [bool], remaining: &mut [usize]| {
+            for ((&value, out), left) in input.iter().zip(output).zip(remaining) {
+                if value { *left = radius + 1; }
+                *out |= *left > 0;
+                *left = left.saturating_sub(1);
+            }
         };
-        Mask { cells: pass(&pass(&self.cells, true), false), ..*self }
+        for (input, output) in horizontal.chunks_exact(self.columns).zip(vertical.chunks_exact_mut(self.columns)) {
+            visit(input, output, &mut remaining);
+        }
+        remaining.fill(0);
+        for (input, output) in horizontal.chunks_exact(self.columns).zip(vertical.chunks_exact_mut(self.columns)).rev() {
+            visit(input, output, &mut remaining);
+        }
+        Mask { cells: vertical, ..*self }
     }
 
     /// Each cell as most of it and its eight neighbours are: an edge
     /// that wavers by a cell from row to row is made straight, and a
     /// straight edge stays where it is.
     fn settled(&self) -> Mask {
-        let cells = (0..self.rows as i64)
-            .flat_map(|row| (0..self.columns as i64).map(move |column| (column, row)))
-            .map(|(column, row)| (-1..=1).flat_map(|dr| (-1..=1).map(move |dc| (dc, dr))).filter(|&(dc, dr)| self.get(column + dc, row + dr)).count() >= 5)
-            .collect();
+        let cells = raster(self.columns, self.rows, |column, row| {
+            (-1..=1).flat_map(|dr| (-1..=1).map(move |dc| (dc, dr)))
+                .filter(|&(dc, dr)| self.get(column as i64 + dc, row as i64 + dr)).count() >= 5
+        });
         Mask { cells, ..*self }
     }
 
@@ -251,9 +286,8 @@ impl Mask {
 /// returns. Three returns to a cell are too few to tell paint from a
 /// bright pebble.
 fn smoothed(grid: &Grid) -> Vec<Option<f64>> {
-    (0..grid.rows)
-        .flat_map(|row| (0..grid.columns).map(move |column| (column, row)))
-        .map(|(column, row)| {
+    raster(grid.columns, grid.rows, |column, row| {
+            if grid.cells[row * grid.columns + column].ground == 0 { return None; }
             let (mut sum, mut count) = (0.0, 0.0);
             for r in row.saturating_sub(1)..(row + 2).min(grid.rows) {
                 for c in column.saturating_sub(1)..(column + 2).min(grid.columns) {
@@ -264,9 +298,8 @@ fn smoothed(grid: &Grid) -> Vec<Option<f64>> {
                     }
                 }
             }
-            (count > 0.0 && grid.cells[row * grid.columns + column].ground > 0).then(|| sum / count)
-        })
-        .collect()
+            Some(sum / count)
+    })
 }
 
 /// What the lidar says is paved.
@@ -295,6 +328,7 @@ pub struct Paved {
 /// more than 30 m outside it.
 fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Result<Paved, String> {
     let intensity = smoothed(grid);
+    laps::lap("paving: the intensity smoothed");
     let at = |p: DVec2| grid.index(p.x, p.y).and_then(|n| intensity[n]);
     let (mut asphalt, mut beside) = (Vec::new(), Vec::new());
     for runway in runways {
@@ -315,20 +349,32 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Resu
     }
     let threshold = asphalt + 0.55 * (beside - asphalt);
 
+    // The inward test moves at most 30 m. Only edges that can cross
+    // that strip of rows can contribute to either even-odd test.
+    let boundary = boundary.map(|outline| {
+        let middle = outline.iter().fold(DVec2::ZERO, |sum, p| sum + DVec2::from_array(*p)) / outline.len() as f64;
+        let edges: Vec<_> = outline.iter().copied().zip(outline.iter().copied().cycle().skip(1)).collect();
+        let rows: Vec<Vec<_>> = (0..grid.rows).map(|r| {
+            let (_, y) = grid.middle(0, r);
+            edges.iter().copied().filter(|(a,b)| a[1].min(b[1]) <= y + 30.0 && a[1].max(b[1]) >= y - 30.0).collect()
+        }).collect();
+        (middle, rows)
+    });
     let allowed = |column: usize, row: usize| {
-        boundary.is_none_or(|outline| {
+        boundary.as_ref().is_none_or(|(middle, rows)| {
             let (x, y) = grid.middle(column, row);
-            // Within 30 m of the outline, roughly: inside it once moved
-            // towards its middle.
-            let middle = outline.iter().fold(DVec2::ZERO, |sum, p| sum + DVec2::from_array(*p)) / outline.len() as f64;
             let p = DVec2::new(x, y);
-            let inward = p + (middle - p).normalize_or_zero() * 30.0;
-            airport::inside(outline, p) || airport::inside(outline, inward)
+            let inside = |q: DVec2| rows[row].iter().filter(|(a,b)| {
+                (a[1] > q.y) != (b[1] > q.y) && q.x < a[0] + (q.y-a[1]) / (b[1]-a[1]) * (b[0]-a[0])
+            }).count() % 2 == 1;
+            inside(p) || inside(p + (*middle - p).normalize_or_zero() * 30.0)
         })
     };
     let dark = Mask::new(grid, |c, r| intensity[r * grid.columns + c].is_some_and(|i| i < threshold) && grid.cells[r * grid.columns + c].building == 0 && allowed(c, r));
     let bright = Mask::new(grid, |c, r| intensity[r * grid.columns + c].is_some_and(|i| i >= threshold));
+    laps::lap("paving: dark and bright");
     let mut mask = dark.closed((2.0 / grid.cell) as usize);
+    laps::lap("paving: closed");
     // Closing must not pave a building.
     for (n, cell) in grid.cells.iter().enumerate() {
         mask.cells[n] &= cell.building == 0;
@@ -343,6 +389,7 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Resu
             }
         }
     }
+    laps::lap("paving: holes filled");
     let seeds: Vec<usize> = runways
         .iter()
         .flat_map(|runway| {
@@ -360,9 +407,13 @@ fn paved(grid: &Grid, runways: &[Runway], boundary: Option<&[[f64; 2]]>) -> Resu
     // a runway is grown again by as much, and only that is kept.
     let neck = (1.5 / grid.cell) as usize;
     let joined = mask.joined(seeds.iter().copied());
+    laps::lap("paving: joined");
     let core = joined.inverted().dilated(neck).inverted().joined(seeds).dilated(neck);
+    laps::lap("paving: the core");
     let kept = Mask { cells: joined.cells.iter().zip(&core.cells).map(|(a, b)| *a && *b).collect(), ..joined };
-    Ok(Paved { mask: kept.settled().settled(), bright, bright_alone })
+    let mask = kept.settled().settled();
+    laps::lap("paving: settled");
+    Ok(Paved { mask, bright, bright_alone })
 }
 
 /// The mask's outlines as paved areas: each outer line with the holes
@@ -793,6 +844,7 @@ fn building(grid: &Grid, way: &Way, outline: Vec<[f64; 2]>, accuracy: Option<[f6
         half,
         ground,
         shift,
+        part_base: tag("building:part").filter(|v| v != "no").map(|_| tag("min_height").and_then(|h| h.trim_end_matches(" m").parse().ok()).unwrap_or(0.)),
         mapped_height: tag("height").and_then(|h| h.trim_end_matches(" m").parse().ok()),
         outline,
     }
@@ -825,6 +877,36 @@ fn fill(grid: &Grid, mask: &mut Mask, points: &[DVec2], margin: f64, contains: i
             let i = r * grid.columns + c;
             if grid.cells[i].building == 0 && contains(DVec2::from(grid.middle(c, r))) {
                 mask.cells[i] = true;
+            }
+        }
+    }
+}
+
+/// Rasterise an apron by the same even-odd crossings as airport::inside.
+fn fill_apron(grid: &Grid, mask: &mut Mask, outline: &[[f64; 2]]) {
+    let south = outline.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let north = outline.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+    let start = ((south - grid.south) / grid.cell).floor() as usize;
+    let end = (((north - grid.south) / grid.cell).ceil() as usize).min(grid.rows);
+    let mut crossings = Vec::new();
+    for row in start..end {
+        let (_, y) = grid.middle(0, row);
+        crossings.clear();
+        for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+            if (a[1] > y) != (b[1] > y) {
+                crossings.push(a[0] + (y-a[1]) / (b[1]-a[1]) * (b[0]-a[0]));
+            }
+        }
+        crossings.sort_unstable_by(f64::total_cmp);
+        for span in crossings.chunks_exact(2) {
+            let start = ((span[0] - grid.west) / grid.cell).floor() as usize;
+            let end = (((span[1] - grid.west) / grid.cell).ceil() as usize).min(grid.columns);
+            for column in start..end {
+                let (x, _) = grid.middle(column, row);
+                let n = row * grid.columns + column;
+                if x >= span[0] && x < span[1] && grid.cells[n].building == 0 {
+                    mask.cells[n] = true;
+                }
             }
         }
     }
@@ -872,6 +954,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
     let boundary = aerodrome(extract, &facility).map(|way| way_line(extract, &plan, way, height)).transpose()?.and_then(outline);
     let mut runways = runways(&facility, &plan, geoid18)?;
     let paved = paved(grid, &runways, boundary.as_deref())?;
+    laps::lap("classifying the pavement");
     for runway in &mut runways {
         runway.surveyed = survey(grid, &paved, runway);
         runway.mapped = mapped_runway(extract, &plan, height, runway);
@@ -906,8 +989,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             return Err("expected a positive published taxiway width".into());
         }
         for apron in &aprons {
-            let points: Vec<_> = apron.iter().copied().map(DVec2::from_array).collect();
-            fill(grid, &mut paved.mask, &points, 0., |p| airport::inside(apron, p));
+            fill_apron(grid, &mut paved.mask, apron);
         }
         for taxi in taxiways.iter_mut().filter(|t| t.kind == TaxiwayKind::Taxiway) {
             let width = *taxi.width.get_or_insert(width);
@@ -925,6 +1007,7 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
             }
         }
     }
+    laps::lap("mapped pavement and taxiways");
     let node_xy = |lat: f64, lon: f64| mapped(&plan, lat, lon, height);
     let tagged = |key: &'static str, value: &'static str| extract.nodes.iter().filter(move |n| n.tags.get(key).is_some_and(|v| v == value));
     let nearest_line = |p: DVec2, lines: &mut dyn Iterator<Item = Vec<DVec2>>| -> Option<usize> {
@@ -958,14 +1041,15 @@ pub fn measure(given: Given, plan: Plan, reference: Geodetic, grid: &Grid, crs: 
         })
         .collect();
 
-    let buildings: Vec<Building> = extract
+    let footprints: Vec<_> = extract
         .ways
         .iter()
-        .filter(|way| way.tags.get("building").is_some_and(|v| v != "no"))
+        .filter(|way| way.tags.get("building").is_some_and(|v| v != "no") || (way.tags.get("building:part").is_some_and(|v| v != "no") && way.tags.contains_key("height")))
         .filter_map(|way| Some((way, outline(way_line(extract, &plan, way, height).ok()?)?)))
         .filter(|(_, outline)| outline.iter().all(|p| within(DVec2::from_array(*p))))
-        .map(|(way, outline)| building(grid, way, outline, roof_accuracy))
         .collect();
+    let buildings: Vec<Building> = laps::parallel::map(&footprints, |_, (way, outline)| building(grid, way, outline.clone(), roof_accuracy));
+    laps::lap("airport buildings");
 
     // A beacon or a wind cone may stand just outside the mapped outline.
     let near = |p: DVec2| {

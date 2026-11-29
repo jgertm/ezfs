@@ -681,12 +681,15 @@ fn run(command: Command) -> Result<(), String> {
             laps::lap("start");
             let (plan, bounds, reference) = airport::frame(&facility, &extract, &geoid)?;
             laps::lap("the frame");
-            let returns = lidar::within(&lidar, &plan, bounds, &geoid18)?;
+            let layout = grid::Grid::layout(bounds, airport::CELL);
+            let returns = lidar::covering(&lidar, &plan, bounds, &geoid18, &|point| layout.locate(&plan, bounds, point))?;
             laps::lap("reading the lidar");
             if returns.adjustment != Nad83::Adjustment2011 {
                 return Err(format!("{}: an airport is placed only by a survey in NAD 83(2011)", returns.crs));
             }
-            let grid = grid::Grid::new(plan, bounds, airport::CELL, &returns.returns);
+            let count = returns.returns.len() as u64;
+            let grid = layout.filled(&returns.returns);
+            drop(returns.returns);
             laps::lap("the grid");
             let beacon = if let (Some(file), Some(id)) = (obstacles, beacon_obstacle) {
                 let text = read(&file)?;
@@ -710,7 +713,7 @@ fn run(command: Command) -> Result<(), String> {
                 taxiway_width: taxiway_width_ft.map(|ft| ft * 0.3048),
                 beacon,
             };
-            let measured = airport::measure(given, plan, reference, &grid, returns.crs, returns.returns.len() as u64)?;
+            let measured = airport::measure(given, plan, reference, &grid, returns.crs, count)?;
             laps::lap("measuring");
             write(&out, &measured)
         }
