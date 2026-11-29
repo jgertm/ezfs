@@ -203,6 +203,6 @@ fn coarser_levels_smooth_the_same_ground() {
     let mean = |tile: &Tile| tile.heights.iter().map(|&h| h as f64).sum::<f64>() / tile.heights.len() as f64;
     let parent = TileId::containing(10, lat, lon);
     let children = parent.children().map(|id| mean(&load(id)));
-    let difference = (mean(&load(parent)) - children.iter().sum::<f64>() / 4.0) * terrain::QUANTUM;
+    let difference = (mean(&load(parent)) - children.iter().sum::<f64>() / 4.0) * terrain::UNIT;
     assert!(difference.abs() < 2.0, "parent and children differ by {difference} m on average");
 }

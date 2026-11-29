@@ -1,6 +1,6 @@
 //! Cuts landmarks' carves (`terrain::Carve`) into a block of tiles that
 //! is already built, writing a copy of the block in which only the
-//! tiles a carve reaches differ.
+//! tiles a carve reaches differ, the rest linked to the block's own.
 //!
 //! - *The leaves.* Each sample of the finest level inside a carve's
 //!   outlines takes the carve's height; within its shoulder, a blend of
@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use terrain::{Carve, GRID, QUANTUM, Tile, TileId, metres_per_degree};
+use terrain::{Carve, GRID, Tile, TileId, UNIT, metres_per_degree};
 
 use crate::pages::{self, Paging};
 
@@ -112,21 +112,45 @@ impl Tiles<'_> {
     }
 }
 
-fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+/// The block's files under `to`, each a hard link to the file in `from`:
+/// no byte is copied, and a tile the carve leaves is the same file. A
+/// file the carve writes is first unlinked (`replace`), so that the
+/// block it came from is never written through its link.
+fn link_dir(from: &Path, to: &Path) -> Result<(), String> {
     fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for entry in fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
         let entry = entry.map_err(|e| format!("{}: {e}", from.display()))?;
         let (source, target) = (entry.path(), to.join(entry.file_name()));
         if source.is_dir() {
-            copy_dir(&source, &target)?;
+            link_dir(&source, &target)?;
         } else {
-            fs::copy(&source, &target).map_err(|e| format!("{}: {e}", source.display()))?;
-            // A copy keeps the mode of Bazel's read-only outputs; the
-            // carved tiles and the pages are written over.
-            let mut permissions = fs::metadata(&target).map_err(|e| format!("{}: {e}", target.display()))?.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            permissions.set_readonly(false);
-            fs::set_permissions(&target, permissions).map_err(|e| format!("{}: {e}", target.display()))?;
+            // The file itself, not the link to it an action is given.
+            let real = fs::canonicalize(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+            fs::hard_link(&real, &target).map_err(|e| format!("{}: {e}", real.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes a file in place of the link `link_dir` made there.
+fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    }
+    fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Every index page under `dir`, unlinked, for `pages::write` to write
+/// anew.
+fn unlink_pages(dir: &Path) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        if path.is_dir() {
+            unlink_pages(&path)?;
+        } else if path.extension().is_some_and(|e| e == "page") {
+            fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
     Ok(())
@@ -167,8 +191,8 @@ pub struct Carved {
 
 pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path) -> Result<Carved, String> {
     let block = pages::block_of(dir).ok_or(format!("{}: not named for a tile", dir.display()))?;
-    copy_dir(dir, out)?;
-    laps::lap("carve: the block copied");
+    link_dir(dir, out)?;
+    laps::lap("carve: the block linked");
     let mut tiles = Tiles { dir: out, block, loaded: HashMap::new(), changed: HashSet::new() };
     let step = TileId::size_at(leaf) / CELLS as f64;
     let (block_south, block_west) = (block.south(), block.west());
@@ -220,7 +244,7 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
                     if water > 0 {
                         continue;
                     }
-                    let after = (weight * height + (1.0 - weight) * before as f64 * QUANTUM) / QUANTUM;
+                    let after = (weight * height + (1.0 - weight) * before as f64 * UNIT) / UNIT;
                     let after = after.round() as i32;
                     if after != before {
                         if tiles.on_edge(leaf, x, y) {
@@ -258,12 +282,12 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
             let mut fine = [[0f32; 3]; 3];
             for (j, dy) in [-1i64, 0, 1].iter().enumerate() {
                 for (i, dx) in [-1i64, 0, 1].iter().enumerate() {
-                    fine[j][i] = (tiles.get(level + 1, 2 * x + dx, 2 * y + dy)?.0 as f64 * QUANTUM) as f32;
+                    fine[j][i] = (tiles.get(level + 1, 2 * x + dx, 2 * y + dy)?.0 as f64 * UNIT) as f32;
                 }
             }
             let line = |row: [f32; 3]| blend(row[0], row[1], row[2]);
             let metres = blend(line(fine[0]), line(fine[1]), line(fine[2]));
-            let quanta = (metres as f64 / QUANTUM).round() as i32;
+            let quanta = (metres as f64 / UNIT).round() as i32;
             if quanta != tiles.get(level, x, y)?.0 {
                 tiles.set(level, x, y, quanta)?;
                 next.insert((x, y));
@@ -277,11 +301,17 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
     let mut written: Vec<TileId> = tiles.changed.iter().copied().collect();
     written.sort();
     for id in &written {
-        let tile = tiles.loaded[id].as_ref().expect("a changed tile is loaded");
+        // Its step chosen anew from its heights as carved, and those
+        // inside it rounded to it; its edges, which its neighbours share,
+        // stay as carved.
+        let tile = tiles.loaded.get_mut(id).and_then(|t| t.as_mut()).expect("a changed tile is loaded");
+        tile.quantise();
+        let tile = &*tile;
         let path = out.join(id.path());
-        fs::write(&path, terrain::encode(tile)).map_err(|e| format!("{}: {e}", path.display()))?;
+        replace(&path, &terrain::encode(tile))?;
     }
     if !written.is_empty() {
+        unlink_pages(out)?;
         pages::write(out, block, leaf, paging, &HashMap::new())?;
     }
     laps::lap("carve: tiles and pages written");

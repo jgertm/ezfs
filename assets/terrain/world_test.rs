@@ -200,7 +200,7 @@ fn the_antimeridian_and_poles_are_seamless() {
         let tile = load(TileId { level: LEAF_LEVEL, x: 77, y });
         let edge = &tile.heights[row * GRID..(row + 1) * GRID];
         let spread = edge.iter().max().unwrap() - edge.iter().min().unwrap();
-        assert!(spread as f64 * terrain::QUANTUM < 0.5, "pole edge varies by {spread} steps");
+        assert!(spread as f64 * terrain::UNIT < 0.5, "pole edge varies by {spread} steps");
     }
 }
 

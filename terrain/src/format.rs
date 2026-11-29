@@ -32,7 +32,7 @@ pub use codec::{DecodeError, decode, encode};
 pub use geoid::Geoid;
 pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};
 pub use page::{DIGEST_BYTES, Digest, MAX_DIGESTS, Page, PageError, extent as page_extent};
-pub use tile::{GRID, QUANTUM, Tile};
+pub use tile::{GRID, SPAN, Tile, UNIT, on_edge};
 
 /// Indexes made up for tests, here and in `terrain`.
 #[doc(hidden)]

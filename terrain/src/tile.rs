@@ -5,20 +5,51 @@ use crate::address::TileId;
 /// Samples along each side of a tile.
 pub const GRID: usize = 257;
 
-/// Heights are stored as whole multiples of this, m. The same everywhere,
-/// so a sample shared by two tiles is stored identically in both.
-pub const QUANTUM: f64 = 0.125;
+/// Heights are held as whole multiples of this, m: a 1024th of a metre,
+/// a millimetre near enough, the same everywhere.
+pub const UNIT: f64 = 1.0 / 1024.0;
+
+/// How many steps a tile's heights may span: its step is at least the
+/// finest power of two of `UNIT`s that spans its range in fewer than
+/// this, so that its samples cost no more than sixteen bits each before
+/// they are packed (`codec`): a mountain's tile of 2 km from lowest to
+/// highest 64 `UNIT`s.
+pub const SPAN: i64 = 1 << 16;
+
+/// The grade a step may make between neighbouring samples: a step is the
+/// coarsest power of two of `UNIT`s no more than this times the tile's
+/// sample spacing, its shorter way. A thousandth: a tenth of a per cent,
+/// against the per cent or so a runway falls, and a step of 3.9 mm between samples 7.6 m
+/// apart at San Francisco's latitude on the finest level; finer would
+/// hold the sources' own noise, and cost its bits.
+pub const GRADE: f64 = 1.0 / 1000.0;
+
+/// The coarsest step there is, as a power of two of `UNIT`s: an eighth
+/// of a metre, what every tile was held to before (format 2).
+pub const COARSEST_STEP: u8 = 7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tile {
     pub id: TileId,
-    /// Heights above the ellipsoid in units of `QUANTUM`, row by row from the
-    /// south edge, each row west to east. `GRID * GRID` of them.
+    /// Heights above the ellipsoid in `UNIT`s, row by row from the south
+    /// edge, each row west to east. `GRID * GRID` of them. Inside the
+    /// tile each is a whole number of steps, `1 << step` `UNIT`s, above
+    /// the lowest; on its edges, which it shares with its neighbours, a
+    /// whole number of `UNIT`s, so that every tile with a sample has it
+    /// alike whatever its own step.
     pub heights: Vec<i32>,
     /// How much of the ground around each sample is water, from 0 for
     /// none to 255 for all, in the same order as the heights. Where it
     /// is water, the height is that of the water's surface.
     pub water: Vec<u8>,
+    /// The step of its heights inside it, as a power of two of `UNIT`s.
+    pub step: u8,
+}
+
+/// Whether sample `n` of a tile is on its edge.
+pub fn on_edge(n: usize) -> bool {
+    let (i, j) = (n % GRID, n / GRID);
+    i == 0 || j == 0 || i == GRID - 1 || j == GRID - 1
 }
 
 impl Tile {
@@ -31,7 +62,7 @@ impl Tile {
     ) -> Tile {
         let heights: Vec<i32> = metres
             .into_iter()
-            .map(|m| (m as f64 / QUANTUM).round() as i32)
+            .map(|m| (m as f64 / UNIT).round() as i32)
             .collect();
         let water: Vec<u8> = water
             .into_iter()
@@ -39,12 +70,41 @@ impl Tile {
             .collect();
         assert_eq!(heights.len(), GRID * GRID, "a tile is {GRID} samples square");
         assert_eq!(water.len(), GRID * GRID, "a tile is {GRID} samples square");
-        Tile { id, heights, water }
+        let mut tile = Tile { id, heights, water, step: 0 };
+        tile.quantise();
+        tile
     }
 
     /// Builds a tile of dry land from heights in metres.
     pub fn from_metres(id: TileId, metres: impl IntoIterator<Item = f32>) -> Tile {
         Tile::new(id, metres, std::iter::repeat_n(0.0, GRID * GRID))
+    }
+
+    /// Chooses the step from the heights as they are, and rounds those
+    /// inside the tile to it, the edges left as they are: after the
+    /// heights have been changed (a carve, `tiler carve`).
+    pub fn quantise(&mut self) {
+        let (low, high) = self.heights.iter().fold((i32::MAX, i32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+        let range = high as i64 - low as i64;
+        // Fewer than SPAN - 1, so that the rounding, which may lift the
+        // highest by half a step, leaves the same step chosen again.
+        let spanned = (0..31u8).find(|&e| range >> e < SPAN - 1).unwrap_or(31);
+        let spacing = self.id.spacing();
+        let graded = (0..=COARSEST_STEP).rev().find(|&e| UNIT * (1u64 << e) as f64 <= GRADE * spacing).unwrap_or(0);
+        let step = spanned.max(graded);
+        if step > 0 {
+            let half = 1i64 << (step - 1);
+            for (_, h) in self.heights.iter_mut().enumerate().filter(|(n, _)| !on_edge(*n)) {
+                let above = *h as i64 - low as i64;
+                *h = (low as i64 + (((above + half) >> step) << step)) as i32;
+            }
+        }
+        self.step = step;
+    }
+
+    /// The step of its heights inside it, m.
+    pub fn step_metres(&self) -> f64 {
+        UNIT * (1u64 << self.step) as f64
     }
 
     /// Fraction of water at grid sample (column `i`, row `j`), 0 to 1.
@@ -54,7 +114,7 @@ impl Tile {
 
     /// Height of grid sample (column `i`, row `j`), m.
     pub fn at(&self, i: usize, j: usize) -> f64 {
-        self.heights[j * GRID + i] as f64 * QUANTUM
+        self.heights[j * GRID + i] as f64 * UNIT
     }
 
     /// Lowest and highest heights in the tile, m.
@@ -63,7 +123,7 @@ impl Tile {
             .heights
             .iter()
             .fold((i32::MAX, i32::MIN), |(low, high), &h| (low.min(h), high.max(h)));
-        (low as f64 * QUANTUM, high as f64 * QUANTUM)
+        (low as f64 * UNIT, high as f64 * UNIT)
     }
 }
 
@@ -83,5 +143,41 @@ mod tests {
     #[test]
     fn knows_its_range() {
         assert_eq!(ramp().range(), (0.0, 2816.0));
+    }
+
+    #[test]
+    fn a_step_is_as_fine_as_the_grade_and_the_range_allow() {
+        // 2816 m over 65536 steps: 43 mm, so 64 UNITs of 62.5 mm.
+        assert_eq!(ramp().step, 6);
+        // A flat tile of the finest level at 37 degrees: samples 7.6 m
+        // apart east and west, a thousandth of which is 7.6 mm: 4 UNITs.
+        let flat = Tile::from_metres(TileId { level: 13, x: 2634, y: 5800 }, (0..GRID * GRID).map(|n| 10.0 + 0.001 * (n % 7) as f32));
+        assert_eq!(flat.step, 2);
+        // A tile of the world's, samples 600 m apart: no coarser than an
+        // eighth of a metre.
+        let world = Tile::from_metres(TileId { level: 7, x: 41, y: 90 }, (0..GRID * GRID).map(|_| 0.0));
+        assert_eq!(world.step, COARSEST_STEP);
+    }
+
+    #[test]
+    fn the_edges_are_held_to_a_unit_whatever_the_step() {
+        // A mountain's tile beside a flat one: the samples they share are
+        // the same in both.
+        let id = TileId { level: 13, x: 2634, y: 5800 };
+        let edge: Vec<f32> = (0..GRID).map(|j| 100.0 + 0.0137 * j as f32).collect();
+        let steep = Tile::from_metres(id, (0..GRID * GRID).map(|n| if n % GRID == GRID - 1 { edge[n / GRID] } else { 3000.0 * (n % GRID) as f32 / 256.0 }));
+        let flat = Tile::from_metres(TileId { x: id.x + 1, ..id }, (0..GRID * GRID).map(|n| if n % GRID == 0 { edge[n / GRID] } else { 100.0 }));
+        assert!(steep.step > flat.step);
+        for j in 0..GRID {
+            assert_eq!(steep.heights[j * GRID + GRID - 1], flat.heights[j * GRID]);
+        }
+    }
+
+    #[test]
+    fn quantising_again_changes_nothing() {
+        let mut tile = ramp();
+        let before = tile.clone();
+        tile.quantise();
+        assert_eq!(tile, before);
     }
 }

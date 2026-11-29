@@ -123,6 +123,17 @@ _carved = rule(
     },
 )
 
+def _linked_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    ctx.actions.symlink(output = out, target_file = ctx.file.block, progress_message = "Linking %{label}")
+    return [DefaultInfo(files = depset([out]))]
+
+_linked = rule(
+    implementation = _linked_impl,
+    doc = "A block no carve reaches, under the carved set's name: a link to the block as cut, with nothing copied or run.",
+    attrs = {"block": attr.label(mandatory = True, allow_single_file = True)},
+)
+
 def _shore_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".shore")
     args = ctx.actions.args()
@@ -502,7 +513,10 @@ def terrain_tiles(
         `<name>_ground_<block level>_<x>_<y>`, which what measures the
         world reads; each block is then copied with the carves cut into
         it (tiler/src/carve.rs) as `<name>`'s, which the page draws and
-        everything laid on the ground is laid on. A carve made from a
+        everything laid on the ground is laid on: its tiles linked to the
+        block as cut but those a carve changes, which are written anew
+        with its index pages. A block no carve reaches is a link to the
+        block as cut. A carve made from a
         survey that reads the terrain must read `<name>_ground`.
       **kwargs: passed to the set's target.
     """
@@ -574,13 +588,17 @@ def terrain_tiles(
         for block in blocks:
             target = name + block[len(ground):]
             _, _, x, y = target.rsplit("_", 3)
-            _carved(
-                name = target,
-                block = block,
-                carves = carves.get("%s,%s" % (x, y), []),
-                leaf_level = leaf_level,
-                page_levels = page_levels,
-            )
+            reaching = carves.get("%s,%s" % (x, y), [])
+            if reaching:
+                _carved(
+                    name = target,
+                    block = block,
+                    carves = reaching,
+                    leaf_level = leaf_level,
+                    page_levels = page_levels,
+                )
+            else:
+                _linked(name = target, block = block)
             carved.append(target)
         blocks = carved
 

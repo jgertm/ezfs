@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use landmark::airport::Airport;
-use terrain::{Carve, GRID, QUANTUM, Surface, Tile, TileId};
+use terrain::{Carve, GRID, Surface, Tile, TileId, UNIT};
 
 const BLOCK_LEVEL: u8 = 8;
 const LEAF: u8 = 13;
@@ -139,7 +139,10 @@ fn the_ground_inside_a_carve_is_the_carve() {
                 }
                 let Some(want) = area.surface.height(lat, lon) else { continue };
                 let got = t.at(i, j);
-                assert!((got - want).abs() <= QUANTUM / 2.0 + 1e-9, "{}: {lat}, {lon}: {got} m, the carve {want}", carve.name);
+                // To half a step of its tile, and half a UNIT more on its
+                // way there.
+                let held = 0.5 * t.step_metres() + 0.5 * UNIT;
+                assert!((got - want).abs() <= held + 1e-9, "{}: {lat}, {lon}: {got} m, the carve {want}", carve.name);
                 let before = ground.entry(id).or_insert_with(|| tile("bay_area_ground", id).unwrap()).at(i, j);
                 moved = moved.max((got - before).abs());
                 sum2 += (got - before).powi(2);
@@ -165,7 +168,7 @@ fn ground(set: &str, cache: &mut HashMap<(String, TileId), Tile>, lat: f64, lon:
 // crown and its grooving are between them. TOLERANCE is what that
 // leaves: the worst of the three airports' sections, measured, rounded
 // up.
-const TOLERANCE: f64 = 0.15;
+const TOLERANCE: f64 = 0.14;
 
 #[test]
 fn the_wheels_follow_the_surveyed_profile() {
@@ -197,4 +200,50 @@ fn the_wheels_follow_the_surveyed_profile() {
             assert!(worst <= TOLERANCE, "{name} {}: the wheels {worst:.3} m from the lidar", runway.id);
         }
     }
+}
+
+// The runways' profiles in the wheels' ground, against the lidar's:
+// held to `PROFILE` at every surveyed station, and over every 10 m to
+// `STEP` of the lidar's own rise. The terrain's steps are 3.9 mm a sample
+// at this latitude (terrain::GRADE). What is left is what a lattice of
+// 7.6 by 9.5 m cannot hold of a runway: its crown, and at Palo Alto its
+// embankment, 21 m wide and half a metre above the ground beside it,
+// running across the lattice, so that the triangles under its centreline
+// are of the ridge and of its flank in turn. Measured, rounded up: 0.130
+// m and 0.075 m at worst (2026-11-29). Before the tiles' steps followed
+// their spacing, a step was 12.5 cm.
+const PROFILE: f64 = 0.14;
+const STEP: f64 = 0.08;
+
+#[test]
+fn the_runways_profiles_have_no_steps() {
+    let mut cache = HashMap::new();
+    let (mut worst, mut worst_step) = (0.0f64, 0.0f64);
+    for name in AIRPORTS {
+        let airport = Airport::from_json(&fs::read_to_string(format!("assets/airports/{name}_airport.airport.json")).unwrap()).unwrap();
+        for runway in &airport.runways {
+            let line = runway.line();
+            let Some(survey) = &runway.surveyed else { continue };
+            let lidar: Vec<(f64, f64)> = survey.sections.iter().filter(|s| (0.0..=line.length).contains(&s.station)).filter_map(|s| Some((s.station, s.height?))).collect();
+            let ground = |station: f64, cache: &mut HashMap<(String, TileId), Tile>| {
+                let at = geodesy::from_ecef(airport.plan.on_ellipsoid(line.at(station, 0.0), 0.0));
+                self::ground("bay_area", cache, at.lat.to_degrees(), at.lon.to_degrees())
+            };
+            let (mut here, mut step) = (0.0f64, 0.0f64);
+            for &(s, h) in &lidar {
+                here = here.max((ground(s, &mut cache) - h).abs());
+            }
+            for pair in lidar.windows(3) {
+                // Two sections apart, 10 m of a survey's 5 m step.
+                let ((a, ha), (b, hb)) = (pair[0], pair[2]);
+                let rise = ground(b, &mut cache) - ground(a, &mut cache);
+                step = step.max((rise - (hb - ha)).abs());
+            }
+            println!("{name} {}: the wheels within {here:.3} m of the lidar, their rise over 10 m within {step:.3} m of its", runway.id);
+            worst = worst.max(here);
+            worst_step = worst_step.max(step);
+        }
+    }
+    assert!(worst <= PROFILE, "{worst}");
+    assert!(worst_step <= STEP, "{worst_step}");
 }

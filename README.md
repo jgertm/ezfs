@@ -3794,6 +3794,26 @@ height and a water fraction, from none to all; where there is water the
 height is that of its surface. The file format is described in
 `terrain/src/codec.rs`.
 
+**Heights** are held in 1024ths of a metre (`terrain::UNIT`), each tile
+to a step of its own, a power of two of them (`Tile::step`): the
+coarsest within a thousandth of the tile's sample spacing, its shorter
+way (`GRADE`; 3.9 mm on the finest level at 37 degrees, an eighth of a
+metre at most), and fine enough that its range spans fewer than 65,536
+steps (`SPAN`; a mountain's tile 2 km from lowest to highest takes 62.5
+mm). Inside a tile each height is a whole number of steps above its
+lowest; on its edges, which its neighbours share, a whole number of
+units, so that every tile with a sample decodes it alike whatever its
+own step. A tile and its parent share no sample: the parent's are its
+children's smoothed. The page, the wheels (`terrain::Surface`), the
+paver and the buildings' ground all read tiles through one decoder,
+`terrain::decode`. Before (format 2) every height was a whole number of
+eighths of a metre: on Palo Alto's runway, falling 0.7%, samples 7.6 m
+apart differ by 5 cm, and the ground was a staircase of steps of 0 and
+1.3%. The sets were 250.5 MB (Bay Area) and 913.9 MB (world); they are
+551.2 MB and 981.6 MB, the Bay Area's samples now 5.4 bits each where
+they were 2.5. Cutting a block of the Bay Area takes 43 to 52 s in a
+loaded build.
+
 The format is a crate of its own, `//terrain:format`, which the tiler
 and the other tools that cut along the quadtree link; `//terrain` adds
 what the ground is between samples (`terrain::Surface`) and the tiles a
@@ -3926,6 +3946,10 @@ water step.
   stands for, and the grass inside the outlines is drawn smoothly from
   the pavement about it, by Laplace's equation: its ditches are narrower
   than a sample. A field is level at its turf's median height.
+- *Its cost.* A block no carve reaches is a link to the block as cut,
+  made by Bazel with nothing run; a block one reaches is its tiles
+  hard-linked to the block as cut and those the carve changes written
+  anew, with its pages: about a second.
 - *The levels above* are made again as the tiler makes them, each
   sample the 1, 2, 1 blend of the finer ones about it, only where the
   finer ones changed; everything else is left to the byte. 34 of the
@@ -3933,7 +3957,15 @@ water step.
   Carlos and the Coliseum.
 - *Against the lidar.* The wheels on each runway's centreline are within
   0.06 m rms and 0.14 m at most of the lidar's profile of it (Palo Alto
-  was 0.22 m rms and 0.30 m before); the tiles' steps of 12.5 cm bound it.
+  was 0.22 m rms and 0.30 m before), and over every 10 m within 0.075
+  m of its rise (`the_runways_profiles_have_no_steps`). What is left is
+  what a lattice of 7.6 by 9.5 m cannot hold: a runway's crown, and Palo
+  Alto's embankment, 21 m wide and half a metre above the ground beside
+  it, across the lattice, so that the triangles under its centreline are
+  of the ridge and of its flank in turn, a per cent or two of slope
+  every few metres. An aircraft left at Palo Alto's start with its brakes
+  off stands on such a hollow (`kpao_model_test`): finer ground under
+  the airports is to be done.
 
 Not carved yet: the other stadiums' fields, which are drawn above their
 surveyed height to clear the terrain until their surveys write carves.

@@ -74,6 +74,18 @@ impl TileId {
 
     /// Latitude and longitude of grid sample (column `i`, row `j`), with
     /// column 0 on the west edge and row 0 on the south edge.
+    /// The distance between neighbouring samples, the shorter way, at the
+    /// tile's latitude nearest the equator, m: on a sphere of the WGS 84
+    /// ellipsoid's mean radius, R1 (Moritz, "Geodetic Reference System
+    /// 1980", 6,371,008.8 m), near enough for choosing a step by.
+    pub fn spacing(self) -> f64 {
+        const RADIUS: f64 = 6_371_008.8;
+        let step = (self.size() / (GRID - 1) as f64).to_radians() * RADIUS;
+        let (south, north) = (self.south(), self.south() + self.size());
+        let widest = if south <= 0.0 && north >= 0.0 { 0.0 } else { south.abs().min(north.abs()) };
+        step * widest.to_radians().cos()
+    }
+
     pub fn sample_position(self, i: usize, j: usize) -> (f64, f64) {
         let step = self.size() / (GRID - 1) as f64;
         (self.south() + j as f64 * step, self.west() + i as f64 * step)

@@ -5,7 +5,7 @@ use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::plan::Plan;
 use landmark_ground::Ground;
-use terrain::{GRID, QUANTUM, TileId};
+use terrain::{GRID, TileId};
 
 pub fn field_plane(
     ground: &Ground,
@@ -61,7 +61,9 @@ pub fn field_plane(
             let z = plan
                 .of(geodesy::to_ecef(Geodetic::from_degrees(ll.y, ll.x, h)))
                 .z;
-            highest = highest.max(z + QUANTUM * 0.5);
+            // Half the step the terrain's heights are held to there.
+            let half = ground.finest(ll.y, ll.x).map_or(0.0, |tile| 0.5 * tile.step_metres());
+            highest = highest.max(z + half);
         }
     }
     Ok(highest)
