@@ -192,6 +192,8 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         ("sf_bay_2025", "14673/zone_3", "20251006_09539928", "sha256-JjgauvUkTgqgx/QUG6FY0RUtyUKPJIe6zQ4FVwr1rC0="),
         ("sclara_2020", "9329", "20200414_CA_SantaClaraCounty_A20_15259450", "sha256-X6T2+SzIMbZ7Sa0bnfwId7+9rNQGNJoGAqmCZ+j76I0="),
         ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_07759850", "sha256-jx5rfb3xlT4L1kI8BjKuC2PkDa4oUSE4AI7O7LR1yXg="),
+        ("sclara_2020", "9329", "20200414_CA_SantaClaraCounty_A20_14759525", "sha256-FY6vklCYMqlNw+vmaAFOC3rAd/wHNu0EHmACfRwOOeY="),
+        ("sclara_2020", "9329", "20200414_CA_SantaClaraCounty_A20_14509525", "sha256-Xd5RaVQXeuYTI8ZA9EwgUF2K3Cs7okHGOrDhB77e4Mo="),
         ("norcal_2019", "9036/block_5b", "20190313_CA_NoCAL_Wildfires_B5b_w2259n1962", "sha256-KHs5XCLMDC2mduBVEwsSYGrClQdOolfAat40yMIAM3I="),
     ]
 ]

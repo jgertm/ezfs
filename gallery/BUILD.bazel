@@ -1279,6 +1279,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "paypal-park",
+            title = "PayPal Park",
+            about = "Looking down the horseshoe from its open end toward downtown San José.",
+            lat = 37.3526526,
+            lon = -121.9239052,
+            agl = 117,
+            heading = 211,
+            pitch = -31,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

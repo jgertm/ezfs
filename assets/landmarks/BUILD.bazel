@@ -12,6 +12,7 @@ regional_maps(
         "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
         "stanford_stadium_map": "37.43180,-122.16450,37.43720,-122.15770",
         "cal_memorial_map": "37.86850,-122.25420,37.87390,-122.24740",
+        "paypal_map": "37.34850,-121.92840,37.35390,-121.92160",
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
@@ -137,6 +138,7 @@ landmark_index(
         ":oakland_coliseum",
         ":oakland_arena",
         ":chase_center",
+        ":paypal_park",
         ":sap_center",
         ":stanford_stadium",
         ":california_memorial_stadium",
@@ -826,6 +828,7 @@ rust_test(
 osm_extract(name = "sap_map")
 osm_extract(name = "stanford_stadium_map")
 osm_extract(name = "cal_memorial_map")
+osm_extract(name = "paypal_map")
 
 # Arena Authority: a 425 ft square main roof, 117 ft high, on the steel-clad
 # shell. The laser's centre ridge is at 60–61 m NAVD88, the roof at the eaves
@@ -863,4 +866,16 @@ surveyed_stadium(
     credit = "2018–19 USGS Northern California Wildfires QL2 lidar, NOAA Digital Coast",
     tool = "bowls",
     settings = "--relation 1734979 --opening 128461824 --field 109191425 --college-field --suite 621412774 --stand 1419619823:north:s8,s32 1419619842:west:s10,s25 1419619832:south:s8,s32 1419619838:east:s8,s32 --seating aluminum --exterior concrete",
+)
+
+# The architect gives the rake of the seats hidden by the canopy.
+# https://www.si.com/soccer/2015/03/13/san-jose-earthquakes-avaya-stadium-mls
+surveyed_stadium(
+    name = "paypal_park",
+    title = "PayPal Park",
+    map = ":paypal_map",
+    lidar = "@noaa_lidar//:sclara_2020_paypal",
+    credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
+    tool = "terraces",
+    settings = "--field 347759652 --screen 1273559558 --soccer 105.156 67.6656 --rake 30 --tier 347759538:0:9:15:covered --tier 347759538:0:15:35:roof --tier 347759538:1:9:13:covered --tier 347759538:1:14:35:roof --tier 347759538:3:9:13:covered --tier 347759538:3:14:35:roof",
 )
