@@ -157,6 +157,11 @@ enum Target {
     CloudHistory,
     /// The scene's log-average luminance, in one pixel.
     Meter,
+    /// What the meter reads, a texel a cell of its grid (meter.wgsl,
+    /// `CELLS`): the cell's mean luminance, what its highlights are the
+    /// brightest of, and its middle's; and in a row below them, the
+    /// lights' veil where the eye looks.
+    MeterCells,
     /// The lights' glare (`glare`): the splat and the levels of its
     /// pyramid, the first half the picture's size, each half the one
     /// before; and their sum, half the picture's size.
@@ -278,7 +283,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 31] = [
+const TARGETS: [TargetDesc; 32] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -449,6 +454,17 @@ const TARGETS: [TargetDesc; 31] = [
         multiplier: 1,
         read: true,
     },
+    TargetDesc {
+        target: Target::MeterCells,
+        label: "meter cells",
+        format: wgpu::TextureFormat::Rg32Float,
+        samples: 1,
+        size: Some((METER_GRID.0, METER_GRID.1 + 1)),
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
+    },
     // The glare's light, exposed, and its mean for the meter, in 16-bit
     // floats (lights.wgsl, `GLARE_SPLAT`; glare.wgsl).
     glare_target(Target::Glare0, "glare 0", 2),
@@ -461,6 +477,10 @@ const TARGETS: [TargetDesc; 31] = [
     // The sum over the picture alone, 16-bit, held to what that holds.
     TargetDesc { target: Target::GlareSum, label: "glare sum", format: wgpu::TextureFormat::Rgba16Float, samples: 1, size: None, layers: 1, divisor: 2, multiplier: 1, read: true },
 ];
+
+/// The meter's grid of cells across the picture: `COLUMNS` and `ROWS`
+/// in meter.wgsl.
+const METER_GRID: (u32, u32) = (48, 27);
 
 /// How much wider and taller than the picture the field the glare is
 /// drawn over is, as a fraction: a quarter of the picture beyond each
@@ -552,6 +572,8 @@ enum Draw {
     Stars,
     /// The scene's average luminance.
     Meter,
+    /// What the meter reads of each cell of its grid.
+    MeterCells,
     /// The scene, through the tone curve.
     Tonemap,
     /// The weather map.
@@ -572,7 +594,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 34] = [
+const DRAWS: [Draw; 35] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -594,6 +616,7 @@ const DRAWS: [Draw; 34] = [
     Draw::Bridges,
     Draw::Lights,
     Draw::Stars,
+    Draw::MeterCells,
     Draw::Meter,
     Draw::Tonemap,
     Draw::CloudWeather,
@@ -639,6 +662,7 @@ impl Draw {
             Draw::Lights => "lights",
             Draw::Stars => "stars",
             Draw::Meter => "meter",
+            Draw::MeterCells => "meter cells",
             Draw::Tonemap => "tonemap",
             Draw::CloudWeather => "cloud weather",
             Draw::Clouds => "clouds",
@@ -677,7 +701,7 @@ impl Draw {
             Draw::Landmark | Draw::Buildings | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
-            Draw::Meter => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
+            Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
             Draw::Tonemap => &["composite", "tonemap"],
             Draw::CloudWeather => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_weather"],
             Draw::Clouds => &["common", "atmosphere", "noise", "clouds", "lut", "cloud_march"],
@@ -723,6 +747,7 @@ impl Draw {
             Draw::Buildings => &["BATCH", "COVERAGE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
+            Draw::MeterCells => &["CELLS"],
             _ => &[],
         }
     }
@@ -842,7 +867,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 28] = [
+const PASSES: [Pass; 29] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -911,6 +936,7 @@ const PASSES: [Pass; 28] = [
     table_pass("cloud resolve", &[Target::Clouds], &[Draw::CloudResolve], When::Always),
     // How much light falls where the camera is, for the exposure of the
     // frames to come.
+    table_pass("meter cells", &[Target::MeterCells], &[Draw::MeterCells], When::Always),
     table_pass("meter", &[Target::Meter], &[Draw::Meter], When::Always),
     // The scene as the display shows it.
     Pass {
@@ -1333,6 +1359,8 @@ struct Layouts {
     /// The frame's group and the scene as the tonemap pass reads it.
     meter: wgpu::PipelineLayout,
     meter_group: wgpu::BindGroupLayout,
+    meter_read: wgpu::PipelineLayout,
+    meter_read_group: wgpu::BindGroupLayout,
     /// The clouds' frame group, and the scene's distance and the noise
     /// for their march.
     clouds: wgpu::PipelineLayout,
@@ -1366,6 +1394,7 @@ impl Layouts {
             [Group::Frame, Group::Bridges] => &self.bridges,
             [Group::Empty, Group::Tonemap] => &self.tonemap,
             [Group::Frame, Group::Meter] => &self.meter,
+            [Group::Frame, Group::MeterRead] => &self.meter_read,
             [Group::CloudFrame, Group::Clouds] => &self.clouds,
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
@@ -1395,6 +1424,8 @@ enum Group {
     /// distance for keeping them; the noise for the clouds' shadows.
     Tonemap,
     Meter,
+    /// What the meter reads: its cells (`Target::MeterCells`).
+    MeterRead,
     Clouds,
     CloudResolve,
     CloudShadow,
@@ -1419,6 +1450,7 @@ impl Group {
             Group::Bridges => "bridges",
             Group::Tonemap => "tonemap",
             Group::Meter => "meter",
+            Group::MeterRead => "meter read",
             Group::Clouds => "clouds",
             Group::CloudResolve => "cloud resolve",
             Group::CloudShadow => "cloud shadow",
@@ -1438,7 +1470,11 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Landmark => &[Group::Frame, Group::Landmark],
         Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
-        Draw::Meter => &[Group::Frame, Group::Meter],
+        // The meter reads its cells alone, which the cells' pass made
+        // from the scene, the clouds and the glare: so that neither
+        // stage has more than the 16 textures WebGPU allows by default.
+        Draw::MeterCells => &[Group::Frame, Group::Meter],
+        Draw::Meter => &[Group::Frame, Group::MeterRead],
         Draw::Clouds => &[Group::CloudFrame, Group::Clouds],
         Draw::CloudResolve => &[Group::CloudFrame, Group::CloudResolve],
         Draw::SunShadow => &[Group::Frame, Group::CloudShadow],
@@ -1559,6 +1595,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // And the lights' glare (composite.wgsl).
         Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float)],
         Group::Meter => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float)],
+        Group::MeterRead => vec![unfiltered_entry(5, float)],
         Group::Glare => vec![unfiltered_entry(0, float)],
         Group::GlareSum => (1..7).map(|binding| unfiltered_entry(binding, float)).collect(),
         Group::Clouds => vec![
@@ -1984,6 +2021,7 @@ struct Targets {
     resolve_group: wgpu::BindGroup,
     /// The scene and the clouds as the meter reads them.
     meter_group: wgpu::BindGroup,
+    meter_read_group: wgpu::BindGroup,
     /// Each level of the glare's pyramid but the last, for the halving
     /// after it; the levels, for their sum.
     glare_groups: Vec<wgpu::BindGroup>,
@@ -2040,6 +2078,14 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
             label: Some("meter"),
             layout: &layouts.meter_group,
             entries: &[texture(2, Target::Clouds), texture(3, Target::GlareSum), texture(4, Target::SceneDistanceResolved)],
+        }),
+        meter_read_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("meter read"),
+            layout: &layouts.meter_read_group,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&tables.held.iter().find(|h| h.target == Target::MeterCells).expect("the meter's cells").view),
+            }],
         }),
         glare_groups: GLARE_LEVELS[..GLARE_LEVELS.len() - 1]
             .iter()
@@ -3335,6 +3381,7 @@ impl Renderer {
         let bridges_group = group(Group::Bridges);
         let tonemap_group = group(Group::Tonemap);
         let meter_group = group(Group::Meter);
+        let meter_read_group = group(Group::MeterRead);
         let clouds_group = group(Group::Clouds);
         let cloud_frame_group = group(Group::CloudFrame);
         let cloud_resolve_group = group(Group::CloudResolve);
@@ -3366,6 +3413,7 @@ impl Renderer {
             // is the second, as the meter's is, after an empty one.
             tonemap: layout("tonemap", &[Some(&empty_group), Some(&tonemap_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&meter_group)]),
+            meter_read: layout("meter read", &[Some(&frame_group), Some(&meter_read_group)]),
             clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
@@ -3379,6 +3427,7 @@ impl Renderer {
             cloud_resolve_group,
             cloud_shadow_group,
             meter_group,
+            meter_read_group,
             frame_group,
             tile_group,
             aircraft_group,
@@ -5006,6 +5055,10 @@ impl Renderer {
                 self.draw_triangle(pass)
             }
             Draw::Meter => {
+                pass.set_bind_group(1, &self.targets.meter_read_group, &[]);
+                self.draw_triangle(pass)
+            }
+            Draw::MeterCells => {
                 pass.set_bind_group(1, &self.targets.meter_group, &[]);
                 self.draw_triangle(pass)
             }
@@ -5570,6 +5623,7 @@ mod tests {
                 "glare sum",
                 "clouds",
                 "cloud resolve",
+                "meter cells",
                 "meter",
                 "tonemap"
             ]
@@ -5609,9 +5663,12 @@ mod tests {
         // at the full size: their light and their depth.
         assert_eq!((stats[19].pixels, stats[19].bytes_written), (pixels / 16, pixels / 16 * 16));
         assert_eq!((stats[20].pixels, stats[20].bytes_written), (pixels, pixels * 16));
-        assert_eq!((stats[21].pixels, stats[21].bytes_written), (2, 8));
-        assert_eq!((stats[22].pixels, stats[22].samples), (pixels, 1));
-        assert_eq!(stats[22].bytes_written, pixels * 4);
+        // The meter's 48 by 27 cells and a row for the veil, two 32-bit
+        // floats each, then its two pixels.
+        assert_eq!((stats[21].pixels, stats[21].bytes_written), (48 * 28, 48 * 28 * 8));
+        assert_eq!((stats[22].pixels, stats[22].bytes_written), (2, 8));
+        assert_eq!((stats[23].pixels, stats[23].samples), (pixels, 1));
+        assert_eq!(stats[23].bytes_written, pixels * 4);
     }
 
     #[test]

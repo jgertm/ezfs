@@ -2097,7 +2097,13 @@ they are free to change, and have not been yet.
   kilometre out; over the fovea it adapts to 0.053, the floor's 0.052
   and the lights' 0.001, within a seventh of a stop of the final.
   At night the meter also reads the log-average luminance of the
-  brightest 2% of its grid of points, an average and not a
+  brightest 2% of its grid's cells, each cell's mean luminance over 8
+  by 8 points of it, worked out in a pass of its own, a fragment a cell
+  (`CELLS` in meter.wgsl): not the brightest single points, which set
+  the exposure by whether a point fell on a lit window or beside it, so
+  that the same light drawn by a coarser level of a city's tiles moved
+  the exposure by 8% and a city's light kept far away darkened
+  `bay-moonlight` by 4.8 levels. It is an average and not a
   histogram's bin, so that it does not jump as points cross a bin's
   edge and a still picture always settles. It leaves out the light the
   aircraft's own landing and taxi lights throw, whose pool, grazing the

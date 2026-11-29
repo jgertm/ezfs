@@ -19,6 +19,22 @@
 // common.wgsl).
 @group(1) @binding(4) var scene_distance: texture_2d<f32>;
 
+// What the meter reads, a texel a cell of the grid (`CELLS` below): in
+// red the cell's mean luminance, exposed, without what the highlights
+// leave out; in green its middle's, all of it; and in the first texel of
+// the row below them, in red, the lights' veil where the eye looks. The
+// meter's own pass reads these alone, the scene, the clouds and the
+// glare having been read for them: so that neither pass has more than
+// the 16 textures WebGPU allows a stage by default.
+@group(1) @binding(5) var meter_cells: texture_2d<f32>;
+
+// The grid the meter reads, across the picture: the target of `CELLS`
+// is as large (render/src/gpu.rs, `METER_GRID`).
+const COLUMNS = 48u;
+const ROWS = 27u;
+// Samples a side within a cell for its mean.
+const CELL_SAMPLES = 8u;
+
 // The range of log2 values a reading can have: from starlight to the
 // sun's disc.
 const LOWEST = -24.0;
@@ -52,31 +68,72 @@ fn veiled(at: vec2i) -> f32 {
     return (textureLoad(scene_distance, at, 0).b + glare_at(at).a) * clouds_at(at).a;
 }
 
+#if CELLS
+// Each cell's mean luminance, as `highlight` reads it, from 8 by 8 points
+// across it: the brightest cells, not the brightest single pixels, so
+// that how a city's light falls into pixels, which a coarser level of
+// its tiles changes, does not set the exposure; nor does whether one of
+// the grid's points lands on a lit window or beside it.
+@fragment
+fn fs(@builtin(position) at_pixel: vec4f) -> @location(0) vec4f {
+    let size = vec2f(textureDimensions(scene_distance));
+    let cell = size / vec2f(f32(COLUMNS), f32(ROWS));
+    let here = vec2u(at_pixel.xy);
+    // The row below the grid: the lights' veil where the eye looks, the
+    // middle of the picture, the mean over the fovea's 2 degrees in 7 by
+    // 7 points (`highlight`).
+    if here.y >= ROWS {
+        if here.x > 0u {
+            return vec4f(0.0);
+        }
+        let centre = 0.5 * size;
+        let degree = 1.0 / degrees(sqrt(frame.viewport.z));
+        var lights = 0.0;
+        for (var j = 0; j < 7; j++) {
+            for (var i = 0; i < 7; i++) {
+                let at = vec2i(centre + (vec2f(f32(i), f32(j)) / 3.0 - 1.0) * degree);
+                lights += veiled(at);
+            }
+        }
+        return vec4f(lights / 49.0, 0.0, 0.0, 1.0);
+    }
+    let corner = vec2f(here) * cell;
+    var sum = 0.0;
+    for (var b = 0u; b < CELL_SAMPLES; b++) {
+        for (var a = 0u; a < CELL_SAMPLES; a++) {
+            let at = vec2i(corner + (vec2f(f32(a), f32(b)) + 0.5) / f32(CELL_SAMPLES) * cell);
+            sum += world(at, true);
+        }
+    }
+    // And the middle's, all of it, which the picture's log-average is of
+    // (`fs` below): the same point of the cell it always read.
+    let middle = world(vec2i(corner + 0.5 * cell), false);
+    return vec4f(sum / f32(CELL_SAMPLES * CELL_SAMPLES), middle, 0.0, 1.0);
+}
+#else
 @fragment
 fn fs(@builtin(position) at_pixel: vec4f) -> @location(0) vec4f {
     if at_pixel.x > 1.0 {
         return highlight();
     }
-    // The picture.
-    let size = vec2f(textureDimensions(scene_distance));
-    let columns = 48u;
-    let rows = 27u;
+    // The picture: the log-average over the grid's middles.
     var sum = 0.0;
-    for (var j = 0u; j < rows; j++) {
-        for (var i = 0u; i < columns; i++) {
-            let at = vec2i((vec2f(f32(i), f32(j)) + 0.5) / vec2f(f32(columns), f32(rows)) * size);
-            sum += log2(max(world(at, false), 1e-12));
+    for (var j = 0u; j < ROWS; j++) {
+        for (var i = 0u; i < COLUMNS; i++) {
+            sum += log2(max(textureLoad(meter_cells, vec2i(i32(i), i32(j)), 0).g, 1e-12));
         }
     }
-    let picture = sum / f32(columns * rows) - log2(frame.exposure.x);
+    let picture = sum / f32(COLUMNS * ROWS) - log2(frame.exposure.x);
 
     // The light where the camera is.
     let incident = log2(max(camera_incident(), 1e-12));
     return vec4f(bytes(picture), bytes(incident));
 }
+#endif
 
 // The second pixel: in red and green, the log-average luminance of the
-// brightest HIGHLIGHTS of the same grid of points, log2 of cd/m². An
+// brightest HIGHLIGHTS of the grid's cells, each its mean (`CELLS`), log2
+// of cd/m². An
 // average of the brightest, not a histogram's bin: it moves as little
 // as the points do, so that a picture whose brightest points come back
 // a little different at another exposure (their light is stored
@@ -94,9 +151,8 @@ fn fs(@builtin(position) at_pixel: vec4f) -> @location(0) vec4f {
 const HIGHLIGHT_POINTS = 26u; // HIGHLIGHTS of the 48 by 27 points
 
 fn highlight() -> vec4f {
-    let size = vec2f(textureDimensions(scene_distance));
-    let columns = 48u;
-    let rows = 27u;
+    let columns = COLUMNS;
+    let rows = ROWS;
     // The brightest so far, brightest first.
     var top: array<f32, HIGHLIGHT_POINTS>;
     for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
@@ -104,8 +160,7 @@ fn highlight() -> vec4f {
     }
     for (var j = 0u; j < rows; j++) {
         for (var i = 0u; i < columns; i++) {
-            let at = vec2i((vec2f(f32(i), f32(j)) + 0.5) / vec2f(f32(columns), f32(rows)) * size);
-            let without = world(at, true);
+            let without = textureLoad(meter_cells, vec2i(i32(i), i32(j)), 0).r;
             var l = clamp(log2(max(without, 1e-12)) - log2(frame.exposure.x), LOWEST, LOWEST + RANGE);
             if l <= top[HIGHLIGHT_POINTS - 1u] {
                 continue;
@@ -125,17 +180,10 @@ fn highlight() -> vec4f {
         sum += top[n];
     }
     // What the lights add where the eye looks, the middle of the
-    // picture: the mean over the fovea's 2 degrees, in 7 by 7 points.
-    let centre = 0.5 * size;
-    let degree = 1.0 / degrees(sqrt(frame.viewport.z));
-    var lights = 0.0;
-    for (var j = 0; j < 7; j++) {
-        for (var i = 0; i < 7; i++) {
-            let at = vec2i(centre + (vec2f(f32(i), f32(j)) / 3.0 - 1.0) * degree);
-            lights += veiled(at);
-        }
-    }
-    let lit = log2(max(lights / 49.0, 1e-12)) - log2(frame.exposure.x);
+    // picture: the mean over the fovea's 2 degrees, in 7 by 7 points,
+    // which the cells' pass worked out.
+    let lights = textureLoad(meter_cells, vec2i(0, i32(ROWS)), 0).r;
+    let lit = log2(max(lights, 1e-12)) - log2(frame.exposure.x);
     return vec4f(bytes(sum / f32(HIGHLIGHT_POINTS)), bytes(lit));
 }
 
