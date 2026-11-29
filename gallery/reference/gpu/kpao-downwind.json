@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1566678,
+  "triangles": 1567696,
   "draw_calls": 252,
-  "memory_mib": 287,
+  "memory_mib": 289,
   "bytes_written": 157861896,
   "overdraw": 1.723,
   "fragment_operations": 8336770719,
-  "shadow_triangles": 19180,
+  "shadow_triangles": 20348,
   "shadow_draw_calls": 8,
   "passes": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 2106,
+      "triangles": 3274,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 239,
-      "triangles": 1547493,
+      "triangles": 1547343,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -241,7 +241,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1053
+      "triangles": 1637
     },
     {
       "name": "bridges shadow",
@@ -256,7 +256,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1053
+      "triangles": 1637
     },
     {
       "name": "buildings",
@@ -265,7 +265,7 @@
       "texture_reads": 14,
       "coverage": 0.118,
       "work": 2032.0,
-      "triangles": 302042
+      "triangles": 301892
     },
     {
       "name": "terrain",
@@ -360,7 +360,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 6.82,
-      "screen_gpu_ms": 11.78,
+      "screen_gpu_ms": 11.79,
       "screen": [
         1920,
         1080
@@ -370,7 +370,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.82,
+      "gpu_ms": 6.83,
       "screen_gpu_ms": 11.78,
       "screen": [
         1920,
@@ -383,7 +383,7 @@
     "10": 1805,
     "11": 12599,
     "12": 14854,
-    "13": 147488,
+    "13": 147338,
     "14": 124821,
     "15": 475
   }

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 470935,
+  "triangles": 471619,
   "draw_calls": 31,
-  "memory_mib": 172,
+  "memory_mib": 175,
   "bytes_written": 157861896,
   "overdraw": 1.177,
   "fragment_operations": 22822514540,
-  "shadow_triangles": 180901,
+  "shadow_triangles": 181605,
   "shadow_draw_calls": 9,
   "passes": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 49221,
+      "triangles": 49925,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 17,
-      "triangles": 290029,
+      "triangles": 290009,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -242,7 +242,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 24605
+      "triangles": 25037
     },
     {
       "name": "bridges shadow",
@@ -257,7 +257,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 24616
+      "triangles": 24888
     },
     {
       "name": "buildings",
@@ -266,7 +266,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1529.0,
-      "triangles": 5556
+      "triangles": 5536
     },
     {
       "name": "terrain",
@@ -360,7 +360,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 7.27,
-      "screen_gpu_ms": 12.56,
+      "screen_gpu_ms": 12.57,
       "screen": [
         1920,
         1080
@@ -371,7 +371,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 7.28,
-      "screen_gpu_ms": 12.56,
+      "screen_gpu_ms": 12.57,
       "screen": [
         1920,
         1080
@@ -380,8 +380,8 @@
     }
   ],
   "buildings": {
-    "10": 3865,
+    "10": 3855,
     "11": 882,
-    "12": 809
+    "12": 799
   }
 }

@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1937215,
+  "triangles": 1937205,
   "draw_calls": 267,
   "memory_mib": 321,
   "bytes_written": 157861896,
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 251,
-      "triangles": 1901285,
+      "triangles": 1901275,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -264,7 +264,7 @@
       "texture_reads": 14,
       "coverage": 0.06,
       "work": 2009.0,
-      "triangles": 403555
+      "triangles": 403545
     },
     {
       "name": "terrain",
@@ -379,7 +379,7 @@
     }
   ],
   "buildings": {
-    "10": 6836,
+    "10": 6826,
     "11": 10792,
     "12": 76991,
     "13": 211534,

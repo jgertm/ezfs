@@ -9,7 +9,7 @@
   "height": 720,
   "triangles": 2340781,
   "draw_calls": 242,
-  "memory_mib": 296,
+  "memory_mib": 299,
   "bytes_written": 157861896,
   "overdraw": 1.022,
   "fragment_operations": 7189528018,

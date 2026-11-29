@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2168860,
-  "draw_calls": 227,
+  "triangles": 2170112,
+  "draw_calls": 231,
   "memory_mib": 285,
   "bytes_written": 157861896,
   "overdraw": 1.612,
   "fragment_operations": 6434812268,
-  "shadow_triangles": 4388,
+  "shadow_triangles": 5062,
   "shadow_draw_calls": 3,
   "passes": [
     {
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 3208,
+      "triangles": 3882,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 219,
-      "triangles": 2164467,
+      "draw_calls": 223,
+      "triangles": 2165045,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -236,7 +236,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1604
+      "triangles": 2034
     },
     {
       "name": "bridges shadow",
@@ -251,7 +251,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1604
+      "triangles": 1848
     },
     {
       "name": "buildings",
@@ -260,7 +260,7 @@
       "texture_reads": 14,
       "coverage": 0.112,
       "work": 2068.0,
-      "triangles": 225338
+      "triangles": 225328
     },
     {
       "name": "terrain",
@@ -303,8 +303,8 @@
       "operations": 1511,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1701.0,
-      "triangles": 3195
+      "work": 1700.0,
+      "triangles": 3783
     },
     {
       "name": "bridges",
@@ -365,8 +365,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.11,
-      "screen_gpu_ms": 14.0,
+      "gpu_ms": 8.12,
+      "screen_gpu_ms": 14.01,
       "screen": [
         1920,
         1080
@@ -375,7 +375,7 @@
     }
   ],
   "buildings": {
-    "10": 3682,
+    "10": 3672,
     "11": 2265,
     "12": 41421,
     "13": 157330,

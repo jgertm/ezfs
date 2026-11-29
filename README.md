@@ -2361,6 +2361,9 @@ Within 5% in luminance and 0.002 in u'v'.
 - At Shoreline the canopy and seating follow the surveyed surfaces. The model
   omits individual seats, rigging and event lighting. The night view shows
   the venue between performances.
+- At Ames the inlet grille resolves vertical vanes at close range. Its fine
+  mesh screen, horizontal framing and any working lights are omitted. The FAA
+  obstacle record gives the lighting as unknown.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4149,6 +4152,17 @@ above the lowest surveyed ground around the canopy. The architect's height
 datum and survey extremities cannot be matched more closely.
 [Architect's dimensions](https://www.hellermanus.com/shoreline-amphitheatre)
 and [venue photographs](https://specialevents.livenation.com/venues/shoreline-amphitheatre)
+
+### Ames wind tunnel
+
+The 80 by 120 ft designation describes the test section. NASA gives the
+exterior inlet as 360 ft wide by 130 ft high (109.73 by 39.62 m), with
+102 vertical vanes. Its pale surround spans the mapped 124.4 m front.
+The highest measured roof or steel cell is 50.72 m above grade, against
+167 ft (50.90 m) in FAA obstacle 06-025926. The adjoining buildings and
+Hangar One appear together in the view from the inlet.
+[NASA fact sheet and photograph, p. 9](https://ntrs.nasa.gov/citations/20190000815)
+and [NASA inlet description](https://ntrs.nasa.gov/citations/20210000290)
 
 ### Candlestick Point
 

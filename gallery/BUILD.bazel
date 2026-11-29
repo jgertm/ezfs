@@ -1399,6 +1399,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "ames-wind-tunnel",
+            title = "Ames wind tunnel",
+            about = "The intake at the National Full-Scale Aerodynamics Complex, with Hangar One beyond.",
+            lat = 37.4172627,
+            lon = -122.0668912,
+            agl = 92,
+            heading = 101,
+            pitch = -20,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
