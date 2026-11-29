@@ -9,6 +9,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
+        "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
         "levis_map": "37.399,-121.975,37.407,-121.966",
         "moffett_map": "37.408,-122.061,37.418,-122.044",
@@ -131,6 +132,7 @@ landmark_index(
         ":levis_stadium",
         ":oakland_coliseum",
         ":oakland_arena",
+        ":chase_center",
         ":hangar_one",
         ":klystron_gallery",
         ":hoover_tower",
@@ -713,6 +715,7 @@ rust_test(
 )
 
 osm_extract(name = "coliseum_map")
+osm_extract(name = "chase_map")
 osm_extract(name = "oracle_map")
 osm_extract(name = "levis_map")
 
@@ -788,11 +791,27 @@ genrule(
 
 stadium(name = "oakland_arena", survey = ":oakland_arena_survey", tags = ["cpu:8"], tolerances = ["0.3", "2", "10", "40"])
 
+# Enclos installed 40,000 ft² of atrium curtain wall around the 14 drums.
+# https://enclos.com/project/chase-center-arena/
+# The southeast and west entrances are 85 and 47 ft high respectively.
+# https://www.asce.org/publications-and-news/civil-engineering-source/civil-engineering-magazine/issues/magazine-issue/article/2020/12/chase-center-arena-in-san-francisco-excels-above-and-below-ground/
+# https://www.sfchronicle.com/bayarea/article/Chase-Center-an-architectural-spectacle-but-14545546.php
+genrule(
+    name = "chase_center_survey",
+    srcs = [":chase_map", "@noaa_lidar//:sf_bay_2025_chase", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["chase_center.survey.json"],
+    tools = ["//surveyor:surveyor_arenas"],
+    cmd = "$(location //surveyor:surveyor_arenas) --map $(location :chase_map) --way 579646390 --name 'Chase Center' --roof-drop 6 --drums 14 --atrium 7101767056:14.3256 --atrium 8868774561:25.908 --glass-area 3716.1216 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_chase)",
+    tags = ["cpu:8"],
+)
+
+stadium(name = "chase_center", survey = ":chase_center_survey", tags = ["cpu:8"], tolerances = ["0.3", "2", "10", "40"])
+
 rust_test(
     name = "arena_test",
     size = "small",
     srcs = ["arena_test.rs"],
-    data = [":landmarks", ":obstacles", ":oakland_coliseum_survey", ":oakland_arena_survey"],
+    data = [":landmarks", ":obstacles", ":oakland_coliseum_survey", ":oakland_arena_survey", ":chase_center_survey"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

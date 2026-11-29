@@ -169,3 +169,26 @@ fn oakland_arena_keeps_the_compression_ring_and_central_cap() {
     assert_eq!(s["osm_ways"], serde_json::json!([23426633]));
     println!("compression ring {diam:.2} m");
 }
+
+#[test]
+fn chase_center_matches_the_facade_contractors_height() {
+    // DataSF building permit 202202168133, 1 Warriors Way, block 8722/021.
+    // https://data.sfgov.org/resource/i98e-djp9.json?permit_number=202202168133
+    // https://enclos.com/project/chase-center-arena/ gives 134 feet and 14 drums.
+    let (s, v) = venue(
+        "chase_center",
+        "Chase Center",
+        [37.768002609, -122.387563629],
+    );
+    let top = v.iter().map(|v| v.1.z).fold(f64::NEG_INFINITY, f64::max);
+    let agl = top - s["ground"].as_f64().unwrap();
+    // Exterior grade changes around the block. The survey uses the median
+    // of the entire outside strip; the contractor reports a rounded foot.
+    assert!(
+        (agl - 134. * 0.3048).abs() < 1.0,
+        "roof {agl:.2} m above local grade"
+    );
+    assert_eq!(s["osm_ways"], serde_json::json!([579646390]));
+    assert!(v.iter().any(|v| v.0 == material::UNLIT_GLAZING));
+    println!("roof {agl:.2} m AGL");
+}

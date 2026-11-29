@@ -1231,6 +1231,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "chase-center",
+            title = "Chase Center at Mission Bay",
+            about = "The stepped arena between Thrive City and the waterfront.",
+            lat = 37.7678376,
+            lon = -122.384993,
+            agl = 135,
+            heading = 275,
+            pitch = -24,
+            time = "20:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

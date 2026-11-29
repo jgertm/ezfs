@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2198061,
-  "draw_calls": 271,
+  "triangles": 2204706,
+  "draw_calls": 272,
   "memory_mib": 319,
   "bytes_written": 157861896,
   "overdraw": 1.296,
-  "fragment_operations": 11080343506,
-  "shadow_triangles": 126782,
+  "fragment_operations": 11078957420,
+  "shadow_triangles": 132166,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 7288,
+      "triangles": 9980,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,15 +83,15 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 19668,
+      "triangles": 22360,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "scene",
-      "draw_calls": 256,
-      "triangles": 2071274,
+      "draw_calls": 257,
+      "triangles": 2072535,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -261,7 +261,7 @@
       "operations": 3969,
       "texture_reads": 25,
       "coverage": 0.757,
-      "work": 14812.0
+      "work": 14810.0
     },
     {
       "name": "pavement",
@@ -293,7 +293,7 @@
       "operations": 1472,
       "texture_reads": 12,
       "coverage": 0.01,
-      "work": 1598.0
+      "work": 1599.0
     },
     {
       "name": "bridges",
@@ -338,8 +338,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 9.38,
-      "screen_gpu_ms": 16.2,
+      "gpu_ms": 9.4,
+      "screen_gpu_ms": 16.24,
       "screen": [
         1920,
         1080
@@ -349,8 +349,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 9.38,
-      "screen_gpu_ms": 16.19,
+      "gpu_ms": 9.4,
+      "screen_gpu_ms": 16.22,
       "screen": [
         1920,
         1080

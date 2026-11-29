@@ -2355,6 +2355,12 @@ hidden in the code: the module named says the same.
   X frames share one apparent width fitted to returns at their crossings.
   The glass wall and the base below the public concourse are continuous
   bands. Entrances, stairs and the indoor court are omitted.
+- **Chase Center.** The upper roof, its lower terrace and the metal drums
+  follow the lidar. The facade uses fourteen height bands. A mapped wall
+  supplies the outline behind overhangs where there are too few returns.
+  The two glazed entrances share the contractor's total curtain-wall area
+  in equal arc lengths. Their individual panel edges, signage and event
+  lighting are omitted. The neighbouring offices are regional buildings.
 - **Oracle Park.** The gallery shows the empty ballpark. Sloping sections
   represent banks of seats, with no individual seats, spectators or video.
   The drawn field is 0.92 m too high. Across 10,017 sampled square metres
@@ -3976,6 +3982,20 @@ The roof drops from its newer central cap onto the original dish, then climbs
 to the compression ring at the eaves. The landmark owns OSM way 23426633.
 [Original design and construction photographs](https://www.usmodernist.org/AW/AW-1966-09.pdf),
 [architect’s project](https://www.som.com/projects/oakland-alameda-county-coliseum/).
+
+#### Chase Center
+
+The Chase Center exterior uses the covered form of the stadium generator.
+The survey takes roof sections on 96 bearings, following the main lid out
+to the lower terrace. The upper envelope of the lidar in each facade band
+supplies the outline of a drum. The facade contractor describes 14 drums
+and 40,000 ft² of atrium curtain wall. The mapped West Entrance and Seeing
+Spheres plaza locate the glass entrances. Their published 47 ft and 85 ft
+heights set the glass cutouts. The landmark owns way 579646390. Its test
+compares the centre with the city's permit address point and the roof
+against the contractor's 134 ft. [Facade specifications and photographs](https://enclos.com/project/chase-center-arena/),
+[engineers’ description](https://www.asce.org/publications-and-news/civil-engineering-source/civil-engineering-magazine/issues/magazine-issue/article/2020/12/chase-center-arena-in-san-francisco-excels-above-and-below-ground/),
+[city permit](https://data.sfgov.org/resource/i98e-djp9.json?permit_number=202202168133).
 
 ### Hoover Tower and the Stanford linear accelerator
 
