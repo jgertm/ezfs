@@ -290,6 +290,11 @@ fn main() -> io::Result<()> {
             .args(["--nocache_test_results", "--test_output=all"])
             // Every shard, whatever another did.
             .arg("--keep_going")
+            // As many shards as the larger part has scenes, not the
+            // fifty the tests have room for: a shard with no scene still
+            // took its turn on the bench worker, and a round of four
+            // scenes was a hundred actions and a quarter of an hour.
+            .arg(format!("--test_sharding_strategy=forced={}", left.len().div_ceil(targets.len().max(1)).clamp(1, 50)))
             // The outputs as files, not a zip: the reports are of them.
             .arg("--nozip_undeclared_test_outputs")
             .arg(format!("--test_env=SCENES={}", left.join(",")))
