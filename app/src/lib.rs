@@ -500,7 +500,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         if n > 0 && !unhurried && clock(&app.window) - meshing_from > allowed {
             break;
         }
-        let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid);
+        let parent = (tile.id.level > 0).then(|| cache.tiles.get(tile.id.ancestor(tile.id.level - 1))).flatten();
+        let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent.map(|p| &**p));
         app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
         app.meshes.insert(tile.id, bounds);
     }

@@ -7,7 +7,7 @@ use glam::DVec3;
 use render::terrain::{GRID, STRIDES, TerrainVertex, VERTICES, grid_vertex, skirt_vertex};
 use render::{TileDraw, TileMesh};
 use sim::geodesy::{self, Geodetic, WGS84};
-use terrain::{Geoid, Presence, Tile, TileId, Tiles};
+use terrain::{Geoid, Presence, Surface, Tile, TileId, Tiles};
 
 /// A tile's key in the renderer.
 pub fn key(id: TileId) -> u64 {
@@ -31,6 +31,10 @@ pub struct Bounds {
     /// The same for each quarter of the tile: south-west, south-east,
     /// north-west, north-east.
     pub quadrants: [Quadrant; 4],
+    /// How far its samples stray from its parent's surface at most, m:
+    /// what it adds to its parent (`Quadtree::node`). Infinite if the
+    /// parent was not loaded when it was meshed.
+    pub beyond_parent: f64,
 }
 
 /// A quarter of a tile: a sphere that holds it, and what is lost by
@@ -46,6 +50,9 @@ pub struct Quadrant {
     pub errors: [f32; STRIDES.len()],
     /// Its highest sample above sea level, m.
     pub highest: f64,
+    /// How far its samples stray from the parent tile's surface at most,
+    /// m; infinite if the parent was not loaded when it was meshed.
+    pub beyond_parent: f64,
 }
 
 /// What drawing a quadrant at each stride loses. `i0` and `j0` are the
@@ -98,9 +105,19 @@ fn spacing(id: TileId) -> f64 {
 }
 
 /// Builds a tile's mesh: its samples placed on the earth, with normals,
-/// and a skirt hanging from its edges.
-pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
+/// and a skirt hanging from its edges; and how far it strays from its
+/// `parent`'s surface, if that is loaded.
+pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bounds) {
     let id = tile.id;
+    // Each sample's stray from the parent's surface, m.
+    let beyond: Option<Vec<f64>> = parent.map(|parent| {
+        (0..GRID * GRID)
+            .map(|n| {
+                let (lat, lon) = id.sample_position(n % GRID, n / GRID);
+                (tile.heights[n] as f64 * terrain::UNIT - parent.height(lat, lon)).abs()
+            })
+            .collect()
+    });
     // The samples are on a grid of parallels and meridians: what is a
     // parallel's and what is a meridian's is worked out once for each,
     // not for every sample (`Ellipsoid::on_graticule`).
@@ -179,11 +196,15 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
             .fold(0.0, f64::max)
             + drop;
         let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::NEG_INFINITY, f64::max);
+        let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| {
+            (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| b[j * GRID + i])).fold(0.0, f64::max)
+        });
         Quadrant {
             centre,
             radius,
             errors: errors(tile, i0, j0),
             highest,
+            beyond_parent,
         }
     });
     (
@@ -192,6 +213,7 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
             centre: origin,
             radius,
             quadrants,
+            beyond_parent: quadrants.iter().map(|q| q.beyond_parent).fold(0.0, f64::max),
         },
     )
 }
@@ -203,7 +225,7 @@ pub use scene::Eye;
 /// which a coarse tile's quadrant, hundreds of kilometres across, is
 /// where its sphere is not): the coarsest that neither spreads samples
 /// too far apart on screen nor is needed to hold the shape of the ground.
-fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant) -> usize {
+fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant, finer_ground: bool) -> usize {
     let sphere = scene::Volume::sphere(quadrant.centre, quadrant.radius);
     if !view.sees(&sphere) || view.horizon.is_some_and(|eye| beyond_horizon(eye, id, n, quadrant.highest)) {
         return 0;
@@ -212,7 +234,12 @@ fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant) -> usiz
     let coarsest = |fits: &dyn Fn(usize) -> bool| (0..STRIDES.len()).rev().find(|&n| fits(n)).map_or(1, |n| STRIDES[n]);
     let by_spacing = coarsest(&|n| spacing(id) * STRIDES[n] as f64 * scale <= SHARP_ENOUGH);
     let by_shape = coarsest(&|n| quadrant.errors[n] as f64 * scale <= FLAT_ENOUGH);
-    by_spacing.max(by_shape)
+    // A quarter of finer ground under a set's leaf (`tiler fine`) that
+    // adds nothing a pixel can show to the leaf is drawn on the leaf's
+    // own lattice, every second sample, as the leaf would draw it: its
+    // samples there are on the leaf's triangles.
+    let as_parent = if finer_ground && quadrant.beyond_parent * scale <= FLAT_ENOUGH { 2 } else { 1 };
+    by_spacing.max(by_shape).max(as_parent)
 }
 
 /// Samples closer together on screen than this, in pixels, are detail
@@ -315,9 +342,27 @@ impl scene::Tree for Quadtree<'_> {
                 (centre.distance(around) - radius > reach).then(|| scene::Volume::sphere(centre, radius))
             }
         };
+        // A tile of its set's finest level is replaced by the finer ground
+        // under it (`tiler fine`) only as far out as that differs from it
+        // by a pixel: outside its carve the finer ground is this tile's
+        // own triangles, and drawing it there costs four times the
+        // triangles for nothing (Palo Alto's final at night, 145,000).
+        // Until all of its children are meshed, as any tile.
+        let error = if self.tiles.index.is_set_leaf(id) {
+            let children = id.children();
+            let present: Vec<TileId> = children.iter().copied().filter(|c| self.tiles.index.presence(*c) != Presence::Absent).collect();
+            let known: Vec<f64> = present.iter().filter_map(|c| self.bounds.get(c).map(|b| b.beyond_parent)).collect();
+            if !present.is_empty() && known.len() == present.len() && known.iter().all(|e| e.is_finite()) {
+                known.iter().copied().fold(0.0, f64::max)
+            } else {
+                spacing(id) * (FLAT_ENOUGH / SHARP_ENOUGH)
+            }
+        } else {
+            spacing(id) * (FLAT_ENOUGH / SHARP_ENOUGH)
+        };
         scene::Node {
             volume,
-            error: spacing(id) * (FLAT_ENOUGH / SHARP_ENOUGH),
+            error,
             thickness: f64::INFINITY,
             refine: scene::Refine::ReplaceEach,
             levels: 1,
@@ -329,6 +374,15 @@ impl scene::Tree for Quadtree<'_> {
     }
 
     fn status(&self, id: TileId, _level: usize) -> scene::Status {
+        // Finer ground under a set's leaf that is within a pixel of the
+        // leaf there is as good as absent: the leaf's quarter is drawn.
+        if let Some(b) = self.bounds.get(&id)
+            && id.level > 0
+            && self.tiles.index.is_set_leaf(id.ancestor(id.level - 1))
+            && b.beyond_parent * self.view.pixels_per_metre(&scene::Volume::sphere(b.centre, b.radius)) <= FLAT_ENOUGH
+        {
+            return scene::Status::Absent;
+        }
         if self.bounds.contains_key(&id) {
             scene::Status::Ready
         } else if self.tiles.index.presence(id) == Presence::Absent {
@@ -347,7 +401,8 @@ impl scene::Tree for Quadtree<'_> {
 
     fn draw(&self, id: TileId, _level: usize, parts: u64) -> Option<TileDraw> {
         let bounds = &self.bounds[&id];
-        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, quadrant, &bounds.quadrants[quadrant]) } else { 0 });
+        let finer_ground = id.level > 0 && self.tiles.index.is_set_leaf(id.ancestor(id.level - 1));
+        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, quadrant, &bounds.quadrants[quadrant], finer_ground) } else { 0 });
         (strides != [0; 4]).then(|| TileDraw {
             key: key(id),
             strides,

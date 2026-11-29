@@ -383,6 +383,13 @@ impl Index {
     }
 
     /// The set that could hold a tile.
+    /// Whether a tile is of its set's finest level: what is under it is
+    /// of another set, finer ground where a carve asks for it
+    /// (`tiler fine`), if anything.
+    pub fn is_set_leaf(&self, id: TileId) -> bool {
+        self.set_of(id).is_some_and(|set| set.leaf_level == id.level)
+    }
+
     fn set_of(&self, id: TileId) -> Option<&TileSet> {
         self.sets.iter().find(|set| set.root_of(id).is_some())
     }
