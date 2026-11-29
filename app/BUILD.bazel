@@ -312,6 +312,29 @@ browser_test(
     ],
 )
 
+# Draws San Carlos's runway 30 from short final with the paint as its
+# cover, reads its thin taxiway lines back and holds what they cover of
+# their pixels to the area of their triangles in the picture.
+browser_test(
+    name = "paint_test",
+    srcs = ["tests/paint.rs"],
+    aliases = {"//landmark/airports": "landmark"},
+    data = [
+        "//assets/airports:ksql_pavement",
+        "//assets/landmarks",
+        "//server:packed",
+    ],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//landmark/airports",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
 # Where the dev server's page starts a flight, opened as a pilot opens
 # it: on the centreline of runway 31 with the parking brake set, after
 # the 1 key and another aircraft too, and not where a flight carried

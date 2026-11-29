@@ -1771,6 +1771,9 @@ async fn run() -> Result<(), JsValue> {
         move || clock(&window)
     }));
     renderer.set_road_styles(&roads::styles());
+    if start.paint_cover != render::PaintShown::Lit {
+        renderer.show_paint_cover(start.paint_cover).map_err(error)?;
+    }
     // The clouds' noise, for the field the instruments read and for the
     // renderer.
     clouds::tables::install(&cloud_noise).map_err(|e| error(format!("{}: {e}", assets::CLOUD_NOISE)))?;

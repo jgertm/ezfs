@@ -64,6 +64,14 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
 pub struct Probe {
     /// The exposure the picture was settled at.
     pub ev100: f32,
+    /// The camera: where it is, ECEF, m; its rotation from the camera's
+    /// axes (x right, y up, looking down -z) to ECEF, as x, y, z, w; its
+    /// vertical field of view, rad; and the picture's size, pixels. What
+    /// a test needs to draw geometry where the page did.
+    pub camera: [f64; 3],
+    pub rotation: [f64; 4],
+    pub fov_y: f64,
+    pub size: (u32, u32),
     /// Towards the sun and the moon.
     pub sun: [f64; 3],
     pub moon: [f64; 3],
@@ -100,6 +108,10 @@ pub fn probe(
     let rotation = rotation.as_dquat();
     Probe {
         ev100,
+        camera: camera.to_array(),
+        rotation: rotation.to_array(),
+        fov_y: fov_y as f64,
+        size: (width, height),
         sun: to_enu(sun.as_dvec3()),
         moon: to_enu(moon.as_dvec3()),
         points: pixels

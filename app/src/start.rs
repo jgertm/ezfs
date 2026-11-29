@@ -23,6 +23,7 @@
 //! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
+//! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
@@ -84,6 +85,8 @@ pub struct Start {
     pub pixels: Option<(u32, u32)>,
     /// Count how much of the picture each draw shades.
     pub overdraw: bool,
+    /// How the paint is drawn (`render::Renderer::show_paint_cover`).
+    pub paint_cover: render::PaintShown,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
     /// The date, UTC: year, month, day.
@@ -127,6 +130,7 @@ impl Default for Start {
             buildings: true,
             pixels: None,
             overdraw: false,
+            paint_cover: render::PaintShown::Lit,
             pad: false,
             date: None,
             time: None,
@@ -238,6 +242,13 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.pixels = Some(size.filter(fits).ok_or_else(|| format!("pixels={value}: a size, as 1280x720"))?);
             }
             "overdraw" => start.overdraw = true,
+            "paint-cover" => {
+                start.paint_cover = match value {
+                    "" => render::PaintShown::Cover,
+                    "black" => render::PaintShown::Black,
+                    _ => return Err(format!("paint-cover={value}: nothing, or black")),
+                }
+            }
             "pad" => start.pad = true,
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),

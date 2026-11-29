@@ -65,8 +65,46 @@ const UNTOUCHED: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
 /// - `COUNT`: every fragment of the scene writes 1 instead of its colour,
 ///   and what it ran in its loops, for counting how much is shaded and
 ///   what that took (`Counting`).
+///
+/// and for the pavement's draw alone:
+///
+/// - `PAINT_COVER`: an airport's pavement is drawn black and its paint
+///   as how much of each pixel it covers, for tests that hold that to
+///   the geometry (`Renderer::show_paint_cover`, pavement.wgsl); with
+///   `PAINT_BLACK` too, the paint black as well.
 fn defines(counting: bool) -> Vec<&'static str> {
     counting.then_some("COUNT").into_iter().collect()
+}
+
+/// The name a draw's shader is prepared under: its own, or with the
+/// paint drawn as its cover, the pavement's variant's.
+fn prepared_name(draw: Draw, defines: &[&str]) -> String {
+    if defines.contains(&"PAINT_BLACK") {
+        format!("{} paint black", draw.name())
+    } else if defines.contains(&"PAINT_COVER") {
+        format!("{} paint cover", draw.name())
+    } else {
+        draw.name().to_string()
+    }
+}
+
+/// How the paint is drawn: as itself, or as its cover for a test
+/// (`Renderer::show_paint_cover`), or black beside that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaintShown {
+    Lit,
+    Cover,
+    Black,
+}
+
+impl PaintShown {
+    fn defines(self) -> &'static [&'static str] {
+        match self {
+            PaintShown::Lit => &[],
+            PaintShown::Cover => &["PAINT_COVER"],
+            PaintShown::Black => &["PAINT_COVER", "PAINT_BLACK"],
+        }
+    }
 }
 
 /// Something a pass draws into.
@@ -1347,11 +1385,11 @@ fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, Fr
     let defines: Vec<&str> = defines.iter().chain(draw.own_defines()).copied().collect();
     let source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
     let counted = defines.contains(&"COUNT");
-    sized(shaders, draw, source, counted)
+    sized(shaders, draw, &prepared_name(draw, &defines), source, counted)
 }
 
 #[cfg(feature = "naga")]
-fn sized(_: &Shaders, draw: Draw, mut source: String, counted: bool) -> Result<(String, FragmentCost), String> {
+fn sized(_: &Shaders, draw: Draw, _: &str, mut source: String, counted: bool) -> Result<(String, FragmentCost), String> {
     let name = draw.name();
     let mut module = validate(name, &source)?;
     if counted {
@@ -1368,8 +1406,7 @@ fn sized(_: &Shaders, draw: Draw, mut source: String, counted: bool) -> Result<(
 }
 
 #[cfg(not(feature = "naga"))]
-fn sized(shaders: &Shaders, draw: Draw, source: String, counted: bool) -> Result<(String, FragmentCost), String> {
-    let name = draw.name();
+fn sized(shaders: &Shaders, _: Draw, name: &str, source: String, counted: bool) -> Result<(String, FragmentCost), String> {
     let prepared = shaders.prepared(name, counted)?;
     if prepared.print != crate::shader::print(&source) {
         return Err(format!("{name}: what the build prepared is of another source"));
@@ -1383,15 +1420,20 @@ fn sized(shaders: &Shaders, draw: Draw, source: String, counted: bool) -> Result
 #[cfg(feature = "naga")]
 pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
     let mut prepared = crate::shader::Prepared::default();
-    let every = DRAWS.iter().map(|&draw| (draw, false)).chain(counted_pass().draws.iter().map(|&draw| (draw, true)));
-    for (draw, counted) in every {
+    let every = DRAWS
+        .iter()
+        .map(|&draw| (draw, false, None))
+        .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None)))
+        .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p))));
+    for (draw, counted, paint) in every {
         let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
-        let all = defines(counted);
+        let mut all = defines(counted);
+        all.extend(paint.map_or(&[][..], PaintShown::defines));
         let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
         let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
         let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
         let (_, cost) = source(shaders, draw, &all)?;
-        prepared.insert(draw.name(), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters });
+        prepared.insert(&prepared_name(draw, &all), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters });
     }
     Ok(prepared)
 }
@@ -1453,10 +1495,14 @@ fn pipelines(
     shaders: &Shaders,
     draws: &[Draw],
     counting: bool,
+    paint: PaintShown,
 ) -> Result<Pipelines, String> {
-    let defines = defines(counting);
     let mut built = HashMap::new();
     for &draw in draws {
+        let mut defines = defines(counting);
+        if draw == Draw::Pavement {
+            defines.extend(paint.defines());
+        }
         let (source, cost) = source(shaders, draw, &defines)?;
         let pass = pass_of(draw);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2904,6 +2950,8 @@ pub struct Renderer {
     field: FieldFrame,
     /// The shaders in use, for building the counting pipelines.
     shaders: Shaders,
+    /// How the paint is drawn (`show_paint_cover`).
+    paint_cover: PaintShown,
     /// None where the GPU's clock cannot be read.
     timing: Option<Timing>,
     counting: Counting,
@@ -3126,7 +3174,7 @@ impl Renderer {
             })
             .collect();
 
-        let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false)?;
+        let pipelines = pipelines(&device, &layouts, config.format, shaders, &DRAWS, false, PaintShown::Lit)?;
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3209,6 +3257,7 @@ impl Renderer {
             tables,
             aircraft,
             shaders: shaders.clone(),
+            paint_cover: PaintShown::Lit,
             field: FieldFrame::default(),
             timing,
             clock: None,
@@ -3326,9 +3375,20 @@ impl Renderer {
         self.clouds_kept_for >= CLOUDS_SETTLE || self.clouds_kept.as_ref().is_some_and(|k| k.weather.is_none())
     }
 
+    /// Draws an airport's pavement black and its paint as how much of
+    /// each pixel it covers, in the scene's light as it is stored, not
+    /// lit: for a test that reads it back (`PAINT_COVER` in
+    /// pavement.wgsl) and holds it to the geometry; or, `Black`, the
+    /// paint black too, the same picture without it, to take away.
+    pub fn show_paint_cover(&mut self, shown: PaintShown) -> Result<(), String> {
+        self.paint_cover = shown;
+        let shaders = self.shaders.clone();
+        self.set_shaders(&shaders)
+    }
+
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
-        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false)?;
+        self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover)?;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.precompute();
@@ -3519,7 +3579,7 @@ impl Renderer {
         if self.counting.pipelines.is_none() {
             let draws = counted_pass().draws;
             self.counting.pipelines =
-                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true)?);
+                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true, self.paint_cover)?);
         }
         self.counting.asked = true;
         Ok(())

@@ -2578,7 +2578,15 @@ hidden in the code: the module named says the same.
   runway into the terrain. San Carlos's pavement and Pier 80's apron
   are meshes the same way (`paved`, `landmark/defs.bzl`, lays any
   landmark's `pavement.json`); the tiles of roads hold roads alone. An
-  airport's own lamps do not light its pavement.
+  airport's own lamps do not light its pavement. Paint thinner than a
+  pixel is drawn 6.5% under its area: San Carlos's taxiway lines 100 to
+  300 m from short final cover 43.0 pixels of the picture where their
+  triangles cover 46.0 (`//app:paint_test`, which reads the paint's
+  cover back with the page's `paint-cover` view). About two points are
+  the blur's edge, where the pushed fringe leaves some of a pixel's
+  samples uncovered; the rest is not found (the test's notes say what
+  is ruled out). The tiles of roads drew the same lines with some 30%
+  more paint than the mesh, too much.
 - **San Mateo–Hayward Bridge.** Lidar covers the two shore approaches.
   The channel elevation uses the local tide benchmark and the published
   navigation clearance. Vertical curves join that elevation to the shore

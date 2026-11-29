@@ -52,6 +52,16 @@ const WINDOW_PIXELS = 2.0;
 // height is a long way along it.
 const WINDOW_MOST = 0.25;
 
+// What the paint writes where it covers a whole pixel, as the scene's
+// target stores light, with `PAINT_COVER`: small, so that what the
+// target holds is all but in proportion to the cover; with `PAINT_BLACK`
+// too, nothing, for the same picture without the paint to take away.
+#if PAINT_BLACK
+const PAINT_COVER_STORED = 0.0;
+#else
+const PAINT_COVER_STORED = 0.015625;
+#endif
+
 // How many pixels an edge's vertices are pushed out by, across the edge
 // on the screen: the blur reaches half a pixel beyond the edge along the
 // pixel's sides, and up to half again along its diagonal, and a pixel
@@ -270,6 +280,14 @@ fn fs(in: VsOut) -> PavementOut {
     // landmarks are (`render::gpu`, `OVER`).
     out.color = vec4f(out.color.rgb * cover, cover);
     out.distance = vec4f(out.distance.xyz * cover, cover);
+#endif
+#if PAINT_COVER
+    // How much of each pixel the paint covers, for a test to read back
+    // (`Renderer::show_paint_cover`): the pavement black, the paint a
+    // sixty-fourth of what the target stores, both blended by their
+    // cover as ever, so that the pixel holds the paint's cover, samples
+    // and all, times that.
+    out.color = vec4f(vec3f(select(0.0, PAINT_COVER_STORED, in.kind >= 2u) * cover), cover);
 #endif
     return PavementOut(out.color, out.distance, window(in.clip.z, in.position));
 }

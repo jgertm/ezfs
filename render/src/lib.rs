@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::{FrameTime, NO_WEBGPU, Renderer, webgpu};
+pub use gpu::{FrameTime, NO_WEBGPU, PaintShown, Renderer, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
 
