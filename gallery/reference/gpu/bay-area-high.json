@@ -7,8 +7,8 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1749037,
-  "draw_calls": 226,
+  "triangles": 1749345,
+  "draw_calls": 229,
   "memory_mib": 292,
   "bytes_written": 157861896,
   "overdraw": 1.134,
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 218,
-      "triangles": 1740546,
+      "draw_calls": 221,
+      "triangles": 1740854,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -285,7 +285,7 @@
       "operations": 1472,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 1536.0
+      "work": 1527.0
     },
     {
       "name": "bridges",

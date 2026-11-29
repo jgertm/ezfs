@@ -186,6 +186,8 @@ fn material_surface(id: u32, texture: vec2f, footprint: vec2f, at: NoiseAt3, foo
 #endif
             return Surface(vec3f(0.73, 0.72, 0.69) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
 #if PLACED
+        // Representative matte fired-clay roof tile.
+        case 21u: { return Surface(vec3f(0.43, 0.13, 0.055), 0.0, 0.9, 0.04); }
         // Buff architectural stone is carried only by the landmark draw.
         case 19u: { return Surface(vec3f(0.66, 0.48, 0.30) * (1.0 + 0.10 * mottle), 0.0, 0.9, 0.04); }
 #endif

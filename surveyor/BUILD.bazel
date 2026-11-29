@@ -131,7 +131,7 @@ rust_binary(
 
 rust_binary(
     name = "surveyor_highrise",
-    srcs = ["src/highrise.rs", "src/pyramidal.rs", "src/datum.rs", "src/lidar.rs"],
+    srcs = ["src/highrise.rs", "src/campanile.rs", "src/pyramidal.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/highrise.rs",
     aliases = {"//terrain:format": "terrain"},
     edition = "2024",

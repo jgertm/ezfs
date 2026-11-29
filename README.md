@@ -2279,6 +2279,15 @@ Within 5% in luminance and 0.002 in u'v'.
 Each of these is a limit on where the simulation is right. None is
 hidden in the code: the module named says the same.
 
+- **Stanford.** The 2020 lidar resolves Hoover Tower's stepped exterior.
+  The eight belfry openings share a measured clear span. One lower roof
+  uses its mapped 21.9 m height. Stone ornament and individual tiles
+  are unresolved. Warm light on the masonry represents floodlighting;
+  the FAA beacon is positioned at the measured top. SLAC's westernmost
+  285 m are outside that survey. The gallery continues there at its
+  published grade. Roof ventilators and separate service buildings are
+  unresolved by the landmark model.
+
 - **Hangar One.** The closed airship hangar follows the September 2025
   scan made during restoration. The metal sides meet a membrane crown where
   the measured vault changes curvature. The panel seams, window strips
@@ -3794,6 +3803,32 @@ the height of the terrain the page draws there at its finest
 (`Plan::ends`, read from the built tiles by `girder_bridge`'s
 `terrain`): the roadway meets the road on the causeway in height as
 well as in plan, where it stood 0.2 to 0.4 m off before.
+
+### Hoover Tower and the Stanford linear accelerator
+
+The surveyor follows the mapped footprint of each tier of Hoover
+Tower. Returns on the eight faces of the belfry show a continuous
+opening from 61 to 67 m above ground. The measured jambs give a
+representative clear span of 1.58 m. Above it, metre-high slices
+supply the radius of the dome and lantern. The April 2020 lidar measures 84.86 m from the surrounding
+ground to the finial. Stanford gives 285 ft (86.87 m). The crown is
+2.7 m from FAA monument 06-000412, whose horizontal accuracy is 100 ft.
+The FAA lists the lighting as type unknown and the regional obstruction
+lights use the measured cap. The landmark owns the building and its eight
+mapped parts.
+[University Architect's description and photograph](https://architectplanning.stanford.edu/hoover-tower),
+[Stanford night photographs](https://arts.stanford.edu/artwork/hoover-tower-day-and-night/).
+
+At SLAC the building visible from the air is the sheet-metal Klystron
+Gallery. The mapped exterior runs 3,073.07 m along the ridge. SLAC
+Metrology gives 3,073.72 m. The same county lidar measures the roof in
+184 of 205 fifteen-metre stations. The model interpolates two internal
+gaps. At the western end it extends the last measured section along
+the published 0.5% grade. The mapped service alcoves widen the roof
+locally. The delivered ends differ in elevation by 15.39 m.
+[SLAC's length measurement](https://ahro.slac.stanford.edu/resources/slac-history/history-bits),
+[SLAC physical plant, chapter 27](https://ahro.slac.stanford.edu/sites/default/files/2024-08/Chapter_27.pdf),
+[SLAC archival aerial photograph](https://ahro.slac.stanford.edu/resources/images).
 
 ### Hangar One at Moffett Field
 

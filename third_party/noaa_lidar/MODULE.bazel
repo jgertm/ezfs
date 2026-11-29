@@ -63,6 +63,14 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         url = "{}/{}/{}.copc.laz".format(_BASE, path, tile),
     )
     for survey, path, tile, integrity in [
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_05759750", "sha256-ct11T13f6bKT61OXg7W+FfyMQxjIjdVSOT6/T5qUOUQ="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_05759775", "sha256-3VIJSLuMnHeKjysSIPYeUyP3o8PRBTTrsDRRZSSyq+w="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_06009775", "sha256-npDOU6FgT2CLqkpS+XEr7Egr55JvrdHnAZ3iC2Duq3Q="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_06259775", "sha256-yJ5Yw3oHTUOxH3LeRkS4w0/hlcwZMh8T92tJbLB9QRA="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_06509775", "sha256-HK5ZhwUtvyw/rcaGxnsfgAtmBfDw1dTik02g771ulMQ="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_07509800", "sha256-+53Fz0ZQcj/URcL8EUMYElEkNrcBPJFgND0Aq99onMc="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_07759800", "sha256-9M63iuym7Pixhy8vaqB54QfGiBRboPYvguXBK/6RYZg="),
+        ("sclara_2020", "9329", "20200413_CA_SantaClaraCounty_A20_07759825", "sha256-Wx8vspBj3Ur/15Ob8sOwKsiPmx/jHCb4bE9UsQ3m4BE="),
         ("sf_bay_2025", "14673/zone_3", "20250901_10939748", "sha256-vAvMin1Xr4CSnRhr29H6gK5hsU8WQ+ubJ9h8yJgHsJI="),
         ("sf_bay_2025", "14673/zone_3", "20250901_10939768", "sha256-LULrIMD9Fyo6n7foxFSnCiySdcqXhjlUGdsISUFcNEg="),
         ("sf_bay_2010", "1406", "20110304_10SEG7364", "sha256-DZU6RSlGvVO70PqZjPi7PtCMlHGTj3pY4DbRojYigS8="),

@@ -9,6 +9,7 @@ regional_maps(
     src = "@openstreetmap//:norcal",
     boxes = {
         "moffett_map": "37.408,-122.061,37.418,-122.044",
+        "stanford_map": "37.412,-122.251,37.435,-122.162",
         "richmond_map": "37.928,-122.480,37.946,-122.402",
         "coit_map": "37.8017,-122.4063,37.8028,-122.4050",
         "sutro_map": "37.7544,-122.4535,37.7564,-122.4515",
@@ -124,6 +125,8 @@ landmark_index(
         ":salesforce_tower",
         ":transamerica_pyramid",
         ":hangar_one",
+        ":klystron_gallery",
+        ":hoover_tower",
         ":cow_palace",
         ":west_peak",
         ":coit",
@@ -155,7 +158,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
+    positions = [":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
     bounds = [
         "36.5625",
         "-123.046875",
@@ -637,6 +640,7 @@ through_trusses(
 )
 
 osm_extract(name = "moffett_map")
+osm_extract(name = "stanford_map")
 
 genrule(
     name = "hangar_one_survey",
@@ -656,4 +660,38 @@ rust_test(
     data = [":landmarks"],
     edition = "2024",
     deps = ["//geodesy", "//landmark"],
+)
+
+# The west end lies outside the county lidar. SLAC, The Stanford Two-Mile
+# Accelerator, chapter 27: the gallery falls 0.5% from west to east.
+# https://ahro.slac.stanford.edu/sites/default/files/2024-08/Chapter_27.pdf
+genrule(
+    name = "klystron_gallery_survey",
+    srcs = [":stanford_map", "@noaa_lidar//:sclara_2020_slac", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    outs = ["klystron_gallery.survey.json"],
+    tools = ["//surveyor:surveyor_halls"],
+    cmd = "$(location //surveyor:surveyor_halls) --map $(location :stanford_map) --station-spacing 15 --eastward-grade -0.005 --roof-surface painted_metal --way 162058026 --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sclara_2020_slac)",
+    tags = ["cpu:8"],
+)
+
+halls(name = "klystron_gallery", survey = ":klystron_gallery_survey", tags = ["cpu:8"])
+
+genrule(
+    name = "hoover_survey",
+    srcs = [":stanford_map", "@noaa_lidar//:sclara_2020_hoover", "@geoids//:geoid18"],
+    outs = ["hoover.survey.json", "hoover.positions.json"],
+    tools = ["//surveyor:surveyor_highrise"],
+    cmd = "$(location //surveyor:surveyor_highrise) --map $(location :stanford_map) --way 232805688 --campanile --obstacle 06-000412 --positions $(location hoover.positions.json) --attribution '2020 Santa Clara County lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $(location hoover.survey.json) $(locations @noaa_lidar//:sclara_2020_hoover)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "hoover_tower", survey = ":hoover.survey.json", tolerances = ["0.2", "1.5", "3.0"], tags = ["cpu:8"])
+
+rust_test(
+    name = "stanford_test",
+    size = "small",
+    srcs = ["stanford_test.rs"],
+    data = [":landmarks", ":hoover.survey.json", ":hoover.positions.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
 )
