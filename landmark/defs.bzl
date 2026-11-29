@@ -595,6 +595,48 @@ which `road_tiles` cuts into the tiles of roads, where the terrain's shader draw
     },
 )
 
+def _paved_impl(ctx):
+    landmark = ctx.attr.landmark[LandmarkInfo]
+    name = ctx.label.name
+    entry = ctx.actions.declare_file(name + ".landmark.json")
+    pavings = [ctx.actions.declare_file("%s.%d.pav" % (name, n)) for n in range(ctx.attr.levels)]
+    args = ctx.actions.args()
+    args.add("pave")
+    args.add("--entry", landmark.entry)
+    args.add("--pavement", ctx.file.pavement)
+    args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+    args.add("--leaf-level", ctx.attr.leaf_level)
+    args.add("--out", entry)
+    args.add_joined("--pavement-out", pavings, join_with = ",")
+    args.add_joined("--pavement-path", [paving.short_path for paving in pavings], join_with = ",")
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [landmark.entry, ctx.file.pavement] + ctx.files.terrain,
+        outputs = [entry] + pavings,
+        mnemonic = "Paving",
+        progress_message = "Laying the pavement of %{label}",
+    )
+    return [
+        DefaultInfo(files = depset(landmark.meshes + pavings)),
+        LandmarkInfo(entry = entry, ownership = landmark.ownership, meshes = landmark.meshes + pavings),
+    ]
+
+paved = rule(
+    implementation = _paved_impl,
+    doc = """A landmark with what it lays on the ground, a `pavement.json` (landmark/src/pavement.rs),
+laid as meshes on the terrain the page draws (landmark/src/paving.rs), a file to each of its levels:
+`<name>.<level>.pav` and its entry with them.""",
+    attrs = {
+        "landmark": attr.label(mandatory = True, providers = [LandmarkInfo]),
+        "pavement": attr.label(mandatory = True, allow_single_file = [".json"]),
+        "levels": attr.int(mandatory = True, doc = "How many levels the landmark's entry has."),
+        "terrain": attr.label(default = "//assets/terrain:bay_area", doc = "The terrain set (`terrain_tiles`) the page draws it on."),
+        "leaf_level": attr.int(default = 13, doc = "The terrain set's finest level."),
+        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
+    },
+)
+
 def _landmark_index_impl(ctx):
     out = ctx.actions.declare_file(ctx.attr.out)
     landmarks = [target[LandmarkInfo] for target in ctx.attr.landmarks]

@@ -148,6 +148,31 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    #[cfg(tool_landmarks)]
+    /// Lays a landmark's pavement and paint on the ground the page draws
+    /// (`landmark_paving`), and adds them to its entry, a file to each
+    /// of its levels: what a port's yard or a pier lays down.
+    Pave {
+        /// The landmark's entry, as its generator wrote it.
+        #[arg(long)]
+        entry: PathBuf,
+        /// What it lays on the ground: `landmark::pavement`.
+        #[arg(long)]
+        pavement: PathBuf,
+        /// The block directories of the terrain set, and its finest level.
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        #[arg(long)]
+        leaf_level: u8,
+        /// Where to write the entry with the pavement, each level's file,
+        /// and where each will be served.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, value_delimiter = ',', required = true)]
+        pavement_out: Vec<PathBuf>,
+        #[arg(long, value_delimiter = ',', required = true)]
+        pavement_path: Vec<String>,
+    },
     #[cfg(tool_spans)]
     /// Every deck of the map: planned, made at each level of the tree
     /// the page draws them from, and filed into it.
@@ -195,6 +220,48 @@ enum Command {
 
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Lays a pavement on the ground of a built terrain set, a level for
+/// each tolerance (`landmark_paving`), and writes each level's file: the
+/// entries of each level's pavement for the list of landmarks.
+#[cfg(tool_landmarks)]
+fn lay(paved: &landmark::pavement::Pavement, terrain: &[PathBuf], leaf: u8, tolerances: &[f64], outs: &[PathBuf], paths: Vec<String>) -> Result<Vec<Option<index::Paved>>, String> {
+    if outs.len() != tolerances.len() || paths.len() != tolerances.len() {
+        return Err("as many --pavement-out and --pavement-path as --tolerances".into());
+    }
+    let ground = landmark_ground::Ground::new(&landmark_ground::blocks(terrain), leaf)?;
+    let pavings = landmark_paving::pave(paved, &ground, tolerances)?;
+    let mut written: Vec<Option<index::Paved>> = Vec::new();
+    for (n, ((paving, out), path)) in pavings.iter().zip(outs).zip(paths).enumerate() {
+        let bytes = paving.encode();
+        fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+        // A level whose mesh is the finer one's, triangle for triangle,
+        // names the finer one's file: it is fetched once and held once.
+        if let Some(finer) = n.checked_sub(1).filter(|&m| pavings[m].chunks == paving.chunks && pavings[m].error == paving.error) {
+            eprintln!("pavement at {} m: the same as at {} m, which it shares", paving.tolerance, pavings[finer].tolerance);
+            written.push(written[finer].clone());
+            continue;
+        }
+        eprintln!(
+            "pavement at {} m: {} triangles, {} vertices in {} chunks, {:.3} m above the finest ground at most, {} bytes",
+            paving.tolerance,
+            paving.triangles(),
+            paving.chunks.iter().map(|c| c.vertices.len()).sum::<usize>(),
+            paving.chunks.len(),
+            paving.error,
+            bytes.len()
+        );
+        written.push(Some(index::Paved {
+            path,
+            bytes: bytes.len() as u64,
+            inflated: paving.inflated_size() as u64,
+            digest: index::digest(&bytes),
+            triangles: paving.triangles() as u64,
+        }));
+    }
+    laps::lap("pavement written");
+    Ok(written)
 }
 
 fn write(path: &Path, value: &impl Serialize) -> Result<(), String> {
@@ -319,44 +386,7 @@ fn run(command: Command) -> Result<(), String> {
             // What it lays on the ground, at each level, on the ground
             // the page draws.
             let pavings = match leaf_level {
-                Some(leaf) => {
-                    if pavement_out.len() != tolerances.len() || pavement_path.len() != tolerances.len() {
-                        return Err("as many --pavement-out and --pavement-path as --tolerances".into());
-                    }
-                    let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf)?;
-                    let pavings = landmark_paving::pave(&paved, &ground, &tolerances)?;
-                    let mut written: Vec<Option<index::Paved>> = Vec::new();
-                    for (n, ((paving, out), path)) in pavings.iter().zip(&pavement_out).zip(pavement_path).enumerate() {
-                        let bytes = paving.encode();
-                        fs::write(out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
-                        // A level whose mesh is the finer one's, triangle
-                        // for triangle, names the finer one's file: it is
-                        // fetched once and held once.
-                        if let Some(finer) = n.checked_sub(1).filter(|&m| pavings[m].chunks == paving.chunks && pavings[m].error == paving.error) {
-                            eprintln!("pavement at {} m: the same as at {} m, which it shares", paving.tolerance, pavings[finer].tolerance);
-                            written.push(written[finer].clone());
-                            continue;
-                        }
-                        eprintln!(
-                            "pavement at {} m: {} triangles, {} vertices in {} chunks, {:.3} m above the finest ground at most, {} bytes",
-                            paving.tolerance,
-                            paving.triangles(),
-                            paving.chunks.iter().map(|c| c.vertices.len()).sum::<usize>(),
-                            paving.chunks.len(),
-                            paving.error,
-                            bytes.len()
-                        );
-                        written.push(Some(index::Paved {
-                            path,
-                            bytes: bytes.len() as u64,
-                            inflated: paving.inflated_size() as u64,
-                            digest: index::digest(&bytes),
-                            triangles: paving.triangles() as u64,
-                        }));
-                    }
-                    laps::lap("pavement written");
-                    written
-                }
+                Some(leaf) => lay(&paved, &terrain, leaf, &tolerances, &pavement_out, pavement_path)?,
                 None => vec![None; tolerances.len()],
             };
             let mut levels = Vec::new();
@@ -438,6 +468,39 @@ fn run(command: Command) -> Result<(), String> {
                 .collect::<Result<Vec<_>, String>>()?;
             let attribution = vec![landmark::osm::ATTRIBUTION.to_string(), building::tile::MICROSOFT.to_string()];
             write(&out, &buildings::root(blocks, &dir, block_level, attribution))
+        }
+        #[cfg(tool_landmarks)]
+        Command::Pave { entry, pavement, terrain, leaf_level, out, pavement_out, pavement_path } => {
+            let mut entry: Entry = serde_json::from_str(&read(&entry)?).map_err(|e| format!("{}: {e}", entry.display()))?;
+            let paved = landmark::pavement::Pavement::from_json(&read(&pavement)?)?;
+            let tolerances: Vec<f64> = entry.levels.iter().map(|l| l.tolerance).collect();
+            let laid = lay(&paved, &terrain, leaf_level, &tolerances, &pavement_out, pavement_path)?;
+            for (level, paving) in entry.levels.iter_mut().zip(laid) {
+                level.pavement = paving;
+            }
+            // Its box holds what it lays down as well as what stands.
+            let corners: Vec<glam::DVec3> = {
+                let [w, s, e, n] = paved.bounds();
+                [[w, s], [e, s], [w, n], [e, n]].iter().flat_map(|&[x, y]| [-50.0, 50.0].map(|dh| paved.plan.on_ellipsoid(glam::DVec2::new(x, y), paved.height + dh))).collect()
+            };
+            let centre = glam::DVec3::from_array(entry.centre);
+            let half = entry.half.map(glam::DVec3::from_array);
+            let (mut lo, mut hi) = ([-1.0f64; 3], [1.0f64; 3]);
+            for p in &corners {
+                for k in 0..3 {
+                    let along = (*p - centre).dot(half[k]) / half[k].length_squared().max(1e-12);
+                    lo[k] = lo[k].min(along);
+                    hi[k] = hi[k].max(along);
+                }
+            }
+            let middle: glam::DVec3 = centre + (0..3).map(|k| half[k] * ((lo[k] + hi[k]) / 2.0)).sum::<glam::DVec3>();
+            let halves: [glam::DVec3; 3] = std::array::from_fn(|k| half[k] * ((hi[k] - lo[k]) / 2.0));
+            entry.centre = middle.to_array();
+            entry.half = halves.map(|v| v.to_array());
+            entry.radius = halves.iter().map(|v| v.length_squared()).sum::<f64>().sqrt();
+            let id = index::owner(middle, entry.radius);
+            entry.tile = [id.level as u32, id.x, id.y];
+            write(&out, &entry)
         }
         #[cfg(tool_spans)]
         Command::Spans { spans: path, out, dir, root, summaries, report } => {
