@@ -18,6 +18,7 @@
 //! this, so that a change there cuts no tile again.
 
 mod address;
+mod carve;
 mod codec;
 mod geoid;
 mod index;
@@ -26,6 +27,7 @@ mod page;
 mod tile;
 
 pub use address::TileId;
+pub use carve::{CARVE_FORMAT, Carve, CarveArea, CarveSurface, metres_per_degree};
 pub use codec::{DecodeError, decode, encode};
 pub use geoid::Geoid;
 pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};

@@ -3900,6 +3900,48 @@ lake whose bed is itself flat, which looks like a surface and is wrong by
 the lake's depth. Two valley reservoirs are listed as left alone without
 having been checked.
 
+### Carves
+
+    bazelisk test //assets/terrain:carve_test   # the carved tiles against the tiles as cut
+
+Ground a landmark's survey knows better than the elevation data is cut
+into the tiles after they are built (`tiler carve`, tiler/src/carve.rs;
+the file, `<name>.carve.json`, terrain/src/carve.rs): an airport's
+runways, taxiways and aprons on the lidar's ground, a stadium's field on
+its plane. The tiles as cut from the sources are the set
+`bay_area_ground`, which every survey that reads the terrain reads; each
+block of it is copied, with the carves that reach it cut in, as
+`bay_area`'s, which the page draws and everything laid on the ground is
+laid on. A carve is listed by the block it reaches, so a change to an
+airport carves its block again and nothing before: after touching San
+Francisco's survey the build ran its `MeasureAirport`, one
+`TerrainCarve` and the `TerrainIndex`, and no `TerrainBlock`, shore or
+water step.
+
+- *What is cut.* A sample of the finest level inside a carve's outlines
+  takes its height; within its shoulder a smoothstep of the distance
+  blends it back. A sample of water is left. An airport's area is its
+  pavement's outlines without their holes; a node on the pavement or
+  the shoulder is the mean of the lidar's ground in the cells its sample
+  stands for, and the grass inside the outlines is drawn smoothly from
+  the pavement about it, by Laplace's equation: its ditches are narrower
+  than a sample. A field is level at its turf's median height.
+- *The levels above* are made again as the tiler makes them, each
+  sample the 1, 2, 1 blend of the finer ones about it, only where the
+  finer ones changed; everything else is left to the byte. 34 of the
+  12,285 tiles differ: 19 about San Francisco, 15 about Palo Alto, San
+  Carlos and the Coliseum.
+- *Against the lidar.* The wheels on each runway's centreline are within
+  0.06 m rms and 0.14 m at most of the lidar's profile of it (Palo Alto
+  was 0.22 m rms and 0.30 m before); the tiles' steps of 12.5 cm bound it.
+
+Not carved yet: the other stadiums' fields, which are drawn above their
+surveyed height to clear the terrain until their surveys write carves.
+San Francisco's coarse levels of pavement are no coarser on the carved
+ground: seawalls and ramps at the pavement's edge are real steps of
+metres within a sample, and the paver takes one lattice for a whole
+level (Landmarks, "Airports").
+
 ### Water
 
     bazelisk build //assets/terrain:bay_area_shore   # the coastline and the waters, with their levels

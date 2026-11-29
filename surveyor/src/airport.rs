@@ -1370,3 +1370,150 @@ mod tests {
         assert!((half[0] - 10.0).abs() < 1e-9 && (half[1] - 3.0).abs() < 1e-9);
     }
 }
+
+/// How far outside its pavement an airport's carve is blended back into
+/// the terrain, m: three samples of the finest terrain, so that the
+/// pavement's edge, whose own sample may fall either side of it, is on
+/// the lidar's ground.
+const CARVE_SHOULDER: f64 = 30.0;
+
+/// The airport's pavement as a carve of the terrain (`terrain::Carve`):
+/// its outlines without their holes, on the lattice of the terrain's
+/// `level`. A node on the pavement is the mean of the lidar's ground in
+/// the cells its sample stands for: the height of the cell of terrain
+/// that best fits it. A node inside the
+/// outlines off the pavement, in the grass between the taxiways, is
+/// drawn smoothly from the pavement about it (Laplace's equation, by
+/// over-relaxation): its ditches are narrower than a sample and could
+/// not be drawn on the terrain's lattice. A node of the shoulder is the
+/// lidar's ground, as on the pavement. Where water is, there is none.
+pub fn carve(airport: &Airport, grid: &Grid, level: u8, source: &str) -> terrain::Carve {
+    let plan = &airport.plan;
+    let degrees = |p: [f64; 2]| {
+        let g = geodesy::from_ecef(plan.on_ellipsoid(DVec2::from_array(p), 0.0));
+        [g.lat.to_degrees(), g.lon.to_degrees()]
+    };
+    let ring = |r: &[[f64; 2]]| r.iter().map(|&q| degrees(q)).collect::<Vec<[f64; 2]>>();
+    // Each area of pavement as rings, its outline and then its holes.
+    let paved: Vec<Vec<Vec<[f64; 2]>>> = airport.pavement.iter().map(|p| std::iter::once(ring(&p.outline)).chain(p.holes.iter().map(|h| ring(h))).collect()).collect();
+    let outlines: Vec<Vec<[f64; 2]>> = paved.iter().map(|rings| rings[0].clone()).collect();
+    let area = terrain::CarveArea { outlines, shoulder: CARVE_SHOULDER, surface: terrain::CarveSurface::Plane { lat: 0.0, lon: 0.0, height: 0.0, east: 0.0, north: 0.0 } };
+    let [south, west, north, east] = area.bounds();
+    let step = terrain::TileId::size_at(level) / (terrain::GRID - 1) as f64;
+    let (x0, x1) = (((west + 180.0) / step).floor() as i64 - 1, ((east + 180.0) / step).ceil() as i64 + 1);
+    let (y0, y1) = (((south + 90.0) / step).floor() as i64 - 1, ((north + 90.0) / step).ceil() as i64 + 1);
+    let (columns, rows) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
+    let (per_lat, per_lon) = terrain::metres_per_degree(0.5 * (south + north));
+    let (half_y, half_x) = (0.5 * step * per_lat, 0.5 * step * per_lon);
+    // What each node is: 0 shoulder, 1 inside the outlines off the
+    // pavement, 2 on the pavement; by even-odd crossings along its row.
+    #[derive(Clone, Copy, PartialEq)]
+    enum On { Shoulder, Grass, Pavement }
+    let rows_of: Vec<usize> = (0..rows).collect();
+    let on: Vec<On> = laps::parallel::map(&rows_of, |_, &r| {
+        let lat = (y0 + r as i64) as f64 * step - 90.0;
+        let crossings = |rings: &[Vec<[f64; 2]>]| {
+            let mut c: Vec<f64> = rings
+                .iter()
+                .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+                .filter(|(a, b)| (a[0] > lat) != (b[0] > lat))
+                .map(|(a, b)| a[1] + (lat - a[0]) / (b[0] - a[0]) * (b[1] - a[1]))
+                .collect();
+            c.sort_unstable_by(f64::total_cmp);
+            c
+        };
+        let pavement: Vec<Vec<f64>> = paved.iter().map(|rings| crossings(rings)).collect();
+        let outline: Vec<Vec<f64>> = paved.iter().map(|rings| crossings(&rings[..1])).collect();
+        let odd = |c: &[f64], lon: f64| c.iter().filter(|&&x| lon < x).count() % 2 == 1;
+        (0..columns)
+            .map(|c| {
+                let lon = (x0 + c as i64) as f64 * step - 180.0;
+                if pavement.iter().any(|p| odd(p, lon)) {
+                    On::Pavement
+                } else if outline.iter().any(|o| odd(o, lon)) {
+                    On::Grass
+                } else {
+                    On::Shoulder
+                }
+            })
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut heights: Vec<Option<f64>> = laps::parallel::map(&rows_of, |_, &r| {
+        (0..columns)
+            .map(|c| {
+                if on[r * columns + c] == On::Grass {
+                    return None;
+                }
+                let (lat, lon) = ((y0 + r as i64) as f64 * step - 90.0, (x0 + c as i64) as f64 * step - 180.0);
+                let at = plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0)));
+                let mut ground = Vec::new();
+                let mut y = at.y - half_y + 0.5 * grid.cell;
+                while y < at.y + half_y {
+                    let mut x = at.x - half_x + 0.5 * grid.cell;
+                    while x < at.x + half_x {
+                        ground.extend(grid.index(x, y).and_then(|i| grid.cells[i].ground_height()));
+                        x += grid.cell;
+                    }
+                    y += grid.cell;
+                }
+                (!ground.is_empty()).then(|| ground.iter().sum::<f64>() / ground.len() as f64)
+            })
+            .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    // The grass, and pavement the lidar did not see the ground of (under
+    // an aircraft), from what is about it: over-relaxation of Laplace's
+    // equation, from the mean of the known, until it changes by under a
+    // millimetre.
+    let free: Vec<usize> = (0..rows * columns).filter(|&n| heights[n].is_none() && on[n] != On::Shoulder).collect();
+    let known: Vec<f64> = heights.iter().flatten().copied().collect();
+    let start = known.iter().sum::<f64>() / known.len().max(1) as f64;
+    for &n in &free {
+        heights[n] = Some(start);
+    }
+    const OMEGA: f64 = 1.9;
+    for _ in 0..2000 {
+        let mut most = 0.0f64;
+        for &n in &free {
+            let (r, c) = (n / columns, n % columns);
+            let around: Vec<f64> = [(0i64, 1i64), (0, -1), (1, 0), (-1, 0)]
+                .iter()
+                .filter_map(|(dc, dr)| {
+                    let (c, r) = (c as i64 + dc, r as i64 + dr);
+                    (c >= 0 && r >= 0 && (c as usize) < columns && (r as usize) < rows).then(|| heights[r as usize * columns + c as usize]).flatten()
+                })
+                .collect();
+            if around.is_empty() {
+                continue;
+            }
+            let old = heights[n].unwrap();
+            let new = old + OMEGA * (around.iter().sum::<f64>() / around.len() as f64 - old);
+            most = most.max((new - old).abs());
+            heights[n] = Some(new);
+        }
+        if most < 0.001 {
+            break;
+        }
+    }
+    terrain::Carve {
+        format: terrain::CARVE_FORMAT,
+        name: airport.ident.clone(),
+        source: source.into(),
+        areas: vec![terrain::CarveArea {
+            surface: terrain::CarveSurface::Grid {
+                south: y0 as f64 * step - 90.0,
+                west: x0 as f64 * step - 180.0,
+                step: [step, step],
+                columns,
+                rows,
+                heights: heights.into_iter().map(|h| h.map(|m| (m * 1000.0).round() as i32)).collect(),
+            },
+            ..area
+        }],
+    }
+}

@@ -61,6 +61,18 @@ terrain_tiles(
     geoid18 = "@geoids//:geoid18",
     # 3DEP does not say what is water: the map's coastline and waters do.
     osm = "@openstreetmap//:norcal",
+    # Ground the landmarks' surveys know better, cut into the tiles:
+    # runways, taxiways and aprons on the lidar's ground, a field on its
+    # plane (terrain/src/carve.rs), by the block of level 8 each reaches.
+    # What measures the world reads the tiles before, `bay_area_ground`.
+    carves = {
+        "81,181": ["//assets/airports:ksfo_carve"],
+        "82,181": [
+            "//assets/airports:kpao_carve",
+            "//assets/airports:ksql_carve",
+            "//assets/landmarks:oakland_coliseum_carve",
+        ],
+    },
     roots = [
         (x, y)
         for y in [180, 181, 182]
@@ -183,5 +195,32 @@ rust_test(
         "//sim",
         "//terrain",
         "@crates//:glam",
+    ],
+)
+
+# The landmarks' carves in the built tiles, against the tiles as cut
+# from the sources: what no carve reaches is as cut, edges agree, the
+# carved ground is the carve, and the wheels on a runway follow the
+# lidar's profile of it.
+rust_test(
+    name = "carve_test",
+    size = "small",
+    srcs = ["carve_test.rs"],
+    data = [
+        ":bay_area",
+        ":bay_area_ground",
+        "//assets/airports:kpao_airport",
+        "//assets/airports:kpao_carve",
+        "//assets/airports:ksfo_airport",
+        "//assets/airports:ksfo_carve",
+        "//assets/airports:ksql_airport",
+        "//assets/airports:ksql_carve",
+        "//assets/landmarks:oakland_coliseum_carve",
+    ],
+    edition = "2024",
+    deps = [
+        "//geodesy",
+        "//landmark",
+        "//terrain",
     ],
 )

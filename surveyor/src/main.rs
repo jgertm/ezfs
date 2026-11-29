@@ -244,6 +244,13 @@ enum Command {
         obstacles: Option<PathBuf>,
         #[arg(long, requires = "obstacles")]
         beacon_obstacle: Option<String>,
+        /// Where to write the airport's pavement as a carve of the
+        /// terrain (`airport::carve`), `<name>.carve.json`.
+        #[arg(long)]
+        carve_out: Option<PathBuf>,
+        /// The terrain's finest level, whose lattice the carve's heights are on.
+        #[arg(long, default_value_t = 13)]
+        carve_level: u8,
         /// The survey's files, each as `airport-tile` made the airport's
         /// grid of it.
         #[arg(required = true)]
@@ -735,7 +742,7 @@ fn run(command: Command) -> Result<(), String> {
             write(&out, &airport::from_record(facility, &geoid)?)
         }
         #[cfg(tool_airport)]
-        Command::Airport { record, osm, geoid18, survey, out, cells, taxiway_width_ft, obstacles, beacon_obstacle, unclassified_roof_accuracy } => {
+        Command::Airport { record, osm, geoid18, survey, out, cells, taxiway_width_ft, obstacles, beacon_obstacle, unclassified_roof_accuracy, carve_out, carve_level } => {
             let facility = landmark::faa::Facility::from_json(&read(&record)?)?;
             let extract = Extract::from_json(&read(&osm)?)?;
             let around = source::Bounds { south: facility.lat, west: facility.lon, north: facility.lat, east: facility.lon }.grown(0.2);
@@ -794,6 +801,11 @@ fn run(command: Command) -> Result<(), String> {
             };
             let measured = airport::measure(given, plan, reference, &grid, returns.crs, count)?;
             laps::lap("measuring");
+            if let Some(path) = carve_out {
+                let carve = airport::carve(&measured, &grid, carve_level, &measured.attribution.join("; "));
+                fs::write(&path, carve.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
+                laps::lap("the carve");
+            }
             write(&out, &measured)
         }
         #[cfg(tool_airport)]

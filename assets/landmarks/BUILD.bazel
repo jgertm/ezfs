@@ -814,11 +814,24 @@ rust_test(
 # https://www.ktvu.com/news/oakland-roots-unveil-soccer-field-oakland-coliseum
 genrule(
     name = "oakland_coliseum_survey",
-    srcs = ["//assets/terrain:bay_area", ":coliseum_map", "@noaa_lidar//:sf_bay_2025_coliseum", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+    srcs = ["//assets/terrain:bay_area_ground", ":coliseum_map", "@noaa_lidar//:sf_bay_2025_coliseum", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
     outs = ["oakland_coliseum.survey.json"],
     tools = ["//surveyor:surveyor_bowls"],
-    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :coliseum_map) --name 'Oakland Coliseum' --stand 486694658:mount-davis:s5,s15,s31,c46,c53,c59,c67,c74,c79 486694538:west:s12,s28,s42,c54 --seating green --exterior concrete --relation 305386 --opening 40326122 --field 40326122 --soccer-width 67.6656 --banks 6 --bank-margin 16 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_coliseum)",
+    cmd = "$(location //surveyor:surveyor_bowls) --map $(location :coliseum_map) --name 'Oakland Coliseum' --stand 486694658:mount-davis:s5,s15,s31,c46,c53,c59,c67,c74,c79 486694538:west:s12,s28,s42,c54 --seating green --exterior concrete --relation 305386 --opening 40326122 --field 40326122 --soccer-width 67.6656 --banks 6 --bank-margin 16 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --leaf-level 13 --terrain $(locations //assets/terrain:bay_area_ground) --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations @noaa_lidar//:sf_bay_2025_coliseum)",
     tags = ["cpu:8"],
+)
+
+# The field cut into the terrain at its surveyed plane, blended back over
+# 10 m (terrain/src/carve.rs). The survey reads the terrain as cut from
+# its sources, `bay_area_ground`: the terrain the page draws is cut from
+# this.
+genrule(
+    name = "oakland_coliseum_carve",
+    srcs = [":oakland_coliseum_survey"],
+    outs = ["oakland_coliseum.carve.json"],
+    tools = ["//surveyor:surveyor_carve"],
+    cmd = "$(location //surveyor:surveyor_carve) --survey $(location :oakland_coliseum_survey) --shoulder 10 --out $@",
+    visibility = ["//assets/terrain:__pkg__"],
 )
 
 stadium(name = "oakland_coliseum", survey = ":oakland_coliseum_survey", tags = ["cpu:8"], tolerances = ["0.3", "2", "10", "40"])

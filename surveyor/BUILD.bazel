@@ -412,3 +412,14 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = LIDAR + ["//building", "//lights/records", "//road", LANDMARK["sites"], "@crates//:tiff"],
 )
+
+# A stadium's field as a carve of the terrain (terrain/src/carve.rs).
+rust_binary(
+    name = "surveyor_carve",
+    srcs = ["src/carve_field.rs"],
+    crate_root = "src/carve_field.rs",
+    aliases = {"//terrain:format": "terrain", "//landmark/records": "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//geodesy", "//landmark/records", "//terrain:format", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)

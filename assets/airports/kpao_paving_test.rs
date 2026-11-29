@@ -362,10 +362,11 @@ fn fringes_are_blurred_and_the_pavement_has_no_seams() {
                     }
                     continue;
                 }
-                // A sliver of no area (a corner of the clipping) draws
-                // nothing, and is no side's other.
-                let p = v.map(|v| glam::Vec3::from_array(v.position));
-                if (p[1] - p[0]).cross(p[2] - p[0]).length() < 2e-6 {
+                // A triangle with a corner twice (a corner of the
+                // clipping) draws nothing and is no side's other. One
+                // whose corners are in a line is: it closes a T, its long
+                // side the other of the two short ones' others.
+                if (0..3).any(|k| at(t[k]) == at(t[(k + 1) % 3])) {
                     continue;
                 }
                 for k in 0..3 {

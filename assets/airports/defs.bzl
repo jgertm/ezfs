@@ -24,6 +24,12 @@ def airport_landmark(name, ident, lidar, survey, terrain_blocks, taxiway_width_f
         obstacles = "@faa_dof//:california" if beacon_obstacle else None,
         visibility = ["//visibility:public"],
     )
+    native.filegroup(
+        name = name + "_carve",
+        srcs = [":" + name + "_airport"],
+        output_group = "carve",
+        visibility = ["//assets/terrain:__pkg__"],
+    )
     aerodrome(
         name = name,
         airport = ":" + name + "_airport",

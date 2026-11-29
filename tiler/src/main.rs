@@ -1,5 +1,6 @@
 //! Builds the simulation's terrain data from published source data.
 
+mod carve;
 mod elevation;
 mod geoid;
 mod hydro;
@@ -82,6 +83,25 @@ enum Command {
         out: PathBuf,
         /// GeoTIFF elevation models covering the block
         sources: Vec<PathBuf>,
+    },
+    /// Cut landmarks' carves into a built block: a copy of the block in
+    /// which only the tiles a carve reaches differ (`carve`)
+    Carve {
+        /// The block's directory, as `block` wrote it, named for its tile
+        #[arg(long)]
+        dir: PathBuf,
+        /// Finest quadtree level of the set
+        #[arg(long)]
+        leaf: u8,
+        /// Quadtree levels the set's index pages are rooted at
+        #[arg(long, required = true, value_delimiter = ',')]
+        page_levels: Vec<u8>,
+        /// Directory to write the carved block to
+        #[arg(long)]
+        out: PathBuf,
+        /// Carve files, `<name>.carve.json`; those that reach no part of
+        /// the block do nothing
+        carves: Vec<PathBuf>,
     },
     /// Cut the coastline and the waters out of an OpenStreetMap file, and find
     /// the level of each still water in the elevation data
@@ -298,6 +318,22 @@ fn tiles_at(dirs: &[PathBuf], level: u8) -> Result<HashMap<TileId, Rc<Tile>>, St
 
 fn run(command: Command) -> Result<(), String> {
     match command {
+        Command::Carve { dir, leaf, page_levels, out, carves } => {
+            let carves = carves
+                .iter()
+                .map(|path| {
+                    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    terrain::Carve::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let paging = Paging { page_levels: &page_levels, leaf_level: leaf, extension: "ter" };
+            let carved = carve::carve(&dir, leaf, &paging, &carves, &out)?;
+            if carved.tiles > 0 {
+                let levels: Vec<String> = carved.samples.iter().map(|(level, n)| format!("{n} at level {level}")).collect();
+                eprintln!("{}: {} tiles carved; samples changed: {}", out.display(), carved.tiles, levels.join(", "));
+            }
+            Ok(())
+        }
         Command::Block {
             level,
             x,

@@ -236,6 +236,7 @@ faa_airport = rule(
 
 def _airport_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".airport.json")
+    carve = ctx.actions.declare_file(ctx.label.name + ".carve.json")
 
     # Each file of the survey sorted into the airport's grid by a step of
     # its own, cached by itself: the file, the record and the map the
@@ -277,17 +278,19 @@ def _airport_impl(ctx):
         args.add("--obstacles", ctx.file.obstacles)
         args.add("--beacon-obstacle", ctx.attr.beacon_obstacle)
     args.add("--out", out)
+    args.add("--carve-out", carve)
+    args.add("--carve-level", ctx.attr.carve_level)
     args.add_all(cells)
     ctx.actions.run(
         executable = ctx.executable._surveyor,
         arguments = [args],
         inputs = [ctx.file.record, ctx.file.osm, ctx.file.geoid18] + cells + ctx.files.obstacles,
-        outputs = [out],
+        outputs = [out, carve],
         execution_requirements = {"cpu:8": ""},
         mnemonic = "MeasureAirport",
         progress_message = "Measuring %{label}",
     )
-    return [DefaultInfo(files = depset([out]))]
+    return [DefaultInfo(files = depset([out])), OutputGroupInfo(carve = depset([carve]))]
 
 airport = rule(
     implementation = _airport_impl,
@@ -296,8 +299,11 @@ airport = rule(
 The record says where the runways are, the lidar where the pavement is
 and how tall the buildings are, the map where the taxiways, buildings
 and fixed objects are. The lidar must be in NAD 83(2011) with NAVD 88
-heights by GEOID18.""",
+heights by GEOID18. Its output group `carve` is its pavement as a carve
+of the terrain, `<name>.carve.json` (`terrain::Carve`), on the lattice
+of `carve_level`.""",
     attrs = {
+        "carve_level": attr.int(default = 13, doc = "The finest level of the terrain the airport is carved into."),
         "unclassified_roof_accuracy": attr.string_list(doc = "Horizontal 95% error and vertical RMSE in metres, for surveys without building labels."),
         "taxiway_width_ft": attr.string(),
         "beacon_obstacle": attr.string(),

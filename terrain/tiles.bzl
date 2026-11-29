@@ -92,6 +92,37 @@ _block = rule(
     },
 )
 
+def _carved_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.label.name)
+    args = ctx.actions.args()
+    args.add("carve")
+    args.add("--dir", ctx.file.block.path)
+    args.add("--leaf", ctx.attr.leaf_level)
+    args.add_joined("--page-levels", ctx.attr.page_levels, join_with = ",")
+    args.add("--out", out.path)
+    args.add_all(ctx.files.carves)
+    ctx.actions.run(
+        executable = ctx.executable._tiler,
+        arguments = [args],
+        inputs = [ctx.file.block] + ctx.files.carves,
+        outputs = [out],
+        mnemonic = "TerrainCarve",
+        progress_message = "Carving landmarks into %{label}",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+_carved = rule(
+    implementation = _carved_impl,
+    doc = "A block with landmarks' carves cut into it (tiler/src/carve.rs): a copy in which only the tiles a carve reaches differ.",
+    attrs = {
+        "block": attr.label(mandatory = True, allow_single_file = True),
+        "carves": attr.label_list(allow_files = [".carve.json"]),
+        "leaf_level": attr.int(mandatory = True),
+        "page_levels": attr.int_list(mandatory = True),
+        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+    },
+)
+
 def _shore_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".shore")
     args = ctx.actions.args()
@@ -387,6 +418,25 @@ The build fails if thinning changes any value of the source by more than
     },
 )
 
+def _tops(set_name, roots, root_level, block_level, leaf_level, page_levels, blocks):
+    """The levels of each root above a set's blocks, if they are below it."""
+    tops = []
+    if block_level > root_level:
+        for x, y in roots:
+            top = "%s_top_%d_%d_%d" % (set_name, root_level, x, y)
+            _top(
+                name = top,
+                level = root_level,
+                x = x,
+                y = y,
+                block_level = block_level,
+                leaf_level = leaf_level,
+                page_levels = page_levels,
+                blocks = blocks,
+            )
+            tops.append(top)
+    return tops
+
 def terrain_tiles(
         name,
         root_level,
@@ -403,6 +453,7 @@ def terrain_tiles(
         osm = None,
         block_level = None,
         preview_level = None,
+        carves = None,
         **kwargs):
     """A set of terrain tiles: every tile under each of the given root tiles.
 
@@ -443,6 +494,16 @@ def terrain_tiles(
         unless given. Lower it for a set whose roots are too large to hold
         in memory at the leaf level.
       preview_level: if set, also draw `<name>_preview.png` at this level.
+      carves: landmarks' carve files (`terrain::Carve`), by the block
+        they reach, `{"<x>,<y>": [labels]}`: each block's carve step reads
+        its own alone, so that a change to one landmark carves one block
+        again and nothing before it. With them the
+        tiles as cut from the sources are the set `<name>_ground`, in
+        `<name>_ground_<block level>_<x>_<y>`, which what measures the
+        world reads; each block is then copied with the carves cut into
+        it (tiler/src/carve.rs) as `<name>`'s, which the page draws and
+        everything laid on the ground is laid on. A carve made from a
+        survey that reads the terrain must read `<name>_ground`.
       **kwargs: passed to the set's target.
     """
     if block_level == None:
@@ -470,11 +531,12 @@ def terrain_tiles(
             srcs = sources if type(sources) == "list" else sources.values(),
         )
 
+    ground = name + "_ground" if carves != None else name
     blocks = []
     for root_x, root_y in roots:
         for x in range(root_x * span, (root_x + 1) * span):
             for y in range(root_y * span, (root_y + 1) * span):
-                block = "%s_%d_%d_%d" % (name, block_level, x, y)
+                block = "%s_%d_%d_%d" % (ground, block_level, x, y)
                 _block(
                     name = block,
                     level = block_level,
@@ -497,21 +559,30 @@ def terrain_tiles(
                 )
                 blocks.append(block)
 
-    tops = []
-    if block_level > root_level:
-        for x, y in roots:
-            top = "%s_top_%d_%d_%d" % (name, root_level, x, y)
-            _top(
-                name = top,
-                level = root_level,
-                x = x,
-                y = y,
-                block_level = block_level,
+    if carves != None:
+        _tile_set(
+            name = ground,
+            root_level = root_level,
+            block_level = block_level,
+            leaf_level = leaf_level,
+            page_levels = page_levels,
+            roots = ["%d,%d" % (x, y) for x, y in roots],
+            blocks = blocks + _tops(ground, roots, root_level, block_level, leaf_level, page_levels, blocks),
+            visibility = kwargs.get("visibility"),
+        )
+        carved = []
+        for block in blocks:
+            target = name + block[len(ground):]
+            _, _, x, y = target.rsplit("_", 3)
+            _carved(
+                name = target,
+                block = block,
+                carves = carves.get("%s,%s" % (x, y), []),
                 leaf_level = leaf_level,
                 page_levels = page_levels,
-                blocks = blocks,
             )
-            tops.append(top)
+            carved.append(target)
+        blocks = carved
 
     _tile_set(
         name = name,
@@ -520,7 +591,7 @@ def terrain_tiles(
         leaf_level = leaf_level,
         page_levels = page_levels,
         roots = ["%d,%d" % (x, y) for x, y in roots],
-        blocks = blocks + tops,
+        blocks = blocks + _tops(name, roots, root_level, block_level, leaf_level, page_levels, blocks),
         **kwargs
     )
     if preview_level != None:

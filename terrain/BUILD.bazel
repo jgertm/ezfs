@@ -8,6 +8,7 @@ rust_library(
     name = "format",
     srcs = [
         "src/address.rs",
+        "src/carve.rs",
         "src/codec.rs",
         "src/format.rs",
         "src/geoid.rs",
