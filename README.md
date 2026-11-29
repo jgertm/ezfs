@@ -4355,7 +4355,11 @@ lays them on the ground:
   the side as first given, whichever piece has it, and a corner of one
   triangle on another's side is mended: the pavement has no seam. Paint is blended over
   the pavement in the order it was laid, worn as one coat where marks
-  overlap. Pavement and paint write the scene's distance and its
+  overlap. Paint is only where there is pavement: a mark is clipped to
+  the level's triangles of pavement, so a chevron the lidar has past the
+  end of a pad, or a taxiway's line where the map has it and the lidar
+  has grass, stops at the pavement's edge, which is then its edge, with
+  no blur of its own. Pavement and paint write the scene's distance and its
   metered light blended by their cover, as their colour: the pavement
   is where the terrain is, so the haze, which is worked out at each
   vertex, and the clouds, which are composited by that distance, are as
@@ -4368,10 +4372,12 @@ lays them on the ground:
   than it. What a level leaves out is faded out in the level before as
   a pixel's footprint grows from half that tolerance to it, a function
   of the view alone. A level that only the finest lattice holds to its
-  tolerance is the finer level and shares its file. Palo Alto: 41,426
-  triangles at 0.1 and 0.4 m, one file of 854 kB, 15,093 at 1.6 m,
-  2,401 at 6.4 m and 1,357 at 25.6 m, fringes included; the last
-  leaves out the taxiways, a fifth of the pavement. A taxiway is in
+  tolerance is the finer level and shares its file. Palo Alto: 42,567
+  triangles at 0.1 and 0.4 m, one file of 889 kB, 16,019 at 1.6 m
+  (383 kB), 3,157 at 6.4 m (96 kB) and 1,616 at 25.6 m (43 kB), fringes
+  included, paint cut along the pavement's triangles; San Carlos's
+  files are 1,342, 523, 111 and 33 kB, Pier 80's 95 and 3 kB. Palo
+  Alto's at 25.6 m leaves out the taxiways, a fifth of the pavement. A taxiway is in
   every level whatever the map says of its width: the levels follow the
   surveyed pavement.
 - *Night.* The street lights' pools and the land's light on the
