@@ -135,6 +135,11 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     // Carlos, its runway into the wind, 30.
     type_code(chrome, "ksql")?;
     found(chrome, "SAN CARLOS")?;
+    // The menu as a pilot sees it, kept with the test's outputs
+    // (bazel-testlogs/app/airport_test/test.outputs) to look at.
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(Path::new(&dir).join("airport_menu.png"), chrome.screenshot()?)?;
+    }
     let chosen = chrome.evaluate("document.querySelector('#menu button.runway.current')?.dataset.end")?;
     assert_eq!(chosen, "30");
     assert_eq!(into_wind("KSQL"), "30");
@@ -150,6 +155,12 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     click(chrome, "#menu button[data-end='12']")?;
     arrived(chrome, "KHAF")?;
     assert_at(chrome, "KHAF", "12", "picked KHAF 12")?;
+    // An airport the simulator does not model, from the chase camera,
+    // once its ground is in: the runway is the terrain's.
+    complete(chrome)?;
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(Path::new(&dir).join("khaf_12.png"), chrome.screenshot()?)?;
+    }
     let search = chrome.evaluate("location.search")?;
     assert!(search.as_str().is_some_and(|s| s.contains("airport=KHAF") && s.contains("runway=12")), "{search}");
 
