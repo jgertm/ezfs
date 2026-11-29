@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2425253,
-  "draw_calls": 228,
-  "memory_mib": 303,
+  "triangles": 2331657,
+  "draw_calls": 224,
+  "memory_mib": 301,
   "bytes_written": 157872648,
   "overdraw": 2.297,
-  "fragment_operations": 5526281830,
+  "fragment_operations": 5617467699,
   "shadow_triangles": 121960,
   "shadow_draw_calls": 10,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 211,
-      "triangles": 2280975,
+      "draw_calls": 207,
+      "triangles": 2187379,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -281,11 +281,11 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4021,
+      "operations": 4023,
       "texture_reads": 28,
       "coverage": 0.943,
-      "work": 3459.0,
-      "triangles": 1656704
+      "work": 3460.0,
+      "triangles": 1563904
     },
     {
       "name": "pavement",
@@ -294,7 +294,7 @@
       "texture_reads": 12,
       "coverage": 0.738,
       "work": 2835.0,
-      "triangles": 104923
+      "triangles": 104127
     },
     {
       "name": "aircraft",
@@ -369,8 +369,8 @@
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 121,
-      "texture_reads": 3,
+      "operations": 219,
+      "texture_reads": 6,
       "coverage": 1.0,
       "triangles": 1
     }
@@ -379,8 +379,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.64,
-      "screen_gpu_ms": 14.92,
+      "gpu_ms": 8.38,
+      "screen_gpu_ms": 14.49,
       "screen": [
         1920,
         1080
@@ -390,8 +390,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.64,
-      "screen_gpu_ms": 14.91,
+      "gpu_ms": 8.38,
+      "screen_gpu_ms": 14.47,
       "screen": [
         1920,
         1080
@@ -421,18 +421,18 @@
     "L12 s02": 147968,
     "L12 s04": 9216,
     "L12 s32": 320,
-    "L13 s01": 270336,
+    "L13 s01": 337920,
     "L13 s02": 121856,
     "L13 s08": 640,
     "L13 s32": 896,
-    "L14 s01": 270336,
-    "L14 s32": 128,
-    "d 0-1 km": 270336,
-    "d 1-3 km": 246208,
+    "L14 s01": 101376,
+    "L14 s02": 8704,
+    "d 0-1 km": 211456,
+    "d 1-3 km": 212288,
     "d 10-30 km": 512832,
     "d 100+ km": 8704,
     "d 3-10 km": 318848,
     "d 30-100 km": 299776,
-    "shore": 1533440
+    "shore": 1440768
   }
 }

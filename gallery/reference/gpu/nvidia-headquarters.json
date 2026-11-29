@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2232668,
+  "triangles": 2123676,
   "draw_calls": 251,
-  "memory_mib": 311,
+  "memory_mib": 310,
   "bytes_written": 157872648,
   "overdraw": 1.26,
-  "fragment_operations": 4715326362,
+  "fragment_operations": 4806852301,
   "shadow_triangles": 120270,
   "shadow_draw_calls": 8,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene",
       "draw_calls": 237,
-      "triangles": 2112392,
+      "triangles": 2003400,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -278,11 +278,11 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4021,
+      "operations": 4023,
       "texture_reads": 28,
       "coverage": 0.656,
-      "work": 5582.0,
-      "triangles": 1519872
+      "work": 5584.0,
+      "triangles": 1410880
     },
     {
       "name": "pavement",
@@ -365,8 +365,8 @@
     {
       "name": "tonemap",
       "pass": "tonemap",
-      "operations": 121,
-      "texture_reads": 3,
+      "operations": 219,
+      "texture_reads": 6,
       "coverage": 1.0,
       "triangles": 1
     }
@@ -375,8 +375,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.86,
-      "screen_gpu_ms": 13.59,
+      "gpu_ms": 7.56,
+      "screen_gpu_ms": 13.07,
       "screen": [
         1920,
         1080
@@ -386,8 +386,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.86,
-      "screen_gpu_ms": 13.57,
+      "gpu_ms": 7.57,
+      "screen_gpu_ms": 13.06,
       "screen": [
         1920,
         1080
@@ -408,8 +408,8 @@
     "L06 s02": 8704,
     "L07 s01": 33792,
     "L07 s04": 6912,
-    "L08 s01": 135168,
-    "L08 s02": 43520,
+    "L07 s32": 64,
+    "L08 s02": 69632,
     "L09 s01": 202752,
     "L09 s02": 78336,
     "L09 s04": 2304,
@@ -432,7 +432,7 @@
     "d 10-30 km": 399872,
     "d 100+ km": 84224,
     "d 3-10 km": 404416,
-    "d 30-100 km": 300992,
-    "shore": 1348608
+    "d 30-100 km": 192000,
+    "shore": 1239552
   }
 }
