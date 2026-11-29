@@ -1,3 +1,4 @@
+load(":stadiums.bzl", "surveyed_stadium")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
@@ -8,6 +9,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = {
+        "sap_map": "37.33010,-121.90460,37.33550,-121.89780",
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
@@ -133,6 +135,7 @@ landmark_index(
         ":oakland_coliseum",
         ":oakland_arena",
         ":chase_center",
+        ":sap_center",
         ":hangar_one",
         ":klystron_gallery",
         ":hoover_tower",
@@ -814,4 +817,20 @@ rust_test(
     data = [":landmarks", ":obstacles", ":oakland_coliseum_survey", ":oakland_arena_survey", ":chase_center_survey"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+osm_extract(name = "sap_map")
+
+# Arena Authority: a 425 ft square main roof, 117 ft high, on the steel-clad
+# shell. The laser's centre ridge is at 60–61 m NAVD88, the roof at the eaves
+# 53–54 m, and the outer terrace at 49–50 m.
+# https://www.sjaa.com/sap-center-at-san-jose.html
+surveyed_stadium(
+    name = "sap_center",
+    title = "SAP Center",
+    map = ":sap_map",
+    lidar = "@noaa_lidar//:sclara_2020_sap",
+    credit = "2020 Santa Clara County lidar, NOAA Digital Coast",
+    tool = "arenas",
+    settings = "--way 24169210 --roof-drop 8 --steel-wall",
 )

@@ -1243,6 +1243,18 @@ name = "golden-gate-marine",
             time = "20:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "sap-center",
+            title = "SAP Center",
+            about = "The square roof and diagonal ridge beside downtown San José.",
+            lat = 37.3319133,
+            lon = -121.8996119,
+            agl = 121,
+            heading = 305,
+            pitch = -33,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
