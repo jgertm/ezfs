@@ -226,7 +226,7 @@ fn main() -> Result<(), String> {
         let points = map.line(way).ok_or("incomplete building outline")?.into_iter()
             .map(|(lat, lon)| plan.of(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate().to_array())
             .collect::<Vec<_>>();
-        if way.tags.contains_key("building") && seeds.iter().any(|p| landmark::airport::inside(&points, *p)) {
+        if way.tags.contains_key("building") && seeds.iter().any(|p| landmark::plan::inside(&points, *p)) {
             ways.insert(way.id);
         }
         if way.tags.contains_key("building:part") && footprints.iter().any(|&(centre, inner, outer)| {
@@ -238,7 +238,7 @@ fn main() -> Result<(), String> {
     }
     for relation in map.relations.iter().filter(|r| r.tags.contains_key("building") && r.tags.get("type").is_some_and(|t| t == "multipolygon")) {
         let contains = |role, point: DVec2| relation.members.iter().any(|m| m.kind == landmark::osm::Kind::Way && m.role == role &&
-            outlines.get(&m.id).is_some_and(|line| landmark::airport::inside(line, point)));
+            outlines.get(&m.id).is_some_and(|line| landmark::plan::inside(line, point)));
         if seeds.iter().any(|&p| contains("outer", p) && !contains("inner", p)) {
             relations.insert(relation.id);
             ways.extend(relation.members.iter().filter(|m| m.kind == landmark::osm::Kind::Way).map(|m| m.id));

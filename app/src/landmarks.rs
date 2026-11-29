@@ -241,8 +241,8 @@ fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
 
 /// A level of an airport's pavement as the renderer takes it, and
 /// where its chunks are.
-fn paving(paving: &landmark_paving::Paving) -> (render::pavement::Mesh, Vec<Chunk>) {
-    const _: () = assert!(landmark_paving::Vertex::BYTES == render::pavement::VERTEX_BYTES);
+fn paving(paving: &landmark::paving::Paving) -> (render::pavement::Mesh, Vec<Chunk>) {
+    const _: () = assert!(landmark::paving::Vertex::BYTES == render::pavement::VERTEX_BYTES);
     let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, centre: c.origin, radius: c.radius }).collect();
     let mesh = render::pavement::Mesh {
         below: 0.0,
@@ -259,13 +259,13 @@ fn paving(paving: &landmark_paving::Paving) -> (render::pavement::Mesh, Vec<Chun
 /// its vertices' positions to their places in the tile that fits them
 /// best, by least squares. The grid is the tile's lattice, which within
 /// a chunk is a plane's to a few millionths.
-fn grid_per_metre(vertices: &[landmark_paving::Vertex]) -> [[f32; 3]; 2] {
+fn grid_per_metre(vertices: &[landmark::paving::Vertex]) -> [[f32; 3]; 2] {
     if vertices.len() < 3 {
         return [[0.0; 3]; 2];
     }
     let n = vertices.len() as f64;
-    let p = |v: &landmark_paving::Vertex| glam::DVec3::from_array(v.position.map(f64::from));
-    let g = |v: &landmark_paving::Vertex| glam::DVec2::from_array(v.grid.map(f64::from));
+    let p = |v: &landmark::paving::Vertex| glam::DVec3::from_array(v.position.map(f64::from));
+    let g = |v: &landmark::paving::Vertex| glam::DVec2::from_array(v.grid.map(f64::from));
     let (pm, gm) = (vertices.iter().map(p).sum::<glam::DVec3>() / n, vertices.iter().map(g).sum::<glam::DVec2>() / n);
     let mut xx = glam::DMat3::ZERO;
     let (mut xe, mut xn) = (glam::DVec3::ZERO, glam::DVec3::ZERO);
@@ -296,7 +296,7 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
     let pavement = match paved {
         Some(at) => {
             let bytes = assets::load_bytes(&at).await?;
-            Some(paving(&landmark_paving::Paving::decode(&bytes).map_err(|e| error(&at, &e))?))
+            Some(paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| error(&at, &e))?))
         }
         None => None,
     };

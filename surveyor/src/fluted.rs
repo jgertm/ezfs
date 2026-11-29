@@ -5,7 +5,7 @@ use clap::Parser;
 use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
 use landmark::mesh::material::FLOODLIT_CONCRETE;
-use landmark::{airport::inside, osm::Extract, plan::Plan};
+use landmark::{osm::Extract, plan::{Plan, inside}};
 use serde_json::json;
 use std::{fs, path::PathBuf};
 

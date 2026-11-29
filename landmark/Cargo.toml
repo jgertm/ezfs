@@ -3,15 +3,11 @@ name = "landmark"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+path = "src/lib.rs"
+
 [dependencies]
-earcutr = { workspace = true }
-geodesy = { path = "../geodesy" }
-laps = { path = "../laps" }
-lights = { path = "../lights" }
-glam = { workspace = true }
-miniz_oxide = { workspace = true }
-scene = { path = "../scene" }
-serde = { workspace = true }
-serde_json = { workspace = true }
-sha2 = { workspace = true }
-terrain = { path = "../terrain" }
+landmark_airports = { path = "airports" }
+landmark_bridges = { path = "bridges" }
+landmark_format = { path = "format" }
+landmark_records = { path = "records" }

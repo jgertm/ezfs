@@ -1,0 +1,12 @@
+[package]
+name = "landmark_records"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+landmark_format = { path = "../format" }
+serde = { workspace = true }
+serde_json = { workspace = true }

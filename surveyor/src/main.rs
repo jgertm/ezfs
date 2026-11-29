@@ -42,8 +42,10 @@ use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
 use geodesy::Geodetic;
+#[cfg(any(tool_bridge, tool_spans))]
 use landmark::bridge::{Bridge, FORMAT, LidarSource, OsmSource, Sources};
 use landmark::osm::{Bounds, Extract};
+#[cfg(tool_bridge)]
 use landmark::profile::{MIN_RETURNS, Profile, Sample};
 use serde::Serialize;
 

@@ -1,9 +1,9 @@
-// One source for two tools (`BUILD.bazel`): each is built with the
+// One source for several tools (`BUILD.bazel`): each is built with the
 // `tool_*` setting of the commands it has, and holds nothing of the
 // other's, so that a change to how a landmark is modelled does not have
 // every bridge of the region made again. What a tool leaves out is not
 // dead code.
-#![cfg_attr(not(all(tool_landmarks, tool_spans, tool_buildings)), allow(dead_code, unused_imports))]
+#![cfg_attr(not(all(tool_girders, tool_airports, tool_index, tool_spans, tool_buildings)), allow(dead_code, unused_imports))]
 
 //! Makes landmarks' shapes from their descriptions. See
 //! `landmark/defs.bzl` for the rules that run it, and `landmark::girder`,
@@ -18,10 +18,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::{Parser, Subcommand};
+#[cfg(tool_airports)]
+use landmark::aerodrome;
+#[cfg(tool_airports)]
 use landmark::airport::Airport;
+#[cfg(tool_girders)]
 use landmark::bridge::Bridge;
+#[cfg(tool_girders)]
+use landmark::girder;
+use landmark::index;
 use landmark::index::{Entry, Index, Level, Lights};
-use landmark::{aerodrome, girder, index};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -33,7 +39,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    #[cfg(tool_landmarks)]
+    #[cfg(tool_girders)]
     /// A girder bridge: its plan, its shape at each tolerance, and its
     /// entry for the list of landmarks.
     GirderBridge {
@@ -69,7 +75,7 @@ enum Command {
         #[arg(long)]
         lights_path: String,
     },
-    #[cfg(tool_landmarks)]
+    #[cfg(tool_airports)]
     /// An airport: its plan, its pavement and the paint on it, the
     /// shape of what stands on it at each tolerance, where flights
     /// start, and its entry for the list of landmarks.
@@ -148,7 +154,7 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
-    #[cfg(tool_landmarks)]
+    #[cfg(tool_airports)]
     /// Lays a landmark's pavement and paint on the ground the page draws
     /// (`landmark_paving`), and adds them to its entry, a file to each
     /// of its levels: what a port's yard or a pier lays down.
@@ -196,7 +202,7 @@ enum Command {
         #[arg(long)]
         report: PathBuf,
     },
-    #[cfg(tool_landmarks)]
+    #[cfg(tool_index)]
     /// The list of landmarks, from their entries.
     Index {
         #[arg(long)]
@@ -225,7 +231,7 @@ fn read(path: &Path) -> Result<String, String> {
 /// Lays a pavement on the ground of a built terrain set, a level for
 /// each tolerance (`landmark_paving`), and writes each level's file: the
 /// entries of each level's pavement for the list of landmarks.
-#[cfg(tool_landmarks)]
+#[cfg(tool_airports)]
 fn lay(paved: &landmark::pavement::Pavement, terrain: &[PathBuf], leaf: u8, tolerances: &[f64], outs: &[PathBuf], paths: Vec<String>) -> Result<Vec<Option<index::Paved>>, String> {
     if outs.len() != tolerances.len() || paths.len() != tolerances.len() {
         return Err("as many --pavement-out and --pavement-path as --tolerances".into());
@@ -280,7 +286,7 @@ fn write_lights(set: &lights::Set, out: &Path, path: String) -> Result<Lights, S
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        #[cfg(tool_landmarks)]
+        #[cfg(tool_girders)]
         Command::GirderBridge { bridge, plan, entry, tolerances, out, path, terrain, leaf_level, lights, lights_path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
@@ -356,7 +362,7 @@ fn run(command: Command) -> Result<(), String> {
                 },
             )
         }
-        #[cfg(tool_landmarks)]
+        #[cfg(tool_airports)]
         Command::Airport { airport, plan, entry, pavement, lights, lights_path, runways, tolerances, out, path, terrain, leaf_level, pavement_out, pavement_path } => {
             if tolerances.len() != out.len() || out.len() != path.len() {
                 return Err("as many --out and --path as --tolerances".into());
@@ -469,7 +475,7 @@ fn run(command: Command) -> Result<(), String> {
             let attribution = vec![landmark::osm::ATTRIBUTION.to_string(), building::tile::MICROSOFT.to_string()];
             write(&out, &buildings::root(blocks, &dir, block_level, attribution))
         }
-        #[cfg(tool_landmarks)]
+        #[cfg(tool_airports)]
         Command::Pave { entry, pavement, terrain, leaf_level, out, pavement_out, pavement_path } => {
             let mut entry: Entry = serde_json::from_str(&read(&entry)?).map_err(|e| format!("{}: {e}", entry.display()))?;
             let paved = landmark::pavement::Pavement::from_json(&read(&pavement)?)?;
@@ -508,7 +514,7 @@ fn run(command: Command) -> Result<(), String> {
             eprintln!("modeller spans: {} decks, {} planned, {} refused, {} pieces", made.decks, made.planned, made.refused.len(), made.pieces);
             write(&report, &made)
         }
-        #[cfg(tool_landmarks)]
+        #[cfg(tool_index)]
         Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path } => {
             let landmarks = entries
                 .iter()

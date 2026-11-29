@@ -132,7 +132,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::airport::{Airport, Building, Line, RoofKind, Runway};
 use crate::faa::FOOT;
-use crate::girder::{Basis, EMBED, Sourced};
+use crate::basis::{Basis, Sourced};
+use crate::mesh::EMBED;
 use crate::index::left_out;
 use crate::mesh::{self, Model, Ring, Sweep, Template, TemplateVertex, material};
 use crate::pavement::{self, Area, Mark, Pavement};

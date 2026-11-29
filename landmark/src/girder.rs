@@ -83,38 +83,15 @@ use crate::mesh::{self, Line, Model, Ring, Sweep, Template, TemplateVertex, mate
 
 pub const FORMAT: u32 = 2;
 
-/// How far below the ground or water beside the deck every column,
-/// footing and abutment goes, m. The ground the page draws under a
-/// landmark is a terrain tile of whatever level the distance asks for,
-/// and its height differs between levels by what the coarser one
-/// smooths away: decimetres on a causeway from 10 m samples, a few
-/// metres from 80 m samples, by which time a metre is a twentieth of a
-/// pixel. `//assets/landmarks:dumbarton_model_test` holds every level
-/// of the built terrain to it.
-pub const EMBED: f64 = 4.0;
+// `EMBED` is the format's (`mesh`): an airport's walls and poles go as
+// far into the ground as a bridge's columns.
+pub use crate::mesh::EMBED;
 
 /// How far an embankment's sides go into the ground, m: chosen.
 pub const FILL_FOOT: f64 = 1.0;
 
-/// What a number of the plan rests on. See the module's notes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Basis {
-    Measured,
-    Inventory,
-    Rule,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Sourced<T> {
-    pub value: T,
-    pub basis: Basis,
-    pub source: String,
-}
-
-pub fn sourced<T>(value: T, basis: Basis, source: impl Into<String>) -> Sourced<T> {
-    Sourced { value, basis, source: source.into() }
-}
+// What a number rests on is any plan's, an airport's too (`basis`).
+pub use crate::basis::{Basis, Sourced, sourced};
 
 /// What a part is made of: one of the shared materials, `mesh::material`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

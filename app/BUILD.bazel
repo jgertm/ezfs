@@ -71,6 +71,9 @@ rust_shared_library(
         },
     }),
     crate_name = "app",
+    # The landmarks' formats alone, under the name they have in
+    # `//landmark`: the page reads lists, meshes and tiles of bridges.
+    aliases = {"//landmark/format": "landmark"},
     # The credits list the crates this links: //credits:credits.
     visibility = ["//credits:__pkg__"],
     edition = "2024",
@@ -80,8 +83,7 @@ rust_shared_library(
         "//building",
         "//clouds",
         "//input",
-        "//landmark",
-        "//landmark:paving",
+        "//landmark/format",
         "//lights",
         "//model",
         "//perf",

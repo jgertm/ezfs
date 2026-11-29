@@ -1,0 +1,21 @@
+[package]
+name = "landmark_bridges"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+earcutr = { workspace = true }
+geodesy = { path = "../../geodesy" }
+glam = { workspace = true }
+landmark_format = { path = "../format" }
+landmark_records = { path = "../records" }
+laps = { path = "../../laps" }
+lights = { path = "../../lights" }
+miniz_oxide = { workspace = true }
+road = { path = "../../road" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+terrain = { path = "../../terrain" }

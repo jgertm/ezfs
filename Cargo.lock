@@ -1056,16 +1056,45 @@ dependencies = [
 name = "landmark"
 version = "0.1.0"
 dependencies = [
+ "landmark_airports",
+ "landmark_bridges",
+ "landmark_format",
+ "landmark_records",
+]
+
+[[package]]
+name = "landmark_airports"
+version = "0.1.0"
+dependencies = [
  "earcutr",
  "geodesy",
  "glam",
+ "landmark_format",
+ "landmark_records",
  "laps",
  "lights",
  "miniz_oxide 0.9.1",
- "scene",
+ "road",
  "serde",
  "serde_json",
- "sha2",
+ "terrain",
+]
+
+[[package]]
+name = "landmark_bridges"
+version = "0.1.0"
+dependencies = [
+ "earcutr",
+ "geodesy",
+ "glam",
+ "landmark_format",
+ "landmark_records",
+ "laps",
+ "lights",
+ "miniz_oxide 0.9.1",
+ "road",
+ "serde",
+ "serde_json",
  "terrain",
 ]
 
@@ -1083,6 +1112,15 @@ dependencies = [
  "serde_json",
  "sha2",
  "terrain",
+]
+
+[[package]]
+name = "landmark_records"
+version = "0.1.0"
+dependencies = [
+ "landmark_format",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

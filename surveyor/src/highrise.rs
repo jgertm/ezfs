@@ -7,7 +7,7 @@ mod pyramidal;
 use clap::Parser;
 use geodesy::Geodetic;
 use glam::DVec2;
-use landmark::{airport::inside, osm::Extract, plan::Plan};
+use landmark::{osm::Extract, plan::{Plan, inside}};
 use std::{fs, path::PathBuf};
 
 #[derive(Parser)]

@@ -6,11 +6,14 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "building",
     srcs = glob(["src/**/*.rs"]),
+    # The landmarks' formats alone (the bridges' tiles' boxes, the mesh),
+    # under the name they have in `//landmark`.
+    aliases = {"//landmark/format": "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         "//geodesy",
-        "//landmark",
+        "//landmark/format",
         "//laps",
         "//noise",
         "//terrain",

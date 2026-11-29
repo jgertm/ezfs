@@ -1443,12 +1443,29 @@ same, and nothing is made again (checked: a function added to `road`
 recompiled three tools and reran no action). So the tools are cut by
 what they do: `//surveyor` is five tools from one source
 (`surveyor_map`, `_records`, `_bridge`, `_airport`, `_spans`) and
-`//modeller` two (`modeller_landmarks`, `modeller_spans`), each built
-from the files of its own commands (`surveyor/BUILD.bazel`). A change
-to how bridges are found compiles `surveyor_spans` (4 s) and finds
-them again (18 s); with one tool for every command it also cut three
-maps out of OpenStreetMap, counted the landmarks, and measured the
-Dumbarton, the airport and its lidar pictures again.
+`//modeller` five (`modeller_girders`, `_airports`, `_index`,
+`_buildings`, `_spans`), each built from the files of its own commands
+(`surveyor/BUILD.bazel`). A change to how bridges are found compiles
+`surveyor_spans` (4 s) and finds them again (18 s); with one tool for
+every command it also cut three maps out of OpenStreetMap, counted the
+landmarks, and measured the Dumbarton, the airport and its lidar
+pictures again.
+
+The landmark code is cut the same way, into crates by kind
+(`landmark/BUILD.bazel`): `//landmark/format` (the frame, the mesh, the
+list, the bridges' and the pavement's files, which the page reads),
+`//landmark/records` (OpenStreetMap, the bridge and airport records),
+`//landmark/bridges` and `//landmark/airports` (each as measured, and
+its generators). `//landmark` is all four under one name. Each tool,
+the paver and the page link the one with what they use, under the name
+`landmark`, so that a change to the airports compiles neither the
+bridges' tools nor the paver nor the page, and remakes no bridge or
+road; one to the bridges remakes no airport. Timed with a function
+added to the file and the whole suite run (2026-11-29, before and
+after the cut): `girder.rs` 69 s to 36 s, `aerodrome.rs` 67 s to
+32 s; `index.rs`, which everything reads, 73 s to 78 s; the paving
+(12 s) and a generator of its own (`landmark/hall`, 5 s) as they
+were.
 
 What the tools share for their own speed is in `laps/` (phase timings,
 `parallel::map` over the cores in the items' order, maps keyed by a
@@ -5344,12 +5361,11 @@ advice.
 | `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
 | `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
 | `tiler/` | Build tool that cuts elevation data into tiles, finds what is water from OpenStreetMap's coastline and outlines, and builds the geoid model |
-| `landmark/` | Landmarks as data: the formats of a measured bridge, a piece of OpenStreetMap and an inventory record; a girder bridge's plan and generator; the mesh format and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
 | `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
-| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file, and airports' pavement and paint, into tiles and writes their index; the roads a deck carries stop at it |
-| `landmark/` | Landmarks as data: the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, an airport's pavement and paint as flat shapes, and the list the page reads; Bazel rules for building them |
+| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index; the roads a deck carries stop at it |
+| `landmark/` | Landmarks as data, in crates by kind (`format`, `records`, `bridges`, `airports`; the modules' files are all in `landmark/src/`): the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, an airport's pavement and paint as flat shapes and as meshes laid on the ground (`landmark_paving`), and the list the page reads; Bazel rules for building them |
 | `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |
 | `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's pavement and paint and the list of landmarks |
 | `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |

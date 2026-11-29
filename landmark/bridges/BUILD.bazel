@@ -1,0 +1,35 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Bridges as measured and their generators (lib.rs): a change here
+# rebuilds the bridges and what cuts roads to meet them, not the
+# airports.
+rust_library(
+    name = "bridges",
+    srcs = ["lib.rs", "//landmark:bridges_sources"],
+    crate_name = "landmark_bridges",
+    crate_root = "lib.rs",
+    aliases = {"//terrain:format": "terrain"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//landmark/format",
+        "//landmark/records",
+        "//laps",
+        "//lights",
+        "//road",
+        "//terrain:format",
+        "@crates//:earcutr",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "bridges_test",
+    size = "small",
+    crate = ":bridges",
+    edition = "2024",
+)

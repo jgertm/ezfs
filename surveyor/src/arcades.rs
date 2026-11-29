@@ -5,7 +5,7 @@ mod lidar;
 use clap::Parser;
 use geodesy::Geodetic;
 use glam::{DVec2, DVec3};
-use landmark::{airport::inside, mesh::material, osm::Extract, plan::Plan};
+use landmark::{mesh::material, osm::Extract, plan::{Plan, inside}};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 

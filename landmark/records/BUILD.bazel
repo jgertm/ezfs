@@ -1,0 +1,23 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# The records landmarks are measured from (lib.rs).
+rust_library(
+    name = "records",
+    srcs = ["lib.rs", "//landmark:records_sources"],
+    crate_name = "landmark_records",
+    crate_root = "lib.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "records_test",
+    size = "small",
+    crate = ":records",
+    edition = "2024",
+)

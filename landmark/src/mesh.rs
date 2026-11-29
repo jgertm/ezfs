@@ -103,6 +103,17 @@
 
 use glam::{DVec3, Vec3};
 
+/// How far below the ground or water beside it everything that stands
+/// on the ground goes, m: a bridge's columns, footings and abutments, an
+/// airport's walls and poles. The ground the page draws under a
+/// landmark is a terrain tile of whatever level the distance asks for,
+/// and its height differs between levels by what the coarser one
+/// smooths away: decimetres on a causeway from 10 m samples, a few
+/// metres from 80 m samples, by which time a metre is a twentieth of a
+/// pixel. `//assets/landmarks:dumbarton_model_test` holds every level
+/// of the built terrain to it.
+pub const EMBED: f64 = 4.0;
+
 pub const MAGIC: [u8; 4] = *b"LMK1";
 
 /// The materials of the shared library, `render/shaders/materials.wgsl`:

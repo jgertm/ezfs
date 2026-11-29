@@ -5,14 +5,28 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 # sheet of pavement and paint, and the entry in the list of landmarks. Run by the rules in //landmark:defs.bzl, not by hand. The
 # generator itself is in //landmark, where the tests can call it.
 #
-# One source, two tools, as //surveyor has it: `modeller_landmarks`
-# (girder-bridge, airport, index) and `modeller_spans` (spans, every
-# bridge of the region: most of a minute on every core, which a change
-# to the other commands must not start).
+# One source, several tools, as //surveyor has it: `modeller_girders`
+# (girder-bridge), `modeller_airports` (airport, pave), `modeller_index`
+# (index), `modeller_buildings` and `modeller_spans` (spans, every bridge
+# of the region: most of a minute on every core, which a change to the
+# other commands must not start). Each links the landmark crate with
+# what it uses (`LANDMARK`), so that a change to the airports does not
+# make the bridges or the list again, nor one to the bridges the
+# airports.
 TOOLS = {
+    "airports": [],
     "buildings": ["buildings.rs"],
-    "landmarks": [],
+    "girders": [],
+    "index": [],
     "spans": ["spans.rs"],
+}
+
+LANDMARK = {
+    "airports": "//landmark/airports",
+    "buildings": "//landmark/records",
+    "girders": "//landmark/bridges",
+    "index": "//landmark/format",
+    "spans": "//landmark/bridges",
 }
 
 CHECKED = [
@@ -23,7 +37,6 @@ CHECKED = [
 DEPS = [
     "//building",
     "//geodesy",
-    "//landmark",
     "//laps",
     "//lights",
     "//road",
@@ -42,11 +55,11 @@ DEPS = [
         crate_root = "src/main.rs",
         edition = "2024",
         rustc_flags = CHECKED + ["--cfg=tool_" + tool],
-        aliases = {"//terrain:format": "terrain"},
+        aliases = {"//terrain:format": "terrain", LANDMARK[tool]: "landmark"},
         visibility = ["//visibility:public"],
-        # The ground and the pavement laid on it for the commands that
-        # read it: girder-bridge and airport.
-        deps = DEPS + (["//landmark:ground", "//landmark:paving"] if tool == "landmarks" else []),
+        # The ground, and the pavement laid on it, for the commands that
+        # read it: girder-bridge, airport and pave.
+        deps = DEPS + [LANDMARK[tool]] + (["//landmark:ground"] if tool in ["girders", "airports"] else []) + (["//landmark:paving"] if tool == "airports" else []),
     )
     for tool, files in TOOLS.items()
 ]
@@ -59,7 +72,7 @@ rust_binary(
     rustc_flags = CHECKED + ["--cfg=tool_" + tool for tool in TOOLS],
     aliases = {"//terrain:format": "terrain"},
     visibility = ["//visibility:public"],
-    deps = DEPS + ["//landmark:ground", "//landmark:paving"],
+    deps = DEPS + ["//landmark", "//landmark:ground", "//landmark:paving"],
 )
 
 # The mast generator is linked by this binary alone. A mast shape edit

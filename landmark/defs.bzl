@@ -524,7 +524,7 @@ with what it rests on; and `entry`, `<name>.landmark.json`, for
         ),
         "terrain": attr.label(doc = "The terrain set (`terrain_tiles`) the page draws around it: the deck's ends are eased to the road on its ground."),
         "leaf_level": attr.int(doc = "The terrain set's finest level."),
-        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_girders", executable = True, cfg = "exec"),
     },
 )
 
@@ -591,7 +591,7 @@ which `road_tiles` cuts into the tiles of roads, where the terrain's shader draw
         ),
         "terrain": attr.label(doc = "The terrain set (`terrain_tiles`) the page draws the airport on: its pavement is laid on its finest ground, `<name>.<level>.pav` (landmark/src/paving.rs)."),
         "leaf_level": attr.int(doc = "The terrain set's finest level."),
-        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_airports", executable = True, cfg = "exec"),
     },
 )
 
@@ -633,7 +633,7 @@ laid as meshes on the terrain the page draws (landmark/src/paving.rs), a file to
         "levels": attr.int(mandatory = True, doc = "How many levels the landmark's entry has."),
         "terrain": attr.label(default = "//assets/terrain:bay_area", doc = "The terrain set (`terrain_tiles`) the page draws it on."),
         "leaf_level": attr.int(default = 13, doc = "The terrain set's finest level."),
-        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_airports", executable = True, cfg = "exec"),
     },
 )
 
@@ -673,7 +673,7 @@ landmark_index = rule(
         "landmarks": attr.label_list(mandatory = True, providers = [LandmarkInfo]),
         "lights": attr.label_list(allow_files = [".json"], doc = "Sets of lights that belong to no landmark: `obstacle_lights`."),
         "out": attr.string(default = "landmarks.json"),
-        "_modeller": attr.label(default = "//modeller:modeller_landmarks", executable = True, cfg = "exec"),
+        "_modeller": attr.label(default = "//modeller:modeller_index", executable = True, cfg = "exec"),
     },
 )
 

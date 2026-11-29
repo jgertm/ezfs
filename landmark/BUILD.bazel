@@ -1,34 +1,30 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
+# Every landmark crate under one name, its modules where they have
+# always been (`landmark::index`, `landmark::girder`, ...): for a tool
+# or a test that uses several. What uses one kind of thing links its
+# crate instead, under this name (`aliases`), and is rebuilt only when
+# that changes:
+#
+# | crate | modules |
+# |---|---|
+# | //landmark/format | plan, basis, mesh, occlusion, index, bridges, paving |
+# | //landmark/records | osm, nbi, faa |
+# | //landmark/bridges | bridge, profile, span, girder, viaduct |
+# | //landmark/airports | airport, aerodrome, pavement |
+#
+# The modules' files are all in src/; each crate's lib.rs names its own.
 rust_library(
     name = "landmark",
-    srcs = glob(
-        ["src/**/*.rs"],
-        exclude = [
-            "src/ground.rs",
-            "src/paving.rs",
-        ],
-    ),
-    # The terrain's format alone: what reads the ground is `:ground`, so
-    # that a change to how heights are read reruns only the tools that
-    # read them, not every survey.
-    aliases = {"//terrain:format": "terrain"},
+    srcs = ["src/lib.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
-        "//geodesy",
-        "//laps",
-        "//lights",
-        "//road",
-        "//scene",
-        "//terrain:format",
-        "@crates//:earcutr",
-        "@crates//:glam",
-        "@crates//:miniz_oxide",
-        "@crates//:serde",
-        "@crates//:serde_json",
-        "@crates//:sha2",
+        "//landmark/airports",
+        "//landmark/bridges",
+        "//landmark/format",
+        "//landmark/records",
     ],
 )
 
@@ -46,7 +42,8 @@ rust_library(
 )
 
 # An airport's pavement and paint as meshes laid on that ground: made by
-# `modeller airport`, read by the page.
+# `modeller airport`. The page reads the files with
+# `//landmark/format` (`landmark::paving`) alone.
 rust_library(
     name = "paving",
     srcs = ["src/paving.rs"],
@@ -54,10 +51,12 @@ rust_library(
     crate_root = "src/paving.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
+    # The airports alone, under the name the module uses.
+    aliases = {"//landmark/airports": "landmark"},
     deps = [
         ":ground",
-        ":landmark",
         "//geodesy",
+        "//landmark/airports",
         "//laps",
         "//terrain",
         "@crates//:earcutr",
@@ -73,21 +72,31 @@ rust_test(
     edition = "2024",
 )
 
-rust_test(
-    name = "landmark_test",
-    size = "small",
-    crate = ":landmark",
-    edition = "2024",
-)
-
 exports_files(["defs.bzl"])
 
-# The same wire format and occlusion baker, compiled without the legacy
-# shape generators for a tool that makes another kind of landmark.
+# Each crate's modules, for the crate's package.
 filegroup(
     name = "format_sources",
-    srcs = ["src/index.rs", "src/mesh.rs", "src/occlusion.rs", "src/plan.rs"],
+    srcs = ["src/basis.rs", "src/bridges.rs", "src/index.rs", "src/mesh.rs", "src/occlusion.rs", "src/paving_file.rs", "src/plan.rs"],
     visibility = ["//landmark/format:__pkg__"],
+)
+
+filegroup(
+    name = "records_sources",
+    srcs = ["src/faa.rs", "src/nbi.rs", "src/osm.rs"],
+    visibility = ["//landmark/records:__pkg__"],
+)
+
+filegroup(
+    name = "bridges_sources",
+    srcs = ["src/bridge.rs", "src/girder.rs", "src/profile.rs", "src/span.rs", "src/viaduct.rs"],
+    visibility = ["//landmark/bridges:__pkg__"],
+)
+
+filegroup(
+    name = "airports_sources",
+    srcs = ["src/aerodrome.rs", "src/airport.rs", "src/pavement.rs"],
+    visibility = ["//landmark/airports:__pkg__"],
 )
 
 # What choosing the landmarks costs a frame: the page's list and ten
@@ -98,9 +107,10 @@ rust_binary(
     srcs = ["traversal_bench.rs"],
     edition = "2024",
     tags = ["manual"],
+    aliases = {"//landmark/format": "landmark"},
     deps = [
-        ":landmark",
         "//geodesy",
+        "//landmark/format",
         "//scene",
         "@crates//:clap",
         "@crates//:glam",

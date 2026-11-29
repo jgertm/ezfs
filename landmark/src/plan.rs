@@ -91,6 +91,18 @@ pub fn height_of(ecef: DVec3) -> f64 {
     geodesy::from_ecef(ecef).height
 }
 
+/// Whether a point is inside a closed outline: the even-odd rule.
+pub fn inside(outline: &[[f64; 2]], p: DVec2) -> bool {
+    let mut inside = false;
+    for (n, a) in outline.iter().enumerate() {
+        let b = outline[(n + 1) % outline.len()];
+        if (a[1] > p.y) != (b[1] > p.y) && p.x < a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

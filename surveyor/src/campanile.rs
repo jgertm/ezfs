@@ -1,7 +1,7 @@
 //! Measure the mapped tiers of a campanile, its open belfry and the
 //! profile of the tiled dome and lantern. All elevations are plan-local.
 use glam::{DVec2, DVec3};
-use landmark::{airport::inside, mesh::material, osm::Extract, plan::Plan};
+use landmark::{mesh::material, osm::Extract, plan::{Plan, inside}};
 use serde_json::{Value, json};
 
 fn percentile(mut values: Vec<f64>, p: f64) -> Result<f64, String> {

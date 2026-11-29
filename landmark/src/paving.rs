@@ -72,31 +72,8 @@
 //!
 //! # The file
 //!
-//! Little-endian: `PAV1`, the length of the body once inflated, u32,
-//! then the body as raw DEFLATE (RFC 1951):
-//!
-//! | Bytes | What |
-//! |---|---|
-//! | 4 | `tolerance`, f32, m |
-//! | 4 | `error`, f32: how far above the finest ground the level lies at most, m |
-//! | 4 | the number of chunks, u32 |
-//! | | for each chunk: |
-//! | 12 | the finest terrain tile it is cut from: level, x, y, u32 each |
-//! | 24 | `origin`, ECEF, 3 × f64 |
-//! | 4 | `radius`, f32: of a sphere about the origin holding every vertex |
-//! | 12 | the numbers of vertices and indices, and the first index of the paint, u32 each |
-//! | 48 each | vertices: `Vertex::BYTES` |
-//! | 4 each | indices, u32 |
-//!
-//! A vertex, as the page's vertex buffer has it: its position relative
-//! to the origin, 3 × f32; where it is in the chunk's tile, east and
-//! north, 0 to 256, 2 × f32 (the tile of roads' lattice, `road::grid`);
-//! the ground's normal, 3 × i8 / 127 and a byte unused; `push`, the
-//! direction of its push in ECEF, 3 × i8 / 63.5 and a byte unused;
-//! `slopes`, 4 × i8 / 63.5; the four distances, 4 × f16; and `kind`,
-//! `fade`, `cap` and whether the pavement is inside either pair of
-//! lines rather than both (at a corner where the outline turns in,
-//! 1 or 0), 4 × f16.
+//! `landmark::paving` (`//landmark/format`) has the file, which the page
+//! reads without this.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -104,14 +81,12 @@ use std::sync::Arc;
 use glam::{DVec2, DVec3};
 use terrain::{Tile, TileId};
 
+pub use landmark::paving::{Chunk, FAR, MAGIC, Paving, Vertex, f16_bits, f16_value};
+
 use landmark::airport::{borders, simplified};
 use landmark::pavement::{Area, Mark, Pavement, kind, twice_area};
 use landmark_ground::Ground;
 
-pub const MAGIC: [u8; 4] = *b"PAV1";
-
-/// A distance written where there is no line near: as far as matters.
-pub const FAR: f32 = 4096.0;
 
 /// How near a side must be for pavement that does not touch it to be
 /// blurred by it, m: a pixel's footprint at a grazing angle.
@@ -123,217 +98,6 @@ const OPENED_FROM: f64 = 6.0;
 
 /// The coarsest lattice a level is cut along, in cells of the finest.
 const COARSEST_STRIDE: i64 = 32;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Vertex {
-    pub position: [f32; 3],
-    pub grid: [f32; 2],
-    pub normal: [f32; 3],
-    pub push: [f32; 3],
-    pub slopes: [f32; 4],
-    pub edges: [f32; 4],
-    pub kind: u8,
-    pub fade: f32,
-    pub cap: f32,
-    /// Whether the pavement is where it is inside either pair of lines,
-    /// not both: at a corner where the outline turns in.
-    pub union: bool,
-}
-
-impl Vertex {
-    pub const BYTES: usize = 48;
-
-    fn write(&self, out: &mut Vec<u8>) {
-        for v in self.position.iter().chain(&self.grid) {
-            out.extend(v.to_le_bytes());
-        }
-        let byte = |v: f32, scale: f32| ((v * scale).round().clamp(-127.0, 127.0) as i8) as u8;
-        out.extend(self.normal.map(|v| byte(v, 127.0)));
-        out.push(0);
-        out.extend(self.push.map(|v| byte(v, 63.5)));
-        out.push(0);
-        out.extend(self.slopes.map(|v| byte(v, 63.5)));
-        for v in self.edges.iter().chain(&[self.kind as f32, self.fade, self.cap, if self.union { 1.0 } else { 0.0 }]) {
-            out.extend(f16_bits(*v).to_le_bytes());
-        }
-    }
-
-    fn read(b: &[u8]) -> Vertex {
-        let f = |n: usize| f32::from_le_bytes(b[4 * n..4 * n + 4].try_into().unwrap());
-        let i8s = |at: usize, scale: f32| -> [f32; 4] { std::array::from_fn(|k| b[at + k] as i8 as f32 / scale) };
-        let h = |n: usize| f16_value(u16::from_le_bytes(b[32 + 2 * n..34 + 2 * n].try_into().unwrap()));
-        let (normal, push, slopes) = (i8s(20, 127.0), i8s(24, 63.5), i8s(28, 63.5));
-        Vertex {
-            position: [f(0), f(1), f(2)],
-            grid: [f(3), f(4)],
-            normal: [normal[0], normal[1], normal[2]],
-            push: [push[0], push[1], push[2]],
-            slopes,
-            edges: [h(0), h(1), h(2), h(3)],
-            kind: h(4) as u8,
-            fade: h(5),
-            cap: h(6),
-            union: h(7) > 0.5,
-        }
-    }
-
-    /// What a vertex holds once written and read back.
-    pub fn rounded(&self) -> Vertex {
-        let mut out = Vec::new();
-        self.write(&mut out);
-        Vertex::read(&out)
-    }
-}
-
-/// An IEEE 754 half: what the page's vertex buffer holds. Rounded to
-/// nearest, overflowing to the largest finite half.
-pub fn f16_bits(v: f32) -> u16 {
-    let bits = v.to_bits();
-    let sign = ((bits >> 16) & 0x8000) as u16;
-    let a = v.abs();
-    if a.is_nan() {
-        return 0x7e00;
-    }
-    if a >= 65504.0 {
-        return sign | 0x7bff;
-    }
-    if a < 6.103_515_6e-5 {
-        // Subnormal: in units of 2^-24.
-        return sign | (a * 16_777_216.0).round() as u16;
-    }
-    let exponent = ((a.to_bits() >> 23) & 0xff) as i32 - 127;
-    let mantissa = a / 2f32.powi(exponent) - 1.0;
-    let m = (mantissa * 1024.0).round() as u32;
-    let (exponent, m) = if m == 1024 { (exponent + 1, 0) } else { (exponent, m) };
-    if exponent > 15 {
-        return sign | 0x7bff;
-    }
-    sign | (((exponent + 15) as u16) << 10) | m as u16
-}
-
-pub fn f16_value(h: u16) -> f32 {
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let exponent = ((h >> 10) & 0x1f) as i32;
-    let m = (h & 0x3ff) as f32;
-    sign * match exponent {
-        0 => m / 16_777_216.0,
-        31 => f32::INFINITY,
-        e => (1.0 + m / 1024.0) * 2f32.powi(e - 15),
-    }
-}
-
-/// The pavement and paint within one tile of the finest terrain.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Chunk {
-    pub tile: TileId,
-    pub origin: DVec3,
-    pub radius: f64,
-    pub vertices: Vec<Vertex>,
-    pub indices: Vec<u32>,
-    /// The first index of the paint: pavement before, paint after.
-    pub paint: u32,
-}
-
-impl Chunk {
-    /// The vertices as the page's vertex buffer holds them.
-    pub fn vertex_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.vertices.len() * Vertex::BYTES);
-        for v in &self.vertices {
-            v.write(&mut out);
-        }
-        out
-    }
-}
-
-/// One level of an airport's pavement.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Paving {
-    pub tolerance: f64,
-    /// How far above the finest ground it lies at most, m.
-    pub error: f64,
-    pub chunks: Vec<Chunk>,
-}
-
-impl Paving {
-    pub fn triangles(&self) -> usize {
-        self.chunks.iter().map(|c| c.indices.len() / 3).sum()
-    }
-
-    fn body(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend((self.tolerance as f32).to_le_bytes());
-        out.extend((self.error as f32).to_le_bytes());
-        out.extend((self.chunks.len() as u32).to_le_bytes());
-        for chunk in &self.chunks {
-            for v in [chunk.tile.level as u32, chunk.tile.x, chunk.tile.y] {
-                out.extend(v.to_le_bytes());
-            }
-            for v in chunk.origin.to_array() {
-                out.extend(v.to_le_bytes());
-            }
-            out.extend((chunk.radius as f32).to_le_bytes());
-            for v in [chunk.vertices.len() as u32, chunk.indices.len() as u32, chunk.paint] {
-                out.extend(v.to_le_bytes());
-            }
-            out.extend(chunk.vertex_bytes());
-            for i in &chunk.indices {
-                out.extend(i.to_le_bytes());
-            }
-        }
-        out
-    }
-
-    pub fn inflated_size(&self) -> usize {
-        self.body().len()
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        let body = self.body();
-        let mut out = MAGIC.to_vec();
-        out.extend((body.len() as u32).to_le_bytes());
-        out.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
-        out
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Paving, String> {
-        if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a PAV1 file".into());
-        }
-        let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
-        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
-        let mut at = 0usize;
-        let mut take = |n: usize| -> Result<&[u8], String> {
-            let slice = body.get(at..at + n).ok_or("the file ends early")?;
-            at += n;
-            Ok(slice)
-        };
-        let u32_ = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
-        let f32_ = |b: &[u8]| f32::from_le_bytes(b.try_into().unwrap());
-        let tolerance = f32_(take(4)?) as f64;
-        let error = f32_(take(4)?) as f64;
-        let count = u32_(take(4)?);
-        let mut chunks = Vec::new();
-        for _ in 0..count {
-            let (level, x, y) = (u32_(take(4)?), u32_(take(4)?), u32_(take(4)?));
-            let origin = DVec3::new(
-                f64::from_le_bytes(take(8)?.try_into().unwrap()),
-                f64::from_le_bytes(take(8)?.try_into().unwrap()),
-                f64::from_le_bytes(take(8)?.try_into().unwrap()),
-            );
-            let radius = f32_(take(4)?) as f64;
-            let (vertices, indices, paint) = (u32_(take(4)?) as usize, u32_(take(4)?) as usize, u32_(take(4)?));
-            let raw = take(vertices * Vertex::BYTES)?;
-            let vertices: Vec<Vertex> = raw.chunks_exact(Vertex::BYTES).map(Vertex::read).collect();
-            let raw = take(indices * 4)?;
-            let indices: Vec<u32> = raw.chunks_exact(4).map(u32_).collect();
-            if indices.iter().any(|&i| i as usize >= vertices.len()) || paint as usize > indices.len() {
-                return Err("an index past the vertices".into());
-            }
-            chunks.push(Chunk { tile: TileId { level: level as u8, x, y }, origin, radius, vertices, indices, paint });
-        }
-        Ok(Paving { tolerance, error, chunks })
-    }
-}
 
 /// The lattice of the finest terrain's samples, counted in cells from
 /// the antimeridian and the south pole: what the ground is drawn on.
@@ -1135,19 +899,21 @@ pub fn pave(pavement: &Pavement, ground: &Ground, tolerances: &[f64]) -> Result<
                     };
                     let normal = normals.interpolated(local);
                     let push3 = east * push.x + north * push.y;
-                    Vertex {
-                        position: [0.0; 3],
-                        grid: [local.x as f32, local.y as f32],
-                        normal: normal.as_vec3().to_array(),
-                        push: push3.as_vec3().to_array(),
-                        slopes,
-                        edges,
-                        kind: piece.kind,
-                        fade: piece.fade,
-                        cap: cap.min(FAR as f64) as f32,
-                        union: turned_in,
-                    }
-                    .with_position(ecef)
+                    placed(
+                        Vertex {
+                            position: [0.0; 3],
+                            grid: [local.x as f32, local.y as f32],
+                            normal: normal.as_vec3().to_array(),
+                            push: push3.as_vec3().to_array(),
+                            slopes,
+                            edges,
+                            kind: piece.kind,
+                            fade: piece.fade,
+                            cap: cap.min(FAR as f64) as f32,
+                            union: turned_in,
+                        },
+                        ecef,
+                    )
             };
             let mut polygons = vec![piece.points.iter().map(|p| vertex(p, false)).collect::<Vec<Placed>>()];
             if matches!(piece.of, Source::Area) {
@@ -1221,10 +987,9 @@ struct Placed {
     positioned: DVec3,
 }
 
-impl Vertex {
-    fn with_position(self, ecef: DVec3) -> Placed {
-        Placed { vertex: self, positioned: ecef }
-    }
+/// A vertex with where it is in ECEF.
+fn placed(vertex: Vertex, ecef: DVec3) -> Placed {
+    Placed { vertex, positioned: ecef }
 }
 
 /// The pavement's triangles with no corner of one on the side of
@@ -1826,17 +1591,6 @@ fn lift(lattice: &Lattice, pieces: &[Piece], stride: i64) -> (HashMap<(i64, i64)
 mod tests {
     use super::*;
 
-    #[test]
-    fn halves_are_ieee_halves() {
-        for v in [0.0f32, 1.0, -2.5, 0.152, 4096.0, 65504.0, 6.0e-5, 1.0e-7, 0.333_333] {
-            let back = f16_value(f16_bits(v));
-            assert!((back - v).abs() <= v.abs() / 1024.0 + 6.0e-8, "{v} came back as {back}");
-        }
-        assert_eq!(f16_bits(1.0), 0x3c00);
-        assert_eq!(f16_bits(-2.0), 0xc000);
-        assert_eq!(f16_value(0x7bff), 65504.0);
-    }
-
     fn square(lo: f64, hi: f64) -> Vec<Point> {
         [[lo, lo], [hi, lo], [hi, hi], [lo, hi]]
             .iter()
@@ -1892,37 +1646,5 @@ mod tests {
         let area: f64 = triangles.iter().map(|t| polygon_area(t)).sum();
         assert!((area - polygon_area(&clipped)).abs() < 1e-12);
         assert!(triangles.iter().all(|t| polygon_area(t) >= 0.0));
-    }
-
-    #[test]
-    fn a_level_comes_back_from_its_file_as_written() {
-        let vertex = Vertex {
-            position: [1.5, -2.25, 0.125],
-            grid: [12.5, 200.25],
-            normal: [0.0, 0.0, 1.0],
-            push: [0.5, -0.5, 0.0],
-            slopes: [-1.0, 0.0, 1.0, 0.0],
-            edges: [0.0, 4096.0, 0.152, 4096.0],
-            kind: kind::YELLOW,
-            fade: 1.6,
-            cap: 4096.0,
-            union: true,
-        };
-        let paving = Paving {
-            tolerance: 0.5,
-            error: 0.0,
-            chunks: vec![Chunk {
-                tile: TileId { level: 13, x: 2634, y: 5800 },
-                origin: DVec3::new(-2694804.25, -4293378.5, 3858140.125),
-                radius: 1234.5,
-                vertices: vec![vertex.rounded(); 3],
-                indices: vec![0, 1, 2],
-                paint: 0,
-            }],
-        };
-        let back = Paving::decode(&paving.encode()).unwrap();
-        assert_eq!(back, paving);
-        assert_eq!(back.chunks[0].vertices[0].kind, kind::YELLOW);
-        assert!(Paving::decode(b"LMK1....").is_err());
     }
 }

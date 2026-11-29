@@ -1,0 +1,34 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# Airports as measured and their generator (lib.rs): a change here
+# rebuilds the airports and their pavement, not the bridges or roads.
+rust_library(
+    name = "airports",
+    srcs = ["lib.rs", "//landmark:airports_sources"],
+    crate_name = "landmark_airports",
+    crate_root = "lib.rs",
+    aliases = {"//terrain:format": "terrain"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "//landmark/format",
+        "//landmark/records",
+        "//laps",
+        "//lights",
+        "//road",
+        "//terrain:format",
+        "@crates//:earcutr",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "airports_test",
+    size = "small",
+    crate = ":airports",
+    edition = "2024",
+)

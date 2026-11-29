@@ -2,7 +2,7 @@
 use crate::{Args, lidar, local_cloud, quantile};
 use geodesy::Geodetic;
 use glam::DVec2;
-use landmark::{airport::inside, osm::Extract, plan::Plan};
+use landmark::{osm::Extract, plan::{Plan, inside}};
 use serde_json::{Value, json};
 
 pub fn walls(args: &Args, map: &Extract, id: i64, plan: &Plan) -> Result<Vec<Value>, String> {
