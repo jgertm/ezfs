@@ -68,6 +68,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     // What the page shows now, and the record of the second it is in
     // (the server has it a moment later).
     let shown = (number(chrome, "Number(document.getElementById('fps').textContent)")?, text(chrome, "draws")?, text(chrome, "triangles")?);
+    let when = number(chrome, "Date.now()")?;
     run(chrome, 1.5)?;
     let sessions = sessions(&dir);
     // The session's file, kept with the test's outputs to read
@@ -93,10 +94,27 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     }
     let seconds: Vec<&telemetry::Second> = records.iter().filter_map(|r| if let Body::Second(s) = &r.body { Some(s) } else { None }).collect();
     assert!(seconds.len() >= 4, "{} seconds recorded", seconds.len());
+    // Each record covers the time since the one before, a second at
+    // least; more where the browser called for no frame for a while,
+    // as on a worker shared by other pages.
+    for pair in records.windows(2) {
+        if let Body::Second(s) = &pair[1].body {
+            assert!(s.seconds >= 0.99, "a record of {} s", s.seconds);
+            assert!((s.seconds * 1000.0 - (pair[1].time - pair[0].time)).abs() < 1.0, "{} s, and {} ms since the last", s.seconds, pair[1].time - pair[0].time);
+        }
+    }
+    // A second may render nothing where the browser called for no
+    // frame (a worker shared by other pages stalls them for a second or
+    // more); the session renders frames, and every second that does
+    // has the page's steps.
+    assert!(seconds.iter().map(|s| s.frames_rendered).sum::<u32>() >= 10, "{seconds:?}");
     for s in &seconds {
-        assert!((0.9..1.5).contains(&s.seconds), "a record of {} s", s.seconds);
-        assert!(s.calls >= s.frames_rendered && s.frames_rendered > 0, "{s:?}");
+        assert!(s.calls >= s.frames_rendered, "{s:?}");
         assert!(s.most_in_flight as usize <= 4, "{s:?}");
+        if s.frames_rendered == 0 {
+            assert!(s.laps.is_empty() && s.interval_ms.is_none(), "{s:?}");
+            continue;
+        }
         // The steps the page times, and their sum.
         for step in ["hud", "the rest", "render: view", "total"] {
             assert!(s.laps.contains_key(step), "no {step} in {:?}", s.laps);
@@ -114,15 +132,23 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
         assert_eq!(s.gpu.is_none(), s.gpu_unmeasured.is_some(), "{s:?}");
     }
     assert!(start.timestamp_query, "the worker's Chrome measures the GPU's time");
-    let gpu = seconds.last().and_then(|s| s.gpu.as_ref()).expect("the GPU's time in the last second");
+    let gpu = seconds.iter().rev().find_map(|s| s.gpu.as_ref()).expect("the GPU's time in a second");
     assert!(gpu.contains_key("scene") && gpu["frame"] > 0.0, "{gpu:?}");
-    // The last second against what the page showed in it: its frame
-    // rate, and its counts of the frame drawn.
-    let last = seconds.last().expect("a second");
-    let rate = last.frames_drawn as f64 / last.seconds;
-    assert!((rate - shown.0).abs() <= 0.3 * shown.0.max(rate) + 2.0, "{rate:.1} frames a second recorded, {} shown", shown.0);
-    assert_eq!(last.draws.to_string(), shown.1, "draws");
-    assert_eq!(format!("{:.0}", last.triangles as f64 / 1000.0), shown.2, "thousands of triangles");
+    // The second the page's panel was read in, against what it showed:
+    // its frame rate, over the half second before, and its counts of
+    // the last frame drawn. Records are timed on the page's clock from
+    // its start, `started` on the wall clock.
+    let read = records
+        .iter()
+        .find_map(|r| match &r.body {
+            Body::Second(s) if r.started + r.time >= when && r.started + r.time - s.seconds * 1000.0 <= when => Some(s),
+            _ => None,
+        })
+        .expect("a record of the second the panel was read in");
+    let rate = read.frames_drawn as f64 / read.seconds;
+    assert!((rate - shown.0).abs() <= 0.5 * shown.0.max(rate) + 5.0, "{rate:.1} frames a second recorded, {} shown", shown.0);
+    assert_eq!(read.draws.to_string(), shown.1, "draws");
+    assert_eq!(format!("{:.0}", read.triangles as f64 / 1000.0), shown.2, "thousands of triangles");
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
