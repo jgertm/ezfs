@@ -1423,6 +1423,27 @@ byte, at 4, 8, 16 and 40 threads, and before and after the change.
 A test that tells Bazel it takes N cores (`tags = ["cpu:N"]`) gives its
 pool as many: `env = {"FLIGHTSIM_THREADS": "N"}`.
 
+On 2026-11-29 the survey and measuring actions were timed together in
+two checkouts with warm tools and inputs, cold survey outputs and the
+disk cache disabled. Each build ran 60 actions. All 63 output files
+matched by SHA-256 at both thread settings. The four-thread trial gave
+each affected action four Bazel cores and a four-thread pool.
+
+| Survey actions | One build, s | Two builds, s each | Peak one-minute load, paired | CPU pressure, paired |
+|---|---:|---:|---:|---:|
+| Existing declarations and default pool | 32.1 | 53.1 / 56.6 | 120.0 | 39.9% |
+| Four cores and four threads | 56.6 | 64.2 / 83.3 | 39.4 | 12.5% |
+
+Pressure is the increase in Linux CPU PSI `some total` divided by
+elapsed time. Another build overlapped 11.5 s of the 32.1 s baseline
+and the last 19.1 s of the slower four-thread pair. Even the first
+four-thread checkout finished later than both checkouts with the
+existing settings. The survey actions keep their existing declarations.
+For Apple Park alone the default pool used 226.9 CPU seconds in 28.6 s
+elapsed. Four threads used 195.0 CPU seconds in 59.9 s elapsed. The
+median of 19 overnight Apple Park survey processes with no other
+checkout observed running a local process was 29.3 s.
+
 The regional block jobs for roads and buildings declare their cores.
 The older regional actions run on the shared pool. Tried on 2026-11-28
 with each step's number from how it scales alone, an uncached regional
