@@ -39,11 +39,28 @@ pub fn page_build(window: &web_sys::Window) -> Option<String> {
     meta.get_attribute("content").filter(|b| !b.is_empty())
 }
 
-/// Fetches a file of the site. Each comes with the build the server
-/// serves now (`x-flightsim-build`); one of another build than the
-/// page's means the site has been rebuilt under a page left open, and
-/// this page's code must not go on with its files. The page reloads,
-/// and the fetch fails meanwhile. README, "One build at a time".
+/// Whether an address names the file's own digest (`?v=`): a terrain
+/// tile, a page of an index, a mesh. Such a file is the same bytes in
+/// every build that has it, and the browser keeps it for good with the
+/// headers it first came with (the server answers it `immutable`).
+fn versioned(path: &str) -> bool {
+    path.split_once('?').is_some_and(|(_, query)| query.split('&').any(|pair| pair.starts_with("v=")))
+}
+
+/// Fetches a file of the site. Each asked for by name comes with the
+/// build the server serves now (`x-flightsim-build`); one of another
+/// build than the page's means the site has been rebuilt under a page
+/// left open, and this page's code must not go on with its files. The
+/// page reloads, and the fetch fails meanwhile. README, "One build at
+/// a time".
+///
+/// A file asked for by its digest says nothing of the build served: it
+/// comes from the browser's cache with the header of whichever build
+/// first served it. Held to the page's build, every tile kept from the
+/// build before reloaded the page, which found the same tile again:
+/// the page of a new build loaded over and over in a browser that had
+/// flown the last one. Its digest is in an index this build asked for
+/// by name, so it is this build's file whatever its header says.
 async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
@@ -53,7 +70,7 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
         .await?
         .dyn_into()?;
     let served = response.headers().get("x-flightsim-build").ok().flatten();
-    if let (Some(served), Some(page)) = (served, page_build(&window)) {
+    if let (Some(served), Some(page), false) = (served, page_build(&window), versioned(path)) {
         if served != page {
             let reloaded = ON_STALE.with(|on| on.borrow().as_ref().map(|reload| reload()).is_some());
             if !reloaded {

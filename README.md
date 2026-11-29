@@ -1599,12 +1599,19 @@ tiles, whose digests are in the indexes. It writes the id into the page,
   `app_bg.wasm?build=<id>`. The server answers a request that names
   another build than its own with 409, and the page reloads.
 - The server names its build in `x-flightsim-build` on every file. The
-  page's code compares it with its own on every file it fetches
-  (`app/src/assets.rs`). On a difference it reloads, carrying the flight
-  across with hot reload (`session::snapshot`), and that fetch fails.
+  page's code compares it with its own on every file it fetches by
+  name (`app/src/assets.rs`). On a difference it reloads, carrying the
+  flight across with hot reload (`session::snapshot`), and that fetch
+  fails.
+- A file fetched by its digest (`?v=`: a tile, a page of an index, a
+  mesh) is not compared. The browser keeps it for good, with the
+  header of the build that first served it, and it is the same file
+  in every build that names that digest. Compared, each tile kept
+  from the last build reloaded the page of the next, over and over.
 
 `//app:start_test` makes an old page both ways and sees it reload into
-the build served.
+the build served, and serves the same site as another build to a
+browser that has flown the first, and sees it fly.
 
 The page is built two ways (`app/reload.bzl`). With hot reload, for
 the dev server: `//server` is built so whatever the command line says.

@@ -345,9 +345,9 @@ browser_test(
         "tests/page.rs",
         "tests/start.rs",
     ],
-    # Three cases, each a Chrome at a MacBook's window: 2.9 GiB of the
-    # GPU's memory when they ran side by side in one action.
-    apart = 3,
+    # Four cases, each a Chrome at a MacBook's window: 2.9 GiB of the
+    # GPU's memory when three ran side by side in one action.
+    apart = 4,
     crate_root = "tests/start.rs",
     data = [
         "//assets/aircraft/c172sp:flight",
