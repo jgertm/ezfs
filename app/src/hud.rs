@@ -112,10 +112,13 @@ pub fn count_drawn(counter: FrameCounter, drawn: u32, elapsed: f64) -> (FrameCou
 /// How many frames the GPU may still be drawing when another is given
 /// to it. A browser that does not hold frames back itself would be
 /// given sixty a second for the ten its GPU draws, each shown later
-/// than the last. Chrome, which does, has about two in flight at the
-/// display's rate, since it reports a frame done a frame or two after
-/// giving it: two was too few, and halved its rate.
-pub const FRAMES_IN_FLIGHT: usize = 4;
+/// than the last. Two for a flight: a browser reports a frame done a
+/// frame or two after it was given, and held to one, a page that
+/// takes 16 ms a frame showed 27 a second. One for a still picture,
+/// whose readings wait behind every frame in flight.
+pub fn frames_in_flight(still: bool) -> usize {
+    if still { 1 } else { 2 }
+}
 
 /// How long a frame may be held back for the GPU, ms, before one is
 /// drawn anyway: a GPU that never reports its work done (a lost device
@@ -124,8 +127,8 @@ pub const HELD_BACK: f64 = 1000.0;
 
 /// Whether to draw a frame now, with `in_flight` frames given to the
 /// GPU and not yet drawn, `waited` ms after the last was given.
-pub fn draw_now(in_flight: usize, waited: f64) -> bool {
-    in_flight < FRAMES_IN_FLIGHT || waited >= HELD_BACK
+pub fn draw_now(in_flight: usize, still: bool, waited: f64) -> bool {
+    in_flight < frames_in_flight(still) || waited >= HELD_BACK
 }
 
 /// How much a new GPU time moves the one shown: it settles in about

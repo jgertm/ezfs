@@ -148,7 +148,13 @@ struct App {
     /// many frames in a row have had it.
     rested: Option<(u64, u32)>,
     /// Set once the GPU has drawn the last frame it was given.
-    drawing: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    drawing: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// When the last frame was given to the GPU, ms on the browser's
+    /// clock, how many it has finished since `animate` last counted
+    /// them, and whether the last call rendered one.
+    given: f64,
+    finished: u32,
+    rendered: bool,
     /// Where the heightfield for the terrain's shadows was made around,
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
@@ -768,7 +774,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         (None, _) => (false, None),
     };
     app.rested = rested;
-    // No new frame while the GPU is still drawing the last. A display
+    // No new frame while the GPU is still drawing as many as it may
+    // have in flight (`hud::draw_now`): one for a still picture, two
+    // for a flight, since a browser reports a frame done a frame or
+    // two after it was given, and held to one a page that draws in
+    // 16 ms showed 27 frames a second, and fewer where the report comes
+    // later still. A display
     // holds a page to that by itself; a headless Chrome does not, and a
     // page whose frame takes the GPU longer than the browser's tick (a
     // sky of clouds on a shared card: 100 ms) piled up seconds of
@@ -776,7 +787,11 @@ fn frame(app: &mut App, now: f64) -> bool {
     // screenshot all waited. Only the drawing waits: the flight, the
     // controls and the loading above go on at every tick. A page whose
     // frames are asked for one by one (`driven`) is paced by who asks.
-    let behind = !app.driven && app.drawing.as_ref().is_some_and(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
+    let before = app.drawing.len();
+    app.drawing.retain(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
+    app.finished += (before - app.drawing.len()) as u32;
+    let behind = !app.driven && !hud::draw_now(app.drawing.len(), app.still, now - app.given);
+    app.rendered = false;
     laps.lap("the rest");
     if (complete || !app.still) && !rest && !behind {
         // With the picture complete, have its shading counted, once.
@@ -825,7 +840,11 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.cpu_laps = drawn;
         }
         // Nothing was drawn if the surface was not ready.
-        app.drawing = (!stats.passes.is_empty() && !app.driven).then(|| app.renderer.when_drawn());
+        if !stats.passes.is_empty() && !app.driven {
+            app.drawing.push(app.renderer.when_drawn());
+            app.given = now;
+            app.rendered = true;
+        }
         if let Some(luminances) = &stats.probed {
             let (width, height) = app.renderer.size();
             let reading = measure::probe(&app.measuring.probe, luminances, probe_view, width, height);
@@ -1174,17 +1193,15 @@ fn animate(app: Shared) {
     };
     *callback.borrow_mut() = Some(Closure::new({
         let window = window.clone();
-        // The frames given to the GPU and not yet drawn, and when the
-        // last was given: `hud::draw_now`.
-        let mut in_flight: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>> = Vec::new();
-        let mut given = 0.0;
+        // The frame rate shown is of the frames the GPU has finished:
+        // `frame` renders none while the GPU still has its share, and
+        // counting the calls said sixty where it drew ten.
         let mut called: Option<f64> = None;
         app.borrow_mut().counts_drawn = true;
         move |now: f64| {
-            let before = in_flight.len();
-            in_flight.retain(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
-            let drawn = (before - in_flight.len()) as u32;
             let app = &mut *app.borrow_mut();
+            frame(app, now);
+            let drawn = std::mem::take(&mut app.finished);
             let (frames, rate) = hud::count_drawn(app.frames, drawn, called.map_or(0.0, |last| (now - last) / 1000.0));
             called = Some(now);
             app.frames = frames;
@@ -1192,14 +1209,8 @@ fn animate(app: Shared) {
                 app.hud.set("fps", &format!("{rate:.0}"));
                 app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
             }
-            let gave = hud::draw_now(in_flight.len(), now - given);
-            if gave {
-                frame(app, now);
-                in_flight.push(app.renderer.when_drawn());
-                given = now;
-            }
             if let Some(sender) = &mut app.telemetry {
-                sender.tally.call(drawn, gave, in_flight.len());
+                sender.tally.call(drawn, app.rendered, app.drawing.len());
             }
             beacon::tick(app, now);
             if let Some(callback) = next.borrow().as_ref() {
@@ -2113,7 +2124,10 @@ async fn run() -> Result<(), JsValue> {
         completed: false,
         rescened: false,
         rested: None,
-        drawing: None,
+        drawing: Vec::new(),
+        given: 0.0,
+        finished: 0,
+        rendered: false,
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,

@@ -462,10 +462,39 @@ async fn events(State(site): State<Site>) -> Sse<impl Stream<Item = Result<Event
     Sse::new(changes).keep_alive(KeepAlive::default())
 }
 
+/// What tells one build of a file from the next without reading it:
+/// its length, when it was written, and which file on the disk it is
+/// (a build replaces a file, it does not write into it).
+fn identity(path: &Path) -> Option<(u64, std::time::SystemTime, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.len(), metadata.modified().ok()?, metadata.ino()))
+}
+
+/// The server's own program and the tars it serves from, each with its
+/// `identity`: what a running server holds of a build and cannot take
+/// from the disk again as it does every other file. The tars' places
+/// of their files are read once, at the start (`tarred`).
+fn held(root: &Path) -> Vec<(PathBuf, Option<(u64, std::time::SystemTime, u64)>)> {
+    let program = std::env::current_exe().ok();
+    let tars = TARS.unwrap_or("").split_whitespace().map(|tar| root.join(tar));
+    program.into_iter().chain(tars).map(|path| (path.clone(), identity(&path))).collect()
+}
+
 /// Watches stdin for ibazel's build notifications and broadcasts the
 /// changed paths to every connected browser.
+///
+/// ibazel keeps this process across rebuilds, so that it can tell the
+/// browsers what changed. A rebuild that changed the server itself, or
+/// a tar it has read the index of, would leave it serving the new site
+/// with the old program: a server started in the morning answered 404
+/// to an address added at noon, and read tiles at the places they had
+/// in a tar since rewritten. So after such a build the server starts
+/// itself again, as the new program, with the same command line; the
+/// browsers, told of the change first, find it when they ask again.
 fn watch_builds(site: Site) {
     let mut known = hashes(&site.root);
+    let started = held(&site.root);
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         if line.trim() != "IBAZEL_BUILD_COMPLETED SUCCESS" {
             continue;
@@ -473,13 +502,22 @@ fn watch_builds(site: Site) {
         let current = hashes(&site.root);
         let paths = changed(&known, &current);
         known = current;
-        if paths.is_empty() {
-            continue;
+        if !paths.is_empty() {
+            println!("changed: {}", paths.join(", "));
+            if let Ok(message) = serde_json::to_string(&paths) {
+                // Fails only when no browser is connected.
+                let _ = site.changes.send(message);
+            }
         }
-        println!("changed: {}", paths.join(", "));
-        if let Ok(message) = serde_json::to_string(&paths) {
-            // Fails only when no browser is connected.
-            let _ = site.changes.send(message);
+        let stale = started.iter().find(|(path, was)| identity(path) != *was && path.exists());
+        if let (Some((changed, _)), Some((program, _))) = (stale, started.first()) {
+            use std::os::unix::process::CommandExt;
+            println!("{} was rebuilt: starting again as the new server", changed.display());
+            // Time for the browsers to be told, then this process is the
+            // new program: the port is free the moment it is.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let error = std::process::Command::new(program).args(std::env::args_os().skip(1)).exec();
+            eprintln!("could not start {} again: {error}", program.display());
         }
     }
 }
