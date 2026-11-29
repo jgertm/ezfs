@@ -2364,6 +2364,10 @@ Within 5% in luminance and 0.002 in u'v'.
 - At Ames the inlet grille resolves vertical vanes at close range. Its fine
   mesh screen, horizontal framing and any working lights are omitted. The FAA
   obstacle record gives the lighting as unknown.
+- At the Stanford Dish the 2020 survey fixes the reflector at one tilt.
+  Its open grid, feed stays and mount use representative member sizes.
+  When the grid falls below the mesh tolerance, a continuous bowl supplies
+  the distant silhouette. There is no site-specific floodlighting.
 - At Candlestick Point the August 2025 lidar resolves the walkways, widened
   fishing heads and rail heights of both mapped piers. Under the Old Pier
   the returns do not separate individual piles. The deck and rail use
@@ -4164,6 +4168,16 @@ OSM way 41841254. Their windowless metal shell follows the lidar. The neighbouri
 centrifuge building has its own footprint and remains in the regional tiles.
 [NASA fact sheet and photograph, p. 9](https://ntrs.nasa.gov/citations/20190000815)
 and [NASA inlet description](https://ntrs.nasa.gov/citations/20210000290)
+
+### Stanford Dish
+
+The April 2020 Santa Clara County lidar supplies the rim in 48 angular
+sections. A plane through their median positions gives the tilt, 15.2
+degrees from vertical. In that plane the median radius gives a 45.18 m
+aperture, compared with SRI’s 150 ft (45.72 m). The reflector falls 6.64 m
+from rim to vertex. OpenStreetMap supplies the mount outline. The build
+rotates the reflector into the survey frame and fits the stays to the
+highest returns. [SRI’s description and photograph](https://www.sri.com/press/story/sris-the-dish-and-its-long-history/)
 
 ### Candlestick Point
 

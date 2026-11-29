@@ -1411,6 +1411,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "stanford-dish",
+            title = "The Stanford Dish",
+            about = "The tilted reflector above the Stanford foothills.",
+            lat = 37.4090391,
+            lon = -122.1789816,
+            agl = 50,
+            heading = 225,
+            pitch = -19,
+            time = "18:30",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
