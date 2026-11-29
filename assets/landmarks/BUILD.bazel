@@ -1,3 +1,4 @@
+load(":caltrain.bzl", "STATIONS", "STATION_BOXES", "caltrain_stations")
 load(":stadiums.bzl", "surveyed_stadium")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
@@ -8,7 +9,7 @@ load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls"
 regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
-    boxes = {
+    boxes = STATION_BOXES | {
         "music_concourse_map": "37.767,-122.473,37.774,-122.463",
         "fourth_king_map": "37.770,-122.403,37.780,-122.391",
         "dish_map": "37.406,-122.183,37.411,-122.176",
@@ -143,7 +144,7 @@ filegroup(
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [
+    landmarks = [":" + name for name in STATIONS] + [
         ":dumbarton",
         ":kgo",
         ":sutro",
@@ -1182,6 +1183,24 @@ rust_test(
     size = "small",
     srcs = ["concourse_test.rs"],
     data = [":landmarks", ":ownership", ":de_young.survey.json", ":cal_academy.survey.json", ":fourth_king.survey.json"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
+    aliases = {"//landmark/format": "landmark"},
+)
+
+caltrain_stations()
+
+filegroup(
+    name = "caltrain_surveys",
+    srcs = [name + ".survey.json" for name in STATIONS],
+)
+
+rust_test(
+    name = "caltrain_test",
+    size = "small",
+    srcs = ["caltrain_test.rs"],
+    compile_data = ["caltrain_inventory.csv"],
+    data = [":caltrain_surveys", ":landmarks", ":ownership"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

@@ -40,6 +40,12 @@ struct Roof {
     base: f64,
     pitch: f64,
     kind: Kind,
+    #[serde(default)]
+    wall_material: Option<u8>,
+    #[serde(default)]
+    roof_material: Option<u8>,
+    #[serde(default)]
+    roof_only: bool,
     cell: f64,
     inlet: Vec<f64>,
     solar: Vec<Vec<DVec2>>,
@@ -350,17 +356,17 @@ impl Roof {
                             + (b - a).perp_dot(p - a) / den * (zs[2] - zs[0])
                     };
                     let centre = poly.iter().sum::<DVec2>() / poly.len() as f64;
-                    let exterior = match self.kind {
+                    let exterior = self.wall_material.unwrap_or(match self.kind {
                         Kind::Facets | Kind::Park | Kind::Depot | Kind::Living => material::GLAZING,
                         _ => material::GALVANIZED_STEEL,
-                    };
+                    });
                     if self.kind == Kind::Living {
                         Self::planted_panel(out, &poly, &garden, &holes, &z, extent)?;
                     } else {
                         let sheet = match self.kind {
                             Kind::Facets | Kind::Membrane => material::AVIATION_WHITE,
                             Kind::MetalShell | Kind::Intake => material::GALVANIZED_STEEL,
-                            Kind::Depot => material::PAINTED_METAL,
+                            Kind::Depot => self.roof_material.unwrap_or(material::PAINTED_METAL),
                             Kind::Living => unreachable!("living roof has its own partitions"),
                             Kind::Park if inside(&self.garden, centre) => material::FILL,
                             Kind::Park => material::PALE_MASONRY,
@@ -391,7 +397,7 @@ impl Roof {
                         }
                         out.polygon(&surfaces, &z, sheet, extent)?;
                     }
-                    if self.kind == Kind::Membrane {
+                    if self.kind == Kind::Membrane || self.roof_only {
                         continue;
                     }
                     for (&p, &q) in edges(&poly) {
@@ -735,6 +741,7 @@ struct Shell {
     wall: u8,
     cap: Option<u8>,
     max_tolerance: Option<f64>,
+    outline_tolerance_limit: Option<f64>,
 }
 impl Shell {
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
@@ -751,7 +758,10 @@ impl Shell {
                 return Err("unmatched shell vertices".into());
             }
             let xy: Vec<_> = top.iter().map(|v| v.truncate().to_array()).collect();
-            let simple = shape::simplify(&xy, tol);
+            let outline_tol = self
+                .outline_tolerance_limit
+                .map_or(tol, |limit| tol.min(limit));
+            let simple = shape::simplify(&xy, outline_tol);
             if simple.is_none() && !rings.is_empty() {
                 continue;
             }

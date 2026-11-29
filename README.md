@@ -2369,11 +2369,16 @@ Within 5% in luminance and 0.002 in u'v'.
   perforations and facade lighting are unresolved. The Academy’s roof follows
   the same survey, with representative glazing in place of individual panes
   around the building. The park’s tree canopy is absent from the regional terrain.
-- At San Francisco’s 4th and King station, platforms follow a straight grade
+- At Caltrain stations, platforms follow a straight grade
   between the lidar samples at either end. Canopies are thin open-sided
   sheets. The model omits canopy columns, wires, trains and passenger furniture.
   Platform lamps use representative LED photometry and terminal windows use
-  the regional lit-window fraction.
+  the regional lit-window fraction where the facade has glazing. The elevated
+  Millbrae concourse has a surveyed roof and an open underside. The historic
+  depots have measured roof surfaces and representative finishes. Their arches,
+  signs and individual windows are unresolved. Three mapped roof outlines
+  (one at San Mateo and two at Santa Clara) lack a trustworthy height. One
+  shelter point each at Menlo Park and San Antonio lacks a measurable roof.
 - At the Stanford Dish the 2020 survey fixes the reflector at one tilt.
   Its open grid, feed stays and mount use representative member sizes.
   When the grid falls below the mesh tolerance, a continuous bowl supplies
@@ -4288,6 +4293,28 @@ a separate stop area. The map places 28 platform lamps. Six have enough
 nearby pole returns for a height measurement. The other 22 use the measured
 median mounting height of 6.75 m. All use the regional 3,000 K LED rule.
 [Caltrain’s station inventory and aerial photograph, slides 2 and 4](https://www.caltrain.com/media/1327/download)
+
+The same generator makes the other thirty stations through Gilroy, including
+the Stanford event stop. It takes each platform from the station's stop area.
+At South San Francisco and Hillsdale, the two boarding edges enclose a single
+island. For independent centreline ways the surveyor measures across twelve
+sections and takes the median distance to a sustained 12 cm level change on
+each side. Closed ways supply their own width. Class 17 deck returns and low
+unclassified returns supplement ground-class returns on elevated platforms.
+The source surveys are Bay-Delta (2025), Santa Clara County (2020), and Golden
+Gate (2010) at Burlingame, where the newer swath ends within the station.
+Point-mapped waiting shelters use a contiguous patch of level overhead echoes.
+The survey lists unresolved shelter IDs alongside the modeled inventory.
+
+Diridon's five platforms serve nine tracks. The depot's measured central
+volume rises above its two wings. The eight surveyed station buildings
+include Gilroy and the shared concourse at Millbrae. Millbrae contributes
+only Caltrain platforms 4 and 5. San Bruno's Caltrain stop area is separate
+from its BART station. Each station is checked against Caltrain's parent and
+boarding coordinates and an independent platform count.
+[Caltrain station inventory](https://www.caltrain.com/stations-zones) ·
+[Historic depots](https://www.caltrain.com/about/historic-stations) ·
+[Corridor platform configurations, table 1](https://www.spur.org/sites/default/files/2017-02/Appendix_A_Existing_Conditions_and_Methodology.pdf)
 
 ### Candlestick Point
 

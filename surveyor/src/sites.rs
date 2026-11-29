@@ -5,6 +5,7 @@ mod lidar;
 mod local_cloud;
 mod museums;
 mod nadcon;
+mod platforms;
 mod rings;
 mod skylights;
 mod stations;
@@ -46,11 +47,40 @@ enum Site {
     /// Caltrain stop-area relation and optional depot building.
     Station {
         area: i64,
+        /// The operator identifies a centre island with both boarding edges mapped.
+        #[arg(long)]
+        island_edges: bool,
+        /// Above-ground exterior returns in this survey (Golden Gate uses class 4).
+        #[arg(long, default_value_t = 6)]
+        roof_class: u8,
+        /// Wall and roof finish from the depot record.
+        #[arg(long, value_enum)]
+        finish: Option<DepotFinish>,
         #[arg(long)]
         depot: Option<i64>,
         #[arg(long)]
         lights: PathBuf,
     },
+}
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum DepotFinish {
+    BrickTile,
+    StuccoTile,
+    Sandstone,
+    PaintedSiding,
+    Masonry,
+}
+impl DepotFinish {
+    fn materials(self) -> (u8, u8) {
+        use landmark::mesh::material::*;
+        match self {
+            Self::BrickTile => (TERRACOTTA, TERRACOTTA),
+            Self::StuccoTile => (PALE_MASONRY, TERRACOTTA),
+            Self::Sandstone => (BUFF_STONE, ROOFING),
+            Self::PaintedSiding => (BUFF_STONE, ROOFING),
+            Self::Masonry => (PALE_MASONRY, ROOFING),
+        }
+    }
 }
 type Ring = Vec<[f64; 2]>;
 struct Survey<'a> {
@@ -228,8 +258,13 @@ fn main() -> Result<(), String> {
             let n = r
                 .members
                 .iter()
+                .filter(|m| m.kind == landmark::osm::Kind::Node)
                 .filter_map(|m| map.node(m.id))
-                .find(|n| n.tags.get("railway").is_some_and(|v| v == "station"))
+                .find(|n| {
+                    n.tags
+                        .get("railway")
+                        .is_some_and(|v| matches!(v.as_str(), "station" | "halt"))
+                })
                 .ok_or("missing station node")?;
             ((n.lat, n.lon), r.tags.get("name"))
         }
@@ -273,7 +308,18 @@ fn main() -> Result<(), String> {
             area,
             depot,
             ref lights,
-        } => stations::station(&mut s, area, depot, lights)?,
+            island_edges,
+            roof_class,
+            finish,
+        } => stations::station(
+            &mut s,
+            area,
+            depot,
+            lights,
+            island_edges,
+            roof_class,
+            finish.map(DepotFinish::materials),
+        )?,
     }
     laps::lap("fit exterior surfaces");
     fs::write(&a.out,json!({"name":s.name,"plan":plan,"attribution":[map.attribution,a.attribution],"osm_ways":s.ways,"osm_relations":s.relations,"roofs":s.roofs,"shells":s.shells,"measurements":s.measurements}).to_string()).map_err(|e|e.to_string())
