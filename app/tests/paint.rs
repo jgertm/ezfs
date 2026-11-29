@@ -238,7 +238,16 @@ fn thin_paint_covers_what_its_area_does() -> io::Result<()> {
         }
     }
     near.sort();
-    let mut full: Vec<(u32, u32)> = wide.iter().filter(|(p, c)| **c > 0.999 && !other.contains_key(p) && !thin.contains_key(p)).map(|(p, _)| *p).collect();
+    // Wholly in a wide stripe, and so are the pixels about it: an edge's
+    // blur reaches a pixel past it, so a pixel whose own corner is on the
+    // edge is drawn a little under whole (San Carlos's stripe at 605,
+    // 373, 0.9999 of it inside, drawn 0.988).
+    let whole = |p: &(u32, u32)| wide.get(p).is_some_and(|c| *c > 0.999) && !other.contains_key(p) && !thin.contains_key(p);
+    let mut full: Vec<(u32, u32)> = wide
+        .keys()
+        .filter(|&&(x, y)| (-1i32..=1).all(|dy| (-1i32..=1).all(|dx| whole(&((x as i32 + dx).max(0) as u32, (y as i32 + dy).max(0) as u32)))))
+        .copied()
+        .collect();
     full.sort();
     full.truncate(40);
     assert!(full.len() >= 10, "{} pixels wholly in a wide stripe", full.len());
