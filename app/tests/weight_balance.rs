@@ -16,25 +16,31 @@ const POUND: f64 = 0.453_592_37;
 const INCH: f64 = 0.0254;
 
 /// The height of the airframe's datum once it has come to rest on its
-/// springs: the same to a tenth of a millimetre over a second of the
-/// simulation's clock. The picture settles when the terrain and the
-/// exposure have, which on a fast GPU is before the aircraft dropped
-/// at the start has stopped bouncing.
+/// springs: within a tenth of a millimetre over the last two seconds of
+/// the simulation's clock. Two readings a second apart are not enough:
+/// a newly loaded aircraft swings on its gear with a period of about
+/// 1.6 s, slowly damped, and two readings either side of a trough are
+/// the same while it is still moving (2026-11-29: 1.2507 m at a trough,
+/// at rest 1.2518 m, by where the page's frames fell). The picture
+/// settles when the terrain and the exposure have, which on a fast GPU
+/// is before the aircraft dropped at the start has stopped bouncing.
 fn at_rest(chrome: &mut browser::Chrome) -> io::Result<f64> {
+    const SPAN: f64 = 2.0;
     let start = std::time::Instant::now();
-    let mut last = flight(chrome)?;
+    let mut seen: Vec<(f64, f64)> = Vec::new();
     loop {
         frames(chrome, 1)?;
         let now = flight(chrome)?;
-        let (h0, h1) = (last["datum_height"].as_f64().unwrap(), now["datum_height"].as_f64().unwrap());
-        let elapsed = now["utc"].as_f64().unwrap() - last["utc"].as_f64().unwrap();
-        if elapsed >= 1.0 {
-            if (h1 - h0).abs() < 1e-4 {
-                return Ok(h1);
+        let (utc, height) = (now["utc"].as_f64().unwrap(), now["datum_height"].as_f64().unwrap());
+        seen.push((utc, height));
+        seen.retain(|&(t, _)| utc - t <= SPAN);
+        if utc - seen[0].0 >= SPAN * 0.95 {
+            let (low, high) = seen.iter().fold((f64::MAX, f64::MIN), |(l, h), &(_, v)| (l.min(v), h.max(v)));
+            if high - low < 1e-4 {
+                return Ok(height);
             }
-            last = now;
         }
-        assert!(start.elapsed() < Duration::from_secs(600), "the aircraft did not come to rest: {last}");
+        assert!(start.elapsed() < Duration::from_secs(600), "the aircraft did not come to rest: {now}");
     }
 }
 
