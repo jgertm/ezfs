@@ -132,6 +132,9 @@ struct App {
     renderer: Renderer,
     hud: Hud,
     last_frame: Option<f64>,
+    /// Whether the frame rate shown counts the frames the GPU has
+    /// finished (`animate`), not the frames drawn (`frame`).
+    counts_drawn: bool,
     frames: hud::FrameCounter,
     /// Whether the page has been told that the picture is complete.
     settled: bool,
@@ -330,7 +333,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     app.last_frame = Some(now);
 
-    let (frames, rate) = hud::count_frame(app.frames, elapsed);
+    // Where the page draws by the browser's calls, the frames counted
+    // are those the GPU has finished: `animate` counts them.
+    let (frames, rate) = if app.counts_drawn { (app.frames, None) } else { hud::count_frame(app.frames, elapsed) };
     app.frames = frames;
     if let Some(rate) = rate {
         app.hud.set("fps", &format!("{rate:.0}"));
@@ -1156,8 +1161,29 @@ fn animate(app: Shared) {
     };
     *callback.borrow_mut() = Some(Closure::new({
         let window = window.clone();
+        // The frames given to the GPU and not yet drawn, and when the
+        // last was given: `hud::draw_now`.
+        let mut in_flight: Vec<std::sync::Arc<std::sync::atomic::AtomicBool>> = Vec::new();
+        let mut given = 0.0;
+        let mut called: Option<f64> = None;
+        app.borrow_mut().counts_drawn = true;
         move |now: f64| {
-            frame(&mut app.borrow_mut(), now);
+            let before = in_flight.len();
+            in_flight.retain(|drawn| !drawn.load(std::sync::atomic::Ordering::Acquire));
+            let drawn = (before - in_flight.len()) as u32;
+            let app = &mut *app.borrow_mut();
+            let (frames, rate) = hud::count_drawn(app.frames, drawn, called.map_or(0.0, |last| (now - last) / 1000.0));
+            called = Some(now);
+            app.frames = frames;
+            if let Some(rate) = rate.filter(|rate| *rate > 0.0) {
+                app.hud.set("fps", &format!("{rate:.0}"));
+                app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
+            }
+            if hud::draw_now(in_flight.len(), now - given) {
+                frame(app, now);
+                in_flight.push(app.renderer.when_drawn());
+                given = now;
+            }
             if let Some(callback) = next.borrow().as_ref() {
                 request(&window, callback);
             }
@@ -2050,6 +2076,7 @@ async fn run() -> Result<(), JsValue> {
         renderer,
         hud: Hud::new(document),
         last_frame: None,
+        counts_drawn: false,
         frames: hud::FrameCounter::default(),
         settled: false,
         completed: false,

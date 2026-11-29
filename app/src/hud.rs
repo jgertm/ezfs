@@ -91,6 +91,43 @@ pub fn count_frame(counter: FrameCounter, elapsed: f64) -> (FrameCounter, Option
     }
 }
 
+/// Counts `drawn` frames the GPU finished in `elapsed` seconds. Twice
+/// a second, also returns their average rate since: the frames shown,
+/// which is what a frame rate is. The browser calls for a frame at the
+/// display's rate whether or not the GPU has drawn the last (Chrome
+/// holds the call back when frames queue, Firefox does not), and
+/// counting the calls said sixty where the GPU drew ten.
+pub fn count_drawn(counter: FrameCounter, drawn: u32, elapsed: f64) -> (FrameCounter, Option<f64>) {
+    let counter = FrameCounter {
+        frames: counter.frames + drawn,
+        time: counter.time + elapsed,
+    };
+    if counter.time >= 0.5 {
+        (FrameCounter::default(), Some(counter.frames as f64 / counter.time))
+    } else {
+        (counter, None)
+    }
+}
+
+/// How many frames the GPU may still be drawing when another is given
+/// to it. A browser that does not hold frames back itself would be
+/// given sixty a second for the ten its GPU draws, each shown later
+/// than the last. Chrome, which does, has about two in flight at the
+/// display's rate, since it reports a frame done a frame or two after
+/// giving it: two was too few, and halved its rate.
+pub const FRAMES_IN_FLIGHT: usize = 4;
+
+/// How long a frame may be held back for the GPU, ms, before one is
+/// drawn anyway: a GPU that never reports its work done (a lost device
+/// says so itself) must not stop the page.
+pub const HELD_BACK: f64 = 1000.0;
+
+/// Whether to draw a frame now, with `in_flight` frames given to the
+/// GPU and not yet drawn, `waited` ms after the last was given.
+pub fn draw_now(in_flight: usize, waited: f64) -> bool {
+    in_flight < FRAMES_IN_FLIGHT || waited >= HELD_BACK
+}
+
 /// How much a new GPU time moves the one shown: it settles in about
 /// twenty measurements, and a single slow frame barely shows.
 const GPU_SMOOTHING: f64 = 0.1;
