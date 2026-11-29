@@ -461,17 +461,23 @@ fn fs(in: VsOut) -> FsOut {
     // The point of sea level under the fragment, for what runs down.
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
     let foot = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, (in.position - up * height) / 4096.0);
+#if DECK_PAINT
     let face = in.material & 255u;
     // The concrete riding surface uses deck UVs, including for paint, on both
     // batched and placed decks. Vertical concrete faces never receive stripes.
     let concrete_road = face == 60u;
     let material = select(face, MATERIAL_CONCRETE, concrete_road);
+    let marked = concrete_road || material == MATERIAL_ROAD || material == MATERIAL_BALLAST;
+#else
+    let material = in.material & 255u;
+    let marked = material == MATERIAL_ROAD || material == MATERIAL_BALLAST;
+#endif
 #if PLACED
     let finish = Finish(in.base.rgb, in.response.x, in.base.w, in.response.y,
                         in.modes.x, in.detail, in.modes.y, in.window, in.modes.z);
 #endif
     var paint = vec4f(0.0);
-    if concrete_road || material == MATERIAL_ROAD || material == MATERIAL_BALLAST {
+    if marked {
         var lines: array<PaintedLine, MAX_LINES>;
         let count = landmark_lines(in.material >> 8u, &lines);
         paint = material_lines(&lines, count, in.texture, footprint);

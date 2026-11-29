@@ -285,7 +285,11 @@ fn material_surface(
             // the face is level.
             let streak = (material_noise(foot, 13u) - 0.5) * material_visible(0.5, grain) * steep;
             let concrete = vec3f(0.31, 0.30, 0.28) * (1.0 + 0.3 * mottle + 0.3 * streak);
+#if DECK_PAINT
             return Surface(mix(concrete, paint.rgb, paint.a), 0.0, 0.9, 0.04);
+#else
+            return Surface(concrete, 0.0, 0.9, 0.04);
+#endif
         }
         case MATERIAL_PAINTED_STEEL: {
             let steel = vec3f(0.33, 0.34, 0.33) * (1.0 + 0.25 * mottle);

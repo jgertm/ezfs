@@ -811,11 +811,12 @@ impl Draw {
     /// (`defines`).
     fn own_defines(self) -> &'static [&'static str] {
         match self {
-            Draw::Landmark => &["PLACED"],
+            Draw::Landmark => &["PLACED", "DECK_PAINT"],
             Draw::LandmarkShadow => &["BATCH", "PLACED"],
-            Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED"],
+            Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED", "DECK_PAINT"],
             // The bridges are landmarks drawn many at once.
-            Draw::Bridges | Draw::BridgesShadow => &["BATCH"],
+            Draw::Bridges => &["BATCH", "DECK_PAINT"],
+            Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
