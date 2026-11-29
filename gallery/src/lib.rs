@@ -685,6 +685,9 @@ pub struct Record {
     /// level: `perf::Counts::buildings`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub buildings: std::collections::BTreeMap<u8, u64>,
+    /// `perf::Counts::terrain`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub terrain: std::collections::BTreeMap<String, u64>,
 }
 
 fn hundredths(value: f64) -> f64 {
@@ -723,6 +726,7 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
         draws: counts.draws.clone(),
         predicted: predicted.collect(),
         buildings: counts.buildings.clone(),
+        terrain: counts.terrain.clone(),
     }
 }
 
@@ -994,6 +998,7 @@ mod tests {
                 draw("shadow", "shadow", 0, None),
             ],
             buildings: Default::default(),
+            terrain: Default::default(),
         }
     }
 

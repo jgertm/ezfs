@@ -43,6 +43,8 @@ pub struct Quadrant {
     /// strays from the tile's samples at most, m. Infinite where a shore
     /// would be smeared: water is coloured by vertex.
     pub errors: [f32; STRIDES.len()],
+    /// Its highest sample above sea level, m.
+    pub highest: f64,
 }
 
 /// What drawing a quadrant at each stride loses. `i0` and `j0` are the
@@ -161,10 +163,12 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
             .map(|n| positions[n].distance(centre))
             .fold(0.0, f64::max)
             + drop;
+        let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::NEG_INFINITY, f64::max);
         Quadrant {
             centre,
             radius,
             errors: errors(tile, i0, j0),
+            highest,
         }
     });
     (
@@ -179,12 +183,14 @@ pub fn mesh(tile: &Tile, geoid: &Geoid) -> (TileMesh, Bounds) {
 
 pub use scene::Eye;
 
-/// The stride to draw a quadrant at, or 0 if none of it can be seen:
-/// the coarsest that neither spreads samples too far apart on screen nor
-/// is needed to hold the shape of the ground.
-fn stride(view: &scene::View, id: TileId, quadrant: &Quadrant) -> usize {
+/// The stride to draw quadrant `n` at, or 0 if none of it can be seen
+/// (out of the view, or all of it over the horizon: `beyond_horizon`,
+/// which a coarse tile's quadrant, hundreds of kilometres across, is
+/// where its sphere is not): the coarsest that neither spreads samples
+/// too far apart on screen nor is needed to hold the shape of the ground.
+fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant) -> usize {
     let sphere = scene::Volume::sphere(quadrant.centre, quadrant.radius);
-    if !view.sees(&sphere) {
+    if !view.sees(&sphere) || view.horizon.is_some_and(|eye| beyond_horizon(eye, id, n, quadrant.highest)) {
         return 0;
     }
     let scale = view.pixels_per_metre(&sphere);
@@ -326,7 +332,7 @@ impl scene::Tree for Quadtree<'_> {
 
     fn draw(&self, id: TileId, _level: usize, parts: u64) -> Option<TileDraw> {
         let bounds = &self.bounds[&id];
-        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, &bounds.quadrants[quadrant]) } else { 0 });
+        let strides: [usize; 4] = std::array::from_fn(|quadrant| if parts & 1 << quadrant != 0 { stride(self.view, id, quadrant, &bounds.quadrants[quadrant]) } else { 0 });
         (strides != [0; 4]).then(|| TileDraw {
             key: key(id),
             strides,
@@ -352,3 +358,76 @@ pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadow
         mesh: chosen.prepare.into_iter().map(|w| w.id).collect(),
     }
 }
+
+/// Where the terrain's triangles drawn are, for a scene's record
+/// (`perf::Counts::terrain`): by tile level and stride (`L13 s04`), by
+/// how far the nearest of each quadrant is from the eye (`d 3-10 km`),
+/// and those whose quadrant holds a shore, which its shape may not thin
+/// (`shore`, `Quadrant::errors`).
+pub fn tally(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: DVec3) -> std::collections::BTreeMap<String, u64> {
+    let per_quadrant: Vec<u64> = STRIDES.iter().map(|&s| render::terrain::indices(s).len() as u64 / 12).collect();
+    let mut out = std::collections::BTreeMap::new();
+    for draw in draws {
+        let id = tile(draw.key);
+        for (n, &stride) in draw.strides.iter().enumerate() {
+            let Some(k) = STRIDES.iter().position(|&s| s == stride) else { continue };
+            let triangles = per_quadrant[k];
+            *out.entry(format!("L{:02} s{:02}", id.level, stride)).or_insert(0) += triangles;
+            if let Some(b) = bounds.get(&id) {
+                let q = &b.quadrants[n];
+                let near = (q.centre.distance(eye) - q.radius).max(0.0) / 1000.0;
+                let band = [(1.0, "d 0-1 km"), (3.0, "d 1-3 km"), (10.0, "d 3-10 km"), (30.0, "d 10-30 km"), (100.0, "d 30-100 km")].iter().find(|(top, _)| near < *top).map_or("d 100+ km", |(_, name)| name);
+                *out.entry(band.to_string()).or_insert(0) += triangles;
+                if !q.errors[STRIDES.len() - 1].is_finite() {
+                    *out.entry("shore".to_string()).or_insert(0) += triangles;
+                }
+                if beyond_horizon(eye, id, n, q.highest) {
+                    *out.entry("beyond the horizon".to_string()).or_insert(0) += triangles;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The highest the geoid is above the ellipsoid anywhere, m: EGM2008's
+/// greatest undulation, +85.8 m (in New Guinea; Pavlis and others, "The
+/// development and evaluation of the Earth Gravitational Model 2008",
+/// Journal of Geophysical Research 117, 2012, section 7).
+const GEOID_HIGHEST: f64 = 85.8;
+
+/// Whether every point of quadrant `n` of tile `id`, none higher than
+/// `highest` above sea level, is hidden from `eye` by the earth's curve:
+/// whether the angle at the earth's centre between the eye and the
+/// nearest point of the quadrant is more than the eye's horizon angle and
+/// the quadrant's highest point's together, on a sphere of the
+/// ellipsoid's major axis, which puts the horizon furthest.
+pub fn beyond_horizon(eye: DVec3, id: TileId, n: usize, highest: f64) -> bool {
+    let r = WGS84.a;
+    let e = geodesy::from_ecef(eye);
+    let half = id.size() / 2.0;
+    let south = (id.south() + if n >= 2 { half } else { 0.0 }).to_radians();
+    let west = (id.west() + if n % 2 == 1 { half } else { 0.0 }).to_radians();
+    let (north, east) = (south + half.to_radians(), west + half.to_radians());
+    let angle_to = |lat: f64, lon: f64| {
+        let d = (e.lat.sin() * lat.sin() + e.lat.cos() * lat.cos() * (lon - e.lon).cos()).clamp(-1.0, 1.0);
+        d.acos()
+    };
+    // The nearest point of the rectangle: on the eye's meridian if that
+    // crosses it, else on its nearer edge meridian, at the point of that
+    // meridian nearest the eye, atan(tan(lat) / cos(dlon)), held to it;
+    // beyond a quarter turn of longitude, the end towards the eye's pole.
+    use std::f64::consts::{PI, TAU};
+    let width = east - west;
+    let past = (e.lon - west).rem_euclid(TAU);
+    let nearest = if past <= width {
+        angle_to(e.lat.clamp(south, north), e.lon)
+    } else {
+        let (dlon, lon) = if past - width < TAU - past { (past - width, east) } else { (TAU - past, west) };
+        let lat = if dlon < PI / 2.0 { (e.lat.tan() / dlon.cos()).atan() } else if e.lat > 0.0 { north } else { south };
+        angle_to(lat.clamp(south, north), lon)
+    };
+    let horizon = |height: f64| (r / (r + height.max(0.0))).clamp(-1.0, 1.0).acos();
+    nearest > horizon(e.height) + horizon(highest + GEOID_HIGHEST) + 1e-4
+}
+

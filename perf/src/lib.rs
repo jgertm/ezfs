@@ -128,6 +128,11 @@ pub struct Counts {
     /// from counts older than it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub buildings: std::collections::BTreeMap<u8, u64>,
+    /// Where the terrain's triangles are: by level and stride, by
+    /// distance, and on shores (`app::terrain_view::tally`). Absent from
+    /// counts older than it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub terrain: std::collections::BTreeMap<String, u64>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -546,6 +551,7 @@ pub(crate) mod tests {
                 },
             ],
             buildings: Default::default(),
+            terrain: Default::default(),
         }
     }
 

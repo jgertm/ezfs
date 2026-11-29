@@ -164,6 +164,9 @@ struct App {
     /// The triangles of the buildings the last frame selected, by level
     /// (`perf::Counts::buildings`).
     buildings_drawn: std::collections::BTreeMap<u8, u64>,
+    /// Where the terrain's triangles the last frame drew are
+    /// (`terrain_view::tally`).
+    terrain_drawn: std::collections::BTreeMap<String, u64>,
     /// Frames are drawn when asked for: see `animate`.
     driven: bool,
     /// The canvas's size in device pixels, where the page's address
@@ -687,6 +690,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.flight_shown = shown;
     }
     app.hud.set("tiles", &selection.draws.len().to_string());
+    app.terrain_drawn = terrain_view::tally(&selection.draws, &app.meshes, view.camera_pos);
     let keeps = settled && !stepping;
     // A still picture that has settled, with nothing left to measure,
     // is drawn twice more and then left on the canvas: drawing it again
@@ -978,7 +982,7 @@ fn measure(app: &mut App, stats: &render::Stats, counting: bool) {
         return;
     }
     let draws = measuring.counted.as_ref().unwrap_or(&stats.draws);
-    let counts = measure::counts(app.renderer.backend(), app.renderer.size(), stats, draws, app.buildings_drawn.clone());
+    let counts = measure::counts(app.renderer.backend(), app.renderer.size(), stats, draws, app.buildings_drawn.clone(), app.terrain_drawn.clone());
     if !measuring.published {
         measuring.published = true;
         set_body(&app.window, "data-stats", serde_json::to_string(&counts).ok().as_deref());
@@ -1874,6 +1878,7 @@ async fn run() -> Result<(), JsValue> {
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
         buildings_drawn: Default::default(),
+        terrain_drawn: Default::default(),
         driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,
