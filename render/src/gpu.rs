@@ -143,6 +143,15 @@ pub struct Tuning {
     /// noise), and the aircraft's own lights not shone on anything.
     pub no_mottle: bool,
     pub no_spot: bool,
+    /// Each of the shadows looked up left out alone: the hills', the
+    /// aircraft's, the landmarks' cascades, the clouds'; and the roads
+    /// found but shaded as the ground is, in their colour, without their
+    /// material or their own lighting.
+    pub no_hill_shadow: bool,
+    pub no_aircraft_shadow: bool,
+    pub no_landmark_shadow: bool,
+    pub no_cloud_shadow: bool,
+    pub roads_matt: bool,
     /// More draws left out, to split a frame's time: the terrain, the
     /// buildings (still loaded), the shadow maps' casters, the glare's
     /// passes after the splat, the tables made every frame (the sky's,
@@ -175,6 +184,11 @@ impl Default for Tuning {
             pavement_lean: false,
             no_mottle: false,
             no_spot: false,
+            no_hill_shadow: false,
+            no_aircraft_shadow: false,
+            no_landmark_shadow: false,
+            no_cloud_shadow: false,
+            roads_matt: false,
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
@@ -188,7 +202,7 @@ impl Default for Tuning {
 impl Tuning {
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot]
+        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
@@ -3939,7 +3953,9 @@ impl Renderer {
     /// Only the buildings' cover as samples is made into the pipelines;
     /// the rest is read as the frame is drawn, so that a page can step
     /// through them (`survey` in app/src/lib.rs).
-    pub fn set_tuning(&mut self, tuning: Tuning) -> Result<(), String> {
+    /// Says whether it made pipelines again, which the browser compiles
+    /// as they are first drawn with: the frames after are slow.
+    pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         let remake = tuning.coverage != self.tuning.coverage;
         let lean = tuning.pavement_lean != self.tuning.pavement_lean;
         self.tuning = tuning;
@@ -3949,13 +3965,13 @@ impl Renderer {
             let mut pavement = pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &[Draw::Pavement], false, self.paint_cover, self.tuning, None)?;
             let made = pavement.pipelines.remove(&Draw::Pavement).expect("the pavement's pipeline, asked for");
             self.pipelines.pipelines.insert(Draw::Pavement, made);
-            return Ok(());
+            return Ok(true);
         }
         if !remake {
-            return Ok(());
+            return Ok(false);
         }
         let shaders = self.shaders.clone();
-        self.set_shaders(&shaders)
+        self.set_shaders(&shaders).map(|()| true)
     }
 
     pub fn show_paint_cover(&mut self, shown: PaintShown) -> Result<(), String> {

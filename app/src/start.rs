@@ -28,7 +28,7 @@
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
 //! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn | drawn |
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
-//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in | on |
+//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror | waves |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
@@ -38,6 +38,7 @@
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
 //! | `waves` | `off`: the water's waves not read from their tiles, its statistics only | read |
+//! | `shadow` | `no-hills`, `no-aircraft`, `no-landmarks` or `no-clouds`: that one of the shadows looked up left out, the others kept | all |
 //! | `mottle` | `off`: the ground's mottling not worked out, its colour plain | mottled |
 //! | `spot` | `off`: the aircraft's own lights shine on nothing | shining |
 //! | `casters` | `off`: nothing drawn into the shadow maps | drawn |
@@ -328,7 +329,13 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "a2c" => return Err(format!("a2c={value}: off")),
             "roads" if value == "far" => start.tuning.far_roads = true,
             "roads" if value == "off" => start.tuning.roads_off = true,
-            "roads" => return Err(format!("roads={value}: far or off")),
+            "roads" if value == "matt" => start.tuning.roads_matt = true,
+            "roads" => return Err(format!("roads={value}: far, matt or off")),
+            "shadow" if value == "no-hills" => start.tuning.no_hill_shadow = true,
+            "shadow" if value == "no-aircraft" => start.tuning.no_aircraft_shadow = true,
+            "shadow" if value == "no-landmarks" => start.tuning.no_landmark_shadow = true,
+            "shadow" if value == "no-clouds" => start.tuning.no_cloud_shadow = true,
+            "shadow" => return Err(format!("shadow={value}: no-hills, no-aircraft, no-landmarks or no-clouds")),
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
             "terrain" if value == "off" => start.tuning.no_terrain = true,
             "terrain" => return Err(format!("terrain={value}: flat or off")),

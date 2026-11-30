@@ -1626,7 +1626,8 @@ the picture is complete, holds the view and steps by itself through the
 settings that leave a part of the frame out (`SURVEY` in
 app/src/lib.rs: the scale at 0.5, the water flat or without its waves,
 the terrain flat or not drawn, the ground's mottling and the
-aircraft's lights on it, the roads' segments or all of the roads, the
+aircraft's lights on it, the roads' segments, their own shading or all
+of them, each of the four shadows looked up, the
 pavement, landmarks,
 buildings, decks and lamps, the shadow maps' casters, the shadows and
 the haze looked up, the glare's passes, the tables made each frame,

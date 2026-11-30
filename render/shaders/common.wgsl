@@ -260,13 +260,18 @@ const TUNED_PAVEMENT_FLAT = 7u;
 const TUNED_PAVEMENT_NO_PAINT = 8u;
 const TUNED_NO_MOTTLE = 9u;
 const TUNED_NO_SPOT = 10u;
+const TUNED_NO_HILL_SHADOW = 11u;
+const TUNED_NO_AIRCRAFT_SHADOW = 12u;
+const TUNED_NO_LANDMARK_SHADOW = 13u;
+const TUNED_NO_CLOUD_SHADOW = 14u;
+const TUNED_ROADS_MATT = 15u;
 
 fn tuned(bit: u32) -> bool {
     return (u32(frame.viewport.w) & (1u << bit)) != 0u;
 }
 
 fn terrain_shadow(p: vec3f, above: f32) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) {
+    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_HILL_SHADOW) {
         return 1.0;
     }
     let rel = p - frame.field_origin.xyz;
@@ -287,7 +292,7 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
 // How much of the sun the aircraft leaves a point: its shadow map, with
 // four taps for a soft edge.
 fn aircraft_shadow(p: vec3f) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) {
+    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) {
         return 1.0;
     }
     let light = frame.light_view_proj * vec4f(p, 1.0);
@@ -317,7 +322,7 @@ fn aircraft_shadow(p: vec3f) -> f32 {
 // itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
 // aircraft, which are not in them, are looked up where they are.
 fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) {
+    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_LANDMARK_SHADOW) {
         return 1.0;
     }
     let n_l = dot(normal, frame.sun_dir.xyz);
@@ -423,7 +428,7 @@ fn lighting_at(p: vec3f, height: f32, up: vec3f) -> Lighting {
 // (sun_shadow.wgsl), and beyond the table what the layers let through
 // on average. 1 without clouds.
 fn cloud_shadow(p: vec3f, height: f32) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) {
+    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_CLOUD_SHADOW) {
         return 1.0;
     }
     if !cloud_any() {

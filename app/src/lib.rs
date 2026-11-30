@@ -356,7 +356,7 @@ fn browser_now() -> f64 {
 /// the pipelines, which takes seconds on some machines, and goes last
 /// but one, before the plain picture again, which says how far the rest
 /// drifted.
-pub const SURVEY: [(&str, &str); 28] = [
+pub const SURVEY: [(&str, &str); 33] = [
     ("plain", "scale=off"),
     ("scale=0.5", "scale=0.5"),
     ("water=flat", "scale=off&water=flat"),
@@ -368,6 +368,7 @@ pub const SURVEY: [(&str, &str); 28] = [
     ("mottle=off", "scale=off&mottle=off"),
     ("spot=off", "scale=off&spot=off"),
     ("roads=far", "scale=off&roads=far"),
+    ("roads=matt", "scale=off&roads=matt"),
     ("roads=off", "scale=off&roads=off"),
     ("pavement=off", "scale=off&pavement=off"),
     ("landmarks=off", "scale=off&landmarks=off"),
@@ -376,6 +377,11 @@ pub const SURVEY: [(&str, &str); 28] = [
     ("lamps=off", "scale=off&lamps=off"),
     ("casters=off", "scale=off&casters=off"),
     ("shadows=off", "scale=off&shadows=off"),
+    // Each of the four shadows looked up, alone.
+    ("shadow=no-hills", "scale=off&shadow=no-hills"),
+    ("shadow=no-aircraft", "scale=off&shadow=no-aircraft"),
+    ("shadow=no-landmarks", "scale=off&shadow=no-landmarks"),
+    ("shadow=no-clouds", "scale=off&shadow=no-clouds"),
     ("aerial=off", "scale=off&aerial=off"),
     ("glare=off", "scale=off&glare=off"),
     ("tables=off", "scale=off&tables=off"),
@@ -399,13 +405,17 @@ struct Survey {
     now: f64,
     settle: f64,
     span: f64,
+    /// How long the step drawn now is drawn before it is timed: `settle`,
+    /// and a second more for one that made pipelines again, which the
+    /// browser compiles as they are first drawn with.
+    settling: f64,
 }
 
 impl Survey {
     /// The step being timed now, if one is.
     fn timing(&self) -> Option<&'static str> {
         let (step, since) = self.step?;
-        (!self.done && self.now - since >= self.settle).then(|| SURVEY[self.order[step]].0)
+        (!self.done && self.now - since >= self.settling).then(|| SURVEY[self.order[step]].0)
     }
 }
 
@@ -419,7 +429,7 @@ fn survey(app: &mut App, now: f64) {
     }
     let next = match survey.step {
         None => Some(0),
-        Some((step, since)) if now - since >= survey.settle + survey.span => Some(step + 1),
+        Some((step, since)) if now - since >= survey.settling + survey.span => Some(step + 1),
         _ => None,
     };
     let Some(step) = next else { return };
@@ -439,9 +449,14 @@ fn survey(app: &mut App, now: f64) {
     }
     let (name, query) = SURVEY[survey.order[step]];
     let settings = start::parse(query).expect("a survey's step is a page's settings");
-    if let Err(e) = app.renderer.set_tuning(settings.tuning) {
-        app.hud.set("status", &e);
-    }
+    survey.settling = match app.renderer.set_tuning(settings.tuning) {
+        Ok(true) => survey.settle + 1000.0,
+        Ok(false) => survey.settle,
+        Err(e) => {
+            app.hud.set("status", &e);
+            survey.settle
+        }
+    };
     app.renderer.set_scale(settings.scale.unwrap_or(1.0));
     // Timed from when it is set, after anything it remade.
     survey.step = Some((step, clock(&app.window)));
@@ -2347,7 +2362,7 @@ async fn run() -> Result<(), JsValue> {
         scaler: (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default),
         survey: start.survey.filter(|_| start.telemetry).map(|(settle, span, _)| {
             let (k, n) = start.survey_part;
-            Survey { order: (0..SURVEY.len()).filter(|i| i % n == k - 1).collect(), step: None, done: false, now: 0.0, settle, span }
+            Survey { order: (0..SURVEY.len()).filter(|i| i % n == k - 1).collect(), step: None, done: false, now: 0.0, settle, span, settling: settle }
         }),
         given: 0.0,
         finished: 0,

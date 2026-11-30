@@ -621,7 +621,13 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
                 case 3u: { material = MATERIAL_BALLAST; }
                 default: {}
             }
-            near_surface = material_surface(material, vec2f(along, across), footprint, at, at, 0.0, vec4f(0.0));
+            // Its material's colour only, where the roads are shaded matt
+            // (`Tuning::roads_matt`).
+            if tuned(TUNED_ROADS_MATT) {
+                near_surface = Surface(vec3f(0.12), 0.0, 0.85, 0.04);
+            } else {
+                near_surface = material_surface(material, vec2f(along, across), footprint, at, at, 0.0, vec4f(0.0));
+            }
             near_surface.color = mix(near_surface.color, paint.rgb, paint.a);
         }
     }
