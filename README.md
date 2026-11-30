@@ -1058,6 +1058,44 @@ next printed beside it, so a fix has its before and after.
 scene of the gallery. Each run says how long its actions waited for the
 Mac and what else ran there meanwhile (from the keeper's journal).
 
+**The loop**, from an edit to a number, is what the Mac's timings are
+for, and is kept short. `-- time <view>...` measures it and prints where
+its seconds went, each time: building here; then Bazel's metrics of the
+Mac's action, uploading its inputs, waiting for the Mac, materialising
+the inputs there, running, the outputs; and within the run, Chrome's
+start and each view's load, completion and timing. Measured on
+2026-11-30, the Mac otherwise idle, two views timed twice: build 8 s,
+upload 0.1 s, materialise 4 s, run 67 s (Chrome 2–5 s, a new view
+10–12 s to complete, a few seconds timed), outputs 1 s; a view alone
+about 45 s from the command to the table. What made it so:
+
+- An action's inputs are what it reads, once: 1,670 files, 2.33 GB, of
+  which the site's tars are most, sent to the Mac once and kept there.
+  Until 2026-11-30 they were 72,188 files, 3.93 GB, and took 26 s to
+  materialise: `as_shipped` (`app/reload.bzl`) put every block of tiles
+  into the runfiles of the packed site beside the tars that serve them
+  (on the rented workers too). After a change to a shader or the wasm,
+  only the page's few files travel.
+- One action, not two: Bazel makes a test's XML in a second action,
+  which went to the Mac and waited there behind other checkouts' work;
+  a Mac test writes its XML itself (`tools/mac_worker/defs.bzl`).
+- Views in one loaded page (`/bench?samepage`, `flightsimScene`): the
+  wasm, the pipelines and the terrain loaded stay; timing for a few
+  seconds once warm (`?seconds=`), not 300 frames.
+- The program and the server are not built again for a change to the
+  page or its data: they do not depend on it.
+
+What is left is the Mac's queue (below) and making each new view's
+picture complete (10–12 s: its terrain and the pipelines it first needs).
+Chrome's own caches of compiled pipelines are not kept between actions
+on the Mac (each Chrome has a new profile); they would change no
+timing, only the seconds to the first frame.
+
+**Its noise:** a view timed twice in one action differed by 0.1 ms on
+212.6 (kpao-runway) and 0.6 ms on 451.7 (downtown-low) on 2026-11-30;
+`-- time` prints each view's spread and calls a change against main
+outside the noise when it exceeds twice the spread and 1%.
+
 **Two at once.** The Mac runs one action at a time, whichever checkouts
 ask: the others queue in the pool's scheduler here, in the order they
 came, and `keeper status` says how many. The wait is not counted against
@@ -1068,7 +1106,15 @@ ends without a result (`GrpcRemoteExecutor` in Bazel 9.3). Measured: a
 shard queued 476 s behind another and ran to its end (2026-11-30). A
 survey takes about 3 minutes a size, so a second checkout waits that
 long for each of the first's actions; the keeper does not count a queue
-behind a running action as a stall.
+behind a running action as a stall. Every action waits its turn, a
+check that only draws a picture as well as a timing: anything on the
+Mac's GPU beside a timing changes what it measures. So the cheapest
+answer wins: `-- time` and `--step` (a minute) before a full survey
+(3–4 minutes a size). The keeper's journal says, for every action of
+every pool, who asked (the checkout, from `tools/bazel`'s header
+`x-flightsim-checkout`), how long it waited and ran, and for each
+finished one what its worker says it spent fetching its inputs, running
+and uploading its outputs.
 
 **How.** A vast.ai worker runs NativeLink whole and the keeper reaches
 in to it. The Mac cannot be reached (its SSH server is off, and it
