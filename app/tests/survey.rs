@@ -14,7 +14,7 @@ use browser::Chrome;
 use telemetry::{Body, Record};
 
 /// The steps, as app/src/lib.rs's `SURVEY` names them.
-const STEPS: [&str; 22] = [
+const STEPS: [&str; 25] = [
     "plain",
     "scale=0.5",
     "water=flat",
@@ -35,6 +35,9 @@ const STEPS: [&str; 22] = [
     "meter=off",
     "all off",
     "all off, scale=0.5",
+    "pavement=flat",
+    "pavement=nopaint",
+    "pavement=lean",
     "a2c=off",
     "plain again",
 ];
@@ -48,7 +51,7 @@ fn the_survey_times_every_step() -> io::Result<()> {
     let query = format!("telemetry&survey=quick&{}", page::DAY);
     page::dated(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
-    // 22 steps of 1.5 s, after the picture is complete.
+    // 25 steps of 1.5 s, after the picture is complete.
     chrome.wait_for("document.body?.dataset.survey === 'done'", chrome.patience() + Duration::from_secs(90))?;
     assert_eq!(chrome.evaluate("document.getElementById('telemetry').textContent")?, "telemetry · survey done");
     // The last records reach the server.

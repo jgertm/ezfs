@@ -184,11 +184,22 @@ fn inside(distance: f32) -> f32 {
 
 // What a fragment of pavement writes: the scene's, and the depth its
 // test is made with (`window`).
+#if NO_WINDOW
+// Drawn lean (`render::Tuning::pavement_lean`): no depth from the
+// fragment and no `discard`, which on a tiled GPU turn off early depth
+// rejection, for a survey to time. Not for a picture: without its
+// window the pavement fights the terrain for depth.
+struct PavementOut {
+    @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+}
+#else
 struct PavementOut {
     @location(0) color: vec4f,
     @location(1) distance: vec4f,
     @builtin(frag_depth) depth: f32,
 }
+#endif
 
 // The window, fragment by fragment: the depth of the point nearer along
 // the line of sight by as far as the pixels of height, and the level's
@@ -229,13 +240,34 @@ fn fs(in: VsOut) -> PavementOut {
     if in.fade > 0.0 {
         cover *= 1.0 - smoothstep(0.5 * in.fade, in.fade, footprint);
     }
+    // Its paint left out, for a survey (`render::Tuning`).
+    if tuned(TUNED_PAVEMENT_NO_PAINT) && in.kind >= 2u {
+        cover = 0.0;
+    }
+#if NO_WINDOW
+#else
     if cover <= 0.0 {
         discard;
     }
+#endif
 
     let up = up_at(in.position);
     let to_eye = normalize(-in.position);
     let normal = normalize(in.normal);
+    // Shaded a flat lit colour, for a survey to time what the shading
+    // costs (`render::Tuning::pavement_flat`): its cover, haze and
+    // window as ever.
+    if tuned(TUNED_PAVEMENT_FLAT) {
+        let flat = vec3f(0.09) * dot(in.sun, vec3f(0.2126, 0.7152, 0.0722)) / PI;
+        var plain = fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
+        plain.color = vec4f(plain.color.rgb * cover, cover);
+        plain.distance = vec4f(plain.distance.xyz * cover, cover);
+#if NO_WINDOW
+        return PavementOut(plain.color, plain.distance);
+#else
+        return PavementOut(plain.color, plain.distance, window(in.clip.z, in.position));
+#endif
+    }
     let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
         * cloud_shadow(in.position, 0.0);
     let light = lighting_of(in.sun, in.moon, in.sky, up);
@@ -263,7 +295,7 @@ fn fs(in: VsOut) -> PavementOut {
     var own = spot_light(surface, normal, to_eye, in.position);
     var colour = lit(surface, light, normal, to_eye, up, sunlit) + own;
     var unmeant = vec3f(0.0);
-    if night {
+    if night && !tuned(TUNED_PAVEMENT_FLAT) {
         // The street lights' pools on it and the light seen as points,
         // from the tile of roads it lies on, as the terrain has them.
         let shed = road_light(road_at, road_dx, road_dy, road_metres, length(in.position));
@@ -289,5 +321,9 @@ fn fs(in: VsOut) -> PavementOut {
     // and all, times that.
     out.color = vec4f(vec3f(select(0.0, PAINT_COVER_STORED, in.kind >= 2u) * cover), cover);
 #endif
+#if NO_WINDOW
+    return PavementOut(out.color, out.distance);
+#else
     return PavementOut(out.color, out.distance, window(in.clip.z, in.position));
+#endif
 }

@@ -33,7 +33,7 @@
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror | waves |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
-//! | `pavement` | `off`: the airports' pavement not drawn | drawn |
+//! | `pavement` | `off`: the airports' pavement not drawn; `flat`: shaded a flat lit colour, no surface, paint, shadows or lights; `nopaint`: its paint left out; `lean`: without the depth its window writes or its `discard`, which turn off a tiled GPU's early depth rejection (fights the terrain for depth: for timing only) | drawn |
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
@@ -336,6 +336,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "shadows" if value == "off" => start.tuning.no_shadows = true,
             "aerial" if value == "off" => start.tuning.no_aerial = true,
             "pavement" if value == "off" => start.tuning.no_pavement = true,
+            "pavement" if value == "flat" => start.tuning.pavement_flat = true,
+            "pavement" if value == "nopaint" => start.tuning.pavement_no_paint = true,
+            "pavement" if value == "lean" => start.tuning.pavement_lean = true,
+            "pavement" => return Err(format!("pavement={value}: off, flat, nopaint or lean")),
             "landmarks" if value == "off" => start.tuning.no_landmarks = true,
             "decks" if value == "off" => start.tuning.no_decks = true,
             "lamps" if value == "off" => start.tuning.no_lights = true,
