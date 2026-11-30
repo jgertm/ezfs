@@ -52,6 +52,9 @@ fn survey(scale: f64) -> io::Result<()> {
     // 28 steps of 5 s, after the picture is complete, which at a few
     // frames a second takes minutes.
     chrome.wait_for("document.body?.dataset.survey === 'done'", chrome.patience() + Duration::from_secs(900))?;
+    browser::mac::say_measured();
+    let build = chrome.evaluate("document.querySelector('meta[name=flightsim-build]')?.content")?;
+    println!("build: {}", build.as_str().unwrap_or("unknown"));
     let canvas = chrome.evaluate("(c => [c.width, c.height])(document.querySelector('canvas'))")?;
     println!("canvas: {canvas}");
     let (width, height) = ((WIDTH as f64 * scale) as u64, (HEIGHT as f64 * scale) as u64);

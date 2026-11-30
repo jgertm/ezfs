@@ -1022,10 +1022,29 @@ in `bazelisk test //...` needs it.
     bazelisk run //gallery:mac -- survey --anyway         # time a Mac that is not fit to time, marked so
 
 `//gallery:mac` runs `//app:survey_mac_test` or `//gallery:bench_mac_test`
-with `--config=mac` and prints, for each size, the Mac's conditions,
-Chrome's GPU, the canvas, and the table (`//tools/telemetry -- --survey`
-for the survey; /bench's own for the bench, whose report is left in the
-test's outputs as `perf/*.json`).
+with `--config=mac` and `--nocache_test_results`, and prints, for each
+size, the Mac's conditions, Chrome's GPU, the canvas, and the table
+(`//tools/telemetry -- --survey` for the survey; /bench's own for the
+bench, whose report is left in the test's outputs as `perf/*.json`).
+A timing is never answered from Bazel's cache of test results: on
+2026-11-30 a run without the flag printed the tables of the run before
+as its own. Over each size's tables is one line: when it was measured
+(UTC), the page's build id (`web/build.txt`, the page's
+`flightsim-build`), the checkout's commit, and whether the Mac was fit to
+time; a table measured before the run began is called `STALE`. Running
+the tests by hand, add `--nocache_test_results` yourself.
+
+**Two at once.** The Mac runs one action at a time, whichever checkouts
+ask: the others queue in the pool's scheduler here, in the order they
+came, and `keeper status` says how many. The wait is not counted against
+a test's timeout: NativeLink times an action from when it starts on the
+Mac (the test's timeout, Bazel's `Action.timeout`), and Bazel puts no
+deadline on an `Execute` that is waiting, calling again when a stream
+ends without a result (`GrpcRemoteExecutor` in Bazel 9.3). Measured: a
+shard queued 476 s behind another and ran to its end (2026-11-30). A
+survey takes about 3 minutes a size, so a second checkout waits that
+long for each of the first's actions; the keeper does not count a queue
+behind a running action as a stall.
 
 **How.** A vast.ai worker runs NativeLink whole and the keeper reaches
 in to it. The Mac cannot be reached (its SSH server is off, and it

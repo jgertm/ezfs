@@ -212,6 +212,13 @@ rust_binary(
     ],
 )
 
+rust_test(
+    name = "mac_runner_test",
+    size = "small",
+    crate = ":mac",
+    edition = "2024",
+)
+
 rust_binary(
     name = "bench_worker",
     srcs = ["src/bench_worker.rs"],

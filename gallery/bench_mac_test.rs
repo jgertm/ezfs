@@ -69,6 +69,7 @@ fn bench(scale: f64) {
     let outcome = chrome
         .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(10_000))
         .expect("the benchmark to finish");
+    browser::mac::say_measured();
     let after = browser::mac::Conditions::read().expect("the Mac's conditions");
     println!("mac conditions at end: {}", after.json());
     let table = chrome.evaluate("document.querySelector('#results tbody')?.innerText").unwrap_or_default();
@@ -79,6 +80,7 @@ fn bench(scale: f64) {
     let files: Vec<PathBuf> = fs::read_dir(&saved).expect("the directory").map(|e| e.expect("an entry").path()).collect();
     assert_eq!(files.len(), 1, "{files:?}");
     let report = perf::parse(&fs::read(&files[0]).expect("the file")).expect("a report");
+    println!("build: {}", report.build.id.as_deref().unwrap_or("unknown"));
     for run in &report.runs {
         let r = &run.result;
         println!(
