@@ -1115,6 +1115,18 @@ others' questions run. **The scoreboard is the reference after a merge, run on
 request; it is not for iterating**: to see what a change bought, `--
 time <view>... --step ...`.
 
+**What `time` takes.** A view of the board, or a scene of
+gallery/BUILD.bazel by name, timed as the gallery has it (the aircraft
+drawn only where the scene says), not both in one call; any other name
+is refused before anything is built, with the names there are.
+`--chrome-arg=<switch>`, one each, gives the Mac's Chrome a switch for a
+diagnostic run (Dawn's toggles: `--enable-dawn-features=...`,
+`--disable-dawn-features=...`); its table says so and is never kept,
+and nothing touching the sandbox or how the test drives Chrome is
+taken. What Dawn then runs with cannot be read back: the pinned Chrome
+is chrome-headless-shell, without chrome://gpu, and DevTools'
+`SystemInfo` says nothing of Dawn.
+
 **What a part of the frame costs.** `/bench` keeps each pass's GPU
 time, `pass_gpu_ms` in the report, each the time from the frame's start
 to that pass's end: a pass costs its difference from the one before.
