@@ -43,7 +43,12 @@ load("//app:reload.bzl", "as_shipped", "hot")
 # batches for one new scene.
 filegroup(
     name = "bench_scenes",
-    srcs = [":shipped_gallery_gallery_scenes"],
+    srcs = [
+        ":shipped_gallery_gallery_scenes",
+        # The scoreboard's views, /bench?set=scoreboard (README, "The Mac
+        # worker").
+        "//gallery:scoreboard.json",
+    ],
     # And the Mac's bench, which takes it beside //server:portable
     # (gallery/renderer.bzl, _MAC_SERVERS).
     visibility = [

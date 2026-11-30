@@ -2,6 +2,8 @@
 //! prints what they found, from this machine:
 //!
 //!     bazelisk run //gallery:mac -- survey
+//!     bazelisk run //gallery:mac -- survey --scene downtown-low
+//!     bazelisk run //gallery:mac -- scoreboard
 //!     bazelisk run //gallery:mac -- bench --scenes kpao-runway,pc21-runway
 //!
 //! Each is a test for the Mac (`browser_test(pool = "mac")`), run with
@@ -19,6 +21,8 @@ use std::process::Command;
 use std::{env, fs, io};
 
 use clap::{Parser, Subcommand};
+
+mod scoreboard;
 
 #[derive(Parser)]
 #[command(about = "Time the page on the user's Mac, through the keeper's mac pool, and print the results")]
@@ -44,7 +48,15 @@ struct Cli {
 enum What {
     /// The page's survey (`?telemetry&survey`) in full, at the user's
     /// canvas (3024 by 1724) and at 1512 by 862.
-    Survey,
+    Survey {
+        /// Where: a view of gallery/scoreboard.json, or a gallery scene,
+        /// by name. The page's start view by default.
+        #[arg(long)]
+        scene: Option<String>,
+    },
+    /// The views of gallery/scoreboard.json, as the user flies them, at
+    /// the user's canvas: one table, kept and compared with the last.
+    Scoreboard,
     /// /bench's scenes, at the user's canvas and at 1512 by 862.
     Bench {
         /// The scenes, by name as in gallery/BUILD.bazel, comma separated.
@@ -102,13 +114,14 @@ fn telemetry() -> io::Result<PathBuf> {
 /// The test to run, by package and name.
 fn test(what: &What) -> (&'static str, &'static str) {
     match what {
-        What::Survey => ("app", "survey_mac_test"),
+        What::Survey { .. } => ("app", "survey_mac_test"),
         What::Bench { .. } => ("gallery", "bench_mac_test"),
+        What::Scoreboard => ("gallery", "scoreboard_mac_test"),
     }
 }
 
-/// Bazel's arguments for the timing.
-fn bazel_args(cli: &Cli) -> Vec<String> {
+/// Bazel's arguments for the timing, with `extra` (the survey's view).
+fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     let (package, name) = test(&cli.what);
     let mut args = vec![
         "test".to_string(),
@@ -131,6 +144,7 @@ fn bazel_args(cli: &Cli) -> Vec<String> {
     if cli.anyway {
         args.push(format!("--test_env={}=1", browser::mac::ANYWAY));
     }
+    args.extend(extra.iter().cloned());
     args.extend(cli.bazel_flags.iter().cloned());
     args
 }
@@ -168,18 +182,120 @@ fn heading(log: &str, began: u64, checkout: &str) -> String {
     )
 }
 
+/// A view's query, without its `?`: from gallery/scoreboard.json, or the
+/// gallery's scenes as last built (`bazel-bin/gallery/scenes.json`).
+fn view_query(workspace: &Path, name: &str) -> io::Result<String> {
+    let read = |path: PathBuf| -> Option<serde_json::Value> { serde_json::from_slice(&fs::read(path).ok()?).ok() };
+    for file in [workspace.join("gallery/scoreboard.json"), workspace.join("bazel-bin/gallery/scenes.json")] {
+        if let Some(found) = read(file)
+            .and_then(|set| set["scenes"].as_array()?.iter().find(|scene| scene["name"] == name)?["query"].as_str().map(String::from))
+        {
+            return Ok(found.trim_start_matches('?').to_string());
+        }
+    }
+    Err(io::Error::other(format!("no view or scene is called {name}: gallery/scoreboard.json, gallery/BUILD.bazel")))
+}
+
+/// How long this run's actions waited for the Mac, and what ran there
+/// meanwhile, from the keeper's journal: its lines since `began`.
+fn queue(began: u64, mine: &str) -> String {
+    let journal = PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/keeper/journal");
+    let text = fs::read_to_string(&journal).unwrap_or_default();
+    let (mut waits, mut others) = (Vec::new(), std::collections::BTreeMap::<String, usize>::new());
+    for line in text.lines() {
+        let mut words = line.split_whitespace();
+        let Some(at) = words.next().and_then(|w| w.parse::<u64>().ok()) else { continue };
+        if at < began || !line.contains(" action mac finished ") {
+            continue;
+        }
+        // `action mac finished <id> exit N queued W s ran R s <target>`
+        let target = line.rsplit(' ').next().unwrap_or("?");
+        let queued = line.split(" queued ").nth(1).and_then(|rest| rest.split(' ').next()).unwrap_or("?");
+        if target == mine {
+            waits.push(queued.to_string());
+        } else {
+            *others.entry(target.to_string()).or_default() += 1;
+        }
+    }
+    format!(
+        "the Mac's queue: this run's actions waited {} s for it{}",
+        if waits.is_empty() { "?".into() } else { waits.join(", ") },
+        if others.is_empty() {
+            "; nothing else ran there meanwhile".to_string()
+        } else {
+            format!("; meanwhile it ran {}", others.iter().map(|(t, n)| format!("{t} ({n})")).collect::<Vec<_>>().join(", "))
+        }
+    )
+}
+
+/// Joins the scoreboard's shards into one table, keeps it, and compares
+/// it with the one before.
+fn board(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, passed: bool) -> io::Result<()> {
+    let logs = workspace.join("bazel-testlogs").join(package).join(test);
+    let order: Vec<String> = serde_json::from_slice::<serde_json::Value>(&fs::read(workspace.join("gallery/scoreboard.json"))?)
+        .map_err(io::Error::other)?["scenes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|scene| scene["name"].as_str().map(String::from))
+        .collect();
+    let (mut rows, mut headings, mut build) = (Vec::new(), Vec::new(), String::from("unknown"));
+    for shard in shards(&logs) {
+        let log = fs::read_to_string(shard.join("test.log")).unwrap_or_default();
+        headings.push(heading(&log, began, checkout));
+        for line in log.lines().filter(|line| line.contains("the Mac is not fit") || line.contains("panicked")) {
+            println!("{}: {line}", shard.file_name().unwrap_or_default().to_string_lossy());
+        }
+        for file in fs::read_dir(shard.join("test.outputs/perf")).into_iter().flatten().flatten() {
+            let report = perf::parse(&fs::read(file.path())?).map_err(io::Error::other)?;
+            build = report.build.id.clone().unwrap_or(build);
+            rows.extend(report.runs.iter().map(scoreboard::Row::of));
+        }
+    }
+    rows.sort_by_key(|row| order.iter().position(|name| *name == row.view).unwrap_or(usize::MAX));
+    let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings, rows };
+    let dir = scoreboard::dir();
+    let before = scoreboard::previous(&dir);
+    for heading in &board.headings {
+        println!("{heading}");
+    }
+    if let Some(before) = &before {
+        println!("compared with the board of {} at {} (build {})", before.measured, before.commit, before.build);
+    }
+    print!("{}", scoreboard::table(&board, before.as_ref()));
+    let missing: Vec<&String> = order.iter().filter(|name| !board.rows.iter().any(|row| &row.view == *name)).collect();
+    if !missing.is_empty() {
+        println!("not timed: {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
+    }
+    if !board.rows.is_empty() {
+        println!("kept: {}", scoreboard::keep(&dir, &board)?.display());
+    }
+    if !passed || !missing.is_empty() {
+        return Err(io::Error::other("the scoreboard is not whole: see above"));
+    }
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
     let workspace = workspace()?;
     let (package, test) = test(&cli.what);
     let began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let checkout = commit(&workspace);
+    let extra = match &cli.what {
+        What::Survey { scene: Some(scene) } => vec![format!("--test_env=SURVEY_QUERY={}", view_query(&workspace, scene)?)],
+        _ => vec![],
+    };
     let mut command = Command::new(&cli.bazel);
     // Bazelisk tells what it runs not to run tools/bazel again, and this
     // program was run by what it ran: this is a build of its own, which
     // needs tools/bazel for the keeper.
-    command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER").args(bazel_args(&cli));
+    command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER").args(bazel_args(&cli, &extra));
     let status = command.status()?;
+    println!("\n{}", queue(began, &format!("//{package}:{test}")));
+    if matches!(cli.what, What::Scoreboard) {
+        return board(&workspace, package, test, began, &checkout, status.success());
+    }
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let telemetry = telemetry()?;
     for shard in shards(&logs) {
@@ -221,8 +337,8 @@ mod tests {
 
     #[test]
     fn a_timing_is_never_answered_from_the_cache() {
-        for what in [vec!["mac", "survey"], vec!["mac", "bench", "--scenes", "kpao-runway"], vec!["mac", "survey", "--anyway"]] {
-            let args = bazel_args(&Cli::parse_from(what.clone()));
+        for what in [vec!["mac", "survey"], vec!["mac", "bench", "--scenes", "kpao-runway"], vec!["mac", "survey", "--anyway"], vec!["mac", "scoreboard"]] {
+            let args = bazel_args(&Cli::parse_from(what.clone()), &[]);
             assert!(args.contains(&"--nocache_test_results".to_string()), "{what:?}: {args:?}");
             assert!(args.contains(&"--config=mac".to_string()), "{what:?}: {args:?}");
         }

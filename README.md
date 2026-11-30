@@ -1034,6 +1034,30 @@ as its own. Over each size's tables is one line: when it was measured
 time; a table measured before the run began is called `STALE`. Running
 the tests by hand, add `--nocache_test_results` yourself.
 
+**The scoreboard.** `bazelisk run //gallery:mac -- scoreboard` times the
+views of `gallery/scoreboard.json` at the user's canvas, 3024 by 1724,
+and prints one table: each view's GPU time a frame (median, 95th
+percentile, worst), its frame time and frames a second (from one frame's
+work done to the next's, the GPU always given the next, as /bench times
+it), its triangles and draws, and whether it holds 60 a second and 30
+(its frame's 95th percentile within 16.7 ms, 33.3 ms). The views span the
+Bay Area as the user flies it: the runway and cockpit at Palo Alto, the
+user's own climb out of it (`user-1` to `user-4`), San Francisco's final
+by day and night, downtown low, high and at night, city lamps, the Golden
+Gate and its marine layer, the bay's glitter, the Pacific in wind, Diablo
+and Umunhum, overcast, broken cumulus, haze, twilight, moonlight, and
+40,000 ft. Each is a gallery scene's place, time and weather **as flown**:
+the PC-21 in the chase view with the aircraft drawn (`camera=chase&aircraft=pc21`),
+not the gallery's cockpit view without it, `overdraw` (a count that
+costs) or `still`. `/bench?set=scoreboard` times them in any browser.
+Seven shards of three or four views, one at a time on the Mac, 40 frames
+a view: a page load each, a few minutes a shard. Each board is kept in
+`~/.local/state/flightsim/mac/scoreboard/<time>-<commit>.json`, and the
+next printed beside it, so a fix has its before and after.
+`-- survey --scene <view>` runs the survey at any view of the board or
+scene of the gallery. Each run says how long its actions waited for the
+Mac and what else ran there meanwhile (from the keeper's journal).
+
 **Two at once.** The Mac runs one action at a time, whichever checkouts
 ask: the others queue in the pool's scheduler here, in the order they
 came, and `keeper status` says how many. The wait is not counted against

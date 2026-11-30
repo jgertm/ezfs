@@ -197,17 +197,51 @@ browser_test(
     ],
 )
 
+# The scoreboard: the views of scoreboard.json, as the user flies them,
+# at the user's canvas on the user's Mac (README, "The Mac worker"):
+# `bazelisk run //gallery:mac -- scoreboard`. Seven shards of three or
+# four views, each a few minutes on the Mac. Manual.
+exports_files(
+    ["scoreboard.json"],
+    visibility = ["//web:__pkg__"],
+)
+
+browser_test(
+    name = "scoreboard_mac_test",
+    srcs = ["scoreboard_mac_test.rs"],
+    crate_root = "scoreboard_mac_test.rs",
+    data = ["//server:bench"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:bench)"},
+    pool = "mac",
+    shard_count = 7,
+    size = "large",
+    deps = [
+        ":gallery",
+        "//browser",
+        "//perf",
+        "@crates//:serde_json",
+    ],
+)
+
 # Times the page on the user's Mac and prints the results (README, "The
 # Mac worker"): `bazelisk run //gallery:mac -- survey`, or `-- bench`.
 rust_binary(
     name = "mac",
-    srcs = ["src/mac.rs"],
+    srcs = [
+        "src/mac.rs",
+        "src/scoreboard.rs",
+    ],
+    crate_root = "src/mac.rs",
     data = ["//tools/telemetry"],
     edition = "2024",
     rustc_env = {"TELEMETRY": "$(rlocationpath //tools/telemetry)"},
     deps = [
         "//browser",
+        "//perf",
         "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
         "@rules_rust//rust/runfiles",
     ],
 )

@@ -24,6 +24,8 @@
   The address takes:
     frames=300            how many frames to time for each scene
     scenes=a,b            only these scenes, by name
+    set=scoreboard        the views of gallery/scoreboard.json, as the user
+                          flies them, rather than the gallery's scenes
     sizes=picture,screen  the gallery's picture size, the window's, or both
     rounds=1              how many times to time every scene; each result
                           is the round with the median time
@@ -99,6 +101,10 @@
   const params = new URLSearchParams(location.search);
   const frames = Number(params.get("frames") ?? 300);
   const wanted = params.get("scenes")?.split(",");
+  // The gallery's scenes, or a named set of views beside them: only a
+  // name, served from /gallery/.
+  const set = params.get("set") ?? "scenes";
+  if (!/^[a-z-]+$/.test(set)) throw new Error(`set=${set}: a name`);
   const sizes = (params.get("sizes") ?? "picture,screen").split(",");
   const rounds = Math.max(1, Number(params.get("rounds") ?? 1));
   const timeout = Number(params.get("timeout") ?? 600) * 1000;
@@ -407,7 +413,7 @@
   }
 
   async function run() {
-    const gallery = await (await fetch("/gallery/scenes.json")).json();
+    const gallery = await (await fetch(`/gallery/${set}.json`)).json();
     const scenes = gallery.scenes.filter((scene) => !wanted || wanted.includes(scene.name));
     const adapter = await adapterInfo();
     const browser = await browserName();

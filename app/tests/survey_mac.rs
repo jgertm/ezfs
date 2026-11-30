@@ -46,7 +46,13 @@ fn survey(scale: f64) -> io::Result<()> {
     )?;
     println!("gpu: {:?}", chrome.gpu()?);
     println!("browser: {}", chrome.version()?);
-    let query = format!("telemetry&survey&{}", page::DAY);
+    // Where: the start view, or the view `//gallery:mac -- survey --scene`
+    // gives, which says its own date and time.
+    let query = match std::env::var("SURVEY_QUERY").ok().filter(|q| !q.is_empty()) {
+        Some(view) => format!("telemetry&survey&{view}"),
+        None => format!("telemetry&survey&{}", page::DAY),
+    };
+    println!("view: ?{query}");
     page::dated(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     // 28 steps of 5 s, after the picture is complete, which at a few
