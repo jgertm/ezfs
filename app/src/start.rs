@@ -45,7 +45,7 @@
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
-//! | `waves` | `off`: the water's waves not read from their tiles, its statistics only; `1` to `7`: only that many of its bands | read |
+//! | `waves` | `off`: the water's waves not read from their tiles, its statistics only; `1` to `7`: only that many of its bands; `onecorner`: each band's regions at their nearest corner, not blended; `noreads`: the tiles not read (both left out of the shaders, to time) | read |
 //! | `shadow` | `no-hills`, `no-aircraft`, `no-landmarks` or `no-clouds`: that one of the shadows looked up left out, the others kept | all |
 //! | `mottle` | `off`: the ground's mottling not worked out, its colour plain | mottled |
 //! | `spot` | `off`: the aircraft's own lights shine on nothing | shining |
@@ -419,6 +419,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "decks" if value == "off" => start.tuning.no_decks = true,
             "lamps" if value == "off" => start.tuning.no_lights = true,
             "waves" if value == "off" => start.tuning.no_waves = true,
+            "waves" if value == "onecorner" => start.tuning.wave_corners = 1,
+            "waves" if value == "noreads" => start.tuning.wave_reads_off = true,
             "waves" if value.parse::<u32>().is_ok_and(|n| (1..=7).contains(&n)) => start.tuning.wave_bands = value.parse().unwrap_or(0),
             "mottle" if value == "off" => start.tuning.no_mottle = true,
             "spot" if value == "off" => start.tuning.no_spot = true,
@@ -429,7 +431,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "spot" | "casters" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
             }
-            "waves" => return Err(format!("waves={value}: off, or 1 to 7 bands")),
+            "waves" => return Err(format!("waves={value}: off, onecorner, noreads, or 1 to 7 bands")),
             "survey" if value.is_empty() => start.survey = Some((1500.0, 3500.0, 1000.0)),
             "survey" if value == "quick" || value.starts_with("quick:") => {
                 start.survey = Some((200.0, 1000.0, 250.0));

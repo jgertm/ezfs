@@ -155,7 +155,7 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
 /// its longest path holds every fragment to as what a fragment does.
 /// `water=flat` and `waves=off` are switched as the shader runs, as the
 /// survey's steps, which are too short for a shader made again.
-pub static WATER_VARIANTS: [&str; 4] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS"];
+pub static WATER_VARIANTS: [&str; 6] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS"];
 
 /// How the paint is drawn: as itself, or as its cover for a test
 /// (`Renderer::show_paint_cover`), or black beside that.
@@ -254,6 +254,10 @@ pub struct Tuning {
     pub no_foam: bool,
     pub water_no_clouds: bool,
     pub wave_bands: u32,
+    /// The waves' regions read at their nearest corner alone, not
+    /// blended (1; 8 as drawn); and their tiles not read: to time each.
+    pub wave_corners: u32,
+    pub wave_reads_off: bool,
     /// At night, each part of what the night adds to the ground and the
     /// buildings left out alone: the land's light gathered into points
     /// (drawn at its mean instead), the street lights' pools (the road
@@ -315,6 +319,8 @@ impl Default for Tuning {
             no_foam: false,
             water_no_clouds: false,
             wave_bands: 0,
+            wave_corners: 8,
+            wave_reads_off: false,
             no_land_points: false,
             no_pools: false,
             no_windows: false,
@@ -338,6 +344,8 @@ impl Tuning {
             (self.mirror_even, "MIRROR_EVEN"),
             (self.no_foam, "FOAM_OFF"),
             (self.water_no_clouds, "WATER_NO_CLOUDS"),
+            (self.wave_corners == 1, "WAVES_ONE_CORNER"),
+            (self.wave_reads_off, "WAVES_NO_READS"),
         ]
         .into_iter()
         .find_map(|(on, name)| on.then_some(name))

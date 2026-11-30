@@ -158,7 +158,9 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
             }
         }
     }
-    let code = format!("{}{}{MAIN}", include_str!("../shaders/noise.wgsl"), include_str!("../shaders/waves.wgsl"));
+    // Prepared as the page prepares it, its variants for timing left out.
+    let waves_wgsl = render::shader::preprocess(include_str!("../shaders/waves.wgsl"), &[]).expect("waves.wgsl preprocesses");
+    let code = format!("{}{}{MAIN}", include_str!("../shaders/noise.wgsl"), waves_wgsl);
     let uniform_words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&uniform));
     let script = RUN
         .replace("TILE_SIDE", &waves::tiles::SIDE.to_string())

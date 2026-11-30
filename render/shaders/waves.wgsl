@@ -91,6 +91,12 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
     var slope = vec2f(0.0);
     var height = 0.0;
     var squares = 0.0;
+#if WAVES_ONE_CORNER
+    // To time the regions' blending (`Tuning`): the nearest corner alone.
+    for (var corner = 0u; corner < 1u; corner++) {
+        let bits = vec3u(upper > vec3f(0.5));
+        let weight = 1.0;
+#else
     for (var corner = 0u; corner < 8u; corner++) {
         let bits = vec3u(corner & 1u, (corner >> 1u) & 1u, corner >> 2u);
         let weights = mix(1.0 - upper, upper, vec3f(bits));
@@ -98,6 +104,7 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         if weight <= 0.0 {
             continue;
         }
+#endif
         let hash = noise_hash3(key, bitcast<vec3u>(region.cell) + bits);
         // The place from the corner, m, in the wind's axes, and in the
         // tile's.
@@ -105,12 +112,20 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         let u = dot(off, wu);
         let c = dot(off, wc);
         let q = vec2f(frame.x * u - frame.y * c, frame.y * u + frame.x * c) + vec2f(f32(hash & 0xffffu), f32(hash >> 16u)) / 65536.0 + motion.xy;
+#if WAVES_NO_READS
+        // To time the tiles' reads (`Tuning`): a value from the place
+        // instead.
+        let e = vec4f(fract(q), fract(q.yx));
+        let a = e.wzyx;
+        let h = e.zwxy;
+#else
         let e = textureSampleLevel(wave_tiles, wave_sampler, q, layer, 0.0);
         let a = textureSampleLevel(wave_tiles, wave_sampler, q, layer + 1u, 0.0);
         var h = vec4f(0.0);
         if heights {
             h = textureSampleLevel(wave_tiles, wave_sampler, q, layer + 2u, 0.0);
         }
+#endif
         // Re(Z e^{-iψ}) of each.
         slope += weight * (even * vec2f(dot(e.xy, motion.zw), dot(e.zw, motion.zw)) + aligned * vec2f(dot(a.xy, motion.zw), dot(a.zw, motion.zw)));
         height += weight * (even * dot(h.xy, motion.zw) + aligned * dot(h.zw, motion.zw));
