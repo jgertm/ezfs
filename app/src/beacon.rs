@@ -72,13 +72,22 @@ pub fn on() -> bool {
     SESSION.with(|s| s.borrow().is_some())
 }
 
-/// Sends the session's next record, if there is a session.
+/// Sends the session's next record, if there is a session, stamped now.
 fn send(body: Body) -> Option<Record> {
+    let window = web_sys::window()?;
+    send_at(body, crate::clock(&window))
+}
+
+/// Sends the session's next record, if there is a session, stamped at
+/// `at` on the page's clock: a second's record at the end of the time
+/// it covers, read once for both, so that its length is the time since
+/// the record before however long the page takes to make it.
+fn send_at(body: Body, at: f64) -> Option<Record> {
     let window = web_sys::window()?;
     let record = SESSION.with(|s| {
         let mut s = s.borrow_mut();
         let session = s.as_mut()?;
-        let record = Record { format: telemetry::FORMAT, session: session.name.clone(), started: session.started, n: session.n, time: crate::clock(&window) - session.origin, body };
+        let record = Record { format: telemetry::FORMAT, session: session.name.clone(), started: session.started, n: session.n, time: at - session.origin, body };
         session.n += 1;
         Some(record)
     })?;
@@ -257,8 +266,11 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
         build: serde_json::from_str(build).unwrap_or(serde_json::Value::Null),
         settings: window.location().search().unwrap_or_default(),
     };
-    send(Body::Start(start));
-    Sender { tally: Tally::default(), last: crate::clock(window), status: String::new(), drawn: (0, 0, 0), camera: [0.0; 3], first_frame: false, every: EVERY }
+    // The first second's record covers the time since this one, read
+    // once for both.
+    let now = crate::clock(window);
+    send_at(Body::Start(start), now);
+    Sender { tally: Tally::default(), last: now, status: String::new(), drawn: (0, 0, 0), camera: [0.0; 3], first_frame: false, every: EVERY }
 }
 
 /// Sends a second's record if one is due at `now`, the page's clock.
@@ -338,5 +350,5 @@ fn send_second(app: &mut App) -> Option<Record> {
     );
     sender.last = now;
     sender.tally = Tally::default();
-    send(Body::Second(second))
+    send_at(Body::Second(second), now)
 }
