@@ -44,6 +44,31 @@ static SCENE_SAMPLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 /// The clouds' march's divisor now: 4, as `TARGETS` has it, or what
 /// `Tuning::cloud_march_divisor` says.
 static CLOUD_MARCH_DIVISOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(4);
+/// The scene's multisampled targets narrowed, to find whether their
+/// bytes a sample cost a tiled GPU (`Tuning::narrow`): bit 0 the colour
+/// (and what it resolves into) to 8 bits a channel, bit 1 the
+/// distance to two 16-bit floats, bit 2 the depth to 16 bits. The
+/// colour as stored is compressed to 0 to 1 (`exposed`, common.wgsl), so
+/// 8 bits a channel only bands it.
+static SCENE_NARROW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether the scene's distance target is left out of its pass, bit 3 of
+/// `SCENE_NARROW`: to time a pass of one colour target. What reads the
+/// distance then reads what was last there.
+fn left_out(target: Target) -> bool {
+    target == Target::SceneDistance && SCENE_NARROW.load(std::sync::atomic::Ordering::Relaxed) & 8 != 0
+}
+
+/// A target's format: its own, or narrowed (`SCENE_NARROW`).
+fn format_of(desc: &TargetDesc) -> wgpu::TextureFormat {
+    let narrow = SCENE_NARROW.load(std::sync::atomic::Ordering::Relaxed);
+    match desc.target {
+        Target::SceneColor | Target::Scene if narrow & 1 != 0 => wgpu::TextureFormat::Rgba8Unorm,
+        Target::SceneDistance | Target::SceneDistanceResolved if narrow & 2 != 0 => wgpu::TextureFormat::Rg16Float,
+        Target::SceneDepth if narrow & 4 != 0 => wgpu::TextureFormat::Depth16Unorm,
+        _ => desc.format,
+    }
+}
 
 /// A target's samples: one, or the scene's now.
 fn samples_of(desc: &TargetDesc) -> u32 {
@@ -147,6 +172,13 @@ pub struct Tuning {
     pub cloud_march_divisor: u32,
     pub no_cloud_resolve: bool,
     pub no_cloud_weather: bool,
+    /// The scene's multisampled targets narrowed (`SCENE_NARROW`), to
+    /// find what their bytes cost: not for the picture.
+    pub narrow: u32,
+    /// The terrain's depth drawn first, and the terrain shaded where its
+    /// depth is equal (`Draw::TerrainDepth`), to time whether a GPU
+    /// shades what is hidden.
+    pub prepass: bool,
     /// No roads on the terrain and the pavement at all; or only their far
     /// field, no fragment looking at the segments of its cell.
     pub roads_off: bool,
@@ -225,6 +257,8 @@ impl Default for Tuning {
             cloud_march_divisor: 4,
             no_cloud_resolve: false,
             no_cloud_weather: false,
+            narrow: 0,
+            prepass: false,
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
@@ -299,6 +333,7 @@ impl Tuning {
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
+            Draw::TerrainDepth => self.no_terrain || !self.prepass,
             Draw::Buildings => self.no_buildings,
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
@@ -732,7 +767,7 @@ fn target_desc(target: Target) -> Option<&'static TargetDesc> {
 /// A target's format and sample count. The surface's format is the
 /// browser's choice.
 fn target_format(target: Target, surface: wgpu::TextureFormat) -> (wgpu::TextureFormat, u32) {
-    target_desc(target).map_or((surface, 1), |desc| (desc.format, samples_of(desc)))
+    target_desc(target).map_or((surface, 1), |desc| (format_of(desc), samples_of(desc)))
 }
 
 /// A target's size, pixels, when the surface is `width` by `height`.
@@ -782,6 +817,11 @@ enum Draw {
     /// (terrain.wgsl, `SHORE`). `Terrain` draws the land.
     OpenWater,
     Shore,
+    /// The terrain's depth alone, before it is shaded, to time whether a
+    /// GPU shades what is hidden (`Tuning::prepass`): then the terrain's,
+    /// the open water's and the shore's draws shade where their depth is
+    /// equal to what is there.
+    TerrainDepth,
     /// An airport's pavement and paint, over the terrain: `pavement`.
     Pavement,
     Aircraft,
@@ -824,7 +864,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 38] = [
+const DRAWS: [Draw; 39] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -841,6 +881,7 @@ const DRAWS: [Draw; 38] = [
     Draw::Terrain,
     Draw::OpenWater,
     Draw::Shore,
+    Draw::TerrainDepth,
     Draw::Pavement,
     Draw::Aircraft,
     Draw::Sky,
@@ -888,6 +929,7 @@ impl Draw {
             Draw::Terrain => "terrain",
             Draw::OpenWater => "open water",
             Draw::Shore => "shore",
+            Draw::TerrainDepth => "terrain depth",
             Draw::Pavement => "pavement",
             Draw::PavementDepth => "pavement depth",
             Draw::Aircraft => "aircraft",
@@ -933,6 +975,7 @@ impl Draw {
             Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
             Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
+            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
@@ -960,6 +1003,7 @@ impl Draw {
                 | Draw::PavementDepth
                 | Draw::OpenWater
                 | Draw::Shore
+                | Draw::TerrainDepth
                 | Draw::Pavement
                 | Draw::Aircraft
                 | Draw::Sky
@@ -979,7 +1023,16 @@ impl Draw {
     /// Its fragment shader's entry point: the open water's is in a
     /// module with the terrain's.
     fn fragment_entry(self) -> &'static str {
-        if self == Draw::OpenWater { "fs_water" } else { "fs" }
+        match self {
+            Draw::OpenWater => "fs_water",
+            Draw::TerrainDepth => "fs_depth",
+            _ => "fs",
+        }
+    }
+
+    /// Its vertex shader's entry point.
+    fn vertex_entry(self) -> &'static str {
+        if self == Draw::TerrainDepth { "vs_depth" } else { "vs" }
     }
 
     /// The names defined for its shader besides those of every draw
@@ -1163,7 +1216,7 @@ const PASSES: [Pass; 29] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Buildings, Draw::PavementDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::Buildings, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1721,7 +1774,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
+        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
         Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
@@ -1952,6 +2005,8 @@ enum Quadrants {
     Land,
     Open,
     Shore,
+    /// All of them (`Draw::TerrainDepth`).
+    All,
 }
 
 /// What a draw does with its pass's depth target.
@@ -1964,6 +2019,9 @@ enum DepthUse {
     /// Drawn where it is closer than what is there, without writing
     /// its own depth.
     Tested,
+    /// Drawn where it is as near as what is there, its depth drawn
+    /// before (`Draw::TerrainDepth`), without writing it.
+    Same,
 }
 
 /// What is drawn laid over what is there by how much of the pixel it
@@ -2034,7 +2092,8 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -2054,6 +2113,7 @@ fn pipelines(
                 DepthUse::Surface => (true, CLOSER),
                 DepthUse::Behind => (false, UNTOUCHED),
                 DepthUse::Tested => (false, CLOSER),
+                DepthUse::Same => (false, wgpu::CompareFunction::Equal),
             };
             // A shadow map's surfaces are pushed back from the sun a
             // little, more where they slope away from it, so that a
@@ -2096,11 +2156,12 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
             .enumerate()
+            .filter(|&(_, &target)| !left_out(target))
             .map(|(i, &target)| {
                 Some(wgpu::ColorTargetState {
                     format: target_format(target, surface).0,
@@ -2171,7 +2232,7 @@ fn pipelines(
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Float16x4, 6 => Float16x4],
         };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
-            Draw::Terrain | Draw::OpenWater | Draw::Shore => vec![Some(terrain_layout)],
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
@@ -2191,7 +2252,7 @@ fn pipelines(
             layout: Some(layouts.of(draw)),
             vertex: wgpu::VertexState {
                 module: &module,
-                entry_point: Some("vs"),
+                entry_point: Some(draw.vertex_entry()),
                 compilation_options: Default::default(),
                 buffers: &buffers,
             },
@@ -2243,7 +2304,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool,
         .map(|desc| {
             // What a pass reads can also be copied out, for `Counting`,
             // and a colour into, for what is uploaded.
-            let read = if desc.read && desc.format.is_depth_stencil_format() {
+            let read = if desc.read && format_of(desc).is_depth_stencil_format() {
                 wgpu::TextureUsages::TEXTURE_BINDING
             } else if desc.read {
                 wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST
@@ -2261,7 +2322,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool,
                 mip_level_count: 1,
                 sample_count: samples_of(desc),
                 dimension: wgpu::TextureDimension::D2,
-                format: desc.format,
+                format: format_of(desc),
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | read,
                 view_formats: &[],
             });
@@ -4301,8 +4362,8 @@ impl Renderer {
     /// Says whether it made pipelines again, which the browser compiles
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
-        let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor;
-        let remake = tuning.coverage != self.tuning.coverage || resample || tuning.water_variant() != self.tuning.water_variant();
+        let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor || tuning.narrow != self.tuning.narrow;
+        let remake = resample || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;
         if refilter {
@@ -4323,6 +4384,7 @@ impl Renderer {
             // The scene's targets made again with the new samples.
             SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
             CLOUD_MARCH_DIVISOR.store(tuning.cloud_march_divisor, std::sync::atomic::Ordering::Relaxed);
+            SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
             let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
             old.held.iter().for_each(|held| held.texture.destroy());
             self.clouds_kept = None;
@@ -5607,6 +5669,7 @@ impl Renderer {
             .colors
             .iter()
             .enumerate()
+            .filter(|&(_, &color)| !left_out(color))
             .map(|(i, &color)| {
                 let resolve = desc.resolve.get(i).copied();
                 // With one sample (`Tuning::samples`) there is nothing to
@@ -5795,6 +5858,7 @@ impl Renderer {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view"), Quadrants::Land),
             Draw::OpenWater => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::Shore => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
+            Draw::TerrainDepth => self.draw_terrain(pass, view.expect("a view"), Quadrants::All),
             Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false),
             Draw::PavementDepth => self.draw_pavement(pass, view.expect("a view"), true),
             // An aircraft that is not drawn casts no shadow: its shadow
@@ -5901,6 +5965,7 @@ impl Renderer {
                 Quadrants::Land => !tile.water[quadrant].all,
                 Quadrants::Open => tile.water[quadrant].all,
                 Quadrants::Shore => false,
+                Quadrants::All => true,
             };
             if shores.is_none() && !(0..4).any(drawn_here) {
                 continue;
@@ -5923,6 +5988,7 @@ impl Renderer {
                     Quadrants::Land => shores.open..shores.land,
                     Quadrants::Open => 0..shores.open,
                     Quadrants::Shore => shores.land..shores.end,
+                    Quadrants::All => 0..shores.end,
                 };
                 if !range.is_empty() {
                     pass.set_index_buffer(shores.indices.slice(..), wgpu::IndexFormat::Uint32);

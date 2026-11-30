@@ -195,6 +195,8 @@ struct App {
     stepped: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
     hold_exposure: bool,
+    /// `Start::detail`.
+    detail: f64,
     exposure_held: bool,
     /// The aircraft flown is not drawn.
     hide_aircraft: bool,
@@ -667,7 +669,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         rotation: view.camera_rot.as_dquat(),
         fov_y: view.fov_y as f64,
         aspect: width as f64 / height as f64,
-        pixels: height as f64,
+        pixels: height as f64 * app.detail,
     };
     // The heightfield is made from the finest tiles loaded within its
     // coarse level's half-diagonal of where the camera was, which it may
@@ -2490,6 +2492,7 @@ async fn run() -> Result<(), JsValue> {
         still: start.still,
         stepped: start.stepped,
         hold_exposure: start.hold_exposure,
+        detail: start.detail,
         exposure_held: false,
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
@@ -2625,6 +2628,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.renderer.set_tuning(start.tuning).map_err(error)?;
     app.stepped = start.stepped;
     app.hold_exposure = start.hold_exposure;
+    app.detail = start.detail;
     app.hide_aircraft = start.hide_aircraft;
     app.pixels = start.pixels;
     app.pad_readout = start.pad;

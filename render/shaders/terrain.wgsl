@@ -90,6 +90,22 @@ fn up_at(position: vec3f) -> vec3f {
     return normalize(position + frame.up.xyz * frame.sphere.x);
 }
 
+// The terrain's depth alone (`render::gpu::Draw::TerrainDepth`): the
+// same position as `vs`, which `@invariant` keeps to the last bit.
+struct DepthOut {
+    @builtin(position) @invariant clip: vec4f,
+}
+
+@vertex
+fn vs_depth(in: VsIn) -> DepthOut {
+    return DepthOut(frame.view_proj * vec4f(in.position + tile.offset.xyz, 1.0));
+}
+
+@fragment
+fn fs_depth() -> FsOut {
+    return FsOut(vec4f(0.0), vec4f(0.0));
+}
+
 @vertex
 fn vs(in: VsIn) -> VsOut {
     let position = in.position + tile.offset.xyz;

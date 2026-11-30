@@ -32,14 +32,19 @@
 //! | `samples` | `1`: the scene drawn with one sample a pixel rather than 4 (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | 4 |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
-//! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror | waves |
+//! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror (left out of its shaders) | waves |
+//! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1` and `even` (the sky a constant) left out of its shaders | 8 |
+//! | `foam` | `off`: no whitecaps, left out of the water's shaders | on |
+//! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
+//! | `detail` | a share, as `0.25`: the terrain chosen as for a picture that share as tall, far fewer triangles at the same pixels, to time what they cost; not for looking at | 1 |
+//! | `narrow` | `colour`, `distance`, `depth`, `all`, `nodistance` (the distance target left out of the scene's pass): the scene's multisampled targets in narrower formats, to time their bytes a sample; repeatable; not for looking at | off |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
 //! | `pavement` | `off`: the airports' pavement not drawn; `flat`: shaded a flat lit colour, no surface, paint, shadows or lights; `nopaint`: its paint left out | drawn |
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
-//! | `waves` | `off`: the water's waves not read from their tiles, its statistics only | read |
+//! | `waves` | `off`: the water's waves not read from their tiles, its statistics only; `1` to `7`: only that many of its bands | read |
 //! | `shadow` | `no-hills`, `no-aircraft`, `no-landmarks` or `no-clouds`: that one of the shadows looked up left out, the others kept | all |
 //! | `mottle` | `off`: the ground's mottling not worked out, its colour plain | mottled |
 //! | `spot` | `off`: the aircraft's own lights shine on nothing | shining |
@@ -100,6 +105,10 @@ pub struct Start {
     pub turn: f64,
     /// The exposure stays where it first settles.
     pub hold_exposure: bool,
+    /// The terrain chosen as for a picture this share as tall: coarser
+    /// tiles and strides at the same pixels, to time what its triangles
+    /// cost a GPU. 1 as drawn.
+    pub detail: f64,
     /// Frames are drawn when asked for, and not otherwise.
     pub driven: bool,
     /// The aircraft flown is not drawn, nor its shadow.
@@ -172,6 +181,7 @@ impl Default for Start {
             carried: false,
             turn: 0.0,
             hold_exposure: false,
+            detail: 1.0,
             driven: false,
             hide_aircraft: false,
             buildings: true,
@@ -339,6 +349,19 @@ pub fn parse(query: &str) -> Result<Start, String> {
             // WebGPU allows 1 and 4 (a texture of 2 samples is refused).
             "samples" if ["1", "4"].contains(&value) => start.tuning.samples = value.parse().expect("a number"),
             "samples" => return Err(format!("samples={value}: 1 or 4, the counts WebGPU allows")),
+            // The scene's multisampled targets narrowed, to time their
+            // bytes a sample (`render::Tuning::narrow`): not for looking at.
+            "narrow" => {
+                start.tuning.narrow |= match value {
+                    "colour" => 1,
+                    "distance" => 2,
+                    "depth" => 4,
+                    "all" => 7,
+                    // The distance target not drawn at all.
+                    "nodistance" => 8,
+                    _ => return Err(format!("narrow={value}: colour, distance, depth, all or nodistance")),
+                }
+            }
             "a2c" => return Err(format!("a2c={value}: off")),
             "roads" if value == "far" => start.tuning.far_roads = true,
             "roads" if value == "off" => start.tuning.roads_off = true,
@@ -373,6 +396,12 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 _ => return Err(format!("mirror={value}: 8, 4, 2 or 1 samples, or even")),
             },
             "foam" if value == "off" => start.tuning.no_foam = true,
+            "prepass" if value == "on" => start.tuning.prepass = true,
+            "prepass" => return Err(format!("prepass={value}: on")),
+            "detail" => match value.parse::<f64>() {
+                Ok(share) if share > 0.0 && share <= 1.0 => start.detail = share,
+                _ => return Err(format!("detail={value}: a share above 0, at most 1")),
+            },
             "shadows" if value == "off" => start.tuning.no_shadows = true,
             "aerial" if value == "off" => start.tuning.no_aerial = true,
             "pavement" if value == "off" => start.tuning.no_pavement = true,

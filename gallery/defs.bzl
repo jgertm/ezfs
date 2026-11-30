@@ -202,8 +202,8 @@ def _picture_impl(ctx):
     args = ctx.actions.args()
     args.add("--server", server.executable)
     args.add("--renderer", renderer.name)
-    args.add("--width", WIDTH)
-    args.add("--height", HEIGHT)
+    args.add("--width", ctx.attr.width or WIDTH)
+    args.add("--height", ctx.attr.height or HEIGHT)
     for query, png, count in zip(ctx.attr.queries, pngs, counts):
         args.add("--query", query)
         args.add("--out", png)
@@ -246,6 +246,9 @@ _picture = rule(
         "pngs": attr.output_list(mandatory = True),
         "counts": attr.output_list(mandatory = True),
         "queries": attr.string_list(mandatory = True),
+        # The pictures' size, pixels: the gallery's unless given.
+        "width": attr.int(default = 0),
+        "height": attr.int(default = 0),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
@@ -287,7 +290,7 @@ clip_frames_flag = rule(
 )
 
 def _clip_impl(ctx):
-    stem = ctx.attr.scene + ".clip"
+    stem = ctx.attr.scene + (ctx.attr.stem or ".clip")
     video = ctx.actions.declare_file(stem + ".webm")
     record = ctx.actions.declare_file(stem + ".json")
     stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:])) for n in ctx.attr._frames[ClipFramesInfo].frames]
@@ -351,6 +354,9 @@ _clip = rule(
     attrs = {
         "scene": attr.string(mandatory = True),
         "query": attr.string(mandatory = True),
+        # What follows the scene's name in the files' names: `.clip`
+        # unless given.
+        "stem": attr.string(default = ""),
         "_film": attr.label(default = "//gallery:film", executable = True, cfg = "exec"),
         "_frames": attr.label(default = "//gallery:clip_frames"),
         "_sheet": attr.label(default = "//gallery:sheet", executable = True, cfg = "exec"),
@@ -456,7 +462,13 @@ _index = rule(
     },
 )
 
-def gallery(name, scenes, budget):
+# The user's canvas, pixels: the MacBook Pro's 14-inch display at its
+# native 3024 by 1964 less the browser's own bars (README, "The Mac
+# worker").
+NATIVE_WIDTH = 3024
+NATIVE_HEIGHT = 1724
+
+def gallery(name, scenes, budget, samples_compared = []):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -480,6 +492,11 @@ def gallery(name, scenes, budget):
         every record and the page.
       scenes: `scene(...)` values.
       budget: a `budget(...)` value, which every scene is held to.
+      samples_compared: names of scenes drawn at the user's canvas with
+        the scene's four samples a pixel and with one (`samples=1`), to
+        look at what multisampling buys at 220 pixels an inch:
+        `:samples_4` and `:samples_1`, `native4/<s>.png` and
+        `native1/<s>.png`; and filmed with one, `:<s>.clip1`. `manual`.
     """
 
     def draw(picture):
@@ -564,6 +581,26 @@ def gallery(name, scenes, budget):
             name = s.name + ".clip",
             scene = s.name,
             query = _clip_query(s),
+            tags = ["manual"],
+        )
+
+    compared = [s for s in scenes if s.name in samples_compared]
+    for samples in [4, 1]:
+        _picture(
+            name = "samples_%d" % samples,
+            queries = [_query(s).replace("&overdraw", "") + ("&samples=1" if samples == 1 else "") for s in compared],
+            pngs = ["native%d/%s.png" % (samples, s.name) for s in compared],
+            counts = ["native%d/%s.counts.json" % (samples, s.name) for s in compared],
+            width = NATIVE_WIDTH,
+            height = NATIVE_HEIGHT,
+            tags = ["manual"],
+        )
+    for s in compared:
+        _clip(
+            name = s.name + ".clip1",
+            scene = s.name,
+            stem = ".clip1",
+            query = _clip_query(s) + "&samples=1",
             tags = ["manual"],
         )
 
