@@ -159,6 +159,8 @@ struct App {
     drawing: Vec<InFlight>,
     /// Chooses the render scale, for a flight without `scale` set.
     scaler: Option<render::scale::Scaler>,
+    /// The survey the page steps through (`survey`), if asked for.
+    survey: Option<Survey>,
     /// When the last frame was given to the GPU, ms on the browser's
     /// clock, how many it has finished since `animate` last counted
     /// them, and whether the last call rendered one.
@@ -343,6 +345,99 @@ fn clock(window: &Window) -> f64 {
 /// The browser's clock, ms, wherever the page's code is called from.
 fn browser_now() -> f64 {
     web_sys::window().map_or(0.0, |window| clock(&window))
+}
+
+/// The steps of a survey (`survey`): a name, which telemetry labels its
+/// seconds with, and the settings it draws with (`start::parse`), each
+/// splitting off a part of a frame's time. The view is held; each step is
+/// drawn for a while and then timed for a while (`start::Start::survey`:
+/// 1.5 s and 3.5), so that each has whole seconds of telemetry of its
+/// own. `a2c=off` remakes
+/// the pipelines, which takes seconds on some machines, and goes last
+/// but one, before the plain picture again, which says how far the rest
+/// drifted.
+pub const SURVEY: [(&str, &str); 22] = [
+    ("plain", "scale=off"),
+    ("scale=0.5", "scale=0.5"),
+    ("water=flat", "scale=off&water=flat"),
+    ("waves=off", "scale=off&waves=off"),
+    ("terrain=flat", "scale=off&terrain=flat"),
+    ("terrain=off", "scale=off&terrain=off"),
+    ("roads=off", "scale=off&roads=off"),
+    ("pavement=off", "scale=off&pavement=off"),
+    ("landmarks=off", "scale=off&landmarks=off"),
+    ("buildings=hidden", "scale=off&buildings=hidden"),
+    ("decks=off", "scale=off&decks=off"),
+    ("lamps=off", "scale=off&lamps=off"),
+    ("casters=off", "scale=off&casters=off"),
+    ("shadows=off", "scale=off&shadows=off"),
+    ("aerial=off", "scale=off&aerial=off"),
+    ("glare=off", "scale=off&glare=off"),
+    ("tables=off", "scale=off&tables=off"),
+    ("meter=off", "scale=off&meter=off"),
+    ("all off", "scale=off&terrain=off&pavement=off&landmarks=off&buildings=hidden&decks=off&lamps=off&casters=off&glare=off&tables=off&meter=off"),
+    ("all off, scale=0.5", "scale=0.5&terrain=off&pavement=off&landmarks=off&buildings=hidden&decks=off&lamps=off&casters=off&glare=off&tables=off&meter=off"),
+    ("a2c=off", "scale=off&a2c=off"),
+    ("plain again", "scale=off"),
+];
+/// Where a survey is: the step drawn and since when, ms; None before the
+/// first, once the picture is complete.
+struct Survey {
+    step: Option<(usize, f64)>,
+    done: bool,
+    now: f64,
+    settle: f64,
+    span: f64,
+}
+
+impl Survey {
+    /// The step being timed now, if one is.
+    fn timing(&self) -> Option<&'static str> {
+        let (step, since) = self.step?;
+        (!self.done && self.now - since >= self.settle).then(|| SURVEY[step].0)
+    }
+}
+
+/// Moves a survey on: once the picture is complete, holds the flight and
+/// draws each step in turn, and says where it is in the panel.
+fn survey(app: &mut App, now: f64) {
+    let Some(survey) = app.survey.as_mut() else { return };
+    survey.now = now;
+    if survey.done || !app.completed {
+        return;
+    }
+    let next = match survey.step {
+        None => Some(0),
+        Some((step, since)) if now - since >= survey.settle + survey.span => Some(step + 1),
+        _ => None,
+    };
+    let Some(step) = next else { return };
+    app.flight.paused = true;
+    app.scaler = None;
+    let word = crate::element(&app.window, "telemetry");
+    if step == SURVEY.len() {
+        survey.done = true;
+        survey.step = None;
+        let _ = app.renderer.set_tuning(render::Tuning::default());
+        app.renderer.set_scale(1.0);
+        if let Some(word) = word {
+            word.set_text_content(Some("telemetry · survey done"));
+        }
+        set_body(&app.window, "data-survey", Some("done"));
+        return;
+    }
+    let (name, query) = SURVEY[step];
+    let settings = start::parse(query).expect("a survey's step is a page's settings");
+    if let Err(e) = app.renderer.set_tuning(settings.tuning) {
+        app.hud.set("status", &e);
+    }
+    app.renderer.set_scale(settings.scale.unwrap_or(1.0));
+    // Timed from when it is set, after anything it remade.
+    survey.step = Some((step, clock(&app.window)));
+    if let Some(word) = word {
+        word.set_text_content(Some(&format!("telemetry · survey {} of {}: {name}", step + 1, SURVEY.len())));
+    }
+    set_body(&app.window, "data-survey", Some(name));
 }
 
 /// A frame given to the GPU: when, how many were being drawn before it,
@@ -636,6 +731,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         mark(&app.window, "complete");
     }
     drop(cache);
+    survey(app, now);
     if pruning {
         let keep: std::collections::HashSet<TileId> = selection.used.iter().chain(&needed).copied().collect();
         let mut cache = app.terrain.borrow_mut();
@@ -898,6 +994,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
             let passes: Vec<(&str, f64)> = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
             sender.tally.frame(now, &drawn, stats.gpu_ms().map(|ms| (passes.as_slice(), ms)));
+            sender.tally.label(app.survey.as_ref().and_then(Survey::timing));
             sender.drawn = (stats.triangles(), stats.draw_calls(), stats.memory_bytes());
             let camera = sim::geodesy::from_ecef(view.camera_pos);
             sender.camera = [camera.lat.to_degrees(), camera.lon.to_degrees(), camera.height];
@@ -2105,7 +2202,11 @@ async fn run() -> Result<(), JsValue> {
     let mut renderer = renderer;
     // With `telemetry`, what the page runs on is sent first.
     let telemetry = match start.telemetry {
-        true => Some(beacon::start(&window, &build, renderer.size(), renderer.times_passes()).await),
+        true => {
+            let mut sender = beacon::start(&window, &build, renderer.size(), renderer.times_passes()).await;
+            sender.every = start.survey.map_or(beacon::EVERY, |(_, _, every)| every);
+            Some(sender)
+        }
         false => None,
     };
     if telemetry.is_some() {
@@ -2228,7 +2329,8 @@ async fn run() -> Result<(), JsValue> {
         // A flight's scale is chosen as it flies; a still picture, and a
         // page whose frames are asked for (the gallery's clips, /bench),
         // are drawn at the full size.
-        scaler: (start.scale.is_none() && !start.still && !start.driven).then(render::scale::Scaler::default),
+        scaler: (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default),
+        survey: start.survey.filter(|_| start.telemetry).map(|(settle, span, _)| Survey { step: None, done: false, now: 0.0, settle, span }),
         given: 0.0,
         finished: 0,
         rendered: false,

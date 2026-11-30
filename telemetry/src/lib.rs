@@ -253,6 +253,10 @@ pub struct Second {
     /// size the scene is drawn at (`render::scale`).
     #[serde(default = "full")]
     pub scale: f64,
+    /// The step of a survey every frame of the second timed (`survey` in
+    /// app/src/lib.rs); None where it was none, or more than one.
+    #[serde(default)]
+    pub survey: Option<String>,
     /// The page's own time for a frame rendered, ms, step by step
     /// (`render::Laps`), the mean over the frames; `total` is their sum.
     pub laps: BTreeMap<String, f64>,
@@ -371,6 +375,10 @@ pub struct Tally {
     pub elapsed: f64,
     /// Each frame's delay from its submission to its work done, ms.
     pub done: Vec<f64>,
+    /// The survey's step every frame rendered was timing, if they all
+    /// were the same one; `mixed` once two differed.
+    pub label: Option<String>,
+    pub mixed: bool,
 }
 
 impl Tally {
@@ -381,6 +389,17 @@ impl Tally {
         self.frames_drawn += drawn;
         self.held_back += u32::from(!gave);
         self.most_in_flight = self.most_in_flight.max(in_flight as u32);
+    }
+
+    /// What a frame rendered was timing of a survey (`survey` in
+    /// app/src/lib.rs): a step's name, or nothing.
+    pub fn label(&mut self, label: Option<&str>) {
+        let label = label.map(str::to_string);
+        if self.rendered.len() <= 1 {
+            self.label = label;
+        } else if self.label != label {
+            self.mixed = true;
+        }
     }
 
     /// A frame the GPU has drawn, `delay` ms after it was given.
@@ -466,6 +485,7 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         interval_ms: spread(&intervals).map(|s| Spread { median: round(s.median, 2), worst: round(s.worst, 2) }),
         submit_to_done_ms: spread(&tally.done).map(|s| Spread { median: round(s.median, 2), worst: round(s.worst, 2) }),
         scale: round(now.scale, 4),
+        survey: tally.label.clone().filter(|_| !tally.mixed),
         laps,
         gpu: (now.timestamp_query && tally.gpu_frames > 0).then(|| mean(&tally.gpu, tally.gpu_frames)),
         gpu_unmeasured: match (now.timestamp_query, tally.gpu_frames) {

@@ -26,7 +26,7 @@ use crate::App;
 const ENDPOINT: &str = "/telemetry";
 
 /// How often a second's record is sent, ms.
-const EVERY: f64 = 1000.0;
+pub const EVERY: f64 = 1000.0;
 
 /// A session of telemetry: the page's run, and what it has counted
 /// since the last record.
@@ -43,6 +43,9 @@ pub struct Sender {
     pub camera: [f64; 3],
     /// Whether the first frame has been drawn.
     pub first_frame: bool,
+    /// How often a record is sent, ms: `EVERY`, or less for a quick
+    /// survey (`start::Start::survey`).
+    pub every: f64,
 }
 
 thread_local! {
@@ -255,7 +258,7 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
         settings: window.location().search().unwrap_or_default(),
     };
     send(Body::Start(start));
-    Sender { tally: Tally::default(), last: crate::clock(window), status: String::new(), drawn: (0, 0, 0), camera: [0.0; 3], first_frame: false }
+    Sender { tally: Tally::default(), last: crate::clock(window), status: String::new(), drawn: (0, 0, 0), camera: [0.0; 3], first_frame: false, every: EVERY }
 }
 
 /// Sends a second's record if one is due at `now`, the page's clock.
@@ -266,7 +269,7 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
 /// the last.
 pub fn tick(app: &mut App, _frame: f64) {
     let Some(sender) = app.telemetry.as_ref() else { return };
-    if crate::clock(&app.window) - sender.last >= EVERY {
+    if crate::clock(&app.window) - sender.last >= sender.every {
         send_second(app);
     }
 }

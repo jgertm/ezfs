@@ -127,6 +127,18 @@ pub struct Tuning {
     pub no_landmarks: bool,
     pub no_decks: bool,
     pub no_lights: bool,
+    /// The water's waves not read from their tiles: its statistics only.
+    pub no_waves: bool,
+    /// More draws left out, to split a frame's time: the terrain, the
+    /// buildings (still loaded), the shadow maps' casters, the glare's
+    /// passes after the splat, the tables made every frame (the sky's,
+    /// the haze's, the weather map, the hills' shadows) and the meter.
+    pub no_terrain: bool,
+    pub no_buildings: bool,
+    pub no_casters: bool,
+    pub no_glare: bool,
+    pub no_tables: bool,
+    pub no_meter: bool,
 }
 
 impl Default for Tuning {
@@ -143,6 +155,13 @@ impl Default for Tuning {
             no_landmarks: false,
             no_decks: false,
             no_lights: false,
+            no_waves: false,
+            no_terrain: false,
+            no_buildings: false,
+            no_casters: false,
+            no_glare: false,
+            no_tables: false,
+            no_meter: false,
         }
     }
 }
@@ -150,7 +169,7 @@ impl Default for Tuning {
 impl Tuning {
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat]
+        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
@@ -164,6 +183,12 @@ impl Tuning {
             Draw::Landmark => self.no_landmarks,
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
+            Draw::Terrain => self.no_terrain,
+            Draw::Buildings => self.no_buildings,
+            Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
+            Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
+            Draw::SkyView | Draw::Aerial | Draw::CloudWeather | Draw::SunShadow => self.no_tables,
+            Draw::MeterCells | Draw::Meter => self.no_meter,
             _ => false,
         }
     }
@@ -3882,8 +3907,15 @@ impl Renderer {
     /// pavement.wgsl) and holds it to the geometry; or, `Black`, the
     /// paint black too, the same picture without it, to take away.
     /// Switches off what `tuning` says, to find where a GPU's time goes.
+    /// Only the buildings' cover as samples is made into the pipelines;
+    /// the rest is read as the frame is drawn, so that a page can step
+    /// through them (`survey` in app/src/lib.rs).
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<(), String> {
+        let remake = tuning.coverage != self.tuning.coverage;
         self.tuning = tuning;
+        if !remake {
+            return Ok(());
+        }
         let shaders = self.shaders.clone();
         self.set_shaders(&shaders)
     }

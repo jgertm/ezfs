@@ -415,6 +415,26 @@ browser_test(
     ],
 )
 
+# The survey (`?telemetry&survey`), end to end: every step timed and
+# labelled in the server's file.
+browser_test(
+    name = "survey_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/survey.rs",
+    ],
+    crate_root = "tests/survey.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
 # Telemetry from the page to the server, end to end: nothing posted
 # without the setting; with it, the server's file has the start, naming
 # the adapter, and seconds that agree with what the page shows.

@@ -1472,6 +1472,23 @@ it runs, about every second; the panel at the top right says
   medians and worst cases, the page's steps and the GPU's passes by
   their medians, every message); `--file` for another session.
 
+**A survey** of where a machine's frame goes: `?telemetry&survey`, once
+the picture is complete, holds the view and steps by itself through the
+settings that leave a part of the frame out (`SURVEY` in
+app/src/lib.rs: the scale at 0.5, the water flat or without its waves,
+the terrain flat or not drawn, the roads, pavement, landmarks,
+buildings, decks and lamps, the shadow maps' casters, the shadows and
+the haze looked up, the glare's passes, the tables made each frame,
+the meter, all of them together, the buildings solid, and the plain
+picture again), each drawn for 1.5 s and timed for 3.5, labelling each
+second of telemetry with its step; the panel says `survey done` when it
+has. `bazelisk run //tools/telemetry -- --survey` prints, for each
+step, the medians of its GPU frame time, against the plain picture's,
+of the delay to its work done and of its frames a second.
+`//app:survey_test` runs it (`survey=quick`: 0.3 s and 1.2 s a step, a
+record every half second)
+and holds every step to having seconds of its own.
+
 `//app:telemetry_test` opens the page on the GPU worker without the
 setting, and nothing is posted, and with it, and holds the server's
 file to what the page shows: in one task of the page it reads the panel

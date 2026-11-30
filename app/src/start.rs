@@ -26,9 +26,10 @@
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
-//! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the eight below are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
+//! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn | drawn |
+//! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in | on |
-//! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it | shaded |
+//! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror | waves |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
@@ -36,6 +37,12 @@
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
+//! | `waves` | `off`: the water's waves not read from their tiles, its statistics only | read |
+//! | `casters` | `off`: nothing drawn into the shadow maps | drawn |
+//! | `glare` | `off`: the glare's passes after the splat not drawn | drawn |
+//! | `tables` | `off`: the tables made every frame not made again: the sky's, the haze's, the weather map, the hills' shadows | made |
+//! | `meter` | `off`: the exposure not metered; it stays where it is | metered |
+//! | `survey` | present, with `telemetry`: once the picture is complete the flight is held and the page steps by itself through the settings above, `SURVEY` in lib.rs, each drawn for 1.5 s and timed for 3.5, and telemetry labels each second with the step it timed; the panel says when it is done (README, "Telemetry"). `survey=quick`: 0.3 s and 1.2, a record every half second, for a test | absent |
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.5 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always. Without it a flight's scale is chosen from the GPU's time to hold 60 frames a second, or 30 (`render::scale`); a still picture is drawn at the full size | chosen |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
@@ -106,6 +113,10 @@ pub struct Start {
     pub tuning: render::Tuning,
     /// The render scale held, or None for one chosen (`render::scale`).
     pub scale: Option<f32>,
+    /// Step through the settings that split a frame's time, once: how
+    /// long each step is drawn before it is timed, how long it is timed,
+    /// and how often telemetry sends a record meanwhile, ms.
+    pub survey: Option<(f64, f64, f64)>,
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
     /// Send the server telemetry (`beacon`).
@@ -161,6 +172,7 @@ impl Default for Start {
             paint_cover: render::PaintShown::Lit,
             tuning: render::Tuning::default(),
             scale: None,
+            survey: None,
             pad: false,
             telemetry: false,
             break_shader: None,
@@ -305,13 +317,15 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
             "buildings" if value == "none" => start.buildings = false,
+            "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "a2c" if value == "off" => start.tuning.coverage = false,
             "a2c" => return Err(format!("a2c={value}: off")),
             "roads" if value == "far" => start.tuning.far_roads = true,
             "roads" if value == "off" => start.tuning.roads_off = true,
             "roads" => return Err(format!("roads={value}: far or off")),
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
-            "terrain" => return Err(format!("terrain={value}: flat")),
+            "terrain" if value == "off" => start.tuning.no_terrain = true,
+            "terrain" => return Err(format!("terrain={value}: flat or off")),
             "scale" if value == "off" => start.scale = Some(1.0),
             "scale" => match value.parse::<f32>() {
                 Ok(scale) if (render::scale::LEAST..=1.0).contains(&scale) => start.scale = Some(scale),
@@ -325,8 +339,18 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "landmarks" if value == "off" => start.tuning.no_landmarks = true,
             "decks" if value == "off" => start.tuning.no_decks = true,
             "lamps" if value == "off" => start.tuning.no_lights = true,
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" => return Err(format!("{key}={value}: off")),
-            "buildings" => return Err(format!("buildings={value}: none")),
+            "waves" if value == "off" => start.tuning.no_waves = true,
+            "casters" if value == "off" => start.tuning.no_casters = true,
+            "glare" if value == "off" => start.tuning.no_glare = true,
+            "tables" if value == "off" => start.tuning.no_tables = true,
+            "meter" if value == "off" => start.tuning.no_meter = true,
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "waves" | "casters" | "glare" | "tables" | "meter" => {
+                return Err(format!("{key}={value}: off"));
+            }
+            "survey" if value.is_empty() => start.survey = Some((1500.0, 3500.0, 1000.0)),
+            "survey" if value == "quick" => start.survey = Some((300.0, 1200.0, 500.0)),
+            "survey" => return Err(format!("survey={value}: quick, or nothing")),
+            "buildings" => return Err(format!("buildings={value}: none or hidden")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);

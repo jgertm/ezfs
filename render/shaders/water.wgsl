@@ -384,7 +384,7 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
         // footprints long, none where they are two.
         let shortest = WAVE_LONGEST / f32(2u << b);
         let t = clamp((log2(shortest / footprint) - 1.0) * 0.5, 0.0, 1.0);
-        let w = t * t * (3.0 - 2.0 * t);
+        let w = select(t * t * (3.0 - 2.0 * t), 0.0, tuned(TUNED_WAVES_OFF));
         if w <= 0.0 {
             continue;
         }

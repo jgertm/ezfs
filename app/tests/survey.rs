@@ -1,0 +1,81 @@
+//! The survey (`?telemetry&survey`, `SURVEY` in app/src/lib.rs), end to
+//! end: the page holds the start view once its picture is complete and
+//! steps through every setting by itself, the panel says when it is
+//! done, and the server's file has whole seconds labelled with each step,
+//! each with the GPU's time and the delay to its work done.
+
+mod page;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use browser::Chrome;
+use telemetry::{Body, Record};
+
+/// The steps, as app/src/lib.rs's `SURVEY` names them.
+const STEPS: [&str; 22] = [
+    "plain",
+    "scale=0.5",
+    "water=flat",
+    "waves=off",
+    "terrain=flat",
+    "terrain=off",
+    "roads=off",
+    "pavement=off",
+    "landmarks=off",
+    "buildings=hidden",
+    "decks=off",
+    "lamps=off",
+    "casters=off",
+    "shadows=off",
+    "aerial=off",
+    "glare=off",
+    "tables=off",
+    "meter=off",
+    "all off",
+    "all off, scale=0.5",
+    "a2c=off",
+    "plain again",
+];
+
+#[test]
+fn the_survey_times_every_step() -> io::Result<()> {
+    let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("telemetry");
+    let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
+    let chrome = &mut Chrome::launch(640, 360, browser::Renderer::of_test()?)?;
+    let query = format!("telemetry&survey=quick&{}", page::DAY);
+    page::dated(&query);
+    chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
+    // 22 steps of 1.5 s, after the picture is complete.
+    chrome.wait_for("document.body?.dataset.survey === 'done'", chrome.patience() + Duration::from_secs(90))?;
+    assert_eq!(chrome.evaluate("document.getElementById('telemetry').textContent")?, "telemetry · survey done");
+    // The last records reach the server.
+    chrome.evaluate("new Promise(done => setTimeout(() => done(true), 1500))")?;
+    let mut labelled: Vec<(String, f64, Option<f64>)> = Vec::new();
+    for file in std::fs::read_dir(&dir)?.flatten() {
+        if let Ok(out) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+            std::fs::copy(file.path(), Path::new(&out).join(file.file_name()))?;
+        }
+        for line in std::fs::read_to_string(file.path())?.lines() {
+            let record = Record::from_json(line).map_err(io::Error::other)?;
+            if let Body::Second(s) = record.body {
+                if let Some(label) = s.survey {
+                    let gpu = s.gpu.as_ref().and_then(|g| g.get("frame").copied()).unwrap_or(f64::NAN);
+                    labelled.push((label, gpu, s.submit_to_done_ms.map(|d| d.median)));
+                }
+            }
+        }
+    }
+    for (label, gpu, done) in &labelled {
+        println!("{label:<22} GPU {gpu:.2} ms, submitted to done {done:?}");
+    }
+    for step in STEPS {
+        let seconds: Vec<_> = labelled.iter().filter(|(label, ..)| label == step).collect();
+        assert!(!seconds.is_empty(), "no second labelled {step}: {labelled:?}");
+        assert!(seconds.iter().all(|(_, gpu, done)| *gpu > 0.0 && done.is_some_and(|d| d > 0.0)), "{step}: {seconds:?}");
+    }
+    assert!(labelled.iter().all(|(label, ..)| STEPS.contains(&label.as_str())), "{labelled:?}");
+    Ok(())
+}

@@ -1,7 +1,8 @@
 //! Reads the telemetry the dev server kept from pages opened with
 //! `telemetry` (`telemetry::Record` has the file): the last session, or
 //! a file named, as its start and a table by second (`--last`), or as
-//! medians and worst cases (`--summary`).
+//! medians and worst cases (`--summary`), or a survey's steps
+//! (`--survey`, from a page opened with `?telemetry&survey`).
 //!
 //!     bazelisk run //tools/telemetry -- --last
 //!     bazelisk run //tools/telemetry -- --summary
@@ -23,6 +24,11 @@ struct Args {
     /// The medians and the worst of the session's seconds
     #[arg(long)]
     summary: bool,
+    /// A survey's steps (`?telemetry&survey`): for each, the medians of
+    /// its seconds' GPU frame time, delay from submission to work done,
+    /// and frames a second
+    #[arg(long)]
+    survey: bool,
     /// A session's file; by default the newest in --dir
     #[arg(long)]
     file: Option<PathBuf>,
@@ -309,6 +315,42 @@ fn summary(records: &[Record]) -> String {
     out
 }
 
+/// The median of some numbers; None for none.
+fn median(mut values: Vec<f64>) -> Option<f64> {
+    values.sort_by(f64::total_cmp);
+    let n = values.len();
+    (n > 0).then(|| if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 })
+}
+
+/// A survey's steps in the order they were timed, with the medians of
+/// their seconds, and each step's GPU time less the plain picture's.
+fn survey(records: &[Record]) -> String {
+    let mut steps: Vec<(String, Vec<&Second>)> = Vec::new();
+    for record in records {
+        let Body::Second(s) = &record.body else { continue };
+        let Some(label) = &s.survey else { continue };
+        match steps.iter_mut().find(|(name, _)| name == label) {
+            Some((_, seconds)) => seconds.push(s),
+            None => steps.push((label.clone(), vec![s])),
+        }
+    }
+    if steps.is_empty() {
+        return "no survey in this session: open the page with ?telemetry&survey\n".into();
+    }
+    let gpu = |seconds: &[&Second]| median(seconds.iter().filter_map(|s| s.gpu.as_ref()?.get("frame").copied()).collect());
+    let done = |seconds: &[&Second]| median(seconds.iter().filter_map(|s| Some(s.submit_to_done_ms?.median)).collect());
+    let fps = |seconds: &[&Second]| median(seconds.iter().map(|s| rate(s.frames_drawn, s)).collect());
+    let plain = steps.iter().find(|(name, _)| name == "plain").and_then(|(_, s)| gpu(s));
+    let show = |v: Option<f64>| v.map_or("-".into(), |v| format!("{v:.1}"));
+    let mut out = format!("{:<22} {:>4} {:>9} {:>10} {:>12} {:>6}\n", "step", "s", "gpu ms", "vs plain", "submit-done", "fps");
+    for (name, seconds) in &steps {
+        let g = gpu(seconds);
+        let less = g.zip(plain).map(|(g, p)| format!("{:+.1}", g - p)).unwrap_or("-".into());
+        let _ = writeln!(out, "{name:<22} {:>4} {:>9} {less:>10} {:>12} {:>6}", seconds.len(), show(g), show(done(seconds)), show(fps(seconds)));
+    }
+    out
+}
+
 fn main() -> Result<(), String> {
     let args = Args::parse();
     let dir = args.dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/telemetry"));
@@ -320,6 +362,10 @@ fn main() -> Result<(), String> {
     };
     let records = read(&file)?;
     println!("{}", file.display());
+    if args.survey {
+        print!("{}", survey(&records));
+        return Ok(());
+    }
     if args.last || !args.summary {
         print!("{}", table(&records));
     }
