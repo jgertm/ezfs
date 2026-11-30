@@ -14,11 +14,15 @@ use browser::Chrome;
 use telemetry::{Body, Record};
 
 /// The steps, as app/src/lib.rs's `SURVEY` names them.
-const STEPS: [&str; 32] = [
+const STEPS: [&str; 36] = [
     "plain",
     "scale=0.5",
     "water=flat",
     "waves=off",
+    "mirror=1",
+    "mirror=even",
+    "waves=4",
+    "foam=off",
     "terrain=flat",
     "terrain=off",
     "mottle=off",

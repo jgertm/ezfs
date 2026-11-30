@@ -349,7 +349,14 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 _ => return Err(format!("scale={value}: a share from {} to 1, or off", render::scale::LEAST)),
             },
             "water" if value == "flat" => start.tuning.water_flat = true,
-            "water" => return Err(format!("water={value}: flat")),
+            "water" if value == "noclouds" => start.tuning.water_no_clouds = true,
+            "water" => return Err(format!("water={value}: flat or noclouds")),
+            "mirror" if value == "even" => start.tuning.mirror_even = true,
+            "mirror" => match value.parse::<u32>() {
+                Ok(n @ (1 | 2 | 4 | 8)) => start.tuning.mirror_samples = n,
+                _ => return Err(format!("mirror={value}: 8, 4, 2 or 1 samples, or even")),
+            },
+            "foam" if value == "off" => start.tuning.no_foam = true,
             "shadows" if value == "off" => start.tuning.no_shadows = true,
             "aerial" if value == "off" => start.tuning.no_aerial = true,
             "pavement" if value == "off" => start.tuning.no_pavement = true,
@@ -360,15 +367,17 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "decks" if value == "off" => start.tuning.no_decks = true,
             "lamps" if value == "off" => start.tuning.no_lights = true,
             "waves" if value == "off" => start.tuning.no_waves = true,
+            "waves" if value.parse::<u32>().is_ok_and(|n| (1..=7).contains(&n)) => start.tuning.wave_bands = value.parse().unwrap_or(0),
             "mottle" if value == "off" => start.tuning.no_mottle = true,
             "spot" if value == "off" => start.tuning.no_spot = true,
             "casters" if value == "off" => start.tuning.no_casters = true,
             "glare" if value == "off" => start.tuning.no_glare = true,
             "tables" if value == "off" => start.tuning.no_tables = true,
             "meter" if value == "off" => start.tuning.no_meter = true,
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "waves" | "mottle" | "spot" | "casters" | "glare" | "tables" | "meter" => {
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "spot" | "casters" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
             }
+            "waves" => return Err(format!("waves={value}: off, or 1 to 7 bands")),
             "survey" if value.is_empty() => start.survey = Some((1500.0, 3500.0, 1000.0)),
             "survey" if value == "quick" || value.starts_with("quick:") => {
                 start.survey = Some((200.0, 1000.0, 250.0));

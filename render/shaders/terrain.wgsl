@@ -1,7 +1,8 @@
 // The ground: terrain tiles as meshes, coloured by height and slope until
 // there is imagery, with the roads on it and an airport's pavement and
-// its paint over those (roads.wgsl), water (water.wgsl), and the
-// shadows of the hills, of the aircraft and of the landmarks.
+// its paint over those (roads.wgsl), and the shadows of the hills, of
+// the aircraft and of the landmarks; and, drawn as the shore (`SHORE`),
+// water (water.wgsl). Open water has a draw of its own (water_pass.wgsl).
 
 struct Tile {
     // The tile's origin relative to the camera.
@@ -255,6 +256,7 @@ fn fs(in: VsOut) -> FsOut {
     // it sees.
     var unmeant = (land - on.land) / PI * city;
 
+#if SHORE
     // Water is level on average, and its waves mirror the sky, the sun
     // and the moon. Shaded only where there is some.
     let wet = smoothstep(0.35, 0.65, water);
@@ -269,6 +271,14 @@ fn fs(in: VsOut) -> FsOut {
         own *= 1.0 - wet;
         unmeant *= 1.0 - wet;
     }
+#else
+    // Land alone. Water is drawn by draws of its own: where it is all
+    // water, by its own shader (water_pass.wgsl), and the shore, part
+    // land and part water, by this one with the water's in it (`SHORE`,
+    // `Draw::Shore`). The water's shader here would hold every fragment
+    // of land to the registers it needs.
+    let surface = ground;
+#endif
 
     // Aerial perspective: the air between scatters light in and takes
     // some of the ground's out.

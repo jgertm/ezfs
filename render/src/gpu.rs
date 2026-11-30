@@ -89,7 +89,9 @@ fn defines(counting: bool) -> Vec<&'static str> {
 /// The name a draw's shader is prepared under: its own, or with the
 /// paint drawn as its cover, the pavement's variant's.
 fn prepared_name(draw: Draw, defines: &[&str]) -> String {
-    if defines.contains(&"PAINT_BLACK") {
+    if let Some(variant) = WATER_VARIANTS.iter().find(|variant| defines.contains(variant)) {
+        format!("{} {variant}", draw.name())
+    } else if defines.contains(&"PAINT_BLACK") {
         format!("{} paint black", draw.name())
     } else if defines.contains(&"PAINT_COVER") {
         format!("{} paint cover", draw.name())
@@ -98,6 +100,12 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
         draw.name().to_string()
     }
 }
+
+/// The water's shader with a part of it left out, to time what that part
+/// costs (`Tuning::water_variant`): left out of the shader, not skipped
+/// as it runs, since what a shader costs a GPU is as much the registers
+/// its longest path holds every fragment to as what a fragment does.
+pub static WATER_VARIANTS: [&str; 6] = ["WATER_FLAT", "WAVES_OFF", "MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS"];
 
 /// How the paint is drawn: as itself, or as its cover for a test
 /// (`Renderer::show_paint_cover`), or black beside that.
@@ -161,6 +169,15 @@ pub struct Tuning {
     pub no_landmark_shadow: bool,
     pub no_cloud_shadow: bool,
     pub roads_matt: bool,
+    /// The water split further: the mirror's samples of the sky (8, 4,
+    /// 2 or 1), its sky a constant in place of the table's, no
+    /// whitecaps, no clouds in the mirror, and the waves' bands read
+    /// cut to the first `wave_bands` (0 for all, up to 7).
+    pub mirror_samples: u32,
+    pub mirror_even: bool,
+    pub no_foam: bool,
+    pub water_no_clouds: bool,
+    pub wave_bands: u32,
     /// More draws left out, to split a frame's time: the terrain, the
     /// buildings (still loaded), the shadow maps' casters, the glare's
     /// passes after the splat, the tables made every frame (the sky's,
@@ -198,6 +215,11 @@ impl Default for Tuning {
             no_landmark_shadow: false,
             no_cloud_shadow: false,
             roads_matt: false,
+            mirror_samples: 8,
+            mirror_even: false,
+            no_foam: false,
+            water_no_clouds: false,
+            wave_bands: 0,
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
@@ -209,13 +231,30 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// The water's shader's variant (`WATER_VARIANTS`), if any: the first
+    /// of its parts left out.
+    fn water_variant(&self) -> Option<&'static str> {
+        [
+            (self.water_flat, "WATER_FLAT"),
+            (self.no_waves, "WAVES_OFF"),
+            (self.mirror_samples == 1, "MIRROR_ONE"),
+            (self.mirror_even, "MIRROR_EVEN"),
+            (self.no_foam, "FOAM_OFF"),
+            (self.water_no_clouds, "WATER_NO_CLOUDS"),
+        ]
+        .into_iter()
+        .find_map(|(on, name)| on.then_some(name))
+    }
+
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
         [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
-            .sum()
+            .sum::<u32>()
+            | (8 / self.mirror_samples.clamp(2, 8)).trailing_zeros() << 16
+            | self.wave_bands.min(7) << 21
     }
 
     /// Whether `draw` is left out.
@@ -225,7 +264,7 @@ impl Tuning {
             Draw::Landmark => self.no_landmarks,
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
-            Draw::Terrain => self.no_terrain,
+            Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
             Draw::Buildings => self.no_buildings,
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
@@ -700,6 +739,12 @@ enum Draw {
     /// alone, before the terrain: what it hides of the terrain is not
     /// shaded (`pavement`, `DEPTH_ONLY`).
     PavementDepth,
+    /// The terrain's triangles that are water all over, with the water's
+    /// shader alone (water_pass.wgsl); and those of the shore, part land
+    /// and part water, with the terrain's with the water's in it
+    /// (terrain.wgsl, `SHORE`). `Terrain` draws the land.
+    OpenWater,
+    Shore,
     /// An airport's pavement and paint, over the terrain: `pavement`.
     Pavement,
     Aircraft,
@@ -742,7 +787,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 36] = [
+const DRAWS: [Draw; 38] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -757,6 +802,8 @@ const DRAWS: [Draw; 36] = [
     Draw::BridgesShadow,
     Draw::PavementDepth,
     Draw::Terrain,
+    Draw::OpenWater,
+    Draw::Shore,
     Draw::Pavement,
     Draw::Aircraft,
     Draw::Sky,
@@ -802,6 +849,8 @@ impl Draw {
             Draw::LandmarkFaint => "landmark shadow, faint parts",
             Draw::BridgesShadow => "bridges shadow",
             Draw::Terrain => "terrain",
+            Draw::OpenWater => "open water",
+            Draw::Shore => "shore",
             Draw::Pavement => "pavement",
             Draw::PavementDepth => "pavement depth",
             Draw::Aircraft => "aircraft",
@@ -844,7 +893,9 @@ impl Draw {
             Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
-            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
+            Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
+            Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
@@ -870,6 +921,8 @@ impl Draw {
             self,
             Draw::Terrain
                 | Draw::PavementDepth
+                | Draw::OpenWater
+                | Draw::Shore
                 | Draw::Pavement
                 | Draw::Aircraft
                 | Draw::Sky
@@ -897,6 +950,7 @@ impl Draw {
             Draw::Bridges => &["BATCH", "DECK_PAINT"],
             Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
+            Draw::Shore => &["SHORE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
             Draw::MeterCells => &["CELLS"],
@@ -1066,7 +1120,7 @@ const PASSES: [Pass; 29] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Buildings, Draw::PavementDepth, Draw::Terrain, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::Buildings, Draw::PavementDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1620,7 +1674,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
+        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
         Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
@@ -1829,11 +1883,12 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .iter()
         .map(|&draw| (draw, false, None))
         .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None)))
-        .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p))));
-    for (draw, counted, paint) in every {
+        .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
+        .chain(WATER_VARIANTS.iter().flat_map(|variant| [Draw::OpenWater, Draw::Shore].map(|draw| (draw, false, Some(std::slice::from_ref(variant))))));
+    for (draw, counted, extra) in every {
         let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
         let mut all = defines(counted);
-        all.extend(paint.map_or(&[][..], PaintShown::defines));
+        all.extend(extra.unwrap_or(&[]));
         let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
         let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
         let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
@@ -1841,6 +1896,15 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         prepared.insert(&prepared_name(draw, &all), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters });
     }
     Ok(prepared)
+}
+
+/// Which of the terrain's triangles a draw draws: those with no water,
+/// those all water, and the shore's, part of each (`Shores`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Quadrants {
+    Land,
+    Open,
+    Shore,
 }
 
 /// What a draw does with its pass's depth target.
@@ -1910,6 +1974,9 @@ fn pipelines(
         if draw == Draw::Pavement {
             defines.extend(paint.defines());
         }
+        if matches!(draw, Draw::OpenWater | Draw::Shore) {
+            defines.extend(tuning.water_variant());
+        }
         let (mut source, cost) = source(shaders, draw, &defines)?;
         if broken == Some(draw.name()) {
             source.push_str("\nfn broken( {\n");
@@ -1920,7 +1987,9 @@ fn pipelines(
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let depth_use = match draw {
-            Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+                Some(DepthUse::Surface)
+            }
             // The pavement's surface where it covers whole pixels, before
             // the terrain, which is then shaded only where it is above it.
             Draw::PavementDepth => Some(DepthUse::Surface),
@@ -2055,7 +2124,7 @@ fn pipelines(
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Float16x4, 6 => Float16x4],
         };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
-            Draw::Terrain => vec![Some(terrain_layout)],
+            Draw::Terrain | Draw::OpenWater | Draw::Shore => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
@@ -2092,7 +2161,7 @@ fn pipelines(
             },
             fragment: (!targets.is_empty()).then(|| wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
+                entry_point: Some(if draw == Draw::OpenWater { "fs_water" } else { "fs" }),
                 compilation_options: Default::default(),
                 targets: &targets,
             }),
@@ -3192,6 +3261,27 @@ struct Tile {
     /// the normal and the fraction of water (`surface_levels`).
     surface: wgpu::Texture,
     surface_view: wgpu::TextureView,
+    /// How much of each quadrant is water (`terrain::water_of_quadrants`).
+    water: [terrain::QuadrantWater; 4],
+    /// The water's share at each vertex, for sorting the triangles of a
+    /// tile that is partly water (`terrain::split_triangles`).
+    shares: Vec<i8>,
+    /// For a tile partly water and partly land, its triangles at the
+    /// strides its quadrants were last drawn at (`TileDraw::strides`),
+    /// sorted (`Renderer::prepare_shores`).
+    shores: Option<([usize; 4], Shores)>,
+}
+
+/// The triangles of a tile that is partly water and partly land, all four
+/// quadrants', sorted (`terrain::split_triangles`): those of the open
+/// water, `..open`; those of the land, `open..land`; and the shore's,
+/// `land..`. Three draws for the whole tile: `Draw::Terrain`,
+/// `Draw::OpenWater` and `Draw::Shore`.
+struct Shores {
+    indices: wgpu::Buffer,
+    open: u32,
+    land: u32,
+    end: u32,
 }
 
 impl Tile {
@@ -3200,6 +3290,14 @@ impl Tile {
         destroy(&self.vertices);
         destroy(&self.offset);
         self.surface.destroy();
+        if let Some((_, shores)) = &self.shores {
+            destroy(&shores.indices);
+        }
+    }
+
+    /// Whether the tile is partly water and partly land.
+    fn is_shore(&self) -> bool {
+        self.water.iter().any(|q| q.some) && !self.water.iter().all(|q| q.all)
     }
 }
 
@@ -3479,6 +3577,8 @@ pub struct Renderer {
     tile_indices: Vec<(wgpu::Buffer, u32)>,
     /// The size of those buffers together, bytes.
     tile_index_bytes: u64,
+    /// The same, here, for sorting a shore's (`prepare_shores`).
+    tile_index_lists: Vec<Vec<u32>>,
     frame_buffer: wgpu::Buffer,
     /// The landmarks' shadow maps' uniform, and the cascades of the
     /// frame being drawn.
@@ -3850,9 +3950,10 @@ impl Renderer {
                     contents: bytemuck::cast_slice(&indices),
                     usage: wgpu::BufferUsages::INDEX,
                 });
-                (buffer, indices.len() as u32 / 4)
+                (buffer, indices.len() as u32 / 4, indices)
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let (tile_indices, tile_index_lists): (Vec<_>, Vec<_>) = tile_indices.into_iter().map(|(buffer, per, list)| ((buffer, per), list)).unzip();
 
         // Every pipeline made, each in error scopes of its own, and then
         // waited on in turn: the browser compiles them meanwhile, and
@@ -3949,6 +4050,7 @@ impl Renderer {
             no_surface_view,
             tile_indices,
             tile_index_bytes,
+            tile_index_lists,
             frame_buffer,
             cascades_buffer,
             cascades: None,
@@ -4147,7 +4249,7 @@ impl Renderer {
     /// Says whether it made pipelines again, which the browser compiles
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
-        let remake = tuning.coverage != self.tuning.coverage || tuning.samples != self.tuning.samples;
+        let remake = tuning.coverage != self.tuning.coverage || tuning.samples != self.tuning.samples || tuning.water_variant() != self.tuning.water_variant();
         let resample = tuning.samples != self.tuning.samples;
         self.tuning = tuning;
         if !remake {
@@ -4527,6 +4629,9 @@ impl Renderer {
                 roads: None,
                 surface,
                 surface_view,
+                water: terrain::water_of_quadrants(&mesh.vertices),
+                shares: mesh.vertices.iter().map(|v| v.normal_water[3]).collect(),
+                shores: None,
             },
         );
         if let Some(old) = old {
@@ -5092,6 +5197,7 @@ impl Renderer {
             index_bytes: self.aircraft.index_bytes
                 + self.pavement.values().flat_map(|(_, chunks)| chunks).map(|c| c.indices.size()).sum::<u64>()
                 + self.tile_index_bytes
+                + self.tiles.values().filter_map(|tile| tile.shores.as_ref()).map(|(_, shores)| shores.indices.size()).sum::<u64>()
                 + self.landmark_arena.indices.size()
                 + self.caster_batches.iter().flatten().filter_map(|b| b.packed.as_ref()).map(wgpu::Buffer::size).sum::<u64>()
                 + self.bridges.indices.size()
@@ -5116,6 +5222,7 @@ impl Renderer {
         };
         laps.lap("render: surface");
         self.bind_roads(&view.terrain);
+        self.prepare_shores(&view.terrain);
         self.bind_pavement_roads(&view.pavement);
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
         laps.lap("render: bridges");
@@ -5618,7 +5725,9 @@ impl Renderer {
         pass.set_pipeline(pipelines.of(draw));
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         match draw {
-            Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
+            Draw::Terrain => self.draw_terrain(pass, view.expect("a view"), Quadrants::Land),
+            Draw::OpenWater => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
+            Draw::Shore => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
             Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false),
             Draw::PavementDepth => self.draw_pavement(pass, view.expect("a view"), true),
             // An aircraft that is not drawn casts no shadow: its shadow
@@ -5679,12 +5788,56 @@ impl Renderer {
         }
     }
 
-    fn draw_terrain(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
+    /// Sorts the triangles of the tiles drawn that are partly water, at
+    /// the strides their quadrants are drawn at, where they were last
+    /// sorted at others (`Shores`).
+    fn prepare_shores(&mut self, terrain: &[crate::TileDraw]) {
+        for draw in terrain {
+            let Some(tile) = self.tiles.get_mut(&draw.key) else {
+                continue;
+            };
+            if !tile.is_shore() || tile.shores.as_ref().is_some_and(|(strides, _)| *strides == draw.strides) {
+                continue;
+            }
+            let mut triangles = Vec::new();
+            for (quadrant, stride) in draw.strides.iter().enumerate() {
+                let Some(n) = STRIDES.iter().position(|s| s == stride) else {
+                    continue;
+                };
+                let all = &self.tile_index_lists[n];
+                let per = all.len() / 4;
+                triangles.extend_from_slice(&all[quadrant * per..(quadrant + 1) * per]);
+            }
+            let split = terrain::split_triangles(&triangles, &tile.shares);
+            let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("shore indices"),
+                contents: bytemuck::cast_slice(&split.indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            let shores = Shores { indices, open: split.open, land: split.land, end: split.indices.len() as u32 };
+            if let Some((_, old)) = tile.shores.replace((draw.strides, shores)) {
+                destroy(&old.indices);
+            }
+        }
+    }
+
+    /// The quadrants of the terrain's tiles of one kind (`Quadrants`).
+    fn draw_terrain(&self, pass: &mut wgpu::RenderPass, view: &View, kind: Quadrants) -> Drawn {
         let mut drawn = Drawn::default();
         for draw in &view.terrain {
             let Some(tile) = self.tiles.get(&draw.key) else {
                 continue;
             };
+            // A tile partly water: its triangles sorted, three draws.
+            let shores = tile.shores.as_ref().filter(|(strides, _)| *strides == draw.strides).map(|(_, shores)| shores);
+            let drawn_here = |quadrant: usize| match kind {
+                Quadrants::Land => !tile.water[quadrant].all,
+                Quadrants::Open => tile.water[quadrant].all,
+                Quadrants::Shore => false,
+            };
+            if shores.is_none() && !(0..4).any(drawn_here) {
+                continue;
+            }
             // The roads the bind group has, which are the draw's unless
             // their table has gone since.
             let roads = draw.roads.filter(|roads| tile.roads == Some(roads.key));
@@ -5696,10 +5849,29 @@ impl Renderer {
             self.queue.write_buffer(&tile.offset, 0, bytemuck::bytes_of(&uniform));
             pass.set_bind_group(1, &tile.bind_group, &[]);
             pass.set_vertex_buffer(0, tile.vertices.slice(..));
+            if let Some(shores) = shores {
+                // The land's triangles as land, the open water's as
+                // water, the shore's as both.
+                let range = match kind {
+                    Quadrants::Land => shores.open..shores.land,
+                    Quadrants::Open => 0..shores.open,
+                    Quadrants::Shore => shores.land..shores.end,
+                };
+                if !range.is_empty() {
+                    pass.set_index_buffer(shores.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    drawn.triangles += (range.end - range.start) as u64 / 3;
+                    pass.draw_indexed(range, 0, 0..1);
+                    drawn.draw_calls += 1;
+                }
+                continue;
+            }
             for (quadrant, stride) in draw.strides.iter().enumerate() {
                 let Some(n) = STRIDES.iter().position(|s| s == stride) else {
                     continue;
                 };
+                if !drawn_here(quadrant) {
+                    continue;
+                }
                 let (indices, per_quadrant) = &self.tile_indices[n];
                 let start = quadrant as u32 * per_quadrant;
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -6001,7 +6173,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 34] = [
+        let files: [(&str, &str); 35] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
@@ -6017,6 +6189,7 @@ mod tests {
             ("waves", include_str!("../shaders/waves.wgsl")),
             ("water", include_str!("../shaders/water.wgsl")),
             ("water_sky", include_str!("../shaders/water_sky.wgsl")),
+            ("water_pass", include_str!("../shaders/water_pass.wgsl")),
             ("water_reflectance", include_str!("../shaders/water_reflectance.wgsl")),
             ("sky_view", include_str!("../shaders/sky_view.wgsl")),
             ("aerial_perspective", include_str!("../shaders/aerial_perspective.wgsl")),
@@ -6146,7 +6319,7 @@ mod tests {
 
     #[test]
     fn the_uniforms_are_the_size_wgsl_makes_them() {
-        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Terrain, &[]).unwrap().0).unwrap();
+        let module = naga::front::wgsl::parse_str(&source(&shaders(), Draw::Shore, &[]).unwrap().0).unwrap();
         let size = |name: &str| {
             let (_, ty) = module.types.iter().find(|(_, ty)| ty.name.as_deref() == Some(name)).expect(name);
             match ty.inner {

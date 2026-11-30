@@ -273,7 +273,16 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
     let moonlit = dot(sun, up) < 0.0;
     var mirrored = vec3f(0.0);
     var total = 0.0;
+    // Fewer of the nodes, to time them (`Tuning::mirror_samples`).
+#if MIRROR_ONE
+    for (var k = 0u; k < 1u; k++) {
+#else
+    let skip = (1u << tuned_field(TUNED_MIRROR_SAMPLES, 2u)) - 1u;
     for (var k = 0u; k < 8u; k++) {
+        if (k & skip) != 0u {
+            continue;
+        }
+#endif
         let t = nodes[k / 2u] * sigma_t;
         let across = select(water.surface.z, water.surface.w, (k & 1u) == 1u);
         let p = cov / var_t * t + across * sigma_q;
@@ -287,6 +296,12 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
             let r_level = level_of(r, up);
             let through = transmittance_to_top(height, r_z);
             let x = 1.0 / sqrt(max(1.0 - 0.96 * (1.0 - r_z * r_z), 0.04));
+#if MIRROR_EVEN
+            // The sky a constant (`Tuning::mirror_even`).
+            mirrored += weight * frame.sun_light.xyz * 1e-5;
+            total += weight;
+            continue;
+#endif
             var sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, sky_within(r_z, dot(r_level, sun_level)))
                 + frame.night.xyz * (x * through / max(zenith, vec3f(1e-6)) + 1.0 - through);
             // By day the moon's sky is under a hundred-thousandth of the
@@ -302,7 +317,11 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
     // Under clouds, as much of the sky as they cover is their base, as
     // bright as the light they let through over π: a mirror of the
     // layers above the water taken as even, not of the clouds' shapes.
+#if WATER_NO_CLOUDS
+    if false {
+#else
     if cloud_any() {
+#endif
         let cover = cloud_light(position, height, max(dot(sun, up), 0.0), true).cover;
         mirror = mix(mirror, light.sky / PI, cover);
     }
@@ -374,6 +393,7 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
     out.elevation_variance = outside;
 
     let base = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, p / WAVE_ORIGIN_CELL);
+    let bands = select(WAVE_BANDS, tuned_field(TUNED_WAVE_BANDS, 3u), tuned_field(TUNED_WAVE_BANDS, 3u) != 0u);
     for (var b = 0u; b < WAVE_BANDS; b++) {
         let i0 = 2u * (row * WAVE_BANDS + b);
         let i1 = i0 + 2u * WAVE_BANDS;
@@ -384,8 +404,12 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
         // footprints long, none where they are two.
         let shortest = WAVE_LONGEST / f32(2u << b);
         let t = clamp((log2(shortest / footprint) - 1.0) * 0.5, 0.0, 1.0);
-        let w = select(t * t * (3.0 - 2.0 * t), 0.0, tuned(TUNED_WAVES_OFF));
-        if w <= 0.0 {
+#if WAVES_OFF
+        let w = 0.0;
+#else
+        let w = t * t * (3.0 - 2.0 * t);
+#endif
+        if w <= 0.0 || b >= bands {
             continue;
         }
         let drawn = wave_band(base, b, wu, wc, band);
@@ -460,6 +484,9 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
     // (waves::foam).
     let threshold = waves.misc.y * sqrt(drawn.elevation_variance);
     let unresolved = max(drawn.elevation_variance - drawn.drawn_elevation, 1e-8);
+#if FOAM_OFF
+    return water;
+#endif
     let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
     let mu_s = max(dot(frame.sun_dir.xyz, nrm), 0.0);
     let mu_m = max(dot(frame.moon_dir.xyz, nrm), 0.0);

@@ -265,9 +265,20 @@ const TUNED_NO_AIRCRAFT_SHADOW = 12u;
 const TUNED_NO_LANDMARK_SHADOW = 13u;
 const TUNED_NO_CLOUD_SHADOW = 14u;
 const TUNED_ROADS_MATT = 15u;
+// The water split further: two bits for the mirror's samples (8, 4 or
+// 2), and three for how many of the waves' bands are read (all if
+// none). What else of it is left out is left out of its shader
+// (`render::gpu::WATER_VARIANTS`).
+const TUNED_MIRROR_SAMPLES = 16u;
+const TUNED_WAVE_BANDS = 21u;
 
 fn tuned(bit: u32) -> bool {
     return (u32(frame.viewport.w) & (1u << bit)) != 0u;
+}
+
+// A field of `width` bits of the tuning from `bit`.
+fn tuned_field(bit: u32, width: u32) -> u32 {
+    return (u32(frame.viewport.w) >> bit) & ((1u << width) - 1u);
 }
 
 fn terrain_shadow(p: vec3f, above: f32) -> f32 {

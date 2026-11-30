@@ -60,6 +60,108 @@ pub fn skirt_vertex(edge: usize, n: usize) -> usize {
     GRID * GRID + edge * GRID + n
 }
 
+/// Where vertex `index` is on the tile's grid, column and row: a skirt's
+/// is the edge's it hangs under (terrain.wgsl's `grid_of`).
+pub fn grid_of(index: usize) -> (usize, usize) {
+    if index < GRID * GRID {
+        return (index % GRID, index / GRID);
+    }
+    let (edge, n) = ((index - GRID * GRID) / GRID, (index - GRID * GRID) % GRID);
+    let (last, middle) = (GRID - 1, (GRID - 1) / 2);
+    match edge {
+        0 => (n, 0),
+        1 => (n, last),
+        2 => (0, n),
+        3 => (last, n),
+        4 => (n, middle),
+        _ => (middle, n),
+    }
+}
+
+/// The water's shares of a vertex, as the vertex holds them, out of 127,
+/// above which its fragments have some water, and at and above which
+/// they are all water (`smoothstep(0.35, 0.65, water)` in
+/// terrain.wgsl).
+const WET_FROM: f32 = 0.35 * 127.0;
+const WET_ALL: f32 = 0.65 * 127.0;
+
+/// How much of a quadrant of a tile is water: some of its fragments,
+/// and all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuadrantWater {
+    pub some: bool,
+    pub all: bool,
+}
+
+/// How much water each quadrant of a tile (south-west, south-east,
+/// north-west, north-east, as `indices` draws them) has, from the
+/// vertices of the finest triangles it is drawn with: one with water on
+/// it, and so fragments with some; and none without all of it. A
+/// quadrant that is all water is drawn as water alone, one that is
+/// partly water has its triangles sorted (`split_triangles`).
+pub fn water_of_quadrants(vertices: &[TerrainVertex]) -> [QuadrantWater; 4] {
+    let middle = (GRID - 1) / 2;
+    let mut water = [QuadrantWater { some: false, all: true }; 4];
+    for (index, vertex) in vertices.iter().enumerate() {
+        let share = f32::from(vertex.normal_water[3]);
+        let (i, j) = grid_of(index);
+        for (quadrant, (east, north)) in [(false, false), (true, false), (false, true), (true, true)].into_iter().enumerate() {
+            let across = if east { i >= middle } else { i <= middle };
+            let up = if north { j >= middle } else { j <= middle };
+            if across && up {
+                water[quadrant].some |= share > WET_FROM;
+                water[quadrant].all &= share >= WET_ALL;
+            }
+        }
+    }
+    water
+}
+
+/// A tile's triangles where it is partly water, sorted by how much:
+/// those all water (`indices[..open]`), those with none
+/// (`indices[open..land]`), and the shore's, part of each
+/// (`indices[land..]`): each drawn with a shader of its own, so that land
+/// and open water are not held to the registers of the shore's, which
+/// has both (render::gpu, `Shores`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplitTriangles {
+    pub indices: Vec<u32>,
+    pub open: u32,
+    pub land: u32,
+}
+
+/// Sorts `triangles` (indices, three a triangle) by the water at the
+/// tile's samples, `shares` (`TerrainVertex::normal_water[3]` of each
+/// vertex), about them. The terrain's fragment reads the water from the
+/// tile's samples, mipmapped (terrain.wgsl, `tile_surface`), not from
+/// the triangle's vertices: a triangle is all water where every sample
+/// within its own width of it, around it, has all of it, and has none
+/// where none of those has any. A triangle is drawn about a pixel wide,
+/// so the level a fragment reads is no coarser than that.
+pub fn split_triangles(triangles: &[u32], shares: &[i8]) -> SplitTriangles {
+    let (mut open, mut land, mut shore) = (Vec::new(), Vec::new(), Vec::new());
+    for triangle in triangles.chunks_exact(3) {
+        let at: Vec<(usize, usize)> = triangle.iter().map(|&v| grid_of(v as usize)).collect();
+        let (i0, i1) = (at.iter().map(|a| a.0).min().unwrap_or(0), at.iter().map(|a| a.0).max().unwrap_or(0));
+        let (j0, j1) = (at.iter().map(|a| a.1).min().unwrap_or(0), at.iter().map(|a| a.1).max().unwrap_or(0));
+        let width = (i1 - i0).max(j1 - j0).max(1);
+        let (mut all, mut none) = (true, true);
+        for j in j0.saturating_sub(width)..=(j1 + width).min(GRID - 1) {
+            for i in i0.saturating_sub(width)..=(i1 + width).min(GRID - 1) {
+                let share = f32::from(shares[grid_vertex(i, j)]);
+                all &= share >= WET_ALL;
+                none &= share <= WET_FROM;
+            }
+        }
+        let into = if all { &mut open } else if none { &mut land } else { &mut shore };
+        into.extend_from_slice(triangle);
+    }
+    let (open_end, land_end) = (open.len() as u32, (open.len() + land.len()) as u32);
+    open.extend(land);
+    open.extend(shore);
+    SplitTriangles { indices: open, open: open_end, land: land_end }
+}
+
 /// Indices for drawing a tile at `stride`: its four quadrants one after
 /// another, south-west, south-east, north-west, north-east, each the same
 /// length and each with a skirt along all four of its edges. Quadrants
@@ -135,6 +237,114 @@ mod tests {
                 let v = grid_vertex(corner.0, corner.1) as u32;
                 assert!(indices.contains(&v), "stride {stride} misses corner {corner:?}");
             }
+        }
+    }
+
+    /// A quadrant's triangles sorted by their water: each where its
+    /// vertices put it, and every one of them once.
+    #[test]
+    fn a_quadrants_triangles_are_sorted_by_their_water() {
+        let mut shares = vec![0i8; VERTICES];
+        // Water east of column 100, a shore across columns 98 to 102.
+        for index in 0..VERTICES {
+            let (i, _) = grid_of(index);
+            let share = ((i as f32 - 98.0) / 4.0).clamp(0.0, 1.0);
+            shares[index] = TerrainVertex::new([0.0; 3], [0.0, 0.0, 1.0], share, 0.0).normal_water[3];
+        }
+        for stride in STRIDES {
+            let all = indices(stride);
+            let per = all.len() / 4;
+            let quadrant = &all[..per];
+            let split = split_triangles(quadrant, &shares);
+            let (open, land) = (split.open as usize, split.land as usize);
+            // All water from column 101 on, none to column 99: a triangle
+            // is held to the samples a triangle's width about it.
+            let columns = |t: &[u32]| {
+                let i: Vec<usize> = t.iter().map(|&v| grid_of(v as usize).0).collect();
+                let (lo, hi) = (*i.iter().min().unwrap(), *i.iter().max().unwrap());
+                let j: Vec<usize> = t.iter().map(|&v| grid_of(v as usize).1).collect();
+                let width = (hi - lo).max(j.iter().max().unwrap() - j.iter().min().unwrap()).max(1);
+                (lo.saturating_sub(width), hi + width)
+            };
+            for t in split.indices[..open].chunks_exact(3) {
+                assert!(columns(t).0 >= 101, "{t:?} at {:?}", columns(t));
+            }
+            for t in split.indices[open..land].chunks_exact(3) {
+                assert!(columns(t).1 <= 99, "{t:?} at {:?}", columns(t));
+            }
+            for t in split.indices[land..].chunks_exact(3) {
+                let (lo, hi) = columns(t);
+                assert!(hi >= 100 && lo <= 100, "{t:?} at {:?}", (lo, hi));
+            }
+            // Coarse triangles reach the shore from further off: at
+            // stride 32 none in the quadrant is a width from it.
+            assert!((open > 0 || stride > 8) && land > open && split.indices.len() > land, "stride {stride}: {open} {land} {}", split.indices.len());
+            let sorted = |t: &[u32]| {
+                let mut t: Vec<[u32; 3]> = t.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+                t.sort();
+                t
+            };
+            assert_eq!(sorted(&split.indices), sorted(quadrant));
+        }
+    }
+
+    /// A quadrant is all water when every vertex it draws has all of it,
+    /// at the share at and above which a fragment is all water.
+    #[test]
+    fn a_quadrant_is_all_water_when_every_vertex_is() {
+        let at = |share: f32| TerrainVertex::new([0.0; 3], [0.0, 0.0, 1.0], share, 0.0);
+        let mut vertices = vec![at(0.65); VERTICES];
+        assert!(water_of_quadrants(&vertices).iter().all(|q| q.some && q.all));
+        // One vertex short of it, on the middle row: the two quadrants
+        // that share it are not.
+        let middle = (GRID - 1) / 2;
+        vertices[grid_vertex(10, middle)] = at(0.64);
+        let all = water_of_quadrants(&vertices).map(|q| q.all);
+        assert_eq!(all, [false, true, false, true]);
+        // A skirt's vertex counts as the edge's it hangs under.
+        vertices[grid_vertex(10, middle)] = at(0.65);
+        vertices[skirt_vertex(3, 200)] = at(0.0);
+        assert_eq!(water_of_quadrants(&vertices).map(|q| q.all), [true, true, true, false]);
+    }
+
+    /// A quadrant that draws a vertex with water on it, at any stride,
+    /// is drawn as water; and at every vertex, a quadrant is so where
+    /// its finest triangles reach it and not elsewhere.
+    #[test]
+    fn the_quadrants_with_water_are_those_that_draw_it() {
+        let quadrant = |indices: &[u32], q: usize| {
+            let per = indices.len() / 4;
+            let mut used = vec![false; VERTICES];
+            for &v in &indices[q * per..(q + 1) * per] {
+                used[v as usize] = true;
+            }
+            used
+        };
+        let finest = indices(1);
+        let used: Vec<Vec<bool>> = (0..4).map(|q| quadrant(&finest, q)).collect();
+        let coarser: Vec<Vec<Vec<bool>>> = STRIDES[1..].iter().map(|&stride| (0..4).map(|q| quadrant(&indices(stride), q)).collect()).collect();
+        let dry = TerrainVertex::new([0.0; 3], [0.0, 0.0, 1.0], 0.0, 0.0);
+        let mut vertices = vec![dry; VERTICES];
+        let some = |vertices: &[TerrainVertex]| water_of_quadrants(vertices).map(|q| q.some);
+        assert_eq!(some(&vertices), [false; 4]);
+        assert!(water_of_quadrants(&vertices).iter().all(|q| !q.all));
+        // Every grid vertex near the quadrants' edges and a lattice of
+        // the rest, and every skirt's.
+        let middle = (GRID - 1) / 2;
+        let near = |i: usize| i <= 1 || i + 2 >= GRID || i.abs_diff(middle) <= 1 || i % 37 == 0;
+        for index in (0..VERTICES).filter(|&v| v >= GRID * GRID || near(v % GRID) && near(v / GRID)) {
+            vertices[index] = TerrainVertex::new([0.0; 3], [0.0, 0.0, 1.0], 0.36, 0.0);
+            let wet = some(&vertices);
+            for q in 0..4 {
+                assert_eq!(wet[q], used[q][index], "vertex {index}, quadrant {q}");
+                for stride in &coarser {
+                    assert!(wet[q] || !stride[q][index], "vertex {index}, quadrant {q}");
+                }
+            }
+            // Water at the share below which a fragment has none is none.
+            vertices[index] = TerrainVertex::new([0.0; 3], [0.0, 0.0, 1.0], 0.35, 0.0);
+            assert_eq!(some(&vertices), [false; 4], "vertex {index}");
+            vertices[index] = dry;
         }
     }
 }

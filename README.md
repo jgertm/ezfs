@@ -1733,7 +1733,8 @@ it runs, about every second; the panel at the top right says
 the picture is complete, holds the view and steps by itself through the
 settings that leave a part of the frame out (`SURVEY` in
 app/src/lib.rs: the scale at 0.5, the water flat or without its waves,
-the terrain flat or not drawn, the ground's mottling and the
+its mirror of the sky with one sample or with the sky a constant, its
+four longest bands of waves alone, no whitecaps, the terrain flat or not drawn, the ground's mottling and the
 aircraft's lights on it, the roads' segments, their own shading or all
 of them, each of the four shadows looked up, the
 pavement, landmarks,
@@ -2200,6 +2201,25 @@ they are free to change, and have not been yet.
     et al. (2001) have it.
   - `//app:water_test` holds the drawn sea to the drawn sky it mirrors,
     integrated over the slopes by brute force, in a calm and in 20 kt.
+  - *Its own draws.* A tile's triangles are drawn by three shaders:
+    land with the land's alone, open water (every vertex all water)
+    with the water's alone (`render/shaders/water_pass.wgsl`), and the
+    shore's, part of each, with the terrain's with the water's in it
+    (terrain.wgsl, `SHORE`). A tile that is partly water has its
+    triangles sorted into the three when it is first drawn at the
+    strides of its quadrants (`terrain::split_triangles`, `Shores` in
+    render/src/gpu.rs): three draws a tile, no triangle drawn twice. A
+    GPU gives every fragment of a shader the registers its longest path
+    needs; with the water's code in the terrain's shader every fragment
+    of land and sea paid for it, whatever it drew. On 2026-11-30, on the
+    M1 Pro at 3024 by 1724, the open Pacific (`pacific-windy`) took
+    275 ms a frame so and 34 ms drawn this way; switching the water to a
+    flat colour at run time had saved nothing. The water's parts can be
+    timed apart, each left out of its shaders (`WATER_VARIANTS`):
+    `water=flat`, `waves=off`, `mirror=1` (one of its eight samples of
+    the sky), `mirror=even` (the sky a constant), `foam=off`,
+    `water=noclouds`; and at run time `mirror=4` or `2`, and `waves=1`
+    to `7` of its bands.
 - **Clouds** (`render/shaders/clouds.wgsl`, `cloud_weather.wgsl`,
   `cloud_march.wgsl`, `cloud_resolve.wgsl`, `composite.wgsl`; World,
   "Clouds"). The clouds are a field of cloud water, the `clouds`
