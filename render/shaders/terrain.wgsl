@@ -43,7 +43,10 @@ struct VsIn {
 }
 
 struct VsOut {
-    @builtin(position) clip: vec4f,
+    // The same in the land's, the open water's and the shore's draws
+    // (`Draw::OpenWater`, `Draw::Shore`), whose triangles meet at shared
+    // edges: no pinholes between them.
+    @builtin(position) @invariant clip: vec4f,
     // Relative to the camera.
     @location(0) position: vec3f,
     @location(2) height: f32,
