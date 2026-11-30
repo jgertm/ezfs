@@ -12,7 +12,7 @@
   "memory_mib": 285,
   "bytes_written": 157872648,
   "overdraw": 1.179,
-  "fragment_operations": 4282930995,
+  "fragment_operations": 4309690573,
   "shadow_triangles": 44005,
   "shadow_draw_calls": 11,
   "passes": [
@@ -272,10 +272,10 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 2338,
+      "operations": 2347,
       "texture_reads": 14,
       "coverage": 0.134,
-      "work": 2189.0,
+      "work": 2206.0,
       "triangles": 69288
     },
     {
@@ -288,39 +288,47 @@
       "triangles": 2805
     },
     {
+      "name": "terrain depth",
+      "pass": "scene",
+      "operations": 0,
+      "texture_reads": 0,
+      "coverage": 0.0,
+      "work": 0.0
+    },
+    {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2822,
+      "operations": 2842,
       "texture_reads": 15,
       "coverage": 0.728,
-      "work": 4873.0,
+      "work": 4909.0,
       "triangles": 191014
     },
     {
       "name": "open water",
       "pass": "scene",
-      "operations": 1707,
-      "texture_reads": 27,
+      "operations": 1733,
+      "texture_reads": 23,
       "coverage": 0.0,
-      "work": 6510.0,
+      "work": 5092.0,
       "triangles": 2098
     },
     {
       "name": "shore",
       "pass": "scene",
-      "operations": 4113,
-      "texture_reads": 31,
+      "operations": 4160,
+      "texture_reads": 27,
       "coverage": 0.015,
-      "work": 3994.0,
+      "work": 3953.0,
       "triangles": 9000
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3079,
+      "operations": 3089,
       "texture_reads": 12,
       "coverage": 0.009,
-      "work": 2826.0,
+      "work": 2844.0,
       "triangles": 7102
     },
     {
@@ -343,19 +351,19 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 2035,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.053,
-      "work": 2099.0,
+      "work": 2116.0,
       "triangles": 7863
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 2343,
+      "operations": 2352,
       "texture_reads": 14,
       "coverage": 0.006,
-      "work": 2132.0,
+      "work": 2149.0,
       "triangles": 164280
     },
     {
@@ -406,7 +414,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 2.75,
-      "screen_gpu_ms": 4.75,
+      "screen_gpu_ms": 4.76,
       "screen": [
         1920,
         1080
@@ -416,8 +424,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.75,
-      "screen_gpu_ms": 4.75,
+      "gpu_ms": 2.76,
+      "screen_gpu_ms": 4.76,
       "screen": [
         1920,
         1080
