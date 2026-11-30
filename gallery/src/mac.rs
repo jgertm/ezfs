@@ -105,6 +105,10 @@ enum What {
         /// Where to look closer: x,y,width,height in the pictures' pixels.
         #[arg(long, value_parser = crop_of)]
         crop: Vec<[u32; 4]>,
+        /// Also this many crops of `AUTO_CROP`, apart, where most pixels
+        /// differ.
+        #[arg(long, default_value_t = 0)]
+        auto: usize,
         /// The sheet's file.
         #[arg(long)]
         out: PathBuf,
@@ -409,12 +413,60 @@ fn differing(a: &Rgb, b: &Rgb, levels: u8) -> usize {
 /// rounding of two ways of drawing the same surface.
 const DIFFER_LEVELS: u8 = 8;
 
+/// The size of a crop `sheet --auto` chooses: at twice the size, two
+/// side by side fit a wide screen.
+const AUTO_CROP: [u32; 2] = [600, 400];
+
+/// `n` windows of `AUTO_CROP`, not overlapping, each where the most
+/// pixels of two pictures differ, most first; on a grid of 50 pixels.
+fn busiest(a: &Rgb, b: &Rgb, n: usize) -> Vec<[u32; 4]> {
+    const CELL: u32 = 50;
+    let (cols, rows) = (a.width / CELL, a.height / CELL);
+    let mut cells = vec![0u32; (cols * rows) as usize];
+    for y in 0..rows * CELL {
+        for x in 0..cols * CELL {
+            let (p, q) = (a.at(x, y), b.at(x, y));
+            if p.iter().zip(q.iter()).any(|(s, t)| s.abs_diff(*t) > DIFFER_LEVELS) {
+                cells[((y / CELL) * cols + x / CELL) as usize] += 1;
+            }
+        }
+    }
+    let (w, h) = (AUTO_CROP[0] / CELL, AUTO_CROP[1] / CELL);
+    let mut chosen: Vec<[u32; 4]> = Vec::new();
+    for _ in 0..n {
+        let mut best: Option<(u32, [u32; 4])> = None;
+        for r in 0..=rows.saturating_sub(h) {
+            for c in 0..=cols.saturating_sub(w) {
+                let window = [c * CELL, r * CELL, AUTO_CROP[0], AUTO_CROP[1]];
+                let apart = chosen.iter().all(|o| window[0] + window[2] <= o[0] || o[0] + o[2] <= window[0] || window[1] + window[3] <= o[1] || o[1] + o[3] <= window[1]);
+                if !apart {
+                    continue;
+                }
+                let sum: u32 = (r..r + h).flat_map(|rr| (c..c + w).map(move |cc| (rr, cc))).map(|(rr, cc)| cells[(rr * cols + cc) as usize]).sum();
+                if best.is_none_or(|(s, _)| sum > s) {
+                    best = Some((sum, window));
+                }
+            }
+        }
+        match best {
+            Some((sum, window)) if sum > 0 => chosen.push(window),
+            _ => break,
+        }
+    }
+    chosen
+}
+
 /// The contact sheet `sheet` writes.
-fn sheet(left: &Path, right: &Path, crops: &[[u32; 4]], out: &Path) -> io::Result<()> {
+fn sheet(left: &Path, right: &Path, crops: &[[u32; 4]], auto: usize, out: &Path) -> io::Result<()> {
     let (a, b) = (Rgb::read(left)?, Rgb::read(right)?);
     if (a.width, a.height) != (b.width, b.height) {
         return Err(io::Error::other(format!("{}x{} beside {}x{}", a.width, a.height, b.width, b.height)));
     }
+    let chosen = busiest(&a, &b, auto);
+    for c in &chosen {
+        println!("crop where they differ most: {},{},{},{}", c[0], c[1], c[2], c[3]);
+    }
+    let crops: Vec<[u32; 4]> = crops.iter().copied().chain(chosen).collect();
     const GAP: u32 = 16;
     let (sa, sb) = (a.smaller(4), b.smaller(4));
     let cuts: Vec<(Rgb, Rgb)> = crops.iter().map(|&c| Ok((a.cut(c, 2)?, b.cut(c, 2)?))).collect::<io::Result<_>>()?;
@@ -811,8 +863,8 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> io::Result<()> {
     let cli = Cli::parse();
-    if let What::Sheet { left, right, crop, out } = &cli.what {
-        return sheet(left, right, crop, out);
+    if let What::Sheet { left, right, crop, auto, out } = &cli.what {
+        return sheet(left, right, crop, *auto, out);
     }
     let workspace = workspace()?;
     let (package, test) = test(&cli.what);

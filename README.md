@@ -1139,7 +1139,8 @@ each cut as `-crop.png`. A board view or a gallery scene by name. `--
 sheet <left.png> <right.png> --crop x,y,w,h... --out <sheet.png>` lays
 two of them side by side here, whole at a quarter the size and each
 crop at twice it, pixel for pixel, and counts the pixels that differ by
-more than 8 levels.
+more than 8 levels; `--auto <n>` adds the n crops of 600 by 400 where
+most differ.
 
 **What a part of the frame costs.** `/bench` keeps each pass's GPU
 time, `pass_gpu_ms` in the report, each the time from the frame's start
