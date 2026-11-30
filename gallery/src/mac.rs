@@ -111,7 +111,7 @@ enum What {
     },
     /// A view's picture as the Mac draws it, at the user's canvas (3024
     /// by 1724), as the gallery's stills are taken; and with each
-    /// `--step` set in the same page: to lay settings side by side as
+    /// `--step`, each a page loaded anew: to lay settings side by side as
     /// the user's own GPU draws them.
     Shot {
         /// A view of gallery/scoreboard.json, or a gallery scene, by name.

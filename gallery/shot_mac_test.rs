@@ -3,7 +3,7 @@
 //! the user's canvas, 3024 by 1724 (a window of 1512 by 862 points at two
 //! pixels a point), taken as the gallery's stills are (`gallery::draw`:
 //! once the terrain is all there, two frames on), then with each of
-//! `STEPS` set in the same page. The PNGs go to the test's outputs,
+//! `STEPS`, each a page loaded anew. The PNGs go to the test's outputs,
 //! `shots/<n>.png`, in order: the plain view first.
 
 use std::path::{Path, PathBuf};
@@ -20,7 +20,11 @@ const SCALE: f64 = 2.0;
 fn takes_the_views_picture_on_the_mac() {
     // The view's address without its `?`, and the settings to take it
     // with as well, `;`-separated.
-    let query = env::var("QUERY").expect("QUERY, set by //gallery:mac -- shot");
+    // Without `overdraw`, which counts the scene's shading in a pass of
+    // its own: as flown, and as the gallery's pictures at this size are
+    // (`samples_compared`, gallery/defs.bzl). With it, `samples=hybrid`
+    // set in a scene never settled (2026-11-30).
+    let query = env::var("QUERY").expect("QUERY, set by //gallery:mac -- shot").split('&').filter(|p| *p != "overdraw").collect::<Vec<_>>().join("&");
     let steps: Vec<String> = env::var("STEPS").unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(String::from).collect();
     let out = PathBuf::from(env::var("TEST_UNDECLARED_OUTPUTS_DIR").expect("run by bazel")).join("shots");
     fs::create_dir_all(&out).expect("the directory");
@@ -40,8 +44,8 @@ fn takes_the_views_picture_on_the_mac() {
             None => format!("?{query}&scale=off"),
             Some(step) => format!("?{query}&scale=off&{step}"),
         };
-        let picture = if n == 0 { gallery::draw(&mut chrome, &server, &address) } else { gallery::draw_next(&mut chrome, &server, &address) }
-            .unwrap_or_else(|e| panic!("{address}: {e}"));
+        // Each a page loaded anew: nothing of the one before carried over.
+        let picture = gallery::draw(&mut chrome, &server, &address).unwrap_or_else(|e| panic!("{address}: {e}"));
         let file = out.join(format!("{n}.png"));
         fs::write(&file, &picture.png).expect("the picture");
         println!("shot {n}: {} ({:.1} s): {}", step.map_or("plain", |s| s.as_str()), picture.seconds, file.display());

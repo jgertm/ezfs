@@ -1133,9 +1133,13 @@ more, applied together): the table says so, is compared with the last
 plain board, and is kept apart (`scoreboard-steps/`), never the
 reference. `-- shot <view> [--step ...] --out <dir> [--crop
 x,y,w,h]` takes the view's picture as the Mac draws it, at 3024 by 1724,
-as the gallery's stills are taken, then with each step set in the same
-page: `<view>.png`, `<view>@<step>.png`, and each cut as `-crop.png`.
-A board view or a gallery scene by name.
+as the gallery's stills are taken (without `overdraw`), then with each
+step, each a page loaded anew: `<view>.png`, `<view>@<step>.png`, and
+each cut as `-crop.png`. A board view or a gallery scene by name. `--
+sheet <left.png> <right.png> --crop x,y,w,h... --out <sheet.png>` lays
+two of them side by side here, whole at a quarter the size and each
+crop at twice it, pixel for pixel, and counts the pixels that differ by
+more than 8 levels.
 
 **What a part of the frame costs.** `/bench` keeps each pass's GPU
 time, `pass_gpu_ms` in the report, each the time from the frame's start
