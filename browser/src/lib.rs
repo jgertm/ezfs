@@ -468,7 +468,12 @@ impl Chrome {
             .args(env::var("CHROME_TRACE_SECONDS").ok().filter(|s| s.parse::<u32>().is_ok()).map(|seconds| {
                 let out = env::var_os("TEST_UNDECLARED_OUTPUTS_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir);
                 vec![
-                    "--trace-startup=toplevel,blink,v8,gpu,disabled-by-default-gpu.service,disabled-by-default-devtools.timeline,webgpu,disabled-by-default-webgpu".to_string(),
+                    // The main threads' tasks, the GPU process's and
+                    // WebGPU's: what a stall is made of. With blink and
+                    // v8 a trace of 4 minutes was 228 MB, and 139 s to
+                    // bring back from the Mac.
+                    "--trace-startup=toplevel,gpu,webgpu,disabled-by-default-webgpu".to_string(),
+                    "--trace-startup-format=json".to_string(),
                     format!("--trace-startup-file={}", out.join("chrome-trace.json").display()),
                     format!("--trace-startup-duration={seconds}"),
                 ]
