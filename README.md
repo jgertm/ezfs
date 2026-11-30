@@ -1127,6 +1127,16 @@ taken. What Dawn then runs with cannot be read back: the pinned Chrome
 is chrome-headless-shell, without chrome://gpu, and DevTools'
 `SystemInfo` says nothing of Dawn.
 
+**A board with a setting, and pictures from the Mac.** `--
+scoreboard --step samples=1` times every view with the setting (one or
+more, applied together): the table says so, is compared with the last
+plain board, and is kept apart (`scoreboard-steps/`), never the
+reference. `-- shot <view> [--step ...] --out <dir> [--crop
+x,y,w,h]` takes the view's picture as the Mac draws it, at 3024 by 1724,
+as the gallery's stills are taken, then with each step set in the same
+page: `<view>.png`, `<view>@<step>.png`, and each cut as `-crop.png`.
+A board view or a gallery scene by name.
+
 **What a part of the frame costs.** `/bench` keeps each pass's GPU
 time, `pass_gpu_ms` in the report, each the time from the frame's start
 to that pass's end: a pass costs its difference from the one before.
