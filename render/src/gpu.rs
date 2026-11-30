@@ -5671,7 +5671,7 @@ impl Renderer {
         let surface = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut count_buffers = None;
-        let mut ran = vec![false; FRAME_PASS_COUNT];
+        let mut ran = vec![false; frame_passes().count()];
         for (i, desc) in frame_passes().enumerate() {
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
