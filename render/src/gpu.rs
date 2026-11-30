@@ -1770,8 +1770,9 @@ fn validate(name: &str, source: &str) -> Result<naga::Module, String> {
     naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
         // `pack2x16float` and its inverse, which WGSL has on every
-        // device, naga counts as this.
-        naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32,
+        // device, naga counts as this; and `sample_index`, which WGSL
+        // has on every device too (the hybrid scene's depth prime).
+        naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32 | naga::valid::Capabilities::MULTISAMPLED_SHADING,
     )
     .validate(&module)
     .map_err(|e| format!("{name}: {}", e.emit_to_string(source)))?;

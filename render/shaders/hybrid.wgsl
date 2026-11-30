@@ -137,12 +137,38 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
 #endif
 
 #if PRIME
-// The thin pass's depth, every sample of a pixel, made the solid
-// surfaces' there (`Draw::DepthPrime`): what is thin is hidden by the
-// ground as it would be in one pass.
+// The thin pass's depth, every sample, made the solid surfaces' there
+// (`Draw::DepthPrime`): what is thin is hidden by the ground as it
+// would be in one pass. A pixel's depth is the solid surface's at its
+// middle; each sample's is carried from there along the surface's depth
+// across the pixel, from whichever neighbour each way is on the same
+// surface (the nearer in depth), so that the foot of a house on a
+// slope is cut by the slope, not by a stair of whole pixels.
+
+// Where the four samples of a pixel are, in pixels from its middle: the
+// standard pattern, which WebGPU's four-sample count uses (D3D11's and
+// Metal's; "Standard sample locations", D3D11_STANDARD_MULTISAMPLE_PATTERN).
+const SAMPLE_AT = array<vec2f, 4>(vec2f(-2.0, -6.0) / 16.0, vec2f(6.0, -2.0) / 16.0, vec2f(-6.0, 2.0) / 16.0, vec2f(2.0, 6.0) / 16.0);
+
+fn solid_at(p: vec2i) -> f32 {
+    let size = vec2i(textureDimensions(solid_depth));
+    return textureLoad(solid_depth, clamp(p, vec2i(0), size - 1), 0);
+}
+
+// The depth's change a pixel along `step`, from the neighbour that side
+// or the other, whichever is nearer in depth to this pixel's.
+fn slope(p: vec2i, step: vec2i, here: f32) -> f32 {
+    let ahead = solid_at(p + step) - here;
+    let behind = here - solid_at(p - step);
+    return select(behind, ahead, abs(ahead) < abs(behind));
+}
+
 @fragment
-fn fs(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
-    return textureLoad(solid_depth, vec2i(at.xy), 0);
+fn fs(@builtin(position) at: vec4f, @builtin(sample_index) sample: u32) -> @builtin(frag_depth) f32 {
+    let p = vec2i(at.xy);
+    let here = solid_at(p);
+    let offset = SAMPLE_AT[sample & 3u];
+    return clamp(here + slope(p, vec2i(1, 0), here) * offset.x + slope(p, vec2i(0, 1), here) * offset.y, 0.0, 1.0);
 }
 #endif
 
