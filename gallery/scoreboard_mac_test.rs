@@ -162,13 +162,15 @@ fn times_its_share_of_the_scoreboard() {
     let _ = variants;
     chrome.answer_within(Duration::from_secs(20)).expect("a timeout");
     let opened = chrome.open(&format!(
-        "http://localhost:{}/bench?set={}&samepage&frames={frames}&seconds={seconds}&timeout={}&rounds={repeat}&scenes={}&steps={}&sizes=screen&host={}",
+        "http://localhost:{}/bench?set={}&samepage&frames={frames}&seconds={seconds}&timeout={}&rounds={repeat}&scenes={}&steps={}&extra={}&sizes=screen&host={}",
         server.port,
         // The board's views, or the gallery's scenes by name (`SET=scenes`).
         setting("SET", "scoreboard"),
         view_limit.as_secs(),
         mine.join(","),
         escaped(&steps),
+        // Settings for every view (`-- scoreboard --step`).
+        escaped(&env::var("EXTRA").unwrap_or_default()),
         escaped(&host)
     ));
     // Watched every 2 s: how many views are done, the report so far, and

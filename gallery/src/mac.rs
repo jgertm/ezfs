@@ -59,7 +59,13 @@ enum What {
     /// the user's canvas: one table, kept and compared with the last.
     /// Eight actions on the Mac: run when the orchestrator asks, as the
     /// reference after a merge, never to iterate (use `time`).
-    Scoreboard,
+    Scoreboard {
+        /// Settings every view is timed with (`--step samples=1`): the
+        /// board as the page would be with them, marked so, compared
+        /// with the last plain board and never kept as the reference.
+        #[arg(long = "step")]
+        steps: Vec<String>,
+    },
     /// A few views of the board, quickly, each beside its last figure on
     /// main, with the noise, and where the seconds of the loop went.
     Time {
@@ -158,7 +164,7 @@ fn test(what: &What) -> (&'static str, &'static str) {
     match what {
         What::Survey { .. } => ("app", "survey_mac_test"),
         What::Bench { .. } => ("gallery", "bench_mac_test"),
-        What::Scoreboard => ("gallery", "scoreboard_mac_test"),
+        What::Scoreboard { .. } => ("gallery", "scoreboard_mac_test"),
         What::Time { .. } => ("gallery", "time_mac_test"),
     }
 }
@@ -168,7 +174,7 @@ fn priority(what: &What) -> i32 {
     match what {
         What::Time { .. } => 100,
         What::Survey { .. } | What::Bench { .. } => 0,
-        What::Scoreboard => -100,
+        What::Scoreboard { .. } => -100,
     }
 }
 
@@ -270,6 +276,11 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
         // waiting 20 minutes).
         format!("--remote_execution_priority={}", priority(&cli.what)),
     ];
+    if let What::Scoreboard { steps } = &cli.what
+        && !steps.is_empty()
+    {
+        args.push(format!("--test_env=EXTRA={}", steps.join("&")));
+    }
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
     }
@@ -373,7 +384,8 @@ fn queue(began: u64, mine: &str) -> String {
 
 /// Joins the scoreboard's shards into one table, keeps it, and compares
 /// it with the one before.
-fn board(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, passed: bool) -> io::Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn board(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, steps: &[String], passed: bool) -> io::Result<()> {
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let order: Vec<String> = serde_json::from_slice::<serde_json::Value>(&fs::read(workspace.join("gallery/scoreboard.json"))?)
         .map_err(io::Error::other)?["scenes"]
@@ -396,9 +408,16 @@ fn board(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
         }
     }
     rows.sort_by_key(|row| order.iter().position(|name| *name == row.view).unwrap_or(usize::MAX));
-    let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings, rows };
+    let step = steps.join("&");
+    let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings, rows, step: step.clone() };
+    // A board with a setting is kept apart, never the reference; it is
+    // compared with the last plain one.
     let dir = scoreboard::dir();
     let before = scoreboard::previous(&dir);
+    let dir = if step.is_empty() { dir } else { dir.with_file_name("scoreboard-steps") };
+    if !step.is_empty() {
+        println!("TAKEN WITH {step} ON EVERY VIEW: not the reference");
+    }
     for heading in &board.headings {
         println!("{heading}");
     }
@@ -529,7 +548,7 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
         println!("{view:<22} {mean:>9.1} {:>9} {fps:>7.1}  {main_text:>14} {change:>8}  {outside}{part}", format!("±{noise:.1}"));
         rows.push(row.clone());
     }
-    let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings: vec![], rows };
+    let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings: vec![], rows, step: String::new() };
     if !chrome_args.is_empty() {
         println!("not kept: TAKEN WITH NON-DEFAULT CHROME SWITCHES ({}): a diagnostic, never a reference", chrome_args.join(" "));
     } else if board.rows.is_empty() || headings_stale(&logs, began) {
@@ -609,9 +628,9 @@ fn run() -> io::Result<()> {
     let test_s = clock.elapsed().as_secs_f64();
     println!("\n{}", loop_laps(build_s, test_s, &log, &format!("//{package}:{test}"), &workspace.join("bazel-testlogs").join(package).join(test)));
     println!("\n{}", queue(began, &format!("//{package}:{test}")));
-    if matches!(cli.what, What::Scoreboard) {
+    if let What::Scoreboard { steps } = &cli.what {
         println!("the scoreboard is the reference after a merge, run on request; to see what a change bought, `-- time <view>... --step ...`");
-        return board(&workspace, package, test, began, &checkout, status.success());
+        return board(&workspace, package, test, began, &checkout, steps, status.success());
     }
     if let What::Time { views, steps, chrome_args, .. } = &cli.what {
         // Each view, then each of its steps, as /bench names them.
@@ -685,6 +704,13 @@ mod tests {
     fn a_diagnostic_runs_switches_reach_the_test() {
         let args = bazel_args(&Cli::parse_from(["mac", "time", "kpao-runway", "--chrome-arg=--enable-dawn-features=emulate_store_and_msaa_resolve"]), &[]);
         assert!(args.contains(&format!("--test_env={}=[\"--enable-dawn-features=emulate_store_and_msaa_resolve\"]", browser::EXTRA_ARGS)), "{args:?}");
+    }
+
+    #[test]
+    fn a_board_with_a_setting_applies_it_to_every_view() {
+        let args = bazel_args(&Cli::parse_from(["mac", "scoreboard", "--step", "samples=1"]), &[]);
+        assert!(args.contains(&"--test_env=EXTRA=samples=1".to_string()), "{args:?}");
+        assert!(!bazel_args(&Cli::parse_from(["mac", "scoreboard"]), &[]).iter().any(|a| a.contains("EXTRA")));
     }
 
     #[test]

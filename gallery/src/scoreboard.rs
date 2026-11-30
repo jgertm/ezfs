@@ -79,6 +79,10 @@ pub struct Board {
     /// Each shard's heading: when, and whether the Mac was fit.
     pub headings: Vec<String>,
     pub rows: Vec<Row>,
+    /// The settings every view was timed with, `&`-joined; empty for
+    /// the plain board, the reference.
+    #[serde(default)]
+    pub step: String,
 }
 
 fn ms(value: Option<f64>) -> String {
@@ -188,19 +192,20 @@ mod tests {
         let mut failed = row("golden-gate", 359.5, 5.1);
         failed.frame_ms = 5.1;
         assert!(!failed.valid() && !failed.holds(SIXTY));
-        let board = Board { measured: "a".into(), commit: "c".into(), build: "b".into(), headings: vec![], rows: vec![failed] };
+        let board = Board { measured: "a".into(), commit: "c".into(), build: "b".into(), headings: vec![], rows: vec![failed], step: String::new() };
         assert!(table(&board, None).contains("golden-gate            void"), "{}", table(&board, None));
     }
 
     #[test]
     fn says_what_holds_and_what_changed() {
-        let before = Board { measured: "a".into(), commit: "c1".into(), build: "b".into(), headings: vec![], rows: vec![row("kpao-runway", 270.0, 280.0)] };
+        let before = Board { measured: "a".into(), commit: "c1".into(), build: "b".into(), headings: vec![], rows: vec![row("kpao-runway", 270.0, 280.0)], step: String::new() };
         let now = Board {
             measured: "b".into(),
             commit: "c2".into(),
             build: "b".into(),
             headings: vec![],
             rows: vec![row("kpao-runway", 135.0, 140.0), row("bay-area-high", 10.0, 15.0)],
+            step: String::new(),
         };
         let table = table(&now, Some(&before));
         assert!(table.contains("270.0 → 135.0 (-50%)"), "{table}");
