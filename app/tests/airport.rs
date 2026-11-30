@@ -129,7 +129,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
 
     // In the address, in small letters: San José, on the runway most
     // into the wind.
-    chrome.open(&format!("http://localhost:{}/?airport=ksjc&{}", _server.port, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?airport=ksjc&{}&{}", _server.port, page::SCALE, page::DAY))?;
     complete(chrome)?;
     assert_at(chrome, "KSJC", &into_wind("KSJC"), "opened at ksjc")?;
 
@@ -191,7 +191,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     assert_at(chrome, "KHAF", "12", "reloaded")?;
 
     // A scene of the page loaded: Oakland, from 28L.
-    chrome.evaluate(&format!("window.flightsimScene('?airport=KOAK&runway=28L&{}')", page::DAY))?;
+    chrome.evaluate(&format!("window.flightsimScene('?airport=KOAK&runway=28L&{}&{}')", page::SCALE, page::DAY))?;
     arrived(chrome, "KOAK")?;
     assert_at(chrome, "KOAK", "28L", "a scene at KOAK 28L")?;
 

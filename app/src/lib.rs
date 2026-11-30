@@ -2619,7 +2619,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.flight = flight;
     app.menu = None;
     app.still = start.still;
-    app.scaler = (start.scale.is_none() && !start.still && !start.driven).then(render::scale::Scaler::default);
+    app.scaler = (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default);
     app.renderer.set_scale(start.scale.unwrap_or(1.0));
     // What the query switches off or changes to find where a GPU's time
     // goes (`render::Tuning`): a scene set in the page is drawn as its

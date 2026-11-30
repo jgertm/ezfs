@@ -43,7 +43,7 @@ fn a_page_that_could_not_start_fails_a_wait_at_once() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/?no-such-setting=1&{}", server.port, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?no-such-setting=1&{}&{}", server.port, page::SCALE, page::DAY))?;
     let start = std::time::Instant::now();
     let error = chrome
         .wait_for("document.body?.dataset.controls", Duration::from_secs(300))

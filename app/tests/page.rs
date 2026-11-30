@@ -26,10 +26,28 @@ pub fn dated(query: &str) {
     assert!(query.contains("date=") && query.contains("time="), "{query:?} does not say when it is: add page::DAY or page::NIGHT");
 }
 
+/// The render scale a test's page holds: the full size. Without it a
+/// flight's scale is chosen from how fast frames come (`render::scale`),
+/// which on a worker shared by eight Chromes is the worker's load, not
+/// the page's: the telemetry test's page dropped to 0.75 (2026-11-30).
+pub const SCALE: &str = "scale=off";
+
+/// Panics unless the query of an address says when it is and holds its
+/// render scale: `SCALE`, or a page that chooses none (`still`, `driven`
+/// or a survey's, app/src/lib.rs).
+pub fn fixed(query: &str) {
+    dated(query);
+    let keys: Vec<&str> = query.trim_start_matches('?').split('&').map(|p| p.split('=').next().unwrap_or("")).collect();
+    assert!(
+        ["scale", "still", "driven", "survey"].iter().any(|k| keys.contains(k)),
+        "{query:?} lets the page choose its render scale by the worker's load: add page::SCALE"
+    );
+}
+
 /// Starts the server the build gave the test as `SERVER`, and opens the
 /// page with `query`, its picture complete.
 pub fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
-    dated(query);
+    fixed(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let mut chrome = Chrome::launch(640, 480, browser::Renderer::of_test()?)?;

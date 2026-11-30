@@ -47,7 +47,7 @@ fn ended(records: &[Record]) -> Vec<(String, f64)> {
 /// Opens the page with `query` on a server keeping its telemetry in a
 /// directory of the test's own.
 fn open(query: &str, dir: &Path) -> io::Result<(gallery::Server, Chrome)> {
-    page::dated(query);
+    page::fixed(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
     let mut chrome = Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
@@ -64,7 +64,7 @@ fn wait(chrome: &mut Chrome, seconds: f64) -> io::Result<()> {
 #[test]
 fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("settles");
-    let (_server, mut chrome) = open(&format!("telemetry&{}", page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&{}&{}", page::SCALE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     chrome.wait_for("performance.getEntriesByName('flightsim:settled').length > 0", chrome.patience())?;
     // The loading screen's line said what the start was at, not
@@ -111,7 +111,7 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
 #[test]
 fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("broken");
-    let (_server, mut chrome) = open(&format!("telemetry&break-shader=terrain&{}", page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&break-shader=terrain&{}&{}", page::SCALE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     // Shown as the page's fatal status, the loading screen gone.
     let shown = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", chrome.patience())?;

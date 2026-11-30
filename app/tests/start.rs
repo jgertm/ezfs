@@ -181,11 +181,11 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     // switches, app/src/start.rs), their beacon and strobes
     // flashing, the live picture settles, its exposure caught up with
     // it; and by day, set in the same page.
-    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::NIGHT))?;
+    chrome.open(&format!("http://localhost:{}/?{}&{}", _server.port, page::SCALE, page::NIGHT))?;
     settled(chrome)?;
-    assert_eq!(chrome.evaluate("location.search")?, format!("?{}", page::NIGHT));
+    assert_eq!(chrome.evaluate("location.search")?, format!("?{}&{}", page::SCALE, page::NIGHT));
     chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
-    chrome.evaluate(&format!("window.flightsimScene('?{}')", page::DAY))?;
+    chrome.evaluate(&format!("window.flightsimScene('?{}&{}')", page::SCALE, page::DAY))?;
     chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
     assert_eq!(chrome.evaluate("document.getElementById('camera').textContent")?, "chase");
     assert_at_the_start(chrome, "loaded")?;
@@ -271,7 +271,7 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
            }).observe(document, { childList: true, subtree: true });
          }",
     )?;
-    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?{}&{}", _server.port, page::SCALE, page::DAY))?;
     loaded(chrome, 2)?;
     let (page, served) = builds(chrome)?;
     assert!(page.as_str().is_some_and(|b| b.len() == 16), "the page has no build: {page}");
@@ -338,7 +338,7 @@ fn a_page_of_the_next_build_flies_with_the_tiles_the_browser_kept() -> io::Resul
     let port = first.port;
     let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
     chrome.before_every_page("sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? 0) + 1));")?;
-    let address = format!("http://localhost:{port}/?{}", page::DAY);
+    let address = format!("http://localhost:{port}/?{}&{}", page::SCALE, page::DAY);
     chrome.open(&address)?;
     loaded(chrome, 1)?;
     let (was, _) = builds(chrome)?;
@@ -410,7 +410,7 @@ fn switching_aircraft_and_back() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let _server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?{}&{}", _server.port, page::SCALE, page::DAY))?;
     settled(chrome)?;
     assert_eq!(failed_requests(chrome)?, serde_json::json!([]), "loading the page");
     chrome.evaluate("performance.clearResourceTimings(); performance.setResourceTimingBufferSize(100000); true")?;

@@ -53,7 +53,7 @@ fn survey(scale: f64) -> io::Result<()> {
         None => format!("telemetry&survey&{}", page::DAY),
     };
     println!("view: ?{query}");
-    page::dated(&query);
+    page::fixed(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     // 28 steps of 5 s, after the picture is complete, which at a few
     // frames a second takes minutes.

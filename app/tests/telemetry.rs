@@ -58,7 +58,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
 
     // Without the setting: nothing is posted, nothing is kept, and the
     // panel says nothing of it.
-    chrome.open(&format!("http://localhost:{}/?{}", _server.port, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?{}&{}", _server.port, page::SCALE, page::DAY))?;
     chrome.wait_for(complete, chrome.patience())?;
     run(chrome, 2.5)?;
     assert_eq!(posted(chrome)?, 0.0, "posted without telemetry");
@@ -66,7 +66,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     assert!(sessions(&dir).is_empty(), "kept without telemetry");
 
     // With it.
-    chrome.open(&format!("http://localhost:{}/?telemetry&{}", _server.port, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?telemetry&{}&{}", _server.port, page::SCALE, page::DAY))?;
     chrome.wait_for(complete, chrome.patience())?;
     assert_eq!(text(chrome, "telemetry")?, "telemetry");
     chrome.wait_for("document.getElementById('fps').textContent !== '–'", Duration::from_secs(30))?;

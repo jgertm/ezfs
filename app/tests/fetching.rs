@@ -49,8 +49,8 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
     // Over the bay at San Francisco's waterfront, looking at the city:
     // the Bay Bridge, the Ferry Building, downtown's buildings, roads.
-    let query = format!("telemetry&lat=37.8162&lon=-122.372&agl=300&heading=219&camera=cockpit&{}", page::DAY);
-    page::dated(&query);
+    let query = format!("telemetry&lat=37.8162&lon=-122.372&agl=300&heading=219&camera=cockpit&{}&{}", page::SCALE, page::DAY);
+    page::fixed(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     chrome.wait_for("performance.getEntriesByName('flightsim:terrain').length > 0", chrome.patience())?;
     let mark = |name: &str| format!("performance.getEntriesByName('flightsim:{name}')[0].startTime / 1000");

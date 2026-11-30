@@ -72,7 +72,7 @@ fn survey(part: usize) -> io::Result<()> {
     let server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
     let chrome = &mut Chrome::launch(640, 360, browser::Renderer::of_test()?)?;
     let query = format!("telemetry&survey=quick:{part}/2&{}", page::DAY);
-    page::dated(&query);
+    page::fixed(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     // 17 steps of 1.2 s, after the picture is complete.
     chrome.wait_for("document.body?.dataset.survey === 'done'", chrome.patience() + Duration::from_secs(90))?;
