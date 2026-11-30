@@ -72,6 +72,12 @@ fn wave_zone(frac: vec3f) -> vec3f {
 // the way the wind blows and across it, and in w the elevation, m. `band`
 // is its row of the tables: its root slope variance and Δ.
 fn wave_band(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f) -> vec4f {
+    return wave_band_read(base, b, wu, wc, band, true);
+}
+
+// The same, its elevation read only if `heights`: 0 without, and a
+// third fewer reads.
+fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, heights: bool) -> vec4f {
     let region = wave_region(base, b);
     let size = WAVE_ORIGIN_CELL * exp2(4.0 - f32(b));
     let key = noise_octave(NOISE_WAVE_PHASE, WAVE_BANDS + b + 1u);
@@ -101,7 +107,10 @@ fn wave_band(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f) -> vec4f
         let q = vec2f(frame.x * u - frame.y * c, frame.y * u + frame.x * c) + vec2f(f32(hash & 0xffffu), f32(hash >> 16u)) / 65536.0 + motion.xy;
         let e = textureSampleLevel(wave_tiles, wave_sampler, q, layer, 0.0);
         let a = textureSampleLevel(wave_tiles, wave_sampler, q, layer + 1u, 0.0);
-        let h = textureSampleLevel(wave_tiles, wave_sampler, q, layer + 2u, 0.0);
+        var h = vec4f(0.0);
+        if heights {
+            h = textureSampleLevel(wave_tiles, wave_sampler, q, layer + 2u, 0.0);
+        }
         // Re(Z e^{-iψ}) of each.
         slope += weight * (even * vec2f(dot(e.xy, motion.zw), dot(e.zw, motion.zw)) + aligned * vec2f(dot(a.xy, motion.zw), dot(a.zw, motion.zw)));
         height += weight * (even * dot(h.xy, motion.zw) + aligned * dot(h.zw, motion.zw));

@@ -392,6 +392,14 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
     let outside = mix(waves.outside[row / 4u][row % 4u], waves.outside[(row + 1u) / 4u][(row + 1u) % 4u], g);
     out.elevation_variance = outside;
 
+    // The sea's elevation variance, drawn and not: whitecaps are on the
+    // crests of the bands that hold a hundredth of it or more, whose
+    // elevation is read; the rest's is taken as unresolved, as a band
+    // too fine to draw is (`foam` below).
+    var total = outside;
+    for (var b = 0u; b < WAVE_BANDS; b++) {
+        total += mix(waves.rows[2u * (row * WAVE_BANDS + b) + 1u], waves.rows[2u * ((row + 1u) * WAVE_BANDS + b) + 1u], g).x;
+    }
     let base = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, p / WAVE_ORIGIN_CELL);
     let bands = select(WAVE_BANDS, tuned_field(TUNED_WAVE_BANDS, 3u), tuned_field(TUNED_WAVE_BANDS, 3u) != 0u);
     for (var b = 0u; b < WAVE_BANDS; b++) {
@@ -408,12 +416,13 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
         if w <= 0.0 || b >= bands {
             continue;
         }
-        let drawn = wave_band(base, b, wu, wc, band);
+        let heights = elevation >= 0.01 * total;
+        let drawn = wave_band_read(base, b, wu, wc, band, heights);
         out.slope += drawn.xyz * w;
         out.elevation += drawn.w * w;
         out.upwind += w * w * band.z;
         out.crosswind += w * w * band.w;
-        out.drawn_elevation += w * w * elevation;
+        out.drawn_elevation += select(0.0, w * w * elevation, heights);
     }
     // Only the horizontal part of the slope: the band's lattice is in
     // earth-centred axes, its waves on the water.
