@@ -38,11 +38,13 @@
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
 //! | `waves` | `off`: the water's waves not read from their tiles, its statistics only | read |
+//! | `mottle` | `off`: the ground's mottling not worked out, its colour plain | mottled |
+//! | `spot` | `off`: the aircraft's own lights shine on nothing | shining |
 //! | `casters` | `off`: nothing drawn into the shadow maps | drawn |
 //! | `glare` | `off`: the glare's passes after the splat not drawn | drawn |
 //! | `tables` | `off`: the tables made every frame not made again: the sky's, the haze's, the weather map, the hills' shadows | made |
 //! | `meter` | `off`: the exposure not metered; it stays where it is | metered |
-//! | `survey` | present, with `telemetry`: once the picture is complete the flight is held and the page steps by itself through the settings above, `SURVEY` in lib.rs, each drawn for 1.5 s and timed for 3.5, and telemetry labels each second with the step it timed; the panel says when it is done (README, "Telemetry"). `survey=quick`: 0.3 s and 1.2, a record every half second, for a test | absent |
+//! | `survey` | present, with `telemetry`: once the picture is complete the flight is held and the page steps by itself through the settings above, `SURVEY` in lib.rs, each drawn for 1.5 s and timed for 3.5, and telemetry labels each second with the step it timed; the panel says when it is done (README, "Telemetry"). `survey=quick`: 0.2 s and 1.0, a record every quarter second, for a test; `survey=quick:k/n`, every nth step from the kth | absent |
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.5 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always. Without it a flight's scale is chosen from the GPU's time to hold 60 frames a second, or 30 (`render::scale`); a still picture is drawn at the full size | chosen |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
@@ -117,6 +119,9 @@ pub struct Start {
     /// long each step is drawn before it is timed, how long it is timed,
     /// and how often telemetry sends a record meanwhile, ms.
     pub survey: Option<(f64, f64, f64)>,
+    /// Which of the survey's steps: every `n`th from the `k`th, as
+    /// (k, n), the first being 1; (1, 1) for all of them.
+    pub survey_part: (usize, usize),
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
     /// Send the server telemetry (`beacon`).
@@ -173,6 +178,7 @@ impl Default for Start {
             tuning: render::Tuning::default(),
             scale: None,
             survey: None,
+            survey_part: (1, 1),
             pad: false,
             telemetry: false,
             break_shader: None,
@@ -344,16 +350,24 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "decks" if value == "off" => start.tuning.no_decks = true,
             "lamps" if value == "off" => start.tuning.no_lights = true,
             "waves" if value == "off" => start.tuning.no_waves = true,
+            "mottle" if value == "off" => start.tuning.no_mottle = true,
+            "spot" if value == "off" => start.tuning.no_spot = true,
             "casters" if value == "off" => start.tuning.no_casters = true,
             "glare" if value == "off" => start.tuning.no_glare = true,
             "tables" if value == "off" => start.tuning.no_tables = true,
             "meter" if value == "off" => start.tuning.no_meter = true,
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "waves" | "casters" | "glare" | "tables" | "meter" => {
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "waves" | "mottle" | "spot" | "casters" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
             }
             "survey" if value.is_empty() => start.survey = Some((1500.0, 3500.0, 1000.0)),
-            "survey" if value == "quick" => start.survey = Some((300.0, 1200.0, 500.0)),
-            "survey" => return Err(format!("survey={value}: quick, or nothing")),
+            "survey" if value == "quick" || value.starts_with("quick:") => {
+                start.survey = Some((200.0, 1000.0, 250.0));
+                if let Some(part) = value.strip_prefix("quick:") {
+                    let parsed = part.split_once('/').and_then(|(k, n)| Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?)));
+                    start.survey_part = parsed.filter(|&(k, n)| (1..=n).contains(&k)).ok_or_else(|| format!("survey={value}: quick:k/n, the kth of every n steps"))?;
+                }
+            }
+            "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
             "buildings" => return Err(format!("buildings={value}: none or hidden")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));

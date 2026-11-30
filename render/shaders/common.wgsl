@@ -257,6 +257,8 @@ const TUNED_WATER_FLAT = 5u;
 const TUNED_WAVES_OFF = 6u;
 const TUNED_PAVEMENT_FLAT = 7u;
 const TUNED_PAVEMENT_NO_PAINT = 8u;
+const TUNED_NO_MOTTLE = 9u;
+const TUNED_NO_SPOT = 10u;
 
 fn tuned(bit: u32) -> bool {
     return (u32(frame.viewport.w) & (1u << bit)) != 0u;
@@ -577,7 +579,7 @@ fn spot(n: u32, position: vec3f, normal: vec3f) -> Spot {
 // What a surface sends to the eye from the aircraft's landing and taxi
 // lights, cd/m², as `lit` adds the sun's.
 fn spot_light(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) -> vec3f {
-    if frame.spot_at[0].w + frame.spot_at[1].w <= 0.0 {
+    if frame.spot_at[0].w + frame.spot_at[1].w <= 0.0 || tuned(TUNED_NO_SPOT) {
         return vec3f(0.0);
     }
     let f0 = mix(vec3f(surface.f0), surface.color, surface.metallic);

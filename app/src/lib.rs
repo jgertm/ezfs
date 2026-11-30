@@ -356,13 +356,18 @@ fn browser_now() -> f64 {
 /// the pipelines, which takes seconds on some machines, and goes last
 /// but one, before the plain picture again, which says how far the rest
 /// drifted.
-pub const SURVEY: [(&str, &str); 25] = [
+pub const SURVEY: [(&str, &str); 28] = [
     ("plain", "scale=off"),
     ("scale=0.5", "scale=0.5"),
     ("water=flat", "scale=off&water=flat"),
     ("waves=off", "scale=off&waves=off"),
     ("terrain=flat", "scale=off&terrain=flat"),
     ("terrain=off", "scale=off&terrain=off"),
+    // The terrain's shading, part by part: its mottling, the aircraft's
+    // lights on it, and the roads' segments (their far field kept).
+    ("mottle=off", "scale=off&mottle=off"),
+    ("spot=off", "scale=off&spot=off"),
+    ("roads=far", "scale=off&roads=far"),
     ("roads=off", "scale=off&roads=off"),
     ("pavement=off", "scale=off&pavement=off"),
     ("landmarks=off", "scale=off&landmarks=off"),
@@ -386,6 +391,9 @@ pub const SURVEY: [(&str, &str); 25] = [
 /// Where a survey is: the step drawn and since when, ms; None before the
 /// first, once the picture is complete.
 struct Survey {
+    /// The steps of `SURVEY` to take, in order, and which of them is
+    /// drawn and since when, ms.
+    order: Vec<usize>,
     step: Option<(usize, f64)>,
     done: bool,
     now: f64,
@@ -397,7 +405,7 @@ impl Survey {
     /// The step being timed now, if one is.
     fn timing(&self) -> Option<&'static str> {
         let (step, since) = self.step?;
-        (!self.done && self.now - since >= self.settle).then(|| SURVEY[step].0)
+        (!self.done && self.now - since >= self.settle).then(|| SURVEY[self.order[step]].0)
     }
 }
 
@@ -418,7 +426,7 @@ fn survey(app: &mut App, now: f64) {
     app.flight.paused = true;
     app.scaler = None;
     let word = crate::element(&app.window, "telemetry");
-    if step == SURVEY.len() {
+    if step == survey.order.len() {
         survey.done = true;
         survey.step = None;
         let _ = app.renderer.set_tuning(render::Tuning::default());
@@ -429,7 +437,7 @@ fn survey(app: &mut App, now: f64) {
         set_body(&app.window, "data-survey", Some("done"));
         return;
     }
-    let (name, query) = SURVEY[step];
+    let (name, query) = SURVEY[survey.order[step]];
     let settings = start::parse(query).expect("a survey's step is a page's settings");
     if let Err(e) = app.renderer.set_tuning(settings.tuning) {
         app.hud.set("status", &e);
@@ -438,7 +446,7 @@ fn survey(app: &mut App, now: f64) {
     // Timed from when it is set, after anything it remade.
     survey.step = Some((step, clock(&app.window)));
     if let Some(word) = word {
-        word.set_text_content(Some(&format!("telemetry · survey {} of {}: {name}", step + 1, SURVEY.len())));
+        word.set_text_content(Some(&format!("telemetry · survey {} of {}: {name}", step + 1, survey.order.len())));
     }
     set_body(&app.window, "data-survey", Some(name));
 }
@@ -2337,7 +2345,10 @@ async fn run() -> Result<(), JsValue> {
         // page whose frames are asked for (the gallery's clips, /bench),
         // are drawn at the full size.
         scaler: (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default),
-        survey: start.survey.filter(|_| start.telemetry).map(|(settle, span, _)| Survey { step: None, done: false, now: 0.0, settle, span }),
+        survey: start.survey.filter(|_| start.telemetry).map(|(settle, span, _)| {
+            let (k, n) = start.survey_part;
+            Survey { order: (0..SURVEY.len()).filter(|i| i % n == k - 1).collect(), step: None, done: false, now: 0.0, settle, span }
+        }),
         given: 0.0,
         finished: 0,
         rendered: false,

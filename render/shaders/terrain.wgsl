@@ -163,6 +163,9 @@ fn land(height: f32, steepness: f32, g: vec2f, grain: f32) -> vec3f {
     color = mix(color, rock, smoothstep(0.25, 0.6, steepness));
     color = mix(color, snow, smoothstep(3200.0, 4200.0, height) * (1.0 - smoothstep(0.5, 0.9, steepness)));
     // Mottling at three scales, so there is texture at every altitude.
+    if tuned(TUNED_NO_MOTTLE) {
+        return color;
+    }
     let mottle = 0.4 * (noise(g / 90.0) - 0.5) * visible(90.0, grain)
         + 0.35 * (noise(g / 6.0) - 0.5) * visible(6.0, grain)
         + 0.35 * (noise(g * 2.5) - 0.5) * visible(0.4, grain);

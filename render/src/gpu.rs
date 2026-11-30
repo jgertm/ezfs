@@ -139,6 +139,10 @@ pub struct Tuning {
     pub pavement_flat: bool,
     pub pavement_no_paint: bool,
     pub pavement_lean: bool,
+    /// The ground's mottling not worked out (its three octaves of hashed
+    /// noise), and the aircraft's own lights not shone on anything.
+    pub no_mottle: bool,
+    pub no_spot: bool,
     /// More draws left out, to split a frame's time: the terrain, the
     /// buildings (still loaded), the shadow maps' casters, the glare's
     /// passes after the splat, the tables made every frame (the sky's,
@@ -169,6 +173,8 @@ impl Default for Tuning {
             pavement_flat: false,
             pavement_no_paint: false,
             pavement_lean: false,
+            no_mottle: false,
+            no_spot: false,
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
@@ -182,7 +188,7 @@ impl Default for Tuning {
 impl Tuning {
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint]
+        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)

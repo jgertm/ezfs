@@ -419,6 +419,8 @@ browser_test(
 # labelled in the server's file.
 browser_test(
     name = "survey_test",
+    # Each half of the survey a case apart: gallery/renderer.bzl.
+    apart = 2,
     srcs = [
         "tests/page.rs",
         "tests/survey.rs",
