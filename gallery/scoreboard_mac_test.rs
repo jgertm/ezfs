@@ -202,6 +202,28 @@ fn times_its_share_of_the_scoreboard() {
         Ok(_) => vec![],
         Err(why) => {
             println!("the board's page did not finish: {why}");
+            // What Chrome's processes are doing while the page does not
+            // answer: their CPU seconds, twice, 3 s apart, from the browser
+            // process, which still answers. A renderer whose seconds run
+            // is computing; a GPU process whose seconds run is drawing;
+            // neither, both are waiting.
+            let cpu = |chrome: &mut browser::Chrome| -> Vec<(String, f64)> {
+                chrome
+                    .browser_devtools("SystemInfo.getProcessInfo", json!({}))
+                    .ok()
+                    .and_then(|info| info["processInfo"].as_array().cloned())
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|p| (format!("{} {}", p["type"].as_str().unwrap_or("?"), p["id"]), p["cpuTime"].as_f64().unwrap_or(f64::NAN)))
+                    .collect()
+            };
+            let before = cpu(&mut chrome);
+            std::thread::sleep(Duration::from_secs(3));
+            let after = cpu(&mut chrome);
+            for (name, then) in &before {
+                let now = after.iter().find(|(n, _)| n == name).map_or(f64::NAN, |(_, t)| *t);
+                println!("stall: {name} used {:.2} s of CPU in 3 s ({then:.1} s in all before)", now - then);
+            }
             // Given up with its Chrome at once, asked nothing more; what
             // was timed before is kept.
             drop(chrome);
