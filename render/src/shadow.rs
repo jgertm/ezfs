@@ -163,6 +163,23 @@ pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, c
 mod tests {
     use super::*;
 
+    /// `landmark_shadow` in common.wgsl finds a point in every cascade
+    /// from its place in the first: each cascade's map is the first's
+    /// scaled by the first's texel over its own, and offset.
+    #[test]
+    fn the_cascades_differ_only_in_scale_and_offset() {
+        let all = cascades(DVec3::new(-2.7e6, -4.3e6, 3.8e6), Vec3::new(-0.3, -0.75, 0.6).normalize());
+        let first = all[0];
+        for cascade in &all[1..] {
+            let scale = (first.texel / cascade.texel) as f32;
+            for p in [Vec3::new(1000.0, -20.0, 3.0), Vec3::new(-5.0, 700.0, -90.0)] {
+                let expected = first.light.transform_vector3(p) * scale;
+                let got = cascade.light.transform_vector3(p);
+                assert!((got - expected).length() <= 1e-5 * expected.length(), "{got} against {expected}");
+            }
+        }
+    }
+
     fn sun() -> Vec3 {
         Vec3::new(-0.3, -0.75, 0.6).normalize()
     }

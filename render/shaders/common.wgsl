@@ -342,23 +342,47 @@ fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
     }
     let n_l = dot(normal, frame.sun_dir.xyz);
     let slope = sqrt(max(1.0 - n_l * n_l, 0.0));
-    for (var k = 0u; k < CASCADES; k++) {
-        let at = cascade_at(k, p + normal * (offset * slope * cascades.cascades[k].texel.x));
-        let edge = max(abs(at.x), abs(at.y));
-        if edge < 1.0 - 2.0 / CASCADE_SIZE && at.z > 0.0 && at.z < 1.0 {
-            let lit = cascade_lit(k, at, own);
-            let blend = smoothstep(0.8, 0.95, edge);
-            if blend <= 0.0 {
-                return lit;
-            }
-            if k + 1u == CASCADES {
-                return mix(lit, 1.0, blend);
-            }
-            let next = cascade_at(k + 1u, p + normal * (offset * slope * cascades.cascades[k + 1u].texel.x));
-            return mix(lit, cascade_lit(k + 1u, next, own), blend);
-        }
+    // Which cascade holds it, and where it is in it, the cascade chosen
+    // first and its map read after, once or twice. The cascades share
+    // their axes and scale them by their reach alone
+    // (`render::shadow::cascades`), so the point's place in each is its
+    // place along the first's axes, scaled by the first's texel over its
+    // own, plus its own offset: one product a fragment, not one a
+    // cascade tried.
+    let along = (cascades.cascades[0].light * vec4f(p, 0.0)).xyz;
+    let out = (cascades.cascades[0].light * vec4f(normal, 0.0)).xyz * (offset * slope);
+    let finest = cascades.cascades[0].texel.x;
+    var k = CASCADES;
+    var at = vec3f(0.0);
+    var edge = 0.0;
+    // From the coarsest to the finest, every one tried and the finest
+    // that holds it kept: no fragment leaves the loop before another,
+    // which on the M1 cost more than the products: with a `break` the
+    // lookup took 19 ms more of 256 at user-2, 27 of 487 at user-4.
+    for (var m = 0u; m < CASCADES; m++) {
+        let n = CASCADES - 1u - m;
+        let texel = cascades.cascades[n].texel.x;
+        let here = (along + out * texel) * (finest / texel) + cascades.cascades[n].light[3].xyz;
+        let e = max(abs(here.x), abs(here.y));
+        let holds = e < 1.0 - 2.0 / CASCADE_SIZE && here.z > 0.0 && here.z < 1.0;
+        k = select(k, n, holds);
+        at = select(at, here, holds);
+        edge = select(edge, e, holds);
     }
-    return 1.0;
+    if k == CASCADES {
+        return 1.0;
+    }
+    let lit = cascade_lit(k, at, own);
+    let blend = smoothstep(0.8, 0.95, edge);
+    if blend <= 0.0 {
+        return lit;
+    }
+    if k + 1u == CASCADES {
+        return mix(lit, 1.0, blend);
+    }
+    let texel = cascades.cascades[k + 1u].texel.x;
+    let next = (along + out * texel) * (finest / texel) + cascades.cascades[k + 1u].light[3].xyz;
+    return mix(lit, cascade_lit(k + 1u, next, own), blend);
 }
 
 fn cascade_at(k: u32, p: vec3f) -> vec3f {
