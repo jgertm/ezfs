@@ -2214,11 +2214,12 @@ they are free to change, and have not been yet.
     M1 Pro at 3024 by 1724, the open Pacific (`pacific-windy`) took
     275 ms a frame so and 34 ms drawn this way; switching the water to a
     flat colour at run time had saved nothing. The water's parts can be
-    timed apart, each left out of its shaders (`WATER_VARIANTS`):
-    `water=flat`, `waves=off`, `mirror=1` (one of its eight samples of
-    the sky), `mirror=even` (the sky a constant), `foam=off`,
-    `water=noclouds`; and at run time `mirror=4` or `2`, and `waves=1`
-    to `7` of its bands.
+    timed apart with `-- time --step` (not the survey, whose steps are
+    too short for a shader made again), each left out of its shaders
+    (`WATER_VARIANTS`): `mirror=1` (one of its eight samples of the
+    sky), `mirror=even` (the sky a constant), `foam=off`,
+    `water=noclouds`; and switched as it runs, `water=flat`,
+    `waves=off`, `mirror=4` or `2`, and `waves=1` to `7` of its bands.
 - **Clouds** (`render/shaders/clouds.wgsl`, `cloud_weather.wgsl`,
   `cloud_march.wgsl`, `cloud_resolve.wgsl`, `composite.wgsl`; World,
   "Clouds"). The clouds are a field of cloud water, the `clouds`

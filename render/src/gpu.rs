@@ -105,7 +105,9 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
 /// costs (`Tuning::water_variant`): left out of the shader, not skipped
 /// as it runs, since what a shader costs a GPU is as much the registers
 /// its longest path holds every fragment to as what a fragment does.
-pub static WATER_VARIANTS: [&str; 6] = ["WATER_FLAT", "WAVES_OFF", "MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS"];
+/// `water=flat` and `waves=off` are switched as the shader runs, as the
+/// survey's steps, which are too short for a shader made again.
+pub static WATER_VARIANTS: [&str; 4] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS"];
 
 /// How the paint is drawn: as itself, or as its cover for a test
 /// (`Renderer::show_paint_cover`), or black beside that.
@@ -235,8 +237,6 @@ impl Tuning {
     /// of its parts left out.
     fn water_variant(&self) -> Option<&'static str> {
         [
-            (self.water_flat, "WATER_FLAT"),
-            (self.no_waves, "WAVES_OFF"),
             (self.mirror_samples == 1, "MIRROR_ONE"),
             (self.mirror_even, "MIRROR_EVEN"),
             (self.no_foam, "FOAM_OFF"),

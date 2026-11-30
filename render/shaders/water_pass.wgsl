@@ -18,15 +18,16 @@ fn fs_water(in: VsOut) -> FsOut {
     let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
     let normal = normalize(surface_at.xyz);
     let light = lighting_of(in.sun, in.moon, in.sky, up);
-#if WATER_FLAT
-    // A flat colour, lit as level ground is (`Tuning::water_flat`).
-    let illuminance = light.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0) + ambient(light, up, up);
-    let water = vec3f(0.02, 0.04, 0.06) / PI * illuminance;
-#else
-    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
-        * cloud_shadow(in.position, in.height);
-    let water = water_surface(light, in.position, to_eye, up, in.height, sunlit, footprint);
-#endif
+    var water: vec3f;
+    if tuned(TUNED_WATER_FLAT) {
+        // A flat colour, lit as level ground is (`Tuning::water_flat`).
+        let illuminance = light.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0) + ambient(light, up, up);
+        water = vec3f(0.02, 0.04, 0.06) / PI * illuminance;
+    } else {
+        let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
+            * cloud_shadow(in.position, in.height);
+        water = water_surface(light, in.position, to_eye, up, in.height, sunlit, footprint);
+    }
     // All water, whatever its share where a fragment of a triangle smaller
     // than a pixel is shaded, at the pixel's centre outside it.
     return fs_out_own(water * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
