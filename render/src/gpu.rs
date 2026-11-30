@@ -206,7 +206,7 @@ impl Tuning {
     /// Whether `draw` is left out.
     fn leaves_out(&self, draw: Draw) -> bool {
         match draw {
-            Draw::Pavement => self.no_pavement,
+            Draw::Pavement | Draw::PavementDepth => self.no_pavement,
             Draw::Landmark => self.no_landmarks,
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
@@ -681,6 +681,10 @@ enum Draw {
     /// (`bridges`).
     BridgesShadow,
     Terrain,
+    /// An airport's pavement where it covers whole pixels, its depth
+    /// alone, before the terrain: what it hides of the terrain is not
+    /// shaded (`pavement`, `DEPTH_ONLY`).
+    PavementDepth,
     /// An airport's pavement and paint, over the terrain: `pavement`.
     Pavement,
     Aircraft,
@@ -723,7 +727,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 35] = [
+const DRAWS: [Draw; 36] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -736,6 +740,7 @@ const DRAWS: [Draw; 35] = [
     Draw::LandmarkShadow,
     Draw::LandmarkFaint,
     Draw::BridgesShadow,
+    Draw::PavementDepth,
     Draw::Terrain,
     Draw::Pavement,
     Draw::Aircraft,
@@ -783,6 +788,7 @@ impl Draw {
             Draw::BridgesShadow => "bridges shadow",
             Draw::Terrain => "terrain",
             Draw::Pavement => "pavement",
+            Draw::PavementDepth => "pavement depth",
             Draw::Aircraft => "aircraft",
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
@@ -824,7 +830,7 @@ impl Draw {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
             Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
-            Draw::Pavement => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
+            Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
             Draw::Landmark | Draw::Buildings | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
@@ -848,6 +854,7 @@ impl Draw {
         !matches!(
             self,
             Draw::Terrain
+                | Draw::PavementDepth
                 | Draw::Pavement
                 | Draw::Aircraft
                 | Draw::Sky
@@ -878,6 +885,7 @@ impl Draw {
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
             Draw::MeterCells => &["CELLS"],
+            Draw::PavementDepth => &["DEPTH_ONLY"],
             _ => &[],
         }
     }
@@ -1043,7 +1051,7 @@ const PASSES: [Pass; 29] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Buildings, Draw::Terrain, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::Buildings, Draw::PavementDepth, Draw::Terrain, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1597,7 +1605,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain | Draw::Pavement => &[Group::Frame, Group::Tile],
+        Draw::Terrain | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
         Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
@@ -1893,6 +1901,9 @@ fn pipelines(
         });
         let depth_use = match draw {
             Draw::Terrain | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => Some(DepthUse::Surface),
+            // The pavement's surface where it covers whole pixels, before
+            // the terrain, which is then shaded only where it is above it.
+            Draw::PavementDepth => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             // Through the window over the terrain, writing none
@@ -1949,7 +1960,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -2025,7 +2036,7 @@ fn pipelines(
         };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain => vec![Some(terrain_layout)],
-            Draw::Pavement => vec![Some(pavement_layout)],
+            Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
             Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
@@ -5359,7 +5370,8 @@ impl Renderer {
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view")),
-            Draw::Pavement => self.draw_pavement(pass, view.expect("a view")),
+            Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false),
+            Draw::PavementDepth => self.draw_pavement(pass, view.expect("a view"), true),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
@@ -5456,11 +5468,14 @@ impl Renderer {
     /// paint's blur that reaches over a tile's edge is drawn under the
     /// next chunk's pavement where that is drawn after it: a pixel at
     /// most, where paint crosses the edge.
-    fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View) -> Drawn {
+    /// The pavement's chunks; or, `depth_only`, those it says to draw for
+    /// their depth before the terrain (`Draw::PavementDepth`).
+    fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View, depth_only: bool) -> Drawn {
         let mut drawn = Drawn::default();
         let chunks: Vec<(&crate::pavement::Draw, f32, &PavedChunk)> = view
             .pavement
             .iter()
+            .filter(|draw| !depth_only || draw.depth)
             .filter_map(|draw| {
                 let (below, chunks) = self.pavement.get(&draw.key)?;
                 Some((draw, *below, chunks.get(draw.chunk)?))

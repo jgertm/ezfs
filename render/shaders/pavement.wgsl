@@ -18,6 +18,13 @@
 // hidden surface removal for the draw. On an M1 Pro from Palo Alto's
 // runway at 3024 by 1724 they cost 121 ms a frame of the pavement's 138.
 //
+// Before the terrain the same triangles are drawn for their depth alone
+// where they cover whole pixels (`DEPTH_ONLY`, `render::Draw::
+// PavementDepth`), at their own surface, not brought nearer: the terrain
+// at or below the pavement is then not shaded at all, where it was shaded
+// and covered; a coarser level of it standing above the pavement is, and
+// the pavement is drawn over it through its window as before.
+//
 // An edge covers the share of the pixel a box filter says, from four
 // distances each vertex carries to the lines that bound it; vertices on
 // an edge are pushed out by a pixel's footprint so that the blur is
@@ -158,7 +165,12 @@ fn vs(in: VsIn) -> VsOut {
         grid += vec2f(dot(push, chunk.grid_east.xyz), dot(push, chunk.grid_north.xyz)) * by;
     }
     var clip = frame.view_proj * vec4f(position, 1.0);
+#if DEPTH_ONLY
+    // Its own surface's depth: what the terrain is tested against, and
+    // what is drawn after it, as the terrain's would be.
+#else
     clip.z *= window(position);
+#endif
     let up = up_at(position);
     let light = lighting_at(position, 0.0, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
@@ -236,6 +248,16 @@ fn fs(in: VsOut) -> PavementOut {
     if in.fade > 0.0 {
         cover *= 1.0 - smoothstep(0.5 * in.fade, in.fade, footprint);
     }
+#if DEPTH_ONLY
+    // Before the terrain, the depth of what covers its pixels whole, and
+    // nothing else (`render::Draw::PavementDepth`): the terrain under it
+    // is not shaded. A cheap fragment, the only one of the pavement's
+    // that discards.
+    if cover < 1.0 {
+        discard;
+    }
+    return PavementOut(vec4f(0.0), vec4f(0.0));
+#endif
     // Its paint left out, for a survey (`render::Tuning`).
     if tuned(TUNED_PAVEMENT_NO_PAINT) && in.kind >= 2u {
         cover = 0.0;

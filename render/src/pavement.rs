@@ -41,4 +41,7 @@ pub struct Draw {
     pub key: u64,
     pub chunk: usize,
     pub roads: Option<RoadsDraw>,
+    /// Drawn for its depth before the terrain too (`Draw::PavementDepth`
+    /// in gpu.rs), where it covers whole pixels.
+    pub depth: bool,
 }

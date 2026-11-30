@@ -91,9 +91,10 @@ pub struct Selection {
 /// The pavement to draw this frame.
 #[derive(Default)]
 pub struct Pavement {
-    /// Each chunk: its level, which of the level's chunks, and the tile
-    /// it is cut from.
-    pub draws: Vec<(Level, usize, terrain::TileId)>,
+    /// Each chunk: its level, which of the level's chunks, the tile it
+    /// is cut from, and whether it is large enough in the picture to be
+    /// drawn for its depth before the terrain (`DEPTH_SPAN`).
+    pub draws: Vec<(Level, usize, terrain::TileId, bool)>,
     /// The levels it is drawn from, which are kept while they are.
     pub used: Vec<Level>,
     /// Levels a chunk in sight asks for that have not arrived.
@@ -119,6 +120,14 @@ pub struct Chunk {
 /// vertices for its blur to be drawn, m: a pixel's footprint where a
 /// chunk is still in sight (`landmark_paving`).
 const PUSHED: f64 = 64.0;
+
+/// How wide, rad, a chunk of pavement must seem from the eye to be drawn
+/// for its depth before the terrain (`render::Draw::PavementDepth`), so
+/// that the terrain it covers is not shaded: a draw more for each chunk,
+/// worth it where a chunk fills much of the picture, as those about an
+/// aircraft on or over its airport do, and not for an airport seen from
+/// afar, whose chunks are a few pixels of a draw each.
+const DEPTH_SPAN: f64 = 0.5;
 
 /// How many frames a level may go undrawn before its mesh is dropped.
 const KEEP_FRAMES: u64 = 600;
@@ -243,7 +252,7 @@ impl Landmarks {
     /// `<airport> <level> triangles`.
     pub fn pavement_tally(&self, paving: &Pavement) -> std::collections::BTreeMap<String, u64> {
         let mut out = std::collections::BTreeMap::new();
-        for &((n, level), chunk, _) in &paving.draws {
+        for &((n, level), chunk, _, _) in &paving.draws {
             let name = &self.index.landmarks[n].name;
             let triangles = self.paved.get(&(n, level)).and_then(|c| c.get(chunk)).map_or(0, |c| c.triangles as u64);
             *out.entry(format!("{name} {level} chunks")).or_insert(0) += 1;
@@ -312,7 +321,8 @@ impl Landmarks {
                         out.fetch.push((n, want));
                     }
                 }
-                out.draws.push(((n, drawn.0), drawn.1, tile));
+                let span = 2.0 * radius / (centre.distance(view.eye) - radius).max(1.0);
+                out.draws.push(((n, drawn.0), drawn.1, tile, span >= DEPTH_SPAN));
                 if !out.used.contains(&(n, drawn.0)) {
                     out.used.push((n, drawn.0));
                 }

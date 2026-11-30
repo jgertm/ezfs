@@ -689,7 +689,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let pavement: Vec<render::pavement::Draw> = paving
         .draws
         .iter()
-        .map(|&(level, chunk, tile)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile) })
+        .map(|&(level, chunk, tile, depth)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile), depth })
         .collect();
     laps.lap("landmarks");
     // The bridges in sight, each tile as fine as its distance asks.
