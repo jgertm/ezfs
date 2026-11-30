@@ -271,6 +271,10 @@ const TUNED_ROADS_MATT = 15u;
 // (`render::gpu::WATER_VARIANTS`).
 const TUNED_MIRROR_SAMPLES = 16u;
 const TUNED_WAVE_BANDS = 21u;
+// At night, what it adds, part by part (`render::Tuning`).
+const TUNED_NO_LAND_POINTS = 18u;
+const TUNED_NO_POOLS = 19u;
+const TUNED_NO_WINDOWS = 20u;
 
 fn tuned(bit: u32) -> bool {
     return (u32(frame.viewport.w) & (1u << bit)) != 0u;

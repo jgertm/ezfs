@@ -290,7 +290,8 @@ fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprin
     // curtain wall's its own tint.
     let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);
     let surface = Surface(mix(wall.color, tint, pane), 0.0, mix(wall.roughness, 0.05, pane), 0.04);
-    if !night {
+    // Unlit, too, for a survey (`Tuning::no_windows`).
+    if !night || tuned(TUNED_NO_WINDOWS) {
         return BuildingLook(surface, vec3f(0.0));
     }
     // Which panes are lit, of the wall's own grid: by `noise` of the

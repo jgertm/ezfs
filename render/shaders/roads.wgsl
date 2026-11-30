@@ -257,6 +257,10 @@ fn land_points(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f, exitance: f32)
     if exitance <= 0.0 {
         return 0.0;
     }
+    // Its mean, not gathered into points, for a survey (`Tuning::no_land_points`).
+    if tuned(TUNED_NO_LAND_POINTS) {
+        return exitance;
+    }
     // The pixel's footprint on the level ground, in axes of its own.
     let x = dpdx - up * dot(dpdx, up);
     let y = dpdy - up * dot(dpdy, up);
@@ -575,8 +579,11 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
                     abs(dot(dx, tangent)) + abs(dot(dy, tangent)),
                     abs(dx.x * tangent.y - dx.y * tangent.x) + abs(dy.x * tangent.y - dy.y * tangent.x),
                 );
-                near_street += falls * fade
-                    * street_lux((attributes >> 16u) & 15u, half_width, across, begins + dot(d, tangent), begins, begins + length_e, pixel_on_road);
+                // The pools left out for a survey (`Tuning::no_pools`).
+                if !tuned(TUNED_NO_POOLS) {
+                    near_street += falls * fade
+                        * street_lux((attributes >> 16u) & 15u, half_width, across, begins + dot(d, tangent), begins, begins + length_e, pixel_on_road);
+                }
             }
             let cover = material_cover(distance, -half_width, half_width, footprint) * fade;
             if cover <= 0.0 {
@@ -704,7 +711,9 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
     }
     let held = clamp(q, vec2f(0.0), vec2f(ROAD_SIDE - 1e-3));
     var near_street = vec2f(0.0);
-    if far < 1.0 {
+    // The pools left out for a survey (`Tuning::no_pools`): no segment
+    // is looked at.
+    if far < 1.0 && !tuned(TUNED_NO_POOLS) {
         let cell = road_cell(held, min(reach, ROAD_REACH));
         let words = road_table[1] + cell.index * ROAD_CELL;
         let first = road_table[2] + road_table[words];

@@ -356,7 +356,7 @@ fn browser_now() -> f64 {
 /// the pipelines, which takes seconds on some machines, and goes last
 /// but one, before the plain picture again, which says how far the rest
 /// drifted.
-pub const SURVEY: [(&str, &str); 32] = [
+pub const SURVEY: [(&str, &str); 35] = [
     ("plain", "scale=off"),
     ("scale=0.5", "scale=0.5"),
     ("water=flat", "scale=off&water=flat"),
@@ -382,6 +382,11 @@ pub const SURVEY: [(&str, &str); 32] = [
     ("shadow=no-aircraft", "scale=off&shadow=no-aircraft"),
     ("shadow=no-landmarks", "scale=off&shadow=no-landmarks"),
     ("shadow=no-clouds", "scale=off&shadow=no-clouds"),
+    // What the night adds, part by part: the land's points, the street
+    // lights' pools, the buildings' lit windows. Nothing by day.
+    ("night=no-points", "scale=off&night=no-points"),
+    ("night=no-pools", "scale=off&night=no-pools"),
+    ("night=no-windows", "scale=off&night=no-windows"),
     ("aerial=off", "scale=off&aerial=off"),
     ("glare=off", "scale=off&glare=off"),
     ("tables=off", "scale=off&tables=off"),

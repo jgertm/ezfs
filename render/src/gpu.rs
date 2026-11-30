@@ -180,6 +180,13 @@ pub struct Tuning {
     pub no_foam: bool,
     pub water_no_clouds: bool,
     pub wave_bands: u32,
+    /// At night, each part of what the night adds to the ground and the
+    /// buildings left out alone: the land's light gathered into points
+    /// (drawn at its mean instead), the street lights' pools (the road
+    /// segments not walked for them), the buildings' lit windows.
+    pub no_land_points: bool,
+    pub no_pools: bool,
+    pub no_windows: bool,
     /// More draws left out, to split a frame's time: the terrain, the
     /// buildings (still loaded), the shadow maps' casters, the glare's
     /// passes after the splat, the tables made every frame (the sky's,
@@ -222,6 +229,9 @@ impl Default for Tuning {
             no_foam: false,
             water_no_clouds: false,
             wave_bands: 0,
+            no_land_points: false,
+            no_pools: false,
+            no_windows: false,
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
@@ -255,6 +265,7 @@ impl Tuning {
             .sum::<u32>()
             | (8 / self.mirror_samples.clamp(2, 8)).trailing_zeros() << 16
             | self.wave_bands.min(7) << 21
+            | [self.no_land_points, self.no_pools, self.no_windows].iter().enumerate().map(|(n, &on)| u32::from(on) << (18 + n)).sum::<u32>()
     }
 
     /// Whether `draw` is left out.
