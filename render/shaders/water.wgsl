@@ -48,7 +48,12 @@ const WAVE_REMAP_REACH = 4.0;
 const CUTOFFS = 20;
 
 @group(0) @binding(13) var<uniform> water: Water;
-@group(0) @binding(14) var water_sky_lut: texture_2d<f32>;
+// The table of the sky seen from the water in three dimensions: across,
+// the azimuth from the light; down, the angle from the zenith, as within
+// a tile below; in depth, the light's angle, a height's tiles one after
+// another (`Tables::water_sky`, render/src/gpu.rs). Filtered in depth,
+// one read mixes two angles of the light.
+@group(0) @binding(14) var water_sky_lut: texture_3d<f32>;
 @group(0) @binding(15) var water_reflectance_lut: texture_2d<f32>;
 
 // The table of the sky seen from the water: for each height of the
@@ -177,15 +182,18 @@ fn sky_within(mu: f32, cos_phi: f32) -> vec2f {
 // atmosphere, cd/m², the light's disc not included: the four tiles
 // about the light's angle and the water's height, mixed.
 fn water_sky(light: SkyTiles, rows: SkyTiles, within: vec2f) -> vec3f {
-    let size = vec2f(WATER_SKY_AZIMUTHS, WATER_SKY_ZENITHS);
-    let first = (vec2f(light.first, rows.first) * size + within) / WATER_SKY_SIZE;
-    let across = vec2f(WATER_SKY_AZIMUTHS, 0.0) / WATER_SKY_SIZE;
-    let down = vec2f(0.0, WATER_SKY_ZENITHS) / WATER_SKY_SIZE;
-    let a = textureSampleLevel(water_sky_lut, lut_sampler, first, 0.0).rgb;
-    let b = textureSampleLevel(water_sky_lut, lut_sampler, first + across, 0.0).rgb;
-    let c = textureSampleLevel(water_sky_lut, lut_sampler, first + down, 0.0).rgb;
-    let d = textureSampleLevel(water_sky_lut, lut_sampler, first + across + down, 0.0).rgb;
-    return mix(mix(a, b, light.between), mix(c, d, light.between), rows.between) / WATER_SKY_SCALE;
+    let place = within / vec2f(WATER_SKY_AZIMUTHS, WATER_SKY_ZENITHS);
+    let depth = WATER_SKY_LIGHTS * WATER_SKY_HEIGHTS;
+    // The light's angle as a slice, which the filter mixes with the next;
+    // never past a height's last, so never into the next height's.
+    let slice = light.first + light.between + 0.5;
+    let near = textureSampleLevel(water_sky_lut, lut_sampler, vec3f(place, (rows.first * WATER_SKY_LIGHTS + slice) / depth), 0.0).rgb;
+    var sky = near;
+    if rows.between > 0.0 {
+        let far = textureSampleLevel(water_sky_lut, lut_sampler, vec3f(place, (rows.second * WATER_SKY_LIGHTS + slice) / depth), 0.0).rgb;
+        sky = mix(near, far, rows.between);
+    }
+    return sky / WATER_SKY_SCALE;
 }
 
 // The horizontal part of `d` as a unit vector, or nothing where it has
@@ -294,20 +302,21 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
             let shadowed = (1.0 + lambda_v) / (1.0 + lambda_v + water_lambda(r, nrm, wu, wc, slopes));
             let weight = weights[k / 2u] * 0.5 * water_fresnel(v_m) * shadowed;
             let r_level = level_of(r, up);
-            let through = transmittance_to_top(height, r_z);
-            let x = 1.0 / sqrt(max(1.0 - 0.96 * (1.0 - r_z * r_z), 0.04));
 #if MIRROR_EVEN
             // The sky a constant (`Tuning::mirror_even`).
             mirrored += weight * frame.sun_light.xyz * 1e-5;
             total += weight;
             continue;
 #endif
-            var sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, sky_within(r_z, dot(r_level, sun_level)))
-                + frame.night.xyz * (x * through / max(zenith, vec3f(1e-6)) + 1.0 - through);
+            var sky = frame.sun_light.xyz * water_sky(sun_tiles, rows, sky_within(r_z, dot(r_level, sun_level)));
             // By day the moon's sky is under a hundred-thousandth of the
-            // sun's (`moonlit`), and is not looked up.
+            // sun's, and the night sky's own light, airglow and stars, under
+            // a millionth (`moonlit`): neither is looked up.
             if moonlit {
-                sky += frame.moon_light.xyz * water_sky(moon_tiles, rows, sky_within(r_z, dot(r_level, moon_level)));
+                let through = transmittance_to_top(height, r_z);
+                let x = 1.0 / sqrt(max(1.0 - 0.96 * (1.0 - r_z * r_z), 0.04));
+                sky += frame.moon_light.xyz * water_sky(moon_tiles, rows, sky_within(r_z, dot(r_level, moon_level)))
+                    + frame.night.xyz * (x * through / max(zenith, vec3f(1e-6)) + 1.0 - through);
             }
             mirrored += weight * sky;
             total += weight;

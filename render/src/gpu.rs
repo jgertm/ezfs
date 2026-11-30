@@ -516,7 +516,13 @@ const SKY_VIEW_SIZE: (u32, u32) = (192, 108);
 /// The water's tables. Mirrored in water.wgsl: the sky from the water
 /// is 32 tiles of 32 azimuths by 64 zenith angles across, one for each
 /// angle of the light, in 6 rows, one for each height of the water.
-const WATER_SKY_SIZE: (u32, u32) = (32 * 32, 64 * 6);
+const WATER_SKY_SIZE: (u32, u32) = (WATER_SKY_AZIMUTHS * WATER_SKY_LIGHTS, WATER_SKY_ZENITHS * WATER_SKY_HEIGHTS);
+/// The water's sky table's tiles: azimuths and zeniths in each, lights
+/// and heights of tiles (water.wgsl, `WATER_SKY_*`).
+const WATER_SKY_AZIMUTHS: u32 = 32;
+const WATER_SKY_ZENITHS: u32 = 64;
+const WATER_SKY_LIGHTS: u32 = 32;
+const WATER_SKY_HEIGHTS: u32 = 6;
 const WATER_REFLECTANCE_SIZE: (u32, u32) = (64, 32);
 /// The haze volume: this many slices of this many by this many rays,
 /// side by side in one row.
@@ -2691,6 +2697,13 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
 /// sees them.
 struct Tables {
     held: Vec<Held>,
+    /// The water's sky (`Target::WaterSky`) copied tile by tile into
+    /// three dimensions: across, the azimuth from the light; down, the
+    /// angle from the zenith; and in depth, the light's angle, its tiles
+    /// one after another for each height of the water. A read filters
+    /// between two angles of the light at once, where the table's tiles
+    /// side by side took two reads.
+    water_sky: wgpu::Texture,
     /// Textures that stand in for a table not yet made, one of each kind.
     _stand_in: Vec<wgpu::Texture>,
     /// The clouds' noise textures, uploaded (`Renderer::set_cloud_noise`):
@@ -2721,6 +2734,8 @@ enum TableRead {
     /// The same of an array of them, a layer for each cascade.
     FilteredLayers,
     ComparedLayers,
+    /// Filtered in three dimensions: the water's sky (`Tables::water_sky`).
+    Filtered3d,
 }
 
 impl TableRead {
@@ -2732,6 +2747,7 @@ impl TableRead {
         match self {
             TableRead::Filtered | TableRead::Compared => wgpu::TextureViewDimension::D2,
             TableRead::FilteredLayers | TableRead::ComparedLayers => wgpu::TextureViewDimension::D2Array,
+            TableRead::Filtered3d => wgpu::TextureViewDimension::D3,
         }
     }
 }
@@ -2750,7 +2766,7 @@ const TABLE_BINDINGS: [(u32, Target, Stage, TableRead); 13] = [
     (9, Target::Heightfield, Stage::Transmittance, TableRead::Filtered),
     (10, Target::SunShadow, Stage::SunShadow, TableRead::Filtered),
     (12, Target::AircraftShadow, Stage::AircraftShadow, TableRead::Compared),
-    (14, Target::WaterSky, Stage::WaterSky, TableRead::Filtered),
+    (14, Target::WaterSky, Stage::WaterSky, TableRead::Filtered3d),
     (15, Target::WaterReflectance, Stage::WaterReflectance, TableRead::Filtered),
     (19, Target::Cascades, Stage::Cascades, TableRead::ComparedLayers),
     (20, Target::CascadeCover, Stage::Cascades, TableRead::FilteredLayers),
@@ -2861,6 +2877,22 @@ fn tables(
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
     );
     let stand_in_view = stand_in.create_view(&Default::default());
+    // The water's sky (`Tables::water_sky`).
+    let water_sky = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("water sky, by the light's angle"),
+        size: wgpu::Extent3d {
+            width: WATER_SKY_AZIMUTHS,
+            height: WATER_SKY_ZENITHS,
+            depth_or_array_layers: WATER_SKY_LIGHTS * WATER_SKY_HEIGHTS,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: TABLE_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let water_sky_view = water_sky.create_view(&Default::default());
     let stand_in_depth_view = stand_in_depth.create_view(&Default::default());
     let layered = |texture: &wgpu::Texture| {
         texture.create_view(&wgpu::TextureViewDescriptor {
@@ -2928,7 +2960,11 @@ fn tables(
                 },
             ];
             for (binding, target, made_by, read) in TABLE_BINDINGS.into_iter().filter(|(binding, ..)| which(*binding)) {
-                let view = if made_by < stage {
+                // Never drawn into, so bound from the first, empty until
+                // its table is made and copied in (`Renderer::precompute`).
+                let view = if read == TableRead::Filtered3d {
+                    &water_sky_view
+                } else if made_by < stage {
                     &held.iter().find(|h| h.target == target).expect("a table").view
                 } else {
                     match read {
@@ -2936,6 +2972,7 @@ fn tables(
                         TableRead::Compared => &stand_in_depth_view,
                         TableRead::FilteredLayers => &stand_in_cover_view,
                         TableRead::ComparedLayers => &stand_in_cascades_view,
+                        TableRead::Filtered3d => unreachable!("bound above"),
                     }
                 };
                 entries.push(wgpu::BindGroupEntry {
@@ -2972,6 +3009,7 @@ fn tables(
     });
     Tables {
         held,
+        water_sky,
         _stand_in: vec![stand_in, stand_in_depth, stand_in_cover, stand_in_cascades],
         cloud_low,
         cloud_high,
@@ -4462,6 +4500,27 @@ impl Renderer {
             let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
             for &draw in desc.draws {
                 self.draw(&mut pass, &self.pipelines, draw, view, desc.layer);
+            }
+        }
+        // The water's sky into three dimensions (`Tables::water_sky`).
+        let sky = &self.tables.held.iter().find(|h| h.target == Target::WaterSky).expect("the water's sky").texture;
+        for height in 0..WATER_SKY_HEIGHTS {
+            for light in 0..WATER_SKY_LIGHTS {
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: sky,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: light * WATER_SKY_AZIMUTHS, y: height * WATER_SKY_ZENITHS, z: 0 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.tables.water_sky,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: height * WATER_SKY_LIGHTS + light },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d { width: WATER_SKY_AZIMUTHS, height: WATER_SKY_ZENITHS, depth_or_array_layers: 1 },
+                );
             }
         }
         self.queue.submit([encoder.finish()]);
