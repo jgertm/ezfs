@@ -125,7 +125,7 @@ pub enum PaintShown {
 /// What a page may switch off to find where a GPU's time goes, on a
 /// machine of its own (app/src/start.rs: `a2c`, `roads`, `terrain`,
 /// `shadows`, `aerial`, `pavement`, `landmarks`, `decks`, `lights`).
-/// The shaders' are bits in the frame's `viewport.w` (`tuned`,
+/// The shaders' are bits in the frame's `tuning.x` (`tuned`,
 /// common.wgsl), so that no shader is built again for them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tuning {
@@ -1335,6 +1335,7 @@ struct FrameUniform {
     city_light: [f32; 4],
     glare_weights: [[f32; 4]; 2],
     glare_near: [[f32; 4]; crate::glare::NEAR_ENTRIES / 4],
+    tuning: [u32; 4],
 }
 
 /// Mirrors `Atmosphere` in atmosphere.wgsl.
@@ -1552,6 +1553,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         city_light: view.city_light.extend(0.0).to_array(),
         glare_weights,
         glare_near,
+        tuning: [0; 4],
     }
 }
 
@@ -5268,7 +5270,7 @@ impl Renderer {
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
-        uniform.viewport[3] = self.tuning.bits() as f32;
+        uniform.tuning[0] = self.tuning.bits();
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {

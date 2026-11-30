@@ -103,6 +103,8 @@ struct Frame {
     // light's own quad to leave out (`glare_far`, lights.wgsl).
     glare_weights: array<vec4f, 2>,
     glare_near: array<vec4f, 6>,
+    // x: the bits of `render::Tuning` (`tuned`); the rest free for more.
+    tuning: vec4u,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -248,7 +250,7 @@ fn above_ground(p: vec3f) -> f32 {
 // the ground under it: 1 in the sun, 0 in the shadow of a hill. Points
 // outside the heightfield are taken to be in the sun.
 // What a page has switched off to find where a GPU's time goes
-// (`render::Tuning`, its bits in the frame's `viewport.w`).
+// (`render::Tuning`, its bits in the frame's `tuning.x`).
 const TUNED_ROADS_OFF = 0u;
 const TUNED_ROADS_FAR = 1u;
 const TUNED_TERRAIN_FLAT = 2u;
@@ -279,12 +281,12 @@ const TUNED_NO_WINDOWS = 20u;
 const TUNED_CLOUD_HALF_STEPS = 24u;
 
 fn tuned(bit: u32) -> bool {
-    return (u32(frame.viewport.w) & (1u << bit)) != 0u;
+    return (frame.tuning.x & (1u << bit)) != 0u;
 }
 
 // A field of `width` bits of the tuning from `bit`.
 fn tuned_field(bit: u32, width: u32) -> u32 {
-    return (u32(frame.viewport.w) >> bit) & ((1u << width) - 1u);
+    return (frame.tuning.x >> bit) & ((1u << width) - 1u);
 }
 
 fn terrain_shadow(p: vec3f, above: f32) -> f32 {
