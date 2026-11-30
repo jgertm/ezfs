@@ -179,7 +179,18 @@ pub struct Spot {
     /// off its axis at which it falls to half, degrees.
     pub peak: Vec3,
     pub half: f32,
+    /// Whether it can light any of the ground drawn this frame, its
+    /// smoothest surface included (`GROUND_ROUGHNESS`): the terrain and
+    /// the pavement shade it only where it can (`spot_ground`,
+    /// common.wgsl). By day its reach is a few tens of metres, and from
+    /// a few hundred metres up no ground is within it.
+    pub ground: bool,
 }
+
+/// The least roughness of anything the terrain and the pavement shade
+/// with an aircraft's lights: a road's asphalt (materials.wgsl,
+/// `MATERIAL_ROAD`); concrete, gravel, ballast and the land are rougher.
+pub const GROUND_ROUGHNESS: f32 = 0.85;
 
 /// The luminance weights of linear sRGB (IEC 61966-2-1).
 pub const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);

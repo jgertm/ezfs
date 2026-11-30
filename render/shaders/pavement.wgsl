@@ -307,7 +307,7 @@ fn fs(in: VsOut) -> PavementOut {
         surface.color = surface.color * (1.0 - worn) + road_paint_colour(in.kind - 2u) * worn;
     }
 
-    var own = spot_light(surface, normal, to_eye, in.position);
+    var own = spot_ground(surface, normal, to_eye, in.position);
     var colour = lit(surface, light, normal, to_eye, up, sunlit) + own;
     var unmeant = vec3f(0.0);
     if night && !tuned(TUNED_PAVEMENT_FLAT) {

@@ -6856,7 +6856,15 @@ does not hide it, and is tested against depth without writing it.
   `model.py`): position lights and strobes at the wing tips, the
   beacon, the tail light, landing and taxi lights, on two switches,
   N and H (Controls). The landing and taxi lights also light the ground
-  and the landmarks they shine on (`spot_light`, common.wgsl).
+  and the landmarks they shine on (`spot_light`, common.wgsl). A
+  light reaches only as far as its light still shows on the smoothest
+  thing it falls on: by day a few tens of metres of road, and the page
+  tells the terrain and the pavement, frame by frame, whether any of
+  the ground drawn is within that (`render::Spot::ground`), and per
+  fragment the distance is tested before anything else. From high, by
+  day, the ground no longer works them out at all: 8.7 ms of a frame at
+  bay-area-high on the user's Mac to 0.4. A building's glass, a mirror
+  to them, reaches kilometres, and keeps them.
 
 **Street lights** (`road/src/lighting.rs`, `render/shaders/roads.wgsl`).
 The build reads each original way's `lit=yes`, `24/7`, `automatic` or

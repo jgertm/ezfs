@@ -1050,6 +1050,21 @@ fn frame(app: &mut App, now: f64) -> bool {
         let probe_view = (view.camera_pos, view.camera_rot, view.fov_y, view.sun.direction, view.moon.direction, app.exposure.ev100);
         // The number the renderer gives this frame: a survey's GPU times
         // arrive later by it.
+        // Each of the aircraft's lights lights the ground only if some
+        // quarter of a terrain tile drawn comes within its reach of it,
+        // reckoned for the ground's smoothest surface: from a few
+        // hundred metres up by day, none does (`render::Spot::ground`).
+        let exposure = render::exposure(app.exposure.ev100);
+        let mut view = view;
+        for spot in &mut view.spots {
+            let reach = (render::spot_reach_squared(spot.peak, exposure) * render::spot_response(render::GROUND_ROUGHNESS)).sqrt() as f64;
+            let at = view.camera_pos + spot.offset.as_dvec3();
+            spot.ground = selection.draws.iter().any(|draw| {
+                app.meshes.get(&terrain_view::tile(draw.key)).is_some_and(|bounds| {
+                    bounds.quadrants.iter().zip(draw.strides).any(|(q, stride)| stride != 0 && at.distance(q.centre) - q.radius <= reach)
+                })
+            });
+        }
         let number = app.renderer.frame();
         let stats = app.renderer.render(&View {
             terrain: selection.draws,

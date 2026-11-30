@@ -94,6 +94,10 @@ struct Frame {
     spot_at: array<vec4f, 2>,
     spot_axis: array<vec4f, 2>,
     spot_peak: array<vec4f, 2>,
+    // Whether each can light any ground drawn this frame, 1 or 0
+    // (`render::Spot::ground`): what the terrain and the pavement shade
+    // with it (`spot_ground`).
+    spot_ground: vec4f,
     // The white of a city's light, linear sRGB of luminance 1: what the
     // glow field's lumens are (`city_glow`).
     city_light: vec4f,
@@ -628,30 +632,46 @@ fn spot(n: u32, position: vec3f, normal: vec3f) -> Spot {
 // What a surface sends to the eye from the aircraft's landing and taxi
 // lights, cd/m², as `lit` adds the sun's.
 fn spot_light(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) -> vec3f {
-    if frame.spot_at[0].w + frame.spot_at[1].w <= 0.0 || tuned(TUNED_NO_SPOT) {
+    return spot_light_of(surface, normal, to_eye, position, vec2f(frame.spot_at[0].w, frame.spot_at[1].w));
+}
+
+// The same for the ground, the terrain and the pavement: only the
+// lights that can reach any of it this frame (`frame.spot_ground`).
+fn spot_ground(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) -> vec3f {
+    return spot_light_of(surface, normal, to_eye, position, vec2f(frame.spot_at[0].w, frame.spot_at[1].w) * frame.spot_ground.xy);
+}
+
+// `spot_light` with each light's intensity as `on` has it: 0 for one
+// left out.
+fn spot_light_of(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f, on: vec2f) -> vec3f {
+    if on.x + on.y <= 0.0 || tuned(TUNED_NO_SPOT) {
+        return vec3f(0.0);
+    }
+    // Past its reach a light adds nothing the picture shows to this
+    // surface, even straight down its beam and in a highlight: a matt
+    // one's (`render::spot_reach_squared`, in the w of its peak), times
+    // the most this roughness sends back over a matt surface
+    // (`render::spot_response`). By day, all but a few tens of metres of
+    // rough ground; a mirror's is the whole view. Tested for both
+    // first, before anything else is worked out.
+    let roughness = clamp(surface.roughness, 0.045, 1.0);
+    let alpha = roughness * roughness;
+    let response = 1.0 + 0.5 / (alpha * alpha * alpha);
+    let away0 = position - frame.spot_at[0].xyz;
+    let away1 = position - frame.spot_at[1].xyz;
+    let near = vec2<bool>(on.x > 0.0 && dot(away0, away0) <= frame.spot_peak[0].w * response, on.y > 0.0 && dot(away1, away1) <= frame.spot_peak[1].w * response);
+    if !any(near) {
         return vec3f(0.0);
     }
     let f0 = mix(vec3f(surface.f0), surface.color, surface.metallic);
     let diffuse = surface.color * (1.0 - surface.metallic);
-    let roughness = clamp(surface.roughness, 0.045, 1.0);
-    let a2 = pow(roughness, 4.0);
+    let a2 = alpha * alpha;
     var out = vec3f(0.0);
     for (var n = 0u; n < 2u; n++) {
-        if frame.spot_at[n].w <= 0.0 {
+        if !near[n] {
             continue;
         }
-        // Past its reach the light adds nothing the picture shows to
-        // this surface, even straight down its beam and in a highlight:
-        // a matt one's (`render::spot_reach_squared`, in the w of its
-        // peak), times the most this roughness sends back over a matt
-        // surface (`render::spot_response`). By day, all but a few tens
-        // of metres of rough ground; a mirror's is the whole view.
-        let away = position - frame.spot_at[n].xyz;
-        let alpha = roughness * roughness;
-        let reach2 = frame.spot_peak[n].w * (1.0 + 0.5 / (alpha * alpha * alpha));
-        if dot(away, away) > reach2 {
-            continue;
-        }
+        let reach2 = frame.spot_peak[n].w * response;
         // Nor off its beam where that leaves it under the same floor,
         // the peak over the reach squared.
         let s = spot(n, position, normal);

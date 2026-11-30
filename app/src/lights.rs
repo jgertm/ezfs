@@ -317,6 +317,8 @@ pub fn aircraft(
                     axis: axis.as_vec3(),
                     peak: lights::Colour::White { kelvin: 5000.0 }.rgb() * peak,
                     half,
+                    // Until the ground drawn says otherwise (`lib.rs`).
+                    ground: true,
                 });
             }
         }

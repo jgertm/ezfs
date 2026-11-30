@@ -1336,6 +1336,7 @@ struct FrameUniform {
     spot_at: [[f32; 4]; 2],
     spot_axis: [[f32; 4]; 2],
     spot_peak: [[f32; 4]; 2],
+    spot_ground: [f32; 4],
     city_light: [f32; 4],
     glare_weights: [[f32; 4]; 2],
     glare_near: [[f32; 4]; crate::glare::NEAR_ENTRIES / 4],
@@ -1554,6 +1555,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         // And how far each can be seen to light anything, squared: past
         // it, nothing of it is worked out (`spot_light` in common.wgsl).
         spot_peak: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.peak.extend(crate::spot_reach_squared(s.peak, crate::exposure(view.ev100))).to_array())),
+        spot_ground: [0, 1, 2, 3].map(|n| view.spots.get(n).map_or(0.0, |s| f32::from(u8::from(s.ground)))),
         city_light: view.city_light.extend(0.0).to_array(),
         glare_weights,
         glare_near,

@@ -229,7 +229,7 @@ fn fs(in: VsOut) -> FsOut {
     // What the meter takes apart is kept apart too (`fs_out_own`): the
     // aircraft's own landing and taxi lights' share, and below, the
     // land's points less their mean.
-    var own = spot_light(Surface(albedo, 0.0, 1.0, 0.04), normal, to_eye, in.position);
+    var own = spot_ground(Surface(albedo, 0.0, 1.0, 0.04), normal, to_eye, in.position);
     var ground = albedo / PI * illuminance + own;
 
     // The roads on it, by how much of the pixel they cover.
@@ -242,7 +242,7 @@ fn fs(in: VsOut) -> FsOut {
         ground = mix(ground, on.road.surface.color / PI * illuminance, on.road.cover);
         reflectance = mix(albedo, on.road.surface.color, on.road.cover);
     } else if on.road.cover > 0.0 {
-        let spot = spot_light(on.road.surface, normal, to_eye, in.position);
+        let spot = spot_ground(on.road.surface, normal, to_eye, in.position);
         ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit) + spot, on.road.cover);
         own = mix(own, spot, on.road.cover);
         reflectance = mix(albedo, on.road.surface.color, on.road.cover);
