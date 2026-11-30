@@ -353,6 +353,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "night" if value == "no-pools" => start.tuning.no_pools = true,
             "night" if value == "no-windows" => start.tuning.no_windows = true,
             "night" => return Err(format!("night={value}: no-points, no-pools or no-windows")),
+            "anisotropy" => {
+                start.tuning.anisotropy = value.parse().ok().filter(|a| [1, 2, 4, 8, 16].contains(a)).ok_or_else(|| format!("anisotropy={value}: 1, 2, 4, 8 or 16"))?;
+            }
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
             "terrain" if value == "off" => start.tuning.no_terrain = true,
             "terrain" => return Err(format!("terrain={value}: flat or off")),

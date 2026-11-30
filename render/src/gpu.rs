@@ -211,6 +211,9 @@ pub struct Tuning {
     pub no_glare: bool,
     pub no_tables: bool,
     pub no_meter: bool,
+    /// The most samples the terrain's surface (its normals and water)
+    /// is read with across a pixel seen edge-on: 1, 2, 4, 8 or 16.
+    pub anisotropy: u16,
 }
 
 impl Default for Tuning {
@@ -256,6 +259,7 @@ impl Default for Tuning {
             no_glare: false,
             no_tables: false,
             no_meter: false,
+            anisotropy: 16,
         }
     }
 }
@@ -3342,6 +3346,21 @@ impl Tile {
     }
 }
 
+/// What a tile's surface is read with: where a pixel of it spans
+/// samples, filtered as anisotropically as `anisotropy` allows (16, the
+/// most the GPU does, unless tuned: `Tuning::anisotropy`), to keep the
+/// normals' detail on ground seen edge-on.
+fn surface_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("tile surface"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: anisotropy,
+        ..Default::default()
+    })
+}
+
 /// The format of a tile's surface: the normal's x, y and z, and the
 /// fraction of water, as the vertices have them (`TerrainVertex`).
 const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
@@ -3898,17 +3917,7 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // A tile's surface is read where a pixel of it spans samples as
-        // filtered as the GPU can, to keep the normals' detail on ground
-        // seen edge-on.
-        let surface_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("tile surface"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 16,
-            ..Default::default()
-        });
+        let surface_sampler = surface_sampler(&device, Tuning::default().anisotropy);
         // What an airport's pavement, drawn with the tile's layout, has
         // bound for a tile's surface: it has none of its own.
         let no_surface = device.create_texture(&wgpu::TextureDescriptor {
@@ -4292,7 +4301,19 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor;
         let remake = tuning.coverage != self.tuning.coverage || resample || tuning.water_variant() != self.tuning.water_variant();
+        let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;
+        if refilter {
+            // Every tile's bind group made again with the new sampler.
+            self.surface_sampler = surface_sampler(&self.device, tuning.anisotropy);
+            let keys: Vec<u64> = self.tiles.keys().copied().collect();
+            for key in keys {
+                let tile = &self.tiles[&key];
+                let roads = tile.roads.and_then(|k| self.roads.get(&k)).unwrap_or(&self.no_roads);
+                let bind_group = self.tile_group(&tile.offset, roads, &tile.surface_view);
+                self.tiles.get_mut(&key).expect("listed above").bind_group = bind_group;
+            }
+        }
         if !remake {
             return Ok(false);
         }
