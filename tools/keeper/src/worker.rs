@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
 
 use crate::Config;
-use crate::pool::{self, Backend, BoxFuture, Kind, Lease, Probe, Settings};
+use crate::pool::{self, Backend, BoxFuture, Disk, Kind, Lease, Probe, Settings};
 use crate::vast::{Instance, Offer, Ssh, Vast, Wanted};
 
 /// NativeLink, pinned: https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0
@@ -129,16 +129,51 @@ const ACTION_THREADS: u32 = 220;
 /// shells (about 20), measured.
 const RESERVED_THREADS: u32 = 40;
 
-fn setup(settings: &Settings) -> String {
+/// What the worker's disk holds besides NativeLink's store, GB: the
+/// image and what onstart.sh installs (3), the actions' work directories,
+/// whose inputs are hard links into the store but whose outputs and
+/// Chrome profiles are not (a gallery batch's was 4 GB), Chrome's and the
+/// driver's caches in /var/cache/flightsim (1), NativeLink's temp_path
+/// for uploads in flight (2), and a floor of free space (2, `--disk-floor-gb`).
+pub const DISK_RESERVED_GB: u32 = 12;
+
+/// The least store worth renting a disk for, GB: a build of the page and
+/// its tiles is about 2.
+const LEAST_STORE_GB: u32 = 5;
+
+/// The store's `max_bytes` on a disk of `disk_gb`. NativeLink keeps, beside
+/// the store's `content_path`, `cas.exec`: an executable (0o555) copy of
+/// every blob an action needs as an executable, which a hard link cannot
+/// give with the store's own read-only file. It is evicted with its blob
+/// and not counted in `max_bytes`, so the two take up to twice it
+/// (`EXECUTABLE_DIR_SUFFIX` in nativelink-store/src/filesystem_store.rs,
+/// v1.9.0). Bazel's outputs are all executable, so here it is a second
+/// copy of nearly everything: on 2026-11-30 a worker of 40 GB with
+/// `max_bytes` 25 GB held cas 21 GB and cas.exec 19 GB and ran out of
+/// disk, and Chrome died of SIGBUS.
+pub fn store_bytes(disk_gb: u32) -> Result<u64, String> {
+    let left = disk_gb.saturating_sub(DISK_RESERVED_GB) / 2;
+    if left < LEAST_STORE_GB {
+        return Err(format!(
+            "a disk of {disk_gb} GB leaves NativeLink's store {left} GB, and its twin cas.exec as much: \
+             rent at least {} GB (--disk-gb)",
+            DISK_RESERVED_GB + 2 * LEAST_STORE_GB
+        ));
+    }
+    Ok(u64::from(left) * 1_000_000_000)
+}
+
+pub(crate) fn setup(settings: &Settings, disk_gb: u32) -> Result<String, String> {
     let config = include_str!("nativelink.json5")
         .replace("@MAX_ACTION_TIMEOUT@", &settings.max_action.as_secs().to_string())
+        .replace("@STORE_BYTES@", &store_bytes(disk_gb)?.to_string())
         .replace("@POOL@", settings.kind.name());
-    include_str!("setup.sh")
+    Ok(include_str!("setup.sh")
         .replace("@CONFIG@", &config)
         .replace("@ACTION@", &ACTION_THREADS.to_string())
         .replace("@RESERVED@", &RESERVED_THREADS.to_string())
         .replace("@MIN_INFLIGHT@", &settings.min_inflight.to_string())
-        .replace("@MAX_INFLIGHT@", &settings.max_inflight.to_string())
+        .replace("@MAX_INFLIGHT@", &settings.max_inflight.to_string()))
 }
 
 /// The label of this keeper's instances in a pool: the keeper's label,
@@ -336,7 +371,7 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
             config.min_upload_mb_per_s
         )));
     }
-    let said = run(config, &key, &ssh, &setup(settings)).await?;
+    let said = run(config, &key, &ssh, &setup(settings, config.disk_gb).map_err(io::Error::other)?).await?;
     crate::log(&format!("  {}", said.trim()));
     let (mut tunnels, mut ports) = (Vec::new(), Vec::new());
     for _ in 0..TUNNELS {
@@ -483,6 +518,8 @@ pub fn blocking<T>(work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
 /// host does not come up in time, `config.attempts` times. Every
 /// instance that does not become the worker is destroyed.
 pub async fn rent(config: &Config, settings: &Settings, vast: &Vast) -> Result<Worker, String> {
+    // A disk too small for the store is refused before anything is rented.
+    store_bytes(config.disk_gb)?;
     let wanted = wanted(config, settings);
     let label = label(config, settings.kind);
     let mut tried = rejected(config);
@@ -640,6 +677,18 @@ impl Lease for VastLease {
             let running = lines.next().and_then(|line| line.trim().parse().ok()).ok_or_else(|| io::Error::other(format!("the worker said {said:?}")))?;
             let nativelink = lines.next() == Some("up");
             Ok(Probe { running, nativelink, said: lines.next().unwrap_or("").trim().to_string() })
+        })
+    }
+
+    fn disk(&self) -> BoxFuture<'_, io::Result<Option<Disk>>> {
+        Box::pin(async move {
+            let (key, _) = ssh_key(&self.config.state_dir())?;
+            let said = run(&self.config, &key, &self.worker.ssh, "df -B1 --output=avail,size /root/nativelink | tail -n 1").await?;
+            let numbers: Vec<u64> = said.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+            match numbers[..] {
+                [free, total] => Ok(Some(Disk { free, total })),
+                _ => Err(io::Error::other(format!("df said {said:?}"))),
+            }
         })
     }
 

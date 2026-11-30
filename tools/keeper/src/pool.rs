@@ -87,12 +87,27 @@ pub struct Settings {
     pub window: Duration,
     /// How often the pool looks at its worker.
     pub tick: Duration,
+    /// Free disk under which a worker is replaced, bytes; and how often
+    /// the pool asks.
+    pub disk_floor: u64,
+    pub disk_every: Duration,
 }
 
 /// A driver version is of a branch if it is the branch or begins with it
 /// and a dot: "580" holds "580.82.09", "580.82" holds "580.82.09".
 pub fn of_branch(driver: &str, branch: &str) -> bool {
     driver == branch || driver.strip_prefix(branch).is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// A worker's disk, where NativeLink keeps its store and work, bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct Disk {
+    pub free: u64,
+    pub total: u64,
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
 }
 
 /// What a worker says it is running.
@@ -125,6 +140,10 @@ pub trait Lease: Send + Sync {
     fn ports(&self) -> Vec<u16>;
     /// Whether the tunnels are up.
     fn alive(&mut self) -> bool;
+    /// Its disk, if it can say: the keeper looks every `disk_every`.
+    fn disk(&self) -> BoxFuture<'_, io::Result<Option<Disk>>> {
+        Box::pin(async { Ok(None) })
+    }
     /// Whether the worker may go away by itself (the Mac, which sleeps),
     /// so that the pool looks at `alive` every tick and ends the calls in
     /// flight when it has gone, rather than at the next call.
@@ -217,6 +236,10 @@ pub struct Pool {
     spent: Mutex<(f64, u32)>,
     /// Workers replaced for stalling.
     pub stalls: AtomicUsize,
+    /// The worker's disk as last seen, for `status`.
+    disk: Mutex<Option<Disk>>,
+    /// Workers replaced for running out of disk.
+    pub full: AtomicUsize,
 }
 
 /// Marks the pool's worker busy while held.
@@ -267,6 +290,8 @@ impl Pool {
             phase: Mutex::new("idle: no instance".into()),
             spent: Mutex::new((0.0, 0)),
             stalls: AtomicUsize::new(0),
+            disk: Mutex::new(None),
+            full: AtomicUsize::new(0),
         })
     }
 
@@ -359,6 +384,7 @@ impl Pool {
             spent.1 += 1;
         }
         *state = State::None;
+        *self.disk.lock().expect("not poisoned") = None;
         self.set_phase("idle: no instance".into());
     }
 
@@ -470,9 +496,13 @@ impl Pool {
             )
         };
         let (spent, instances) = *self.spent.lock().expect("not poisoned");
+        let disk = match *self.disk.lock().expect("not poisoned") {
+            Some(disk) => format!("; disk {} free of {}", gb(disk.free), gb(disk.total)),
+            None => String::new(),
+        };
         let seconds = |value: Option<f64>| value.map_or("-".to_string(), |s| format!("{s:.0} s"));
         format!(
-            "{}: {phase}; {queued} queued, {running} running; last {:.0} min: {finished} finished, median wait {}, median run {}; \
+            "{}: {phase}{disk}; {queued} queued, {running} running; last {:.0} min: {finished} finished, median wait {}, median run {}; \
              given back {instances} instance(s), about ${spent:.3}",
             self.name(),
             self.settings.window.as_secs_f64() / 60.0,
@@ -485,6 +515,7 @@ impl Pool {
     /// enough, and replaces it if it has stalled.
     pub async fn watch(self: Arc<Pool>) {
         let mut last_probe: Option<Instant> = None;
+        let mut last_disk: Option<Instant> = None;
         loop {
             tokio::time::sleep(self.settings.tick).await;
             // Not while a worker is being rented: that holds the lock.
@@ -499,6 +530,33 @@ impl Pool {
                 self.log("the worker has gone away; the calls in flight to it end");
                 self.give_back(&mut state, None).await;
                 continue;
+            }
+            // A worker whose disk is full fails its actions in ways that
+            // say nothing of it (Chrome dies of SIGBUS): it is replaced,
+            // as a stalled one is. Its host is not turned down: the store
+            // that filled it was ours.
+            if let State::Up { lease, .. } = &mut *state
+                && last_disk.is_none_or(|at| at.elapsed() >= self.settings.disk_every)
+            {
+                last_disk = Some(Instant::now());
+                if let Ok(Some(disk)) = lease.disk().await {
+                    *self.disk.lock().expect("not poisoned") = Some(disk);
+                    if disk.free < self.settings.disk_floor {
+                        let instance = lease.instance();
+                        self.log(&format!(
+                            "instance {instance} has run out of disk: {} free of {}, under the floor of {}; replacing it, \
+                             and the actions in flight go to the next",
+                            gb(disk.free),
+                            gb(disk.total),
+                            gb(self.settings.disk_floor)
+                        ));
+                        self.full.fetch_add(1, Ordering::SeqCst);
+                        self.give_back(&mut state, None).await;
+                        self.actions.lock().expect("not poisoned").progress = Some(Instant::now());
+                        last_disk = None;
+                        continue;
+                    }
+                }
             }
             let quiet = self.busy.load(Ordering::SeqCst) == 0 && self.last.lock().expect("not poisoned").elapsed() >= self.settings.idle;
             if quiet && matches!(*state, State::Up { .. }) {

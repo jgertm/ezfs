@@ -235,9 +235,19 @@ pub struct Config {
     max_price: f64,
 
     /// Disk to rent with the instance, GB: the site and terrain are
-    /// about 2, Chrome 1, and NativeLink keeps what it is sent.
+    /// about 2, Chrome 1, and NativeLink keeps what it is sent, in a store
+    /// sized from this (worker.rs, store_bytes): (disk - 12) / 2.
     #[arg(long, global = true, default_value_t = 40)]
     disk_gb: u32,
+
+    /// Free disk under which a rented worker is replaced, GB: what
+    /// worker.rs, DISK_RESERVED_GB, keeps free.
+    #[arg(long, global = true, default_value_t = 2.0)]
+    disk_floor_gb: f64,
+
+    /// How often the keeper asks a rented worker how much disk is free.
+    #[arg(long, global = true, default_value_t = 60.0)]
+    disk_check_seconds: f64,
 
     /// The fewest CPU cores to accept.
     #[arg(long, global = true, default_value_t = 4.0)]
@@ -334,6 +344,8 @@ impl Config {
             stall_factor: self.stall_factor,
             window: minutes(self.window_minutes),
             tick: Duration::from_secs_f64(self.tick_seconds),
+            disk_floor: (self.disk_floor_gb * 1e9) as u64,
+            disk_every: Duration::from_secs_f64(self.disk_check_seconds),
         };
         match kind {
             Kind::Shared => common,

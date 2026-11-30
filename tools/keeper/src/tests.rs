@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::capabilities::frame;
-use crate::pool::{Backend, BoxFuture, Journal, Kind, Lease, Probe, Settings};
+use crate::pool::{Backend, BoxFuture, Disk, Journal, Kind, Lease, Probe, Settings};
 use crate::track::tests::encode_operation;
 use crate::track::{self, Outcome, Stage};
 use crate::{Cli, Keeper};
@@ -57,6 +57,8 @@ struct FakeWorker {
     destroyed: Arc<AtomicUsize>,
     since: Instant,
     gone: bool,
+    /// Its disk's free bytes, of 40 GB.
+    free: u64,
 }
 
 async fn fake_worker(name: String, behaviour: Behaviour, destroyed: Arc<AtomicUsize>) -> FakeWorker {
@@ -109,7 +111,7 @@ async fn fake_worker(name: String, behaviour: Behaviour, destroyed: Arc<AtomicUs
         })
     };
     tasks.lock().expect("not poisoned").push(accept);
-    FakeWorker { name, port, tasks, running, destroyed, since: Instant::now(), gone: false }
+    FakeWorker { name, port, tasks, running, destroyed, since: Instant::now(), gone: false, free: 20_000_000_000 }
 }
 
 impl Lease for FakeWorker {
@@ -137,6 +139,11 @@ impl Lease for FakeWorker {
         !self.gone
     }
 
+    fn disk(&self) -> BoxFuture<'_, std::io::Result<Option<Disk>>> {
+        let free = self.free;
+        Box::pin(async move { Ok(Some(Disk { free, total: 40_000_000_000 })) })
+    }
+
     fn probe(&self) -> BoxFuture<'_, std::io::Result<Probe>> {
         let running = self.running.load(Ordering::SeqCst);
         Box::pin(async move { Ok(Probe { running, nativelink: true, said: String::new() }) })
@@ -160,6 +167,8 @@ struct FakeBackend {
     script: Mutex<VecDeque<Behaviour>>,
     rented: Mutex<Vec<String>>,
     destroyed: Arc<AtomicUsize>,
+    /// How many of the workers rented next have a full disk.
+    full: AtomicUsize,
 }
 
 impl Backend for FakeBackend {
@@ -172,7 +181,11 @@ impl Backend for FakeBackend {
                 rented.push(name.clone());
                 name
             };
-            Ok(Box::new(fake_worker(name, behaviour, self.destroyed.clone()).await) as Box<dyn Lease>)
+            let mut worker = fake_worker(name, behaviour, self.destroyed.clone()).await;
+            if self.full.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                worker.free = 500_000_000;
+            }
+            Ok(Box::new(worker) as Box<dyn Lease>)
         })
     }
 }
@@ -193,7 +206,9 @@ async fn keeper(script: Vec<Behaviour>, floor: Duration) -> Running {
     std::fs::create_dir_all(&state).expect("a directory");
     let floor = format!("{}", floor.as_secs_f64() / 60.0);
     let state_text = state.to_str().expect("a path").to_string();
-    let cli = Cli::parse_from(["keeper", "--state", &state_text, "--stall-floor-minutes", &floor, "--tick-seconds", "0.1", "status"]);
+    let cli = Cli::parse_from([
+        "keeper", "--state", &state_text, "--stall-floor-minutes", &floor, "--tick-seconds", "0.1", "--disk-check-seconds", "0.2", "status",
+    ]);
     let backend = Arc::new(FakeBackend { script: Mutex::new(script.into()), ..Default::default() });
     let journal = state.join("journal");
     let keeper = Keeper::new(cli.config, backend.clone(), backend.clone(), Arc::new(Journal::open(&journal)));
@@ -355,4 +370,46 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
     let bench = Cli::parse_from(["keeper", "--bench-driver", "595", "status"]).config;
     assert_eq!(bench.settings(Kind::Bench).driver.as_deref(), Some("595"));
     assert_eq!(bench.settings(Kind::Bench).max_inflight, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_disk_is_full_is_replaced() {
+    let running = keeper(vec![], Duration::from_secs(60)).await;
+    running.backend.full.store(1, Ordering::SeqCst);
+    assert_eq!(execute(running.port, None).await.worker, "shared-1");
+    let pool = running.keeper.pool(Kind::Shared);
+    let began = Instant::now();
+    while pool.full.load(Ordering::SeqCst) == 0 && began.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(pool.full.load(Ordering::SeqCst), 1, "replaced for its disk");
+    assert_eq!(running.backend.destroyed.load(Ordering::SeqCst), 1);
+    // The next call rents a worker with room, and status says how much.
+    assert_eq!(execute(running.port, None).await.worker, "shared-2");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let status = pool.status();
+    assert!(status.contains("disk 20.0 GB free of 40.0 GB"), "{status}");
+    assert_eq!(pool.full.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_store_and_its_twin_fit_the_disk_rented() {
+    use crate::worker::{DISK_RESERVED_GB, store_bytes};
+    // The default disk: a store of 14 GB, cas.exec as much, and 12 GB
+    // for the rest.
+    let default = Cli::parse_from(["keeper", "status"]).config.disk_gb;
+    assert_eq!(store_bytes(default), Ok(14_000_000_000));
+    for disk_gb in 22..400 {
+        let store = store_bytes(disk_gb).expect("a disk of 22 GB or more holds a store");
+        assert!(2 * store + u64::from(DISK_RESERVED_GB) * 1_000_000_000 <= u64::from(disk_gb) * 1_000_000_000, "{disk_gb} GB");
+    }
+    // And the configuration the worker is given says so, for each pool.
+    let config = Cli::parse_from(["keeper", "status"]).config;
+    for kind in Kind::ALL {
+        let setup = crate::worker::setup(&config.settings(kind), default).expect("a setup");
+        assert!(setup.contains("eviction_policy: { max_bytes: 14000000000 }"), "{kind:?}");
+        assert!(!setup.contains("@STORE_BYTES@"));
+    }
+    let refused = store_bytes(20).unwrap_err();
+    assert!(refused.contains("at least 22 GB"), "{refused}");
 }

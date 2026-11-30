@@ -2,7 +2,7 @@
 //! prints what they found, from this machine:
 //!
 //!     bazelisk run //gallery:mac -- survey
-//!     bazelisk run //gallery:mac -- bench --scenes user-1,user-2
+//!     bazelisk run //gallery:mac -- bench --scenes kpao-runway,pc21-runway
 //!
 //! Each is a test for the Mac (`browser_test(pool = "mac")`), run with
 //! `--config=mac`, which the keeper sends to the Mac's worker, one action
@@ -48,7 +48,7 @@ enum What {
     /// /bench's scenes, at the user's canvas and at 1512 by 862.
     Bench {
         /// The scenes, by name as in gallery/BUILD.bazel, comma separated.
-        #[arg(long, default_value = "user-1,user-2,user-3,user-4")]
+        #[arg(long, default_value = "kpao-runway,pc21-runway")]
         scenes: String,
     },
 }

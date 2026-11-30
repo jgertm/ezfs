@@ -18,7 +18,9 @@
           filesystem: {
             content_path: "/root/nativelink/cas",
             temp_path: "/root/nativelink/tmp",
-            eviction_policy: { max_bytes: 25000000000 },
+            // From the disk rented, so that this, its twin cas.exec and
+            // what else the disk holds fit it (worker.rs, store_bytes).
+            eviction_policy: { max_bytes: @STORE_BYTES@ },
           },
         },
         slow: { noop: {} },

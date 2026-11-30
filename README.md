@@ -880,6 +880,24 @@ about 13 ms otherwise.
   Bazel retries, and the retries wait for the next worker: the build
   goes on. A worker that runs an action longer than usual is asked
   again every minute, and left alone.
+- **A worker whose disk is full is replaced.** On 2026-11-30 the shared
+  worker's 40 GB were full after 26 hours: NativeLink's store at its
+  limit, 25 GB, held 21 GB, and `cas.exec` beside it 19 GB more. That
+  is NativeLink's executable copy of every blob an action needs as an
+  executable, which a hard link to the store's read-only file cannot
+  be; it is evicted with its blob but not counted in the limit, and
+  Bazel's outputs are all executable, so it is a second copy of nearly
+  everything. Chrome died of SIGBUS after "No space left on device".
+  Now the store's limit comes from the disk rented (`store_bytes` in
+  `tools/keeper/src/worker.rs`): (disk − 12 GB) / 2, the 12 for the
+  image (3), the actions' work (4), the caches (1), NativeLink's uploads
+  in flight (2) and a floor of free space (2); 14 GB on the default 40
+  (`--disk-gb`), and a disk under 22 GB is refused. The keeper asks
+  each worker for its free disk every minute (`--disk-check-seconds`),
+  `keeper status` says it, and a worker under 2 GB free
+  (`--disk-floor-gb`) is replaced as a stalled one is, with the reason
+  in the log, without turning the host down: the store that filled it
+  was ours.
 - **When the worker seems stuck, do nothing to it.** `keeper status`
   and the log say what it is doing; a stall is the keeper's to see and
   to mend. Do not destroy the instances or stop the keeper while
@@ -1038,8 +1056,13 @@ sleeps and travels), so the `mac` pool is the other way round
   `-liconv` finds a stub that names `/usr/lib/libiconv.2.dylib`
   (`tools/mac_worker/sdk/`). The page and its tiles are built here as for
   any test and go beside the program, unchanged: built for the Mac they
-  would be built twice. The Mac's worker keeps what it fetched (20 GB),
-  so a build of the page crosses the network once.
+  would be built twice. The Mac's worker keeps what it fetched, so a build of the page crosses
+  the network once: up to 5 GB in
+  `~/Library/Caches/flightsim/mac-worker/nativelink/cas`, and as much
+  again in `cas.exec` beside it, NativeLink's executable copies of what
+  actions need as executables, which with Bazel is nearly everything:
+  10 GB of the user's laptop at most, plus one action's outputs. It is a
+  cache: deleting it while the worker is off loses nothing.
 - Chrome there is Chrome for Testing's headless shell for mac-arm64, of
   the same version as Linux's (`third_party/chrome/`), drawing with ANGLE
   and Dawn on Metal (`MAC_WEBGPU` in `browser/src/lib.rs`), **with its
