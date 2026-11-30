@@ -46,6 +46,11 @@
       "match": "^Compiling Rust",
       "seconds": 60,
       "why": "The landmark crate is 15 s alone (8.5 s in LLVM) and 30 s on a busy machine."
+    },
+    {
+      "match": "^Testing //app:survey_mac_test|^Testing //gallery:bench_mac_test|^Testing //tools/mac_worker:",
+      "seconds": 600,
+      "why": "Timing runs on the user's Mac, manual, minutes by design: a full survey at a size is about 3 min, a bench shard 1 to 2 min; a cold Mac first fetches the site, about 2 GB over Tailscale, 470 s (2026-11-30). Approved by the user 2026-11-30."
     }
   ]
 }
