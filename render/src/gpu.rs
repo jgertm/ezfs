@@ -1422,7 +1422,9 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         noise_frac: [noise_origin.frac[0] as f32, noise_origin.frac[1] as f32, noise_origin.frac[2] as f32, 0.0],
         spot_at: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.offset.extend(s.peak.dot(crate::LUMINANCE)).to_array())),
         spot_axis: std::array::from_fn(|n| view.spots.get(n).map_or([0.0, 0.0, 1.0, 1.0], |s| s.axis.extend(s.half).to_array())),
-        spot_peak: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.peak.extend(0.0).to_array())),
+        // And how far each can be seen to light anything, squared: past
+        // it, nothing of it is worked out (`spot_light` in common.wgsl).
+        spot_peak: std::array::from_fn(|n| view.spots.get(n).map_or([0.0; 4], |s| s.peak.extend(crate::spot_reach_squared(s.peak, crate::exposure(view.ev100))).to_array())),
         city_light: view.city_light.extend(0.0).to_array(),
         glare_weights,
         glare_near,

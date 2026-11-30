@@ -89,7 +89,8 @@ struct Frame {
     // front of them (`spot_light`): where each is from the camera, and
     // w its peak's luminance-weighted intensity, cd; its axis, and w the
     // angle off it at which it falls to half, degrees; its peak as
-    // linear sRGB, cd.
+    // linear sRGB, cd, and w how far it can light anything the picture
+    // shows, squared, m² (`render::spot_reach_squared`).
     spot_at: array<vec4f, 2>,
     spot_axis: array<vec4f, 2>,
     spot_peak: array<vec4f, 2>,
@@ -588,10 +589,29 @@ fn spot_light(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) -
     let a2 = pow(roughness, 4.0);
     var out = vec3f(0.0);
     for (var n = 0u; n < 2u; n++) {
-        if frame.spot_at[n].w > 0.0 {
-            let s = spot(n, position, normal);
-            out += direct(f0, diffuse, a2, normal, to_eye, s.dir, s.illuminance);
+        if frame.spot_at[n].w <= 0.0 {
+            continue;
         }
+        // Past its reach the light adds nothing the picture shows to
+        // this surface, even straight down its beam and in a highlight:
+        // a matt one's (`render::spot_reach_squared`, in the w of its
+        // peak), times the most this roughness sends back over a matt
+        // surface (`render::spot_response`). By day, all but a few tens
+        // of metres of rough ground; a mirror's is the whole view.
+        let away = position - frame.spot_at[n].xyz;
+        let alpha = roughness * roughness;
+        let reach2 = frame.spot_peak[n].w * (1.0 + 0.5 / (alpha * alpha * alpha));
+        if dot(away, away) > reach2 {
+            continue;
+        }
+        // Nor off its beam where that leaves it under the same floor,
+        // the peak over the reach squared.
+        let s = spot(n, position, normal);
+        let peak = frame.spot_peak[n].rgb;
+        if max(s.illuminance.r, max(s.illuminance.g, s.illuminance.b)) * reach2 < max(peak.r, max(peak.g, peak.b)) {
+            continue;
+        }
+        out += direct(f0, diffuse, a2, normal, to_eye, s.dir, s.illuminance);
     }
     return out;
 }

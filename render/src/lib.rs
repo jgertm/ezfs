@@ -404,6 +404,40 @@ pub fn exposure(ev100: f32) -> f32 {
     1.0 / (1.2 * ev100.exp2())
 }
 
+/// How much of the picture's white, exposed, an aircraft's light may add
+/// to a surface and still be left out: half a step of an 8-bit display.
+pub const SPOT_UNSEEN: f32 = 1.0 / 512.0;
+
+/// How far an aircraft's light of `peak` intensity, cd, can add anything
+/// the picture shows to a matt white surface, squared, m², at the
+/// exposure `exposure`: beyond it, even straight down its beam, it adds
+/// less than `SPOT_UNSEEN` of white. A matt surface of reflectance up to 1
+/// lit with E lux has a luminance of at most E / π, and E is at most the
+/// peak over the distance squared: so the distance where peak / (π d²),
+/// exposed, is `SPOT_UNSEEN`. By day, a few tens of metres; at night,
+/// kilometres. Any other surface's reach is this times
+/// `spot_response`'s bound for its roughness, over a matt one's.
+pub fn spot_reach_squared(peak: Vec3, exposure: f32) -> f32 {
+    peak.max_element() * exposure / (std::f32::consts::PI * SPOT_UNSEEN)
+}
+
+/// The most a surface of `roughness` sends towards any eye per lux of a
+/// light, from any direction, cd/m² per lx, times π: what bounds a gloss
+/// highlight of an aircraft's light, over a matt surface's 1. The surface
+/// is `direct` in render/shaders/common.wgsl, Lambert plus GGX with the
+/// height-correlated Smith term and Schlick's Fresnel (Lagarde and de
+/// Rousiers, 2014), whatever its colour, metalness and reflectance at
+/// normal incidence: its diffuse part is at most 1 / π; with α the
+/// square of the roughness, its distribution at most 1 / (π α²), its
+/// visibility times the cosine of the light at most 1 / (2α), its Fresnel
+/// term at most 1. So 1 + 1 / (2α³). With the roughness held to at least
+/// 0.045 as `spot_light` holds it, a mirror's is 6 × 10⁷: its reach is
+/// thousands of times a matt surface's, and is all of the view.
+pub fn spot_response(roughness: f32) -> f32 {
+    let alpha = roughness.clamp(0.045, 1.0).powi(2);
+    1.0 + 0.5 / (alpha * alpha * alpha)
+}
+
 /// What the light meter reads: see shaders/meter.wgsl.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metered {
@@ -580,6 +614,65 @@ impl Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `direct` in common.wgsl, for the bound's test: the luminance per
+    /// lux of a light from `l` seen from `v` on a surface of normal z.
+    fn direct(f0: f32, diffuse: f32, roughness: f32, v: Vec3, l: Vec3) -> f32 {
+        let a2 = roughness.clamp(0.045, 1.0).powi(4);
+        let n = Vec3::Z;
+        let h = (l + v).normalize();
+        let (n_l, n_v, n_h, v_h) = (n.dot(l).max(0.0), n.dot(v).max(1e-4), n.dot(h).max(0.0), v.dot(h).max(0.0));
+        let d = n_h * n_h * (a2 - 1.0) + 1.0;
+        let distribution = a2 / (std::f32::consts::PI * d * d);
+        let visibility = 0.5 / (n_l * (n_v * n_v * (1.0 - a2) + a2).sqrt() + n_v * (n_l * n_l * (1.0 - a2) + a2).sqrt() + 1e-5);
+        let fresnel = f0 + (1.0 - f0) * (1.0 - v_h).powi(5);
+        (diffuse / std::f32::consts::PI * (1.0 - fresnel) + distribution * visibility * fresnel) * n_l
+    }
+
+    /// No surface, from a mirror to a matt one, at any angles of light
+    /// and eye, sends back more per lux than `spot_response` says: over a
+    /// fine grid of directions, with the brightest reflectance there is.
+    #[test]
+    fn no_surface_outshines_its_bound() {
+        for roughness in [0.045, 0.12, 0.3, 0.6, 0.85, 1.0f32] {
+            let bound = spot_response(roughness) / std::f32::consts::PI;
+            let mut most = 0.0f32;
+            let dir = |theta: f32, phi: f32| Vec3::new(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos());
+            for i in 0..=90 {
+                for j in 0..=90 {
+                    for k in 0..=36 {
+                        let v = dir(i as f32 / 90.0 * 1.5707, 0.0);
+                        let l = dir(j as f32 / 90.0 * 1.5707, k as f32 / 36.0 * std::f32::consts::PI);
+                        for (f0, diffuse) in [(1.0, 0.0), (0.04, 1.0), (0.5, 0.5)] {
+                            most = most.max(direct(f0, diffuse, roughness, v, l));
+                        }
+                    }
+                }
+            }
+            println!("roughness {roughness}: most {most:.4e} of a bound {bound:.4e}");
+            assert!(most <= bound * 1.0001, "roughness {roughness}: {most} over {bound}");
+        }
+    }
+
+    /// At an aircraft's light's reach, straight down its beam, a white
+    /// matt surface facing it is `SPOT_UNSEEN` of white, exposed, and
+    /// past it less; by day the reach is tens of metres, at night
+    /// kilometres. A landing light of 400,000 cd, about a PAR-46's peak.
+    #[test]
+    fn a_light_reaches_as_far_as_it_shows() {
+        let peak = Vec3::new(4.0e5, 4.0e5, 3.6e5);
+        for ev100 in [15.0, 11.0, 4.0, -2.0f32] {
+            let exposure = exposure(ev100);
+            let reach = spot_reach_squared(peak, exposure).sqrt();
+            let shown = |d: f32| peak.max_element() / (d * d) / std::f32::consts::PI * exposure;
+            assert!((shown(reach) / SPOT_UNSEEN - 1.0).abs() < 1e-4, "EV {ev100}: {} at the reach", shown(reach));
+            assert!(shown(1.01 * reach) < SPOT_UNSEEN);
+            println!("EV {ev100}: reach {reach:.0} m");
+        }
+        let day = spot_reach_squared(peak, exposure(15.0)).sqrt();
+        let night = spot_reach_squared(peak, exposure(-2.0)).sqrt();
+        assert!(day < 100.0 && night > 3000.0, "{day} m by day, {night} m at night");
+    }
 
     /// The sunny 16 rule: f/16 at 1/100 s and ISO 100 is EV 14.64, and a
     /// sensor there saturates at 78 / (100 * 0.65) * 16^2 * 100 cd/m^2.
