@@ -44,10 +44,14 @@ pub struct Quadrant {
     pub centre: DVec3,
     pub radius: f64,
     /// For each of `STRIDES`, how far the surface drawn at that stride
-    /// strays from the tile's samples at most, m. Infinite where a shore
-    /// would be smeared: water is coloured by vertex. On a quarter that
-    /// is all water, less the tile's step (`errors`).
+    /// strays from the tile's samples at most, m. On a quarter that is
+    /// all water, less the tile's step (`errors`). A shore is thinned as
+    /// any ground is: the water is drawn from the tile's surface, at
+    /// every sample, whatever the triangles (`render::gpu::surface_levels`).
     pub errors: [f32; STRIDES.len()],
+    /// Whether its samples' water differs: a shore, for the counts
+    /// (`tally`).
+    pub shore: bool,
     /// Its highest sample above sea level, m.
     pub highest: f64,
     /// How far its samples stray from the parent tile's surface at most,
@@ -82,12 +86,8 @@ fn errors(tile: &Tile, i0: usize, j0: usize) -> [f32; STRIDES.len()] {
             for i in (i0..i0 + half).step_by(stride) {
                 let corner = |di, dj| tile.at(i + di * stride, j + dj * stride);
                 let (sw, se, nw, ne) = (corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1));
-                let wet = tile.water_at(i, j);
                 for dj in 0..=stride {
                     for di in 0..=stride {
-                        if tile.water_at(i + di, j + dj) != wet {
-                            return f32::INFINITY;
-                        }
                         let (u, v) = (di as f64 / stride as f64, dj as f64 / stride as f64);
                         let flat = (sw * (1.0 - u) + se * u) * (1.0 - v) + (nw * (1.0 - u) + ne * u) * v;
                         worst = worst.max((tile.at(i + di, j + dj) - flat).abs());
@@ -203,6 +203,11 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
             centre,
             radius,
             errors: errors(tile, i0, j0),
+            shore: {
+                let mut water = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| tile.water[j * GRID + i]));
+                let first = water.next();
+                water.any(|w| Some(w) != first)
+            },
             highest,
             beyond_parent,
         }
@@ -461,8 +466,7 @@ pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadow
 /// Where the terrain's triangles drawn are, for a scene's record
 /// (`perf::Counts::terrain`): by tile level and stride (`L13 s04`), by
 /// how far the nearest of each quadrant is from the eye (`d 3-10 km`),
-/// and those whose quadrant holds a shore, which its shape may not thin
-/// (`shore`, `Quadrant::errors`).
+/// and those whose quadrant holds a shore (`shore`, `Quadrant::shore`).
 pub fn tally(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: DVec3) -> std::collections::BTreeMap<String, u64> {
     static PER_QUADRANT: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
     let per_quadrant = PER_QUADRANT.get_or_init(|| STRIDES.iter().map(|&s| render::terrain::indices(s).len() as u64 / 12).collect());
@@ -478,7 +482,7 @@ pub fn tally(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: 
                 let near = (q.centre.distance(eye) - q.radius).max(0.0) / 1000.0;
                 let band = [(1.0, "d 0-1 km"), (3.0, "d 1-3 km"), (10.0, "d 3-10 km"), (30.0, "d 10-30 km"), (100.0, "d 30-100 km")].iter().find(|(top, _)| near < *top).map_or("d 100+ km", |(_, name)| name);
                 *out.entry(band.to_string()).or_insert(0) += triangles;
-                if !q.errors[STRIDES.len() - 1].is_finite() {
+                if q.shore {
                     *out.entry("shore".to_string()).or_insert(0) += triangles;
                 }
                 if beyond_horizon(eye, id, n, q.highest) {

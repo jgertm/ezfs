@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 585258,
-  "draw_calls": 176,
+  "triangles": 578282,
+  "draw_calls": 172,
   "memory_mib": 303,
   "bytes_written": 157872648,
-  "overdraw": 1.104,
-  "fragment_operations": 5217158758,
+  "overdraw": 1.103,
+  "fragment_operations": 5201263002,
   "shadow_triangles": 138036,
   "shadow_draw_calls": 9,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 161,
-      "triangles": 447216,
+      "draw_calls": 157,
+      "triangles": 440240,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -270,10 +270,10 @@
     {
       "name": "buildings",
       "pass": "scene",
-      "operations": 2334,
+      "operations": 2338,
       "texture_reads": 14,
       "coverage": 0.002,
-      "work": 2213.0,
+      "work": 2020.0,
       "triangles": 29853
     },
     {
@@ -289,44 +289,44 @@
       "pass": "scene",
       "operations": 2822,
       "texture_reads": 15,
-      "coverage": 0.029,
-      "work": 3226.0,
-      "triangles": 23280
+      "coverage": 0.028,
+      "work": 3126.0,
+      "triangles": 21710
     },
     {
       "name": "open water",
       "pass": "scene",
-      "operations": 1711,
+      "operations": 1707,
       "texture_reads": 27,
-      "coverage": 0.429,
-      "work": 10984.0,
-      "triangles": 29846
+      "coverage": 0.428,
+      "work": 10979.0,
+      "triangles": 27474
     },
     {
       "name": "shore",
       "pass": "scene",
-      "operations": 4118,
+      "operations": 4113,
       "texture_reads": 31,
-      "coverage": 0.012,
-      "work": 7540.0,
-      "triangles": 17210
+      "coverage": 0.013,
+      "work": 7267.0,
+      "triangles": 14176
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3076,
+      "operations": 3079,
       "texture_reads": 12,
       "coverage": 0.002,
-      "work": 3022.0,
+      "work": 2826.0,
       "triangles": 9214
     },
     {
       "name": "aircraft",
       "pass": "scene",
-      "operations": 978,
+      "operations": 980,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 746.0
+      "work": 798.0
     },
     {
       "name": "sky",
@@ -343,16 +343,16 @@
       "operations": 2035,
       "texture_reads": 14,
       "coverage": 0.04,
-      "work": 2116.0,
+      "work": 2098.0,
       "triangles": 24214
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 2339,
+      "operations": 2343,
       "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2301.0,
+      "work": 2104.0,
       "triangles": 275906
     },
     {
@@ -402,8 +402,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.13,
-      "screen_gpu_ms": 5.42,
+      "gpu_ms": 3.11,
+      "screen_gpu_ms": 5.37,
       "screen": [
         1920,
         1080
@@ -413,8 +413,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.14,
-      "screen_gpu_ms": 5.42,
+      "gpu_ms": 3.11,
+      "screen_gpu_ms": 5.38,
       "screen": [
         1920,
         1080
@@ -434,26 +434,26 @@
     "L08 s08": 1920,
     "L08 s16": 384,
     "L09 s08": 1280,
-    "L09 s16": 768,
-    "L10 s08": 2560,
-    "L10 s16": 3456,
-    "L10 s32": 640,
+    "L09 s16": 576,
+    "L09 s32": 64,
+    "L10 s08": 1920,
+    "L10 s16": 3072,
+    "L10 s32": 832,
     "L11 s16": 1152,
     "L11 s32": 256,
-    "L12 s08": 1280,
-    "L12 s16": 2496,
-    "L12 s32": 960,
+    "L12 s08": 640,
+    "L12 s16": 192,
+    "L12 s32": 1792,
     "L13 s01": 33792,
     "L13 s02": 8704,
-    "L13 s08": 3200,
-    "L13 s16": 2496,
-    "L13 s32": 1152,
+    "L13 s16": 960,
+    "L13 s32": 1984,
     "d 0-1 km": 42688,
-    "d 1-3 km": 4608,
-    "d 10-30 km": 6016,
+    "d 1-3 km": 768,
+    "d 10-30 km": 5312,
     "d 100+ km": 3200,
-    "d 3-10 km": 6464,
-    "d 30-100 km": 7360,
-    "shore": 65216
+    "d 3-10 km": 4288,
+    "d 30-100 km": 7104,
+    "shore": 58240
   }
 }

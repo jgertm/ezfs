@@ -4155,7 +4155,7 @@ them as they are needed, starting from the two tiles that cover the world.
   camera to the horizon; Rendering, above, says how.
 - **Triangles.** A tile is drawn a quarter at a time, each quarter with
   as few triangles as hold its shape to within a pixel: flat ground and
-  open water take very few, a shoreline or a ridge keeps them all. And
+  open water take very few, a ridge keeps them all. And
   no more than keep its vertices a few pixels apart as the ground is
   seen: ground seen edge-on is as wide as ground faced but a sliver
   high, so a quarter's vertices count as far apart as the root of their
@@ -4171,7 +4171,21 @@ them as they are needed, starting from the two tiles that cover the world.
   times as coarse. At 3024 x 1724 on the user's Mac the terrain went
   from 5.5 M triangles to 1.6 to 2.1 M, and a frame at the user's
   places from 597 to 420 ms (user-4) and 796 to 419 ms (bay-area-high),
-  133 to 117 ms on the runway, for some 30 MiB.
+  133 to 117 ms on the runway, for some 30 MiB. A shore is thinned as
+  any ground is: its water is drawn from the same texture, so it no
+  longer keeps every triangle to colour its water by vertex. That took
+  the terrain at 3024 x 1724 from 0.67 to 0.48 M triangles in the
+  climb and from 1.42 to 0.96 M from high. The water's shore shader,
+  which a triangle with water and land within its width is drawn with
+  (`split_triangles` in render/src/terrain.rs), then draws more of the
+  picture, as its triangles are larger: 0.16 to 0.26 of it in the climb,
+  0.07 to 0.14 from high; and the frame is still the faster, 204.8 to
+  191.4 ms in the climb (user-4), 236.0 to 191.4 from high
+  (bay-area-high), 92.7 to 90.6 on the runway, the open water's views
+  as they were. What drawing the terrain still costs,
+  shaded flat against not drawn at all, is 10 ms on the runway, 34 in
+  the climb and 81 from high; its shading, the rest of it, 28, 214 and
+  171.
   Where a quarter meets another drawn with fewer, or a tile meets one at
   another level, their edges do not quite meet; a skirt hangs under
   every edge of every quarter to close the gap, or the eye would see
