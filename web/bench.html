@@ -134,6 +134,8 @@
   // takes several times as long as those after it. As many as the
   // clips leave out (`WARM_UP` in gallery/src/lib.rs).
   const WARM_UP = 10;
+  // With `seconds`, the fewest frames a scene is timed for.
+  const MIN_TIMED = 10;
 
   // The frame a scene is loaded in. Each scene gets a new one: see `load`.
   let view = document.getElementById("scene");
@@ -365,7 +367,11 @@
     for (let k = 0; k < warmUp + frames; k += 1) {
       if (warm === null && Number.isFinite(seconds) && k >= 2 && k < warmUp && performance.now() - warming > 1000) warmUp = k;
       if (k === warmUp) warm = performance.now();
-      if (k >= warmUp + 3 && performance.now() - warm > seconds * 1000) {
+      // At least MIN_TIMED frames however long they take: at a view of
+      // 0.6 s a frame, 3 s were 6 to 8 frames, and a step's difference
+      // from its plain view came out 128, 68 and 38 ms in three runs
+      // (2026-11-30).
+      if (k >= warmUp + MIN_TIMED && performance.now() - warm > seconds * 1000) {
         timedFrames = k - warmUp;
         break;
       }
