@@ -104,6 +104,29 @@ pub const WORKER_MARK: &str = "FLIGHTSIM_GPU_WORKER";
 /// `mac`, the user's Mac (`tools/mac_worker/worker.json5`).
 pub const POOL: &str = "FLIGHTSIM_POOL";
 
+/// More switches for Chrome, as a JSON array of strings, for a
+/// diagnostic run on the Mac only (`//gallery:mac -- time --chrome-arg`):
+/// Dawn's toggles, say. Refused in any other pool, and for anything
+/// touching the sandbox or how the test drives Chrome.
+pub const EXTRA_ARGS: &str = "FLIGHTSIM_CHROME_ARGS";
+
+/// The switches of `EXTRA_ARGS` in `pool`, checked: none where it is
+/// unset or empty.
+pub fn extra_args(given: Option<&str>, pool: &str) -> io::Result<Vec<String>> {
+    let Some(given) = given.filter(|g| !g.trim().is_empty()) else { return Ok(Vec::new()) };
+    let args: Vec<String> = serde_json::from_str(given).map_err(|e| other(format!("{EXTRA_ARGS}: a JSON array of strings: {e}")))?;
+    if pool != "mac" {
+        return Err(other(format!("{EXTRA_ARGS} is for the mac pool only, not {pool}")));
+    }
+    for arg in &args {
+        let refused = ["sandbox", "remote-debugging", "user-data-dir", "headless", "remote-allow-origins"];
+        if !arg.starts_with("--") || refused.iter().any(|r| arg.contains(r)) {
+            return Err(other(format!("{EXTRA_ARGS}: {arg} is not a switch a diagnostic run may give Chrome")));
+        }
+    }
+    Ok(args)
+}
+
 /// The pool a test is for, which `browser_test(pool = ...)` sets:
 /// `bench` for timing runs, which run alone on a worker of their own;
 /// `shared`, when not set, for everything else.
@@ -378,6 +401,7 @@ impl Chrome {
         let chrome = find(env!("CHROME"))?;
         let pool = env::var(POOL).unwrap_or_else(|_| "shared".into());
         let no_sandbox = renderer == Renderer::Gpu && sandboxless(&pool);
+        let extra = extra_args(env::var(EXTRA_ARGS).ok().as_deref(), &pool)?;
         // The Mac is the user's own: Chrome there keeps its sandbox,
         // whatever any variable says.
         assert!(!(cfg!(target_os = "macos") && no_sandbox), "Chrome on a Mac runs with its sandbox");
@@ -460,6 +484,9 @@ impl Chrome {
             // the sandbox needs (`sandboxless`). Chrome on this machine
             // (`software`) and on the Mac keeps it.
             .args(if no_sandbox { &["--no-sandbox"][..] } else { &[] })
+            // A diagnostic run's own switches, after ours: the last of a
+            // switch given twice is the one Chrome takes.
+            .args(&extra)
             // With CHROME_TRACE_SECONDS, Chrome records a trace from its
             // start for that long and writes it to the test's outputs,
             // `chrome-trace.json`: written by the browser process, so a
@@ -811,6 +838,43 @@ impl Chrome {
         })
     }
 
+    /// What chrome://gpu says of Dawn, the GPU process's WebGPU: each
+    /// adapter, its backend, and the toggles enabled and disabled on it
+    /// with the switches Chrome was given. Navigates this tab there: a
+    /// page is opened after it. Waits up to 15 s for the GPU process to
+    /// answer; empty if it does not.
+    pub fn dawn_info(&mut self) -> io::Result<String> {
+        self.open("chrome://gpu")?;
+        // The page's text, into its shadow roots, a line a block.
+        let text = r#"(function t(n) {
+            let s = "";
+            for (const c of n.childNodes) {
+                if (c.nodeType === 3) s += c.textContent;
+                else if (c.nodeType === 1) {
+                    s += t(c.shadowRoot ?? c);
+                    if (/^(DIV|LI|TR|H\d|P|UL|TABLE|SPAN)$/.test(c.tagName)) s += "\n";
+                }
+            }
+            return s;
+        })(document.body)"#;
+        let started = std::time::Instant::now();
+        loop {
+            let page = self.evaluate(text)?.as_str().unwrap_or("").to_string();
+            if let Some(at) = page.find("Dawn Info") {
+                let section: Vec<&str> = page[at..].lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+                // To the next of the page's sections.
+                let end = section.iter().skip(1).position(|l| ["Driver Information", "Compositor Information", "GpuMemoryBuffers Status", "Display(s) Information", "Video Acceleration", "Log Messages"].contains(l)).map_or(section.len(), |n| n + 1);
+                if end > 3 {
+                    return Ok(section[..end].join("\n"));
+                }
+            }
+            if started.elapsed() > Duration::from_secs(15) {
+                return Ok(String::new());
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
     /// The browser's name and version as it gives them: "HeadlessChrome/" and its version.
     pub fn version(&mut self) -> io::Result<String> {
         // A command to the browser, not to the page.
@@ -1023,7 +1087,19 @@ impl Drop for Chrome {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_pool, sandboxless};
+    use super::{check_pool, extra_args, sandboxless};
+
+    #[test]
+    fn a_diagnostic_runs_switches_go_to_the_macs_chrome_only() {
+        let dawn = r#"["--enable-dawn-features=emulate_store_and_msaa_resolve"]"#;
+        assert_eq!(extra_args(Some(dawn), "mac").unwrap(), vec!["--enable-dawn-features=emulate_store_and_msaa_resolve"]);
+        assert!(extra_args(None, "shared").unwrap().is_empty());
+        assert!(extra_args(Some(dawn), "shared").is_err());
+        assert!(extra_args(Some(dawn), "bench").is_err());
+        assert!(extra_args(Some(r#"["--no-sandbox"]"#), "mac").is_err());
+        assert!(extra_args(Some(r#"["--remote-debugging-port=1"]"#), "mac").is_err());
+        assert!(extra_args(Some(r#"["dawn"]"#), "mac").is_err());
+    }
 
     #[test]
     fn chrome_keeps_its_sandbox_but_on_the_rented_workers() {

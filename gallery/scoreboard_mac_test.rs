@@ -117,13 +117,27 @@ fn times_its_share_of_the_scoreboard() {
     // answer, then the view has failed.
     chrome.answer_within(Duration::from_secs(120)).expect("a timeout");
     println!("gpu: {gpu:?}");
+    // A diagnostic run's own switches for Chrome (`-- time --chrome-arg`),
+    // and what Dawn says it runs with: its timings are marked, and never
+    // a reference.
+    let extra = browser::extra_args(env::var(browser::EXTRA_ARGS).ok().as_deref(), "mac").expect("the switches");
+    if !extra.is_empty() {
+        println!("chrome args: {}", extra.join(" "));
+    }
+    if !extra.is_empty() || env::var_os("DAWN_INFO").is_some() {
+        match chrome.dawn_info() {
+            Ok(info) if !info.is_empty() => info.lines().for_each(|line| println!("dawn: {line}")),
+            Ok(_) => println!("dawn: chrome://gpu said nothing of Dawn within 15 s"),
+            Err(e) => println!("dawn: chrome://gpu could not be read: {e}"),
+        }
+    }
     println!("lap: chrome {:.1} s", started.elapsed().as_secs_f64());
     let host = perf::Host {
         name: format!("the user's MacBook Pro (Apple M1 Pro), {WIDTH}x{HEIGHT} at {SCALE}x"),
         gpu: gpu.device.clone(),
         driver: gpu.driver.clone(),
         browser: chrome.version().expect("Chrome's version"),
-        extra: String::new(),
+        extra: if extra.is_empty() { String::new() } else { format!("non-default Chrome switches: {}", extra.join(" ")) },
     };
     let host = serde_json::to_string(&host).expect("JSON");
     // All of them in one /bench, each set in the page that is loaded
@@ -148,8 +162,10 @@ fn times_its_share_of_the_scoreboard() {
     let _ = variants;
     chrome.answer_within(Duration::from_secs(20)).expect("a timeout");
     let opened = chrome.open(&format!(
-        "http://localhost:{}/bench?set=scoreboard&samepage&frames={frames}&seconds={seconds}&timeout={}&rounds={repeat}&scenes={}&steps={}&sizes=screen&host={}",
+        "http://localhost:{}/bench?set={}&samepage&frames={frames}&seconds={seconds}&timeout={}&rounds={repeat}&scenes={}&steps={}&sizes=screen&host={}",
         server.port,
+        // The board's views, or the gallery's scenes by name (`SET=scenes`).
+        setting("SET", "scoreboard"),
         view_limit.as_secs(),
         mine.join(","),
         escaped(&steps),

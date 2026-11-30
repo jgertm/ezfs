@@ -63,7 +63,9 @@ enum What {
     /// A few views of the board, quickly, each beside its last figure on
     /// main, with the noise, and where the seconds of the loop went.
     Time {
-        /// Views of gallery/scoreboard.json, by name.
+        /// Views of gallery/scoreboard.json, by name; or scenes of
+        /// gallery/BUILD.bazel, timed as the gallery has them (the
+        /// aircraft drawn only where the scene says), not both in one call.
         #[arg(required = true)]
         views: Vec<String>,
         /// How many times to time each, for the noise.
@@ -79,6 +81,12 @@ enum What {
         /// what that part of the frame costs there.
         #[arg(long = "step")]
         steps: Vec<String>,
+        /// A switch for the Mac's Chrome, one each, for a diagnostic run
+        /// (`--chrome-arg=--enable-dawn-features=emulate_store_and_msaa_resolve`):
+        /// what Dawn then runs with is printed, and the timings are
+        /// marked and never kept. Nothing touching the sandbox.
+        #[arg(long = "chrome-arg", allow_hyphen_values = true)]
+        chrome_args: Vec<String>,
     },
     /// /bench's scenes, at the user's canvas and at 1512 by 862.
     Bench {
@@ -186,6 +194,56 @@ fn within(views: usize, steps: usize, repeat: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// The gallery's scenes, by name, from gallery/BUILD.bazel, each with
+/// whether it has clouds or a marine layer (a picture that takes minutes
+/// to complete on the Mac): read as text, so that a name is checked
+/// before anything is built.
+fn gallery_scenes(build: &str) -> Vec<(String, bool)> {
+    build
+        .split("scene(")
+        .skip(1)
+        .filter_map(|chunk| {
+            let name = chunk.trim_start().strip_prefix("name = \"")?.split('"').next()?.to_string();
+            Some((name, chunk.contains("clouds =") || chunk.contains("marine =")))
+        })
+        .collect()
+}
+
+/// Which set `views` are timed from: the board's (`scoreboard`) or the
+/// gallery's (`scenes`), and whether any has clouds. A name in neither,
+/// or the two mixed, is refused at once, before anything is built or
+/// sent to the Mac. A name in both is the board's.
+fn set_of(views: &[String], board: &[String], gallery: &[(String, bool)]) -> Result<(&'static str, bool), String> {
+    let in_board = |v: &String| board.contains(v);
+    let in_gallery = |v: &String| gallery.iter().any(|(name, _)| name == v);
+    let unknown: Vec<&String> = views.iter().filter(|v| !in_board(v) && !in_gallery(v)).collect();
+    if !unknown.is_empty() {
+        let names: Vec<&str> = gallery.iter().map(|(name, _)| name.as_str()).filter(|name| !board.iter().any(|b| b == name)).collect();
+        return Err(format!(
+            "not a view of the board nor a gallery scene: {}\nthe board's views (gallery/scoreboard.json): {}\nthe gallery's other scenes (gallery/BUILD.bazel): {}",
+            unknown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
+            board.join(", "),
+            names.join(", ")
+        ));
+    }
+    let (ours, theirs): (Vec<&String>, Vec<&String>) = views.iter().partition(|v| in_board(v));
+    match (ours.is_empty(), theirs.is_empty()) {
+        (_, true) => Ok(("scoreboard", false)),
+        (true, false) => Ok(("scenes", theirs.iter().any(|v| gallery.iter().any(|(name, clouds)| name == *v && *clouds)))),
+        (false, false) => Err(format!(
+            "the board's views ({}) and the gallery's scenes ({}) in separate calls",
+            ours.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "),
+            theirs.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+/// The board's views, by name.
+fn board_views(workspace: &Path) -> io::Result<Vec<String>> {
+    let board: serde_json::Value = serde_json::from_slice(&fs::read(workspace.join("gallery/scoreboard.json"))?).map_err(io::Error::other)?;
+    Ok(board["scenes"].as_array().into_iter().flatten().filter_map(|v| v["name"].as_str().map(String::from)).collect())
+}
+
 /// Bazel's arguments for the timing, with `extra` (the survey's view).
 fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     let (package, name) = test(&cli.what);
@@ -215,12 +273,15 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
     }
-    if let What::Time { views, repeat, seconds, steps } = &cli.what {
+    if let What::Time { views, repeat, seconds, steps, chrome_args } = &cli.what {
         args.push(format!("--test_env=VIEWS={}", views.join(",")));
         args.push(format!("--test_env=REPEAT={repeat}"));
         args.push(format!("--test_env=SECONDS={seconds}"));
         if !steps.is_empty() {
             args.push(format!("--test_env=STEPS={}", steps.join(";")));
+        }
+        if !chrome_args.is_empty() {
+            args.push(format!("--test_env={}={}", browser::EXTRA_ARGS, serde_json::to_string(chrome_args).expect("JSON")));
         }
     }
     if cli.anyway {
@@ -411,14 +472,15 @@ fn headings_stale(logs: &Path, began: u64) -> bool {
 
 /// The views `time` timed, each beside its last figure on main, with the
 /// noise: the spread of its repeats.
-fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, views: &[String], passed: bool) -> io::Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, views: &[String], chrome_args: &[String], passed: bool) -> io::Result<()> {
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let mut runs: Vec<scoreboard::Row> = Vec::new();
     let mut build = String::from("unknown");
     for shard in shards(&logs) {
         let log = fs::read_to_string(shard.join("test.log")).unwrap_or_default();
         println!("{}", heading(&log, began, checkout));
-        for line in log.lines().filter(|line| line.contains(": failed after") || line.contains("the Mac is not fit")) {
+        for line in log.lines().filter(|line| line.contains(": failed after") || line.contains("the Mac is not fit") || line.starts_with("chrome args: ") || line.starts_with("dawn: ")) {
             println!("{line}");
         }
         for file in fs::read_dir(shard.join("test.outputs/perf")).into_iter().flatten().flatten() {
@@ -468,7 +530,9 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
         rows.push(row.clone());
     }
     let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings: vec![], rows };
-    if board.rows.is_empty() || headings_stale(&logs, began) {
+    if !chrome_args.is_empty() {
+        println!("not kept: TAKEN WITH NON-DEFAULT CHROME SWITCHES ({}): a diagnostic, never a reference", chrome_args.join(" "));
+    } else if board.rows.is_empty() || headings_stale(&logs, began) {
         println!("not kept: nothing measured in this run");
     } else {
         println!("kept: {}", scoreboard::keep(&dir, &board)?.display());
@@ -492,13 +556,21 @@ fn main() -> io::Result<()> {
     let began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     RUN_BEGAN.store(began, std::sync::atomic::Ordering::Relaxed);
     let checkout = commit(&workspace);
-    if let What::Time { views, steps, repeat, .. } = &cli.what {
-        within(views.len(), steps.len(), *repeat).map_err(io::Error::other)?;
-    }
-    let extra = match &cli.what {
+    let mut extra = match &cli.what {
         What::Survey { scene: Some(scene) } => vec![format!("--test_env=SURVEY_QUERY={}", view_query(&workspace, scene)?)],
         _ => vec![],
     };
+    if let What::Time { views, steps, repeat, .. } = &cli.what {
+        within(views.len(), steps.len(), *repeat).map_err(io::Error::other)?;
+        let gallery = gallery_scenes(&fs::read_to_string(workspace.join("gallery/BUILD.bazel"))?);
+        let (set, clouds) = set_of(views, &board_views(&workspace)?, &gallery).map_err(io::Error::other)?;
+        extra.push(format!("--test_env=SET={set}"));
+        // A gallery scene with clouds is given as long as the board's
+        // cloud views (gallery/scoreboard_mac_test.rs).
+        if clouds {
+            extra.push("--test_env=VIEW_LIMIT=300".into());
+        }
+    }
     // Bazelisk tells what it runs not to run tools/bazel again, and this
     // program was run by what it ran: these are builds of their own, which
     // need tools/bazel for the keeper.
@@ -530,10 +602,10 @@ fn main() -> io::Result<()> {
         println!("the scoreboard is the reference after a merge, run on request; to see what a change bought, `-- time <view>... --step ...`");
         return board(&workspace, package, test, began, &checkout, status.success());
     }
-    if let What::Time { views, steps, .. } = &cli.what {
+    if let What::Time { views, steps, chrome_args, .. } = &cli.what {
         // Each view, then each of its steps, as /bench names them.
         let named: Vec<String> = views.iter().flat_map(|view| std::iter::once(view.clone()).chain(steps.iter().map(move |step| format!("{view} {step}")))).collect();
-        return timed(&workspace, package, test, began, &checkout, &named, status.success());
+        return timed(&workspace, package, test, began, &checkout, &named, chrome_args, status.success());
     }
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let telemetry = telemetry()?;
@@ -582,6 +654,26 @@ mod tests {
             assert!(args.contains(&"--config=mac".to_string()), "{what:?}: {args:?}");
             assert!(args.iter().any(|a| a.starts_with("--remote_execution_priority=")), "{what:?}: {args:?}");
         }
+    }
+
+    #[test]
+    fn a_name_neither_the_boards_nor_the_gallerys_is_refused_at_once() {
+        let gallery = gallery_scenes("scene(\n    name = \"kpao-runway\",\n)\n        scene(\n            name = \"pacific-noon-windy\",\n            wind = \"300,25\",\n        ),\n        scene(\n            name = \"kpao-overcast\",\n            clouds = \"OVC009\",\n        ),");
+        assert_eq!(gallery, vec![("kpao-runway".into(), false), ("pacific-noon-windy".into(), false), ("kpao-overcast".into(), true)]);
+        let board = vec!["kpao-runway".to_string(), "user-1".to_string()];
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(set_of(&names(&["kpao-runway", "user-1"]), &board, &gallery), Ok(("scoreboard", false)));
+        assert_eq!(set_of(&names(&["pacific-noon-windy"]), &board, &gallery), Ok(("scenes", false)));
+        assert_eq!(set_of(&names(&["kpao-overcast"]), &board, &gallery), Ok(("scenes", true)));
+        let unknown = set_of(&names(&["bay-glitter"]), &board, &gallery).unwrap_err();
+        assert!(unknown.contains("bay-glitter") && unknown.contains("user-1") && unknown.contains("pacific-noon-windy"), "{unknown}");
+        assert!(set_of(&names(&["user-1", "pacific-noon-windy"]), &board, &gallery).unwrap_err().contains("separate calls"));
+    }
+
+    #[test]
+    fn a_diagnostic_runs_switches_reach_the_test() {
+        let args = bazel_args(&Cli::parse_from(["mac", "time", "kpao-runway", "--chrome-arg=--enable-dawn-features=emulate_store_and_msaa_resolve"]), &[]);
+        assert!(args.contains(&format!("--test_env={}=[\"--enable-dawn-features=emulate_store_and_msaa_resolve\"]", browser::EXTRA_ARGS)), "{args:?}");
     }
 
     #[test]
