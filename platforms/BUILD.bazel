@@ -1,0 +1,13 @@
+# The Mac worker's machine (README, "The Mac worker"): Apple silicon,
+# macOS. What runs there is built here, on Linux, with rules_rust's
+# toolchain for aarch64-apple-darwin and zig as its linker
+# (hermetic_cc_toolchain's darwin_arm64: zig's own libSystem stubs, no
+# Apple SDK).
+platform(
+    name = "macos_arm64",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:macos",
+    ],
+    visibility = ["//visibility:public"],
+)

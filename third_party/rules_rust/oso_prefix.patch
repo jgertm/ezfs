@@ -1,0 +1,15 @@
+--- a/rust/private/rustc.bzl
++++ b/rust/private/rustc.bzl
+@@ -963,7 +963,11 @@
+     if not toolchain.target_os.startswith(("mac", "darwin", "ios")):
+         return False
+ 
+-    return True
++    # flightsim: links for macOS with zig (hermetic_cc_toolchain), whose
++    # Mach-O linker does not take -oso_prefix ("unsupported linker arg").
++    # What is linked for macOS runs on the Mac worker, where the paths in
++    # its debug map do not matter (README, "The Mac worker").
++    return False
+ 
+ def _extract_allowed_unstable_features_from_flags(rust_flags, all_allowed_unstable_features):
+     other_flags = []

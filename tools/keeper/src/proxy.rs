@@ -45,6 +45,7 @@ const CONNECTION_WINDOW: u32 = 32 << 20;
 /// gRPC's status codes: https://grpc.github.io/grpc/core/md_doc_statuscodes.html
 pub const UNAVAILABLE: u16 = 14;
 pub const INVALID_ARGUMENT: u16 = 3;
+pub const FAILED_PRECONDITION: u16 = 9;
 
 /// `grpc-message` is percent-encoded UTF-8.
 pub fn grpc_message(message: &str) -> HeaderValue {
@@ -97,7 +98,7 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
         Some(None) => {
             return Ok(status(
                 INVALID_ARGUMENT,
-                &format!("flightsim keeper: no pool is called {:?}: shared or bench", named.unwrap_or_default()),
+                &format!("flightsim keeper: no pool is called {:?}: shared, bench or mac", named.unwrap_or_default()),
             ));
         }
     };
@@ -106,13 +107,18 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
     let busy = pool.busy();
     let connections = match pool.worker().await {
         Ok(connections) => connections,
-        Err(why) => return Ok(status(UNAVAILABLE, &why)),
+        // The Mac not there is not for Bazel to try again: it fails the
+        // action at once, with the message.
+        Err(why) => return Ok(status(if kind == Kind::Mac { FAILED_PRECONDITION } else { UNAVAILABLE }, &why)),
     };
     let tracked = EXECUTE.contains(&method.as_str()).then(|| {
         pool.begin(&track::metadata(request.headers().get(track::METADATA_HEADER).map(|value| value.as_bytes())))
     });
     match forward(&connections, request).await {
-        Ok(response) => Ok(response.map(|body| Watched::new(body, busy, tracked).boxed())),
+        Ok(response) => {
+            let closed = connections.closed();
+            Ok(response.map(|body| Watched::new(body, busy, tracked, closed).boxed()))
+        }
         Err(e) => {
             pool.lost(&e);
             Ok(status(UNAVAILABLE, &format!("flightsim keeper: the GPU worker did not answer: {e}")))
@@ -127,6 +133,8 @@ pub struct Connections {
     ports: Vec<u16>,
     open: tokio::sync::Mutex<Vec<Option<SendRequest<Incoming>>>>,
     next: std::sync::atomic::AtomicUsize,
+    /// Turns true when the pool gives the worker back.
+    closed: tokio::sync::watch::Sender<bool>,
 }
 
 /// Connections to keep open, spread over the tunnels.
@@ -138,7 +146,24 @@ impl Connections {
             ports,
             open: tokio::sync::Mutex::new((0..CONNECTIONS).map(|_| None).collect()),
             next: Default::default(),
+            closed: tokio::sync::watch::channel(false).0,
         }
+    }
+
+    /// The worker has been given back: the calls in flight to it end.
+    pub fn close(&self) {
+        self.closed.send_replace(true);
+    }
+
+    /// Resolves once `close` has been called.
+    pub fn closed(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        let mut receiver = self.closed.subscribe();
+        Box::pin(async move {
+            if receiver.wait_for(|closed| *closed).await.is_err() {
+                // Dropped without being closed: nothing to end.
+                std::future::pending::<()>().await;
+            }
+        })
     }
 
     async fn sender(&self) -> Result<(SendRequest<Incoming>, u16), String> {

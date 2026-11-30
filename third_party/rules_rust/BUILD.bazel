@@ -1,0 +1,7 @@
+# Patches to rules_rust, applied in MODULE.bazel.
+#
+# oso_prefix.patch: for a macOS target rules_rust always passes the linker
+# -oso_prefix, which zig's Mach-O linker, the one hermetic_cc_toolchain
+# links macOS binaries with, rejects. Only the Mac worker's binaries are
+# linked for macOS (README, "The Mac worker").
+exports_files(["oso_prefix.patch"])

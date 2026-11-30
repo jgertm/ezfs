@@ -44,7 +44,12 @@ load("//app:reload.bzl", "as_shipped", "hot")
 filegroup(
     name = "bench_scenes",
     srcs = [":shipped_gallery_gallery_scenes"],
-    visibility = ["//server:__pkg__"],
+    # And the Mac's bench, which takes it beside //server:portable
+    # (gallery/renderer.bzl, _MAC_SERVERS).
+    visibility = [
+        "//gallery:__pkg__",
+        "//server:__pkg__",
+    ],
 )
 
 # Everything the browser loads, at its workspace-relative path.

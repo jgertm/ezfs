@@ -17,6 +17,7 @@ mnemonic to `.bazelrc`, and a set of references.
 """
 
 load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/mac_worker:defs.bzl", "mac_test")
 
 RENDERERS = ["gpu", "software"]
 
@@ -142,7 +143,48 @@ _browser_test = rule(
     },
 )
 
-POOLS = ["shared", "bench"]
+POOLS = ["shared", "bench", "mac"]
+
+# A test for the Mac names the server it starts as any other does; built
+# for the Mac it is `//server:portable`, without the site, which comes
+# beside it built here (tools/mac_worker/defs.bzl): for each server, the
+# site it serves.
+_MAC_SERVERS = {
+    "//server:packed": ["//web:packed_site", "//web:terrain_tars"],
+    "//server:bench": ["//web:packed_site", "//web:terrain_tars", "//web:bench_scenes"],
+}
+
+def _mac_browser_test(name, env, size, tags, shard_count, apart, data, **kwargs):
+    """`browser_test` for the Mac: its program and server built for the
+    Mac, the rest for here; see tools/mac_worker/defs.bzl."""
+    programs = []
+    here = []
+    for label in data:
+        if label in _MAC_SERVERS:
+            programs.append("//server:portable")
+            here.extend(_MAC_SERVERS[label])
+            env = {key: value.replace("$(rootpath %s)" % label, "$(rootpath //server:portable)") for key, value in env.items()}
+            env["SITE_TARS"] = "$(rootpaths //web:terrain_tars)"
+        else:
+            here.append(label)
+    rust_test(
+        name = name + "_binary",
+        env = renderer_env({}),
+        tags = ["manual"],
+        **kwargs
+    )
+    mac_test(
+        name = name,
+        test = ":" + name + "_binary",
+        programs = programs,
+        data = here,
+        env = env,
+        size = size,
+        # Nothing in //... needs the Mac.
+        tags = depset(tags + ["manual"]).to_list(),
+        shard_count = apart or shard_count,
+        apart_script = _APART if apart else "",
+    )
 
 def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, apart = None, **kwargs):
     """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
@@ -150,6 +192,10 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
     Under `gpu` it runs on the GPU worker. `kwargs` are those of
     `rust_test`; `env` gains RENDERER, which `browser::Renderer::of_test`
     reads.
+
+    A test for the user's Mac says `pool = "mac"`: built for the Mac,
+    run there, with `--config=mac`, and `manual` (README, "The Mac
+    worker"; tools/mac_worker/defs.bzl).
 
     A timing run says `pool = "bench"`: it runs on the bench worker, a
     machine of its own that runs one action at a time, and only with
@@ -182,6 +228,9 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         fail("browser_test %s: apart and shard_count: apart sets shard_count" % name)
     if pool not in POOLS:
         fail("browser_test %s: pool = %r: the pools are %s" % (name, pool, ", ".join(POOLS)))
+    if pool == "mac":
+        _mac_browser_test(name, env, size, tags, shard_count, apart, kwargs.pop("data", []), **kwargs)
+        return
     if pool != "shared":
         env = dict(env, FLIGHTSIM_POOL_WANTED = pool)
     rust_test(

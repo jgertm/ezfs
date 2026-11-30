@@ -19,6 +19,7 @@
 //! worker", says more.
 
 mod capabilities;
+mod mac;
 mod pool;
 mod proxy;
 mod track;
@@ -45,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 5;
+pub const GENERATION: u32 = 6;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -112,6 +113,29 @@ pub struct Config {
     /// names the same one.
     #[arg(long, global = true, default_value_t = 47811)]
     port: u16,
+
+    /// The mac pool (mac.rs): the port of its content store and
+    /// scheduler here, for Bazel's calls through the keeper and for the
+    /// Mac's worker's downloads and uploads, through its SSH connection.
+    /// tools/mac_worker/ names the same.
+    #[arg(long, global = true, default_value_t = 47812)]
+    mac_cas_port: u16,
+
+    /// The mac pool: the port the Mac's worker reaches the scheduler on,
+    /// through the keeper, which sees it there. tools/mac_worker/ names
+    /// the same.
+    #[arg(long, global = true, default_value_t = 47813)]
+    mac_worker_port: u16,
+
+    /// The mac pool: the scheduler's own port for workers, which only the
+    /// keeper calls.
+    #[arg(long, global = true, default_value_t = 47814)]
+    mac_scheduler_port: u16,
+
+    /// The mac pool: how long an action may run on the Mac. The Mac's
+    /// worker holds actions to the same (tools/mac_worker/).
+    #[arg(long, global = true, default_value_t = 180)]
+    mac_max_action_minutes: u64,
 
     /// The vast.ai API key, alone in a file. Default:
     /// ~/.config/flightsim/vast_api_key.
@@ -327,6 +351,14 @@ impl Config {
                 idle: minutes(self.bench_idle_minutes),
                 ..common
             },
+            // The Mac is not rented: "idle" only forgets that it was seen.
+            Kind::Mac => Settings {
+                max_inflight: 1,
+                min_inflight: 1,
+                max_action: Duration::from_secs(self.mac_max_action_minutes * 60),
+                idle: minutes(10.0),
+                ..common
+            },
         }
     }
 
@@ -357,11 +389,16 @@ pub struct Keeper {
 }
 
 impl Keeper {
-    pub fn new(config: Config, backend: Arc<dyn Backend>, journal: Arc<Journal>) -> Arc<Keeper> {
+    /// A keeper whose pools get their workers from `backend`, the Mac's
+    /// from `mac`.
+    pub fn new(config: Config, backend: Arc<dyn Backend>, mac: Arc<dyn Backend>, journal: Arc<Journal>) -> Arc<Keeper> {
         let stopping = Arc::new(AtomicBool::new(false));
         let pools = Kind::ALL
             .iter()
-            .map(|&kind| Pool::new(config.settings(kind), backend.clone(), journal.clone(), stopping.clone()))
+            .map(|&kind| {
+                let backend = if kind == Kind::Mac { mac.clone() } else { backend.clone() };
+                Pool::new(config.settings(kind), backend, journal.clone(), stopping.clone())
+            })
             .collect();
         Arc::new(Keeper { config, pools, journal, stopping })
     }
@@ -431,6 +468,12 @@ pub async fn run(
     accepting.abort();
     let _ = accepting.await;
     let _ = drain_tx.send(true);
+    // The Mac's store and scheduler hold ports the next keeper wants:
+    // they go now unless the Mac is running something.
+    let mac = keeper.pool(Kind::Mac);
+    if mac.in_flight() == 0 {
+        mac.shut().await;
+    }
     let began = Instant::now();
     log(&format!(
         "told to stop: taking no new calls, finishing the {} in flight for at most {:.0} min, then giving the workers back",
@@ -479,7 +522,9 @@ async fn serve(config: Config, version: String) -> io::Result<()> {
         let backend = backend.clone();
         tokio::spawn(async move { backend.clean_once().await });
     }
-    let keeper = Keeper::new(config.clone(), backend, Arc::new(Journal::open(&state.join("journal"))));
+    let mac = mac::MacBackend::new(config.clone());
+    mac.start();
+    let keeper = Keeper::new(config.clone(), backend, mac, Arc::new(Journal::open(&state.join("journal"))));
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<()>();

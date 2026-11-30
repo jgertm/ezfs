@@ -62,3 +62,9 @@ build:gpu_worker --remote_timeout=1800
 # run there; anything else fails at once, and so does a timing run
 # without this.
 build:bench --remote_header=x-flightsim-pool=bench
+
+# The Mac worker (README, "The Mac worker"): the user's MacBook, in the
+# keeper's pool `mac`, for timings that mean what the user sees. Only
+# tests that are built for it ask for it (tools/mac_worker/defs.bzl);
+# anything else under the flag fails there at once.
+build:mac --remote_header=x-flightsim-pool=mac

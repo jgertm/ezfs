@@ -57,15 +57,15 @@ esac
 # GPU worker and whose targets a queued build has already built here (a
 # gallery draw, a browser test), which would hold a place for minutes
 # while using none of the machine. So does a timing run
-# (`test --config=bench`): it goes to a worker of its own, one at a
-# time, and waits there.
+# (`test --config=bench`, or `--config=mac` on the user's Mac): it goes
+# to a worker of its own, one at a time, and waits there.
 queued=0
 case $command in
   build | test | coverage | run) [[ -n ${FLIGHTSIM_NO_QUEUE:-} ]] || queued=1 ;;
 esac
 if [[ $command == test ]]; then
   for arg in "${rest[@]}"; do
-    [[ $arg == --config=bench ]] && queued=0
+    [[ $arg == --config=bench || $arg == --config=mac ]] && queued=0
   done
 fi
 slots=${FLIGHTSIM_BUILD_SLOTS:-2}

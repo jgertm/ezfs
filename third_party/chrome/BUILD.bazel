@@ -1,8 +1,13 @@
 exports_files(["libs.lock.json"])
 
+# The build for the platform: Linux x86-64, or the Mac worker's macOS
+# on Apple silicon.
 alias(
     name = "headless_shell",
-    actual = "@chrome_headless_shell//:chrome-headless-shell",
+    actual = select({
+        "@platforms//os:macos": "@chrome_headless_shell_mac//:chrome-headless-shell",
+        "//conditions:default": "@chrome_headless_shell//:chrome-headless-shell",
+    }),
     visibility = ["//visibility:public"],
 )
 
@@ -10,7 +15,10 @@ alias(
 # ANGLE and SwiftShader.
 alias(
     name = "files",
-    actual = "@chrome_headless_shell//:files",
+    actual = select({
+        "@platforms//os:macos": "@chrome_headless_shell_mac//:files",
+        "//conditions:default": "@chrome_headless_shell//:files",
+    }),
     visibility = ["//visibility:public"],
 )
 

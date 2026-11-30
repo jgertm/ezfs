@@ -196,7 +196,7 @@ async fn keeper(script: Vec<Behaviour>, floor: Duration) -> Running {
     let cli = Cli::parse_from(["keeper", "--state", &state_text, "--stall-floor-minutes", &floor, "--tick-seconds", "0.1", "status"]);
     let backend = Arc::new(FakeBackend { script: Mutex::new(script.into()), ..Default::default() });
     let journal = state.join("journal");
-    let keeper = Keeper::new(cli.config, backend.clone(), Arc::new(Journal::open(&journal)));
+    let keeper = Keeper::new(cli.config, backend.clone(), backend.clone(), Arc::new(Journal::open(&journal)));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
     let port = listener.local_addr().expect("an address").port();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

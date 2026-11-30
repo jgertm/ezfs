@@ -437,6 +437,29 @@ browser_test(
     ],
 )
 
+# The survey in full on the user's Mac, at its canvas and at half of it
+# (README, "The Mac worker"): `bazelisk run //gallery:mac -- survey`.
+# Manual, as every test for the Mac is.
+browser_test(
+    name = "survey_mac_test",
+    apart = 2,
+    srcs = [
+        "tests/page.rs",
+        "tests/survey_mac.rs",
+    ],
+    crate_root = "tests/survey_mac.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    pool = "mac",
+    size = "large",
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Telemetry from the page to the server, end to end: nothing posted
 # without the setting; with it, the server's file has the start, naming
 # the adapter, and seconds that agree with what the page shows.

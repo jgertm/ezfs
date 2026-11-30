@@ -102,6 +102,14 @@ struct Telemetry {
 /// its files are; a file is then served from its place in the tar.
 const TARS: Option<&str> = option_env!("SITE_TARS");
 
+/// The tars: `TARS` as built, or for a server built without them, the
+/// Mac worker's (`//server:portable`, built for the Mac while the site is
+/// built here: tools/mac_worker/defs.bzl), `SITE_TARS` in its
+/// environment, which its test sets.
+fn tars() -> String {
+    TARS.map(str::to_string).or_else(|| std::env::var("SITE_TARS").ok()).unwrap_or_default()
+}
+
 const INDEX: &str = "web/index.html";
 /// The id of the build the site is, written beside the page by
 /// web/stamp.py: README, "One build at a time".
@@ -508,7 +516,7 @@ fn identity(path: &Path) -> Option<(u64, std::time::SystemTime, u64)> {
 /// of their files are read once, at the start (`tarred`).
 fn held(root: &Path) -> Vec<(PathBuf, Option<(u64, std::time::SystemTime, u64)>)> {
     let program = std::env::current_exe().ok();
-    let tars = TARS.unwrap_or("").split_whitespace().map(|tar| root.join(tar));
+    let tars: Vec<PathBuf> = tars().split_whitespace().map(|tar| root.join(tar)).collect();
     program.into_iter().chain(tars).map(|path| (path.clone(), identity(&path))).collect()
 }
 
@@ -582,7 +590,7 @@ async fn serve() -> io::Result<()> {
     let perf_dir = cli.perf_dir.or(workspace.map(|workspace| workspace.join("perf")));
     let root = std::env::current_dir()?;
     let site = Site {
-        tarred: Arc::new(tarred(&root, TARS.unwrap_or(""))?),
+        tarred: Arc::new(tarred(&root, &tars())?),
         root: Arc::new(root),
         changes: broadcast::channel(16).0,
         perf_dir: perf_dir.map(Arc::new),

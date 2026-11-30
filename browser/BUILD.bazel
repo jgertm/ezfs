@@ -4,23 +4,39 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 # Vulkan. Needs no GPU, display or installed browser.
 rust_library(
     name = "browser",
-    srcs = ["src/lib.rs"],
+    srcs = [
+        "src/lib.rs",
+        "src/mac.rs",
+    ],
+    # Linux's Chrome brings its libraries and fonts; the Mac's uses the
+    # system's (README, "The Mac worker").
     data = [
         "@chrome//:files",
         "@chrome//:headless_shell",
-        "@chrome//:libs",
-        "@chrome//:libs_root",
-    ],
+    ] + select({
+        "@platforms//os:macos": [],
+        "//conditions:default": [
+            "@chrome//:libs",
+            "@chrome//:libs_root",
+        ],
+    }),
     edition = "2024",
-    rustc_env = {
-        "CHROME": "$(rlocationpath @chrome//:headless_shell)",
-        "LIBS_ROOT": "$(rlocationpath @chrome//:libs_root)",
-    },
-    # The pinned Chrome is the Linux x86-64 build.
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    rustc_env = select({
+        "@platforms//os:macos": {"CHROME": "$(rlocationpath @chrome//:headless_shell)"},
+        "//conditions:default": {
+            "CHROME": "$(rlocationpath @chrome//:headless_shell)",
+            "LIBS_ROOT": "$(rlocationpath @chrome//:libs_root)",
+        },
+    }),
+    # The pinned Chromes are Linux x86-64's and macOS on Apple silicon's,
+    # the Mac worker's.
+    target_compatible_with = select({
+        "@platforms//os:macos": ["@platforms//cpu:aarch64"],
+        "//conditions:default": [
+            "@platforms//cpu:x86_64",
+            "@platforms//os:linux",
+        ],
+    }),
     visibility = ["//visibility:public"],
     deps = [
         "@crates//:base64",
@@ -28,7 +44,10 @@ rust_library(
         "@crates//:serde_json",
         "@crates//:tungstenite",
         "@rules_rust//rust/runfiles",
-    ],
+    ] + select({
+        "@platforms//os:macos": ["//tools/mac_worker/sdk:stubs"],
+        "//conditions:default": [],
+    }),
 )
 
 rust_test(

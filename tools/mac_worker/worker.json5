@@ -1,0 +1,74 @@
+// NativeLink's worker on the Mac (README, "The Mac worker"): no store or
+// scheduler of its own. It reaches the mac pool's store and scheduler on
+// the build machine, which the keeper runs there
+// (tools/keeper/src/nativelink_mac.json5), through mac_worker.py's SSH
+// connection, `ssh -L`: both ports below are on the Mac's loopback
+// interface, and the Mac listens on nothing else. The shape is that of
+// NativeLink's deployment-examples/docker-compose/worker.json5 (v1.9.0).
+// @...@ are filled in by mac_worker.py.
+{
+  stores: [
+    {
+      name: "GRPC_CAS",
+      grpc: {
+        instance_name: "",
+        endpoints: [{ address: "grpc://127.0.0.1:@CAS_PORT@" }],
+        store_type: "cas",
+        // Several HTTP/2 connections, each a channel of its own through
+        // the SSH connection, which limits what each has in flight: the
+        // build machine is 140 ms away.
+        connections_per_endpoint: 4,
+      },
+    },
+    {
+      name: "GRPC_AC",
+      grpc: {
+        instance_name: "",
+        endpoints: [{ address: "grpc://127.0.0.1:@CAS_PORT@" }],
+        store_type: "ac",
+      },
+    },
+    {
+      name: "WORKER_CAS",
+      fast_slow: {
+        // What the actions need is kept here, so that the page, its tiles
+        // and Chrome cross the network once a build of them, not once an
+        // action. The worker hard-links inputs from here into each
+        // action's directory: the same disk as work_directory.
+        fast: {
+          filesystem: {
+            content_path: "@DIR@/cas",
+            temp_path: "@DIR@/tmp",
+            eviction_policy: { max_bytes: 20000000000 },
+          },
+        },
+        // Results go to the build machine only.
+        fast_direction: "get",
+        slow: { ref_store: { name: "GRPC_CAS" } },
+      },
+    },
+  ],
+  workers: [
+    {
+      local: {
+        worker_api_endpoint: { uri: "grpc://127.0.0.1:@WORKER_PORT@" },
+        cas_fast_slow_store: "WORKER_CAS",
+        upload_action_result: { ac_store: "GRPC_AC" },
+        work_directory: "@DIR@/work",
+        // One action at a time: what it times is the machine alone.
+        max_inflight_tasks: 1,
+        // Seconds; the keeper's --mac-max-action-minutes is the same.
+        max_action_timeout: @MAX_ACTION_TIMEOUT@,
+        // Marks the action as on a GPU worker, and names the pool, which
+        // `browser` holds each test to (browser/src/lib.rs, check_pool).
+        // On the Mac Chrome keeps its sandbox: browser/src/lib.rs.
+        additional_environment: {
+          FLIGHTSIM_GPU_WORKER: { value: "1" },
+          FLIGHTSIM_POOL: { value: "mac" },
+        },
+        platform_properties: {},
+      },
+    },
+  ],
+  servers: [],
+}

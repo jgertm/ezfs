@@ -7,7 +7,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 rust_binary(
     name = "keeper",
     srcs = glob(["src/*.rs"]),
-    compile_data = glob(["src/*.sh", "src/*.json5"]),
+    compile_data = glob(["src/*.sh", "src/*.json5"]) + ["//third_party/nativelink:nativelink.json"],
     edition = "2024",
     deps = [
         "@crates//:bytes",

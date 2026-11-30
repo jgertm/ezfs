@@ -26,6 +26,8 @@ use base64::Engine;
 use serde_json::{Value, json};
 use tungstenite::{Message, WebSocket};
 
+pub mod mac;
+
 /// What makes Chrome offer a WebGPU adapter without a GPU. SwiftShader
 /// stands in for the GPU three times: under ANGLE for drawing the page,
 /// as Chrome's own Vulkan for sharing the canvas with the page, and
@@ -59,6 +61,7 @@ const SOFTWARE_WEBGPU: &[&str] = &[
 /// allocation of its own, and freed when it is. A batch of the gallery
 /// peaked at 894 MiB with it and at 713 MiB without (2026-11-28). Where
 /// memory is placed changes nothing that is drawn.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const GPU_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
     "--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan",
@@ -68,6 +71,18 @@ const GPU_WEBGPU: &[&str] = &[
     "--disable-vulkan-surface",
     "--enable-webgpu-developer-features",
     "--enable-dawn-features=disable_resource_suballocation",
+];
+
+/// What makes headless Chrome draw on the Mac's GPU: ANGLE on Metal for
+/// the page, and Dawn on Metal, its only backend there, for WebGPU. With
+/// WebGPU's developer features for timestamp queries as the GPU writes
+/// them, as on the rented workers.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAC_WEBGPU: &[&str] = &[
+    "--enable-unsafe-webgpu",
+    "--use-angle=metal",
+    "--ignore-gpu-blocklist",
+    "--enable-webgpu-developer-features",
 ];
 
 /// The most CPUs one Chrome on the GPU worker is given. Chrome sizes its
@@ -85,7 +100,8 @@ const WORKER_CPUS: usize = 8;
 pub const WORKER_MARK: &str = "FLIGHTSIM_GPU_WORKER";
 
 /// The pool of the GPU worker an action runs on, set beside
-/// `WORKER_MARK`: `shared` or `bench` (`tools/keeper/src/pool.rs`).
+/// `WORKER_MARK`: `shared` or `bench` (`tools/keeper/src/pool.rs`), or
+/// `mac`, the user's Mac (`tools/mac_worker/worker.json5`).
 pub const POOL: &str = "FLIGHTSIM_POOL";
 
 /// The pool a test is for, which `browser_test(pool = ...)` sets:
@@ -101,6 +117,14 @@ pub fn check_pool(on: Option<&str>, wanted: Option<&str>) -> io::Result<()> {
     let on = on.unwrap_or("shared");
     match wanted.unwrap_or("shared") {
         wanted if wanted == on => Ok(()),
+        "mac" => Err(other(
+            "this test is built for the Mac and runs only on the Mac worker: add --config=mac \
+             (README, \"The Mac worker\")",
+        )),
+        _ if on == "mac" => Err(other(
+            "only tests built for the Mac (tools/mac_worker/defs.bzl) go to the Mac worker, and this is not one: \
+             build it without --config=mac",
+        )),
         "bench" => Err(other(
             "this test times the GPU, and runs only on the bench worker, alone: add --config=bench \
              (README, \"The GPU worker\", Timing runs)",
@@ -109,6 +133,19 @@ pub fn check_pool(on: Option<&str>, wanted: Option<&str>) -> io::Result<()> {
             "only timing runs go to the bench worker, and this is not one (it runs on the {on} pool): \
              build it without --config=bench"
         ))),
+    }
+}
+
+/// Whether Chrome on the worker of `pool` runs without its sandbox. Only
+/// on the rented workers, `shared` and `bench`: containers that cannot
+/// make the namespaces the sandbox needs, on a stranger's machine that
+/// holds nothing but our page. Never on the Mac, the user's own machine,
+/// where the sandbox works; and never for a pool not named here.
+pub fn sandboxless(pool: &str) -> bool {
+    match pool {
+        "shared" | "bench" => true,
+        "mac" => false,
+        _ => false,
     }
 }
 
@@ -154,6 +191,7 @@ const STDERR_LINES: usize = 200;
 /// the cgroup), at most `WORKER_CPUS`, a run of them among those this
 /// process may use, starting at a place that differs from one Chrome to
 /// the next so that the Chromes of several actions spread out.
+#[cfg(target_os = "linux")]
 fn worker_cpus() -> io::Result<libc::cpu_set_t> {
     // SAFETY: a cpu_set_t is plain bits, and the calls are given its size.
     unsafe {
@@ -228,6 +266,8 @@ pub struct Chrome {
     /// With `PEAK_MARK` set on the worker, the most GPU memory this
     /// Chrome's GPU process has held, MiB: see `watch_gpu`.
     peak: Option<Arc<AtomicU64>>,
+    /// On the Mac, the machine held awake while this Chrome runs.
+    _awake: Option<mac::Awake>,
 }
 
 /// Set in a test's environment (`--test_env=FLIGHTSIM_GPU_PEAK=1`), each
@@ -336,10 +376,19 @@ impl Chrome {
                 .ok_or_else(|| other(format!("{path}: not in runfiles")))
         };
         let chrome = find(env!("CHROME"))?;
-        let libs = find(env!("LIBS_ROOT"))?
-            .parent()
-            .expect("a file has a directory")
-            .to_path_buf();
+        let pool = env::var(POOL).unwrap_or_else(|_| "shared".into());
+        let no_sandbox = renderer == Renderer::Gpu && sandboxless(&pool);
+        // The Mac is the user's own: Chrome there keeps its sandbox,
+        // whatever any variable says.
+        assert!(!(cfg!(target_os = "macos") && no_sandbox), "Chrome on a Mac runs with its sandbox");
+        // On the Mac a test is timed only when the machine is fit to time
+        // (`mac::check`), and is held awake while it runs.
+        let awake = if cfg!(target_os = "macos") && on_worker {
+            mac::check("at start")?;
+            Some(mac::Awake::hold()?)
+        } else {
+            None
+        };
 
         let scratch = env::var_os("TEST_TMPDIR")
             .map(PathBuf::from)
@@ -348,21 +397,24 @@ impl Chrome {
         fs::create_dir_all(scratch.join("profile"))?;
         // On the worker a new Chrome starts with what Chromes before it
         // compiled for the GPU.
-        let given = if renderer == Renderer::Gpu { Some(kept::give(&scratch.join("profile"))) } else { None };
-
-        let library_path = env::join_paths(
-            [
-                libs.join("usr/lib/x86_64-linux-gnu"),
-                libs.join("lib/x86_64-linux-gnu"),
-            ]
-            .into_iter()
-            .chain(env::split_paths(
-                &env::var_os("LD_LIBRARY_PATH").unwrap_or_default(),
-            )),
-        )
-        .map_err(io::Error::other)?;
+        let given = if renderer == Renderer::Gpu && cfg!(target_os = "linux") { Some(kept::give(&scratch.join("profile"))) } else { None };
 
         let mut command = Command::new(chrome);
+        // Chrome's libraries and fonts are the chrome module's on Linux,
+        // and the system's on a Mac.
+        if let Some(libs_root) = option_env!("LIBS_ROOT") {
+            let libs = find(libs_root)?.parent().expect("a file has a directory").to_path_buf();
+            let library_path = env::join_paths(
+                [libs.join("usr/lib/x86_64-linux-gnu"), libs.join("lib/x86_64-linux-gnu")]
+                    .into_iter()
+                    .chain(env::split_paths(&env::var_os("LD_LIBRARY_PATH").unwrap_or_default())),
+            )
+            .map_err(io::Error::other)?;
+            command
+                .env("LD_LIBRARY_PATH", library_path)
+                .env("FONTCONFIG_FILE", fonts(&scratch, &libs.join("usr/share/fonts"))?);
+        }
+        #[cfg(target_os = "linux")]
         if renderer == Renderer::Gpu {
             // The driver keeps the pipelines it has compiled, by what
             // they were compiled from, in a directory that outlives the
@@ -399,13 +451,15 @@ impl Chrome {
         let mut child = command
             .args(match renderer {
                 Renderer::Software => SOFTWARE_WEBGPU,
+                Renderer::Gpu if cfg!(target_os = "macos") => MAC_WEBGPU,
                 Renderer::Gpu => GPU_WEBGPU,
             })
-            // No sandbox for the `gpu` renderer, deliberately: that Chrome runs
-            // only in the rented worker's container, as root, on our own page
-            // and data, and the container cannot make the namespaces the
-            // sandbox needs. Chrome on this machine (`software`) keeps it.
-            .args(if renderer == Renderer::Gpu { &["--no-sandbox"][..] } else { &[] })
+            // No sandbox on the rented workers, deliberately: Chrome runs
+            // there only in the worker's container, as root, on our own
+            // page and data, and the container cannot make the namespaces
+            // the sandbox needs (`sandboxless`). Chrome on this machine
+            // (`software`) and on the Mac keeps it.
+            .args(if no_sandbox { &["--no-sandbox"][..] } else { &[] })
             .arg("--remote-debugging-port=0")
             .arg(format!("--window-size={width},{height}"))
             .arg(format!(
@@ -413,11 +467,6 @@ impl Chrome {
                 scratch.join("profile").display()
             ))
             .arg("about:blank")
-            .env("LD_LIBRARY_PATH", library_path)
-            .env(
-                "FONTCONFIG_FILE",
-                fonts(&scratch, &libs.join("usr/share/fonts"))?,
-            )
             .env("HOME", &scratch)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -477,6 +526,7 @@ impl Chrome {
             given,
             console: Vec::new(),
             peak: None,
+            _awake: awake,
         };
         let targets = chrome.call("Target.getTargets", json!({}))?;
         let page = targets["targetInfos"]
@@ -494,7 +544,7 @@ impl Chrome {
             .to_string();
         chrome.call("Runtime.enable", json!({}))?;
         chrome.call("Page.enable", json!({}))?;
-        if renderer == Renderer::Gpu && env::var_os(PEAK_MARK).is_some() {
+        if renderer == Renderer::Gpu && cfg!(target_os = "linux") && env::var_os(PEAK_MARK).is_some() {
             let info = chrome.browser_devtools("SystemInfo.getProcessInfo", json!({}))?;
             let gpu = info["processInfo"].as_array().into_iter().flatten().find(|p| p["type"] == "GPU").and_then(|p| p["id"].as_u64());
             chrome.peak = Some(watch_gpu(gpu.ok_or_else(|| other(format!("Chrome has no GPU process: {info}")))?));
@@ -908,7 +958,7 @@ impl Drop for Chrome {
         // ends, and whose it is: the worker runs an action for every GiB
         // of it (tools/keeper/src/setup.sh), and a page told "Out of
         // Memory" says nothing of who had the rest.
-        if self.renderer == Renderer::Gpu {
+        if self.renderer == Renderer::Gpu && cfg!(target_os = "linux") {
             for (what, query) in [
                 ("The GPU's memory, used and in all", "--query-gpu=memory.used,memory.total"),
                 ("of it, by process", "--query-compute-apps=pid,used_memory"),
@@ -947,7 +997,27 @@ impl Drop for Chrome {
 
 #[cfg(test)]
 mod tests {
-    use super::check_pool;
+    use super::{check_pool, sandboxless};
+
+    #[test]
+    fn chrome_keeps_its_sandbox_but_on_the_rented_workers() {
+        assert!(sandboxless("shared"));
+        assert!(sandboxless("bench"));
+        // The Mac is the user's own machine.
+        assert!(!sandboxless("mac"));
+        assert!(!sandboxless(""));
+        assert!(!sandboxless("anything else"));
+    }
+
+    #[test]
+    fn the_mac_takes_only_what_is_built_for_it() {
+        assert!(check_pool(Some("mac"), Some("mac")).is_ok());
+        let elsewhere = check_pool(Some("shared"), Some("mac")).unwrap_err().to_string();
+        assert!(elsewhere.contains("--config=mac"), "{elsewhere}");
+        let not_for_it = check_pool(Some("mac"), None).unwrap_err().to_string();
+        assert!(not_for_it.contains("without --config=mac"), "{not_for_it}");
+        assert!(check_pool(Some("mac"), Some("bench")).is_err());
+    }
 
     #[test]
     fn each_action_runs_only_on_its_pool() {

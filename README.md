@@ -988,9 +988,127 @@ inputs.
 **Offline, or without a key**: `--renderer=software`. Nothing else
 changes.
 
+## The Mac worker
+
+The user's own MacBook Pro (14-inch, 2021: Apple M1 Pro, 14 GPU cores,
+16 GB) is a third kind of GPU worker, the keeper's pool `mac`, so that
+agents can time the page where it is played: it runs the page at 3 to 5
+frames a second where the rented RTX 3060 runs it at 100 and more.
+Apple's GPU draws in tiles and pays for what the 3060 hides: overdraw,
+`discard`, long fragment shaders, triangles smaller than a pixel. Only
+tests built for the Mac go there, and only with `--config=mac`; nothing
+in `bazelisk test //...` needs it.
+
+    bazelisk run //gallery:mac -- survey                  # ?telemetry&survey in full, at 3024x1724 and 1512x862
+    bazelisk run //gallery:mac -- bench --scenes a,b      # /bench's scenes at the same two sizes
+    bazelisk run //gallery:mac -- survey --anyway         # time a Mac that is not fit to time, marked so
+
+`//gallery:mac` runs `//app:survey_mac_test` or `//gallery:bench_mac_test`
+with `--config=mac` and prints, for each size, the Mac's conditions,
+Chrome's GPU, the canvas, and the table (`//tools/telemetry -- --survey`
+for the survey; /bench's own for the bench, whose report is left in the
+test's outputs as `perf/*.json`).
+
+**How.** A vast.ai worker runs NativeLink whole and the keeper reaches
+in to it. The Mac cannot be reached (its SSH server is off, and it
+sleeps and travels), so the `mac` pool is the other way round
+(`tools/keeper/src/mac.rs`):
+
+- The keeper runs NativeLink's store and scheduler here, on the loopback
+  interface (`tools/keeper/src/nativelink_mac.json5`): Bazel's calls
+  reach it through the keeper on 47812, the Mac's worker on 47813
+  through a relay in the keeper, which sees the worker connect and send
+  its keepalives, and the scheduler's own port for workers is 47814.
+- The Mac runs NativeLink's worker alone (`tools/mac_worker/worker.json5`),
+  started by `tools/mac_worker/mac_worker.py`, which opens one SSH
+  connection of its own from the Mac to this machine, over Tailscale,
+  forwarding 47812 and 47813 of the Mac's loopback interface (`ssh -L`).
+  Nothing listens on any other interface on either machine; nothing new
+  is open to anyone. NativeLink there is 1.9.0's `aarch64-apple-darwin`
+  release, pinned by checksum in `third_party/nativelink/nativelink.json`;
+  the keeper's Linux NativeLink is the same release (its test holds them
+  to one version).
+- A Mac action is a program that runs on macOS on Apple silicon, built
+  here: `tools/mac_worker/defs.bzl` builds a test's program, and the
+  server it starts (`//server:portable`), for `//platforms:macos_arm64`
+  with rules_rust's aarch64-apple-darwin toolchain, linked by zig
+  (hermetic_cc_toolchain) against zig's own libSystem stubs, with no
+  Apple SDK. Two things make that work: rules_rust is patched not to pass
+  zig `-oso_prefix` (`third_party/rules_rust/`), and the libc crate's
+  `-liconv` finds a stub that names `/usr/lib/libiconv.2.dylib`
+  (`tools/mac_worker/sdk/`). The page and its tiles are built here as for
+  any test and go beside the program, unchanged: built for the Mac they
+  would be built twice. The Mac's worker keeps what it fetched (20 GB),
+  so a build of the page crosses the network once.
+- Chrome there is Chrome for Testing's headless shell for mac-arm64, of
+  the same version as Linux's (`third_party/chrome/`), drawing with ANGLE
+  and Dawn on Metal (`MAC_WEBGPU` in `browser/src/lib.rs`), **with its
+  sandbox**: `--no-sandbox` is for the rented containers alone
+  (`browser::sandboxless`, by pool, with a test), and Chrome built for
+  macOS asserts it never gets it.
+- One action at a time, held to 3 hours (`--mac-max-action-minutes`,
+  and the worker's own `max_action_timeout`).
+
+**When the Mac is not there**, asleep, away, or switched off, the pool has
+no worker, and a call for it fails at once, `FAILED_PRECONDITION`, with
+a message that says the Mac's worker is not connected and how to start
+it; Bazel does not try again and nothing goes to another pool. In a
+keeper's first 30 s a call waits up to 8 s for the worker to connect,
+since a keeper just started has not yet been found. When the Mac goes
+away during an action, the keeper ends the action's call (the worker
+counts as gone 12 s after its last keepalive).
+
+**Honest timings.** A timing taken on battery, in Low Power Mode, with the
+display asleep, thermally limited or while the user is at the machine is
+not the Mac's. Each Mac test reads, as it starts and as it ends, the
+power source (`pmset -g batt`), Low Power Mode (`pmset -g`), the thermal
+notes (`pmset -g therm`), whether the main display is awake
+(CoreGraphics' `CGDisplayIsAsleep`, loaded when asked), the load average
+and the time since the last input (`HIDIdleTime`): `browser::mac`. It
+prints them, `mac conditions at start: {...}`, and refuses to start
+when any of them spoils a timing (input in the last 2 minutes counts as
+the user at the machine), unless `--anyway`
+(`--test_env=FLIGHTSIM_MAC_ANYWAY=1`), which then marks its results.
+While the test runs it holds the Mac awake with `caffeinate -d -i -m -w
+<the test>`, which lets go when the test ends. Nothing changes a setting
+of the Mac's.
+
+**The user's switch**, on the Mac, without an agent:
+
+    flightsim-mac-worker off       # stops it; it stays off until
+    flightsim-mac-worker on
+    flightsim-mac-worker status    # on or off, and what it last did
+    launchctl kickstart -k gui/$(id -u)/org.nix-community.home.flightsim-mac-worker   # start it again now
+    launchctl bootout gui/$(id -u)/org.nix-community.home.flightsim-mac-worker        # unload it until the next login or ./bootstrap
+
+The LaunchAgent comes from the user's dotfiles (`modules/flightsim.nix`):
+it runs `mac_worker.py run` from a clone of this repository in the GUI
+session, where Chrome has the GPU, and starts it again when it ends.
+`mac_worker.py` pulls the clone before it starts. Its log is
+`~/Library/Logs/flightsim/mac-worker.log`; its NativeLink, store and work
+are in `~/Library/Caches/flightsim/mac-worker/`.
+
+**Adding a machine like it.** Any Mac on the tailnet that can `ssh` to
+this machine without a password: clone this repository to
+`~/.local/share/flightsim/repo`
+(`git clone tim.jaeger@server.faun-rankine.ts.net:/home/tim.jaeger/.t3/projects/flightsim ~/.local/share/flightsim/repo`),
+enable the dotfiles' `modules/flightsim.nix` for it and `./bootstrap`. Two
+Macs at once would share the pool and its timings would mix: a second
+one needs a pool of its own (`Kind` in `tools/keeper/src/pool.rs`, its
+own ports, and a pool name in `worker.json5`).
+
+**What its timings mean.** The budgets (Performance, below) are still the
+RTX 3060's, where every scene's cost is budgeted and timed; the Mac is
+the measure of whether the page is playable where it is played. A
+timing from the Mac says which conditions it was taken in; one taken
+with `--anyway` says so beside every table.
+
 ## Performance
 
 Speed is measured where there is a GPU and budgeted where there is not.
+The budgets are the rented RTX 3060's; whether the page is playable is
+measured on the user's Mac (The Mac worker, above), where a frame costs
+twenty or more times as much.
 
 **Counts**, on any machine. Each scene's record, `gallery/reference/<renderer>/<scene>.json`,
 holds what drawing it asks of the GPU:

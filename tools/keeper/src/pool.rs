@@ -6,9 +6,12 @@
 //!   that what they time is the GPU alone. A build asks for it with
 //!   `--config=bench` (`.bazelrc`), which sends every remote call with
 //!   the header `x-flightsim-pool: bench`.
+//! - `mac`, the user's MacBook (`mac.rs`), with `--config=mac`: not
+//!   rented but there while its worker is connected, one action at a
+//!   time.
 //!
-//! Each is rented when the first call for it comes and destroyed after
-//! its idle minutes. The keeper follows every action from the stream of
+//! Each of the first two is rented when the first call for it comes and
+//! destroyed after its idle minutes. The keeper follows every action from the stream of
 //! `Operation`s NativeLink sends back (`track.rs`): queued, running,
 //! finished, with its result, its wait and its run, in the journal and in
 //! `status`. From the same record it sees a worker that has stopped
@@ -40,15 +43,17 @@ pub const HEADER: &str = "x-flightsim-pool";
 pub enum Kind {
     Shared,
     Bench,
+    Mac,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 2] = [Kind::Shared, Kind::Bench];
+    pub const ALL: [Kind; 3] = [Kind::Shared, Kind::Bench, Kind::Mac];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Shared => "shared",
             Kind::Bench => "bench",
+            Kind::Mac => "mac",
         }
     }
 
@@ -104,6 +109,8 @@ pub struct Probe {
 /// fake.
 pub trait Backend: Send + Sync + 'static {
     fn rent<'a>(&'a self, settings: &'a Settings) -> BoxFuture<'a, Result<Box<dyn Lease>, String>>;
+    /// The keeper is done with the pool: stop what serves it here.
+    fn release(&self) {}
 }
 
 /// A rented worker.
@@ -118,6 +125,12 @@ pub trait Lease: Send + Sync {
     fn ports(&self) -> Vec<u16>;
     /// Whether the tunnels are up.
     fn alive(&mut self) -> bool;
+    /// Whether the worker may go away by itself (the Mac, which sleeps),
+    /// so that the pool looks at `alive` every tick and ends the calls in
+    /// flight when it has gone, rather than at the next call.
+    fn goes_away(&self) -> bool {
+        false
+    }
     fn probe(&self) -> BoxFuture<'_, io::Result<Probe>>;
     /// Destroys it; with `reject`, the host is not rented again for a
     /// while, for that reason.
@@ -219,6 +232,10 @@ impl Drop for Busy {
 }
 
 fn no_worker(kind: Kind, why: &str) -> String {
+    if kind == Kind::Mac {
+        // The Mac's own message says what to do (mac.rs).
+        return why.to_string();
+    }
     format!(
         "flightsim keeper: no {} GPU worker could be had: {why}. The gpu renderer draws only on a rented \
          GPU worker (README, \"The GPU worker\"; the keeper's log is ~/.local/state/flightsim/keeper/log). \
@@ -313,7 +330,9 @@ impl Pool {
             Err(why) => {
                 self.log(&format!("no worker: {why}"));
                 self.set_phase(format!("failed: {why}"));
-                *state = State::Failed { why: why.clone(), until: Instant::now() + FAILURE_STANDS };
+                // The Mac comes back when it wakes: every call asks again.
+                let stands = if kind == Kind::Mac { Duration::ZERO } else { FAILURE_STANDS };
+                *state = State::Failed { why: why.clone(), until: Instant::now() + stands };
                 Err(no_worker(kind, &why))
             }
         }
@@ -325,6 +344,10 @@ impl Pool {
     }
 
     async fn give_back(&self, state: &mut State, reject: Option<&str>) {
+        if let State::Up { connections, .. } = state {
+            // The calls in flight to it end now, with UNAVAILABLE.
+            connections.close();
+        }
         if let State::Up { lease, .. } = state {
             let up = lease.since().elapsed();
             let cost = up.as_secs_f64() / 3600.0 * lease.price();
@@ -343,6 +366,7 @@ impl Pool {
     pub async fn shut(&self) {
         let mut state = self.state.lock().await;
         self.give_back(&mut state, None).await;
+        self.backend.release();
     }
 
     /// An `Execute` or `WaitExecution` call has been passed on.
@@ -468,6 +492,14 @@ impl Pool {
             if let State::Up { lease, .. } = &*state {
                 self.set_phase(format!("up: {}, up {}", lease.describe(), minutes(lease.since().elapsed())));
             }
+            if let State::Up { lease, .. } = &mut *state
+                && lease.goes_away()
+                && !lease.alive()
+            {
+                self.log("the worker has gone away; the calls in flight to it end");
+                self.give_back(&mut state, None).await;
+                continue;
+            }
             let quiet = self.busy.load(Ordering::SeqCst) == 0 && self.last.lock().expect("not poisoned").elapsed() >= self.settings.idle;
             if quiet && matches!(*state, State::Up { .. }) {
                 self.log(&format!("no remote work for {}", minutes(self.settings.idle)));
@@ -565,11 +597,16 @@ pub struct Watched {
     _busy: Busy,
     tracked: Option<Tracked>,
     ended: bool,
+    /// Resolves when the pool gives the worker back with the call in
+    /// flight: the Mac gone away, or a worker replaced.
+    /// In a mutex only to be `Sync`, as a body must be: it is reached
+    /// through `&mut`, and never locked.
+    closed: Mutex<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
 
 impl Watched {
-    pub fn new(inner: Incoming, busy: Busy, tracked: Option<Tracked>) -> Watched {
-        Watched { inner, _busy: busy, tracked, ended: false }
+    pub fn new(inner: Incoming, busy: Busy, tracked: Option<Tracked>, closed: Pin<Box<dyn Future<Output = ()> + Send>>) -> Watched {
+        Watched { inner, _busy: busy, tracked, ended: false, closed: Mutex::new(closed) }
     }
 }
 
@@ -588,6 +625,12 @@ impl Body for Watched {
         let this = self.get_mut();
         if this.ended {
             return Poll::Ready(None);
+        }
+        if this.closed.get_mut().expect("not poisoned").as_mut().poll(cx).is_ready() {
+            this.ended = true;
+            return Poll::Ready(Some(Ok(Frame::trailers(unavailable_trailers(
+                "flightsim keeper: the worker went away during the call, and the keeper gave it back",
+            )))));
         }
         match Pin::new(&mut this.inner).poll_frame(cx) {
             Poll::Pending => Poll::Pending,

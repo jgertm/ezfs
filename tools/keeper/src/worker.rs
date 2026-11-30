@@ -21,9 +21,9 @@ use crate::vast::{Instance, Offer, Ssh, Vast, Wanted};
 
 /// NativeLink, pinned: https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0
 /// The musl build is static, so it runs on any Linux.
-const NATIVELINK_URL: &str =
+pub const NATIVELINK_URL: &str =
     "https://github.com/TraceMachina/nativelink/releases/download/v1.9.0/nativelink-1.9.0-x86_64-unknown-linux-musl.tar.gz";
-const NATIVELINK_SHA256: &str = "8ddf5f4de8c4488e8507c9f7b760a03f67902dbafea7a5bbaaac720e29e0be0f";
+pub const NATIVELINK_SHA256: &str = "8ddf5f4de8c4488e8507c9f7b760a03f67902dbafea7a5bbaaac720e29e0be0f";
 /// SSH connections to the worker, each with its own tunnel. One TCP
 /// connection carries a window per round trip; several, more.
 const TUNNELS: usize = 4;

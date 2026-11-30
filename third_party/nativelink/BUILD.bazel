@@ -1,0 +1,3 @@
+# NativeLink for the machines that fetch it themselves rather than through
+# Bazel: nativelink.json says which.
+exports_files(["nativelink.json"])

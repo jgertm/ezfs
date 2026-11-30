@@ -176,6 +176,42 @@ browser_test(
     for part in range(5)
 ]
 
+# /bench on the user's Mac, at its window at two pixels a point and at
+# one (README, "The Mac worker"): `bazelisk run //gallery:mac -- bench
+# --scenes ...`, which says which scenes (SCENES). Manual.
+browser_test(
+    name = "bench_mac_test",
+    apart = 2,
+    srcs = ["bench_mac_test.rs"],
+    crate_root = "bench_mac_test.rs",
+    data = ["//server:bench"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:bench)"},
+    pool = "mac",
+    size = "large",
+    deps = [
+        ":gallery",
+        "//browser",
+        "//perf",
+        "@crates//:serde_json",
+    ],
+)
+
+# Times the page on the user's Mac and prints the results (README, "The
+# Mac worker"): `bazelisk run //gallery:mac -- survey`, or `-- bench`.
+rust_binary(
+    name = "mac",
+    srcs = ["src/mac.rs"],
+    data = ["//tools/telemetry"],
+    edition = "2024",
+    rustc_env = {"TELEMETRY": "$(rlocationpath //tools/telemetry)"},
+    deps = [
+        "//browser",
+        "@crates//:clap",
+        "@rules_rust//rust/runfiles",
+    ],
+)
+
 rust_binary(
     name = "bench_worker",
     srcs = ["src/bench_worker.rs"],

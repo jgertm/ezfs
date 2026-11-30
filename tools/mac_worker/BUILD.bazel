@@ -1,0 +1,26 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load(":defs.bzl", "mac_test")
+
+# The Mac worker: mac_worker.py and worker.json5 run on the Mac, from a
+# clone of this repository (README, "The Mac worker"); defs.bzl builds
+# what runs there.
+exports_files([
+    "mac_worker.py",
+    "worker.json5",
+])
+
+rust_test(
+    name = "hello_test_binary",
+    srcs = ["hello_test.rs"],
+    edition = "2024",
+    tags = ["manual"],
+)
+
+# The smallest thing on the Mac: `bazelisk test //tools/mac_worker:hello_test
+# --config=mac`. Manual: nothing in //... needs the Mac.
+mac_test(
+    name = "hello_test",
+    size = "small",
+    tags = ["manual"],
+    test = ":hello_test_binary",
+)

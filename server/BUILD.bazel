@@ -133,6 +133,35 @@ rust_binary(
     ],
 )
 
+# The server alone, without the site or the tars' paths: built for the
+# Mac worker (tools/mac_worker/defs.bzl), where the site comes beside it,
+# built here, and its test says where the tars are (SITE_TARS, at run
+# time).
+rust_binary(
+    name = "portable",
+    srcs = ["src/main.rs"],
+    crate_root = "src/main.rs",
+    edition = "2024",
+    visibility = [
+        "//app:__pkg__",
+        "//gallery:__pkg__",
+    ],
+    deps = [
+        "//perf",
+        "//telemetry",
+        "@crates//:axum",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:tar",
+        "@crates//:tokio",
+        "@crates//:tokio-stream",
+        "@crates//:tower-http",
+    ] + select({
+        "@platforms//os:macos": ["//tools/mac_worker/sdk:stubs"],
+        "//conditions:default": [],
+    }),
+)
+
 rust_test(
     name = "server_test",
     size = "small",

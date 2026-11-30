@@ -104,6 +104,14 @@ slow.
   itself, and `keeper status` and its log say what it is doing. Never
   run `keeper down` or stop the keeper while other agents build: every
   checkout's remote actions fail with it. README, "The GPU worker".
+- The user's Mac is a worker too, pool `mac`, for timings that mean
+  what the user sees: `bazelisk run //gallery:mac -- survey` or `-- bench
+  --scenes ...` (README, "The Mac worker"). Only `browser_test(pool =
+  "mac")`s go there, with `--config=mac`; they are `manual`. When the Mac
+  is asleep or switched off they fail at once and say so: do not retry,
+  and never start, stop or change anything on the Mac yourself. A timing
+  it refuses (battery, Low Power Mode, display asleep, the user at it) is
+  reported as refused; `--anyway` only when asked, and say so.
 - Timing runs go to a worker of their own, one at a time: a
   `browser_test` with `pool = "bench"` (`//gallery:bench_worker_*_test`), built
   with `--config=bench`. Nothing else goes there. README, "Timing runs".

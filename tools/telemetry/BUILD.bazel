@@ -5,6 +5,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 # (README, "Telemetry").
 rust_binary(
     name = "telemetry",
+    visibility = ["//gallery:__pkg__"],
     srcs = ["main.rs"],
     edition = "2024",
     deps = [

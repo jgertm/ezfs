@@ -1,0 +1,17 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# What the Mac worker's programs are linked against beyond zig's own
+# libSystem stubs, without an Apple SDK (README, "The Mac worker").
+#
+# libiconv.tbd: the libc crate links every Apple program with -liconv,
+# and zig has no libiconv. The stub names the library every Mac has,
+# /usr/lib/libiconv.2.dylib, and no symbols: nothing of ours calls it,
+# and a program that did would fail to link here, not at run time there.
+# A text-based stub (TAPI, version 4) as Apple's SDKs ship them.
+cc_library(
+    name = "stubs",
+    additional_linker_inputs = ["libiconv.tbd"],
+    linkopts = ["-Ltools/mac_worker/sdk"],
+    target_compatible_with = ["@platforms//os:macos"],
+    visibility = ["//visibility:public"],
+)
