@@ -586,7 +586,11 @@ fn frame(app: &mut App, now: f64) -> bool {
     // not the last.
     let stepping = steps.is_some_and(|left| left > if waiting { 0 } else { 1 });
     // Choose the terrain to draw, and note what would make it better.
-    let (width, height) = app.renderer.size();
+    // The pixels drawn are the picture's, at the render scale: the
+    // terrain, the landmarks and their pavement, the bridges, the
+    // buildings and the shadows' casters are chosen by how many of them
+    // a thing covers (`render::scale`).
+    let (width, height) = app.renderer.picture_size();
     let eye = terrain_view::Eye {
         position: view.camera_pos,
         rotation: view.camera_rot.as_dquat(),

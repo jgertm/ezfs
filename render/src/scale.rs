@@ -11,6 +11,11 @@
 //! down to a `STEP`. Between `LOW` and `HIGH` nothing changes, so that a
 //! scale, once chosen, holds; and after a change the targets are made
 //! again and the frames of the next `SETTLE` are left out.
+//!
+//! A step down is judged by what it bought: the time is taken as going
+//! with the pixels, and where the frame fell by less than `BOUGHT` of
+//! what that says it would, its time is not the pixels' (a GPU held up by
+//! something else), and the scale goes back to 1 and stays there.
 
 /// The least scale, and the steps it moves in.
 pub const LEAST: f32 = 0.5;
@@ -29,6 +34,9 @@ pub const AIM: f64 = 0.75;
 /// frames is judged, ms, or how many, whichever comes first, and the
 /// fewest judged.
 pub const SETTLE: f64 = 1000.0;
+/// The least share of what a step down was expected to save that it
+/// must save to be kept.
+pub const BOUGHT: f64 = 0.5;
 pub const SPAN: f64 = 1000.0;
 pub const FRAMES: usize = 20;
 pub const FEWEST: usize = 3;
@@ -44,11 +52,16 @@ pub struct Scaler {
     first: f64,
     /// When the scale last changed, ms.
     changed: f64,
+    /// The scale and the frame's time before the last step down, until
+    /// what it bought is judged.
+    before: Option<(f32, f64)>,
+    /// Whether a step down bought too little: the scale stays at 1.
+    pub futile: bool,
 }
 
 impl Default for Scaler {
     fn default() -> Scaler {
-        Scaler { scale: 1.0, rate: RATES[0], times: Vec::new(), first: 0.0, changed: f64::NEG_INFINITY }
+        Scaler { scale: 1.0, rate: RATES[0], times: Vec::new(), first: 0.0, changed: f64::NEG_INFINITY, before: None, futile: false }
     }
 }
 
@@ -67,7 +80,7 @@ impl Scaler {
     /// Takes a frame the GPU drew in `gpu_ms` at `now`, ms; says the new
     /// scale when it changes.
     pub fn frame(&mut self, now: f64, gpu_ms: f64) -> Option<f32> {
-        if now - self.changed < SETTLE {
+        if self.futile || now - self.changed < SETTLE {
             return None;
         }
         if self.times.is_empty() {
@@ -80,6 +93,16 @@ impl Scaler {
         let mut sorted = std::mem::take(&mut self.times);
         sorted.sort_by(f64::total_cmp);
         let ms = sorted[sorted.len() / 2];
+        // What the last step down bought, against what the pixels said.
+        if let Some((scale, was)) = self.before.take() {
+            let expected = was - was * (self.scale as f64 / scale as f64).powi(2);
+            if was - ms < BOUGHT * expected {
+                self.futile = true;
+                self.changed = now;
+                self.scale = 1.0;
+                return Some(1.0);
+            }
+        }
         let budget = 1000.0 / self.rate;
         let (scale, rate) = if ms > HIGH * budget {
             let at = aimed(self.scale, ms, self.rate);
@@ -105,6 +128,9 @@ impl Scaler {
         }
         self.rate = rate;
         self.changed = now;
+        if scale < self.scale {
+            self.before = Some((self.scale, ms));
+        }
         (scale != self.scale).then(|| {
             self.scale = scale;
             scale
@@ -183,6 +209,18 @@ mod tests {
         let (at, scale, rate) = first_change(0.5, 199.5);
         println!("200 ms at full size: to {scale} at {rate}/s, first after {:.1} s", at / 1000.0);
         assert!(at <= 1500.0 && scale == LEAST && rate == 30.0, "{at} {scale} {rate}");
+    }
+
+    /// A frame whose time is not the pixels': at 0.5 it is hardly
+    /// faster, and the scale goes back to 1 and stays.
+    #[test]
+    fn a_step_that_buys_nothing_is_undone() {
+        let mut s = Scaler::default();
+        let changes = fly(&mut s, 160.0, 40.0, 30.0);
+        assert_eq!(changes.first().map(|c| c.1), Some(LEAST), "{changes:?}");
+        assert_eq!(changes.last().map(|c| c.1), Some(1.0), "{changes:?}");
+        assert_eq!(changes.len(), 2, "{changes:?}");
+        assert!(s.futile && s.scale == 1.0);
     }
 
     #[test]

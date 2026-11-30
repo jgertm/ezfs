@@ -1398,6 +1398,14 @@ where even a half cannot hold 60 frames a second it holds 30, and comes
 back to 60 when it can. Where the browser does not time the GPU
 (Firefox without `timestamp-query`) the time is the delay from a
 frame's submission to its work done, shared with the frames ahead of it.
+What is drawn is chosen by the picture's pixels, not the canvas's: the
+terrain, the landmarks and their pavement, the bridges, the buildings
+and the shadows' casters each at the detail a pixel of the picture
+shows, so that a smaller picture draws fewer triangles as well as
+fewer pixels. A step down is judged by what it bought: where the frame
+fell by less than half of what its pixels said it would, its time is
+not the pixels' (geometry, or a GPU held up by something else), and
+the scale goes back to 1 and stays there.
 `scale=0.75` holds a scale, `scale=off` the full size; a still picture
 (the gallery, the tests' pictures) and a page whose frames are asked
 for (`driven`: the clips, `/bench`) are drawn at the full size, where
