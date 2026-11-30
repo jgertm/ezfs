@@ -389,8 +389,8 @@ gallery(
     name = "gallery",
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
-    # scenes of thin masts.
-    samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower"],
+    # scenes of thin masts; and two skylines of hills.
+    samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo"],
     scenes = [
         scene(
             name = "kpao-runway",
