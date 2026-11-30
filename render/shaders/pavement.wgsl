@@ -4,13 +4,19 @@
 //
 // The pavement lies on the finest ground; the terrain drawn may be a
 // coarser level of it, within a pixel of height (`app/src/terrain_view.rs`).
-// So a fragment is tested against the terrain's depth through a window:
-// its depth is that of a point brought towards the camera, along the
-// line of sight, by as far as a pixel of height comes to along it, and
-// it passes wherever the terrain is no nearer than that. Its position on
-// the screen does not change. It writes no depth, so that everything
-// drawn after it, the aircraft, the landmarks, the lights, is tested
-// against the terrain as it was before there was pavement.
+// So it is tested against the terrain's depth through a window: each
+// vertex's depth is that of a point brought towards the camera, along
+// the line of sight, by as far as a pixel of height comes to along it,
+// and a fragment passes wherever the terrain is no nearer than that. Its
+// position on the screen does not change. It writes no depth, so that
+// everything drawn after it, the aircraft, the landmarks, the lights, is
+// tested against the terrain as it was before there was pavement.
+//
+// The window is in the vertex's clip depth, and a fragment with none of
+// the pixel covered adds nothing through the blend: no depth written from
+// a fragment and no `discard`, either of which turns off a tiled GPU's
+// hidden surface removal for the draw. On an M1 Pro from Palo Alto's
+// runway at 3024 by 1724 they cost 121 ms a frame of the pavement's 138.
 //
 // An edge covers the share of the pixel a box filter says, from four
 // distances each vertex carries to the lines that bound it; vertices on
@@ -151,7 +157,8 @@ fn vs(in: VsIn) -> VsOut {
         edges += in.slopes * 2.0 * by;
         grid += vec2f(dot(push, chunk.grid_east.xyz), dot(push, chunk.grid_north.xyz)) * by;
     }
-    let clip = frame.view_proj * vec4f(position, 1.0);
+    var clip = frame.view_proj * vec4f(position, 1.0);
+    clip.z *= window(position);
     let up = up_at(position);
     let light = lighting_at(position, 0.0, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
@@ -184,36 +191,25 @@ fn inside(distance: f32) -> f32 {
 
 // What a fragment of pavement writes: the scene's, and the depth its
 // test is made with (`window`).
-#if NO_WINDOW
-// Drawn lean (`render::Tuning::pavement_lean`): no depth from the
-// fragment and no `discard`, which on a tiled GPU turn off early depth
-// rejection, for a survey to time. Not for a picture: without its
-// window the pavement fights the terrain for depth.
 struct PavementOut {
     @location(0) color: vec4f,
     @location(1) distance: vec4f,
 }
-#else
-struct PavementOut {
-    @location(0) color: vec4f,
-    @location(1) distance: vec4f,
-    @builtin(frag_depth) depth: f32,
-}
-#endif
 
-// The window, fragment by fragment: the depth of the point nearer along
-// the line of sight by as far as the pixels of height, and the level's
-// own depth below the finest ground, come to along it, held to a
-// quarter of the distance. Worked out here, not at the vertices: a
-// triangle under the camera reaches behind it, and a depth interpolated
-// between corners pulled and not hid it behind the terrain.
-fn window(frag_depth: f32, position: vec3f) -> f32 {
+// The window: how much nearer the camera a point is taken to be, as the
+// factor its reversed depth is multiplied by, the distance over the
+// distance less as far as the pixels of height, and the level's own
+// depth below the finest ground, come to along the line of sight, held
+// to a quarter of the distance. Each corner its own, behind the camera
+// too, so that a triangle under the camera is brought nearer as a whole
+// and its depth between the corners is no farther than the ground.
+fn window(position: vec3f) -> f32 {
     let distance = max(length(position), 1e-3);
     let grazing = max(abs(dot(position / distance, up_at(position))), 1e-4);
     let height = WINDOW_PIXELS * pixel_angle() * distance + chunk.offset.w;
     let nearer = min(height / grazing, WINDOW_MOST * distance);
     // Reversed depth is the near plane's distance over the view depth.
-    return min(frag_depth * distance / (distance - nearer), 1.0);
+    return distance / (distance - nearer);
 }
 
 @fragment
@@ -244,8 +240,9 @@ fn fs(in: VsOut) -> PavementOut {
     if tuned(TUNED_PAVEMENT_NO_PAINT) && in.kind >= 2u {
         cover = 0.0;
     }
-#if NO_WINDOW
-#else
+#if COUNT
+    // Counted as drawn where it covers some of the pixel, as before: the
+    // counting pass adds what is drawn and is not the picture.
     if cover <= 0.0 {
         discard;
     }
@@ -262,11 +259,7 @@ fn fs(in: VsOut) -> PavementOut {
         var plain = fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
         plain.color = vec4f(plain.color.rgb * cover, cover);
         plain.distance = vec4f(plain.distance.xyz * cover, cover);
-#if NO_WINDOW
         return PavementOut(plain.color, plain.distance);
-#else
-        return PavementOut(plain.color, plain.distance, window(in.clip.z, in.position));
-#endif
     }
     let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
         * cloud_shadow(in.position, 0.0);
@@ -321,9 +314,5 @@ fn fs(in: VsOut) -> PavementOut {
     // and all, times that.
     out.color = vec4f(vec3f(select(0.0, PAINT_COVER_STORED, in.kind >= 2u) * cover), cover);
 #endif
-#if NO_WINDOW
     return PavementOut(out.color, out.distance);
-#else
-    return PavementOut(out.color, out.distance, window(in.clip.z, in.position));
-#endif
 }

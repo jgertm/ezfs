@@ -1631,9 +1631,8 @@ of them, each of the four shadows looked up, the
 pavement, landmarks,
 buildings, decks and lamps, the shadow maps' casters, the shadows and
 the haze looked up, the glare's passes, the tables made each frame,
-the meter, all of them together, the pavement shaded a flat colour,
-without its paint, or lean, without the depth its window writes and its
-`discard`, the buildings solid, and the plain picture again), each drawn for 1.5 s and timed for 3.5, labelling each
+the meter, all of them together, the pavement shaded a flat colour or
+without its paint, the buildings solid, and the plain picture again), each drawn for 1.5 s and timed for 3.5, labelling each
 second of telemetry with its step; the panel says `survey done` when it
 has. `bazelisk run //tools/telemetry -- --survey` prints, for each
 step, the medians of its GPU frame time, against the plain picture's,

@@ -356,7 +356,7 @@ fn browser_now() -> f64 {
 /// the pipelines, which takes seconds on some machines, and goes last
 /// but one, before the plain picture again, which says how far the rest
 /// drifted.
-pub const SURVEY: [(&str, &str); 33] = [
+pub const SURVEY: [(&str, &str); 32] = [
     ("plain", "scale=off"),
     ("scale=0.5", "scale=0.5"),
     ("water=flat", "scale=off&water=flat"),
@@ -390,7 +390,6 @@ pub const SURVEY: [(&str, &str); 33] = [
     ("all off, scale=0.5", "scale=0.5&terrain=off&pavement=off&landmarks=off&buildings=hidden&decks=off&lamps=off&casters=off&glare=off&tables=off&meter=off"),
     ("pavement=flat", "scale=off&pavement=flat"),
     ("pavement=nopaint", "scale=off&pavement=nopaint"),
-    ("pavement=lean", "scale=off&pavement=lean"),
     ("a2c=off", "scale=off&a2c=off"),
     ("plain again", "scale=off"),
 ];

@@ -83,8 +83,7 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
         format!("{} paint black", draw.name())
     } else if defines.contains(&"PAINT_COVER") {
         format!("{} paint cover", draw.name())
-    } else if defines.contains(&"NO_WINDOW") {
-        format!("{} lean", draw.name())
+
     } else {
         draw.name().to_string()
     }
@@ -132,13 +131,9 @@ pub struct Tuning {
     /// The water's waves not read from their tiles: its statistics only.
     pub no_waves: bool,
     /// The pavement shaded a flat lit colour, with no surface, paint,
-    /// shadows or lights; or its paint left out; or drawn lean, without
-    /// the depth its window writes from the fragment or its `discard`,
-    /// which on a tiled GPU turn off early depth rejection (made into
-    /// the pipelines, as the buildings' cover is).
+    /// shadows or lights; or its paint left out.
     pub pavement_flat: bool,
     pub pavement_no_paint: bool,
-    pub pavement_lean: bool,
     /// The ground's mottling not worked out (its three octaves of hashed
     /// noise), and the aircraft's own lights not shone on anything.
     pub no_mottle: bool,
@@ -181,7 +176,6 @@ impl Default for Tuning {
             no_waves: false,
             pavement_flat: false,
             pavement_no_paint: false,
-            pavement_lean: false,
             no_mottle: false,
             no_spot: false,
             no_hill_shadow: false,
@@ -1805,18 +1799,13 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
     let mut prepared = crate::shader::Prepared::default();
     let every = DRAWS
         .iter()
-        .map(|&draw| (draw, false, None, false))
-        .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None, false)))
-        .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p), false)))
-        // The pavement drawn lean (`Tuning::pavement_lean`).
-        .chain([(Draw::Pavement, false, None, true)]);
-    for (draw, counted, paint, lean) in every {
+        .map(|&draw| (draw, false, None))
+        .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None)))
+        .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p))));
+    for (draw, counted, paint) in every {
         let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
         let mut all = defines(counted);
         all.extend(paint.map_or(&[][..], PaintShown::defines));
-        if lean {
-            all.push("NO_WINDOW");
-        }
         let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
         let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
         let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
@@ -1892,9 +1881,6 @@ fn pipelines(
         let mut defines = defines(counting);
         if draw == Draw::Pavement {
             defines.extend(paint.defines());
-            if tuning.pavement_lean && paint == PaintShown::Lit {
-                defines.push("NO_WINDOW");
-            }
         }
         let (mut source, cost) = source(shaders, draw, &defines)?;
         if broken == Some(draw.name()) {
@@ -3957,16 +3943,7 @@ impl Renderer {
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         let remake = tuning.coverage != self.tuning.coverage;
-        let lean = tuning.pavement_lean != self.tuning.pavement_lean;
         self.tuning = tuning;
-        // The pavement's pipeline alone, made again as it is to be drawn
-        // lean or not: quick enough for a survey's step.
-        if lean && !remake {
-            let mut pavement = pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &[Draw::Pavement], false, self.paint_cover, self.tuning, None)?;
-            let made = pavement.pipelines.remove(&Draw::Pavement).expect("the pavement's pipeline, asked for");
-            self.pipelines.pipelines.insert(Draw::Pavement, made);
-            return Ok(true);
-        }
         if !remake {
             return Ok(false);
         }
