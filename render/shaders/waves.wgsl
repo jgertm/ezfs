@@ -97,13 +97,32 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         let bits = vec3u(upper > vec3f(0.5));
         let weight = 1.0;
 #else
-    for (var corner = 0u; corner < 8u; corner++) {
-        let bits = vec3u(corner & 1u, (corner >> 1u) & 1u, corner >> 2u);
+    // The corners of nonzero weight, counted in order: on each axis
+    // outside the zone the one region it is in, on each inside it both.
+    // So the GPU's lanes, which run a loop together, all read their first
+    // corner on the first trip, and a group of them makes as many trips
+    // as its most blended lane needs, not one for every corner any of
+    // them needs (on 2026-11-30 the eight trips skipped by weight cost
+    // the open Pacific 6 ms of its waves' 14 on the M1 Pro).
+    let zone = (upper > vec3f(0.0)) & (upper < vec3f(1.0));
+    let fixed = vec3u(upper >= vec3f(1.0));
+    let blended = u32(zone.x) + u32(zone.y) + u32(zone.z);
+    for (var corner = 0u; corner < (1u << blended); corner++) {
+        var bits = fixed;
+        var next = 0u;
+        if zone.x {
+            bits.x = corner & 1u;
+            next = 1u;
+        }
+        if zone.y {
+            bits.y = (corner >> next) & 1u;
+            next += 1u;
+        }
+        if zone.z {
+            bits.z = (corner >> next) & 1u;
+        }
         let weights = mix(1.0 - upper, upper, vec3f(bits));
         let weight = weights.x * weights.y * weights.z;
-        if weight <= 0.0 {
-            continue;
-        }
 #endif
         let hash = noise_hash3(key, bitcast<vec3u>(region.cell) + bits);
         // The place from the corner, m, in the wind's axes, and in the
