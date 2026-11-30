@@ -35,6 +35,7 @@
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror (left out of its shaders) | waves |
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1` and `even` (the sky a constant) left out of its shaders | 8 |
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders | on |
+//! | `edges` | `off`: in the hybrid scene, the solid surfaces' edges left as drawn with one sample a pixel | on |
 //! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
 //! | `detail` | a share, as `0.25`: the terrain chosen as for a picture that share as tall, far fewer triangles at the same pixels, to time what they cost; not for looking at | 1 |
 //! | `narrow` | `colour`, `distance`, `depth`, `all`, `nodistance` (the distance target left out of the scene's pass): the scene's multisampled targets in narrower formats, to time their bytes a sample; repeatable; not for looking at | off |
@@ -351,6 +352,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             // The solid surfaces with one sample a pixel, what is thin
             // with four, laid over them (`render::Tuning::hybrid`).
             "samples" if value == "hybrid" => start.tuning.hybrid = true,
+            "edges" if value == "off" => start.tuning.no_edges = true,
+            "edges" => return Err(format!("edges={value}: off")),
             "samples" => return Err(format!("samples={value}: 1 or 4, the counts WebGPU allows, or hybrid")),
             // The scene's multisampled targets narrowed, to time their
             // bytes a sample (`render::Tuning::narrow`): not for looking at.

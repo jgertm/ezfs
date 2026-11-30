@@ -8,7 +8,14 @@
 #if PRIME
 // The solid surfaces' depth, a sample a pixel.
 @group(1) @binding(0) var solid_depth: texture_depth_2d;
-#else
+#endif
+#if EDGES
+// The solid surfaces as drawn with one sample a pixel, and their
+// distance, log2 of m in `.r` (`distance_out`, common.wgsl).
+@group(1) @binding(3) var solid: texture_2d<f32>;
+@group(1) @binding(4) var solid_distance: texture_2d<f32>;
+#endif
+#if COMPOSE
 // The thin pass, its samples averaged: colour, exposed and compressed as
 // `exposed` in common.wgsl stores it, and alpha how much of the pixel it
 // covers; and its distance, metered light and own light, as
@@ -23,6 +30,112 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     return vec4f(corner, 0.0, 1.0);
 }
 
+#if EDGES
+// The solid surfaces' edges (`Draw::Edges`). Drawn with one sample a
+// pixel, an edge between two surfaces, a hill against the sky or
+// against a farther hill, is a stair of whole pixels. Each pixel at one
+// is mixed with its neighbour across it by how much of it lies on that
+// side of the edge, the edge taken as a straight line through the
+// stair's steps, as morphological anti-aliasing finds it (Reshetov,
+// "Morphological antialiasing", HPG 2009): the line is found from where
+// the edge's run ends and which way it turns there, not by blurring.
+//
+// An edge is where the distance jumps: where neither side's slope, in
+// log2 of the distance, carries on to the other's by EDGE_JUMP. So the
+// inside of a surface, however steeply it recedes, the water's glitter,
+// the roads and the paint, whose colours change but not their distance,
+// are left as drawn.
+
+// The jump, log2 of the distance: a tenth more or less than the slope
+// gives.
+const EDGE_JUMP = 0.15;
+// How far a run is followed each way, pixels.
+const EDGE_SEARCH = 16;
+
+fn distance_at(p: vec2i) -> f32 {
+    let size = vec2i(textureDimensions(solid_distance));
+    return textureLoad(solid_distance, clamp(p, vec2i(0), size - 1), 0).r;
+}
+
+// Whether pixel p and the one `step` from it lie on either side of an
+// edge.
+fn jump(p: vec2i, step: vec2i) -> bool {
+    let a0 = distance_at(p - step);
+    let a = distance_at(p);
+    let b = distance_at(p + step);
+    let b1 = distance_at(p + 2 * step);
+    return min(abs(b - (2.0 * a - a0)), abs(a - (2.0 * b - b1))) > EDGE_JUMP;
+}
+
+// Where the edge between p and p + n runs out going along `along`, in
+// pixels from p to the seam it ends at, less a half; and which way it
+// turns there: a half towards p's side, a half away, or straight on.
+struct End {
+    reach: f32,
+    turn: f32,
+}
+
+fn end_of(p: vec2i, n: vec2i, along: vec2i) -> End {
+    var k = 1;
+    for (; k <= EDGE_SEARCH; k++) {
+        if !jump(p + along * k, n) {
+            break;
+        }
+    }
+    let last = p + along * (k - 1);
+    let near = jump(last, along);
+    let far = jump(last + n, along);
+    let turn = select(0.0, select(-0.5, 0.5, near), near != far);
+    return End(f32(k) - 0.5, turn);
+}
+
+// How much of pixel p lies across the edge between it and p + n.
+fn across(p: vec2i, n: vec2i) -> f32 {
+    if !jump(p, n) {
+        return 0.0;
+    }
+    let along = vec2i(n.y, n.x);
+    let a = end_of(p, n, -along);
+    let b = end_of(p, n, along);
+    var h: f32;
+    if a.turn != 0.0 && a.turn == b.turn {
+        // Turning the same way at both ends: two lines, each from its end
+        // to the run's middle; p is on the nearer one's.
+        let half = 0.5 * (a.reach + b.reach);
+        let near = min(a.reach, b.reach);
+        h = a.turn * max(1.0 - near / half, 0.0);
+    } else {
+        h = mix(a.turn, b.turn, a.reach / (a.reach + b.reach));
+    }
+    return max(h, 0.0);
+}
+
+@fragment
+fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    let p = vec2i(at.xy);
+    let here = textureLoad(solid, p, 0);
+#if EDGES_OFF
+    return here;
+#else
+    var sum = vec4f(0.0);
+    var share = 0.0;
+    for (var side = 0; side < 4; side++) {
+        let n = array<vec2i, 4>(vec2i(0, 1), vec2i(0, -1), vec2i(1, 0), vec2i(-1, 0))[side];
+        let w = across(p, n);
+        if w > 0.0 {
+            sum += w * textureLoad(solid, p + n, 0);
+            share += w;
+        }
+    }
+    if share <= 0.0 {
+        return here;
+    }
+    let total = max(share, 1.0);
+    return (sum + here * (total - share)) / total;
+#endif
+}
+#endif
+
 #if PRIME
 // The thin pass's depth, every sample of a pixel, made the solid
 // surfaces' there (`Draw::DepthPrime`): what is thin is hidden by the
@@ -31,7 +144,9 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 fn fs(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
     return textureLoad(solid_depth, vec2i(at.xy), 0);
 }
-#else
+#endif
+
+#if COMPOSE
 struct Composed {
     @location(0) color: vec4f,
     @location(1) distance: vec4f,

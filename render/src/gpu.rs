@@ -83,7 +83,7 @@ fn hybrid() -> bool {
 }
 
 /// The targets only the hybrid scene draws into, a texel each otherwise.
-const HYBRID_TARGETS: [Target; 3] = [Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin];
+const HYBRID_TARGETS: [Target; 4] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin];
 
 /// A target's samples: one, or the scene's now.
 fn samples_of(desc: &TargetDesc) -> u32 {
@@ -133,7 +133,9 @@ fn defines(counting: bool) -> Vec<&'static str> {
 /// The name a draw's shader is prepared under: its own, or with the
 /// paint drawn as its cover, the pavement's variant's.
 fn prepared_name(draw: Draw, defines: &[&str]) -> String {
-    if defines.contains(&"SAMPLE_MASK") {
+    if defines.contains(&"EDGES_OFF") {
+        format!("{} off", draw.name())
+    } else if defines.contains(&"SAMPLE_MASK") {
         format!("{} sample mask", draw.name())
     } else if let Some(variant) = WATER_VARIANTS.iter().find(|variant| defines.contains(variant)) {
         format!("{} {variant}", draw.name())
@@ -195,6 +197,9 @@ pub struct Tuning {
     /// The scene drawn as two passes, the solid surfaces with one sample
     /// a pixel and what is thin with four (`SCENE_HYBRID`).
     pub hybrid: bool,
+    /// In the hybrid scene, the solid surfaces' edges left as drawn with
+    /// one sample (`Draw::Edges`): to see and time what that pass does.
+    pub no_edges: bool,
     /// The terrain's depth drawn first, and the terrain shaded where its
     /// depth is equal (`Draw::TerrainDepth`), to time whether a GPU
     /// shades what is hidden.
@@ -280,6 +285,7 @@ impl Default for Tuning {
             narrow: 0,
             prepass: false,
             hybrid: false,
+            no_edges: false,
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
@@ -414,6 +420,7 @@ enum Target {
     /// The hybrid scene's (`Tuning::hybrid`): the solid surfaces' depth,
     /// one sample a pixel; and what is thin, its samples averaged, its
     /// colour and distance, to be laid over the solid ones.
+    SceneSolid,
     SceneSolidDepth,
     SceneThin,
     SceneDistanceThin,
@@ -564,7 +571,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 35] = [
+const TARGETS: [TargetDesc; 36] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -640,6 +647,17 @@ const TARGETS: [TargetDesc; 35] = [
         divisor: 1,
         multiplier: 1,
         read: false,
+    },
+    TargetDesc {
+        target: Target::SceneSolid,
+        label: "scene solid",
+        format: HDR_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
     },
     TargetDesc {
         target: Target::SceneSolidDepth,
@@ -881,6 +899,10 @@ enum Draw {
     /// the solid surfaces', and what is thin laid over them.
     DepthPrime,
     Compose,
+    /// The solid surfaces' edges where their distance jumps, each pixel
+    /// mixed with its neighbour across by how much of it the edge leaves
+    /// that side (hybrid.wgsl, `EDGES`).
+    Edges,
     /// The terrain's depth alone, before it is shaded, to time whether a
     /// GPU shades what is hidden (`Tuning::prepass`): then the terrain's,
     /// the open water's and the shore's draws shade where their depth is
@@ -928,7 +950,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 41] = [
+const DRAWS: [Draw; 42] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -948,6 +970,7 @@ const DRAWS: [Draw; 41] = [
     Draw::TerrainDepth,
     Draw::DepthPrime,
     Draw::Compose,
+    Draw::Edges,
     Draw::Pavement,
     Draw::Aircraft,
     Draw::Sky,
@@ -998,6 +1021,7 @@ impl Draw {
             Draw::TerrainDepth => "terrain depth",
             Draw::DepthPrime => "depth prime",
             Draw::Compose => "compose",
+            Draw::Edges => "edges",
             Draw::Pavement => "pavement",
             Draw::PavementDepth => "pavement depth",
             Draw::Aircraft => "aircraft",
@@ -1044,7 +1068,7 @@ impl Draw {
             Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
             Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
-            Draw::DepthPrime | Draw::Compose => &["hybrid"],
+            Draw::DepthPrime | Draw::Compose | Draw::Edges => &["hybrid"],
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
@@ -1117,6 +1141,8 @@ impl Draw {
             Draw::Buildings => &["BATCH", "COVERAGE"],
             Draw::Shore => &["SHORE"],
             Draw::DepthPrime => &["PRIME"],
+            Draw::Edges => &["EDGES"],
+            Draw::Compose => &["COMPOSE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
             Draw::MeterCells => &["CELLS"],
@@ -1240,7 +1266,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 32] = [
+const PASSES: [Pass; 33] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -1297,7 +1323,7 @@ const PASSES: [Pass; 32] = [
     // solid surfaces, colour and distance alike.
     Pass {
         name: "scene solid",
-        colors: &[Target::Scene, Target::SceneDistanceResolved],
+        colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
         draws: &[Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::Stars],
@@ -1310,6 +1336,15 @@ const PASSES: [Pass; 32] = [
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
         draws: &[Draw::DepthPrime, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges, Draw::Lights],
+        when: When::Always,
+        layer: None,
+    },
+    Pass {
+        name: "scene edges",
+        colors: &[Target::Scene],
+        resolve: &[],
+        depth: None,
+        draws: &[Draw::Edges],
         when: When::Always,
         layer: None,
     },
@@ -1363,7 +1398,7 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
 /// Whether a pass is drawn as the scene is drawn now: the one scene pass,
 /// or the hybrid's three (`Tuning::hybrid`).
 fn drawn_now(pass: &Pass) -> bool {
-    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene compose");
+    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose");
     if pass.name == "scene" { !hybrid() } else { !of_hybrid || hybrid() }
 }
 
@@ -1779,6 +1814,8 @@ struct Layouts {
     prime_group: wgpu::BindGroupLayout,
     compose: wgpu::PipelineLayout,
     compose_group: wgpu::BindGroupLayout,
+    edges: wgpu::PipelineLayout,
+    edges_group: wgpu::BindGroupLayout,
     /// The frame's group and the scene as the tonemap pass reads it.
     meter: wgpu::PipelineLayout,
     meter_group: wgpu::BindGroupLayout,
@@ -1818,6 +1855,7 @@ impl Layouts {
             [Group::Empty, Group::Tonemap] => &self.tonemap,
             [Group::Empty, Group::Prime] => &self.prime,
             [Group::Empty, Group::Compose] => &self.compose,
+            [Group::Empty, Group::Edges] => &self.edges,
             [Group::Frame, Group::Meter] => &self.meter,
             [Group::Frame, Group::MeterRead] => &self.meter_read,
             [Group::CloudFrame, Group::Clouds] => &self.clouds,
@@ -1867,6 +1905,7 @@ enum Group {
     /// may not read what it draws into.
     Prime,
     Compose,
+    Edges,
     /// Nothing: a place-holder for a group a pipeline does not use.
     Empty,
 }
@@ -1890,6 +1929,7 @@ impl Group {
             Group::GlareSum => "glare sum",
             Group::Prime => "prime",
             Group::Compose => "compose",
+            Group::Edges => "edges",
             Group::Empty => "empty",
         }
     }
@@ -1905,6 +1945,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
+        Draw::Edges => &[Group::Empty, Group::Edges],
         // The meter reads its cells alone, which the cells' pass made
         // from the scene, the clouds and the glare: so that neither
         // stage has more than the 16 textures WebGPU allows by default.
@@ -2042,6 +2083,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::Glare => vec![unfiltered_entry(0, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
+        Group::Edges => vec![unfiltered_entry(3, float), unfiltered_entry(4, float)],
         Group::GlareSum => (1..7).map(|binding| unfiltered_entry(binding, float)).collect(),
         Group::Clouds => vec![
             unfiltered_entry(0, float),
@@ -2112,7 +2154,7 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .map(|&draw| (draw, false, None))
         .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
-        .chain([(Draw::Buildings, false, Some(&["SAMPLE_MASK"][..]))])
+        .chain([(Draw::Buildings, false, Some(&["SAMPLE_MASK"][..])), (Draw::Edges, false, Some(&["EDGES_OFF"][..]))])
         .chain(WATER_VARIANTS.iter().flat_map(|variant| [Draw::OpenWater, Draw::Shore].map(|draw| (draw, false, Some(std::slice::from_ref(variant))))));
     for (draw, counted, extra) in every {
         let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
@@ -2222,6 +2264,10 @@ fn pipelines(
         // (landmark.wgsl, `SAMPLE_MASK`).
         if draw == Draw::Buildings && tuning.hybrid && tuning.coverage && !counting {
             defines.push("SAMPLE_MASK");
+        }
+        // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
+        if draw == Draw::Edges && tuning.no_edges {
+            defines.push("EDGES_OFF");
         }
         let (mut source, cost) = source(shaders, draw, &defines)?;
         if broken == Some(draw.name()) {
@@ -2530,6 +2576,7 @@ struct Targets {
     /// The hybrid scene's: see `Group::Prime`, `Group::Compose`.
     prime_group: wgpu::BindGroup,
     compose_group: wgpu::BindGroup,
+    edges_group: wgpu::BindGroup,
 }
 
 fn targets(device: &wgpu::Device, layouts: &Layouts, picture: (u32, u32), tone: &wgpu::Buffer, tables: &Tables, clouded: bool) -> Targets {
@@ -2599,6 +2646,11 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
             label: Some("prime"),
             layout: &layouts.prime_group,
             entries: &[texture(0, Target::SceneSolidDepth)],
+        }),
+        edges_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("edges"),
+            layout: &layouts.edges_group,
+            entries: &[texture(3, Target::SceneSolid), texture(4, Target::SceneDistanceResolved)],
         }),
         compose_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("compose"),
@@ -4165,6 +4217,7 @@ impl Renderer {
         let tonemap_group = group(Group::Tonemap);
         let prime_group = group(Group::Prime);
         let compose_group = group(Group::Compose);
+        let edges_group = group(Group::Edges);
         let meter_group = group(Group::Meter);
         let meter_read_group = group(Group::MeterRead);
         let clouds_group = group(Group::Clouds);
@@ -4199,6 +4252,7 @@ impl Renderer {
             tonemap: layout("tonemap", &[Some(&empty_group), Some(&tonemap_group)]),
             prime: layout("prime", &[Some(&empty_group), Some(&prime_group)]),
             compose: layout("compose", &[Some(&empty_group), Some(&compose_group)]),
+            edges: layout("edges", &[Some(&empty_group), Some(&edges_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&meter_group)]),
             meter_read: layout("meter read", &[Some(&frame_group), Some(&meter_read_group)]),
             clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
@@ -4223,6 +4277,7 @@ impl Renderer {
             tonemap_group,
             prime_group,
             compose_group,
+            edges_group,
         };
         let mut tile_index_bytes = 0;
         let tile_indices = STRIDES
@@ -4535,7 +4590,7 @@ impl Renderer {
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
-        let remake = resample || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
+        let remake = resample || tuning.no_edges != self.tuning.no_edges || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;
         if refilter {
@@ -6057,9 +6112,14 @@ impl Renderer {
             Draw::BridgesShadow => self.draw_bridge_casters(pass, view.expect("a view"), layer.expect("a cascade")),
             Draw::Stars => self.draw_stars(pass),
             Draw::Lights => self.draw_lamps(pass),
-            Draw::DepthPrime | Draw::Compose => {
+            Draw::DepthPrime | Draw::Compose | Draw::Edges => {
                 pass.set_bind_group(0, &self.layouts.empty, &[]);
-                pass.set_bind_group(1, if draw == Draw::DepthPrime { &self.targets.prime_group } else { &self.targets.compose_group }, &[]);
+                let group = match draw {
+                    Draw::DepthPrime => &self.targets.prime_group,
+                    Draw::Compose => &self.targets.compose_group,
+                    _ => &self.targets.edges_group,
+                };
+                pass.set_bind_group(1, group, &[]);
                 self.draw_triangle(pass)
             }
             Draw::Tonemap => {
