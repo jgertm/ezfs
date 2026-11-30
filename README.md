@@ -2650,6 +2650,26 @@ they are free to change, and have not been yet.
   shaded once a pixel, are mixed with the sky by how much of the pixel
   they cover in that form too: a disc thousands of times brighter than
   white has an edge, not a block of white pixels.
+- **The hybrid scene** (`samples=hybrid`, an experiment behind a
+  setting; `render::Tuning::hybrid`). On the M1 Pro at 3024 by 1724,
+  four samples a pixel cost the terrain's shading nine times one
+  sample, flat-shaded terrain three times, the pavement thirteen, where
+  a full-screen pass cost the same (2026-11-30, `-- time` steps
+  `samples=1`, `narrow=`, `detail=`, `prepass=on`): every triangle that
+  covers any sample of a pixel shades it, and the terrain's triangles
+  are a few pixels each, so the dear shaders paid for every edge. The
+  hybrid draws the solid surfaces (the pavement, the terrain, the open
+  water, the shore, the sky and the stars) with one sample a pixel,
+  their depth kept; then, over a four-sample depth primed from it by a
+  full-screen draw, what is thin or has edges the eye follows (the
+  buildings, whose cover is a sample mask, the aircraft, the
+  landmarks, the bridges and the lights, which write no alpha); and
+  lays that, resolved, over the solid surfaces in the compressed form
+  the target stores, colour and distance alike. On the Mac: kpao-runway
+  90.5 ms a frame to 20.5, user-4 191.8 to 57.0, ksfo-final-night 367 to
+  75; the cables and the masts as with four samples; the skyline of
+  hills, drawn with one, stair-stepped (`:samples_4`, `:samples_1`,
+  `:samples_hybrid` and `<scene>.cliphybrid` in the gallery).
 - **Depth** is reversed with no far plane: 1 at the near plane, 0.2 m,
   falling towards 0 at infinity, in 32-bit floats. That tells
   centimetres apart at the horizon and lets the GPU reject hidden
