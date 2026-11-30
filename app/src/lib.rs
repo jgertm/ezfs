@@ -356,17 +356,11 @@ fn browser_now() -> f64 {
 /// the pipelines, which takes seconds on some machines, and goes last
 /// but one, before the plain picture again, which says how far the rest
 /// drifted.
-pub const SURVEY: [(&str, &str); 36] = [
+pub const SURVEY: [(&str, &str); 32] = [
     ("plain", "scale=off"),
     ("scale=0.5", "scale=0.5"),
     ("water=flat", "scale=off&water=flat"),
     ("waves=off", "scale=off&waves=off"),
-    // The water's parts: its mirror of the sky with one sample, and with
-    // the sky a constant; only its four longest bands; no whitecaps.
-    ("mirror=1", "scale=off&mirror=1"),
-    ("mirror=even", "scale=off&mirror=even"),
-    ("waves=4", "scale=off&waves=4"),
-    ("foam=off", "scale=off&foam=off"),
     ("terrain=flat", "scale=off&terrain=flat"),
     ("terrain=off", "scale=off&terrain=off"),
     // The terrain's shading, part by part: its mottling, the aircraft's
