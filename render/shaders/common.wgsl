@@ -275,6 +275,8 @@ const TUNED_WAVE_BANDS = 21u;
 const TUNED_NO_LAND_POINTS = 18u;
 const TUNED_NO_POOLS = 19u;
 const TUNED_NO_WINDOWS = 20u;
+// The clouds' march with half its samples a ray (`render::Tuning`).
+const TUNED_CLOUD_HALF_STEPS = 24u;
 
 fn tuned(bit: u32) -> bool {
     return (u32(frame.viewport.w) & (1u << bit)) != 0u;

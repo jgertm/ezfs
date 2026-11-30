@@ -41,6 +41,10 @@ const SAMPLES: u32 = 4;
 /// Held here rather than passed, as the targets' table is static.
 static SCENE_SAMPLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SAMPLES);
 
+/// The clouds' march's divisor now: 4, as `TARGETS` has it, or what
+/// `Tuning::cloud_march_divisor` says.
+static CLOUD_MARCH_DIVISOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(4);
+
 /// A target's samples: one, or the scene's now.
 fn samples_of(desc: &TargetDesc) -> u32 {
     if desc.samples > 1 { SCENE_SAMPLES.load(std::sync::atomic::Ordering::Relaxed) } else { 1 }
@@ -133,6 +137,16 @@ pub struct Tuning {
     /// multisampling costs a GPU (WebGPU allows no other count). At 1 the buildings are drawn solid, as
     /// with `coverage` off: there are no samples to cover.
     pub samples: u32,
+    /// The clouds' march with half its samples a ray (`CLOUD_STEPS` in
+    /// cloud_march.wgsl); at 1 in this many pixels each way rather than 4
+    /// (8 or 16: what the march's cost is per pixel; the resolve still
+    /// reads blocks of 4, so the picture is not right); without the
+    /// resolve; without the weather map made again. To split what the
+    /// clouds cost a GPU.
+    pub cloud_half_steps: bool,
+    pub cloud_march_divisor: u32,
+    pub no_cloud_resolve: bool,
+    pub no_cloud_weather: bool,
     /// No roads on the terrain and the pavement at all; or only their far
     /// field, no fragment looking at the segments of its cell.
     pub roads_off: bool,
@@ -204,6 +218,10 @@ impl Default for Tuning {
         Tuning {
             coverage: true,
             samples: SAMPLES,
+            cloud_half_steps: false,
+            cloud_march_divisor: 4,
+            no_cloud_resolve: false,
+            no_cloud_weather: false,
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
@@ -266,6 +284,7 @@ impl Tuning {
             | (8 / self.mirror_samples.clamp(2, 8)).trailing_zeros() << 16
             | self.wave_bands.min(7) << 21
             | [self.no_land_points, self.no_pools, self.no_windows].iter().enumerate().map(|(n, &on)| u32::from(on) << (18 + n)).sum::<u32>()
+            | u32::from(self.cloud_half_steps) << 24
     }
 
     /// Whether `draw` is left out.
@@ -279,7 +298,9 @@ impl Tuning {
             Draw::Buildings => self.no_buildings,
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
-            Draw::SkyView | Draw::Aerial | Draw::CloudWeather | Draw::SunShadow => self.no_tables,
+            Draw::SkyView | Draw::Aerial | Draw::SunShadow => self.no_tables,
+            Draw::CloudWeather => self.no_tables || self.no_cloud_weather,
+            Draw::CloudResolve => self.no_cloud_resolve,
             Draw::MeterCells | Draw::Meter => self.no_meter,
             _ => false,
         }
@@ -713,6 +734,7 @@ fn target_format(target: Target, surface: wgpu::TextureFormat) -> (wgpu::Texture
 /// A target's size, pixels, when the surface is `width` by `height`.
 fn target_size(target: Target, width: u32, height: u32) -> (u32, u32) {
     let (divisor, multiplier) = target_desc(target).map_or((1, 1), |desc| (desc.divisor, desc.multiplier));
+    let divisor = if target == Target::CloudMarch { CLOUD_MARCH_DIVISOR.load(std::sync::atomic::Ordering::Relaxed) } else { divisor };
     target_desc(target)
         .and_then(|desc| desc.size)
         .unwrap_or(((width * multiplier / divisor).max(1), (height * multiplier / divisor).max(1)))
@@ -4266,8 +4288,8 @@ impl Renderer {
     /// Says whether it made pipelines again, which the browser compiles
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
-        let remake = tuning.coverage != self.tuning.coverage || tuning.samples != self.tuning.samples || tuning.water_variant() != self.tuning.water_variant();
-        let resample = tuning.samples != self.tuning.samples;
+        let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor;
+        let remake = tuning.coverage != self.tuning.coverage || resample || tuning.water_variant() != self.tuning.water_variant();
         self.tuning = tuning;
         if !remake {
             return Ok(false);
@@ -4275,6 +4297,7 @@ impl Renderer {
         if resample {
             // The scene's targets made again with the new samples.
             SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
+            CLOUD_MARCH_DIVISOR.store(tuning.cloud_march_divisor, std::sync::atomic::Ordering::Relaxed);
             let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
             old.held.iter().for_each(|held| held.texture.destroy());
             self.clouds_kept = None;

@@ -28,6 +28,7 @@
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
 //! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn | drawn |
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
+//! | `clouds-steps`, `cloud-march`, `cloud-resolve`, `cloud-weather` | `half`; `8` or `16`; `off`; `off`: the clouds' march with half its samples a ray, at 1 in 8 or 16 pixels each way rather than 4 (the resolve still reads blocks of 4: what it costs, not a right picture), without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `samples` | `1`: the scene drawn with one sample a pixel rather than 4 (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | 4 |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
@@ -327,6 +328,14 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "buildings" if value == "none" => start.buildings = false,
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "a2c" if value == "off" => start.tuning.coverage = false,
+            "clouds-steps" if value == "half" => start.tuning.cloud_half_steps = true,
+            "clouds-steps" => return Err(format!("clouds-steps={value}: half")),
+            "cloud-march" if ["8", "16"].contains(&value) => start.tuning.cloud_march_divisor = value.parse().expect("a number"),
+            "cloud-march" => return Err(format!("cloud-march={value}: 8 or 16, the march at 1 in that many pixels each way rather than 4")),
+            "cloud-resolve" if value == "off" => start.tuning.no_cloud_resolve = true,
+            "cloud-resolve" => return Err(format!("cloud-resolve={value}: off")),
+            "cloud-weather" if value == "off" => start.tuning.no_cloud_weather = true,
+            "cloud-weather" => return Err(format!("cloud-weather={value}: off")),
             // WebGPU allows 1 and 4 (a texture of 2 samples is refused).
             "samples" if ["1", "4"].contains(&value) => start.tuning.samples = value.parse().expect("a number"),
             "samples" => return Err(format!("samples={value}: 1 or 4, the counts WebGPU allows")),

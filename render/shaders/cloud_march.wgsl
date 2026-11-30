@@ -399,7 +399,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     var weighted = 0.0;
     var steps = 0.0;
     var light_steps = 0.0;
-    var budget = CLOUD_STEPS;
+    var budget = select(CLOUD_STEPS, CLOUD_STEPS / 2u, tuned(TUNED_CLOUD_HALF_STEPS));
     var lit = Lit(vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, -1e9, -1e9);
     for (var i = 0u; i < merged && budget > 0u && through > 0.0; i++) {
         let b = list[i].b;
