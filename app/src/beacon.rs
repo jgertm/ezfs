@@ -309,6 +309,44 @@ pub fn expose(app: &crate::Shared) {
     send.forget();
 }
 
+/// Sends a survey step's record: the GPU times of the frames that step
+/// drew (`tally`, labelled with it), over the `seconds` it was timed.
+/// One record a step, whatever wall-clock seconds its frames fell in: a
+/// second labelled only when all its frames were one step's could miss a
+/// short step altogether (`//app:survey_test` failed so, 2026-11-30).
+pub fn send_step(app: &mut App, tally: &Tally, seconds: f64) -> Option<Record> {
+    app.telemetry.as_ref()?;
+    let now = crate::clock(&app.window);
+    let (loaded, waited, failed) = {
+        let cache = app.terrain.borrow();
+        (cache.tiles.loaded().count(), cache.waited_for(), cache.failed())
+    };
+    let landmarks = app.landmarks.borrow().waited_for();
+    let times = app.renderer.times_passes();
+    let scale = app.renderer.scale() as f64;
+    let sender = app.telemetry.as_ref()?;
+    let (triangles, draws, bytes) = sender.drawn;
+    let second: Second = telemetry::second(
+        tally,
+        Now {
+            seconds,
+            timestamp_query: times,
+            triangles,
+            draws,
+            bytes,
+            tiles_loaded: loaded as u32,
+            tiles_waited_for: waited as u32,
+            landmarks_waited_for: landmarks as u32,
+            tiles_failed: failed as u32,
+            camera: sender.camera,
+            fetches: Default::default(),
+            scale,
+            said: Default::default(),
+        },
+    );
+    send_at(Body::Second(second), now)
+}
+
 /// Sends a second's record, covering the time since the last.
 fn send_second(app: &mut App) -> Option<Record> {
     app.telemetry.as_ref()?;

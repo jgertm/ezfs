@@ -421,6 +421,9 @@ struct Survey {
     submitted: std::collections::BTreeMap<u64, &'static str>,
     /// The GPU times of the step being timed that have arrived.
     arrived: u32,
+    /// Those frames' times, labelled with the step: its own record when
+    /// the next step is drawn (`beacon::send_step`).
+    step_tally: telemetry::Tally,
     /// Before the first step: the plain picture's last frame times, ms,
     /// to start when they are steady; and when the picture was first
     /// complete, ms.
@@ -467,6 +470,13 @@ fn survey(app: &mut App, now: f64) {
         _ => None,
     };
     let Some(step) = next else { return };
+    // The step timed until now, as a record of its own.
+    if let Some((_, since)) = survey.step {
+        let tally = std::mem::take(&mut survey.step_tally);
+        let seconds = (now - since - survey.settling).max(0.0) / 1000.0;
+        crate::beacon::send_step(app, &tally, seconds);
+    }
+    let Some(survey) = app.survey.as_mut() else { return };
     app.flight.paused = true;
     app.scaler = None;
     let word = crate::element(&app.window, "telemetry");
@@ -1001,6 +1011,11 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(sender) = app.telemetry.as_mut() {
             sender.tally.done(delay);
         }
+        // And the survey's step being timed: what its own record says of
+        // the delay from a frame's submission to its work done.
+        if let Some(survey) = app.survey.as_mut().filter(|s| s.timing().is_some()) {
+            survey.step_tally.done(delay);
+        }
         // Without the GPU's own times, the scale is chosen from the
         // delay, shared with the frames that were being drawn before it.
         // Not before the picture has first been complete: until then
@@ -1077,9 +1092,13 @@ fn frame(app: &mut App, now: f64) -> bool {
                     }
                     if label.is_some() && label == survey.timing() {
                         survey.arrived += 1;
+                        survey.step_tally.rendered.push(now);
+                        survey.step_tally.gpu_time(&passes, ms);
+                        survey.step_tally.label(label);
                     }
+                    // The wall-clock second has the time too, unlabelled:
+                    // a step's record is its own (`beacon::send_step`).
                     sender.tally.gpu_time(&passes, ms);
-                    sender.tally.label(label);
                 }
             } else {
                 let passes: Vec<(&str, f64)> = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
@@ -2437,6 +2456,7 @@ async fn run() -> Result<(), JsValue> {
                 settling: settle,
                 submitted: Default::default(),
                 arrived: 0,
+                step_tally: Default::default(),
                 steady: Default::default(),
                 complete_at: None,
             }
