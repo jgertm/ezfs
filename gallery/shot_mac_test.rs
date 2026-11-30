@@ -34,9 +34,11 @@ fn takes_the_views_picture_on_the_mac() {
     chrome.answer_within(Duration::from_secs(300)).expect("a timeout");
     println!("gpu: {gpu:?}");
     for (n, step) in std::iter::once(None).chain(steps.iter().map(Some)).enumerate() {
+        // At the full size always: a view as flown (not `still`) would
+        // otherwise choose its render scale from how fast frames come.
         let address = match step {
-            None => format!("?{query}"),
-            Some(step) => format!("?{query}&{step}"),
+            None => format!("?{query}&scale=off"),
+            Some(step) => format!("?{query}&scale=off&{step}"),
         };
         let picture = if n == 0 { gallery::draw(&mut chrome, &server, &address) } else { gallery::draw_next(&mut chrome, &server, &address) }
             .unwrap_or_else(|e| panic!("{address}: {e}"));

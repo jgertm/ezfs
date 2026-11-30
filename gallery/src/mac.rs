@@ -94,6 +94,21 @@ enum What {
         #[arg(long = "chrome-arg", allow_hyphen_values = true)]
         chrome_args: Vec<String>,
     },
+    /// A contact sheet of two pictures `shot` took, here, nothing sent to
+    /// the Mac: both whole, a quarter the size, side by side, and under
+    /// them each `--crop` of both at twice the size; and how many pixels
+    /// differ. `<out>/<name>.png`.
+    Sheet {
+        /// The left picture (4×, say) and the right (the hybrid).
+        left: PathBuf,
+        right: PathBuf,
+        /// Where to look closer: x,y,width,height in the pictures' pixels.
+        #[arg(long, value_parser = crop_of)]
+        crop: Vec<[u32; 4]>,
+        /// The sheet's file.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// A view's picture as the Mac draws it, at the user's canvas (3024
     /// by 1724), as the gallery's stills are taken; and with each
     /// `--step` set in the same page: to lay settings side by side as
@@ -184,14 +199,14 @@ fn test(what: &What) -> (&'static str, &'static str) {
         What::Bench { .. } => ("gallery", "bench_mac_test"),
         What::Scoreboard { .. } => ("gallery", "scoreboard_mac_test"),
         What::Time { .. } => ("gallery", "time_mac_test"),
-        What::Shot { .. } => ("gallery", "shot_mac_test"),
+        What::Shot { .. } | What::Sheet { .. } => ("gallery", "shot_mac_test"),
     }
 }
 
 /// The Mac's queue's priority for a kind of question: higher sooner.
 fn priority(what: &What) -> i32 {
     match what {
-        What::Time { .. } | What::Shot { .. } => 100,
+        What::Time { .. } | What::Shot { .. } | What::Sheet { .. } => 100,
         What::Survey { .. } | What::Bench { .. } => 0,
         What::Scoreboard { .. } => -100,
     }
@@ -298,6 +313,136 @@ fn cropped(png_file: &[u8], [x, y, w, h]: [u32; 4]) -> io::Result<Vec<u8>> {
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().and_then(|mut writer| writer.write_image_data(&rgba)).map_err(io::Error::other)?;
     Ok(out)
+}
+
+/// A picture as rows of RGB.
+struct Rgb {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+impl Rgb {
+    fn read(path: &Path) -> io::Result<Rgb> {
+        let file = fs::read(path).map_err(|e| io::Error::other(format!("{}: {e}", path.display())))?;
+        let mut reader = png::Decoder::new(io::Cursor::new(file)).read_info().map_err(io::Error::other)?;
+        let mut buffer = vec![0; reader.output_buffer_size().ok_or_else(|| io::Error::other("a picture too large"))?];
+        let info = reader.next_frame(&mut buffer).map_err(io::Error::other)?;
+        let channels = info.color_type.samples();
+        if info.bit_depth != png::BitDepth::Eight || channels < 3 {
+            return Err(io::Error::other(format!("{}: not 8-bit RGB", path.display())));
+        }
+        let pixels = buffer[..info.width as usize * info.height as usize * channels].chunks(channels).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        Ok(Rgb { width: info.width, height: info.height, pixels })
+    }
+
+    fn blank(width: u32, height: u32, shade: u8) -> Rgb {
+        Rgb { width, height, pixels: vec![shade; (width * height * 3) as usize] }
+    }
+
+    fn at(&self, x: u32, y: u32) -> [u8; 3] {
+        let i = ((y * self.width + x) * 3) as usize;
+        [self.pixels[i], self.pixels[i + 1], self.pixels[i + 2]]
+    }
+
+    /// `n` times smaller each way, each pixel the
+    /// mean of the n by n it stands for.
+    fn smaller(&self, n: u32) -> Rgb {
+        let (width, height) = (self.width / n, self.height / n);
+        let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let mut sum = [0u32; 3];
+                for dy in 0..n {
+                    for dx in 0..n {
+                        let p = self.at(x * n + dx, y * n + dy);
+                        (0..3).for_each(|c| sum[c] += u32::from(p[c]));
+                    }
+                }
+                pixels.extend(sum.map(|s| (s / (n * n)) as u8));
+            }
+        }
+        Rgb { width, height, pixels }
+    }
+
+    /// `[x, y, w, h]` of it, each pixel `n` by `n`: no smoothing, so
+    /// that the edges are seen as drawn.
+    fn cut(&self, [x, y, w, h]: [u32; 4], n: u32) -> io::Result<Rgb> {
+        if x + w > self.width || y + h > self.height {
+            return Err(io::Error::other(format!("cannot cut {w}x{h} at {x},{y} from a picture of {}x{}", self.width, self.height)));
+        }
+        let mut pixels = Vec::with_capacity((w * h * n * n * 3) as usize);
+        for row in 0..h * n {
+            for col in 0..w * n {
+                pixels.extend(self.at(x + col / n, y + row / n));
+            }
+        }
+        Ok(Rgb { width: w * n, height: h * n, pixels })
+    }
+
+    fn put(&mut self, other: &Rgb, x: u32, y: u32) {
+        for row in 0..other.height.min(self.height.saturating_sub(y)) {
+            let from = (row * other.width * 3) as usize;
+            let to = (((y + row) * self.width + x) * 3) as usize;
+            let len = (other.width.min(self.width.saturating_sub(x)) * 3) as usize;
+            self.pixels[to..to + len].copy_from_slice(&other.pixels[from..from + len]);
+        }
+    }
+
+    fn write(&self, path: &Path) -> io::Result<()> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().and_then(|mut writer| writer.write_image_data(&self.pixels)).map_err(io::Error::other)?;
+        fs::write(path, out)
+    }
+}
+
+/// How many pixels of two pictures differ by more than `levels` in any
+/// channel.
+fn differing(a: &Rgb, b: &Rgb, levels: u8) -> usize {
+    a.pixels.chunks(3).zip(b.pixels.chunks(3)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > levels)).count()
+}
+
+/// Levels of 255 two pixels may differ by and count the same: the
+/// rounding of two ways of drawing the same surface.
+const DIFFER_LEVELS: u8 = 8;
+
+/// The contact sheet `sheet` writes.
+fn sheet(left: &Path, right: &Path, crops: &[[u32; 4]], out: &Path) -> io::Result<()> {
+    let (a, b) = (Rgb::read(left)?, Rgb::read(right)?);
+    if (a.width, a.height) != (b.width, b.height) {
+        return Err(io::Error::other(format!("{}x{} beside {}x{}", a.width, a.height, b.width, b.height)));
+    }
+    const GAP: u32 = 16;
+    let (sa, sb) = (a.smaller(4), b.smaller(4));
+    let cuts: Vec<(Rgb, Rgb)> = crops.iter().map(|&c| Ok((a.cut(c, 2)?, b.cut(c, 2)?))).collect::<io::Result<_>>()?;
+    let width = cuts.iter().map(|(l, _)| 2 * l.width + GAP).chain([2 * sa.width + GAP]).max().unwrap_or(0) + 2 * GAP;
+    let height = 2 * GAP + sa.height + cuts.iter().map(|(l, _)| l.height + GAP).sum::<u32>();
+    let mut page = Rgb::blank(width, height, 24);
+    page.put(&sa, GAP, GAP);
+    page.put(&sb, 2 * GAP + sa.width, GAP);
+    let mut y = 2 * GAP + sa.height;
+    for (l, r) in &cuts {
+        page.put(l, GAP, y);
+        page.put(r, 2 * GAP + l.width, y);
+        y += l.height + GAP;
+    }
+    if let Some(dir) = out.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    page.write(out)?;
+    let total = a.width as usize * a.height as usize;
+    let n = differing(&a, &b, DIFFER_LEVELS);
+    println!(
+        "{}: {n} of {total} pixels ({:.2}%) differ by more than {DIFFER_LEVELS} levels; left {}, right {}",
+        out.display(),
+        100.0 * n as f64 / total as f64,
+        left.display(),
+        right.display()
+    );
+    Ok(())
 }
 
 /// Bazel's arguments for the timing, with `extra` (the survey's view).
@@ -666,6 +811,9 @@ fn main() -> std::process::ExitCode {
 
 fn run() -> io::Result<()> {
     let cli = Cli::parse();
+    if let What::Sheet { left, right, crop, out } = &cli.what {
+        return sheet(left, right, crop, out);
+    }
     let workspace = workspace()?;
     let (package, test) = test(&cli.what);
     let began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -828,6 +976,23 @@ mod tests {
         assert_eq!(&buffer[..8], &[5, 5, 5, 255, 6, 6, 6, 255]);
         assert!(cropped(&file, [3, 0, 2, 1]).is_err());
         assert_eq!(crop_of("10,20,300,200"), Ok([10, 20, 300, 200]));
+    }
+
+    #[test]
+    fn a_sheet_halves_whole_and_doubles_its_cuts() {
+        let picture = Rgb { width: 8, height: 4, pixels: (0..32u8).flat_map(|n| [n * 8, 0, 0]).collect() };
+        let small = picture.smaller(4);
+        assert_eq!((small.width, small.height), (2, 1));
+        // The mean of the first four by four: rows 0..4, columns 0..4.
+        let mean = (0..4u32).flat_map(|y| (0..4u32).map(move |x| (y * 8 + x) * 8)).sum::<u32>() / 16;
+        assert_eq!(small.at(0, 0), [mean as u8, 0, 0]);
+        let cut = picture.cut([1, 1, 2, 1], 2).unwrap();
+        assert_eq!((cut.width, cut.height), (4, 2));
+        assert_eq!(cut.at(0, 1), picture.at(1, 1));
+        assert_eq!(cut.at(3, 0), picture.at(2, 1));
+        let mut other = Rgb { width: 8, height: 4, pixels: picture.pixels.clone() };
+        other.pixels[0] = other.pixels[0].wrapping_add(20);
+        assert_eq!(differing(&picture, &other, DIFFER_LEVELS), 1);
     }
 
     #[test]
