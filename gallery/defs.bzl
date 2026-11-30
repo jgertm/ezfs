@@ -497,8 +497,9 @@ def gallery(name, scenes, budget, samples_compared = []):
         look at what multisampling buys at 220 pixels an inch:
         `:samples_4` and `:samples_1`, `native4/<s>.png` and
         `native1/<s>.png`, and the hybrid scene (`samples=hybrid`),
-        `:samples_hybrid`; and filmed with one and hybrid, `:<s>.clip1`
-        and `:<s>.cliphybrid`. `manual`.
+        `:samples_hybrid`, with its buildings in its solid pass too,
+        `:samples_hybridsolid`; and filmed each way, `:<s>.clip1`,
+        `:<s>.cliphybrid` and `:<s>.cliphybridsolid`. `manual`.
     """
 
     def draw(picture):
@@ -587,10 +588,13 @@ def gallery(name, scenes, budget, samples_compared = []):
         )
 
     compared = [s for s in scenes if s.name in samples_compared]
-    for samples in ["4", "1", "hybrid"]:
+    # Each way of sampling compared, by the name its pictures and clips
+    # take, and what it adds to a scene's query.
+    sampled = {"4": "", "1": "&samples=1", "hybrid": "&samples=hybrid", "hybridsolid": "&samples=hybrid&buildings=solid"}
+    for samples, query in sampled.items():
         _picture(
             name = "samples_" + samples,
-            queries = [_query(s).replace("&overdraw", "") + ("" if samples == "4" else "&samples=" + samples) for s in compared],
+            queries = [_query(s).replace("&overdraw", "") + query for s in compared],
             pngs = ["native%s/%s.png" % (samples, s.name) for s in compared],
             counts = ["native%s/%s.counts.json" % (samples, s.name) for s in compared],
             width = NATIVE_WIDTH,
@@ -598,12 +602,12 @@ def gallery(name, scenes, budget, samples_compared = []):
             tags = ["manual"],
         )
     for s in compared:
-        for samples in ["1", "hybrid"]:
+        for samples in ["1", "hybrid", "hybridsolid"]:
             _clip(
                 name = s.name + ".clip" + samples,
                 scene = s.name,
                 stem = ".clip" + samples,
-                query = _clip_query(s) + "&samples=" + samples,
+                query = _clip_query(s) + sampled[samples],
                 tags = ["manual"],
             )
 

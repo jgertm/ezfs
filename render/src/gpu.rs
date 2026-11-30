@@ -200,6 +200,9 @@ pub struct Tuning {
     /// In the hybrid scene, the solid surfaces' edges left as drawn with
     /// one sample (`Draw::Edges`): to see and time what that pass does.
     pub no_edges: bool,
+    /// In the hybrid scene, the buildings drawn in its solid pass with
+    /// one sample a pixel (`Draw::BuildingsSolid`), not its thin pass.
+    pub solid_buildings: bool,
     /// The terrain's depth drawn first, and the terrain shaded where its
     /// depth is equal (`Draw::TerrainDepth`), to time whether a GPU
     /// shades what is hidden.
@@ -286,6 +289,7 @@ impl Default for Tuning {
             prepass: false,
             hybrid: false,
             no_edges: false,
+            solid_buildings: false,
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
@@ -361,7 +365,8 @@ impl Tuning {
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
             Draw::TerrainDepth => self.no_terrain || !self.prepass,
-            Draw::Buildings => self.no_buildings,
+            Draw::Buildings => self.no_buildings || (self.hybrid && self.solid_buildings),
+            Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
             Draw::SkyView | Draw::Aerial | Draw::SunShadow => self.no_tables,
@@ -921,6 +926,9 @@ enum Draw {
     /// which of the pixel's samples it covers (alpha to coverage), not a
     /// blend over what is behind, which is not drawn yet.
     Buildings,
+    /// The same, in the hybrid scene's solid pass, with one sample a
+    /// pixel, laid over the ground by their cover (`Tuning::solid_buildings`).
+    BuildingsSolid,
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
     /// Lights drawn as points: `lights`.
@@ -950,7 +958,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 42] = [
+const DRAWS: [Draw; 43] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -976,6 +984,7 @@ const DRAWS: [Draw; 42] = [
     Draw::Sky,
     Draw::Landmark,
     Draw::Buildings,
+    Draw::BuildingsSolid,
     Draw::Bridges,
     Draw::Lights,
     Draw::Stars,
@@ -1028,6 +1037,7 @@ impl Draw {
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
             Draw::Buildings => "buildings",
+            Draw::BuildingsSolid => "buildings solid",
             Draw::Bridges => "bridges",
             Draw::Lights => "lights",
             Draw::Stars => "stars",
@@ -1072,7 +1082,7 @@ impl Draw {
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Buildings | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1102,6 +1112,7 @@ impl Draw {
                 | Draw::Sky
                 | Draw::Landmark
                 | Draw::Buildings
+                | Draw::BuildingsSolid
                 | Draw::Bridges
                 | Draw::Lights
                 | Draw::GlareSplat
@@ -1139,6 +1150,7 @@ impl Draw {
             Draw::Bridges => &["BATCH", "DECK_PAINT"],
             Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
+            Draw::BuildingsSolid => &["BATCH"],
             Draw::Shore => &["SHORE"],
             Draw::DepthPrime => &["PRIME"],
             Draw::Edges => &["EDGES"],
@@ -1326,7 +1338,7 @@ const PASSES: [Pass; 33] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::Stars],
+        draws: &[Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1942,7 +1954,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
-        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
@@ -2282,7 +2294,7 @@ fn pipelines(
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -2338,7 +2350,7 @@ fn pipelines(
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
-        } else if matches!(draw, Draw::Landmark | Draw::Bridges | Draw::Pavement | Draw::Compose) {
+        } else if matches!(draw, Draw::Landmark | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::BuildingsSolid) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if draw == Draw::LandmarkFaint {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -2432,7 +2444,7 @@ fn pipelines(
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
-            Draw::Buildings | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -2441,7 +2453,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::Bridges).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -4591,7 +4603,7 @@ impl Renderer {
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
-        let remake = resample || tuning.no_edges != self.tuning.no_edges || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
+        let remake = resample || tuning.solid_buildings != self.tuning.solid_buildings || tuning.no_edges != self.tuning.no_edges || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;
         if refilter {
@@ -6105,7 +6117,7 @@ impl Renderer {
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
-            Draw::Buildings => self.draw_bridges(pass, true),
+            Draw::Buildings | Draw::BuildingsSolid => self.draw_bridges(pass, true),
             Draw::Bridges => self.draw_bridges(pass, false),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
