@@ -309,6 +309,10 @@ pub struct Fetches {
     pub longest_wait_ms: f64,
     #[serde(default)]
     pub longest_ms: f64,
+    /// The sum of the times from being asked for to coming of the files
+    /// that came in it, ms: with `done`, their mean.
+    #[serde(default)]
+    pub total_ms: f64,
 }
 
 fn full() -> f64 {

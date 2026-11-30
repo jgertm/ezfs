@@ -204,6 +204,7 @@ impl Drop for Slot {
                 gate.counts[kind].done += 1;
                 gate.counts[kind].bytes += self.bytes;
                 gate.counts[kind].longest_ms = gate.counts[kind].longest_ms.max((now() - self.asked).round());
+                gate.counts[kind].total_ms += (now() - self.asked).round();
             } else {
                 gate.counts[kind].failed += 1;
             }

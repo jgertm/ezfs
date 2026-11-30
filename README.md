@@ -3896,10 +3896,10 @@ them as they are needed, starting from the two tiles that cover the world.
   two dozen terrain tiles behind buildings, bridges, landmarks and
   lights, which asked for theirs without limit, for a minute and a half.
   `//app:fetching_test` opens the page over San Francisco from a server
-  answering each file 40 ms late (`--latency-ms`): no terrain tile takes
-  more than 0.7 s from being asked for to coming, where the other
-  kinds' longest take 2.7 to 6.4 s; without the gate a terrain tile took
-  up to 1.5 s, as long as the rest. Every tile and every page is
+  answering each file 40 ms late (`--latency-ms`): a terrain tile takes
+  342 ms on the mean from being asked for to coming, where the other
+  kinds' files take 2.4 s; without the gate 422 ms, as long as the rest
+  (438). Every tile and every page is
   asked for under a digest, taken from the index, and the server marks
   such answers immutable. So after the first visit a reload asks for the
   root of the index and nothing else, and after a rebuild for the root
