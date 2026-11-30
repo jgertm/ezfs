@@ -132,6 +132,28 @@ pub struct Update {
     pub action: Option<String>,
     /// Set when the operation is `done`.
     pub outcome: Option<Outcome>,
+    /// What the worker says of the run, when done: seconds fetching
+    /// (materialising) the inputs, running, and uploading the outputs.
+    pub phases: Option<Phases>,
+}
+
+/// From `ActionResult.execution_metadata` (9), an `ExecutedActionMetadata`:
+/// `input_fetch_start` (5) and `_completed` (6), `execution_start` (7)
+/// and `_completed` (8), `output_upload_start` (9) and `_completed` (10),
+/// each a `google.protobuf.Timestamp` (`seconds` 1, `nanos` 2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Phases {
+    pub fetch: f64,
+    pub execute: f64,
+    pub upload: f64,
+}
+
+fn seconds(metadata: &[u8], from: u64, to: u64) -> Option<f64> {
+    let at = |field| {
+        let stamp = bytes_of(metadata, field)?;
+        Some(varint_of(stamp, 1).unwrap_or(0) as f64 + varint_of(stamp, 2).unwrap_or(0) as f64 / 1e9)
+    };
+    Some(at(to)? - at(from)?)
 }
 
 /// Reads an `Operation`: `metadata` (2) is an `Any` holding
@@ -144,6 +166,13 @@ pub fn operation(message: &[u8]) -> Update {
     let stage = varint_of(metadata, 1).map_or(Stage::Unknown, Stage::of);
     let action = bytes_of(metadata, 2).and_then(|digest| text_of(digest, 1));
     let done = varint_of(message, 3) == Some(1);
+    let phases = done
+        .then(|| {
+            let response = bytes_of(message, 5).and_then(|any| bytes_of(any, 2))?;
+            let metadata = bytes_of(response, 1).and_then(|result| bytes_of(result, 9))?;
+            Some(Phases { fetch: seconds(metadata, 5, 6)?, execute: seconds(metadata, 7, 8)?, upload: seconds(metadata, 9, 10)? })
+        })
+        .flatten();
     let outcome = done.then(|| {
         if let Some(code) = bytes_of(message, 4).and_then(|status| varint_of(status, 1)).filter(|&code| code != 0) {
             return Outcome::Status(code as u32);
@@ -156,7 +185,7 @@ pub fn operation(message: &[u8]) -> Update {
         let exit = bytes_of(response, 1).and_then(|result| varint_of(result, 4)).unwrap_or(0);
         Outcome::Exit(exit as i64 as i32)
     });
-    Update { stage, action, outcome }
+    Update { stage, action, outcome, phases }
 }
 
 /// Splits a stream of gRPC messages, as they arrive in pieces, into the
@@ -200,6 +229,9 @@ pub struct Metadata {
     pub mnemonic: String,
     /// `target_id` (6): the label.
     pub target: String,
+    /// The checkout that asked, from the header `x-flightsim-checkout`
+    /// that tools/bazel adds.
+    pub checkout: String,
 }
 
 pub const METADATA_HEADER: &str = "build.bazel.remote.execution.v2.requestmetadata-bin";
@@ -210,6 +242,7 @@ pub fn metadata(header: Option<&[u8]>) -> Metadata {
         action: text_of(&message, 2).unwrap_or_default(),
         mnemonic: text_of(&message, 5).unwrap_or_default(),
         target: text_of(&message, 6).unwrap_or_default(),
+        checkout: String::new(),
     }
 }
 
@@ -285,7 +318,7 @@ pub mod tests {
     fn operations_say_their_stage_and_how_they_ended() {
         assert_eq!(
             operation(&encode_operation(2, "abc", None)),
-            Update { stage: Stage::Queued, action: Some("abc".into()), outcome: None }
+            Update { stage: Stage::Queued, action: Some("abc".into()), outcome: None, phases: None }
         );
         assert_eq!(operation(&encode_operation(4, "abc", Some(Outcome::Exit(3)))).outcome, Some(Outcome::Exit(3)));
         assert_eq!(operation(&encode_operation(4, "abc", Some(Outcome::Exit(-1)))).outcome, Some(Outcome::Exit(-1)));
@@ -324,7 +357,7 @@ pub mod tests {
         }
         assert_eq!(
             metadata(Some(&text)),
-            Metadata { action: "d1g35t".into(), mnemonic: "TestRunner".into(), target: "//gallery:gpu_time".into() }
+            Metadata { action: "d1g35t".into(), mnemonic: "TestRunner".into(), target: "//gallery:gpu_time".into(), checkout: String::new() }
         );
         assert_eq!(metadata(None), Metadata::default());
     }

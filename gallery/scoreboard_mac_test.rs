@@ -52,7 +52,14 @@ fn times_its_share_of_the_scoreboard() {
     // root as the server serves it.
     let board: Value = serde_json::from_str(&fs::read_to_string("gallery/scoreboard.json").expect("gallery/scoreboard.json")).expect("JSON");
     let names: Vec<String> = board["scenes"].as_array().expect("scenes").iter().map(|v| v["name"].as_str().expect("a name").to_string()).collect();
-    let mine = share(&names, shard, shards);
+    // `VIEWS` names the views to time, for `//gallery:mac -- time`; else
+    // this shard's share of the board, `REPEAT` times each.
+    let mine: Vec<String> = match env::var("VIEWS").ok().filter(|v| !v.is_empty()) {
+        Some(views) => views.split(',').map(String::from).collect(),
+        None => share(&names, shard, shards),
+    };
+    let repeat: usize = setting("REPEAT", "1").parse().expect("REPEAT is a number");
+    let started = std::time::Instant::now();
     println!("shard {shard} of {shards}: {}", mine.join(", "));
     if mine.is_empty() {
         return;
@@ -69,6 +76,7 @@ fn times_its_share_of_the_scoreboard() {
         )
         .expect("the window's scale");
     println!("gpu: {gpu:?}");
+    println!("lap: chrome {:.1} s", started.elapsed().as_secs_f64());
     let host = perf::Host {
         name: format!("the user's MacBook Pro (Apple M1 Pro), {WIDTH}x{HEIGHT} at {SCALE}x"),
         gpu: gpu.device.clone(),
@@ -77,36 +85,58 @@ fn times_its_share_of_the_scoreboard() {
         extra: String::new(),
     };
     let host = serde_json::to_string(&host).expect("JSON");
-    chrome
+    // All of them in one /bench, each set in the page that is loaded
+    // (`samepage`: the pipelines and the terrain stay), timed for
+    // `SECONDS` once warm, `REPEAT` rounds (the median kept, each round's
+    // beside it: the noise), a view that will not complete given up after
+    // 5 minutes (on 2026-11-30 broken cumulus at the full canvas held a
+    // page of the old kind for over 15) and the rest timed.
+    let seconds = setting("SECONDS", "8");
+    let limit = Duration::from_secs(60 + 330 * (mine.len() * repeat) as u64);
+    let outcome = chrome
         .open(&format!(
-            "http://localhost:{}/bench?set=scoreboard&frames={frames}&rounds=1&scenes={}&sizes=screen&host={}",
+            "http://localhost:{}/bench?set=scoreboard&samepage&frames={frames}&seconds={seconds}&timeout=300&rounds={repeat}&scenes={}&sizes=screen&host={}",
             server.port,
             mine.join(","),
             escaped(&host)
         ))
-        .expect("the page");
-    let outcome = chrome
-        .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(10_000))
-        .expect("the board to finish");
+        .and_then(|()| chrome.wait_for("document.body?.dataset.saved || document.body?.dataset.failed", limit));
+    println!("lap: views {:.1} s", started.elapsed().as_secs_f64());
+    if let Ok(laps) = chrome.evaluate("document.body?.dataset.laps") {
+        for lap in serde_json::from_str::<Vec<Value>>(laps.as_str().unwrap_or("[]")).unwrap_or_default() {
+            println!(
+                "lap: view {} load {:.1} s, complete {:.1} s, timed {:.1} s",
+                lap["scene"].as_str().unwrap_or("?"),
+                lap["load_s"].as_f64().unwrap_or(f64::NAN),
+                lap["complete_s"].as_f64().unwrap_or(f64::NAN),
+                lap["timed_s"].as_f64().unwrap_or(f64::NAN)
+            );
+        }
+    }
+    let failed: Vec<String> = match &outcome {
+        Ok(said) if said.as_str().is_some_and(|o| o.starts_with("saved ")) => vec![],
+        other => vec![format!("{other:?}")],
+    };
     browser::mac::say_measured();
     let after = browser::mac::Conditions::read().expect("the Mac's conditions");
     println!("mac conditions at end: {}", after.json());
+    for file in fs::read_dir(&saved).expect("the directory").flatten() {
+        let report = perf::parse(&fs::read(file.path()).expect("the file")).expect("a report");
+        println!("build: {}", report.build.id.as_deref().unwrap_or("unknown"));
+        for run in &report.runs {
+            let r = &run.result;
+            println!(
+                "{:<24} {}x{}  GPU ms {}  frame ms {:.2}  {} frames",
+                run.scene,
+                r.counts.width,
+                r.counts.height,
+                r.gpu_ms.map_or("-".into(), |d| format!("{:.2} {:.2} {:.2}", d.median, d.p95, d.max)),
+                r.throughput_ms.median,
+                r.frames,
+            );
+        }
+    }
     let problems = gallery::problems(&chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
-    assert!(outcome.as_str().is_some_and(|o| o.starts_with("saved ")), "{outcome}");
-    let files: Vec<PathBuf> = fs::read_dir(&saved).expect("the directory").map(|e| e.expect("an entry").path()).collect();
-    assert_eq!(files.len(), 1, "{files:?}");
-    let report = perf::parse(&fs::read(&files[0]).expect("the file")).expect("a report");
-    println!("build: {}", report.build.id.as_deref().unwrap_or("unknown"));
-    for run in &report.runs {
-        let r = &run.result;
-        println!(
-            "{:<24} {}x{}  GPU ms {}  frame ms {:.2}",
-            run.scene,
-            r.counts.width,
-            r.counts.height,
-            r.gpu_ms.map_or("-".into(), |d| format!("{:.2} {:.2} {:.2}", d.median, d.p95, d.max)),
-            r.throughput_ms.median,
-        );
-    }
+    assert!(failed.is_empty(), "the board: {failed:?}");
 }

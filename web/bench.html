@@ -24,12 +24,20 @@
   The address takes:
     frames=300            how many frames to time for each scene
     scenes=a,b            only these scenes, by name
+    samepage              set each scene after the first in the page that is
+                          loaded (window.flightsimScene), as the gallery does,
+                          rather than loading the page again: the pipelines
+                          and the terrain loaded stay
     set=scoreboard        the views of gallery/scoreboard.json, as the user
                           flies them, rather than the gallery's scenes
     sizes=picture,screen  the gallery's picture size, the window's, or both
     rounds=1              how many times to time every scene; each result
                           is the round with the median time
     timeout=600           seconds a scene may take before it is given up
+    seconds=8             with it, time a scene for at most this long once
+                          warm, and at least 3 frames, rather than all of
+                          `frames`: the scoreboard's views on a slow GPU,
+                          where a frame of clouds took seconds
     extra=clouds%3D       more settings for every scene, after its own: with
                           clouds=&marine=none, the scenes without their clouds
     opt                   time the page built with -c opt (/?opt), which
@@ -100,6 +108,8 @@
 <script type="module">
   const params = new URLSearchParams(location.search);
   const frames = Number(params.get("frames") ?? 300);
+  const seconds = params.has("seconds") ? Number(params.get("seconds")) : Infinity;
+  const samePage = params.has("samepage");
   const wanted = params.get("scenes")?.split(",");
   // The gallery's scenes, or a named set of views beside them: only a
   // name, served from /gallery/.
@@ -200,6 +210,13 @@
   // Loads a scene in a new frame and waits for its page to be driven.
   async function load(scene, pixels) {
     const address = new URL(`/${scene.query}${extra}&driven${opt ? "&opt" : ""}&pixels=${pixels[0]}x${pixels[1]}`, location.href);
+    const loaded = view.contentWindow;
+    if (samePage && typeof loaded?.flightsimScene === "function") {
+      const start = performance.now();
+      // Refused (another aircraft, another way of drawing): loaded anew.
+      const set = await loaded.flightsimScene(address.search).then(() => true, () => false);
+      if (set) return { page: loaded, body: view.contentDocument.body, start, fresh: false };
+    }
     // A new frame for every scene. A frame that is given a new address
     // keeps showing the scene before until the new page arrives, and
     // that scene's functions would be taken for this one's.
@@ -218,7 +235,7 @@
         if (!said) throw new Error("the page does not say which build it is");
         if (build !== null && said !== JSON.stringify(build)) throw new Error(`another build of the page: ${said}`);
         build = JSON.parse(said);
-        return { page, body, start };
+        return { page, body, start, fresh: true };
       }
       // The simulator shows what stopped it in its status panel.
       const status = view.contentDocument.getElementById("status")?.textContent;
@@ -249,10 +266,26 @@
   // more than two ahead of it, so nothing queues up and nothing is idle
   // for long. A frame whose picture is not complete and settled means
   // the scene changed while it was timed, and the run fails.
+  // Where each scene's seconds went, in `data-laps` for whoever drives
+  // the page (gallery/scoreboard_mac_test.rs): the page loaded until it
+  // could be driven, the picture made complete (the pipelines, the
+  // terrain), the frames timed.
+  const laps = [];
+  // The frames the page in the frame has kept before this scene: it
+  // numbers its GPU times from its own start, and a scene set in it
+  // (`samepage`) goes on from the scene before.
+  let before = 0;
   async function time(scene, size, pixels) {
+    const began = performance.now();
     const loaded = await load(scene, pixels);
+    if (loaded.fresh) before = 0;
+    const base = before;
     const { page, body } = loaded;
+    const driven = performance.now();
     const first = await settle(loaded);
+    const settled = performance.now();
+    const lap = { scene: scene.name, load_s: (driven - began) / 1000, complete_s: (settled - driven) / 1000 };
+    laps.push(lap);
     const counts = JSON.parse(body.dataset.stats);
     const timed = page.flightsimGpuTimes() === null ? null : [];
     let kept = first;
@@ -280,9 +313,9 @@
       if (!timed) return;
       for (const [n, ms, passes] of page.flightsimGpuTimes()) {
         // Of the frames kept from the warm-up's end: numbered from 0.
-        if (n >= first + WARM_UP && n < first + WARM_UP + frames) {
+        if (n >= base + first + WARM_UP && n < base + first + WARM_UP + frames) {
           timed.push(ms);
-          byFrame.set(n - first - WARM_UP, ms);
+          byFrame.set(n - base - first - WARM_UP, ms);
           for (const [name, pass] of Object.entries(passes ?? {})) add(passTimes, name, pass);
         }
       }
@@ -306,7 +339,13 @@
     const watch = new PerformanceObserver((list) => long.push(...list.getEntries()));
     try { watch.observe({ type: "longtask", buffered: false }); } catch { /* not every browser */ }
     page.flightsimBusy();
+    let warm = null, timedFrames = frames;
     for (let k = 0; k < WARM_UP + frames; k += 1) {
+      if (k === WARM_UP) warm = performance.now();
+      if (k >= WARM_UP + 3 && performance.now() - warm > seconds * 1000) {
+        timedFrames = k - WARM_UP;
+        break;
+      }
       const begun = performance.now();
       const keep = page.flightsimFrame();
       const after = performance.now();
@@ -328,11 +367,14 @@
       hidden ||= document.visibilityState !== "visible";
     }
     looks.push(await wait(turn));
+    lap.timed_s = (performance.now() - settled) / 1000;
+    before = base + kept;
+    document.body.dataset.laps = JSON.stringify(laps);
     done.push(performance.now());
     long.push(...watch.takeRecords());
     watch.disconnect();
     // The last frames' times arrive once the GPU has drawn them.
-    for (let tries = 0; timed && timed.length < frames && tries < 20; tries += 1) {
+    for (let tries = 0; timed && timed.length < timedFrames && tries < 20; tries += 1) {
       await turn();
       gather();
     }
@@ -360,7 +402,7 @@
       times: timed ?? [],
       result: {
         counts,
-        frames,
+        frames: timedFrames,
         gpu_ms: timed ? distribution(timed) : null,
         throughput_ms: distribution(intervals),
         cpu_ms: distribution(cpu),

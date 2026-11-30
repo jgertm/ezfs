@@ -24,6 +24,10 @@ pub struct Row {
     pub frame_p95_ms: f64,
     pub triangles: u64,
     pub draws: u64,
+    /// Each round's median, where the view was timed more than once:
+    /// how far they spread is the noise.
+    #[serde(default)]
+    pub rounds: Vec<f64>,
 }
 
 impl Row {
@@ -38,6 +42,7 @@ impl Row {
             frame_p95_ms: r.throughput_ms.p95,
             triangles: r.counts.passes.iter().map(|pass| pass.triangles).sum(),
             draws: r.counts.passes.iter().map(|pass| u64::from(pass.draw_calls)).sum(),
+            rounds: r.rounds.clone(),
         }
     }
 
@@ -119,6 +124,17 @@ pub fn previous(dir: &Path) -> Option<Board> {
     serde_json::from_slice(&fs::read(files.last()?).ok()?).ok()
 }
 
+/// The boards and timings kept of `commit` (its short hash), oldest first.
+pub fn on_commit(dir: &Path, commit: &str) -> Vec<Board> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|file| serde_json::from_slice::<Board>(&fs::read(file).ok()?).ok())
+        .filter(|board| !commit.is_empty() && board.commit == commit)
+        .collect()
+}
+
 pub fn keep(dir: &Path, board: &Board) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let stamp: String = board.measured.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
@@ -141,6 +157,7 @@ mod tests {
             frame_p95_ms: frame_p95,
             triangles: 1,
             draws: 1,
+            rounds: vec![],
         }
     }
 

@@ -174,6 +174,7 @@ struct Live {
     started: Option<Instant>,
     action: String,
     target: String,
+    checkout: String,
 }
 
 struct Done {
@@ -406,12 +407,14 @@ impl Pool {
         let action: String = metadata.action.chars().take(12).collect();
         let target = if metadata.target.is_empty() { "?".to_string() } else { metadata.target.clone() };
         self.journal.write(&format!(
-            "action {} queued {} {} {target}",
+            "action {} queued {} {} by {} {target}",
             self.name(),
             if action.is_empty() { "?" } else { &action },
             if metadata.mnemonic.is_empty() { "?" } else { &metadata.mnemonic },
+            if metadata.checkout.is_empty() { "?" } else { &metadata.checkout },
         ));
-        actions.live.insert(id, Live { since: Instant::now(), started: None, action, target });
+        let checkout = if metadata.checkout.is_empty() { "?".to_string() } else { metadata.checkout.clone() };
+        actions.live.insert(id, Live { since: Instant::now(), started: None, action, target, checkout });
         Tracked { pool: self.clone(), id, frames: Frames::default(), finished: false }
     }
 
@@ -440,12 +443,18 @@ impl Pool {
             // Without a word of its start, all of it counts as waiting.
             let wait = live.started.unwrap_or(now) - live.since;
             let run = live.started.map(|started| now - started);
+            // What the worker says it spent: fetching the inputs, running,
+            // uploading the outputs; and who asked.
+            let phases = update.phases.map_or(String::new(), |p| {
+                format!(" fetch {:.1} s execute {:.1} s upload {:.1} s", p.fetch, p.execute, p.upload)
+            });
             self.journal.write(&format!(
-                "action {} finished {} {outcome} queued {:.1} s ran {} {}",
+                "action {} finished {} {outcome} queued {:.1} s ran {}{phases} by {} {}",
                 self.name(),
                 live.action,
                 wait.as_secs_f64(),
                 run.map_or("?".to_string(), |run| format!("{:.1} s", run.as_secs_f64())),
+                live.checkout,
                 live.target
             ));
             actions.done.push_back(Done { at: now, wait, run });

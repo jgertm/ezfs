@@ -302,4 +302,5 @@ if ! answers; then
   answers || { echo "tools/bazel: the keeper did not start; see $state/log" >&2; exit 1; }
 fi
 
-run_bazel "${startup[@]}" "$command" --config=gpu_worker "${rest[@]}"
+# The checkout, for the keeper's journal: whose action waited and ran.
+run_bazel "${startup[@]}" "$command" --config=gpu_worker "--remote_header=x-flightsim-checkout=$(basename "$workspace")" "${rest[@]}"

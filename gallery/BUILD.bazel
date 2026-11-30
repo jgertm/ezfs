@@ -224,6 +224,25 @@ browser_test(
     ],
 )
 
+# A few views of the board, for `bazelisk run //gallery:mac -- time
+# <view>...`: what a change bought, quickly (README, "The Mac worker").
+browser_test(
+    name = "time_mac_test",
+    srcs = ["scoreboard_mac_test.rs"],
+    crate_root = "scoreboard_mac_test.rs",
+    data = ["//server:bench"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:bench)"},
+    pool = "mac",
+    size = "large",
+    deps = [
+        ":gallery",
+        "//browser",
+        "//perf",
+        "@crates//:serde_json",
+    ],
+)
+
 # Times the page on the user's Mac and prints the results (README, "The
 # Mac worker"): `bazelisk run //gallery:mac -- survey`, or `-- bench`.
 rust_binary(

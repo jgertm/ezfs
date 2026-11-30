@@ -63,7 +63,14 @@ def _as_shipped_impl(ctx):
     src = ctx.attr.src[0]
     providers = [DefaultInfo(
         files = src[DefaultInfo].files,
-        runfiles = ctx.runfiles(transitive_files = src[DefaultInfo].files).merge(src[DefaultInfo].default_runfiles),
+        # No runfiles of its own: whoever takes it as data has its files,
+        # and a filegroup that picks one of its output groups (the
+        # terrain's or the roads' index, //web:packed_site) has that group
+        # alone. With its files as runfiles too, every block of tiles
+        # went into every action that served the packed site, 56,127
+        # files beside the tars that serve them, on the GPU workers and
+        # the Mac (2026-11-30).
+        runfiles = ctx.runfiles(),
     )]
     if OutputGroupInfo in src:
         providers.append(src[OutputGroupInfo])

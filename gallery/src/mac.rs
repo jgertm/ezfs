@@ -4,6 +4,7 @@
 //!     bazelisk run //gallery:mac -- survey
 //!     bazelisk run //gallery:mac -- survey --scene downtown-low
 //!     bazelisk run //gallery:mac -- scoreboard
+//!     bazelisk run //gallery:mac -- time kpao-runway downtown-low
 //!     bazelisk run //gallery:mac -- bench --scenes kpao-runway,pc21-runway
 //!
 //! Each is a test for the Mac (`browser_test(pool = "mac")`), run with
@@ -57,6 +58,19 @@ enum What {
     /// The views of gallery/scoreboard.json, as the user flies them, at
     /// the user's canvas: one table, kept and compared with the last.
     Scoreboard,
+    /// A few views of the board, quickly, each beside its last figure on
+    /// main, with the noise, and where the seconds of the loop went.
+    Time {
+        /// Views of gallery/scoreboard.json, by name.
+        #[arg(required = true)]
+        views: Vec<String>,
+        /// How many times to time each, for the noise.
+        #[arg(long, default_value_t = 2)]
+        repeat: u32,
+        /// Seconds to time each view once warm.
+        #[arg(long, default_value_t = 4)]
+        seconds: u32,
+    },
     /// /bench's scenes, at the user's canvas and at 1512 by 862.
     Bench {
         /// The scenes, by name as in gallery/BUILD.bazel, comma separated.
@@ -117,6 +131,7 @@ fn test(what: &What) -> (&'static str, &'static str) {
         What::Survey { .. } => ("app", "survey_mac_test"),
         What::Bench { .. } => ("gallery", "bench_mac_test"),
         What::Scoreboard => ("gallery", "scoreboard_mac_test"),
+        What::Time { .. } => ("gallery", "time_mac_test"),
     }
 }
 
@@ -140,6 +155,11 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     ];
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
+    }
+    if let What::Time { views, repeat, seconds } = &cli.what {
+        args.push(format!("--test_env=VIEWS={}", views.join(",")));
+        args.push(format!("--test_env=REPEAT={repeat}"));
+        args.push(format!("--test_env=SECONDS={seconds}"));
     }
     if cli.anyway {
         args.push(format!("--test_env={}=1", browser::mac::ANYWAY));
@@ -267,11 +287,132 @@ fn board(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
     if !missing.is_empty() {
         println!("not timed: {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
     }
-    if !board.rows.is_empty() {
+    if board.rows.is_empty() || headings_stale(&logs, began) {
+        println!("not kept: some of it was not measured in this run");
+    } else {
         println!("kept: {}", scoreboard::keep(&dir, &board)?.display());
     }
     if !passed || !missing.is_empty() {
         return Err(io::Error::other("the scoreboard is not whole: see above"));
+    }
+    Ok(())
+}
+
+/// A protobuf `Duration` as JSON writes it, "1.250s", in seconds.
+fn duration(value: &serde_json::Value) -> f64 {
+    value.as_str().and_then(|text| text.trim_end_matches('s').parse().ok()).unwrap_or(0.0)
+}
+
+/// Where the seconds of the loop went: building here, then for each of
+/// the test's actions what Bazel says of it (`SpawnMetrics` in the
+/// execution log: uploading its inputs to the Mac's store, waiting for
+/// the Mac, the Mac's worker materialising them, running, fetching the
+/// outputs), and within the run what the test says (`lap:` lines: Chrome
+/// starting; for each view the page loading, its picture made complete,
+/// its frames timed).
+fn loop_laps(build_s: f64, test_s: f64, log: &Path, target: &str, logs: &Path) -> String {
+    let mut out = format!("the loop: build here {build_s:.1} s (queue and compile); test {test_s:.1} s, of which:\n");
+    let text = fs::read_to_string(log).unwrap_or_default();
+    // One `SpawnExec` after another, each JSON over several lines.
+    for spawn in serde_json::Deserializer::from_str(&text).into_iter::<serde_json::Value>().map_while(Result::ok) {
+        if spawn["mnemonic"] != "TestRunner" || spawn["targetLabel"] != target {
+            continue;
+        }
+        let m = &spawn["metrics"];
+        out += &format!(
+            "  action ({} inputs, {:.2} GB): upload {:.1} s, queue {:.1} s, materialise {:.1} s, run {:.1} s, outputs {:.1} s, total {:.1} s{}\n",
+            m["inputFiles"].as_str().unwrap_or("?"),
+            m["inputBytes"].as_str().and_then(|b| b.parse::<f64>().ok()).unwrap_or(0.0) / 1e9,
+            duration(&m["uploadTime"]),
+            duration(&m["queueTime"]),
+            duration(&m["setupTime"]),
+            duration(&m["executionWallTime"]),
+            duration(&m["fetchTime"]) + duration(&m["processOutputsTime"]),
+            duration(&m["totalTime"]),
+            if spawn["remoteCacheHit"] == true { " (cached!)" } else { "" },
+        );
+    }
+    for shard in shards(logs) {
+        for line in fs::read_to_string(shard.join("test.log")).unwrap_or_default().lines() {
+            if let Some(lap) = line.strip_prefix("lap: ") {
+                out += &format!("  on the Mac: {lap}\n");
+            }
+        }
+    }
+    out
+}
+
+/// Whether any shard's results are from before `began`: not this run's.
+fn headings_stale(logs: &Path, began: u64) -> bool {
+    shards(logs).iter().any(|shard| heading(&fs::read_to_string(shard.join("test.log")).unwrap_or_default(), began, "").contains("STALE"))
+}
+
+/// The views `time` timed, each beside its last figure on main, with the
+/// noise: the spread of its repeats.
+fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, views: &[String], passed: bool) -> io::Result<()> {
+    let logs = workspace.join("bazel-testlogs").join(package).join(test);
+    let mut runs: Vec<scoreboard::Row> = Vec::new();
+    let mut build = String::from("unknown");
+    for shard in shards(&logs) {
+        let log = fs::read_to_string(shard.join("test.log")).unwrap_or_default();
+        println!("{}", heading(&log, began, checkout));
+        for line in log.lines().filter(|line| line.contains(": failed after") || line.contains("the Mac is not fit")) {
+            println!("{line}");
+        }
+        for file in fs::read_dir(shard.join("test.outputs/perf")).into_iter().flatten().flatten() {
+            let report = perf::parse(&fs::read(file.path())?).map_err(io::Error::other)?;
+            build = report.build.id.clone().unwrap_or(build);
+            runs.extend(report.runs.iter().map(scoreboard::Row::of));
+        }
+    }
+    let main = Command::new("git").current_dir(workspace).args(["rev-parse", "--short=8", "main"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    // Kept apart from the boards, and read with them: main's last figure
+    // for a view is from either.
+    let dir = scoreboard::dir().with_file_name("time");
+    let mut mains = scoreboard::on_commit(&scoreboard::dir(), &main);
+    mains.extend(scoreboard::on_commit(&dir, &main));
+    mains.sort_by(|a, b| a.measured.cmp(&b.measured));
+    println!(
+        "{:<22} {:>9} {:>9} {:>7}  {:>14} {:>8}  outside the noise?",
+        "view", "gpu ms", "± noise", "fps", "main's gpu ms", "change"
+    );
+    let mut rows = Vec::new();
+    for view in views {
+        let Some(row) = runs.iter().find(|row| &row.view == view) else {
+            println!("{view:<22} not timed");
+            continue;
+        };
+        let Some(mean) = row.gpu_median_ms else {
+            println!("{view:<22} no GPU time");
+            continue;
+        };
+        // Half the spread of the rounds' medians (of the frame time, as
+        // /bench keeps them), at least 1%: what repeating it moves.
+        let spread = row.rounds.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - row.rounds.iter().cloned().fold(f64::INFINITY, f64::min);
+        let noise = if row.rounds.len() > 1 { spread / 2.0 } else { 0.0 };
+        let fps = row.fps();
+        let was = mains.iter().rev().find_map(|board| board.rows.iter().find(|row| &row.view == view)?.gpu_median_ms);
+        let (main_text, change, outside) = match was {
+            Some(was) => {
+                let change = mean - was;
+                (format!("{was:.1}"), format!("{:+.1}%", 100.0 * change / was), if change.abs() > 2.0 * noise.max(0.01 * was) { "yes" } else { "no" })
+            }
+            None => ("none kept".into(), "-".into(), "-"),
+        };
+        println!("{view:<22} {mean:>9.1} {:>9} {fps:>7.1}  {main_text:>14} {change:>8}  {outside}", format!("±{noise:.1}"));
+        rows.push(row.clone());
+    }
+    let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings: vec![], rows };
+    if board.rows.is_empty() || headings_stale(&logs, began) {
+        println!("not kept: nothing measured in this run");
+    } else {
+        println!("kept: {}", scoreboard::keep(&dir, &board)?.display());
+    }
+    if main.is_empty() || !checkout.starts_with(&main) {
+        println!("(main is {main}; this checkout is {checkout}: its figures are kept beside main's, which a run on main records)");
+    }
+    if !passed {
+        return Err(io::Error::other("not every view was timed: see above"));
     }
     Ok(())
 }
@@ -286,15 +427,38 @@ fn main() -> io::Result<()> {
         What::Survey { scene: Some(scene) } => vec![format!("--test_env=SURVEY_QUERY={}", view_query(&workspace, scene)?)],
         _ => vec![],
     };
-    let mut command = Command::new(&cli.bazel);
     // Bazelisk tells what it runs not to run tools/bazel again, and this
-    // program was run by what it ran: this is a build of its own, which
-    // needs tools/bazel for the keeper.
-    command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER").args(bazel_args(&cli, &extra));
-    let status = command.status()?;
+    // program was run by what it ran: these are builds of their own, which
+    // need tools/bazel for the keeper.
+    let bazel = || {
+        let mut command = Command::new(&cli.bazel);
+        command.current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER");
+        command
+    };
+    // What the test needs is built first, in the machine's queue of
+    // builds like any build, and timed apart from the Mac's part.
+    let clock = std::time::Instant::now();
+    let built = bazel().args(["build", &format!("//{package}:{test}")]).args(&cli.bazel_flags).status()?;
+    let build_s = clock.elapsed().as_secs_f64();
+    if !built.success() {
+        return Err(io::Error::other(format!("{} build //{package}:{test}: {built}", cli.bazel)));
+    }
+    let log = scoreboard::dir().with_file_name("execution.jsonl");
+    let _ = fs::create_dir_all(log.parent().expect("a directory"));
+    let clock = std::time::Instant::now();
+    let status = bazel()
+        .args(bazel_args(&cli, &extra))
+        .arg(format!("--execution_log_json_file={}", log.display()))
+        .arg("--noexecution_log_sort")
+        .status()?;
+    let test_s = clock.elapsed().as_secs_f64();
+    println!("\n{}", loop_laps(build_s, test_s, &log, &format!("//{package}:{test}"), &workspace.join("bazel-testlogs").join(package).join(test)));
     println!("\n{}", queue(began, &format!("//{package}:{test}")));
     if matches!(cli.what, What::Scoreboard) {
         return board(&workspace, package, test, began, &checkout, status.success());
+    }
+    if let What::Time { views, .. } = &cli.what {
+        return timed(&workspace, package, test, began, &checkout, views, status.success());
     }
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let telemetry = telemetry()?;

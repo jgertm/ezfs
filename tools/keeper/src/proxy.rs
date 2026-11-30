@@ -33,6 +33,8 @@ use crate::Keeper;
 type Body = BoxBody<Bytes, hyper::Error>;
 
 const GET_CAPABILITIES: &str = "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities";
+/// The header tools/bazel adds: the checkout a build is of, for the journal.
+const CHECKOUT: &str = "x-flightsim-checkout";
 /// The calls whose responses are the operations of an action.
 const EXECUTE: [&str; 2] =
     ["/build.bazel.remote.execution.v2.Execution/Execute", "/build.bazel.remote.execution.v2.Execution/WaitExecution"];
@@ -112,7 +114,9 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
         Err(why) => return Ok(status(if kind == Kind::Mac { FAILED_PRECONDITION } else { UNAVAILABLE }, &why)),
     };
     let tracked = EXECUTE.contains(&method.as_str()).then(|| {
-        pool.begin(&track::metadata(request.headers().get(track::METADATA_HEADER).map(|value| value.as_bytes())))
+        let mut metadata = track::metadata(request.headers().get(track::METADATA_HEADER).map(|value| value.as_bytes()));
+        metadata.checkout = request.headers().get(CHECKOUT).and_then(|value| value.to_str().ok()).unwrap_or("").to_string();
+        pool.begin(&metadata)
     });
     match forward(&connections, request).await {
         Ok(response) => {
