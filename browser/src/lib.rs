@@ -460,6 +460,19 @@ impl Chrome {
             // the sandbox needs (`sandboxless`). Chrome on this machine
             // (`software`) and on the Mac keeps it.
             .args(if no_sandbox { &["--no-sandbox"][..] } else { &[] })
+            // With CHROME_TRACE_SECONDS, Chrome records a trace from its
+            // start for that long and writes it to the test's outputs,
+            // `chrome-trace.json`: written by the browser process, so a
+            // page whose main thread is stuck is traced as well (on the
+            // Mac a page stopped answering for 20 s and more, 2026-11-30).
+            .args(env::var("CHROME_TRACE_SECONDS").ok().filter(|s| s.parse::<u32>().is_ok()).map(|seconds| {
+                let out = env::var_os("TEST_UNDECLARED_OUTPUTS_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir);
+                vec![
+                    "--trace-startup=toplevel,blink,v8,gpu,disabled-by-default-gpu.service,disabled-by-default-devtools.timeline,webgpu,disabled-by-default-webgpu".to_string(),
+                    format!("--trace-startup-file={}", out.join("chrome-trace.json").display()),
+                    format!("--trace-startup-duration={seconds}"),
+                ]
+            }).unwrap_or_default())
             .arg("--remote-debugging-port=0")
             .arg(format!("--window-size={width},{height}"))
             .arg(format!(
