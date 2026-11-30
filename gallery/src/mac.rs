@@ -549,7 +549,18 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
 /// When this run began, seconds since 1970: logs older are not its own.
 static RUN_BEGAN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn main() -> io::Result<()> {
+fn main() -> std::process::ExitCode {
+    // Said as text, not as the error's structure.
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> io::Result<()> {
     let cli = Cli::parse();
     let workspace = workspace()?;
     let (package, test) = test(&cli.what);
