@@ -216,7 +216,8 @@
   async function load(scene, pixels) {
     const address = new URL(`/${scene.query}${extra}&driven${opt ? "&opt" : ""}&pixels=${pixels[0]}x${pixels[1]}`, location.href);
     const loaded = view.contentWindow;
-    if (samePage && typeof loaded?.flightsimScene === "function") {
+    // A page that has failed is not given another scene: loaded anew.
+    if (samePage && typeof loaded?.flightsimScene === "function" && !(loaded.flightsimFailures?.length > 0)) {
       const start = performance.now();
       // Refused (another aircraft, another way of drawing): loaded anew.
       const set = await loaded.flightsimScene(address.search).then(() => true, () => false);
@@ -240,6 +241,16 @@
         if (!said) throw new Error("the page does not say which build it is");
         if (build !== null && said !== JSON.stringify(build)) throw new Error(`another build of the page: ${said}`);
         build = JSON.parse(said);
+        // What the page reports as it fails: its panic, and WebGPU's
+        // errors, come to its console. A page that has failed goes on
+        // answering, drawing nothing, with the last GPU times it had:
+        // on 2026-11-30 two views were timed so at 5 ms a frame.
+        page.flightsimFailures = [];
+        const report = page.console.error.bind(page.console);
+        page.console.error = (...said) => {
+          page.flightsimFailures.push(said.map(String).join(" ").slice(0, 400));
+          report(...said);
+        };
         return { page, body, start, fresh: true };
       }
       // The simulator shows what stopped it in its status panel.
@@ -318,9 +329,9 @@
       if (!timed) return;
       for (const [n, ms, passes] of page.flightsimGpuTimes()) {
         // Of the frames kept from the warm-up's end: numbered from 0.
-        if (n >= base + first + WARM_UP && n < base + first + WARM_UP + frames) {
+        if (n >= base + first + warmUp && n < base + first + warmUp + frames) {
           timed.push(ms);
-          byFrame.set(n - base - first - WARM_UP, ms);
+          byFrame.set(n - base - first - warmUp, ms);
           for (const [name, pass] of Object.entries(passes ?? {})) add(passTimes, name, pass);
         }
       }
@@ -345,23 +356,30 @@
     try { watch.observe({ type: "longtask", buffered: false }); } catch { /* not every browser */ }
     page.flightsimBusy();
     let warm = null, timedFrames = frames;
-    for (let k = 0; k < WARM_UP + frames; k += 1) {
-      if (k === WARM_UP) warm = performance.now();
-      if (k >= WARM_UP + 3 && performance.now() - warm > seconds * 1000) {
-        timedFrames = k - WARM_UP;
+    // The warm-up: WARM_UP frames, or with `seconds` (a few seconds
+    // timed, the scoreboard's and `-- time`'s) no more than 2 s of them
+    // and at least 2: on the Mac a heavy view's frame takes most of a
+    // second, and ten of them were 8 to 10 s of every view.
+    let warmUp = WARM_UP;
+    const warming = performance.now();
+    for (let k = 0; k < warmUp + frames; k += 1) {
+      if (warm === null && Number.isFinite(seconds) && k >= 2 && k < warmUp && performance.now() - warming > 2000) warmUp = k;
+      if (k === warmUp) warm = performance.now();
+      if (k >= warmUp + 3 && performance.now() - warm > seconds * 1000) {
+        timedFrames = k - warmUp;
         break;
       }
       const begun = performance.now();
       const keep = page.flightsimFrame();
       const after = performance.now();
       if (!keep) throw new Error(`the picture changed after ${k} frames: not complete and settled`);
-      if (k >= WARM_UP && typeof page.flightsimCpuLaps === "function") {
+      if (k >= warmUp && typeof page.flightsimCpuLaps === "function") {
         for (const [name, ms] of Object.entries(page.flightsimCpuLaps())) add(cpuLaps, name, ms);
       }
       kept += 1;
       const how = await wait(pass);
       // The frame before this one is done.
-      if (k >= WARM_UP) {
+      if (k >= warmUp) {
         cpu.push(after - begun);
         done.push(performance.now());
         looks.push(how);
@@ -373,6 +391,8 @@
     }
     looks.push(await wait(turn));
     lap.timed_s = (performance.now() - settled) / 1000;
+    const failures = (page.flightsimFailures ?? []).filter((said) => /panicked|GPU reported|invalid due to a previous error|Error while parsing WGSL/.test(said));
+    if (failures.length > 0) throw new Error(`the page failed while it was timed: ${failures[0]}`);
     before = base + kept;
     document.body.dataset.laps = JSON.stringify(laps);
     done.push(performance.now());
@@ -482,6 +502,41 @@
     // machine for a while slows one round of a scene and not all.
     const measured = new Map();
     const failed = new Map();
+    // For each scene and size timed so far, the round with the median
+    // time, with every round's median beside it; with `show`, each put
+    // in the table, and those that failed or were not timed.
+    const soFar = (show) => {
+      const runs = [];
+      const times = [];
+      for (const scene of scenes) {
+        for (const size of sizes) {
+          const key = `${scene.name} ${size}`;
+          const entry = measured.get(key);
+          if (failed.has(key) || !entry) {
+            if (show) showFailure(scene, size, failed.get(key)?.error ?? new Error("not timed"));
+            continue;
+          }
+          const ordered = [...entry.timings].sort((a, b) => median(a.result) - median(b.result));
+          const chosen = ordered[Math.floor((ordered.length - 1) / 2)];
+          const result = { ...chosen.result, rounds: entry.timings.map((t) => median(t.result)) };
+          times.push(...chosen.times);
+          runs.push({ scene: scene.name, size, result });
+          if (show) showRun(scene, size, result);
+        }
+      }
+      return { runs, times };
+    };
+    const reportOf = (runs, times) => ({
+      time: new Date().toISOString(),
+      user_agent: navigator.userAgent,
+      browser,
+      adapter,
+      device_pixel_ratio: ratio,
+      host,
+      build,
+      timestamp_quantum_ms: quantum(times),
+      runs,
+    });
     const total = rounds * scenes.length * sizes.length;
     let count = 0;
     for (let round = 0; round < rounds; round += 1) {
@@ -503,6 +558,10 @@
               if (timing.hidden && attempt < 3) continue;
               if (!measured.has(key)) measured.set(key, { scene, size, timings: [] });
               measured.get(key).timings.push(timing);
+              // The report so far, for whoever drives this page: a page
+              // that stops answering later loses nothing timed before.
+              const partial = soFar(false);
+              document.body.dataset.partial = JSON.stringify(reportOf(partial.runs, partial.times));
             } catch (error) {
               failed.set(key, { scene, size, error });
             }
@@ -513,32 +572,14 @@
     }
     view.src = "about:blank";
 
-    // For each scene and size, the round with the median time, with
-    // every round's median beside it.
-    const runs = [];
-    const times = [];
-    for (const scene of scenes) {
-      for (const size of sizes) {
-        const key = `${scene.name} ${size}`;
-        const entry = measured.get(key);
-        if (failed.has(key) || !entry) {
-          showFailure(scene, size, failed.get(key)?.error ?? new Error("not timed"));
-          continue;
-        }
-        const ordered = [...entry.timings].sort((a, b) => median(a.result) - median(b.result));
-        const chosen = ordered[Math.floor((ordered.length - 1) / 2)];
-        const result = { ...chosen.result, rounds: entry.timings.map((t) => median(t.result)) };
-        times.push(...chosen.times);
-        runs.push({ scene: scene.name, size, result });
-        showRun(scene, size, result);
-      }
-    }
+    const { runs, times } = soFar(true);
 
     if (runs.length === 0) {
       const first = [...failed.values()][0];
       throw new Error(`no scene could be timed: ${first ? `${first.scene.name}, ${first.error.message}` : "none asked for"}`);
     }
     const step = quantum(times);
+    const report = reportOf(runs, times);
     const stamps = document.getElementById("timestamps");
     if (times.length === 0) {
       stamps.textContent = "No GPU times: this browser has no WebGPU timestamp queries.";
@@ -549,17 +590,6 @@
     } else {
       stamps.textContent = "The GPU times are exact: the timestamps are not rounded.";
     }
-    const report = {
-      time: new Date().toISOString(),
-      user_agent: navigator.userAgent,
-      browser,
-      adapter,
-      device_pixel_ratio: ratio,
-      host,
-      build,
-      timestamp_quantum_ms: step,
-      runs,
-    };
     const outcome = document.getElementById("outcome");
     try {
       const response = await fetch("/perf", {

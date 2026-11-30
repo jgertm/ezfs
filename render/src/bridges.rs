@@ -128,14 +128,27 @@ pub(crate) struct Ranges {
     /// Free ranges by start: (start, length).
     free: Vec<(u32, u32)>,
     pub capacity: u32,
+    /// The most slots the run may grow to: what the device allows in one
+    /// buffer (WebGPU's default `maxBufferSize`, 256 MiB, and for a
+    /// storage buffer bound whole `maxStorageBufferBindingSize`, 128 MiB),
+    /// in slots; 0 for no limit. Grown by a quarter at a time past it,
+    /// the vertices' run of the bridges and buildings asked for 272 MB
+    /// at 3024 by 1724 on 2026-11-30, and the page panicked.
+    pub most: u32,
 }
 
 impl Ranges {
+    /// An empty run that may grow to `most` slots.
+    pub fn limited(most: u32) -> Ranges {
+        Ranges { most, ..Default::default() }
+    }
+
     /// A range of `n`, growing the run if it must: the new capacity is
     /// then larger, and what is held must be moved to a buffer as large.
-    pub fn take(&mut self, n: u32) -> u32 {
+    /// None if it cannot grow so far (`most`): nothing is changed.
+    pub fn take(&mut self, n: u32) -> Option<u32> {
         if n == 0 {
-            return 0;
+            return Some(0);
         }
         if let Some(i) = self.free.iter().position(|&(_, length)| length >= n) {
             let (start, length) = self.free[i];
@@ -144,22 +157,28 @@ impl Ranges {
             } else {
                 self.free[i] = (start + n, length - n);
             }
-            return start;
+            return Some(start);
         }
         // Grown by a quarter or as much as asked, whichever is more: the
         // slack is memory held; a free range at the end is taken into the
         // new one.
         let tail = self.free.last().filter(|&&(start, length)| start + length == self.capacity).copied();
         let start = tail.map_or(self.capacity, |(start, _)| start);
+        if self.most > 0 && start as u64 + n as u64 > self.most as u64 {
+            return None;
+        }
         if tail.is_some() {
             self.free.pop();
         }
-        let grown = (self.capacity + self.capacity / 4).max(start + n).max(1024);
+        let mut grown = (self.capacity + self.capacity / 4).max(start + n).max(1024);
+        if self.most > 0 {
+            grown = grown.min(self.most);
+        }
         if grown > start + n {
             self.free.push((start + n, grown - start - n));
         }
         self.capacity = grown;
-        start
+        Some(start)
     }
 
     pub fn give(&mut self, start: u32, n: u32) {
@@ -269,6 +288,9 @@ pub(crate) struct Bridges {
     pub bind_group: wgpu::BindGroup,
     pub ranges: [Ranges; 5],
     pub held: HashMap<u64, Held>,
+    /// Tiles not put on the GPU because the arenas are as large as the
+    /// device allows (`Ranges::most`): not drawn.
+    pub refused: u32,
 }
 
 /// Which of `Bridges::ranges` is which.
@@ -291,5 +313,30 @@ pub(crate) fn line_uniform(line: &Line) -> LineUniform {
     LineUniform {
         place: [line.offset, line.half_width, line.cycle, line.stripe],
         paint: [line.phase, line.color[0], line.color[1], line.color[2]],
+    }
+}
+
+#[cfg(test)]
+mod arena_tests {
+    use super::Ranges;
+
+    #[test]
+    fn a_run_grows_no_further_than_the_device_allows() {
+        let mut ranges = Ranges::limited(3000);
+        assert_eq!(ranges.take(1000), Some(0));
+        assert_eq!(ranges.take(1000), Some(1000));
+        assert_eq!(ranges.take(900), Some(2000));
+        assert_eq!(ranges.capacity, 2900);
+        // Grown by a quarter it would be 3625: held to the limit.
+        assert_eq!(ranges.take(50), Some(2900));
+        assert_eq!(ranges.capacity, 3000);
+        // A range past it is refused, and nothing changes.
+        assert_eq!(ranges.take(200), None);
+        assert_eq!(ranges.capacity, 3000);
+        // What is given back is taken again.
+        ranges.give(1000, 1000);
+        assert_eq!(ranges.take(600), Some(1000));
+        // First fit: the freed range before the end.
+        assert_eq!(ranges.take(50), Some(1600));
     }
 }

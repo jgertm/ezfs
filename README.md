@@ -1096,6 +1096,20 @@ timing, only the seconds to the first frame.
 `-- time` prints each view's spread and calls a change against main
 outside the noise when it exceeds twice the spread and 1%.
 
+**No action holds the Mac long, and short questions go first.** The
+driver gives each view 90 s to complete its picture and be timed (a
+view marked alone, 300 s) and the action 540 s, asks the page every 2 s
+with 20 s for an answer, and when any of these is past, kills its Chrome
+at once and ends, keeping every view timed before (`/bench` keeps its
+report so far on the page, `data-partial`). On 2026-11-30 a page that
+stopped answering held the Mac for 34 minutes, and another's for 19.
+The runner gives each kind of question a priority in the Mac's queue,
+which NativeLink takes higher first: `time` 100, a survey or the bench
+0, the board's shards −100, so that other checkouts' questions run
+between them. **The scoreboard is the reference after a merge, run on
+request; it is not for iterating**: to see what a change bought, `--
+time <view>... --step ...`.
+
 **Two at once.** The Mac runs one action at a time, whichever checkouts
 ask: the others queue in the pool's scheduler here, in the order they
 came, and `keeper status` says how many. The wait is not counted against

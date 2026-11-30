@@ -57,6 +57,8 @@ enum What {
     },
     /// The views of gallery/scoreboard.json, as the user flies them, at
     /// the user's canvas: one table, kept and compared with the last.
+    /// Eight actions on the Mac: run when the orchestrator asks, as the
+    /// reference after a merge, never to iterate (use `time`).
     Scoreboard,
     /// A few views of the board, quickly, each beside its last figure on
     /// main, with the noise, and where the seconds of the loop went.
@@ -109,14 +111,25 @@ fn said(log: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Each shard's directory of logs under `bazel-testlogs`, in order.
+/// Each shard's directory of logs under `bazel-testlogs`, in order: those
+/// this run wrote. The logs of a run before, of another number of shards
+/// perhaps, stay there (Bazel leaves them, read-only): on 2026-11-30 a
+/// board of 8 shards read 7 old ones beside its own.
 fn shards(logs: &Path) -> Vec<PathBuf> {
+    let since = RUN_BEGAN.load(std::sync::atomic::Ordering::Relaxed);
+    let fresh = |dir: &PathBuf| {
+        fs::metadata(dir.join("test.log"))
+            .and_then(|m| m.modified())
+            .map(|at| at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) >= since)
+            .unwrap_or(false)
+    };
     let mut found: Vec<PathBuf> = fs::read_dir(logs)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("shard_")))
+        .filter(fresh)
         .collect();
     found.sort();
     if found.is_empty() {
@@ -140,6 +153,15 @@ fn test(what: &What) -> (&'static str, &'static str) {
     }
 }
 
+/// The Mac's queue's priority for a kind of question: higher sooner.
+fn priority(what: &What) -> i32 {
+    match what {
+        What::Time { .. } => 100,
+        What::Survey { .. } | What::Bench { .. } => 0,
+        What::Scoreboard => -100,
+    }
+}
+
 /// Bazel's arguments for the timing, with `extra` (the survey's view).
 fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     let (package, name) = test(&cli.what);
@@ -157,6 +179,14 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
         // As long as the Mac may take; the keeper and the Mac's worker
         // hold an action to 3 hours.
         "--test_timeout=10800".into(),
+        // Short questions first: the Mac runs one action at a time, and
+        // NativeLink takes a higher priority sooner (`priority`,
+        // nativelink-util/src/action_messages.rs, v1.9.0). A `time` goes
+        // ahead of surveys and the bench; the board's shards go behind
+        // everything, so that other checkouts' questions run between
+        // them (2026-11-30: seven shards in a row held four checkouts
+        // waiting 20 minutes).
+        format!("--remote_execution_priority={}", priority(&cli.what)),
     ];
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
@@ -428,11 +458,15 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
     Ok(())
 }
 
+/// When this run began, seconds since 1970: logs older are not its own.
+static RUN_BEGAN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
     let workspace = workspace()?;
     let (package, test) = test(&cli.what);
     let began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    RUN_BEGAN.store(began, std::sync::atomic::Ordering::Relaxed);
     let checkout = commit(&workspace);
     let extra = match &cli.what {
         What::Survey { scene: Some(scene) } => vec![format!("--test_env=SURVEY_QUERY={}", view_query(&workspace, scene)?)],
@@ -466,6 +500,7 @@ fn main() -> io::Result<()> {
     println!("\n{}", loop_laps(build_s, test_s, &log, &format!("//{package}:{test}"), &workspace.join("bazel-testlogs").join(package).join(test)));
     println!("\n{}", queue(began, &format!("//{package}:{test}")));
     if matches!(cli.what, What::Scoreboard) {
+        println!("the scoreboard is the reference after a merge, run on request; to see what a change bought, `-- time <view>... --step ...`");
         return board(&workspace, package, test, began, &checkout, status.success());
     }
     if let What::Time { views, steps, .. } = &cli.what {
@@ -518,7 +553,16 @@ mod tests {
             let args = bazel_args(&Cli::parse_from(what.clone()), &[]);
             assert!(args.contains(&"--nocache_test_results".to_string()), "{what:?}: {args:?}");
             assert!(args.contains(&"--config=mac".to_string()), "{what:?}: {args:?}");
+            assert!(args.iter().any(|a| a.starts_with("--remote_execution_priority=")), "{what:?}: {args:?}");
         }
+    }
+
+    #[test]
+    fn short_questions_go_first_and_the_board_last() {
+        let of = |args: &[&str]| priority(&Cli::parse_from(args).what);
+        assert!(of(&["mac", "time", "kpao-runway"]) > of(&["mac", "survey"]));
+        assert!(of(&["mac", "survey"]) > of(&["mac", "scoreboard"]));
+        assert_eq!(of(&["mac", "bench"]), of(&["mac", "survey"]));
     }
 
     #[test]

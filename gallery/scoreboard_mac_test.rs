@@ -59,6 +59,27 @@ fn shares_are_whole_and_apart() {
     assert!(shares.iter().all(|s| (3..=4).contains(&s.len())), "{shares:?}");
 }
 
+/// The reports in `saved`, as lines of the test's log, which the runner
+/// reads.
+fn print_reports(saved: &Path) {
+    for file in fs::read_dir(saved).into_iter().flatten().flatten() {
+        let Ok(report) = perf::parse(&fs::read(file.path()).unwrap_or_default()) else { continue };
+        println!("build: {}", report.build.id.as_deref().unwrap_or("unknown"));
+        for run in &report.runs {
+            let r = &run.result;
+            println!(
+                "{:<24} {}x{}  GPU ms {}  frame ms {:.2}  {} frames",
+                run.scene,
+                r.counts.width,
+                r.counts.height,
+                r.gpu_ms.map_or("-".into(), |d| format!("{:.2} {:.2} {:.2}", d.median, d.p95, d.max)),
+                r.throughput_ms.median,
+                r.frames,
+            );
+        }
+    }
+}
+
 #[test]
 fn times_its_share_of_the_scoreboard() {
     let shards: usize = setting("TEST_TOTAL_SHARDS", "1").parse().expect("a number of shards");
@@ -92,6 +113,9 @@ fn times_its_share_of_the_scoreboard() {
             json!({"width": WIDTH, "height": HEIGHT, "deviceScaleFactor": SCALE, "mobile": false}),
         )
         .expect("the window's scale");
+    // A page stuck in a frame answers nothing: two minutes for any one
+    // answer, then the view has failed.
+    chrome.answer_within(Duration::from_secs(120)).expect("a timeout");
     println!("gpu: {gpu:?}");
     println!("lap: chrome {:.1} s", started.elapsed().as_secs_f64());
     let host = perf::Host {
@@ -112,25 +136,86 @@ fn times_its_share_of_the_scoreboard() {
     // Each view also with each of these settings (`-- time --step`).
     let steps = env::var("STEPS").unwrap_or_default();
     let variants = 1 + env::var("STEPS").unwrap_or_default().split(';').filter(|s| !s.is_empty()).count();
-    let limit = Duration::from_secs(60 + 330 * (mine.len() * repeat * variants) as u64);
-    let outcome = chrome
-        .open(&format!(
-            "http://localhost:{}/bench?set=scoreboard&samepage&frames={frames}&seconds={seconds}&timeout=300&rounds={repeat}&scenes={}&steps={}&sizes=screen&host={}",
-            server.port,
-            mine.join(","),
-            escaped(&steps),
-            escaped(&host)
-        ))
-        .and_then(|()| chrome.wait_for("document.body?.dataset.saved || document.body?.dataset.failed", limit));
+    // How long one view may go without finishing (its picture complete
+    // and timed) before it has failed, and how long the whole action may
+    // take: no action holds the Mac long (on 2026-11-30 a page that hung
+    // held it for 34 minutes, and another's for 19).
+    // A view marked alone (broken cumulus: 222 s to complete at the full
+    // canvas) is given 300 s; any other 90.
+    let alone = board["scenes"].as_array().expect("scenes").iter().any(|v| v["alone"] == true && mine.iter().any(|m| v["name"] == m.as_str()));
+    let view_limit = Duration::from_secs(setting("VIEW_LIMIT", if alone { "300" } else { "90" }).parse().expect("VIEW_LIMIT is seconds"));
+    let action_limit = Duration::from_secs(setting("ACTION_LIMIT", "540").parse().expect("ACTION_LIMIT is seconds"));
+    let _ = variants;
+    chrome.answer_within(Duration::from_secs(20)).expect("a timeout");
+    let opened = chrome.open(&format!(
+        "http://localhost:{}/bench?set=scoreboard&samepage&frames={frames}&seconds={seconds}&timeout={}&rounds={repeat}&scenes={}&steps={}&sizes=screen&host={}",
+        server.port,
+        view_limit.as_secs(),
+        mine.join(","),
+        escaped(&steps),
+        escaped(&host)
+    ));
+    // Watched every 2 s: how many views are done, the report so far, and
+    // what the page last said; a view that takes too long, an action that
+    // does, or a page that stops answering ends it, Chrome killed at once,
+    // with what was timed kept.
+    let (mut done, mut since, mut partial, mut said) = (0usize, std::time::Instant::now(), None::<String>, String::new());
+    let outcome: Result<String, String> = match opened {
+        Err(e) => Err(format!("the page did not open: {e}")),
+        Ok(()) => loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let looked = chrome.evaluate(
+                "JSON.stringify([document.body?.dataset.saved ?? null, document.body?.dataset.failed ?? null, \
+                 JSON.parse(document.body?.dataset.laps ?? '[]').length, document.body?.dataset.partial ?? null, \
+                 document.getElementById('progress')?.textContent ?? ''])",
+            );
+            let Ok(looked) = looked else {
+                break Err(format!("the page stopped answering ({}) while {said}", looked.unwrap_err()));
+            };
+            let looked: Value = serde_json::from_str(looked.as_str().unwrap_or("[]")).unwrap_or_default();
+            if let Some(text) = looked[4].as_str() {
+                said = text.to_string();
+            }
+            if let Some(report) = looked[3].as_str() {
+                partial = Some(report.to_string());
+            }
+            if let Some(saved) = looked[0].as_str() {
+                break Ok(saved.to_string());
+            }
+            if let Some(failed) = looked[1].as_str() {
+                break Err(format!("the page failed: {failed}"));
+            }
+            let laps = looked[2].as_u64().unwrap_or(0) as usize;
+            if laps > done {
+                (done, since) = (laps, std::time::Instant::now());
+            }
+            if since.elapsed() > view_limit {
+                break Err(format!("a view did not finish within {} s: the page last said \"{said}\"", view_limit.as_secs()));
+            }
+            if started.elapsed() > action_limit {
+                break Err(format!("the action ran past its {} s: the page last said \"{said}\"", action_limit.as_secs()));
+            }
+        },
+    };
     println!("lap: views {:.1} s", started.elapsed().as_secs_f64());
-    if let Err(e) = &outcome {
-        // A page that did not answer: given up with its Chrome at once,
-        // asked nothing more (each question would wait out its patience).
-        println!("the board's page did not finish: {e}");
-        drop(chrome);
-        browser::mac::say_measured();
-        panic!("views not timed: {}", mine.join(", "));
-    }
+    let failed: Vec<String> = match &outcome {
+        Ok(_) => vec![],
+        Err(why) => {
+            println!("the board's page did not finish: {why}");
+            // Given up with its Chrome at once, asked nothing more; what
+            // was timed before is kept.
+            drop(chrome);
+            if let Some(report) = &partial {
+                fs::create_dir_all(&saved).expect("the directory");
+                fs::write(saved.join("partial.json"), report).expect("the report so far");
+            }
+            browser::mac::say_measured();
+            let after = browser::mac::Conditions::read().expect("the Mac's conditions");
+            println!("mac conditions at end: {}", after.json());
+            print_reports(&saved);
+            panic!("not every view was timed: {why}");
+        }
+    };
     if let Ok(laps) = chrome.evaluate("document.body?.dataset.laps") {
         for lap in serde_json::from_str::<Vec<Value>>(laps.as_str().unwrap_or("[]")).unwrap_or_default() {
             println!(
@@ -142,29 +227,10 @@ fn times_its_share_of_the_scoreboard() {
             );
         }
     }
-    let failed: Vec<String> = match &outcome {
-        Ok(said) if said.as_str().is_some_and(|o| o.starts_with("saved ")) => vec![],
-        other => vec![format!("{other:?}")],
-    };
     browser::mac::say_measured();
     let after = browser::mac::Conditions::read().expect("the Mac's conditions");
     println!("mac conditions at end: {}", after.json());
-    for file in fs::read_dir(&saved).expect("the directory").flatten() {
-        let report = perf::parse(&fs::read(file.path()).expect("the file")).expect("a report");
-        println!("build: {}", report.build.id.as_deref().unwrap_or("unknown"));
-        for run in &report.runs {
-            let r = &run.result;
-            println!(
-                "{:<24} {}x{}  GPU ms {}  frame ms {:.2}  {} frames",
-                run.scene,
-                r.counts.width,
-                r.counts.height,
-                r.gpu_ms.map_or("-".into(), |d| format!("{:.2} {:.2} {:.2}", d.median, d.p95, d.max)),
-                r.throughput_ms.median,
-                r.frames,
-            );
-        }
-    }
+    print_reports(&saved);
     let problems = gallery::problems(&chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     assert!(failed.is_empty(), "the board: {failed:?}");

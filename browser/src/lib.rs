@@ -709,6 +709,14 @@ impl Chrome {
         }
     }
 
+    /// The longest any one command may wait for Chrome's answer: a page
+    /// whose main thread is stuck answers nothing, and each command would
+    /// otherwise wait out `PATIENCE` (on the Mac, a page that hung held
+    /// the machine for 34 minutes, 2026-11-30).
+    pub fn answer_within(&mut self, limit: Duration) -> io::Result<()> {
+        self.socket.get_mut().set_read_timeout(Some(limit))
+    }
+
     pub fn wait_for(&mut self, expression: &str, limit: Duration) -> io::Result<Value> {
         let start = Instant::now();
         let mut polls = 0u32;

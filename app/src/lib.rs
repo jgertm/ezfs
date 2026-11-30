@@ -2505,6 +2505,11 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     app.still = start.still;
     app.scaler = (start.scale.is_none() && !start.still && !start.driven).then(render::scale::Scaler::default);
     app.renderer.set_scale(start.scale.unwrap_or(1.0));
+    // What the query switches off or changes to find where a GPU's time
+    // goes (`render::Tuning`): a scene set in the page is drawn as its
+    // address says, `/bench?steps=` and `//gallery:mac -- time --step`
+    // among them.
+    app.renderer.set_tuning(start.tuning).map_err(error)?;
     app.stepped = start.stepped;
     app.hold_exposure = start.hold_exposure;
     app.hide_aircraft = start.hide_aircraft;

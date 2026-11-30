@@ -128,6 +128,29 @@ browser_test(
     ],
 )
 
+# Several places in one page: the bridges' and buildings' arenas stay
+# within WebGPU's largest buffer (arenas_test.rs). In no suite yet.
+browser_test(
+    name = "arenas_test",
+    srcs = ["arenas_test.rs"],
+    data = [
+        "scoreboard.json",
+        "//server:packed",
+    ],
+    edition = "2024",
+    env = {
+        "BOARD": "$(rootpath scoreboard.json)",
+        "SERVER": "$(rootpath //server:packed)",
+        "VIEWS": "downtown-night,fourth-and-king-night,san-jose-night,golden-gate",
+    },
+    tags = ["manual"],
+    deps = [
+        ":gallery",
+        "//browser",
+        "@crates//:serde_json",
+    ],
+)
+
 # The benchmark of /bench on the bench worker's RTX 3060, alone
 # (--config=bench), of the page as shipped and of the same built with
 # -c opt; bench_worker_test.rs says how to choose. In no suite: run it

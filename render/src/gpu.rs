@@ -35,6 +35,16 @@ const MAX_BOXES: usize = 24;
 const MAX_NODES: usize = 64;
 const MAX_MATERIALS: usize = 32;
 const SAMPLES: u32 = 4;
+
+/// The samples a pixel of the scene's targets has now: `SAMPLES`, or
+/// what `Tuning::samples` says, to find what multisampling costs a GPU.
+/// Held here rather than passed, as the targets' table is static.
+static SCENE_SAMPLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SAMPLES);
+
+/// A target's samples: one, or the scene's now.
+fn samples_of(desc: &TargetDesc) -> u32 {
+    if desc.samples > 1 { SCENE_SAMPLES.load(std::sync::atomic::Ordering::Relaxed) } else { 1 }
+}
 /// The scene's colour: linear light times the camera's exposure, which
 /// has no upper bound. See `exposed` in common.wgsl.
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -109,6 +119,10 @@ pub struct Tuning {
     /// are drawn solid, a building thinner than a pixel or fading
     /// whole.
     pub coverage: bool,
+    /// Samples a pixel of the scene has: 4, as drawn; 1 to find what
+    /// multisampling costs a GPU (WebGPU allows no other count). At 1 the buildings are drawn solid, as
+    /// with `coverage` off: there are no samples to cover.
+    pub samples: u32,
     /// No roads on the terrain and the pavement at all; or only their far
     /// field, no fragment looking at the segments of its cell.
     pub roads_off: bool,
@@ -163,6 +177,7 @@ impl Default for Tuning {
     fn default() -> Tuning {
         Tuning {
             coverage: true,
+            samples: SAMPLES,
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
@@ -642,7 +657,7 @@ fn target_desc(target: Target) -> Option<&'static TargetDesc> {
 /// A target's format and sample count. The surface's format is the
 /// browser's choice.
 fn target_format(target: Target, surface: wgpu::TextureFormat) -> (wgpu::TextureFormat, u32) {
-    target_desc(target).map_or((surface, 1), |desc| (desc.format, desc.samples))
+    target_desc(target).map_or((surface, 1), |desc| (desc.format, samples_of(desc)))
 }
 
 /// A target's size, pixels, when the surface is `width` by `height`.
@@ -2123,7 +2138,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool,
                     depth_or_array_layers: desc.layers,
                 },
                 mip_level_count: 1,
-                sample_count: desc.samples,
+                sample_count: samples_of(desc),
                 dimension: wgpu::TextureDimension::D2,
                 format: desc.format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | read,
@@ -3278,9 +3293,23 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
         lines,
         tiles,
         bind_group,
-        ranges: Default::default(),
+        ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(arena_slots(device, n))),
         held: HashMap::new(),
+        refused: 0,
     }
+}
+
+/// The most slots arena `n` may have: one buffer as large as the device
+/// allows, and a storage buffer, bound whole, no larger than one binding.
+fn arena_slots(device: &wgpu::Device, n: usize) -> u32 {
+    use crate::bridges::{INDICES, SLOT_BYTES, VERTICES};
+    let limits = device.limits();
+    let bytes = if n == VERTICES || n == INDICES {
+        limits.max_buffer_size
+    } else {
+        limits.max_buffer_size.min(u64::from(limits.max_storage_buffer_binding_size))
+    };
+    (bytes / SLOT_BYTES[n]).min(u64::from(u32::MAX)) as u32
 }
 
 pub struct Renderer {
@@ -3953,10 +3982,18 @@ impl Renderer {
     /// Says whether it made pipelines again, which the browser compiles
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
-        let remake = tuning.coverage != self.tuning.coverage;
+        let remake = tuning.coverage != self.tuning.coverage || tuning.samples != self.tuning.samples;
+        let resample = tuning.samples != self.tuning.samples;
         self.tuning = tuning;
         if !remake {
             return Ok(false);
+        }
+        if resample {
+            // The scene's targets made again with the new samples.
+            SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
+            let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
+            old.held.iter().for_each(|held| held.texture.destroy());
+            self.clouds_kept = None;
         }
         let shaders = self.shaders.clone();
         self.set_shaders(&shaders).map(|()| true)
@@ -4530,7 +4567,20 @@ impl Renderer {
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
         let before: Vec<u32> = b.ranges.iter().map(|r| r.capacity).collect();
-        let starts: Vec<u32> = (0..5).map(|n| b.ranges[n].take(counts[n])).collect();
+        let taken: Vec<Option<u32>> = (0..5).map(|n| b.ranges[n].take(counts[n])).collect();
+        if taken.iter().any(Option::is_none) {
+            // The arenas are as large as the device allows: the tile is
+            // not drawn rather than the page failing. What was taken for
+            // it goes back.
+            for (n, start) in taken.iter().enumerate() {
+                if let Some(start) = start {
+                    b.ranges[n].give(*start, counts[n]);
+                }
+            }
+            b.refused += 1;
+            return;
+        }
+        let starts: Vec<u32> = taken.into_iter().map(|start| start.expect("all taken")).collect();
         if (0..5).any(|n| b.ranges[n].capacity != before[n]) {
             Self::grow_arena(device, queue, layout, b, &before);
         }
@@ -5192,6 +5242,12 @@ impl Renderer {
             .enumerate()
             .map(|(i, &color)| {
                 let resolve = desc.resolve.get(i).copied();
+                // With one sample (`Tuning::samples`) there is nothing to
+                // resolve: the pass draws into what it would resolve into.
+                let (color, resolve) = match resolve {
+                    Some(into) if target_desc(color).is_some_and(|d| samples_of(d) == 1) => (into, None),
+                    _ => (color, resolve),
+                };
                 Some(wgpu::RenderPassColorAttachment {
                     view: target(color),
                     depth_slice: None,
