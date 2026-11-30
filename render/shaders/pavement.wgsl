@@ -257,7 +257,7 @@ fn fs(in: VsOut) -> PavementOut {
         discard;
     }
     return PavementOut(vec4f(0.0), vec4f(0.0));
-#endif
+#else
     // Its paint left out, for a survey (`render::Tuning`).
     if tuned(TUNED_PAVEMENT_NO_PAINT) && in.kind >= 2u {
         cover = 0.0;
@@ -337,4 +337,5 @@ fn fs(in: VsOut) -> PavementOut {
     out.color = vec4f(vec3f(select(0.0, PAINT_COVER_STORED, in.kind >= 2u) * cover), cover);
 #endif
     return PavementOut(out.color, out.distance);
+#endif
 }
