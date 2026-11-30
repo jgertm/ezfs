@@ -224,6 +224,11 @@ pub struct Tuning {
     /// In the hybrid scene, the buildings drawn in its solid pass with
     /// one sample a pixel (`Draw::BuildingsSolid`), not its thin pass.
     pub solid_buildings: bool,
+    /// One of the tables made every frame left out, to time it: the sky
+    /// view, the aerial perspective, the hills' shadows.
+    pub no_sky_view: bool,
+    pub no_aerial_table: bool,
+    pub no_sun_shadow: bool,
     /// The terrain's depth drawn first, and the terrain shaded where its
     /// depth is equal (`Draw::TerrainDepth`), to time whether a GPU
     /// shades what is hidden.
@@ -322,6 +327,9 @@ impl Default for Tuning {
             hybrid: false,
             no_edges: false,
             solid_buildings: false,
+            no_sky_view: false,
+            no_aerial_table: false,
+            no_sun_shadow: false,
             roads_off: false,
             far_roads: false,
             terrain_flat: false,
@@ -407,7 +415,9 @@ impl Tuning {
             Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
-            Draw::SkyView | Draw::Aerial | Draw::SunShadow => self.no_tables,
+            Draw::SkyView => self.no_tables || self.no_sky_view,
+            Draw::Aerial => self.no_tables || self.no_aerial_table,
+            Draw::SunShadow => self.no_tables || self.no_sun_shadow,
             Draw::CloudWeather => self.no_tables || self.no_cloud_weather,
             Draw::CloudResolve => self.no_cloud_resolve,
             Draw::MeterCells | Draw::Meter => self.no_meter,

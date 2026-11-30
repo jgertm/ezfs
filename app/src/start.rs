@@ -430,6 +430,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "casters" if value == "off" => start.tuning.no_casters = true,
             "glare" if value == "off" => start.tuning.no_glare = true,
             "tables" if value == "off" => start.tuning.no_tables = true,
+            "tables" if value == "noskyview" => start.tuning.no_sky_view = true,
+            "tables" if value == "noaerial" => start.tuning.no_aerial_table = true,
+            "tables" if value == "noshadow" => start.tuning.no_sun_shadow = true,
             "meter" if value == "off" => start.tuning.no_meter = true,
             "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "spot" | "casters" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
