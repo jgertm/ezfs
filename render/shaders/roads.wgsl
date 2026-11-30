@@ -40,6 +40,10 @@ struct RoadStyles {
 
 @group(1) @binding(1) var<storage, read> road_table: array<u32>;
 @group(1) @binding(2) var<uniform> road_styles: RoadStyles;
+// The table's far field, the shares of dark and of light pavement, as
+// a texture whose levels are the table's (`render::gpu::road_far`).
+@group(1) @binding(7) var road_far: texture_2d_array<f32>;
+@group(1) @binding(8) var road_far_sampler: sampler;
 
 // `road::grid`: units along a tile's side, cells along the far field's
 // finest grid, words to a segment and a cell, the deepest depth whose
@@ -287,10 +291,23 @@ fn glow_value(share: vec4f, most: f32) -> vec4f {
     return share * share * most;
 }
 
-// The far field at one level, between its cells: for each of the four
-// groups of fading, the share of ground that is dark pavement, in the
-// second light, and in the third the illuminance of the lit roads, lx.
-fn road_far_level(q: vec2f, level: u32) -> array<vec4f, 3> {
+// The far field's shares of dark and of light pavement at `level`
+// (fractional: between two of its levels), between its cells, for each
+// of the four groups of fading: read from its texture, whose filter
+// does what reading the table at the four cells about `q` at both
+// levels and mixing them would.
+fn road_far_shares(q: vec2f, level: f32) -> array<vec4f, 2> {
+    let uv = q / ROAD_SIDE;
+    return array<vec4f, 2>(
+        textureSampleLevel(road_far, road_far_sampler, uv, 0, level),
+        textureSampleLevel(road_far, road_far_sampler, uv, 1, level),
+    );
+}
+
+// The illuminance of the far field's lit roads, lx, at one level,
+// between its cells, for each of the four groups of fading: from the
+// table, each cell's made a square of its byte before they are mixed.
+fn road_far_street(q: vec2f, level: u32) -> vec4f {
     let side = ROAD_FAR >> level;
     // Cells before this level: 64² + 32² + ... down to twice its side.
     let before = (ROAD_FAR * ROAD_FAR * 4u - side * side * 4u) / 3u;
@@ -298,22 +315,12 @@ fn road_far_level(q: vec2f, level: u32) -> array<vec4f, 3> {
     let low = vec2u(floor(at));
     let high = min(low + 1u, vec2u(side - 1u));
     let f = at - floor(at);
-    let base = road_table[4] + 3u * before;
-    var out: array<vec4f, 3>;
-    for (var part = 0u; part < 3u; part++) {
-        var sw = unpack4x8unorm(road_table[base + 3u * (low.y * side + low.x) + part]);
-        var se = unpack4x8unorm(road_table[base + 3u * (low.y * side + high.x) + part]);
-        var nw = unpack4x8unorm(road_table[base + 3u * (high.y * side + low.x) + part]);
-        var ne = unpack4x8unorm(road_table[base + 3u * (high.y * side + high.x) + part]);
-        if part == 2u {
-            sw = glow_value(sw, GLOW_MOST.x);
-            se = glow_value(se, GLOW_MOST.x);
-            nw = glow_value(nw, GLOW_MOST.x);
-            ne = glow_value(ne, GLOW_MOST.x);
-        }
-        out[part] = mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
-    }
-    return out;
+    let base = road_table[4] + 3u * before + 2u;
+    let sw = glow_value(unpack4x8unorm(road_table[base + 3u * (low.y * side + low.x)]), GLOW_MOST.x);
+    let se = glow_value(unpack4x8unorm(road_table[base + 3u * (low.y * side + high.x)]), GLOW_MOST.x);
+    let nw = glow_value(unpack4x8unorm(road_table[base + 3u * (high.y * side + low.x)]), GLOW_MOST.x);
+    let ne = glow_value(unpack4x8unorm(road_table[base + 3u * (high.y * side + high.x)]), GLOW_MOST.x);
+    return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
 }
 
 // `road::tile::GLOW` and `GLOW_MOST`: cells along a side of a tile's
@@ -639,17 +646,20 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         // Between the two levels whose cells are nearest the pixel's
         // longer side; the finest has cells four samples across.
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
-        let low = road_far_level(q, u32(floor(level)));
-        let high = road_far_level(q, min(u32(floor(level)) + 1u, 6u));
+        let shares = road_far_shares(q, level);
         let fades = vec4f(
             road_fade(0.0, pixel, spacing),
             road_fade(1.0, pixel, spacing),
             road_fade(2.0, pixel, spacing),
             road_fade(3.0, pixel, spacing),
         );
-        let dark = dot(mix(low[0], high[0], fract(level)), fades);
-        let light = dot(mix(low[1], high[1], fract(level)), fades);
-        far_street = dot(mix(low[2], high[2], fract(level)), fades);
+        let dark = dot(shares[0], fades);
+        let light = dot(shares[1], fades);
+        if night {
+            let low = road_far_street(q, u32(floor(level)));
+            let high = road_far_street(q, min(u32(floor(level)) + 1u, 6u));
+            far_street = dot(mix(low, high, fract(level)), fades);
+        }
         far_cover = min(dark + light, 1.0);
         // Asphalt, and between concrete and gravel: materials.wgsl.
         far_color = (dark * vec3f(0.12, 0.12, 0.125) + light * vec3f(0.29, 0.27, 0.24)) / max(dark + light, 1e-6);
@@ -729,15 +739,15 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
     var far_street = 0.0;
     if far > 0.0 {
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
-        let low = road_far_level(q, u32(floor(level)));
-        let high = road_far_level(q, min(u32(floor(level)) + 1u, 6u));
+        let low = road_far_street(q, u32(floor(level)));
+        let high = road_far_street(q, min(u32(floor(level)) + 1u, 6u));
         let fades = vec4f(
             road_fade(0.0, pixel, spacing),
             road_fade(1.0, pixel, spacing),
             road_fade(2.0, pixel, spacing),
             road_fade(3.0, pixel, spacing),
         );
-        far_street = dot(mix(low[2], high[2], fract(level)), fades);
+        far_street = dot(mix(low, high, fract(level)), fades);
     }
     return vec2f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance));
 }

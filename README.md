@@ -6084,7 +6084,15 @@ road narrower than a pixel is as much fainter, a class is faded out
 before the level of tile that first holds it gives way to the one above,
 and towards the horizon, where a pixel spans many roads, the shader
 reads how much of the ground is road instead of which roads
-(`road/src/grid.rs`, "The far field"). What it costs is in the terrain's
+(`road/src/grid.rs`, "The far field"). The far field's shares of dark
+and light pavement are uploaded with each table as a small texture too,
+its levels its mipmaps, and read with one filtered sample each, which
+is what reading the table at a pixel's four cells on two levels gave,
+24 dependent reads; the lit roads' illuminance, read only by night, is
+still read from the table (`road_far` in render/src/gpu.rs). It cost
+45 ms of a frame at 3024 x 1724 on the user's Mac seen from high
+(bay-area-high, 414 to 369 ms), 27 ms in the climb (user-4), for 44 KB
+a table. What it costs is in the terrain's
 fragment shader, walks of the segments near the pixel included: on
 average 4,800 to 5,300 operations a fragment of ground in the road
 scenes over land as the counting pass counts them, every trip of every loop

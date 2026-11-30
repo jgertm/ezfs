@@ -1741,6 +1741,8 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             wgpu::BindGroupLayoutEntry { binding: 4, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             filtered_entry(5, wgpu::TextureViewDimension::D2),
             wgpu::BindGroupLayoutEntry { binding: 6, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            filtered_entry(7, wgpu::TextureViewDimension::D2Array),
+            wgpu::BindGroupLayoutEntry { binding: 8, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
         ],
         // The aircraft's nodes and materials, read by the vertex shader.
         Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX)],
@@ -3294,6 +3296,89 @@ struct PavementUniform {
 /// that says there are no cells.
 const NO_ROADS: [u32; 16] = [0; 16];
 
+/// A table of roads on the GPU: the table, and its far field as a
+/// texture (`road_far`).
+struct RoadTable {
+    buffer: wgpu::Buffer,
+    far: wgpu::Texture,
+    far_view: wgpu::TextureView,
+}
+
+impl RoadTable {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, table: &[u32]) -> RoadTable {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(table), usage: wgpu::BufferUsages::STORAGE });
+        let levels = road_far(table);
+        let far = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("roads' far field"),
+            size: wgpu::Extent3d { width: levels[0].0, height: levels[0].0, depth_or_array_layers: 2 },
+            mip_level_count: levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, (side, texels)) in levels.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &far, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                bytemuck::cast_slice(texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(*side) },
+                wgpu::Extent3d { width: *side, height: *side, depth_or_array_layers: 2 },
+            );
+        }
+        let far_view = far.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        RoadTable { buffer, far, far_view }
+    }
+
+    fn bytes(&self) -> u64 {
+        self.buffer.size() + far_bytes(self.far.width())
+    }
+
+    fn destroy(&self) {
+        destroy(&self.buffer);
+        self.far.destroy();
+    }
+}
+
+/// Cells along a side of a table's far field at its finest level:
+/// `road::grid::FAR`, which roads.wgsl has as `ROAD_FAR`.
+const ROAD_FAR: usize = 64;
+
+/// The texels of a far field's levels, `side` a side, finest first.
+fn far_bytes(side: u32) -> u64 {
+    std::iter::successors(Some(side as u64), |&s| (s > 1).then_some(s / 2)).map(|s| s * s * 4 * 2).sum()
+}
+
+/// A table's far field (`road::grid`, "The table"), as the texture its
+/// shares are read from in roads.wgsl: at each level, `road::grid::FAR`
+/// cells a side and half as many at each next down to one, the share
+/// of each cell's ground that is dark pavement for each of the four
+/// groups of fading in the first layer, light in the second, byte for
+/// byte as the table has them. A texel's middle is its cell's: the
+/// texture read at a level, with its mipmaps' linear filter and its
+/// edges clamped, is the table read between its cells and its levels
+/// as roads.wgsl did. The third of a cell's words, the lit roads'
+/// illuminance, is read from the table: it is a square of its bytes,
+/// which a filter would mix before squaring. A table with nothing in
+/// it has one texel of nothing.
+fn road_far(table: &[u32]) -> Vec<(u32, Vec<u32>)> {
+    let far = ROAD_FAR;
+    if table.first() != Some(&1) {
+        return vec![(1, vec![0; 2])];
+    }
+    let base = table[4] as usize;
+    let mut levels = Vec::new();
+    let (mut side, mut before) = (far, 0);
+    while side >= 1 {
+        let cells = side * side;
+        let texels = (0..2).flat_map(|part| (0..cells).map(move |n| (part, n))).map(|(part, n)| table[base + 3 * (before + n) + part]).collect();
+        levels.push((side as u32, texels));
+        before += cells;
+        side /= 2;
+    }
+    levels
+}
+
 /// An arena of the bridges (`bridges::VERTICES` and the rest) of
 /// `capacity` slots.
 fn bridge_buffer(device: &wgpu::Device, which: usize, capacity: u32) -> wgpu::Buffer {
@@ -3372,10 +3457,12 @@ pub struct Renderer {
     bridges: crate::bridges::Bridges,
     /// The tables of roads, each as `road::grid` lays it out, and the
     /// one for where there are none.
-    roads: HashMap<u64, wgpu::Buffer>,
+    roads: HashMap<u64, RoadTable>,
     /// Airports' pavement, by the key of the landmark's level.
     pavement: HashMap<u64, (f32, Vec<PavedChunk>)>,
-    no_roads: wgpu::Buffer,
+    no_roads: RoadTable,
+    /// What the roads' far field is read with (`RoadTable`).
+    road_far_sampler: wgpu::Sampler,
     /// What each style of road is painted with: `RoadStyles` in
     /// roads.wgsl.
     road_styles: wgpu::Buffer,
@@ -3634,10 +3721,13 @@ impl Renderer {
         });
         let aircraft_group = group(Group::Aircraft);
         let tile_group = group(Group::Tile);
-        let no_roads = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("no roads"),
-            contents: bytemuck::cast_slice(&NO_ROADS),
-            usage: wgpu::BufferUsages::STORAGE,
+        let no_roads = RoadTable::new(&device, &queue, "no roads", &NO_ROADS);
+        let road_far_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("roads' far field"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
         });
         let road_styles = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("road styles"),
@@ -3849,6 +3939,7 @@ impl Renderer {
             roads: HashMap::new(),
             pavement: HashMap::new(),
             no_roads,
+            road_far_sampler,
             road_styles,
             wave_tiles,
             wave_tiles_view,
@@ -4444,18 +4535,20 @@ impl Renderer {
     }
 
     /// A terrain tile's bind group, with a table of roads and its surface.
-    fn tile_group(&self, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, surface: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn tile_group(&self, uniform: &wgpu::Buffer, roads: &RoadTable, surface: &wgpu::TextureView) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tile"),
             layout: &self.layouts.tile_group,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: roads.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: roads.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: self.road_styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.wave_tiles_view) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wave_sampler) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(surface) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.surface_sampler) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&roads.far_view) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.road_far_sampler) },
             ],
         })
     }
@@ -4463,13 +4556,9 @@ impl Renderer {
     /// Puts a tile of roads on the GPU under `key`: its table, as
     /// `road::grid` lays it out.
     pub fn upload_roads(&mut self, key: u64, table: &[u32]) {
-        let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("roads"),
-            contents: bytemuck::cast_slice(table),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+        let roads = RoadTable::new(&self.device, &self.queue, "roads", table);
         self.drop_roads(key);
-        self.roads.insert(key, buffer);
+        self.roads.insert(key, roads);
     }
 
     /// Frees a table of roads, and gives each tile whose bind group has
@@ -4485,11 +4574,11 @@ impl Renderer {
         }
         for (_, chunks) in self.pavement.values_mut() {
             for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
-                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
+                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
                 chunk.roads = None;
             }
         }
-        destroy(&table);
+        table.destroy();
     }
 
     pub fn has_roads(&self, key: u64) -> bool {
@@ -4551,7 +4640,7 @@ impl Renderer {
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
                     count: chunk.indices.len() as u32,
                     grid_per_metre: chunk.grid_per_metre,
-                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler)),
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler)),
                     uniform,
                     roads: None,
                 }
@@ -4564,18 +4653,20 @@ impl Renderer {
 
     /// A bind group of the terrain's layout: a uniform, a table of
     /// roads, the roads' styles and the waves' tiles.
-    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler), surface: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
+    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: (&RoadTable, &wgpu::Sampler), styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler), surface: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("pavement"),
             layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: roads.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: roads.0.buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(waves.0) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(waves.1) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(surface.0) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(surface.1) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&roads.0.far_view) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(roads.1) },
             ],
         })
     }
@@ -4591,7 +4682,7 @@ impl Renderer {
                 continue;
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, table, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (table, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
             chunk.roads = wanted;
         }
     }
@@ -4958,7 +5049,7 @@ impl Renderer {
             + self.stars.size()
             + self.tile_index_bytes
             + tiles.len() as u64 * tile_vertex_bytes
-            + tables.iter().filter_map(|key| self.roads.get(key)).map(wgpu::Buffer::size).sum::<u64>()
+            + tables.iter().filter_map(|key| self.roads.get(key)).map(RoadTable::bytes).sum::<u64>()
             + landmarks.iter().filter_map(|key| self.landmarks.get(key)?.placed.as_ref()).map(|p| p.buffer.size()).sum::<u64>()
             + paved_bytes
             + landmarks.iter().filter_map(|key| self.landmark_arena.held.get(key)).map(|l| l.vertices.1 as u64 * slot[crate::bridges::VERTICES] + l.indices.1 as u64 * 4).sum::<u64>()
@@ -5006,7 +5097,7 @@ impl Renderer {
                 + self.bridges.indices.size()
                 + self.bridges.drawn.buffer.size()
                 + self.bridges.casting.as_ref().map_or(0, |run| run.buffer.size()),
-            table_bytes: self.roads.values().map(wgpu::Buffer::size).sum(),
+            table_bytes: self.roads.values().map(RoadTable::bytes).sum(),
             drawn_bytes: self.drawn_bytes(view, tile_vertex_bytes),
             gpu_frame_ms: None,
             metered: None,
