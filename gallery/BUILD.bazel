@@ -268,6 +268,24 @@ browser_test(
     ],
 )
 
+# A view's picture as the Mac draws it, for `bazelisk run //gallery:mac
+# -- shot <view>` (README, "The Mac worker").
+browser_test(
+    name = "shot_mac_test",
+    srcs = ["shot_mac_test.rs"],
+    crate_root = "shot_mac_test.rs",
+    data = ["//server:bench"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:bench)"},
+    pool = "mac",
+    size = "large",
+    deps = [
+        ":gallery",
+        "//browser",
+        "@crates//:serde_json",
+    ],
+)
+
 # Times the page on the user's Mac and prints the results (README, "The
 # Mac worker"): `bazelisk run //gallery:mac -- survey`, or `-- bench`.
 rust_binary(
@@ -284,6 +302,7 @@ rust_binary(
         "//browser",
         "//perf",
         "@crates//:clap",
+        "@crates//:png",
         "@crates//:serde",
         "@crates//:serde_json",
         "@rules_rust//rust/runfiles",

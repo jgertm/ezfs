@@ -1,0 +1,50 @@
+//! A view's picture as the user's Mac draws it (README, "The Mac
+//! worker"), for `bazelisk run //gallery:mac -- shot <view>`: the page at
+//! the user's canvas, 3024 by 1724 (a window of 1512 by 862 points at two
+//! pixels a point), taken as the gallery's stills are (`gallery::draw`:
+//! once the terrain is all there, two frames on), then with each of
+//! `STEPS` set in the same page. The PNGs go to the test's outputs,
+//! `shots/<n>.png`, in order: the plain view first.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{env, fs};
+
+use serde_json::json;
+
+const WIDTH: u32 = 1512;
+const HEIGHT: u32 = 862;
+const SCALE: f64 = 2.0;
+
+#[test]
+fn takes_the_views_picture_on_the_mac() {
+    // The view's address without its `?`, and the settings to take it
+    // with as well, `;`-separated.
+    let query = env::var("QUERY").expect("QUERY, set by //gallery:mac -- shot");
+    let steps: Vec<String> = env::var("STEPS").unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(String::from).collect();
+    let out = PathBuf::from(env::var("TEST_UNDECLARED_OUTPUTS_DIR").expect("run by bazel")).join("shots");
+    fs::create_dir_all(&out).expect("the directory");
+    let server = gallery::serve(Path::new(&env::var("SERVER").expect("SERVER")), &[]).expect("the server");
+    let (mut chrome, gpu) = gallery::launch(WIDTH, HEIGHT, browser::Renderer::of_test().expect("a renderer")).expect("Chrome on the Mac's GPU");
+    chrome
+        .devtools("Emulation.setDeviceMetricsOverride", json!({"width": WIDTH, "height": HEIGHT, "deviceScaleFactor": SCALE, "mobile": false}))
+        .expect("the window's scale");
+    // A cloud view's picture takes minutes to complete at this size on
+    // the Mac (gallery/scoreboard.json): five for any one answer.
+    chrome.answer_within(Duration::from_secs(300)).expect("a timeout");
+    println!("gpu: {gpu:?}");
+    for (n, step) in std::iter::once(None).chain(steps.iter().map(Some)).enumerate() {
+        let address = match step {
+            None => format!("?{query}"),
+            Some(step) => format!("?{query}&{step}"),
+        };
+        let picture = if n == 0 { gallery::draw(&mut chrome, &server, &address) } else { gallery::draw_next(&mut chrome, &server, &address) }
+            .unwrap_or_else(|e| panic!("{address}: {e}"));
+        let file = out.join(format!("{n}.png"));
+        fs::write(&file, &picture.png).expect("the picture");
+        println!("shot {n}: {} ({:.1} s): {}", step.map_or("plain", |s| s.as_str()), picture.seconds, file.display());
+    }
+    browser::mac::say_measured();
+    let problems = gallery::problems(&chrome);
+    assert!(problems.is_empty(), "the page reported: {problems:#?}");
+}

@@ -94,6 +94,24 @@ enum What {
         #[arg(long = "chrome-arg", allow_hyphen_values = true)]
         chrome_args: Vec<String>,
     },
+    /// A view's picture as the Mac draws it, at the user's canvas (3024
+    /// by 1724), as the gallery's stills are taken; and with each
+    /// `--step` set in the same page: to lay settings side by side as
+    /// the user's own GPU draws them.
+    Shot {
+        /// A view of gallery/scoreboard.json, or a gallery scene, by name.
+        view: String,
+        /// Settings to take it with as well, one each (`--step samples=1`).
+        #[arg(long = "step")]
+        steps: Vec<String>,
+        /// Where the PNGs go: `<view>.png`, `<view>@<step>.png`.
+        #[arg(long)]
+        out: PathBuf,
+        /// Also each cut to x,y,width,height in pixels of the canvas, as
+        /// `...-crop.png`.
+        #[arg(long, value_parser = crop_of)]
+        crop: Option<[u32; 4]>,
+    },
     /// /bench's scenes, at the user's canvas and at 1512 by 862.
     Bench {
         /// The scenes, by name as in gallery/BUILD.bazel, comma separated.
@@ -166,13 +184,14 @@ fn test(what: &What) -> (&'static str, &'static str) {
         What::Bench { .. } => ("gallery", "bench_mac_test"),
         What::Scoreboard { .. } => ("gallery", "scoreboard_mac_test"),
         What::Time { .. } => ("gallery", "time_mac_test"),
+        What::Shot { .. } => ("gallery", "shot_mac_test"),
     }
 }
 
 /// The Mac's queue's priority for a kind of question: higher sooner.
 fn priority(what: &What) -> i32 {
     match what {
-        What::Time { .. } => 100,
+        What::Time { .. } | What::Shot { .. } => 100,
         What::Survey { .. } | What::Bench { .. } => 0,
         What::Scoreboard { .. } => -100,
     }
@@ -250,6 +269,37 @@ fn board_views(workspace: &Path) -> io::Result<Vec<String>> {
     Ok(board["scenes"].as_array().into_iter().flatten().filter_map(|v| v["name"].as_str().map(String::from)).collect())
 }
 
+/// x,y,width,height.
+fn crop_of(text: &str) -> Result<[u32; 4], String> {
+    let n: Vec<u32> = text.split(',').map(|s| s.trim().parse::<u32>().map_err(|e| format!("{s}: {e}"))).collect::<Result<_, _>>()?;
+    n.try_into().map_err(|_| "x,y,width,height".to_string())
+}
+
+/// A PNG cut to `[x, y, width, height]`, as RGBA.
+fn cropped(png_file: &[u8], [x, y, w, h]: [u32; 4]) -> io::Result<Vec<u8>> {
+    let mut reader = png::Decoder::new(io::Cursor::new(png_file)).read_info().map_err(io::Error::other)?;
+    let mut buffer = vec![0; reader.output_buffer_size().ok_or_else(|| io::Error::other("a picture too large"))?];
+    let info = reader.next_frame(&mut buffer).map_err(io::Error::other)?;
+    let channels = info.color_type.samples();
+    if info.bit_depth != png::BitDepth::Eight || channels < 3 || x + w > info.width || y + h > info.height || w == 0 || h == 0 {
+        return Err(io::Error::other(format!("cannot cut {w}x{h} at {x},{y} from a picture of {}x{}", info.width, info.height)));
+    }
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for row in y..y + h {
+        for col in x..x + w {
+            let at = (row as usize * info.width as usize + col as usize) * channels;
+            rgba.extend_from_slice(&buffer[at..at + 3]);
+            rgba.push(if channels == 4 { buffer[at + 3] } else { 255 });
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut writer| writer.write_image_data(&rgba)).map_err(io::Error::other)?;
+    Ok(out)
+}
+
 /// Bazel's arguments for the timing, with `extra` (the survey's view).
 fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     let (package, name) = test(&cli.what);
@@ -280,6 +330,11 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
         && !steps.is_empty()
     {
         args.push(format!("--test_env=EXTRA={}", steps.join("&")));
+    }
+    if let What::Shot { steps, .. } = &cli.what
+        && !steps.is_empty()
+    {
+        args.push(format!("--test_env=STEPS={}", steps.join(";")));
     }
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
@@ -565,6 +620,36 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
     Ok(())
 }
 
+/// The pictures `shot` took, from the test's outputs into `out`.
+#[allow(clippy::too_many_arguments)]
+fn shots(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str, view: &str, steps: &[String], out: &Path, crop: Option<[u32; 4]>, passed: bool) -> io::Result<()> {
+    let logs = workspace.join("bazel-testlogs").join(package).join(test);
+    let log = fs::read_to_string(logs.join("test.log")).unwrap_or_default();
+    println!("{}", heading(&log, began, checkout));
+    if !passed {
+        return Err(io::Error::other(format!("no pictures: see {}", logs.join("test.log").display())));
+    }
+    fs::create_dir_all(out)?;
+    let safe = |text: &str| text.chars().map(|c| if c.is_ascii_alphanumeric() || "=-_.,".contains(c) { c } else { '_' }).collect::<String>();
+    for (n, step) in std::iter::once(None).chain(steps.iter().map(Some)).enumerate() {
+        let taken = logs.join("test.outputs/shots").join(format!("{n}.png"));
+        let file = fs::read(&taken).map_err(|e| io::Error::other(format!("{}: {e}", taken.display())))?;
+        let name = match step {
+            None => safe(view),
+            Some(step) => format!("{}@{}", safe(view), safe(step)),
+        };
+        let path = out.join(format!("{name}.png"));
+        fs::write(&path, &file)?;
+        println!("{}", path.display());
+        if let Some(crop) = crop {
+            let path = out.join(format!("{name}-crop.png"));
+            fs::write(&path, cropped(&file, crop)?)?;
+            println!("{}", path.display());
+        }
+    }
+    Ok(())
+}
+
 /// When this run began, seconds since 1970: logs older are not its own.
 static RUN_BEGAN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -586,8 +671,19 @@ fn run() -> io::Result<()> {
     let began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     RUN_BEGAN.store(began, std::sync::atomic::Ordering::Relaxed);
     let checkout = commit(&workspace);
+    // A gallery scene's address is in the gallery's list of scenes,
+    // built here first.
+    if let What::Survey { scene: Some(name) } | What::Shot { view: name, .. } = &cli.what
+        && !board_views(&workspace)?.contains(name)
+    {
+        let built = Command::new(&cli.bazel).current_dir(&workspace).env_remove("BAZELISK_SKIP_WRAPPER").args(["build", "//gallery:gallery_scenes"]).status()?;
+        if !built.success() {
+            return Err(io::Error::other("the gallery's list of scenes did not build"));
+        }
+    }
     let mut extra = match &cli.what {
         What::Survey { scene: Some(scene) } => vec![format!("--test_env=SURVEY_QUERY={}", view_query(&workspace, scene)?)],
+        What::Shot { view, .. } => vec![format!("--test_env=QUERY={}", view_query(&workspace, view)?)],
         _ => vec![],
     };
     if let What::Time { views, steps, repeat, .. } = &cli.what {
@@ -631,6 +727,9 @@ fn run() -> io::Result<()> {
     if let What::Scoreboard { steps } = &cli.what {
         println!("the scoreboard is the reference after a merge, run on request; to see what a change bought, `-- time <view>... --step ...`");
         return board(&workspace, package, test, began, &checkout, steps, status.success());
+    }
+    if let What::Shot { view, steps, out, crop } = &cli.what {
+        return shots(&workspace, package, test, began, &checkout, view, steps, out, *crop, status.success());
     }
     if let What::Time { views, steps, chrome_args, .. } = &cli.what {
         // Each view, then each of its steps, as /bench names them.
@@ -711,6 +810,24 @@ mod tests {
         let args = bazel_args(&Cli::parse_from(["mac", "scoreboard", "--step", "samples=1"]), &[]);
         assert!(args.contains(&"--test_env=EXTRA=samples=1".to_string()), "{args:?}");
         assert!(!bazel_args(&Cli::parse_from(["mac", "scoreboard"]), &[]).iter().any(|a| a.contains("EXTRA")));
+    }
+
+    #[test]
+    fn a_shot_is_cut_where_asked() {
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, 4, 2);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let pixels: Vec<u8> = (0..8u8).flat_map(|n| [n, n, n]).collect();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+        let cut = cropped(&file, [1, 1, 2, 1]).unwrap();
+        let mut reader = png::Decoder::new(io::Cursor::new(cut)).read_info().unwrap();
+        let mut buffer = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buffer).unwrap();
+        assert_eq!((info.width, info.height), (2, 1));
+        assert_eq!(&buffer[..8], &[5, 5, 5, 255, 6, 6, 6, 255]);
+        assert!(cropped(&file, [3, 0, 2, 1]).is_err());
+        assert_eq!(crop_of("10,20,300,200"), Ok([10, 20, 300, 200]));
     }
 
     #[test]
