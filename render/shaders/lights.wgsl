@@ -252,8 +252,10 @@ fn fs(in: VsOut) -> @location(0) vec4f {
             }
         }
     }
+    // Hidden, it adds nothing: zero, not `discard`, which on a tiled GPU
+    // holds back the whole draw's blending behind each fragment's test.
     if share <= 0.0 || in.seen_at.z > scene + 0.002 {
-        discard;
+        return vec4f(0.0);
     }
     // In 16-bit floats, which add: scaled by GLARE_SPLAT_SCALE, which
     // the sum takes back (glare.wgsl), so that a light a metre from the
