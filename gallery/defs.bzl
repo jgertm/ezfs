@@ -592,13 +592,22 @@ def gallery(name, scenes, budget, samples_compared = []):
     # take, and what it adds to a scene's query.
     sampled = {"4": "", "1": "&samples=1", "hybrid": "&samples=hybrid", "hybridsolid": "&samples=hybrid&buildings=solid"}
     for samples, query in sampled.items():
-        _picture(
+        # A scene an action: seven at the user's canvas in one page took
+        # 144 to 213 s on the worker (2026-11-30), past the 45 s a
+        # picture is held to; one is a load and a picture.
+        for s in compared:
+            _picture(
+                name = "samples_%s_%s" % (samples, s.name),
+                queries = [_query(s).replace("&overdraw", "") + query],
+                pngs = ["native%s/%s.png" % (samples, s.name)],
+                counts = ["native%s/%s.counts.json" % (samples, s.name)],
+                width = NATIVE_WIDTH,
+                height = NATIVE_HEIGHT,
+                tags = ["manual"],
+            )
+        native.filegroup(
             name = "samples_" + samples,
-            queries = [_query(s).replace("&overdraw", "") + query for s in compared],
-            pngs = ["native%s/%s.png" % (samples, s.name) for s in compared],
-            counts = ["native%s/%s.counts.json" % (samples, s.name) for s in compared],
-            width = NATIVE_WIDTH,
-            height = NATIVE_HEIGHT,
+            srcs = ["samples_%s_%s" % (samples, s.name) for s in compared],
             tags = ["manual"],
         )
     for s in compared:
