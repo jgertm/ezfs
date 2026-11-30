@@ -452,14 +452,13 @@ struct FsOutCover {
     @builtin(sample_mask) mask: u32,
 }
 
-// As many of four samples as `cover` of them, rounded, starting at a
-// sample that turns from pixel to pixel so that a fading building
-// dithers, as alpha to coverage does.
-fn cover_mask(cover: f32, at: vec2f) -> u32 {
+// As many of four samples as `cover` of them, rounded: the same samples
+// of every pixel, so that a fading building covers the same share of
+// each pixel as it moves across them, rather than a pattern that turns
+// with the pixel and crawls.
+fn cover_mask(cover: f32) -> u32 {
     let n = u32(round(clamp(cover, 0.0, 1.0) * 4.0));
-    let first = (u32(at.x) + 2u * u32(at.y)) & 3u;
-    let run = (1u << n) - 1u;
-    return ((run << first) | (run >> (4u - first))) & 15u;
+    return (1u << n) - 1u;
 }
 
 @fragment
@@ -646,7 +645,7 @@ fn fs(in: VsOut) -> FsOut {
     // pixel's samples instead (`Draw::Buildings`, alpha to coverage).
     let cover = clamp(in.cover_light.x, 0.0, 1.0);
 #if SAMPLE_MASK
-    return FsOutCover(vec4f(compressed(seen), 1.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)), cover_mask(cover, in.clip.xy));
+    return FsOutCover(vec4f(compressed(seen), 1.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)), cover_mask(cover));
 #else
 #if COVERAGE
     return FsOut(vec4f(compressed(seen), cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
