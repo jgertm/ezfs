@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
-    "driver": "NVIDIA 595.91.7.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
+    "driver": "NVIDIA 595.99.2.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 848541,
   "draw_calls": 133,
-  "memory_mib": 295,
+  "memory_mib": 297,
   "bytes_written": 157872648,
   "overdraw": 1.309,
-  "fragment_operations": 4269761331,
+  "fragment_operations": 4276448461,
   "shadow_triangles": 64020,
   "shadow_draw_calls": 7,
   "passes": [
@@ -286,37 +286,37 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 2822,
+      "texture_reads": 15,
       "coverage": 0.758,
-      "work": 3786.0,
+      "work": 3799.0,
       "triangles": 222734
     },
     {
       "name": "open water",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 1711,
+      "texture_reads": 27,
       "coverage": 0.003,
-      "work": 6934.0,
+      "work": 6055.0,
       "triangles": 4492
     },
     {
       "name": "shore",
       "pass": "scene",
-      "operations": 4126,
-      "texture_reads": 29,
+      "operations": 4118,
+      "texture_reads": 31,
       "coverage": 0.039,
-      "work": 6174.0,
+      "work": 6175.0,
       "triangles": 6886
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3088,
+      "operations": 3076,
       "texture_reads": 12,
       "coverage": 0.0,
-      "work": 2408.0,
+      "work": 2472.0,
       "triangles": 48706
     },
     {
@@ -412,7 +412,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.67,
+      "gpu_ms": 3.68,
       "screen_gpu_ms": 6.34,
       "screen": [
         1920,

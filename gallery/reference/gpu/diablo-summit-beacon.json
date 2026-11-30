@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
-    "driver": "NVIDIA 595.91.7.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
+    "driver": "NVIDIA 595.99.2.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 754818,
   "draw_calls": 153,
-  "memory_mib": 275,
+  "memory_mib": 276,
   "bytes_written": 157872648,
   "overdraw": 1.384,
-  "fragment_operations": 4421135053,
+  "fragment_operations": 4430394368,
   "shadow_triangles": 1294,
   "shadow_draw_calls": 10,
   "passes": [
@@ -288,37 +288,37 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 2822,
+      "texture_reads": 15,
       "coverage": 1.025,
-      "work": 3826.0,
+      "work": 3848.0,
       "triangles": 499820
     },
     {
       "name": "open water",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 1711,
+      "texture_reads": 27,
       "coverage": 0.01,
-      "work": 5813.0,
+      "work": 4936.0,
       "triangles": 3198
     },
     {
       "name": "shore",
       "pass": "scene",
-      "operations": 4126,
-      "texture_reads": 29,
+      "operations": 4118,
+      "texture_reads": 31,
       "coverage": 0.033,
-      "work": 4419.0,
+      "work": 4302.0,
       "triangles": 14934
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3088,
+      "operations": 3076,
       "texture_reads": 12,
       "coverage": 0.002,
-      "work": 2807.0,
+      "work": 2871.0,
       "triangles": 3424
     },
     {

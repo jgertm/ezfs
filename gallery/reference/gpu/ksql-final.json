@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
-    "driver": "NVIDIA 595.91.7.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
+    "driver": "NVIDIA 595.99.2.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 953655,
   "draw_calls": 186,
-  "memory_mib": 312,
+  "memory_mib": 313,
   "bytes_written": 157872648,
   "overdraw": 1.11,
-  "fragment_operations": 2751391232,
+  "fragment_operations": 2758437786,
   "shadow_triangles": 34651,
   "shadow_draw_calls": 8,
   "passes": [
@@ -287,37 +287,37 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 2822,
+      "texture_reads": 15,
       "coverage": 0.491,
-      "work": 3267.0,
+      "work": 3321.0,
       "triangles": 161386
     },
     {
       "name": "open water",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 1711,
+      "texture_reads": 27,
       "coverage": 0.026,
-      "work": 10626.0,
+      "work": 9748.0,
       "triangles": 13008
     },
     {
       "name": "shore",
       "pass": "scene",
-      "operations": 4126,
-      "texture_reads": 29,
+      "operations": 4118,
+      "texture_reads": 31,
       "coverage": 0.024,
-      "work": 8124.0,
+      "work": 8193.0,
       "triangles": 22790
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3088,
+      "operations": 3076,
       "texture_reads": 12,
       "coverage": 0.036,
-      "work": 2821.0,
+      "work": 2885.0,
       "triangles": 121486
     },
     {
@@ -402,7 +402,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.59,
+      "gpu_ms": 3.6,
       "screen_gpu_ms": 6.21,
       "screen": [
         1920,

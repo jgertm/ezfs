@@ -170,14 +170,15 @@ impl Costs<'_> {
 }
 
 #[cfg(feature = "naga")]
-fn fragment_entry(module: &naga::Module) -> Option<&naga::EntryPoint> {
-    module.entry_points.iter().find(|entry| entry.stage == naga::ShaderStage::Fragment)
+fn fragment_entry<'a>(module: &'a naga::Module, name: &str) -> Option<&'a naga::EntryPoint> {
+    module.entry_points.iter().find(|entry| entry.stage == naga::ShaderStage::Fragment && entry.name == name)
 }
 
-/// The size of a module's fragment shader, or None if it has none.
+/// The size of a module's fragment shader `name`, or None if it has
+/// none of that name.
 #[cfg(feature = "naga")]
-pub fn fragment_cost(module: &naga::Module) -> Option<FragmentCost> {
-    let entry = fragment_entry(module)?;
+pub fn fragment_cost(module: &naga::Module, name: &str) -> Option<FragmentCost> {
+    let entry = fragment_entry(module, name)?;
     let mut costs = Costs { module, known: Default::default() };
     let (operations, texture_reads) = costs.block(&entry.function, &entry.function.body, true);
     let (unlooped, _) = costs.block(&entry.function, &entry.function.body, false);
@@ -382,7 +383,7 @@ mod tests {
     }
 
     fn cost(source: &str) -> Option<FragmentCost> {
-        fragment_cost(&naga::front::wgsl::parse_str(source).expect("valid WGSL"))
+        fragment_cost(&naga::front::wgsl::parse_str(source).expect("valid WGSL"), "fs")
     }
 
     #[test]

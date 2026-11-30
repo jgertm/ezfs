@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
-    "driver": "NVIDIA 595.91.7.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
+    "driver": "NVIDIA 595.99.2.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 1485471,
   "draw_calls": 242,
-  "memory_mib": 358,
+  "memory_mib": 360,
   "bytes_written": 166624968,
   "overdraw": 1.341,
-  "fragment_operations": 3310850802,
+  "fragment_operations": 3297821221,
   "shadow_triangles": 213506,
   "shadow_draw_calls": 8,
   "passes": [
@@ -350,37 +350,37 @@
     {
       "name": "terrain",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 2822,
+      "texture_reads": 15,
       "coverage": 0.363,
-      "work": 4413.0,
+      "work": 4431.0,
       "triangles": 315778
     },
     {
       "name": "open water",
       "pass": "scene",
-      "operations": 2835,
-      "texture_reads": 13,
+      "operations": 1711,
+      "texture_reads": 27,
       "coverage": 0.022,
-      "work": 6342.0,
+      "work": 5465.0,
       "triangles": 11174
     },
     {
       "name": "shore",
       "pass": "scene",
-      "operations": 4126,
-      "texture_reads": 29,
+      "operations": 4118,
+      "texture_reads": 31,
       "coverage": 0.018,
-      "work": 5234.0,
+      "work": 5129.0,
       "triangles": 11224
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3088,
+      "operations": 3076,
       "texture_reads": 12,
       "coverage": 0.008,
-      "work": 2838.0,
+      "work": 2902.0,
       "triangles": 33547
     },
     {
@@ -540,8 +540,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.31,
-      "screen_gpu_ms": 9.16,
+      "gpu_ms": 5.3,
+      "screen_gpu_ms": 9.15,
       "screen": [
         1920,
         1080

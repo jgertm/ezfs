@@ -939,6 +939,12 @@ impl Draw {
         )
     }
 
+    /// Its fragment shader's entry point: the open water's is in a
+    /// module with the terrain's.
+    fn fragment_entry(self) -> &'static str {
+        if self == Draw::OpenWater { "fs_water" } else { "fs" }
+    }
+
     /// The names defined for its shader besides those of every draw
     /// (`defines`).
     fn own_defines(self) -> &'static [&'static str] {
@@ -1856,7 +1862,7 @@ fn sized(_: &Shaders, draw: Draw, _: &str, mut source: String, counted: bool) ->
         module = validate(name, &source)?;
     }
     // A shadow map is depth alone, with no fragment shader.
-    let cost = match fragment_cost(&module) {
+    let cost = match fragment_cost(&module, draw.fragment_entry()) {
         Some(cost) => cost,
         None if pass_of(draw).colors.is_empty() => FragmentCost::default(),
         None => return Err(format!("{name}: no fragment shader")),
@@ -2161,7 +2167,7 @@ fn pipelines(
             },
             fragment: (!targets.is_empty()).then(|| wgpu::FragmentState {
                 module: &module,
-                entry_point: Some(if draw == Draw::OpenWater { "fs_water" } else { "fs" }),
+                entry_point: Some(draw.fragment_entry()),
                 compilation_options: Default::default(),
                 targets: &targets,
             }),
