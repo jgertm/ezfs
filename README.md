@@ -1106,7 +1106,12 @@ stopped answering held the Mac for 34 minutes, and another's for 19.
 The runner gives each kind of question a priority in the Mac's queue,
 which NativeLink takes higher first: `time` 100, a survey or the bench
 0, the board's shards −100, so that other checkouts' questions run
-between them. **The scoreboard is the reference after a merge, run on
+between them (the keeper declares the range, −1000 to 1000, in its
+answer to Bazel's capabilities; without it Bazel refuses any but 0).
+One `time` asks at most 12 timings of the Mac, views × (1 + steps) ×
+rounds: each is about 8 s there, and the first view's picture 8–23 s to
+complete; a larger question is split into calls, between which the
+others' questions run. **The scoreboard is the reference after a merge, run on
 request; it is not for iterating**: to see what a change bought, `--
 time <view>... --step ...`.
 

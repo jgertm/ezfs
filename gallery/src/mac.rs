@@ -162,6 +162,25 @@ fn priority(what: &What) -> i32 {
     }
 }
 
+/// The most timings one `time` may ask of the Mac: views × (1 + steps) ×
+/// repeat. Each is about 8 s there (2 s of warm-up, 4 s timed, a frame
+/// more) and the first view's picture 8 to 23 s to complete: twelve fit
+/// the action's budget, 120 s (tools/agents/budget.json); twenty took
+/// 158 s (2026-11-30). A larger question is several calls, and the
+/// others' questions run between them.
+pub const MOST_TIMINGS: usize = 12;
+
+/// Whether a `time` asks no more than `MOST_TIMINGS` of the Mac.
+fn within(views: usize, steps: usize, repeat: u32) -> Result<(), String> {
+    let timings = views * (1 + steps) * repeat as usize;
+    if timings > MOST_TIMINGS {
+        return Err(format!(
+            "{views} view(s) × (1 + {steps} step(s)) × {repeat} round(s) = {timings} timings, more than the {MOST_TIMINGS} one call may ask of the Mac: split it into calls of fewer views or steps, or --repeat 1"
+        ));
+    }
+    Ok(())
+}
+
 /// Bazel's arguments for the timing, with `extra` (the survey's view).
 fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     let (package, name) = test(&cli.what);
@@ -468,6 +487,9 @@ fn main() -> io::Result<()> {
     let began = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     RUN_BEGAN.store(began, std::sync::atomic::Ordering::Relaxed);
     let checkout = commit(&workspace);
+    if let What::Time { views, steps, repeat, .. } = &cli.what {
+        within(views.len(), steps.len(), *repeat).map_err(io::Error::other)?;
+    }
     let extra = match &cli.what {
         What::Survey { scene: Some(scene) } => vec![format!("--test_env=SURVEY_QUERY={}", view_query(&workspace, scene)?)],
         _ => vec![],
@@ -555,6 +577,14 @@ mod tests {
             assert!(args.contains(&"--config=mac".to_string()), "{what:?}: {args:?}");
             assert!(args.iter().any(|a| a.starts_with("--remote_execution_priority=")), "{what:?}: {args:?}");
         }
+    }
+
+    #[test]
+    fn a_time_asks_no_more_than_the_budget_holds() {
+        assert!(within(2, 2, 2).is_ok());
+        assert!(within(4, 2, 1).is_ok());
+        let refused = within(4, 4, 1).unwrap_err();
+        assert!(refused.contains("20 timings") && refused.contains("split"), "{refused}");
     }
 
     #[test]

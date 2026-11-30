@@ -16,6 +16,9 @@
 const SHA256: u64 = 1;
 /// `SymlinkAbsolutePathStrategy.Value.ALLOWED`.
 const SYMLINKS_ALLOWED: u64 = 2;
+/// The priorities a build may give its actions, lowest and highest.
+pub const PRIORITY: (i32, i32) = (-1000, 1000);
+
 /// The most bytes Bazel may put in one batch call. NativeLink is told to
 /// accept messages several times larger (`max_decoding_message_size`).
 pub const MAX_BATCH_BYTES: u64 = 4 * 1024 * 1024;
@@ -66,6 +69,17 @@ pub fn server_capabilities() -> Vec<u8> {
     let mut execution = Vec::new();
     number(1, SHA256, &mut execution); // digest_function
     number(2, 1, &mut execution); // exec_enabled
+    // execution_priority_capabilities: the priorities Bazel may ask for
+    // (`--remote_execution_priority`); without a range it refuses any but
+    // 0. The Mac's runner asks a `time` to go ahead of surveys and the
+    // board's shards behind them (gallery/src/mac.rs, `priority`), which
+    // NativeLink takes higher first.
+    let mut range = Vec::new();
+    number(1, PRIORITY.0 as i64 as u64, &mut range); // min_priority, int32
+    number(2, PRIORITY.1 as i64 as u64, &mut range); // max_priority
+    let mut priorities = Vec::new();
+    bytes(1, &range, &mut priorities); // priorities
+    bytes(3, &priorities, &mut execution);
     bytes(4, &packed_sha256, &mut execution); // digest_functions
 
     let mut out = Vec::new();
@@ -111,8 +125,10 @@ mod tests {
             0x12, 0x02, 0x08, 0x01, // update_enabled
             0x20, 0x80, 0x80, 0x80, 0x02, // max_batch_total_size_bytes
             0x28, 0x02, // symlinks allowed
-            0x12, 0x07, // execution_capabilities, 7 bytes
-            0x08, 0x01, 0x10, 0x01, 0x22, 0x01, 0x01, //
+            0x12, 0x19, // execution_capabilities, 25 bytes
+            0x08, 0x01, 0x10, 0x01, // digest_function, exec_enabled
+            0x1a, 0x10, 0x0a, 0x0e, 0x08, 0x98, 0xf8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x10, 0xe8, 0x07, // priorities -1000 to 1000
+            0x22, 0x01, 0x01, //
             0x22, 0x04, 0x08, 0x02, 0x10, 0x00, // low_api_version 2.0
             0x2a, 0x04, 0x08, 0x02, 0x10, 0x03, // high_api_version 2.3
         ];
