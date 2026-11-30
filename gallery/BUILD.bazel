@@ -239,7 +239,7 @@ browser_test(
     env = {"SERVER": "$(rootpath //server:bench)"},
     pool = "mac",
     # Seven of three or four views, and one for each view marked alone.
-    shard_count = 9,
+    shard_count = 10,
     size = "large",
     deps = [
         ":gallery",

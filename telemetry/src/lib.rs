@@ -427,12 +427,18 @@ impl Tally {
             *self.laps.entry(name.to_string()).or_default() += ms;
         }
         if let Some((passes, frame_ms)) = gpu {
-            for (name, ms) in passes {
-                *self.gpu.entry(name.to_string()).or_default() += ms;
-            }
-            *self.gpu.entry("frame".into()).or_default() += frame_ms;
-            self.gpu_frames += 1;
+            self.gpu_time(passes, frame_ms);
         }
+    }
+
+    /// The GPU time of a frame rendered earlier, arrived now: a survey's,
+    /// which counts each by the frame that drew it (app/src/lib.rs).
+    pub fn gpu_time(&mut self, passes: &[(&str, f64)], frame_ms: f64) {
+        for (name, ms) in passes {
+            *self.gpu.entry(name.to_string()).or_default() += ms;
+        }
+        *self.gpu.entry("frame".into()).or_default() += frame_ms;
+        self.gpu_frames += 1;
     }
 }
 

@@ -69,8 +69,10 @@ enum What {
         /// How many times to time each, for the noise.
         #[arg(long, default_value_t = 2)]
         repeat: u32,
-        /// Seconds to time each view once warm.
-        #[arg(long, default_value_t = 4)]
+        /// Seconds to time each view once warm. Three: two rounds of a
+        /// view differed by 0.1 to 0.4% timed for four (2026-11-30), and
+        /// each second is twelve on a call of twelve timings.
+        #[arg(long, default_value_t = 3)]
         seconds: u32,
         /// Settings to time each view with as well, one each, as the
         /// survey's steps are (`--step pavement=off --step terrain=off`):
@@ -163,11 +165,14 @@ fn priority(what: &What) -> i32 {
 }
 
 /// The most timings one `time` may ask of the Mac: views × (1 + steps) ×
-/// repeat. Each is about 8 s there (2 s of warm-up, 4 s timed, a frame
-/// more) and the first view's picture 8 to 23 s to complete: twelve fit
-/// the action's budget, 120 s (tools/agents/budget.json); twenty took
-/// 158 s (2026-11-30). A larger question is several calls, and the
-/// others' questions run between them.
+/// repeat. Each is about 7 s there (1 s of warm-up, 3 s timed, a frame
+/// more, and its picture made complete: a new view's 6 to 9 s, a step's
+/// or a repeat's 1 to 3 s), and the call 10 s more (Chrome, the first
+/// load, fetching the inputs): twelve fit the action's budget, 120 s
+/// (tools/agents/budget.json). Measured 2026-11-30: twelve with 2 s of
+/// warm-up and 4 s timed took 128 s, of which 76 s timing and 40 s
+/// completing pictures; twenty took 158 s. A larger question is several
+/// calls, and the others' questions run between them.
 pub const MOST_TIMINGS: usize = 12;
 
 /// Whether a `time` asks no more than `MOST_TIMINGS` of the Mac.

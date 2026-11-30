@@ -126,6 +126,12 @@ pub trait Backend: Send + Sync + 'static {
     fn rent<'a>(&'a self, settings: &'a Settings) -> BoxFuture<'a, Result<Box<dyn Lease>, String>>;
     /// The keeper is done with the pool: stop what serves it here.
     fn release(&self) {}
+    /// What the pool is doing while it has no worker up, for `status`, if
+    /// the backend can say better than the last call did (the Mac: whether
+    /// its worker is connected now).
+    fn idle(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A rented worker.
@@ -531,6 +537,10 @@ impl Pool {
             let Ok(mut state) = self.state.try_lock() else { continue };
             if let State::Up { lease, .. } = &*state {
                 self.set_phase(format!("up: {}, up {}", lease.describe(), minutes(lease.since().elapsed())));
+            } else if let Some(now) = self.backend.idle() {
+                // Not the last call's failure when the backend can say
+                // what is so now.
+                self.set_phase(now);
             }
             if let State::Up { lease, .. } = &mut *state
                 && lease.goes_away()

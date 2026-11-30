@@ -408,13 +408,40 @@ struct Survey {
     /// and a second more for one that made pipelines again, which the
     /// browser compiles as they are first drawn with.
     settling: f64,
+    /// Each frame given to the GPU while a step was timed, by the number
+    /// the renderer gave it, with the step's name: its GPU time, which
+    /// arrives seconds later at a frame a second, is that step's. Until
+    /// 2026-11-30 a time was labelled with the step drawn when it
+    /// arrived, and at a heavy view each step had its neighbour's.
+    submitted: std::collections::BTreeMap<u64, &'static str>,
+    /// The GPU times of the step being timed that have arrived.
+    arrived: u32,
+    /// Before the first step: the plain picture's last frame times, ms,
+    /// to start when they are steady; and when the picture was first
+    /// complete, ms.
+    steady: std::collections::VecDeque<f64>,
+    complete_at: Option<f64>,
 }
+
+/// Frames of a step whose GPU times must have arrived before the next
+/// step is drawn: a step at a view of a second a frame is held so long.
+const SURVEY_FRAMES: u32 = 3;
 
 impl Survey {
     /// The step being timed now, if one is.
     fn timing(&self) -> Option<&'static str> {
         let (step, since) = self.step?;
         (!self.done && self.now - since >= self.settling).then(|| SURVEY[self.order[step]].0)
+    }
+
+    /// Whether the plain picture's frame time is steady: its last five
+    /// within 3% of each other, or half a millisecond (a frame of 1.5 ms
+    /// on the GPU worker jitters by more than 3%); or, so that a survey
+    /// always starts, ten seconds after the picture was complete.
+    fn is_steady(&self, complete_for: f64) -> bool {
+        let lo = self.steady.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hi = self.steady.iter().cloned().fold(0.0, f64::max);
+        (self.steady.len() >= 5 && hi - lo <= (lo * 0.03).max(0.5)) || complete_for > 10_000.0
     }
 }
 
@@ -426,9 +453,12 @@ fn survey(app: &mut App, now: f64) {
     if survey.done || !app.completed {
         return;
     }
+    let complete_for = now - *survey.complete_at.get_or_insert(now);
     let next = match survey.step {
-        None => Some(0),
-        Some((step, since)) if now - since >= survey.settling + survey.span => Some(step + 1),
+        // The first step once the plain picture's time is steady.
+        None if survey.is_steady(complete_for) => Some(0),
+        None => None,
+        Some((step, since)) if now - since >= survey.settling + survey.span && survey.arrived >= SURVEY_FRAMES => Some(step + 1),
         _ => None,
     };
     let Some(step) = next else { return };
@@ -459,6 +489,7 @@ fn survey(app: &mut App, now: f64) {
     app.renderer.set_scale(settings.scale.unwrap_or(1.0));
     // Timed from when it is set, after anything it remade.
     survey.step = Some((step, clock(&app.window)));
+    survey.arrived = 0;
     if let Some(word) = word {
         word.set_text_content(Some(&format!("telemetry · survey {} of {}: {name}", step + 1, survey.order.len())));
     }
@@ -997,6 +1028,9 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
         }
         let probe_view = (view.camera_pos, view.camera_rot, view.fov_y, view.sun.direction, view.moon.direction, app.exposure.ev100);
+        // The number the renderer gives this frame: a survey's GPU times
+        // arrive later by it.
+        let number = app.renderer.frame();
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
@@ -1021,9 +1055,32 @@ fn frame(app: &mut App, now: f64) -> bool {
                 sender.first_frame = true;
                 beacon::ended("first frame", "");
             }
-            let passes: Vec<(&str, f64)> = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
-            sender.tally.frame(now, &drawn, stats.gpu_ms().map(|ms| (passes.as_slice(), ms)));
-            sender.tally.label(app.survey.as_ref().and_then(Survey::timing));
+            if let Some(survey) = app.survey.as_mut().filter(|s| !s.done) {
+                // A survey's GPU times by frame, each that of the step that
+                // drew it (`Survey::submitted`).
+                if let Some(timing) = survey.timing() {
+                    survey.submitted.insert(number, timing);
+                }
+                sender.tally.frame(now, &drawn, None);
+                for (frame, ms, passes) in app.renderer.take_gpu_frame_times() {
+                    let label = survey.submitted.remove(&frame);
+                    if survey.step.is_none() && app.completed {
+                        survey.steady.push_back(ms);
+                        while survey.steady.len() > 5 {
+                            survey.steady.pop_front();
+                        }
+                    }
+                    if label.is_some() && label == survey.timing() {
+                        survey.arrived += 1;
+                    }
+                    sender.tally.gpu_time(&passes, ms);
+                    sender.tally.label(label);
+                }
+            } else {
+                let passes: Vec<(&str, f64)> = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
+                sender.tally.frame(now, &drawn, stats.gpu_ms().map(|ms| (passes.as_slice(), ms)));
+                sender.tally.label(app.survey.as_ref().and_then(Survey::timing));
+            }
             sender.drawn = (stats.triangles(), stats.draw_calls(), stats.memory_bytes());
             let camera = sim::geodesy::from_ecef(view.camera_pos);
             sender.camera = [camera.lat.to_degrees(), camera.lon.to_degrees(), camera.height];
@@ -2251,6 +2308,10 @@ async fn run() -> Result<(), JsValue> {
     if start.tuning != render::Tuning::default() {
         renderer.set_tuning(start.tuning).map_err(error)?;
     }
+    if start.survey.is_some() && start.telemetry {
+        // A survey takes every frame's GPU time, by frame.
+        renderer.keep_gpu_frame_times();
+    }
     if let Some(scale) = start.scale {
         renderer.set_scale(scale);
     }
@@ -2361,7 +2422,19 @@ async fn run() -> Result<(), JsValue> {
         scaler: (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default),
         survey: start.survey.filter(|_| start.telemetry).map(|(settle, span, _)| {
             let (k, n) = start.survey_part;
-            Survey { order: (0..SURVEY.len()).filter(|i| i % n == k - 1).collect(), step: None, done: false, now: 0.0, settle, span, settling: settle }
+            Survey {
+                order: (0..SURVEY.len()).filter(|i| i % n == k - 1).collect(),
+                step: None,
+                done: false,
+                now: 0.0,
+                settle,
+                span,
+                settling: settle,
+                submitted: Default::default(),
+                arrived: 0,
+                steady: Default::default(),
+                complete_at: None,
+            }
         }),
         given: 0.0,
         finished: 0,

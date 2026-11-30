@@ -52,6 +52,11 @@ pub const PRESENT: Duration = Duration::from_secs(12);
 const GRACE: Duration = Duration::from_secs(8);
 const GRACE_AFTER_START: Duration = Duration::from_secs(30);
 
+/// How long a call waits for the keeper before this one to let go of the
+/// Mac: as long as a Mac action may run (gallery/scoreboard_mac_test.rs,
+/// ACTION_LIMIT, 540 s), and a minute more.
+const HANDOVER: Duration = Duration::from_secs(600);
+
 const CONNECT_WORKER: &str = "/com.github.trace_machina.nativelink.remote_execution.WorkerApi/ConnectWorker";
 
 /// The Linux NativeLink that runs the pool's store and scheduler here:
@@ -109,6 +114,9 @@ pub struct MacBackend {
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     released: AtomicBool,
     started: Instant,
+    /// Set while a keeper before this one holds the Mac's ports, finishing
+    /// its Mac action: the Mac comes to this keeper when it is done.
+    handing_over: AtomicBool,
 }
 
 impl MacBackend {
@@ -119,6 +127,7 @@ impl MacBackend {
             tasks: Mutex::new(Vec::new()),
             released: AtomicBool::new(false),
             started: Instant::now(),
+            handing_over: AtomicBool::new(false),
         })
     }
 
@@ -150,6 +159,7 @@ impl MacBackend {
             match TcpListener::bind(("127.0.0.1", self.config.mac_worker_port)).await {
                 Ok(listener) => break listener,
                 Err(e) => {
+                    self.handing_over.store(true, Ordering::SeqCst);
                     if !said {
                         crate::log(&format!(
                             "mac: 127.0.0.1:{} is taken ({e}), by a keeper finishing its Mac actions: waiting for it",
@@ -161,6 +171,7 @@ impl MacBackend {
                 }
             }
         };
+        self.handing_over.store(false, Ordering::SeqCst);
         let relaying = tokio::spawn(relay_worker(relay, self.config.mac_scheduler_port, self.presence.clone()));
         self.tasks.lock().expect("not poisoned").push(relaying);
         loop {
@@ -197,13 +208,37 @@ impl Backend for MacBackend {
             let began = Instant::now();
             let grace = if self.started.elapsed() < GRACE_AFTER_START { GRACE } else { Duration::ZERO };
             while !(self.presence.connected() && self.presence.serving.load(Ordering::SeqCst)) {
-                if began.elapsed() >= grace || self.released.load(Ordering::SeqCst) {
+                // A keeper before this one finishing its Mac action holds
+                // the Mac's ports: the call waits for the Mac to come
+                // here, as long as an action may run, rather than fail
+                // and blame the Mac (2026-11-30: three minutes of calls
+                // failed so at the switch to generation 8).
+                let handing_over = self.handing_over.load(Ordering::SeqCst);
+                if handing_over && began.elapsed() >= HANDOVER {
+                    return Err(format!(
+                        "flightsim keeper: the keeper before this one still holds the Mac after {} s, finishing its Mac action \
+                         (its port 127.0.0.1:{} is taken): the Mac comes to this keeper when it is done; ask again then",
+                        HANDOVER.as_secs(),
+                        self.config.mac_worker_port
+                    ));
+                }
+                if !handing_over && (began.elapsed() >= grace || self.released.load(Ordering::SeqCst)) {
                     return Err(not_connected(&self.presence));
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
             Ok(Box::new(MacLease { presence: self.presence.clone(), port: self.config.mac_cas_port, since: Instant::now() })
                 as Box<dyn Lease>)
+        })
+    }
+
+    fn idle(&self) -> Option<String> {
+        Some(if self.handing_over.load(Ordering::SeqCst) {
+            "waiting for the keeper before this one to finish its Mac action and let go of the Mac".into()
+        } else if self.presence.connected() {
+            format!("the Mac's worker is connected ({}), waiting for a call", self.presence.last())
+        } else {
+            format!("the Mac's worker is not connected ({})", self.presence.last())
         })
     }
 
@@ -490,7 +525,12 @@ mod tests {
             released: AtomicBool::new(false),
             // Long started: no grace.
             started: Instant::now() - GRACE_AFTER_START,
+            handing_over: AtomicBool::new(false),
         };
+        assert_eq!(backend.idle().as_deref(), Some("the Mac's worker is not connected (not heard from since the keeper started)"));
+        backend.handing_over.store(true, Ordering::SeqCst);
+        assert!(backend.idle().expect("said").contains("keeper before this one"));
+        backend.handing_over.store(false, Ordering::SeqCst);
         let began = Instant::now();
         let Err(why) = backend.rent(&settings).await else { panic!("the Mac is not there") };
         assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
