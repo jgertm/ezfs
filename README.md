@@ -6503,7 +6503,16 @@ tiles first in its run, in a draw of their own before the terrain, so
 that the ground under them is not shaded (`Draw::Buildings`; a part's
 cover of a pixel, widened or fading, is which of its samples it
 covers, alpha to coverage, there being nothing behind yet to blend
-over). The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
+over). A draw that says which samples it covers keeps a tiled GPU from
+leaving unshaded what it hides, so the buildings that cover every pixel
+they are drawn over this frame are drawn first in a draw without
+(`Draw::BuildingsOpaque`): a tile's triangles are kept the thickest
+buildings' first, in bands of how thin their thinnest is, and each
+frame a tile's opaque share is the bands no building of which is
+thinner than a pixel at the tile's farthest, nor has begun to fade there
+(`Renderer::opaque_buildings`). The same picture, 4 to 7 ms less of a
+frame in the hybrid scene on the user's Mac at user-4, user-2,
+downtown-low and mount-diablo. The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
 the terrain and the roads are made over: its 144 level-10 blocks, 116
 of them with buildings, 3,722,538 buildings.
 

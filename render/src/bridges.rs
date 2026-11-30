@@ -215,6 +215,57 @@ pub(crate) struct Held {
     pub tallest: f32,
     pub casts: bool,
     pub buildings: bool,
+    /// A tile of buildings' triangles, the thickest buildings' first,
+    /// in bands (`bands`): what says how many of them are drawn opaque
+    /// (`gpu::Renderer::opaque_buildings`). None for decks.
+    pub bands: Vec<Band>,
+    /// The highest of it along up at its middle, m from `origin`.
+    pub high: f32,
+}
+
+/// The first `indices` of a tile of buildings' triangles: those of the
+/// buildings no part of which is less than `thinnest` across, m, as half
+/// its plan's extents and half its height measure it (what the vertex
+/// shader widens a thing thinner than a pixel by, `widened` in
+/// parts.wgsl), and the least pixel, m, at which any of them begins to
+/// fade (`landmark_fade`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Band {
+    pub indices: u32,
+    pub thinnest: f32,
+    pub fade_start: f32,
+}
+
+/// The half thicknesses, m, the bands of a tile of buildings begin at.
+const BANDS: [f32; 7] = [8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.0];
+
+/// A tile of buildings' indices sorted by how thick the building of each
+/// triangle is, the thickest first, and its bands (`Band`). `vertices`
+/// are as uploaded, their parts counted from `first_part`; `indices`
+/// count from `first_vertex`.
+pub fn bands(vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &[Part], first_part: u32, first_vertex: u32) -> (Vec<u32>, Vec<Band>) {
+    let thickness = |v: &crate::landmark::Vertex| {
+        let right = glam::Vec3::from_array(v.reach_right).length();
+        let up = glam::Vec3::from_array(v.reach_up).length();
+        if right == 0.0 && up == 0.0 { f32::INFINITY } else { right.min(up).min(v.place[2]) }
+    };
+    let part_of_vertex = |v: &crate::landmark::Vertex| ((v.material >> 8) - first_part) as usize;
+    let mut thinnest = vec![f32::INFINITY; parts.len()];
+    for v in vertices {
+        if let Some(t) = thinnest.get_mut(part_of_vertex(v)) {
+            *t = t.min(thickness(v));
+        }
+    }
+    let part_of = |i: u32| part_of_vertex(&vertices[(i - first_vertex) as usize]);
+    let mut triangles: Vec<[u32; 3]> = indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    triangles.sort_by(|a, b| thinnest[part_of(b[0])].total_cmp(&thinnest[part_of(a[0])]));
+    let mut bands = Vec::new();
+    for at_least in BANDS {
+        let count = triangles.iter().take_while(|t| thinnest[part_of(t[0])] >= at_least).count();
+        let fade_start = triangles[..count].iter().map(|t| parts[part_of(t[0])].fade[0]).fold(f32::INFINITY, f32::min);
+        bands.push(Band { indices: 3 * count as u32, thinnest: at_least, fade_start });
+    }
+    (triangles.concat(), bands)
 }
 
 /// The cascades of the shadow maps the bridges cast into: the three
@@ -244,6 +295,27 @@ pub(crate) struct Run {
     /// where in `buffer` the buildings' begin, indices (`gpu::pack`).
     pub decks: usize,
     pub split: u32,
+}
+
+/// The buildings drawn, as the scene draws them: every tile's opaque
+/// triangles, then the rest (`gpu::Renderer::split_buildings`).
+pub(crate) struct Split {
+    pub buffer: wgpu::Buffer,
+    pub opaque: u32,
+    pub count: u32,
+    /// Each tile in it, and how many of its indices are opaque.
+    pub tiles: Vec<(u64, u32)>,
+}
+
+impl Split {
+    pub fn new(device: &wgpu::Device) -> Split {
+        Split {
+            buffer: device.create_buffer(&wgpu::BufferDescriptor { label: Some("buildings drawn"), size: 4096, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+            opaque: 0,
+            count: 0,
+            tiles: Vec::new(),
+        }
+    }
 }
 
 impl Run {
@@ -281,6 +353,8 @@ pub(crate) struct Bridges {
     pub tiles: wgpu::Buffer,
     /// The tiles drawn, their indices copied together.
     pub drawn: Run,
+    /// The buildings drawn, as the scene draws them (`Split`).
+    pub split: Split,
     /// With tiles out of sight that cast shadows into it, those drawn and
     /// those together, for the shadow maps; none without (`drawn` then
     /// serves).

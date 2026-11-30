@@ -373,7 +373,7 @@ impl Tuning {
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
             Draw::TerrainDepth => self.no_terrain || !self.prepass,
-            Draw::Buildings => self.no_buildings || (self.hybrid && self.solid_buildings),
+            Draw::Buildings | Draw::BuildingsOpaque => self.no_buildings || (self.hybrid && self.solid_buildings),
             Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
@@ -940,6 +940,12 @@ enum Draw {
     /// which of the pixel's samples it covers (alpha to coverage), not a
     /// blend over what is behind, which is not drawn yet.
     Buildings,
+    /// The tiles of buildings that cover all of every pixel they are
+    /// drawn over this frame, none of them fading or thinner than a
+    /// pixel (`Renderer::opaque_buildings`): the same, drawn first, with
+    /// no samples to cover and so nothing to keep a tiled GPU from
+    /// leaving what they hide unshaded.
+    BuildingsOpaque,
     /// The same, in the hybrid scene's solid pass, with one sample a
     /// pixel, laid over the ground by their cover (`Tuning::solid_buildings`).
     BuildingsSolid,
@@ -972,7 +978,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 43] = [
+const DRAWS: [Draw; 44] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -998,6 +1004,7 @@ const DRAWS: [Draw; 43] = [
     Draw::Sky,
     Draw::Landmark,
     Draw::Buildings,
+    Draw::BuildingsOpaque,
     Draw::BuildingsSolid,
     Draw::Bridges,
     Draw::Lights,
@@ -1051,6 +1058,7 @@ impl Draw {
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
             Draw::Buildings => "buildings",
+            Draw::BuildingsOpaque => "buildings opaque",
             Draw::BuildingsSolid => "buildings solid",
             Draw::Bridges => "bridges",
             Draw::Lights => "lights",
@@ -1096,7 +1104,7 @@ impl Draw {
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1126,6 +1134,7 @@ impl Draw {
                 | Draw::Sky
                 | Draw::Landmark
                 | Draw::Buildings
+                | Draw::BuildingsOpaque
                 | Draw::BuildingsSolid
                 | Draw::Bridges
                 | Draw::Lights
@@ -1164,7 +1173,7 @@ impl Draw {
             Draw::Bridges => &["BATCH", "DECK_PAINT"],
             Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
-            Draw::BuildingsSolid => &["BATCH"],
+            Draw::BuildingsSolid | Draw::BuildingsOpaque => &["BATCH"],
             Draw::Shore => &["SHORE"],
             Draw::DepthPrime => &["PRIME"],
             Draw::Edges => &["EDGES"],
@@ -1338,7 +1347,7 @@ const PASSES: [Pass; 33] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::Buildings, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1361,7 +1370,7 @@ const PASSES: [Pass; 33] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::DepthPrime, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges, Draw::Lights],
+        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges, Draw::Lights],
         when: When::Always,
         layer: None,
     },
@@ -1968,7 +1977,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
-        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
@@ -2308,7 +2317,7 @@ fn pipelines(
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -2458,7 +2467,7 @@ fn pipelines(
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
-            Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -2467,7 +2476,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -3913,6 +3922,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
     let bind_group = bridges_bind_group(device, layout, &parts, &lines, &tiles);
     crate::bridges::Bridges {
         drawn: crate::bridges::Run::new(device),
+        split: crate::bridges::Split::new(device),
         casting: None,
         vertices,
         indices,
@@ -5326,6 +5336,13 @@ impl Renderer {
             (l.min(p), h.max(p))
         });
         let (centre, radius) = if vertices.is_empty() { (glam::Vec3::ZERO, 0.0) } else { ((low + high) / 2.0, (high - low).length() / 2.0) };
+        // The least half of anything in it a pixel may be wider than,
+        // across its cross-section or along it, and the least pixel any
+        // part of it begins to fade at (`Held::thinnest`, `fade_start`).
+        let (indices, bands) = if buildings { crate::bridges::bands(&vertices, &indices, parts, starts[PARTS], starts[VERTICES]) } else { (indices, Vec::new()) };
+        // How high its highest point is, along up at its middle.
+        let up = (origin + centre.as_dvec3()).normalize();
+        let high = vertices.iter().map(|v| glam::Vec3::from_array(v.position).as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
         let mut lines = Vec::new();
         let parts: Vec<crate::bridges::PartUniform> = parts
             .iter()
@@ -5365,6 +5382,8 @@ impl Renderer {
                 tallest,
                 casts,
                 buildings,
+                bands,
+                high,
             },
         );
     }
@@ -5387,6 +5406,9 @@ impl Renderer {
                 if run.keys.contains(&key) {
                     run.clear();
                 }
+            }
+            if b.split.tiles.iter().any(|(k, _)| *k == key) {
+                b.split.tiles.clear();
             }
         }
     }
@@ -5423,7 +5445,8 @@ impl Renderer {
 
     /// Where the tiles drawn are from the camera, and, if that set has
     /// changed, their indices copied together.
-    fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3) {
+    fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -5441,7 +5464,88 @@ impl Renderer {
             let run = b.casting.get_or_insert_with(|| crate::bridges::Run::new(&self.device));
             Self::pack(&self.device, &self.queue, &b.held, &b.indices, run, all, camera);
         }
-        Self::pack(&self.device, &self.queue, &b.held, &b.indices, &mut b.drawn, keys, camera);
+        Self::pack(&self.device, &self.queue, &b.held, &b.indices, &mut b.drawn, keys.clone(), camera);
+        Self::split_buildings(&self.device, &self.queue, b, &keys, &opaque, camera);
+    }
+
+    /// The buildings drawn this frame, as the scene draws them: first
+    /// every tile's buildings drawn opaque (`opaque_buildings`), then the
+    /// rest, each the nearest tile first, into a buffer of their own
+    /// (`Bridges::split`), made again when what is opaque changes. The
+    /// shadows' casters draw the tiles whole, from `Bridges::drawn`.
+    fn split_buildings(device: &wgpu::Device, queue: &wgpu::Queue, b: &mut crate::bridges::Bridges, keys: &[u64], opaque: &HashMap<u64, u32>, camera: glam::DVec3) {
+        use crate::bridges::{INDICES, SLOT_BYTES};
+        let mut tiles: Vec<(u64, u32)> = keys.iter().filter(|k| b.held[*k].buildings).map(|k| (*k, opaque.get(k).copied().unwrap_or(0))).collect();
+        let gap = |key: &u64| {
+            let h = &b.held[key];
+            ((h.origin + h.centre.as_dvec3() - camera).length() - h.radius as f64).max(0.0)
+        };
+        tiles.sort_by(|x, y| gap(&x.0).total_cmp(&gap(&y.0)));
+        let mut same = tiles.clone();
+        same.sort_unstable();
+        if same == b.split.tiles {
+            return;
+        }
+        let total: u32 = tiles.iter().map(|(k, _)| b.held[k].indices.1).sum();
+        if (total as u64 * 4) > b.split.buffer.size() {
+            destroy(&b.split.buffer);
+            b.split.buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("buildings drawn"),
+                size: (total as u64 * 5).next_multiple_of(65536),
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut at = 0u64;
+        let mut copy = |from: u32, count: u32, at: &mut u64| {
+            if count > 0 {
+                let bytes = count as u64 * SLOT_BYTES[INDICES];
+                encoder.copy_buffer_to_buffer(&b.indices, from as u64 * SLOT_BYTES[INDICES], &b.split.buffer, *at, bytes);
+                *at += bytes;
+            }
+        };
+        for (key, prefix) in &tiles {
+            copy(b.held[key].indices.0, *prefix, &mut at);
+        }
+        b.split.opaque = (at / SLOT_BYTES[INDICES]) as u32;
+        for (key, prefix) in &tiles {
+            let (start, count) = b.held[key].indices;
+            copy(start + prefix, count - prefix, &mut at);
+        }
+        queue.submit([encoder.finish()]);
+        b.split.count = total;
+        b.split.tiles = same;
+    }
+
+    /// The tiles of buildings among `keys` that cover the whole of every
+    /// pixel they are drawn over this frame: at their farthest from the
+    /// camera, where a pixel is `pixel` radians, none of their parts is
+    /// thinner than a pixel, which the vertex shader would widen and draw
+    /// fainter (`widened`, parts.wgsl: a building's half plan and half
+    /// height, `Held::thinnest`), and none has begun to fade, by the
+    /// pixel's size on the ground as the shader takes it, for a line of
+    /// sight as shallow as any to the tile can be (`landmark_fade`).
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32) -> HashMap<u64, u32> {
+        keys.iter()
+            .filter_map(|&key| {
+                let h = held.get(&key).filter(|h| h.buildings)?;
+                let middle = h.origin + h.centre.as_dvec3();
+                let far = (middle - camera).length() + h.radius as f64;
+                let across = (far * pixel as f64) as f32;
+                // How steeply any of the tile is seen at least: the
+                // camera's height over its highest, over the farthest it
+                // is; as shallow as the shader lets it be.
+                let up = middle.normalize();
+                let over = ((camera - h.origin).dot(up) - h.high as f64).max(0.0);
+                let level = ((over / far) as f32).max(0.01);
+                let on_ground = across / level.sqrt();
+                // The most of its triangles, the thickest buildings'
+                // first, that are drawn whole.
+                let prefix = h.bands.iter().filter(|band| across <= 2.0 * band.thinnest && on_ground <= band.fade_start).map(|band| band.indices).max()?;
+                (prefix > 0).then_some((key, prefix))
+            })
+            .collect()
     }
 
     /// Copies the indices of the tiles `keys` together into `run`, the
@@ -5661,7 +5765,9 @@ impl Renderer {
         self.bind_roads(&view.terrain);
         self.prepare_shores(&view.terrain);
         self.bind_pavement_roads(&view.pavement);
-        self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos);
+        // A pixel's angle, as the shaders have it (`frame_uniform`).
+        let pixel = 2.0 * (view.fov_y / 2.0).tan() / self.picture.1 as f32;
+        self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos, pixel);
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
@@ -6184,7 +6290,9 @@ impl Renderer {
             Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
             Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
-            Draw::Buildings | Draw::BuildingsSolid => self.draw_bridges(pass, true),
+            Draw::Buildings => self.draw_buildings(pass, false),
+            Draw::BuildingsOpaque => self.draw_buildings(pass, true),
+            Draw::BuildingsSolid => self.draw_bridges(pass, true),
             Draw::Bridges => self.draw_bridges(pass, false),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
@@ -6558,6 +6666,22 @@ impl Renderer {
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
         pass.set_index_buffer(b.drawn.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        let triangles = range.len() as u64 / 3;
+        pass.draw_indexed(range, 0, 0..1);
+        Drawn { draw_calls: 1, triangles }
+    }
+
+    /// The tiles of buildings drawn opaque this frame, or the rest
+    /// (`Renderer::opaque_buildings`, `Run::opaque`).
+    fn draw_buildings(&self, pass: &mut wgpu::RenderPass, opaque: bool) -> Drawn {
+        let b = &self.bridges;
+        let range = if opaque { 0..b.split.opaque } else { b.split.opaque..b.split.count };
+        if range.is_empty() {
+            return Drawn::default();
+        }
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
         let triangles = range.len() as u64 / 3;
         pass.draw_indexed(range, 0, 0..1);
         Drawn { draw_calls: 1, triangles }
