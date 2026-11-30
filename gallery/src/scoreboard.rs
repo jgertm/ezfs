@@ -52,7 +52,15 @@ impl Row {
 
     /// Whether it holds a frame rate: the frame's 95th percentile within it.
     pub fn holds(&self, ms: f64) -> bool {
-        self.frame_p95_ms <= ms
+        self.valid() && self.frame_p95_ms <= ms
+    }
+
+    /// Whether the frames were drawn: a frame cannot take less than half
+    /// the GPU's time for it. A page that panicked (2026-11-30: the
+    /// bridges' buffer past WebGPU's 256 MiB) goes on answering, drawing
+    /// nothing, with the last GPU times it had.
+    pub fn valid(&self) -> bool {
+        self.gpu_median_ms.is_none_or(|gpu| self.frame_ms >= gpu / 2.0)
     }
 }
 
@@ -88,6 +96,10 @@ pub fn table(board: &Board, before: Option<&Board>) -> String {
     );
     for row in &board.rows {
         let was = before.and_then(|b| b.rows.iter().find(|r| r.view == row.view));
+        if !row.valid() {
+            out += &format!("{:<22} void: its frames took {:.1} ms against the GPU's {}: the page drew nothing (it had failed)\n", row.view, row.frame_ms, ms(row.gpu_median_ms));
+            continue;
+        }
         out += &format!(
             "{:<22} {:>8} {:>8} {:>8} {:>8.1} {:>6.1} {:>11} {:>6}  {}  {}{}\n",
             row.view,
@@ -107,7 +119,8 @@ pub fn table(board: &Board, before: Option<&Board>) -> String {
         );
     }
     let held = |ms| board.rows.iter().filter(|r| r.holds(ms)).count();
-    out += &format!("{} of {} views hold 60 a second, {} hold 30\n", held(SIXTY), board.rows.len(), held(THIRTY));
+    let valid = board.rows.iter().filter(|r| r.valid()).count();
+    out += &format!("{} of {valid} views hold 60 a second, {} hold 30\n", held(SIXTY), held(THIRTY));
     out
 }
 
@@ -159,6 +172,15 @@ mod tests {
             draws: 1,
             rounds: vec![],
         }
+    }
+
+    #[test]
+    fn a_view_whose_page_drew_nothing_is_void() {
+        let mut failed = row("golden-gate", 359.5, 5.1);
+        failed.frame_ms = 5.1;
+        assert!(!failed.valid() && !failed.holds(SIXTY));
+        let board = Board { measured: "a".into(), commit: "c".into(), build: "b".into(), headings: vec![], rows: vec![failed] };
+        assert!(table(&board, None).contains("golden-gate            void"), "{}", table(&board, None));
     }
 
     #[test]

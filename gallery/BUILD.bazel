@@ -200,7 +200,8 @@ browser_test(
 # The scoreboard: the views of scoreboard.json, as the user flies them,
 # at the user's canvas on the user's Mac (README, "The Mac worker"):
 # `bazelisk run //gallery:mac -- scoreboard`. Seven shards of three or
-# four views, each a few minutes on the Mac. Manual.
+# four views, and one for each view marked alone, each a few minutes on
+# the Mac. Manual.
 exports_files(
     ["scoreboard.json"],
     visibility = ["//web:__pkg__"],
@@ -214,7 +215,8 @@ browser_test(
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:bench)"},
     pool = "mac",
-    shard_count = 7,
+    # Seven of three or four views, and one for each view marked alone.
+    shard_count = 8,
     size = "large",
     deps = [
         ":gallery",

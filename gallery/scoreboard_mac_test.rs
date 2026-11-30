@@ -33,6 +33,24 @@ fn share<T: Clone>(views: &[T], shard: usize, shards: usize) -> Vec<T> {
     views[shard * views.len() / shards..(shard + 1) * views.len() / shards].to_vec()
 }
 
+/// This shard's views of the board: those marked `alone` a shard each,
+/// the last ones; the rest shared among the others in order.
+fn of_board(board: &Value, shard: usize, shards: usize) -> Vec<String> {
+    let scenes = board["scenes"].as_array().expect("scenes");
+    let name = |v: &Value| v["name"].as_str().expect("a name").to_string();
+    let alone: Vec<String> = scenes.iter().filter(|v| v["alone"] == true).map(name).collect();
+    let together: Vec<String> = scenes.iter().filter(|v| v["alone"] != true).map(name).collect();
+    let shared = shards - alone.len();
+    if shard < shared { share(&together, shard, shared) } else { alone.get(shard - shared).cloned().into_iter().collect() }
+}
+
+#[test]
+fn a_view_marked_alone_has_a_shard_of_its_own() {
+    let board: Value = serde_json::from_str(r#"{"scenes": [{"name": "a"}, {"name": "b", "alone": true}, {"name": "c"}, {"name": "d"}]}"#).unwrap();
+    let shards: Vec<Vec<String>> = (0..3).map(|k| of_board(&board, k, 3)).collect();
+    assert_eq!(shards, vec![vec!["a".to_string()], vec!["c".to_string(), "d".to_string()], vec!["b".to_string()]]);
+}
+
 #[test]
 fn shares_are_whole_and_apart() {
     let views: Vec<u32> = (0..25).collect();
@@ -51,12 +69,11 @@ fn times_its_share_of_the_scoreboard() {
     // The views from the board the test was built with, at the runfiles'
     // root as the server serves it.
     let board: Value = serde_json::from_str(&fs::read_to_string("gallery/scoreboard.json").expect("gallery/scoreboard.json")).expect("JSON");
-    let names: Vec<String> = board["scenes"].as_array().expect("scenes").iter().map(|v| v["name"].as_str().expect("a name").to_string()).collect();
     // `VIEWS` names the views to time, for `//gallery:mac -- time`; else
     // this shard's share of the board, `REPEAT` times each.
     let mine: Vec<String> = match env::var("VIEWS").ok().filter(|v| !v.is_empty()) {
         Some(views) => views.split(',').map(String::from).collect(),
-        None => share(&names, shard, shards),
+        None => of_board(&board, shard, shards),
     };
     let repeat: usize = setting("REPEAT", "1").parse().expect("REPEAT is a number");
     let started = std::time::Instant::now();
@@ -92,16 +109,28 @@ fn times_its_share_of_the_scoreboard() {
     // 5 minutes (on 2026-11-30 broken cumulus at the full canvas held a
     // page of the old kind for over 15) and the rest timed.
     let seconds = setting("SECONDS", "8");
-    let limit = Duration::from_secs(60 + 330 * (mine.len() * repeat) as u64);
+    // Each view also with each of these settings (`-- time --step`).
+    let steps = env::var("STEPS").unwrap_or_default();
+    let variants = 1 + env::var("STEPS").unwrap_or_default().split(';').filter(|s| !s.is_empty()).count();
+    let limit = Duration::from_secs(60 + 330 * (mine.len() * repeat * variants) as u64);
     let outcome = chrome
         .open(&format!(
-            "http://localhost:{}/bench?set=scoreboard&samepage&frames={frames}&seconds={seconds}&timeout=300&rounds={repeat}&scenes={}&sizes=screen&host={}",
+            "http://localhost:{}/bench?set=scoreboard&samepage&frames={frames}&seconds={seconds}&timeout=300&rounds={repeat}&scenes={}&steps={}&sizes=screen&host={}",
             server.port,
             mine.join(","),
+            escaped(&steps),
             escaped(&host)
         ))
         .and_then(|()| chrome.wait_for("document.body?.dataset.saved || document.body?.dataset.failed", limit));
     println!("lap: views {:.1} s", started.elapsed().as_secs_f64());
+    if let Err(e) = &outcome {
+        // A page that did not answer: given up with its Chrome at once,
+        // asked nothing more (each question would wait out its patience).
+        println!("the board's page did not finish: {e}");
+        drop(chrome);
+        browser::mac::say_measured();
+        panic!("views not timed: {}", mine.join(", "));
+    }
     if let Ok(laps) = chrome.evaluate("document.body?.dataset.laps") {
         for lap in serde_json::from_str::<Vec<Value>>(laps.as_str().unwrap_or("[]")).unwrap_or_default() {
             println!(

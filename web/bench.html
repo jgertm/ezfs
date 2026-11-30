@@ -28,6 +28,10 @@
                           loaded (window.flightsimScene), as the gallery does,
                           rather than loading the page again: the pipelines
                           and the terrain loaded stay
+    steps=a;b             each scene also with each of these settings after
+                          its own (`pavement=off;terrain=off`), named
+                          `<scene> <step>`: what a part of the frame costs,
+                          as the survey's steps say (SURVEY in app/src/lib.rs)
     set=scoreboard        the views of gallery/scoreboard.json, as the user
                           flies them, rather than the gallery's scenes
     sizes=picture,screen  the gallery's picture size, the window's, or both
@@ -110,6 +114,7 @@
   const frames = Number(params.get("frames") ?? 300);
   const seconds = params.has("seconds") ? Number(params.get("seconds")) : Infinity;
   const samePage = params.has("samepage");
+  const steps = params.get("steps")?.split(";").filter(Boolean) ?? [];
   const wanted = params.get("scenes")?.split(",");
   // The gallery's scenes, or a named set of views beside them: only a
   // name, served from /gallery/.
@@ -456,7 +461,10 @@
 
   async function run() {
     const gallery = await (await fetch(`/gallery/${set}.json`)).json();
-    const scenes = gallery.scenes.filter((scene) => !wanted || wanted.includes(scene.name));
+    const scenes = gallery.scenes.filter((scene) => !wanted || wanted.includes(scene.name)).flatMap((scene) => [
+      scene,
+      ...steps.map((step) => ({ ...scene, name: `${scene.name} ${step}`, title: `${scene.title}, ${step}`, query: `${scene.query}&${step}` })),
+    ]);
     const adapter = await adapterInfo();
     const browser = await browserName();
     document.getElementById("device").textContent =

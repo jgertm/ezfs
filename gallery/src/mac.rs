@@ -70,6 +70,11 @@ enum What {
         /// Seconds to time each view once warm.
         #[arg(long, default_value_t = 4)]
         seconds: u32,
+        /// Settings to time each view with as well, one each, as the
+        /// survey's steps are (`--step pavement=off --step terrain=off`):
+        /// what that part of the frame costs there.
+        #[arg(long = "step")]
+        steps: Vec<String>,
     },
     /// /bench's scenes, at the user's canvas and at 1512 by 862.
     Bench {
@@ -156,10 +161,13 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
     }
-    if let What::Time { views, repeat, seconds } = &cli.what {
+    if let What::Time { views, repeat, seconds, steps } = &cli.what {
         args.push(format!("--test_env=VIEWS={}", views.join(",")));
         args.push(format!("--test_env=REPEAT={repeat}"));
         args.push(format!("--test_env=SECONDS={seconds}"));
+        if !steps.is_empty() {
+            args.push(format!("--test_env=STEPS={}", steps.join(";")));
+        }
     }
     if cli.anyway {
         args.push(format!("--test_env={}=1", browser::mac::ANYWAY));
@@ -399,7 +407,10 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
             }
             None => ("none kept".into(), "-".into(), "-"),
         };
-        println!("{view:<22} {mean:>9.1} {:>9} {fps:>7.1}  {main_text:>14} {change:>8}  {outside}", format!("±{noise:.1}"));
+        // A step beside its view's plain picture: what that part costs.
+        let part = view.split_once(' ').and_then(|(plain, _)| runs.iter().find(|row| row.view == plain)?.gpu_median_ms);
+        let part = part.map_or(String::new(), |plain| format!("   {:+.1} ms against the plain view", mean - plain));
+        println!("{view:<22} {mean:>9.1} {:>9} {fps:>7.1}  {main_text:>14} {change:>8}  {outside}{part}", format!("±{noise:.1}"));
         rows.push(row.clone());
     }
     let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings: vec![], rows };
@@ -457,8 +468,10 @@ fn main() -> io::Result<()> {
     if matches!(cli.what, What::Scoreboard) {
         return board(&workspace, package, test, began, &checkout, status.success());
     }
-    if let What::Time { views, .. } = &cli.what {
-        return timed(&workspace, package, test, began, &checkout, views, status.success());
+    if let What::Time { views, steps, .. } = &cli.what {
+        // Each view, then each of its steps, as /bench names them.
+        let named: Vec<String> = views.iter().flat_map(|view| std::iter::once(view.clone()).chain(steps.iter().map(move |step| format!("{view} {step}")))).collect();
+        return timed(&workspace, package, test, began, &checkout, &named, status.success());
     }
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let telemetry = telemetry()?;
