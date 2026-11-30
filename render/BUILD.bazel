@@ -96,6 +96,27 @@ rust_binary(
 # render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
 # a compute pass in the pinned headless Chrome, on the renderer of
 # --//gallery:renderer.
+# The land's lights seen as points (roads.wgsl's `land_octave`) as a
+# compute pass draws them on the renderer of --//gallery:renderer: their
+# mean and spread at places all over the earth, from two origins.
+browser_test(
+    name = "land_points_wgsl_test",
+    srcs = ["tests/land_points_wgsl.rs"],
+    compile_data = [":shaders"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        ":render",
+        "//browser",
+        "//gallery",
+        "//geodesy",
+        "//noise",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
 browser_test(
     name = "waves_wgsl_test",
     srcs = ["tests/waves_wgsl.rs"],

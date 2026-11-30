@@ -3316,6 +3316,18 @@ hidden in the code: the module named says the same.
   crate's. It is right around one airport. Moving it to the crate
   changes every picture of the ground, so it waits for the ground's
   next change of look.
+- **The land's lights seen as points** (`land_octave` in
+  `render/shaders/roads.wgsl`) lose light where the vertical lies
+  between two axes of the noise's lattice, as at 45 N on the prime
+  meridian, seen where a cell is about two pixels across: the 27 cells
+  about the point reach along the level plane as little as 0.7 of a
+  cell one way, and the tails of the lights' blur beyond it are not
+  drawn. There the points average 0.91 of the land's light; elsewhere
+  `//render:land_points_wgsl_test` holds them to it within its
+  sampling. Fixing it takes more cells a fragment, or a lattice laid
+  on the ground; one laid on the faces of a cube about the earth, as
+  bright and as strewn, cost the M1 as much as this one does
+  (`t3/land-faces-lattice`, 2026-11-30).
 - **Aerodynamics** (`sim/src/aero.rs`, `section.rs`, `vortex.rs`):
   - Sections are subsonic: lift and moment get the Prandtl-Glauert
     factor up to a critical Mach number and no more beyond. Sound to
