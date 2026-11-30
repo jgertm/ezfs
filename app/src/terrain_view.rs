@@ -232,7 +232,8 @@ fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant, finer_g
     }
     let scale = view.pixels_per_metre(&sphere);
     let coarsest = |fits: &dyn Fn(usize) -> bool| (0..STRIDES.len()).rev().find(|&n| fits(n)).map_or(1, |n| STRIDES[n]);
-    let by_spacing = coarsest(&|n| spacing(id) * STRIDES[n] as f64 * scale <= SHARP_ENOUGH);
+    let seen = scale * obliquity(view, quadrant.centre, quadrant.radius);
+    let by_spacing = coarsest(&|n| spacing(id) * STRIDES[n] as f64 * seen <= SHARP_ENOUGH);
     let by_shape = coarsest(&|n| quadrant.errors[n] as f64 * scale <= FLAT_ENOUGH);
     // A quarter of finer ground under a set's leaf (`tiler fine`) that
     // adds nothing a pixel can show to the leaf is drawn on the leaf's
@@ -243,8 +244,36 @@ fn stride(view: &scene::View, id: TileId, n: usize, quadrant: &Quadrant, finer_g
 }
 
 /// Samples closer together on screen than this, in pixels, are detail
-/// enough; a tile coarser than that is replaced by its children.
+/// enough; a tile coarser than that is replaced by its children. Within
+/// a tile, a quarter is drawn at a stride whose vertices are that far
+/// apart as the square they make is seen: a square of ground seen
+/// edge-on is as wide as one faced but only a sliver high, and is a few
+/// pixels of picture when the root of its area on screen is
+/// (`obliquity`). The tile itself is chosen as if faced, so that its
+/// samples, whose normals and water the ground is shaded with at any
+/// stride (`render::gpu::surface_levels`), are as fine as before.
 const SHARP_ENOUGH: f64 = 4.0;
+
+/// The most a square of ground seen edge-on is let grow across, as a
+/// share of the spacing a faced square has: the coarsest drawn is eight
+/// times the faced one's.
+const LEAST_OBLIQUITY: f64 = 1.0 / 8.0;
+
+/// What a length of ground near a sphere is on screen for its spacing,
+/// against one faced square on: the root of the sine of how steeply it
+/// is seen, which is how a square's side goes with the root of its area
+/// on screen; at least `LEAST_OBLIQUITY`. Seen from the eye's height over
+/// the sphere's middle at the distance of its nearest point, the
+/// steepest any of it is seen, so that nothing in it is made coarser
+/// than its own view allows. Only spacing goes by it: the ground's shape
+/// is a height, seen whole however the ground is seen, and is held to
+/// `FLAT_ENOUGH` as it was.
+fn obliquity(view: &scene::View, centre: DVec3, radius: f64) -> f64 {
+    let up = centre.normalize();
+    let height = (view.eye - centre).dot(up).abs();
+    let nearest = (view.eye.distance(centre) - radius).max(1.0);
+    (height / nearest).min(1.0).sqrt().max(LEAST_OBLIQUITY)
+}
 
 // A surface drawn within `FLAT_ENOUGH` pixels of where its samples put
 // it is close enough; a quadrant is thinned as far as that allows.

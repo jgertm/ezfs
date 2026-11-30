@@ -1730,14 +1730,17 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             entries
         }
         // The terrain tile's uniform, and the table of its roads and what
-        // the roads' styles paint, read where the ground is shaded; and
-        // the waves' tiles, read where it is water.
+        // the roads' styles paint, read where the ground is shaded; the
+        // waves' tiles, read where it is water; and the tile's surface,
+        // its normals and water at every sample (`Tile::surface`).
         Group::Tile => vec![
             uniform_entry(0, both),
             buffer_entry(1, fragment, wgpu::BufferBindingType::Storage { read_only: true }),
             uniform_entry(2, fragment),
             filtered_entry(3, wgpu::TextureViewDimension::D2Array),
             wgpu::BindGroupLayoutEntry { binding: 4, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            filtered_entry(5, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry { binding: 6, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
         ],
         // The aircraft's nodes and materials, read by the vertex shader.
         Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX)],
@@ -3183,6 +3186,10 @@ struct Tile {
     /// The table of roads the bind group has, by its key; `None` for
     /// the table with no roads.
     roads: Option<u64>,
+    /// Its surface at every sample, whatever stride it is drawn at:
+    /// the normal and the fraction of water (`surface_levels`).
+    surface: wgpu::Texture,
+    surface_view: wgpu::TextureView,
 }
 
 impl Tile {
@@ -3190,7 +3197,44 @@ impl Tile {
     fn destroy(self) {
         destroy(&self.vertices);
         destroy(&self.offset);
+        self.surface.destroy();
     }
+}
+
+/// The format of a tile's surface: the normal's x, y and z, and the
+/// fraction of water, as the vertices have them (`TerrainVertex`).
+const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
+
+/// The levels of a tile's surface, finest first, each a square of
+/// texels in rows from the south: the first a texel to a sample of the
+/// grid, so that the normals and the water are the samples' own
+/// wherever the tile is drawn at a coarser stride; each next half as
+/// many a side, each texel the mean of the four it covers, its normal
+/// not made whole again: how much shorter it is says how much the
+/// normals under it differ.
+fn surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> {
+    let grid = terrain::GRID;
+    let mut level: Vec<[f32; 4]> = (0..grid * grid).map(|n| vertices[n].normal_water.map(|v| v as f32 / 127.0)).collect();
+    let mut side = grid;
+    let byte = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
+    let mut levels = vec![(side as u32, level.iter().map(|t| t.map(byte)).collect())];
+    while side > 1 {
+        let next = side / 2;
+        level = (0..next * next)
+            .map(|n| {
+                let (i, j) = (n % next, n / next);
+                let mut sum = [0.0; 4];
+                for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let t = level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)];
+                    (0..4).for_each(|c| sum[c] += t[c] / 4.0);
+                }
+                sum
+            })
+            .collect();
+        side = next;
+        levels.push((side as u32, level.iter().map(|t| t.map(byte)).collect()));
+    }
+    levels
 }
 
 /// Frees a buffer the renderer lets go of, at once. In the browser a
@@ -3340,6 +3384,9 @@ pub struct Renderer {
     wave_tiles: wgpu::Texture,
     wave_tiles_view: wgpu::TextureView,
     wave_sampler: wgpu::Sampler,
+    surface_sampler: wgpu::Sampler,
+    no_surface: wgpu::Texture,
+    no_surface_view: wgpu::TextureView,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -3620,6 +3667,30 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        // A tile's surface is read where a pixel of it spans samples as
+        // filtered as the GPU can, to keep the normals' detail on ground
+        // seen edge-on.
+        let surface_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tile surface"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
+            ..Default::default()
+        });
+        // What an airport's pavement, drawn with the tile's layout, has
+        // bound for a tile's surface: it has none of its own.
+        let no_surface = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("no tile surface"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SURFACE_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let no_surface_view = no_surface.create_view(&wgpu::TextureViewDescriptor::default());
         let landmark_group = group(Group::Landmark);
         let bridges_group = group(Group::Bridges);
         let tonemap_group = group(Group::Tonemap);
@@ -3782,6 +3853,9 @@ impl Renderer {
             wave_tiles,
             wave_tiles_view,
             wave_sampler,
+            surface_sampler,
+            no_surface,
+            no_surface_view,
             tile_indices,
             tile_index_bytes,
             frame_buffer,
@@ -4331,7 +4405,27 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = self.tile_group(&offset, &self.no_roads);
+        let levels = surface_levels(&mesh.vertices);
+        let surface = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("tile surface"),
+            size: wgpu::Extent3d { width: levels[0].0, height: levels[0].0, depth_or_array_layers: 1 },
+            mip_level_count: levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SURFACE_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (n, (side, texels)) in levels.iter().enumerate() {
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &surface, mip_level: n as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                bytemuck::cast_slice(texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(*side) },
+                wgpu::Extent3d { width: *side, height: *side, depth_or_array_layers: 1 },
+            );
+        }
+        let surface_view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = self.tile_group(&offset, &self.no_roads, &surface_view);
         let old = self.tiles.insert(
             key,
             Tile {
@@ -4340,6 +4434,8 @@ impl Renderer {
                 offset,
                 bind_group,
                 roads: None,
+                surface,
+                surface_view,
             },
         );
         if let Some(old) = old {
@@ -4347,8 +4443,8 @@ impl Renderer {
         }
     }
 
-    /// A terrain tile's bind group, with a table of roads.
-    fn tile_group(&self, uniform: &wgpu::Buffer, roads: &wgpu::Buffer) -> wgpu::BindGroup {
+    /// A terrain tile's bind group, with a table of roads and its surface.
+    fn tile_group(&self, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, surface: &wgpu::TextureView) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tile"),
             layout: &self.layouts.tile_group,
@@ -4358,6 +4454,8 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: self.road_styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.wave_tiles_view) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wave_sampler) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(surface) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.surface_sampler) },
             ],
         })
     }
@@ -4380,14 +4478,14 @@ impl Renderer {
         let Some(table) = self.roads.remove(&key) else { return };
         let keys: Vec<u64> = self.tiles.iter().filter(|(_, tile)| tile.roads == Some(key)).map(|(k, _)| *k).collect();
         for k in keys {
-            let bind_group = self.tile_group(&self.tiles[&k].offset, &self.no_roads);
+            let bind_group = self.tile_group(&self.tiles[&k].offset, &self.no_roads, &self.tiles[&k].surface_view);
             let tile = self.tiles.get_mut(&k).expect("found above");
             tile.bind_group = bind_group;
             tile.roads = None;
         }
         for (_, chunks) in self.pavement.values_mut() {
             for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
-                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler));
+                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
                 chunk.roads = None;
             }
         }
@@ -4425,7 +4523,7 @@ impl Renderer {
                 continue;
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            let bind_group = self.tile_group(&tile.offset, table);
+            let bind_group = self.tile_group(&tile.offset, table, &tile.surface_view);
             let tile = self.tiles.get_mut(&draw.key).expect("found above");
             tile.bind_group = bind_group;
             tile.roads = wanted;
@@ -4453,7 +4551,7 @@ impl Renderer {
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
                     count: chunk.indices.len() as u32,
                     grid_per_metre: chunk.grid_per_metre,
-                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler)),
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, &self.no_roads, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler)),
                     uniform,
                     roads: None,
                 }
@@ -4466,7 +4564,7 @@ impl Renderer {
 
     /// A bind group of the terrain's layout: a uniform, a table of
     /// roads, the roads' styles and the waves' tiles.
-    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
+    fn group_of(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, roads: &wgpu::Buffer, styles: &wgpu::Buffer, waves: (&wgpu::TextureView, &wgpu::Sampler), surface: (&wgpu::TextureView, &wgpu::Sampler)) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("pavement"),
             layout,
@@ -4476,6 +4574,8 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 2, resource: styles.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(waves.0) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(waves.1) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(surface.0) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(surface.1) },
             ],
         })
     }
@@ -4491,7 +4591,7 @@ impl Renderer {
                 continue;
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, table, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler));
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, table, &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
             chunk.roads = wanted;
         }
     }
@@ -4881,7 +4981,9 @@ impl Renderer {
     pub fn render(&mut self, view: &View) -> Stats {
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
-        let tile_vertex_bytes = (terrain::VERTICES * size_of::<TerrainVertex>()) as u64;
+        // A tile's vertices, and its surface's texels at every level.
+        let surface_bytes: u64 = std::iter::successors(Some(terrain::GRID as u64), |&side| (side > 1).then_some(side / 2)).map(|side| side * side * 4).sum();
+        let tile_vertex_bytes = (terrain::VERTICES * size_of::<TerrainVertex>()) as u64 + surface_bytes;
         let mut stats = Stats {
             passes: Vec::new(),
             draws: Vec::new(),

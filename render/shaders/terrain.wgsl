@@ -16,6 +16,11 @@ struct Tile {
 }
 
 @group(1) @binding(0) var<uniform> tile: Tile;
+// The tile's surface at every sample of its grid, whatever stride it
+// is drawn at (`render::gpu::surface_levels`), with mipmaps: xyz the
+// normal, w the fraction of water.
+@group(1) @binding(5) var tile_surface: texture_2d<f32>;
+@group(1) @binding(6) var surface_sampler: sampler;
 
 // The illuminance on a vertical surface facing the northern sky below
 // which street lights are on, lx: `lights::fixture::ROADWAY_SWITCH`.
@@ -29,7 +34,8 @@ struct VsIn {
     @builtin(vertex_index) index: u32,
     // Relative to the tile's origin.
     @location(0) position: vec3f,
-    // xyz: the surface normal. w: the fraction of water, 0 to 1.
+    // xyz: the surface normal. w: the fraction of water, 0 to 1. The
+    // fragment reads both from the tile's surface (`tile_surface`).
     @location(1) normal_water: vec4f,
     // Height above sea level, m.
     @location(2) height: f32,
@@ -39,9 +45,7 @@ struct VsOut {
     @builtin(position) clip: vec4f,
     // Relative to the camera.
     @location(0) position: vec3f,
-    @location(1) normal: vec3f,
     @location(2) height: f32,
-    @location(3) water: f32,
     @location(4) distance: f32,
     // The light here, as `lighting` gives it, and the haze between here
     // and the camera. Both change over kilometres, not over a pixel, and
@@ -93,9 +97,7 @@ fn vs(in: VsIn) -> VsOut {
     return VsOut(
         clip,
         position,
-        in.normal_water.xyz,
         in.height,
-        in.normal_water.w,
         clip.w,
         light.sun,
         light.moon,
@@ -189,6 +191,10 @@ fn fs(in: VsOut) -> FsOut {
     let road_dy = dpdy(road_at);
     let position_dx = dpdx(in.position);
     let position_dy = dpdy(in.position);
+    // The normal and the water at the tile's own samples, between
+    // whichever vertices it is drawn with.
+    let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
+    let water = surface_at.w;
 
     let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
@@ -200,7 +206,7 @@ fn fs(in: VsOut) -> FsOut {
         return fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
     }
 
-    let normal = normalize(in.normal);
+    let normal = normalize(surface_at.xyz);
     let steepness = 1.0 - dot(normal, up);
     let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
         * cloud_shadow(in.position, in.height);
@@ -251,7 +257,7 @@ fn fs(in: VsOut) -> FsOut {
 
     // Water is level on average, and its waves mirror the sky, the sun
     // and the moon. Shaded only where there is some.
-    let wet = smoothstep(0.35, 0.65, in.water);
+    let wet = smoothstep(0.35, 0.65, water);
     var surface = ground;
     if wet > 0.0 && tuned(TUNED_WATER_FLAT) {
         // The water a flat colour, lit as the ground is (`Tuning::water_flat`).

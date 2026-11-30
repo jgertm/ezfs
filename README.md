@@ -4119,7 +4119,23 @@ them as they are needed, starting from the two tiles that cover the world.
   camera to the horizon; Rendering, above, says how.
 - **Triangles.** A tile is drawn a quarter at a time, each quarter with
   as few triangles as hold its shape to within a pixel: flat ground and
-  open water take very few, a shoreline or a ridge keeps them all.
+  open water take very few, a shoreline or a ridge keeps them all. And
+  no more than keep its vertices a few pixels apart as the ground is
+  seen: ground seen edge-on is as wide as ground faced but a sliver
+  high, so a quarter's vertices count as far apart as the root of their
+  square's area on screen, the root of the sine of how steeply the
+  ground is seen, from the eye's height over it at its nearest, and no
+  more than eight times as coarse (`obliquity` in
+  app/src/terrain_view.rs). The tile itself is chosen as if faced, and
+  the ground is shaded at every one of its samples whatever stride it is
+  drawn at: each tile has a texture of its samples' normals and water,
+  a texel to a sample, with mipmaps whose normals are the mean of those
+  under them (`surface_levels` in render/src/gpu.rs), 350 KB a tile. The
+  hills keep their gullies, and a shoreline its line, on triangles eight
+  times as coarse. At 3024 x 1724 on the user's Mac the terrain went
+  from 5.5 M triangles to 1.6 to 2.1 M, and a frame at the user's
+  places from 597 to 420 ms (user-4) and 796 to 419 ms (bay-area-high),
+  133 to 117 ms on the runway, for some 30 MiB.
   Where a quarter meets another drawn with fewer, or a tile meets one at
   another level, their edges do not quite meet; a skirt hangs under
   every edge of every quarter to close the gap, or the eye would see

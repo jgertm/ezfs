@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3070 Ti (0x00002482)), NVIDIA-595.71.5.0)",
-    "driver": "NVIDIA 595.71.5.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002206)), NVIDIA-595.91.7.0)",
+    "driver": "NVIDIA 595.91.7.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1985448,
-  "draw_calls": 155,
-  "memory_mib": 284,
+  "triangles": 1402807,
+  "draw_calls": 163,
+  "memory_mib": 293,
   "bytes_written": 157872648,
-  "overdraw": 1.231,
-  "fragment_operations": 7462959718,
+  "overdraw": 1.213,
+  "fragment_operations": 7382309581,
   "shadow_triangles": 74580,
   "shadow_draw_calls": 10,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene",
-      "draw_calls": 139,
-      "triangles": 1910862,
+      "draw_calls": 147,
+      "triangles": 1328221,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -276,21 +276,30 @@
       "triangles": 164205
     },
     {
+      "name": "pavement depth",
+      "pass": "scene",
+      "operations": 47,
+      "texture_reads": 0,
+      "coverage": 0.0,
+      "work": 47.0,
+      "triangles": 422479
+    },
+    {
       "name": "terrain",
       "pass": "scene",
-      "operations": 4105,
-      "texture_reads": 28,
-      "coverage": 0.636,
-      "work": 11166.0,
-      "triangles": 1089472
+      "operations": 4108,
+      "texture_reads": 29,
+      "coverage": 0.616,
+      "work": 11388.0,
+      "triangles": 84352
     },
     {
       "name": "pavement",
       "pass": "scene",
-      "operations": 3129,
+      "operations": 3088,
       "texture_reads": 12,
-      "coverage": 0.098,
-      "work": 2927.0,
+      "coverage": 0.099,
+      "work": 2886.0,
       "triangles": 424551
     },
     {
@@ -306,7 +315,7 @@
       "pass": "scene",
       "operations": 191,
       "texture_reads": 2,
-      "coverage": 0.444,
+      "coverage": 0.445,
       "work": 191.0,
       "triangles": 1
     },
@@ -325,7 +334,7 @@
       "operations": 2339,
       "texture_reads": 14,
       "coverage": 0.002,
-      "work": 2302.0,
+      "work": 2301.0,
       "triangles": 183246
     },
     {
@@ -375,8 +384,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.83,
-      "screen_gpu_ms": 13.53,
+      "gpu_ms": 6.09,
+      "screen_gpu_ms": 10.53,
       "screen": [
         1920,
         1080
@@ -386,8 +395,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.83,
-      "screen_gpu_ms": 13.52,
+      "gpu_ms": 6.1,
+      "screen_gpu_ms": 10.52,
       "screen": [
         1920,
         1080
@@ -403,32 +412,32 @@
     "14": 6489
   },
   "terrain": {
-    "L07 s01": 33792,
-    "L07 s02": 8704,
-    "L09 s01": 67584,
-    "L09 s02": 69632,
-    "L09 s04": 2304,
-    "L09 s32": 128,
-    "L10 s01": 67584,
-    "L10 s02": 78336,
+    "L07 s04": 2304,
+    "L07 s08": 640,
+    "L09 s08": 1280,
+    "L09 s16": 1536,
+    "L09 s32": 192,
+    "L10 s08": 1280,
+    "L10 s16": 1728,
     "L10 s32": 320,
-    "L11 s01": 168960,
-    "L11 s02": 95744,
-    "L12 s01": 67584,
-    "L12 s02": 60928,
+    "L11 s04": 4608,
+    "L11 s08": 1920,
+    "L11 s16": 2112,
+    "L12 s08": 1920,
+    "L12 s16": 1152,
     "L12 s32": 192,
-    "L13 s01": 304128,
-    "L13 s02": 43520,
-    "L13 s04": 18432,
-    "L13 s08": 640,
-    "L13 s16": 384,
-    "L13 s32": 576,
-    "d 0-1 km": 135296,
-    "d 1-3 km": 177920,
-    "d 10-30 km": 198592,
-    "d 100+ km": 8704,
-    "d 3-10 km": 360832,
-    "d 30-100 km": 208128,
-    "shore": 1040896
+    "L13 s01": 33792,
+    "L13 s02": 17408,
+    "L13 s04": 6912,
+    "L13 s08": 1920,
+    "L13 s16": 2304,
+    "L13 s32": 832,
+    "d 0-1 km": 53632,
+    "d 1-3 km": 6976,
+    "d 10-30 km": 4608,
+    "d 100+ km": 640,
+    "d 3-10 km": 12544,
+    "d 30-100 km": 5952,
+    "shore": 80192
   }
 }
