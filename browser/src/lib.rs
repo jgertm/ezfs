@@ -838,43 +838,6 @@ impl Chrome {
         })
     }
 
-    /// What chrome://gpu says of Dawn, the GPU process's WebGPU: each
-    /// adapter, its backend, and the toggles enabled and disabled on it
-    /// with the switches Chrome was given. Navigates this tab there: a
-    /// page is opened after it. Waits up to 15 s for the GPU process to
-    /// answer; empty if it does not.
-    pub fn dawn_info(&mut self) -> io::Result<String> {
-        self.open("chrome://gpu")?;
-        // The page's text, into its shadow roots, a line a block.
-        let text = r#"(function t(n) {
-            let s = "";
-            for (const c of n.childNodes) {
-                if (c.nodeType === 3) s += c.textContent;
-                else if (c.nodeType === 1) {
-                    s += t(c.shadowRoot ?? c);
-                    if (/^(DIV|LI|TR|H\d|P|UL|TABLE|SPAN)$/.test(c.tagName)) s += "\n";
-                }
-            }
-            return s;
-        })(document.body)"#;
-        let started = std::time::Instant::now();
-        loop {
-            let page = self.evaluate(text)?.as_str().unwrap_or("").to_string();
-            if let Some(at) = page.find("Dawn Info") {
-                let section: Vec<&str> = page[at..].lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-                // To the next of the page's sections.
-                let end = section.iter().skip(1).position(|l| ["Driver Information", "Compositor Information", "GpuMemoryBuffers Status", "Display(s) Information", "Video Acceleration", "Log Messages"].contains(l)).map_or(section.len(), |n| n + 1);
-                if end > 3 {
-                    return Ok(section[..end].join("\n"));
-                }
-            }
-            if started.elapsed() > Duration::from_secs(15) {
-                return Ok(String::new());
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
-
     /// The browser's name and version as it gives them: "HeadlessChrome/" and its version.
     pub fn version(&mut self) -> io::Result<String> {
         // A command to the browser, not to the page.

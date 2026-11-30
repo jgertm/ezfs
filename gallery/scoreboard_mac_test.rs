@@ -124,12 +124,12 @@ fn times_its_share_of_the_scoreboard() {
     if !extra.is_empty() {
         println!("chrome args: {}", extra.join(" "));
     }
-    if !extra.is_empty() || env::var_os("DAWN_INFO").is_some() {
-        match chrome.dawn_info() {
-            Ok(info) if !info.is_empty() => info.lines().for_each(|line| println!("dawn: {line}")),
-            Ok(_) => println!("dawn: chrome://gpu said nothing of Dawn within 15 s"),
-            Err(e) => println!("dawn: chrome://gpu could not be read: {e}"),
-        }
+    if !extra.is_empty() {
+        // What Dawn runs with cannot be read back here: the pinned Chrome
+        // is chrome-headless-shell, which has no chrome://gpu (its Dawn
+        // Info lists each adapter's toggles), and DevTools' SystemInfo
+        // says nothing of Dawn (checked 2026-11-30, Chrome 158).
+        println!("dawn: its toggles cannot be read in chrome-headless-shell (no chrome://gpu); the switches were given as above");
     }
     println!("lap: chrome {:.1} s", started.elapsed().as_secs_f64());
     let host = perf::Host {
