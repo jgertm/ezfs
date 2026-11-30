@@ -532,6 +532,10 @@ pub struct Stats {
     pub draws: Vec<DrawStats>,
     /// Terrain tiles with a mesh on the GPU, drawn or not.
     pub tiles_held: u32,
+    /// Tiles of bridges, buildings and landmarks wanted but not on the
+    /// GPU: the arenas that hold them are as large as the device allows
+    /// (`bridges::Bridges::refused`). Each is a hole in the picture.
+    pub tiles_refused: u32,
     /// Bytes of render targets: every sample of every target the passes
     /// draw into, except the surface, which the browser owns.
     pub target_bytes: u64,

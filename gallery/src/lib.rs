@@ -1003,6 +1003,7 @@ mod tests {
             buildings: Default::default(),
             terrain: Default::default(),
             pavement: Default::default(),
+            refused_tiles: 0,
         }
     }
 

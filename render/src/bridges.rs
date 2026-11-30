@@ -289,8 +289,9 @@ pub(crate) struct Bridges {
     pub ranges: [Ranges; 5],
     pub held: HashMap<u64, Held>,
     /// Tiles not put on the GPU because the arenas are as large as the
-    /// device allows (`Ranges::most`): not drawn.
-    pub refused: u32,
+    /// device allows (`Ranges::most`), and not dropped since: wanted, and
+    /// not drawn.
+    pub refused: std::collections::HashSet<u64>,
 }
 
 /// Which of `Bridges::ranges` is which.

@@ -56,6 +56,7 @@ pub fn counts(backend: &str, size: (u32, u32), stats: &Stats, draws: &[DrawStats
         buildings,
         terrain,
         pavement,
+        refused_tiles: u64::from(stats.tiles_refused),
     }
 }
 

@@ -3563,7 +3563,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
         bind_group,
         ranges: std::array::from_fn(|n| crate::bridges::Ranges::limited(arena_slots(device, n))),
         held: HashMap::new(),
-        refused: 0,
+        refused: Default::default(),
     }
 }
 
@@ -4915,7 +4915,7 @@ impl Renderer {
                     b.ranges[n].give(*start, counts[n]);
                 }
             }
-            b.refused += 1;
+            b.refused.insert(key);
             return;
         }
         let starts: Vec<u32> = taken.into_iter().map(|start| start.expect("all taken")).collect();
@@ -4982,6 +4982,7 @@ impl Renderer {
 
     fn drop_parts(b: &mut crate::bridges::Bridges, key: u64) {
         use crate::bridges::{INDICES, LINES, PARTS, TILES, VERTICES};
+        b.refused.remove(&key);
         if let Some(held) = b.held.remove(&key) {
             b.ranges[VERTICES].give(held.vertices.0, held.vertices.1);
             b.ranges[INDICES].give(held.indices.0, held.indices.1);
@@ -5226,6 +5227,7 @@ impl Renderer {
             passes: Vec::new(),
             draws: Vec::new(),
             tiles_held: self.tiles.len() as u32,
+            tiles_refused: (self.bridges.refused.len() + self.landmark_arena.refused.len()) as u32,
             target_bytes: held_bytes(&self.targets.held) + held_bytes(&self.tables.held),
             vertex_bytes: self.aircraft.vertex_bytes
                 + self.pavement.values().flat_map(|(_, chunks)| chunks).map(|c| c.vertices.size()).sum::<u64>()

@@ -28,6 +28,10 @@ pub struct Row {
     /// how far they spread is the noise.
     #[serde(default)]
     pub rounds: Vec<f64>,
+    /// Tiles of bridges and buildings wanted but undrawn, their arenas
+    /// full (`perf::Counts::refused_tiles`): holes in the picture.
+    #[serde(default)]
+    pub refused_tiles: u64,
 }
 
 impl Row {
@@ -43,6 +47,7 @@ impl Row {
             triangles: r.counts.passes.iter().map(|pass| pass.triangles).sum(),
             draws: r.counts.passes.iter().map(|pass| u64::from(pass.draw_calls)).sum(),
             rounds: r.rounds.clone(),
+            refused_tiles: r.counts.refused_tiles,
         }
     }
 
@@ -101,7 +106,7 @@ pub fn table(board: &Board, before: Option<&Board>) -> String {
             continue;
         }
         out += &format!(
-            "{:<22} {:>8} {:>8} {:>8} {:>8.1} {:>6.1} {:>11} {:>6}  {}  {}{}\n",
+            "{:<22} {:>8} {:>8} {:>8} {:>8.1} {:>6.1} {:>11} {:>6}  {}  {}{}{}\n",
             row.view,
             ms(row.gpu_median_ms),
             ms(row.gpu_p95_ms),
@@ -115,12 +120,15 @@ pub fn table(board: &Board, before: Option<&Board>) -> String {
             match (was.and_then(|w| w.gpu_median_ms), row.gpu_median_ms) {
                 (Some(w), Some(n)) => format!("   {w:.1} → {n:.1} ({:+.0}%)", 100.0 * (n - w) / w),
                 _ => String::new(),
-            }
+            },
+            if row.refused_tiles > 0 { format!("   {} tiles undrawn, arenas full", row.refused_tiles) } else { String::new() }
         );
     }
     let held = |ms| board.rows.iter().filter(|r| r.holds(ms)).count();
     let valid = board.rows.iter().filter(|r| r.valid()).count();
     out += &format!("{} of {valid} views hold 60 a second, {} hold 30\n", held(SIXTY), held(THIRTY));
+    let holed = board.rows.iter().filter(|r| r.refused_tiles > 0).count();
+    out += &format!("{holed} of {} views leave tiles undrawn, their arenas full\n", board.rows.len());
     out
 }
 
@@ -171,6 +179,7 @@ mod tests {
             triangles: 1,
             draws: 1,
             rounds: vec![],
+            refused_tiles: 0,
         }
     }
 

@@ -139,6 +139,11 @@ pub struct Counts {
     /// Absent where none is drawn, and from counts older than it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub pavement: std::collections::BTreeMap<String, u64>,
+    /// Tiles of bridges, buildings and landmarks wanted but left undrawn,
+    /// their arenas full (`render::Stats::tiles_refused`). Absent when
+    /// none are.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refused_tiles: u64,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -564,6 +569,7 @@ pub(crate) mod tests {
             buildings: Default::default(),
             terrain: Default::default(),
             pavement: Default::default(),
+            refused_tiles: 0,
         }
     }
 
