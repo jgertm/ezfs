@@ -496,7 +496,9 @@ def gallery(name, scenes, budget, samples_compared = []):
         the scene's four samples a pixel and with one (`samples=1`), to
         look at what multisampling buys at 220 pixels an inch:
         `:samples_4` and `:samples_1`, `native4/<s>.png` and
-        `native1/<s>.png`; and filmed with one, `:<s>.clip1`. `manual`.
+        `native1/<s>.png`, and the hybrid scene (`samples=hybrid`),
+        `:samples_hybrid`; and filmed with one and hybrid, `:<s>.clip1`
+        and `:<s>.cliphybrid`. `manual`.
     """
 
     def draw(picture):
@@ -585,24 +587,25 @@ def gallery(name, scenes, budget, samples_compared = []):
         )
 
     compared = [s for s in scenes if s.name in samples_compared]
-    for samples in [4, 1]:
+    for samples in ["4", "1", "hybrid"]:
         _picture(
-            name = "samples_%d" % samples,
-            queries = [_query(s).replace("&overdraw", "") + ("&samples=1" if samples == 1 else "") for s in compared],
-            pngs = ["native%d/%s.png" % (samples, s.name) for s in compared],
-            counts = ["native%d/%s.counts.json" % (samples, s.name) for s in compared],
+            name = "samples_" + samples,
+            queries = [_query(s).replace("&overdraw", "") + ("" if samples == "4" else "&samples=" + samples) for s in compared],
+            pngs = ["native%s/%s.png" % (samples, s.name) for s in compared],
+            counts = ["native%s/%s.counts.json" % (samples, s.name) for s in compared],
             width = NATIVE_WIDTH,
             height = NATIVE_HEIGHT,
             tags = ["manual"],
         )
     for s in compared:
-        _clip(
-            name = s.name + ".clip1",
-            scene = s.name,
-            stem = ".clip1",
-            query = _clip_query(s) + "&samples=1",
-            tags = ["manual"],
-        )
+        for samples in ["1", "hybrid"]:
+            _clip(
+                name = s.name + ".clip" + samples,
+                scene = s.name,
+                stem = ".clip" + samples,
+                query = _clip_query(s) + "&samples=" + samples,
+                tags = ["manual"],
+            )
 
     native.filegroup(
         name = name + "_clips",

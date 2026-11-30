@@ -441,8 +441,33 @@ fn vs(in: VsIn) -> VsOut {
     );
 }
 
+#if SAMPLE_MASK
+// The buildings in the hybrid scene's thin pass (`render::Tuning::hybrid`):
+// their cover as which of a pixel's four samples they write, not as alpha
+// to coverage, which would write the cover into the alpha the pass is
+// laid over the solid surfaces by as well.
+struct FsOutCover {
+    @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+    @builtin(sample_mask) mask: u32,
+}
+
+// As many of four samples as `cover` of them, rounded, starting at a
+// sample that turns from pixel to pixel so that a fading building
+// dithers, as alpha to coverage does.
+fn cover_mask(cover: f32, at: vec2f) -> u32 {
+    let n = u32(round(clamp(cover, 0.0, 1.0) * 4.0));
+    let first = (u32(at.x) + 2u * u32(at.y)) & 3u;
+    let run = (1u << n) - 1u;
+    return ((run << first) | (run >> (4u - first))) & 15u;
+}
+
+@fragment
+fn fs(in: VsOut) -> FsOutCover {
+#else
 @fragment
 fn fs(in: VsOut) -> FsOut {
+#endif
     let footprint = fwidth(in.texture);
 #if BATCH
     let jacobian = mat2x2f(dpdx(in.texture), dpdy(in.texture));
@@ -620,10 +645,14 @@ fn fs(in: VsOut) -> FsOut {
     // buildings, drawn before what is behind them, cover as much of the
     // pixel's samples instead (`Draw::Buildings`, alpha to coverage).
     let cover = clamp(in.cover_light.x, 0.0, 1.0);
+#if SAMPLE_MASK
+    return FsOutCover(vec4f(compressed(seen), 1.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)), cover_mask(cover, in.clip.xy));
+#else
 #if COVERAGE
     return FsOut(vec4f(compressed(seen), cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #else
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#endif
 #endif
 #endif
 }
