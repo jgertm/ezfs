@@ -396,6 +396,17 @@ HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisc
 gallery(
     name = "gallery",
     hybrid_tested = HYBRID_TESTED,
+    # The scenes drawn at the user's canvas, 3024 by 1724 (`scene(native
+    # = True)`): what the passes write grows with the pixels, 181 bytes a
+    # pixel as the gallery's budget has it; and the memory with the
+    # targets, 984 MiB for kpao-final-5km-night (2026-12-01).
+    native_budget = {
+        "bytes_written": 181 * 3024 * 1724 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
+        "memory_mib": 1100,
+        # The terrain chosen finer for the smaller pixels: 346 draws for
+        # kpao-final-5km-night, of the gallery's 340.
+        "draw_calls": 360,
+    },
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
     # scenes of thin masts; and two skylines of hills.
@@ -963,6 +974,20 @@ gallery(
             camera = "cockpit",
             date = "2026-06-15",
             time = "07:00",
+        ),
+        scene(
+            name = "kpao-final-5km-night",
+            title = "Palo Alto's runway 31 from 5 km at night",
+            about = "Midnight after the new moon of 2026 June 15, 5 km out on the 4 degree path of runway 31's PAPI, at the user's canvas: the runway's edge lights two lines either side of its 745 m, the green threshold bar across them, the PAPI and the REILs beside it, the towns around. At the gallery's 1280 by 720 the runway's lights are a spot of 4 by 8 pixels; here they are what a pilot sees.",
+            lat = 37.423163,
+            lon = -122.077424,
+            agl = 361.6,
+            heading = 322,
+            pitch = -4,
+            date = "2026-06-15",
+            time = "07:00",
+            camera = "cockpit",
+            native = True,
         ),
         scene(
             name = "kpao-runway-night",

@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -117,6 +117,10 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         "SCT035CU+BKN080SC/095". None without it.
       marine: the marine layer: "summer", or its inversion and the
         thickness of its deck, m, as "427,300". None without it.
+      native: drawn at the user's canvas (`NATIVE_WIDTH` by
+        `NATIVE_HEIGHT`) rather than the gallery's, its reference too, and
+        held to `gallery`'s `native_budget`: for what only that many
+        pixels show, as a small runway's lights from 5 km.
       turn: how fast the clip turns, degrees a second to the right,
         about the vertical, the view with it: for a clip of the camera
         turning. Straight on without it. The still does not turn.
@@ -142,6 +146,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         clouds = clouds,
         marine = marine,
         turn = turn,
+        native = native,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -468,7 +473,7 @@ _index = rule(
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
-def gallery(name, scenes, budget, samples_compared = [], sequences = {}, hybrid_tested = []):
+def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = []):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -492,6 +497,9 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}, hybrid_
         every record and the page.
       scenes: `scene(...)` values.
       budget: a `budget(...)` value, which every scene is held to.
+      native_budget: what differs from `budget` for the scenes drawn at
+        the user's canvas (`scene(native = True)`), as a dict of its
+        fields: what grows with the pixels. They are drawn in one action.
       sequences: pages of scenes set one after another, as a batch sets
         them, for what one scene leaves behind for the next: `{name:
         (scene names, what each scene's query adds)}`, each drawn by
@@ -525,7 +533,7 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}, hybrid_
             srcs = [picture + ".png", picture + ".json"],
         )
 
-    def check(picture, reference):
+    def check(picture, reference, budget = budget):
         """`reference` is a function of the renderer: the reference
         picture and record, if there are any."""
         rust_test(
@@ -574,7 +582,7 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}, hybrid_
     # place, and of neighbours in the list, which are often of one
     # place and share its terrain.
     batches = []
-    for s in scenes:
+    for s in [s for s in scenes if not s.native]:
         if not batches or len(batches[-1]) == BATCH or batches[-1][0].aircraft != s.aircraft:
             batches.append([])
         batches[-1].append(s)
@@ -586,9 +594,22 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}, hybrid_
             counts = [s.name + ".counts.json" for s in batch],
         )
 
+    natives = [s for s in scenes if s.native]
+    held = {k: getattr(budget, k) for k in dir(budget) if k not in ("to_json", "to_proto")}
+    native_budget = struct(**(held | (native_budget or {})))
+    if natives:
+        _picture(
+            name = "%s_drawn_native" % name,
+            queries = [_query(s) for s in natives],
+            pngs = [s.name + ".png" for s in natives],
+            counts = [s.name + ".counts.json" for s in natives],
+            width = NATIVE_WIDTH,
+            height = NATIVE_HEIGHT,
+        )
+
     for s in scenes:
         draw(s.name)
-        check(s.name, references(s.name))
+        check(s.name, references(s.name), native_budget if s.native else budget)
 
         # The scene in motion, to look at. Built only when asked for:
         # `manual` keeps it out of //... and out of every test.
