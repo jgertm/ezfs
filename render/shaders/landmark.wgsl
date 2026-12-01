@@ -16,6 +16,10 @@ const LANDMARK_SWITCH = 16.1459;
 // `lights::fixture::roadway`, as roads.wgsl has them.
 const LANDMARK_FLUX = 4.66751;
 
+// How far a roadway head's light reaches, m: what it falls on beyond is
+// left out.
+const LAMP_REACH = 80.0;
+
 fn landmark_shape(gamma: f32) -> f32 {
     let knee = 1.0471976;
     if gamma <= knee {
@@ -602,12 +606,31 @@ fn fs(in: VsOut) -> FsOut {
     let count = u32(landmark.lamp_info.x);
     if !DAY_ONLY && count > 0u && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < LANDMARK_SWITCH {
         var e = 0.0;
-        for (var n = 0u; n < min(count, MAX_LAMPS); n++) {
+        // The heads are sorted along a line (`render::landmark::
+        // lamp_order`): those within reach are found by their places
+        // along it, the first by halving.
+        let axis = landmark.lamp_axis.xyz;
+        let here = dot(in.position - landmark.offset.xyz, axis);
+        let last = min(count, MAX_LAMPS);
+        var lo = 0u;
+        var hi = last;
+        while lo < hi {
+            let mid = (lo + hi) / 2u;
+            if dot(landmark.lamps[mid].xyz, axis) < here - LAMP_REACH {
+                lo = mid + 1u;
+            } else {
+                hi = mid;
+            }
+        }
+        for (var n = lo; n < last; n++) {
+            if dot(landmark.lamps[n].xyz, axis) > here + LAMP_REACH {
+                break;
+            }
             let head = landmark.offset.xyz + landmark.lamps[n].xyz;
             let v = in.position - head;
             let d2 = dot(v, v);
             let drop = -dot(v, up);
-            if d2 > 6400.0 || drop <= 0.0 {
+            if d2 > LAMP_REACH * LAMP_REACH || drop <= 0.0 {
                 continue;
             }
             let d = sqrt(d2);

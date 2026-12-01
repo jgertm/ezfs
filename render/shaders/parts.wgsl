@@ -52,6 +52,8 @@ struct Landmark {
     // (`render::landmark::Lamps`).
     lamps: array<vec4f, MAX_LAMPS>,
     lamp_info: vec4f,
+    // The line the heads are sorted along (`render::landmark::lamp_order`).
+    lamp_axis: vec4f,
 }
 
 const MAX_LAMPS = 96u;

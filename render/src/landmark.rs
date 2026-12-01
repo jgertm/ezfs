@@ -128,6 +128,8 @@ pub(crate) struct Uniform {
     /// origin, m, and its lumens; then how many, and their white.
     pub lamps: [[f32; 4]; MAX_LAMPS],
     pub lamp_info: [f32; 4],
+    /// The line the heads are sorted along (`lamp_order`).
+    pub lamp_axis: [f32; 4],
 }
 
 /// A landmark's roadway lights as the renderer takes them: where each
@@ -146,10 +148,32 @@ pub(crate) fn uniform(lines: &[Line], lamps: Option<&Lamps>, origin: glam::DVec3
         *slot = [[line.offset, line.half_width, line.cycle, line.stripe], [line.phase, line.color[0], line.color[1], line.color[2]]];
     }
     if let Some(lamps) = lamps {
-        for (slot, (at, lumens)) in uniform.lamps.iter_mut().zip(&lamps.heads) {
-            *slot = (*at - origin).as_vec3().extend(*lumens).to_array();
+        let heads: Vec<(glam::Vec3, f32)> = lamps.heads.iter().take(MAX_LAMPS).map(|(at, lumens)| ((*at - origin).as_vec3(), *lumens)).collect();
+        let (axis, sorted) = lamp_order(&heads);
+        for (slot, (at, lumens)) in uniform.lamps.iter_mut().zip(&sorted) {
+            *slot = at.extend(*lumens).to_array();
         }
-        uniform.lamp_info = [lamps.heads.len().min(MAX_LAMPS) as f32, lamps.colour.x, lamps.colour.y, lamps.colour.z];
+        uniform.lamp_info = [heads.len() as f32, lamps.colour.x, lamps.colour.y, lamps.colour.z];
+        uniform.lamp_axis = axis.extend(0.0).to_array();
     }
     uniform
+}
+
+/// The heads sorted along the line through the two farthest apart, near
+/// enough (from the first, the farthest from it; from that, the farthest
+/// from it), and that line's direction: a fragment then finds the heads
+/// within reach of it by their places along it (landmark.wgsl), not by
+/// looking at every one. Two heads within the reach of each other are as
+/// near along any line, so none is missed. A deck's heads are along its
+/// roadway: from downtown at night the Bay Bridge's fragments looked at
+/// all 96 of its, 7.8 ms a frame on the user's Mac (2026-12-01).
+fn lamp_order(heads: &[(glam::Vec3, f32)]) -> (glam::Vec3, Vec<(glam::Vec3, f32)>) {
+    let farthest = |from: glam::Vec3| heads.iter().map(|h| h.0).max_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from))).unwrap_or(from);
+    let Some(first) = heads.first() else { return (glam::Vec3::ZERO, Vec::new()) };
+    let a = farthest(first.0);
+    let b = farthest(a);
+    let axis = (b - a).normalize_or_zero();
+    let mut sorted = heads.to_vec();
+    sorted.sort_by(|p, q| p.0.dot(axis).total_cmp(&q.0.dot(axis)));
+    (axis, sorted)
 }
