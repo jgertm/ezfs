@@ -232,11 +232,14 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
         let a = part.anchor.as_dvec3();
         let half = tile.id.size().to_radians() * sim::geodesy::WGS84.a / 2.0;
         let at = |along: f64| (((along / half + 1.0) / 2.0 * CELLS as f64).floor() as isize).clamp(0, CELLS as isize - 1) as usize;
-        at(a.dot(north)) * CELLS + at(a.dot(east))
+        // A cell's houses apart from its other buildings
+        // (`render::bridges::CELL_GROUPS`).
+        let house = part.fade[0] / 8.0 <= render::HOUSE_THICKNESS;
+        (at(a.dot(north)) * CELLS + at(a.dot(east))) * 2 + usize::from(house)
     };
     let mut order: Vec<usize> = (0..tile.parts.len()).collect();
     order.sort_by_key(|&n| cell_of(&tile.parts[n]));
-    let mut cells = vec![0u32; CELLS * CELLS];
+    let mut cells = vec![0u32; render::bridges::CELL_GROUPS];
     for n in order {
         let part = &tile.parts[n];
         let made = building::mesh::mesh(part, tile.origin);

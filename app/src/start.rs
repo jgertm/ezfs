@@ -29,7 +29,7 @@
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
-//! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn | drawn |
+//! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn; `full`: every house with all its detail, none drawn cheaply where it is a few pixels across | drawn |
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `clouds-steps`, `cloud-resolve`, `cloud-weather` | `half`; `off`; `off`: the clouds' march with half its samples a ray, without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
@@ -396,6 +396,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "buildings" if value == "none" => start.buildings = false,
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,
+            "buildings" if value == "full" => start.tuning.houses_full = true,
             "a2c" if value == "off" => start.tuning.coverage = false,
             "clouds-steps" if value == "half" => start.tuning.cloud_half_steps = true,
             "clouds-steps" => return Err(format!("clouds-steps={value}: half")),
@@ -537,7 +538,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
-            "buildings" => return Err(format!("buildings={value}: none, hidden or solid (in the hybrid scene's solid pass)")),
+            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass) or full (every house with all its detail)")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);

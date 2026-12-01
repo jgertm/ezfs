@@ -336,6 +336,8 @@ const TUNED_CLOUD_HALF_STEPS = 24u;
 const TUNED_NO_CLOUD_HISTORY = 25u;
 // The clouds marched by brute force: the truth.
 const TUNED_CLOUD_TRUTH = 27u;
+// Every house with all its detail (`Tuning::houses_full`).
+const TUNED_HOUSES_FULL = 28u;
 
 // Whether this is the day's variant of a scene's shader (`DAY`,
 // `render::gpu::DAY_DRAWS`): drawn only when the sky everywhere in

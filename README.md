@@ -7235,7 +7235,30 @@ cell (4 by 4, `render::bridges::CELLS`, filed by their anchors as the
 page meshes the tile), each cell with its own sphere, highest point and
 bands of thickness up to 64 m, so that a building near the camera is
 not judged as at its tile's far side: fourth-and-king-night 65.3 to
-60.5 ms, downtown-night 71.9 to 67.0. The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
+60.5 ms, downtown-night 71.9 to 67.0.
+
+**Small houses.** What a house costs a few pixels across is its
+fragment: its window grid, its mottling, the aircraft's light and shadow
+on it, for every one of its four samples' triangles. A house
+(`render::HOUSE_THICKNESS`, 8 m thick or less as its tile measures one:
+98% of Palo Alto's buildings) shows that detail whole where a house of
+5 m (`render::HOUSE`, the median) is 6 pixels thick and fades it out to
+none at 4 (`house_detail` in landmark.wgsl): its walls go to their mean
+colour, the glass in it at its share, tinted and smooth as the panes
+are, its roof to its own. Each cell of a tile's buildings files its
+houses apart from the rest (`render::bridges::CELL_GROUPS`), and a cell
+of houses whose nearest is past 4 pixels is drawn with that mean alone,
+by a fragment of its own (`Draw::BuildingsCheap`), the same at the
+switch as the full one there. The windows' light at night is the full
+fragment's in both (`building_glow`): lit panes and the points of light
+beyond them. On the Mac (2026-12-01): user-2 28.1 to 23.1 ms, user-3
+40.3 to 33.7, user-4 42.4 to 35.9, downtown-high 49.5 to 48.5,
+san-jose-night 100.6 to 70.1, ksfo-final-night 58.3 to 47.2; the
+pictures' block means within 1% by day and the same at night; the clips
+flicker a little less. `buildings=full` draws every house with all its
+detail.
+
+The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
 the terrain and the roads are made over: its 144 level-10 blocks, 116
 of them with buildings, 3,722,538 buildings.
 

@@ -56,6 +56,13 @@ pub struct Mesh {
 /// a building near the camera is not judged as at the tile's far side.
 pub const CELLS: usize = 4;
 
+/// How a tile of buildings' parts are grouped into cells: by where they
+/// are, `CELLS` by `CELLS` of the tile, each cell's other buildings
+/// first, then its houses (`crate::HOUSE_THICKNESS` thick or less),
+/// apart: a cell of houses alone is drawn cheaply where they are small
+/// (`gpu::Draw::BuildingsCheap`).
+pub const CELL_GROUPS: usize = 2 * CELLS * CELLS;
+
 /// A deck: its lines, at most `landmark::MAX_LINES`, and the pixel
 /// sizes, m, where it begins to fade with the road it carries and where
 /// it is gone.
@@ -243,6 +250,9 @@ pub struct Cell {
     pub radius: f32,
     pub high: f32,
     pub bands: Vec<Band>,
+    /// The thickest building in it, as its tile measures one (its fade's
+    /// start over eight, `building::lod::fade`).
+    pub thickest: f32,
 }
 
 /// The first `indices` of a tile of buildings' triangles: those of the
@@ -327,6 +337,9 @@ pub(crate) struct Split {
     /// the rest of the opaque ones, then all.
     pub large: u32,
     pub opaque: u32,
+    /// Where the rest ends and the houses drawn cheaply begin
+    /// (`gpu::Draw::BuildingsCheap`), to `count`.
+    pub cheap: u32,
     pub count: u32,
     /// Each tile in it, and how many of its indices are large and how
     /// many opaque.
@@ -339,6 +352,7 @@ impl Split {
             buffer: device.create_buffer(&wgpu::BufferDescriptor { label: Some("buildings drawn"), size: 4096, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
             large: 0,
             opaque: 0,
+            cheap: 0,
             count: 0,
             tiles: Vec::new(),
         }

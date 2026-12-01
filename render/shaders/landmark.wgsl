@@ -234,7 +234,60 @@ fn building_plant(p: vec2f, footprint: f32, sun: vec2f) -> vec2f {
 // `roof`: whether the face is turned up rather than out, and `flat`
 // whether it is level. `jacobian` is how `texture` changes from pixel to
 // pixel, and `night` whether the windows' light is wanted at all.
-fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
+// A building's look with nothing finer than its faces: what
+// `building_look` comes to where its pattern is finer than a pixel. A
+// roof its colour, a level one's plant at its mean share; a wall its
+// colour, a shed's joints at their mean, its glass at its share of the
+// wall, tinted and smooth as the panes are. Its windows' light at night
+// is `building_glow`'s, as with all its detail. The houses past a few
+// pixels are drawn with it alone
+// (`Draw::BuildingsCheap`), and nearer it is what their detail fades to
+// (`house_detail`).
+fn building_mean(tag: u32, roof_face: bool, flat: bool) -> BuildingLook {
+    let part = bridge_parts[tag];
+    let b = building_part(part);
+    if roof_face {
+        var roof = b.roof;
+        if flat && !b.pitched && part.fade.y > 16.0 * 6.0 {
+            roof = mix(roof, BUILDING_PLANT, 0.17 * 10.5 / 64.0);
+        }
+        return BuildingLook(Surface(roof, 0.0, 0.9, 0.04), vec3f(0.0));
+    }
+    var wall_color = select(b.wall, BUILDING_MULLION, b.form == 2u);
+    if b.form == 3u && b.along > 0.0 {
+        wall_color *= 1.0 - 0.5 * 0.15 / 7.5;
+    }
+    let pane = select(b.across * b.along, 0.0, b.along <= 0.0);
+    let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);
+    return BuildingLook(Surface(mix(wall_color, tint, pane), 0.0, mix(0.85, 0.05, pane), 0.04), vec3f(0.0));
+}
+
+// How much of a building's detail is drawn, where a pixel is `pixel` m
+// across: all of a building thicker than a house (`render::HOUSE_THICKNESS`);
+// of a house, all where a house (`render::HOUSE`) is `HOUSE_DETAIL`
+// pixels thick, none where it is `HOUSE_CHEAP`, where a cell of houses
+// is drawn with `building_mean` alone.
+const HOUSE_THICKNESS = 8.0;
+const HOUSE = 5.0;
+const HOUSE_DETAIL = 6.0;
+const HOUSE_CHEAP = 4.0;
+fn house_detail(tag: u32, pixel: f32) -> f32 {
+    if bridge_parts[tag].fade.x / 8.0 > HOUSE_THICKNESS || tuned(TUNED_HOUSES_FULL) {
+        return 1.0;
+    }
+    return smoothstep(HOUSE_CHEAP, HOUSE_DETAIL, HOUSE / pixel);
+}
+
+fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f, detail: f32) -> BuildingLook {
+    let mean = building_mean(tag, roof_face, flat);
+    if detail <= 0.0 {
+        return BuildingLook(mean.surface, building_glow(tag, roof_face, texture, footprint, jacobian, night));
+    }
+    let full = building_detail(tag, roof_face, flat, texture, footprint, jacobian, night, at, up);
+    return BuildingLook(Surface(mix(mean.surface.color, full.surface.color, detail), 0.0, mix(mean.surface.roughness, full.surface.roughness, detail), 0.04), full.glow);
+}
+
+fn building_detail(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool, at: NoiseAt3, up: vec3f) -> BuildingLook {
     let part = bridge_parts[tag];
     let b = building_part(part);
     let look = part.fade.z;
@@ -294,10 +347,21 @@ fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprin
     // curtain wall's its own tint.
     let tint = select(vec3f(0.03, 0.035, 0.04), b.wall, b.form == 2u);
     let surface = Surface(mix(wall.color, tint, pane), 0.0, mix(wall.roughness, 0.05, pane), 0.04);
-    // Unlit, too, for a survey (`Tuning::no_windows`).
-    if !night || tuned(TUNED_NO_WINDOWS) {
-        return BuildingLook(surface, vec3f(0.0));
+    return BuildingLook(surface, building_glow(tag, roof_face, texture, footprint, jacobian, night));
+}
+
+// A wall's lit windows at night, cd/m² as the pixel averages them: its
+// panes where they are resolved and its lit ones as points of light where
+// they are not (`building_windows`); none by day, on a roof, or for a
+// survey (`Tuning::no_windows`). The same whatever the wall's detail
+// (`house_detail`), so that a town's lights are as they were.
+fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, jacobian: mat2x2f, night: bool) -> vec3f {
+    if roof_face || !night || tuned(TUNED_NO_WINDOWS) {
+        return vec3f(0.0);
     }
+    let part = bridge_parts[tag];
+    let b = building_part(part);
+    let look = part.fade.z;
     // Which panes are lit, of the wall's own grid: by `noise` of the
     // building's look, the storey and the bay; where a pixel spans
     // several, their share.
@@ -312,7 +376,7 @@ fn building_look(tag: u32, roof_face: bool, flat: bool, texture: vec2f, footprin
     let resolved = night_pane * select(0.0, 1.0, lit);
     let panes = b.across * BUILDING_BAY * b.along * b.storey;
     let windows = building_windows(resolved, texture, jacobian, vec2f(b.storey, BUILDING_BAY), seed, panes);
-    return BuildingLook(surface, BUILDING_WARM * part.fade.w * windows);
+    return BUILDING_WARM * part.fade.w * windows;
 }
 #endif
 
@@ -445,6 +509,59 @@ fn vs(in: VsIn) -> VsOut {
     );
 }
 
+#if CHEAP
+// The houses small enough on screen to need no more than their faces'
+// mean colours (`render::gpu::Draw::BuildingsCheap`): what `fs` draws of
+// a building with no detail (`house_detail`), worked out alone. Their
+// cover as `fs`'s: as samples in the hybrid scene, alpha to coverage
+// without.
+#if SAMPLE_MASK
+struct FsOutCheap {
+    @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+    @builtin(sample_mask) mask: u32,
+}
+
+fn cheap_mask(cover: f32, at: vec2f) -> u32 {
+    let cell = vec2u(at) & vec2u(1u);
+    let threshold = (f32(cell.x + 2u * cell.y) + 0.5) / 4.0;
+    let n = u32(clamp(floor(clamp(cover, 0.0, 1.0) * 4.0 + threshold), 0.0, 4.0));
+    return (1u << n) - 1u;
+}
+
+@fragment
+fn fs(in: VsOut) -> FsOutCheap {
+#else
+@fragment
+fn fs(in: VsOut) -> FsOut {
+#endif
+    let up = landmark_up(in.position);
+    let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
+    let normal = select(faced, -faced, dot(faced, in.position) > 0.0);
+    let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
+    let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
+    let roof = dot(normal, up) > 0.7;
+    let b = building_mean(in.material >> 8u, roof, dot(normal, up) > 0.97);
+    let glow = building_glow(in.material >> 8u, roof, in.texture, fwidth(in.texture), mat2x2f(dpdx(in.texture), dpdy(in.texture)), night);
+    let sunlit = terrain_shadow(in.position, above_ground(in.position))
+        * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
+    let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
+    var luminance = lit(b.surface, light, normal, normalize(-in.position), up, sunlit);
+    luminance += glow * dark * buildings_near(length(in.position));
+    let seen = luminance * in.through + in.added;
+    let cover = clamp(in.cover_light.x, 0.0, 1.0);
+#if COUNT
+    return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
+#else
+#if SAMPLE_MASK
+    return FsOutCheap(vec4f(compressed(seen), 1.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)), cheap_mask(cover, in.clip.xy));
+#else
+    return FsOut(vec4f(compressed(seen), cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#endif
+#endif
+}
+#else
 #if SAMPLE_MASK
 // The buildings in the hybrid scene's thin pass (`render::Tuning::hybrid`):
 // their cover as which of a pixel's four samples they write, not as alpha
@@ -536,9 +653,13 @@ fn fs(in: VsOut) -> FsOut {
     var glow = vec3f(0.0);
     // Below the photocells' switch, the windows are lit.
     let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    // How much of its detail a building shows: a house's fades out as
+    // it shrinks to a few pixels (`house_detail`).
+    var detail = 1.0;
     if material == BUILDING_WALL {
+        detail = house_detail(in.material >> 8u, length(in.position) * sqrt(frame.viewport.z));
         let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
-        let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up);
+        let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up, detail);
         surface = b.surface;
         glow = b.glow;
     }
@@ -587,12 +708,30 @@ fn fs(in: VsOut) -> FsOut {
 
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.
+#if BATCH
+    // The aircraft's shadow and its own lights on a building fade with
+    // its detail: a house a few pixels across is kilometres away.
+    var aircraft = 1.0;
+    if detail > 0.0 {
+        aircraft = mix(1.0, aircraft_shadow(in.position + normal * 0.02), detail);
+    }
+    let sunlit = terrain_shadow(in.position, above_ground(in.position)) * aircraft
+        * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
+#else
     let sunlit = terrain_shadow(in.position, above_ground(in.position)) * aircraft_shadow(in.position + normal * 0.02)
         * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
+#endif
     // The sky's light as far as the surface sees the sky: under a deck,
     // little (`landmark::girder`).
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
+#if BATCH
+    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    if detail > 0.0 {
+        luminance += detail * spot_light(surface, normal, normalize(-in.position), in.position);
+    }
+#else
     var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit) + spot_light(surface, normal, normalize(-in.position), in.position);
+#endif
 #if BATCH
     // The map's bridges, all in one draw, have no lights of their own;
     // buildings their lit windows, on below their photocells' switch as
@@ -686,3 +825,4 @@ fn fs(in: VsOut) -> FsOut {
 #endif
 #endif
 }
+#endif
