@@ -4186,6 +4186,7 @@ pub struct Renderer {
     surface_sampler: wgpu::Sampler,
     no_surface: wgpu::Texture,
     no_surface_view: wgpu::TextureView,
+    no_triangle: wgpu::Buffer,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
     tile_indices: Vec<(wgpu::Buffer, u32)>,
@@ -4499,6 +4500,10 @@ impl Renderer {
             view_formats: &[],
         });
         let no_surface_view = no_surface.create_view(&wgpu::TextureViewDescriptor::default());
+        // A triangle of one vertex three times, which covers no pixel: what
+        // a draw is given to have its pipeline used from the first frame
+        // (`draw_buildings_large`).
+        let no_triangle = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("no triangle"), contents: bytemuck::cast_slice(&[0u32; 3]), usage: wgpu::BufferUsages::INDEX });
         let landmark_group = group(Group::Landmark);
         let bridges_group = group(Group::Bridges);
         let tonemap_group = group(Group::Tonemap);
@@ -4685,6 +4690,7 @@ impl Renderer {
             surface_sampler,
             no_surface,
             no_surface_view,
+            no_triangle,
             tile_indices,
             tile_index_bytes,
             tile_index_lists,
@@ -7131,11 +7137,17 @@ impl Renderer {
     /// (`Draw::BuildingsLarge`).
     fn draw_buildings_large(&self, pass: &mut wgpu::RenderPass) -> Drawn {
         let b = &self.bridges;
-        if b.split.large == 0 {
-            return Drawn::default();
-        }
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
+        // With none large, a triangle that covers nothing: the GPU's
+        // driver finishes a pipeline the first time it draws with it,
+        // which in flight was a frame of 30 to 60 ms on the worker as the
+        // first building grew large; so it draws with it from the start.
+        if b.split.large == 0 {
+            pass.set_index_buffer(self.no_triangle.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..3, 0, 0..1);
+            return Drawn { draw_calls: 1, triangles: 0 };
+        }
         pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..b.split.large, 0, 0..1);
         Drawn { draw_calls: 1, triangles: b.split.large as u64 / 3 }
