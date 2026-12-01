@@ -279,6 +279,21 @@ pub struct TileDraw {
     pub strides: [usize; 4],
     /// The roads drawn on it; none where there are none.
     pub roads: Option<RoadsDraw>,
+    /// The colour of its land: its own tile of the land's, or one of a
+    /// tile above it; none until one has come.
+    pub land: Option<LandDraw>,
+}
+
+/// A tile of the land's colour to draw a terrain tile with
+/// (`Renderer::upload_land`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LandDraw {
+    /// The key it was uploaded under.
+    pub key: u64,
+    /// Where a point of the terrain tile is in the land's tile, both
+    /// counted 0 to 256 east and north: the scale, then the offset east
+    /// and north.
+    pub place: [f32; 3],
 }
 
 /// A tile of roads to draw on a terrain tile: its own, or one of a

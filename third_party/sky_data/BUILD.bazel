@@ -5,6 +5,7 @@
 ) for name in [
     "bsc5",
     "cie_1931",
+    "cie_d65",
     "tsis1_hsrs",
     "ozone",
 ]]

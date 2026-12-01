@@ -16,6 +16,7 @@ mod casters;
 mod glowfield;
 mod landmarks;
 mod lights;
+mod land;
 mod roads;
 mod measure;
 mod credits;
@@ -90,6 +91,8 @@ struct App {
     lights: lights::Shared,
     /// The roads: their index, and the tables in the renderer.
     roads: roads::Shared,
+    /// The land's colour: its index, and the tiles in the renderer.
+    land: land::Shared,
     /// The bounds of every tile that has a mesh in the renderer.
     meshes: HashMap<TileId, terrain_view::Bounds>,
     /// When each loaded tile was last of use, as a frame count.
@@ -747,6 +750,16 @@ fn frame(app: &mut App, now: f64) -> bool {
         paved
     };
     laps.lap("roads");
+    // The land's colour, likewise, for the date.
+    let coloured = {
+        let mut land = app.land.borrow_mut();
+        let utc = app.flight.utc;
+        land.settle(&mut app.renderer, &[], app.frame, utc);
+        let coloured = land.select(&mut selection.draws);
+        land.settle(&mut app.renderer, &coloured.drawn, app.frame, utc);
+        coloured
+    };
+    laps.lap("land");
     // What can cast a shadow into each cascade of the shadow maps.
     let casting = casters::views(&eye, view.sun.direction);
     // The landmarks in sight, each at the level its distance asks for,
@@ -817,6 +830,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.buildings.borrow().is_idle()
         && paved.complete
         && app.roads.borrow().is_idle()
+        && coloured.complete
+        && app.land.borrow().is_idle()
         && glowing.1
         && app.lights.borrow().is_idle();
     // The first frame of a scene set in the page lets go of what the
@@ -852,6 +867,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         drop(cache);
         app.roads.borrow_mut().prune(&mut app.renderer, app.frame);
+        app.land.borrow_mut().prune(&mut app.renderer, app.frame);
         app.landmarks.borrow_mut().prune(&mut app.renderer, app.frame);
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
         app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
@@ -860,6 +876,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
+    land::request(&app.land, coloured.fetch.iter().copied());
     roads::request_known(&app.roads, glowing.0.iter().copied());
     if !complete && !app.exposure_held {
         app.exposure.settled = false;
@@ -2392,7 +2409,7 @@ async fn run() -> Result<(), JsValue> {
             None => Ok(None),
         }
     };
-    let (((entries, entry, text, model), shaders, (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index))) = futures_util::future::try_join(
+    let (((entries, entry, text, model), shaders, (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index, land))) = futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
@@ -2404,7 +2421,7 @@ async fn run() -> Result<(), JsValue> {
             assets::stars(),
             futures_util::future::try_join4(landmarks::open(), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
-            futures_util::future::try_join(assets::load_text(assets::AIRPORT), index),
+            futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),
     )
     .await?;
@@ -2541,6 +2558,7 @@ async fn run() -> Result<(), JsValue> {
         bridges,
         buildings,
         roads,
+        land,
         meshes: HashMap::new(),
         last_used: HashMap::new(),
         frame: 0,

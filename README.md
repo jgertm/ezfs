@@ -3727,6 +3727,36 @@ hidden in the code: the module named says the same.
   (`field::cumulus`, its crown clamped at the ceiling), where a tower
   should dome below it; the columns' sizes (`tables`, Worley cells of
   320 m to 1.28 km) are not yet fitted to a measured distribution.
+- **The land's colour** (The land's colour, above):
+  - It is 2004's: the fields, the fires' scars and the cities' edges
+    of that year, and its seasons, not the date's year's.
+  - Beyond the Bay Area it is the Blue Marble's 8 km images, points
+    9.8 km apart: the colour of a region, not of a valley.
+  - Three bands stand for the spectrum: straight between their
+    centres and level beyond 645 nm, where vegetation's reflectance
+    rises steeply above 700 nm; the colour-matching functions have
+    under 0.5% of their weight there.
+  - The reflectance is the ground's toward Terra, about straight down,
+    not its albedo over the hemisphere, and the ground is lit as matt:
+    no hot spot, and forest is as bright seen at a slant as from above.
+  - The C-correction's c is fitted over the whole window, every cover
+    together; where cover follows aspect, as in the Bay Area's hills,
+    whose north faces are wooded and south faces grass, part of what it
+    takes out is the cover, not the light. From April to September its
+    fit finds nothing, and the sun's shading, small then, stays in.
+  - The atmosphere's ground albedo is a fixed 0.15 everywhere and does
+    not follow the land's reflectance
+    (`sky::scattering::GROUND_ALBEDO`: the multiple scattering, the sky
+    below the horizon, the haze, and the light the ground sends up onto
+    what is above it), so haze over dark land is too bright: seen in
+    `pacific-edge-of-space`, where the coast all but fades into the sea,
+    and `bay-area-high`. The land drawn is 0.03 (forest) to 0.12
+    (cities) in the Bay Area. It could follow the land's tiles about the
+    camera.
+  - Salt ponds, tidal flats and salt marsh are what the tiles say
+    (Shores, below): the ponds water, drawn blue; the flats and marsh
+    land, and coloured now by the Blue Marble's mean of the shore about
+    them.
 - **The ground's mottling** (`noise` in `render/shaders/terrain.wgsl`)
   is older than the rules for randomness (Conventions, below) and does
   not keep them: its lattice lies in the plane tangent to the earth at
@@ -5090,10 +5120,11 @@ them as they are needed, starting from the two tiles that cover the world.
   such answers immutable. So after the first visit a reload asks for the
   root of the index and nothing else, and after a rebuild for the root
   and what changed below it.
-- **Colour.** There is no imagery yet. Water is drawn as Rendering,
-  above, says. Land is coloured by height and
-  slope, which knows nothing of climate, and water is drawn where tiles
-  mark it. Roads and railways are drawn on the land (Roads, below).
+- **Colour.** Land is coloured by its surface reflectance month by
+  month, from NASA's Blue Marble (The land's colour, below), mottled
+  at three scales on top. Water is drawn as Rendering, above, says,
+  where tiles mark it. Roads and railways are drawn on the land
+  (Roads, below).
   An airport's pavement and the paint on it are laid over them by the
   same shader, from the same tiles (Landmarks, "Airports", below):
   flights start on runway 31 of Palo Alto's airport (KPAO), which is
@@ -5110,6 +5141,115 @@ half, between samples: the tiles hold shares, not yes or no, so the
 edge follows the map's outline or the ground's contour to a fraction
 of the 10 m between samples. On mud that falls a metre in a kilometre
 the contour of sea level is as ragged as the survey's noise makes it.
+
+## The land's colour
+
+    bazelisk build //assets/land            # every tile, and the index
+    bazelisk test //assets/land:land_test   # the colours against the real world
+
+The land is drawn with its real reflectance, coarsely: the colour of
+the ground over half a kilometre, green hills in March and gold ones in
+August, the redwoods dark the year round, the cities grey, the Central
+Valley's fields. The mottling, roads, pavement and buildings lie on it
+as before.
+
+**The source** is NASA's Blue Marble Next Generation (Stöckli et al.,
+2005; pinned in `third_party/nasa_bmng`): twelve monthly composites of
+2004, cloud-free, of MODIS's land surface reflectance (MOD09A1, which is
+corrected for the atmosphere's gases, molecules and aerosol, "the
+reflectance that would be measured coming off the land surface if there
+were no atmosphere"), in WGS 84 latitude and longitude, the unshaded
+"world" variant: no relief shading added. The Bay Area's from its 500 m
+tile A1 (180 to 90 W, 0 to 90 N; 45 MB a month as JPEG), the rest of the
+world from its 8 km images (1.6 MB a month). The GeoTIFFs would be 3.8 GB;
+the JPEGs' quality (75) is averaged away in the coarse points.
+
+**From its bytes to a reflectance.** The images are MODIS's bands 1, 4
+and 3 as red, green and blue, "contrast enhanced" by a cubic spline
+through four knots the paper gives: reflectance 0, 25%, 75% and 100% to
+0, 179, 240 and 255. Which cubic it does not say; the deep ocean, which
+the paper says was set to 0.2%, 0.55% and 2%, is (2, 5, 20) in every
+month's image, and only the one cubic through all four knots (a
+"not-a-knot" spline) gives that, truncated: a natural spline gives
+(1, 4, 16), a monotone one (1, 5, 18). `land/src/bmng.rs` inverts it,
+each byte to the middle of the reflectances that truncate to it.
+
+**From MODIS's bands to the renderer's colours.** The renderer lights
+reflectances in linear sRGB, relative to D65. MODIS's bands are narrow
+(469, 555 and 645 nm at their centres, 20 to 50 nm wide), not sRGB's
+primaries: the build makes a spectrum of them, straight between the
+bands' centres and level beyond, integrates it under D65 against the
+CIE 1931 colour-matching functions (both pinned in
+`third_party/sky_data`), and takes IEC 61966-2-1's matrix to linear
+sRGB: a 3 by 3 matrix, rows scaled so that grey stays grey
+(`land/src/colour.rs`). Red comes out 0.82 band 1, 0.35 band 4 and
+-0.16 band 3: sRGB's red reaches down to 580 nm, between the green and
+red bands.
+
+**Lighting it once.** The composites are of the ground as Terra saw it
+at 10:30 in the morning: a slope facing the sun is brighter in them
+than level ground of the same cover, and the renderer lights slopes
+itself. The build takes that out with Teillet's C-correction, its c
+fitted month by month to the window's land against the cosine of the
+sun's angle to the ground at Terra's pass, the ground's slope over each
+pixel from the terrain's tiles. In the Bay Area's winter months, the
+sun low, the fit finds the shading strong: c of 0.2 to 0.4, by which,
+with c 0.3 and the sun 30 degrees up, a slope of 20 degrees facing it
+is 2.3 times as bright in the source as one facing away. From April to
+September it finds none to take out, and leaves those months as they
+are (`Shading` in `land/src/main.rs`).
+
+**Where it lies.** NASA's GeoTIFF of the 500 m tile puts its corner at
+180 W, 90 N in WGS 84, pixel is area, which the build takes; but the
+picture in it is not quite there: Southeast Farallon Island (37.698 N,
+123.002 W), a speck of land in the dark sea, is brightest 1.8 pixels
+(800 m) west of where it is, and the Bay Area's shores are as far off
+(the paper's caveats name the two reprojections it went through). So
+the build registers the source to the terrain: it finds the move by
+whole pixels, up to three each way, at which its land is brightest
+against its water near the terrain's shores in July, and moves it so
+(`alignment` in `land/src/main.rs`): two pixels east in the Bay Area,
+none for the 8 km images. Elsewhere the same step finds that region's.
+
+**What is stored.** A tile of the land holds, for each month, its
+reflectance at 33 by 33 points spread over it, the outer ones on its
+edges, which its neighbours share, so that the colour is the same either
+side of an edge (`land/src/lib.rs` has the format). A point is the mean
+of the source's pixels within half its spacing that the terrain says
+are land (three quarters of a pixel or more): the Blue Marble's shore
+pixels are part water, darker and bluer, and water is the water
+shader's. Tiles are cut along the terrain's quadtree, as the roads are,
+and indexed the same way, in two sets: the world from level 0 to 6
+(2.8 degrees a tile at the finest, its points about 9.8 km apart at the
+equator) and the four tiles of level 7 about the Bay Area to level 10
+(points 490 m apart north to south, about the Blue Marble's 15
+arc-seconds); a tile with no land has none. 253 tiles and 6.3 MB for the
+Bay Area, 5,341 and 90 MB for the world.
+
+**On the page.** A terrain tile is drawn with the tile of the land at
+its address, or, below level 10 and until that one has come, the
+finest above it that has (`app/src/land.rs`). Each is blended for the
+page's date between the two months whose middles it falls between, in
+linear light (`land::months_at`, a pure function of the date), put on
+the GPU, and blended again when the date moves by half a day. The GPU
+holds up to 244 at once in cells of 33 by 33 texels in five layers
+after the waves' in their tiles' array: the terrain's pipelines are at
+WebGPU's default limit of sixteen textures a stage, and that one is
+bound already. They are held as 2√r - 1 in its signed bytes, which
+step by 2.5% of the value at a reflectance of 0.1 and 5.6% at 0.02. The
+land's fragment reads its colour with one filtered read and squares it:
+`land` in `render/shaders/terrain.wgsl`, where the height and slope's
+colours were.
+
+**Tested** against the real world (`//assets/land:land_test`): Mount
+Diablo's, the Altamont's and Clayton's grass redder in August than in
+March and bright; Big Basin's redwoods dark and green every month, a third as
+bright as August's grass at most; the Sunset and downtown San Jose grey;
+far from the Bay Area, from the world's tiles, the Sahara's and
+Arabia's sand seas bright and sandy, the Amazon dark and green, Greenland's ice white in July; and the
+source, as the build moved it, putting Southeast Farallon Island within
+two thirds of a pixel of where it is in every season. `//land:land_test`
+holds the spline to the deep ocean's bytes.
 
 ## Terrain tiles
 

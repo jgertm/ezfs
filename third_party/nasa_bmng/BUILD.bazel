@@ -1,0 +1,22 @@
+_MONTHS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"]
+
+[alias(
+    name = kind + "_" + month,
+    actual = "@%s_%s//file" % (kind, month),
+    visibility = ["//visibility:public"],
+) for kind in [
+    "a1",
+    "world_8km",
+] for month in _MONTHS]
+
+# Each kind's twelve months, January first.
+[filegroup(
+    name = kind,
+    srcs = [":%s_%s" % (kind, month) for month in _MONTHS],
+    visibility = ["//visibility:public"],
+) for kind in [
+    "a1",
+    "world_8km",
+]]
+
+exports_files(["credits.toml"])

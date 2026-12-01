@@ -1,0 +1,14 @@
+# Who is credited for this module's downloads: README, "Credits".
+# Each `licence_statement` is the source's own wording, read at
+# `licence_source` on `licence_checked`.
+
+[[source]]
+name = "Blue Marble Next Generation, land surface (2004)"
+provider = "R. Stöckli, E. Vermote, N. Saleous, R. Simmon and D. Herring (2005), The Blue Marble Next Generation - A true color earth dataset including seasonal dynamics from MODIS, NASA Earth Observatory"
+licence = "Public domain (U.S. Government work)"
+licence_statement = "The data set's paper, section 4: \"NASA is publicly sharing the BMNG dataset at no cost\"; its abstract: \"The images are available at no cost from NASA.\" NASA's media usage guidelines: \"NASA content – images, audio, video, and media files used in the rendition of 3-dimensional models, such as texture maps and polygon data in any format – generally are not subject to copyright in the United States.\""
+licence_source = "https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/bmng.pdf, https://www.nasa.gov/nasa-brand-center/images-and-media/"
+licence_checked = "2026-12-01"
+url = "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+use = "The colour of the land: its surface reflectance by month."
+changes = "Not shipped as published: the build turns the images back into reflectances, converts them to the renderer's colours and averages them onto the terrain's tiles."

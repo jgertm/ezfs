@@ -1,5 +1,5 @@
-// The ground: terrain tiles as meshes, coloured by height and slope until
-// there is imagery, with the roads on it and an airport's pavement and
+// The ground: terrain tiles as meshes, coloured by the land's reflectance
+// (README, "The land's colour"), with the roads on it and an airport's pavement and
 // its paint over those (roads.wgsl), and the shadows of the hills, of
 // the aircraft and of the landmarks; and, drawn as the shore (`SHORE`),
 // water (water.wgsl). Open water has a draw of its own (water_pass.wgsl).
@@ -14,6 +14,11 @@ struct Tile {
     // The length of a unit of the roads' tile, m: east at its southern
     // edge, east at its northern edge, and north.
     road_metres: vec4f,
+    // Where a point of this tile has its land's colour, which may be
+    // that of a tile above it, in texels of the waves' tiles: its place
+    // (0 to 256 east and north) times x plus yz, in layer w
+    // (`render::gpu::LandAtlas`).
+    land: vec4f,
 }
 
 @group(1) @binding(0) var<uniform> tile: Tile;
@@ -22,6 +27,7 @@ struct Tile {
 // normal, w the fraction of water.
 @group(1) @binding(5) var tile_surface: texture_2d<f32>;
 @group(1) @binding(6) var surface_sampler: sampler;
+
 
 // The illuminance on a vertical surface facing the northern sky below
 // which street lights are on, lx: `lights::fixture::ROADWAY_SWITCH`.
@@ -170,21 +176,16 @@ fn band(x: f32, lo: f32, hi: f32, footprint: f32) -> f32 {
     return smoothstep(lo - soft, lo + soft, x) * (1.0 - smoothstep(hi - soft, hi + soft, x));
 }
 
-// The reflectance of bare ground by height above sea level and steepness:
-// green lowland drying to grass and scrub, rock where it is steep, snow
-// at the top. A stand-in until there is imagery; it knows nothing of
-// climate.
-fn land(height: f32, steepness: f32, g: vec2f, grain: f32) -> vec3f {
-    let lowland = vec3f(0.13, 0.22, 0.07);
-    let upland = vec3f(0.28, 0.27, 0.13);
-    let high = vec3f(0.30, 0.25, 0.19);
-    let rock = vec3f(0.24, 0.22, 0.20);
-    let snow = vec3f(0.85, 0.87, 0.90);
-    var color = mix(lowland, upland, smoothstep(50.0, 700.0, height));
-    color = mix(color, high, smoothstep(900.0, 2600.0, height));
-    color = mix(color, rock, smoothstep(0.25, 0.6, steepness));
-    color = mix(color, snow, smoothstep(3200.0, 4200.0, height) * (1.0 - smoothstep(0.5, 0.9, steepness)));
-    // Mottling at three scales, so there is texture at every altitude.
+// The land's reflectance here: its tile of the land's colour, one
+// filtered read between its points (500 m apart at the finest), mottled
+// at three scales so that there is texture at every altitude. The tiles
+// are held in cells of the layers after the waves' in their tiles'
+// array (render::gpu, `LandAtlas`), each value as 2√r - 1
+// (`land::encode_snorm`).
+fn land(grid: vec2f, g: vec2f, grain: f32) -> vec3f {
+    let texel = grid * tile.land.x + tile.land.yz;
+    let root = 0.5 * textureSampleLevel(wave_tiles, wave_sampler, texel / 256.0, i32(tile.land.w), 0.0).rgb + 0.5;
+    let color = root * root;
     if tuned(TUNED_NO_MOTTLE) {
         return color;
     }
@@ -232,7 +233,6 @@ fn fs(in: VsOut) -> FsOut {
     }
 
     let normal = normalize(surface_at.xyz);
-    let steepness = 1.0 - dot(normal, up);
     // The shadows only dim the sun's light (`lit`; the moon casts none):
     // where none of it reaches, as all night, they are not looked up, and
     // the picture is the same. At san-jose-night on the user's Mac the
@@ -271,7 +271,7 @@ fn fs(in: VsOut) -> FsOut {
     var unmeant = vec3f(0.0);
     if dry {
         // Land is matt.
-        let albedo = land(in.height, steepness, g, grain);
+        let albedo = land(in.grid, g, grain);
         own = spot_ground(Surface(albedo, 0.0, 1.0, 0.04), normal, to_eye, in.position);
         ground = albedo / PI * illuminance + own;
 

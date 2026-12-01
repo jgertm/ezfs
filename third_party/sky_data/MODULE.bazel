@@ -4,6 +4,9 @@
   Warren, 1991), as CDS catalogue V/50, from the Harvard mirror of VizieR.
 - cie_1931: the CIE 1931 2° colour-matching functions at 1 nm (CIE
   018:2019, doi:10.25039/CIE.DS.xvudnb9b).
+- cie_d65: the CIE standard illuminant D65 at 1 nm (CIE S 014-2/E:2006,
+  doi:10.25039/CIE.DS.hjfjmt59): the white the renderer's colours are
+  relative to, which the land's reflectances are converted under.
 - tsis1_hsrs: the TSIS-1 Hybrid Solar Reference Spectrum, version 2, at
   1 nm (Coddington et al., 2021 and 2023), as CSV from LASP's LISIRD. LISIRD
   writes the CSV on request from its netCDF; should its writer change, the
@@ -29,6 +32,13 @@ http_file(
     downloaded_file_path = "CIE_xyz_1931_2deg.csv",
     integrity = "sha256-+mY+NTWn4HY6dFmTofChkusCdaxGrS0b79diaEHnE8E=",
     url = "https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv",
+)
+
+http_file(
+    name = "cie_d65",
+    downloaded_file_path = "CIE_std_illum_D65.csv",
+    integrity = "sha256-528hC///PVUu9xEwJdpfMl1d/sIA3UuHixovOlBwMss=",
+    url = "https://files.cie.co.at/Publications-datasets/CIE_std_illum_D65.csv",
 )
 
 http_file(

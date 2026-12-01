@@ -1,0 +1,19 @@
+[package]
+name = "land"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "land"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+laps = { path = "../laps" }
+miniz_oxide = { workspace = true }
+serde_json = { workspace = true }
+terrain = { path = "../terrain" }
+zune-jpeg = { workspace = true }

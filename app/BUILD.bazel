@@ -83,6 +83,7 @@ rust_shared_library(
         "//building",
         "//clouds",
         "//input",
+        "//land",
         "//landmark/format",
         "//lights",
         "//model",

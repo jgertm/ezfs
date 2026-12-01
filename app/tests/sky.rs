@@ -311,7 +311,7 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     // half turn.
     let alpha = PI - angle(moonlit.sun, moonlit.moon);
     println!("  moon {:.1} degrees up, phase angle {:.1} degrees, k {k:.3}", 90.0 - zm.to_degrees(), alpha.to_degrees());
-    let (sky, ground) = moonlit.points.split_at(6);
+    let (sky, _) = moonlit.points.split_at(6);
     for p in sky {
         let rho = angle(p.direction, moonlit.moon);
         let expected = moonlit_sky(p.direction[2].acos(), rho, zm, alpha, k, 22.0);
@@ -342,12 +342,42 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     for &(e, l) in &column[1..] {
         assert!(l > 0.4 * column[0].1, "{e:.1} degrees up the sky is {l:.2e}, at 12 degrees {:.2e}", column[0].1);
     }
-    // As shown: day, then moonlight, then starlight, each darker; the
-    // starlit sky still above the tone curve's black.
-    let (moon_ground, star_ground) = (ground[0].exposed, starlit.points[4].exposed);
-    let (moon_sky, star_sky) = (sky[2].exposed, starlit.points[0].exposed);
-    println!("  exposed: day sky {day:.3}; moonlit sky {moon_sky:.4}, ground {moon_ground:.4}; starlit sky {star_sky:.4}, ground {star_ground:.4}");
-    assert!(day > 2.0 * moon_sky && moon_ground > 2.0 * star_ground && moon_sky > star_sky);
+    // The same view by the moon: 30 June 2026, a day after the full
+    // moon, which at 07:30 UTC is up in the south-east, behind the
+    // camera's right shoulder; the same place, the same hour of the
+    // night, the sun as far down. Moonlight and starlight are put in
+    // order here, at one place, and not between this and the Pacific
+    // above: what is shown of a sky depends on the exposure, which the
+    // eye adapts to the whole picture, the ground's too; over Tahoe's
+    // dark forest and lake (the land's colour, README) it is raised
+    // further than over the sea's, and a moonless sky there came out
+    // brighter, exposed, than the moonlit one over the Pacific.
+    let moonlit_here = probe(
+        chrome,
+        server.port,
+        size,
+        "camera=cockpit&lat=39.0&lon=-120.03&agl=2000&heading=0&date=2026-06-30&time=07:30\
+         &probe=100,200;100,330;100,350;100,358;100,620",
+    )?;
+    println!(
+        "  over Tahoe: the moon {:.1} degrees up on 30 June, {:.1} on 15 June; the sun {:.1} and {:.1}",
+        elevation(moonlit_here.moon),
+        elevation(starlit.moon),
+        elevation(moonlit_here.sun),
+        elevation(starlit.sun)
+    );
+    assert!(elevation(moonlit_here.moon) > 10.0 && elevation(starlit.moon) < 0.0, "the moon is not up on the one night and down on the other");
+    // As shown: day brighter than moonlight; at one place moonlight
+    // brighter than starlight, sky and ground; the starlit sky still
+    // above the tone curve's black.
+    let moon_sky = sky[2].exposed;
+    let (here_sky, here_ground) = (moonlit_here.points[0].exposed, moonlit_here.points[4].exposed);
+    let (star_sky, star_ground) = (starlit.points[0].exposed, starlit.points[4].exposed);
+    println!(
+        "  exposed: day sky {day:.3}; moonlit sky over the Pacific {moon_sky:.4}; over Tahoe moonlit sky {here_sky:.4}, ground {here_ground:.4}, starlit sky {star_sky:.4}, ground {star_ground:.4}"
+    );
+    assert!(day > 2.0 * moon_sky, "the day's sky {day:.3} is not twice the moonlit one's {moon_sky:.4}");
+    assert!(here_ground > 2.0 * star_ground && here_sky > star_sky, "over Tahoe moonlight is not brighter than starlight");
     assert!(star_sky > 0.01, "the starlit sky is {star_sky:.4} exposed, below what shows");
     Ok(())
 }

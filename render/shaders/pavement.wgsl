@@ -50,6 +50,8 @@ struct Chunk {
     // with it, as `Tile` in terrain.wgsl.
     road_place: vec4f,
     road_metres: vec4f,
+    // The land's place, as `Tile` in terrain.wgsl: unused here.
+    land: vec4f,
     // How `grid` changes with a metre of ECEF, east and north of the
     // tile: a vertex pushed out takes its place in the tile with it, so
     // that what is worked out from how the place changes from pixel to

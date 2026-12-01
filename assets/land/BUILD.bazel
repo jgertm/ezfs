@@ -1,0 +1,124 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//land:defs.bzl", "land_index", "land_set")
+
+# The colour of the land, month by month: README, "The land's colour".
+# Two sets, as the terrain has: the whole earth coarsely, and the Bay
+# Area one level below its leaves.
+land_index(
+    name = "land",
+    sets = [
+        ":bay_area",
+        ":world",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The whole earth to level 6 (2.8 degrees a tile, 33 points a side: 9.8
+# km apart at the equator), from the Blue Marble's 8 km images; the
+# terrain's level 6 says where the land is.
+land_set(
+    name = "world",
+    extent = [
+        "-180",
+        "-90",
+        "180",
+        "90",
+    ],
+    images = ["@nasa_bmng//:world_8km"],
+    leaf_level = 6,
+    mask_levels = [6],
+    page_levels = [
+        0,
+        5,
+    ],
+    root_level = 0,
+    roots = [
+        "0,0",
+        "1,0",
+    ],
+    terrain = ["//assets/terrain:world"],
+    window = [
+        "-180",
+        "-90",
+        "180",
+        "90",
+    ],
+)
+
+# The four tiles of level 7 that hold the terrain's Bay Area, to level
+# 10 (0.18 degrees a tile, 33 points a side: 490 m apart north to south,
+# about the Blue Marble's 15 arc-seconds), from its 500 m tile A1. The
+# terrain's Bay Area at level 10, and the world's at level 7 beyond it,
+# say where the land is.
+land_set(
+    name = "bay_area",
+    extent = [
+        "-180",
+        "0",
+        "-90",
+        "90",
+    ],
+    images = ["@nasa_bmng//:a1"],
+    leaf_level = 10,
+    mask_levels = [
+        10,
+        7,
+    ],
+    page_levels = [7],
+    root_level = 7,
+    roots = [
+        "%d,%d" % (x, y)
+        for y in [90, 91]
+        for x in [40, 41]
+    ],
+    terrain = [
+        "//assets/terrain:bay_area_ground",
+        "//assets/terrain:world",
+    ],
+    # The roots' box, -123.75 to -120.9375 and 36.5625 to 39.375, and a
+    # quarter of a degree about it for the points near its edge.
+    window = [
+        "-124",
+        "36.3125",
+        "-120.6875",
+        "39.625",
+    ],
+)
+
+# The land's colour as built against the real world, and the Blue
+# Marble read straight through the converter far from any region built.
+rust_test(
+    name = "land_test",
+    size = "small",
+    srcs = ["land_test.rs"],
+    data = [
+        ":land",
+        ":reports",
+        ":windows",
+    ],
+    edition = "2024",
+    deps = [
+        "//land",
+        "//terrain",
+        "@crates//:serde_json",
+    ],
+)
+
+# What each set's build found: its tiles, bytes, colour matrix, the
+# shading's c by month and the source's alignment with the terrain.
+filegroup(
+    name = "reports",
+    srcs = [
+        ":bay_area",
+        ":world",
+    ],
+    output_group = "report",
+)
+
+# The Bay Area's window of the Blue Marble as cut, before it is moved
+# onto the terrain: what the test of where it lies reads.
+filegroup(
+    name = "windows",
+    srcs = [":bay_area"],
+    output_group = "window",
+)

@@ -45,6 +45,13 @@ local_path_override(
     path = "third_party/natural_earth",
 )
 
+# The land's colour by month: NASA's Blue Marble Next Generation, likewise.
+bazel_dep(name = "nasa_bmng")
+local_path_override(
+    module_name = "nasa_bmng",
+    path = "third_party/nasa_bmng",
+)
+
 # Star catalogue, colour-matching functions and the spectra the
 # atmosphere is worked out from, likewise.
 bazel_dep(name = "sky_data")

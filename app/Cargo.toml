@@ -23,6 +23,7 @@ js-sys = { workspace = true }
 model = { path = "../model" }
 perf = { path = "../perf" }
 render = { path = "../render" }
+land = { path = "../land" }
 road = { path = "../road" }
 scene = { path = "../scene" }
 serde = { workspace = true }

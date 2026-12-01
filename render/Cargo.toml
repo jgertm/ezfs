@@ -8,6 +8,7 @@ bytemuck = { workspace = true }
 glam = { workspace = true }
 model = { path = "../model" }
 clouds = { path = "../clouds" }
+land = { path = "../land" }
 noise = { path = "../noise" }
 naga = { workspace = true }
 wgpu = { workspace = true }

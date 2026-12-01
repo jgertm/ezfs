@@ -153,7 +153,10 @@ rust_library(
     # the ground (//terrain).
     aliases = {"//terrain:format": "terrain"},
     edition = "2024",
-    visibility = ["//paver:__pkg__"],
+    visibility = [
+        "//land:__pkg__",
+        "//paver:__pkg__",
+    ],
     deps = [
         "//terrain:format",
         "@crates//:serde",

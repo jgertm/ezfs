@@ -440,8 +440,9 @@ impl scene::Tree for Quadtree<'_> {
         (strides != [0; 4]).then(|| TileDraw {
             key: key(id),
             strides,
-            // Chosen by the page: roads.rs.
+            // Chosen by the page: roads.rs, land.rs.
             roads: None,
+            land: None,
         })
     }
 }

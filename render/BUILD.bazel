@@ -12,6 +12,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "//clouds",
+        "//land",
         "//model",
         "//noise",
         "@crates//:bytemuck",
@@ -32,6 +33,7 @@ rust_library(
     visibility = ["//app:__pkg__"],
     deps = [
         "//clouds",
+        "//land",
         "//model",
         "//noise",
         "@crates//:bytemuck",

@@ -1,0 +1,48 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# The colour of the land: the tiles' format, what the Blue Marble's bytes
+# mean and how its bands become the renderer's colours. What the page
+# links: no file system, no JPEG.
+rust_library(
+    name = "land",
+    srcs = [
+        "src/bmng.rs",
+        "src/colour.rs",
+        "src/lib.rs",
+    ],
+    # Where tiles are, alone: a change to the terrain's format makes no
+    # tile of the land again.
+    aliases = {"//terrain:address": "terrain"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//terrain:address",
+        "@crates//:miniz_oxide",
+    ],
+)
+
+rust_test(
+    name = "land_test",
+    size = "small",
+    crate = ":land",
+    edition = "2024",
+)
+
+# Makes the tiles from the Blue Marble: run by //assets/land.
+rust_binary(
+    name = "convert",
+    srcs = ["src/main.rs"],
+    aliases = {"//terrain:format": "terrain"},
+    edition = "2024",
+    rustc_flags = ["-Copt-level=3"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":land",
+        "//laps",
+        "//terrain:format",
+        "//tiler:indexing",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:zune-jpeg",
+    ],
+)

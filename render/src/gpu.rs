@@ -1349,10 +1349,12 @@ impl Draw {
             Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
-            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
+            // The waves' declarations for their tiles, where the land's
+            // colour is too.
+            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
             Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
-            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
+            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
             Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges => &["hybrid"],
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
@@ -2406,6 +2408,7 @@ enum Group {
     Frame,
     /// A terrain tile's uniform, its roads and their styles.
     Tile,
+
     Aircraft,
     Landmark,
     /// The bridges' tables: each deck, the lines on them, each tile's
@@ -2457,6 +2460,7 @@ impl Group {
         match self {
             Group::Frame => "frame",
             Group::Tile => "tile",
+
             Group::Aircraft => "aircraft",
             Group::Landmark => "landmark",
             Group::Bridges => "bridges",
@@ -4616,6 +4620,71 @@ struct TileUniform {
     offset: [f32; 4],
     road_place: [f32; 4],
     road_metres: [f32; 4],
+    land: [f32; 4],
+}
+
+/// The tiles of the land's colour on the GPU: each in a cell of 33 x 33
+/// texels of the layers after the waves' in their tiles' array
+/// (`wave_tiles`), so that the terrain reads it through a texture it has
+/// bound already: its pipelines are at WebGPU's default limit of sixteen
+/// textures a stage. A tile changes its colour by its uniform alone.
+/// Cell 0 is what a tile is drawn with until its own has come: `NO_LAND`.
+struct LandAtlas {
+    /// The cell of each tile of the land held, by its key.
+    cells: HashMap<u64, u32>,
+    free: Vec<u32>,
+}
+
+/// Cells of the land's atlas along a side of a layer, and layers.
+const LAND_CELLS_ACROSS: u32 = WAVE_TILE_SIDE / land::SIDE as u32;
+const LAND_LAYERS: u32 = 5;
+/// Tiles of the land the GPU holds at once: 244 and `NO_LAND`. A page
+/// holds the tiles its view draws and those drawn in the last ten
+/// seconds; past this many a tile is drawn with the finest of its
+/// ancestors the page holds.
+const LAND_CELLS: u32 = LAND_CELLS_ACROSS * LAND_CELLS_ACROSS * LAND_LAYERS;
+
+/// What a tile is drawn with until its land has come: a reflectance in
+/// linear sRGB as a dull, dry grassland's.
+const NO_LAND: [f32; 3] = [0.12, 0.095, 0.045];
+
+impl LandAtlas {
+    fn new(queue: &wgpu::Queue, texture: &wgpu::Texture) -> LandAtlas {
+        let atlas = LandAtlas { cells: HashMap::new(), free: (1..LAND_CELLS).rev().collect() };
+        atlas.write(queue, texture, 0, &vec![land::encode_snorm(NO_LAND); land::SIDE * land::SIDE]);
+        atlas
+    }
+
+    /// The layer of the waves' tiles a cell is in, and its first texel.
+    fn origin(cell: u32) -> (u32, u32, u32) {
+        let per_layer = LAND_CELLS_ACROSS * LAND_CELLS_ACROSS;
+        let (layer, n) = (WAVE_TILE_LAYERS + cell / per_layer, cell % per_layer);
+        let side = land::SIDE as u32;
+        (layer, (n % LAND_CELLS_ACROSS) * side, (n / LAND_CELLS_ACROSS) * side)
+    }
+
+    fn write(&self, queue: &wgpu::Queue, texture: &wgpu::Texture, cell: u32, texels: &[[i8; 4]]) {
+        let side = land::SIDE as u32;
+        let (z, x, y) = Self::origin(cell);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z }, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(texels),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
+            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+        );
+    }
+
+    /// The `land` of a tile's uniform: where in the waves' tiles a point
+    /// of the tile, counted 0 to 256 east and north, has its land's
+    /// colour, in texels: its place times x plus yz; and the layer.
+    fn place(&self, draw: Option<crate::LandDraw>) -> [f32; 4] {
+        let (d, cell) = draw.and_then(|d| self.cells.get(&d.key).map(|cell| (d, *cell))).unwrap_or((crate::LandDraw { key: 0, place: [1.0, 0.0, 0.0] }, 0));
+        let (layer, x, y) = Self::origin(cell);
+        // A unit of the land's tile, 256 to its side, in texels; and the
+        // middle of its first point's texel.
+        let texel = (land::SIDE - 1) as f32 / 256.0;
+        [d.place[0] * texel, d.place[1] * texel + x as f32 + 0.5, d.place[2] * texel + y as f32 + 0.5, layer as f32]
+    }
 }
 
 /// Mirrors `Chunk` in pavement.wgsl: a tile's, how a chunk's grid
@@ -4816,6 +4885,7 @@ pub struct Renderer {
     surface_sampler: wgpu::Sampler,
     no_surface: wgpu::Texture,
     no_surface_view: wgpu::TextureView,
+    land: LandAtlas,
     no_triangle: wgpu::Buffer,
     /// Index buffers for each of `STRIDES`, with the number of indices in
     /// one quadrant.
@@ -5087,6 +5157,7 @@ impl Renderer {
         });
         let aircraft_group = group(Group::Aircraft);
         let tile_group = group(Group::Tile);
+
         let no_roads = RoadTable::new(&device, &queue, "no roads", &NO_ROADS);
         let road_far_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("roads' far field"),
@@ -5103,7 +5174,8 @@ impl Renderer {
         });
         let wave_tiles = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("wave tiles"),
-            size: wgpu::Extent3d { width: WAVE_TILE_SIDE, height: WAVE_TILE_SIDE, depth_or_array_layers: WAVE_TILE_LAYERS },
+            // And the land's colour after them: `LandAtlas`.
+            size: wgpu::Extent3d { width: WAVE_TILE_SIDE, height: WAVE_TILE_SIDE, depth_or_array_layers: WAVE_TILE_LAYERS + LAND_LAYERS },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -5111,6 +5183,7 @@ impl Renderer {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        let land = LandAtlas::new(&queue, &wave_tiles);
         let wave_tiles_view = wave_tiles.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
@@ -5137,6 +5210,7 @@ impl Renderer {
             view_formats: &[],
         });
         let no_surface_view = no_surface.create_view(&wgpu::TextureViewDescriptor::default());
+
         // A triangle of one vertex three times, which covers no pixel: what
         // a draw is given to have its pipeline used from the first frame
         // (`draw_buildings_large`).
@@ -5176,6 +5250,7 @@ impl Renderer {
         let layouts = Layouts {
             frame: layout("frame", &[Some(&frame_group)]),
             tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
+
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
             landmark: layout("landmark", &[Some(&frame_group), Some(&landmark_group)]),
             bridges: layout("bridges", &[Some(&frame_group), Some(&bridges_group)]),
@@ -5340,6 +5415,7 @@ impl Renderer {
             surface_sampler,
             no_surface,
             no_surface_view,
+            land,
             no_triangle,
             tile_indices,
             tile_index_bytes,
@@ -6036,6 +6112,35 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.road_far_sampler) },
             ],
         })
+    }
+
+    /// Puts a tile of the land's colour on the GPU under `key`: its
+    /// points as `land::LandTile::blend` gives them, or writes them
+    /// again where it is held. False where the atlas is full.
+    pub fn upload_land(&mut self, key: u64, texels: &[[i8; 4]]) -> bool {
+        assert_eq!(texels.len(), land::SIDE * land::SIDE);
+        let cell = match self.land.cells.get(&key) {
+            Some(cell) => *cell,
+            None => {
+                let Some(cell) = self.land.free.pop() else { return false };
+                self.land.cells.insert(key, cell);
+                cell
+            }
+        };
+        self.land.write(&self.queue, &self.wave_tiles, cell, texels);
+        true
+    }
+
+    /// Lets a tile of the land's colour go: what was drawn with it is
+    /// drawn with `NO_LAND` until it is given another.
+    pub fn drop_land(&mut self, key: u64) {
+        if let Some(cell) = self.land.cells.remove(&key) {
+            self.land.free.push(cell);
+        }
+    }
+
+    pub fn has_land(&self, key: u64) -> bool {
+        self.land.cells.contains_key(&key)
     }
 
     /// Puts a tile of roads on the GPU under `key`: its table, as
@@ -6739,7 +6844,8 @@ impl Renderer {
             + casting_bytes
             + held_bytes(&self.tables.held)
             + clouds
-            + (WAVE_TILE_SIDE * WAVE_TILE_SIDE * WAVE_TILE_LAYERS) as u64 * texel_bytes(WAVE_TILES_FORMAT)
+            // The waves' tiles, and the land's colour after them.
+            + (WAVE_TILE_SIDE * WAVE_TILE_SIDE * (WAVE_TILE_LAYERS + LAND_LAYERS)) as u64 * texel_bytes(WAVE_TILES_FORMAT)
             + (view.lamps.len() * size_of::<LampVertex>()) as u64
             + self.aircraft.vertex_bytes
             + self.aircraft.index_bytes
@@ -7687,6 +7793,7 @@ impl Renderer {
                 offset: (tile.origin - view.camera_pos).as_vec3().extend(0.0).to_array(),
                 road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
                 road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+                land: self.land.place(draw.land),
             };
             self.queue.write_buffer(&tile.offset, 0, bytemuck::bytes_of(&uniform));
             pass.set_bind_group(1, &tile.bind_group, &[]);
@@ -7754,6 +7861,7 @@ impl Renderer {
                     offset: (chunk.origin - view.camera_pos).as_vec3().extend(below).to_array(),
                     road_place: roads.map_or([1.0, 1.0, 0.0, 0.0], |roads| roads.place),
                     road_metres: roads.map_or([1.0; 4], |roads| [roads.metres[0], roads.metres[1], roads.metres[2], 0.0]),
+                    land: [1.0, 0.0, 0.0, 0.0],
                 },
                 grid_east: [east[0], east[1], east[2], 0.0],
                 grid_north: [north[0], north[1], north[2], 0.0],

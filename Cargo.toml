@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "sim", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "sim", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -59,5 +59,6 @@ wasm-bindgen = "=0.2.121"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
 # The reference XXH32 that `noise` is tested against.
+zune-jpeg = "0.5"
 xxhash-rust = { version = "0.8", features = ["xxh32"] }
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }

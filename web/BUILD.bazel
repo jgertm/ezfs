@@ -22,6 +22,7 @@ load("//app:reload.bzl", "as_shipped", "hot")
         "shipped_assets_buildings_bay_area": "//assets/buildings:bay_area",
         "shipped_assets_clouds_noise": "//assets/clouds:noise",
         "shipped_assets_geoid_egm2008": "//assets/geoid:egm2008",
+        "shipped_assets_land": "//assets/land",
         "shipped_assets_landmarks": "//assets/landmarks",
         "shipped_assets_roads": "//assets/roads",
         "shipped_assets_sky_atmosphere": "//assets/sky:atmosphere",
@@ -65,6 +66,7 @@ filegroup(
         ":site_without_terrain",
         ":shipped_assets_bridges",
         ":shipped_assets_buildings_bay_area",
+        ":shipped_assets_land",
         ":shipped_assets_roads",
         ":shipped_assets_terrain",
     ],
@@ -87,6 +89,7 @@ filegroup(
     srcs = [
         ":bridges_root",
         ":buildings_root",
+        ":land_index",
         ":roads_index",
         ":site_without_terrain",
         ":terrain_index",
@@ -106,6 +109,25 @@ filegroup(
         "world",
     ]
 ]
+
+# The land's colour: 5,600 files.
+filegroup(
+    name = "land_tiles",
+    srcs = [":shipped_assets_land"],
+    output_group = "tiles",
+)
+
+pkg_tar(
+    name = "land",
+    srcs = [":land_tiles"],
+    strip_prefix = strip_prefix.from_root(),
+)
+
+filegroup(
+    name = "land_index",
+    srcs = [":shipped_assets_land"],
+    output_group = "index",
+)
 
 # Road blocks already carry their served paths in deterministic tars.
 filegroup(
@@ -159,6 +181,7 @@ filegroup(
     srcs = [
         ":bridges",
         ":buildings_tiles",
+        ":land",
         ":roads",
         ":terrain_bay_area",
         ":terrain_world",
@@ -189,6 +212,7 @@ filegroup(
     srcs = [
         ":bridges_root",
         ":buildings_root",
+        ":land_index",
         ":roads_index",
         ":terrain_index",
         "//app",
