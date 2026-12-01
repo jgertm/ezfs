@@ -7,7 +7,10 @@
 //! the horizon), the picture drawn with them is the one drawn with
 //! `day=off` to within `LEVELS` at all but `PIXELS` of its pixels: the
 //! same shader less code that adds nothing, rounded as a compiler
-//! pleases. And at the next of `TIMES` the full shaders draw.
+//! pleases; in a clear sky and under overcast. And at the next of
+//! `TIMES` the full shaders draw, the
+//! switch making no pipeline, which would hold the GPU up for a
+//! fraction of a second each (`render::Renderer::pipelines_made`).
 
 mod page;
 
@@ -23,7 +26,27 @@ const PIXELS: f64 = 0.0005;
 
 #[test]
 fn the_day_shaders_draw_what_the_full_ones_do_at_their_bound() -> io::Result<()> {
-    let place = "paused&bare&still&lat=37.4470&lon=-122.1250&agl=300&heading=60&pitch=-20&camera=cockpit&hide-aircraft";
+    at_the_bound("")
+}
+
+/// The same under an overcast of stratus 210 m deep, which leaves the
+/// ground some 30% of the clear sky's light, more than the day's shaders
+/// need (`render::gpu::DAY_CLOUD_SHARE`): its bound is the sun's.
+#[test]
+fn and_under_overcast() -> io::Result<()> {
+    at_the_bound("&clouds=OVC009ST/016")
+}
+
+/// And in the hybrid scene, whose tuning makes the pipelines again at
+/// the start: the switch still makes none.
+#[test]
+fn and_in_the_hybrid_scene() -> io::Result<()> {
+    at_the_bound("&samples=hybrid")
+}
+
+fn at_the_bound(weather: &str) -> io::Result<()> {
+    let place = format!("paused&bare&still&lat=37.4470&lon=-122.1250&agl=300&heading=60&pitch=-20&camera=cockpit&hide-aircraft{weather}");
+    let place = place.as_str();
     let first = format!("{place}&date={DATE}&time={}", TIMES[0]);
     let (_server, chrome) = &mut page::open(&first)?;
     let mut draw = |chrome: &mut browser::Chrome, query: &str| -> io::Result<(bool, Vec<[u8; 3]>)> {
@@ -44,6 +67,8 @@ fn the_day_shaders_draw_what_the_full_ones_do_at_their_bound() -> io::Result<()>
         }
         last = Some(*time);
     }
+    let made = chrome.evaluate("document.body.dataset.pipelinesMade")?;
+    assert_eq!(made.as_str(), Some("0"), "pipelines were made across the switch between the day's shaders and the full ones");
     let time = last.expect("a time the day's shaders draw at");
     assert_ne!(Some(time), TIMES.last().copied(), "the day's shaders drew at every time tried: the bound was not reached");
     let (day, with_day) = draw(chrome, &format!("{place}&date={DATE}&time={time}"))?;

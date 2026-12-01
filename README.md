@@ -2084,13 +2084,17 @@ change; the rest every frame:
 By day the ground's and the buildings' shaders are drawn without what
 is on below a photocell's switch (the street lights and their pools,
 the land's points, the lit windows), which is then nothing: a variant of
-each made with `DAY` (`DAY_DRAWS`), drawn when there are no clouds and
-the sun is at least 3 degrees up beyond the arc to the horizon
-(`Renderer::day`), where the sky lights the ground with some 2,000 lx
-against the 64.6 lx the switches turn on below. `//app:day_test` draws
-the picture both ways at the last minutes before the bound and finds it
-the same. The start makes the variants of the sun's state at its time
-and place, the others when first drawn with, once. In the hybrid scene
+each made with `DAY` (`DAY_DRAWS`), drawn when the sun is at least 3
+degrees up beyond the arc to the horizon and the clouds leave the
+ground at least 12.9% of the clear sky's light (`Renderer::day`,
+`clouds::sky_share`, each layer taken at its whole optical depth): the
+clear sky gives the ground 1,000 lx or more there, the switches turn
+on below 64.6 lx. `//app:day_test` draws the picture both ways at the
+last minutes before the bound, in a clear sky and under overcast, and
+finds it the same. The start makes both, the day's and the night's, the
+night's of these six costing the Mac's start 0.6 s: a pipeline made
+later holds the GPU up for a fraction of a second, a hitch at dusk, and
+wgpu has no way to make one aside. In the hybrid scene
 on the user's Mac they took user-4 from 50.9 to 47.4 ms, downtown-low
 from 45.3 to 44.4 and the runway from 19.5 to 18.2.
 

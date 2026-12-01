@@ -153,3 +153,23 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
     }
     u
 }
+
+/// Droplets' asymmetry and the marine deck's optical depth per square
+/// metre of its depth below its top: `CLOUD_G`, and
+/// `CLOUD_EXTINCTION_PER_WATER * CLOUD_WATER_GRADIENT * 0.5`, clouds.wgsl.
+const CLOUD_G: f64 = 0.85;
+const MARINE_DEPTH_PER_SQUARE: f64 = 150.0 * 1e-6 * 0.5;
+
+/// The least share of the clear sky's light the clouds of `setup` leave
+/// any point under them, however deep under each layer it is: each layer
+/// at its whole optical depth over its cover, its clouds letting through
+/// the two-stream transmission `cloud_pass_through` (clouds.wgsl) gives
+/// them, and the marine deck all over at the depth it has over the open
+/// sea. The sunlight the clouds let through diffusely, which only adds,
+/// left out.
+pub fn sky_share(setup: &Setup) -> f64 {
+    let through = |cover: f64, tau: f64| 1.0 - cover + cover / (1.0 + 0.75 * (1.0 - CLOUD_G) * tau);
+    let layers: f64 = setup.layers.iter().flatten().map(|l| through(l.layer.cover(), optics::optical_depth(l.layer.kind, l.layer.top - l.layer.base))).product();
+    let marine = setup.marine.map_or(1.0, |m| through(1.0, MARINE_DEPTH_PER_SQUARE * m.marine.thickness.powi(2)));
+    layers * marine
+}

@@ -153,6 +153,13 @@ pub const DAY_DRAWS: [Draw; 6] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Dr
 /// ends) the shaders' switches turn on below. Not under clouds.
 pub const DAY_ELEVATION: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
+/// The least share of the clear sky's light the clouds may leave the
+/// ground with the day's shaders drawing (`crate::clouds::sky_share`):
+/// twice the 64.6 lx the switches turn on below, over the 1,000 lx a
+/// clear sky gives level ground with the sun `DAY_ELEVATION` up, half
+/// what it does, to be safe.
+pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
+
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
     let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA"]
@@ -4073,6 +4080,10 @@ pub struct Renderer {
     /// The variants of `DAY_DRAWS` for the other of day and night, once
     /// made: kept, so that dusk and dawn make each only once (`set_day`).
     spare: Option<(bool, Pipelines)>,
+    /// How many pipelines have been made since the start: each a pause
+    /// of the GPU's, which the switch between day and night must not
+    /// cost (`pipelines_made`).
+    made_since: u32,
     targets: Targets,
     /// The meter's reading on its way back, if one is, with the exposure
     /// of the frame it is of.
@@ -4430,29 +4441,36 @@ impl Renderer {
         // the start says which it is waiting for, how long each took
         // after the one before, and fails on one the browser cannot
         // make, by its name.
-        let made: Vec<_> = DRAWS
+        // Then the other of the day's and the night's variants of
+        // `DAY_DRAWS` (`spare`), so that the switch between them at dusk,
+        // at dawn or as clouds come draws at once: WebGPU makes a
+        // pipeline on the GPU's own thread, every frame after it waiting,
+        // and wgpu has no way to ask for one to be made aside.
+        let wanted: Vec<(Draw, bool)> = DRAWS.iter().map(|&draw| (draw, day)).chain(DAY_DRAWS.iter().map(|&draw| (draw, !day))).collect();
+        let made: Vec<_> = wanted
             .iter()
-            .map(|&draw| {
+            .map(|&(draw, day)| {
                 let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
                 let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, ..Tuning::default() }, broken);
                 // Popped as they were pushed, the last first.
                 let [validation, internal, memory] = scopes;
                 let popped = (memory.pop(), internal.pop(), validation.pop());
-                (draw, made, popped)
+                (draw, day, made, popped)
             })
             .collect();
-        let mut built = HashMap::new();
-        for (n, (draw, made, (memory, internal, validation))) in made.into_iter().enumerate() {
-            let step = format!("pipeline {}", draw.name());
-            said(&step, true, &format!("{} of {}", n + 1, DRAWS.len()));
+        let (mut built, mut other) = (HashMap::new(), HashMap::new());
+        for (n, (draw, variant, made, (memory, internal, validation))) in made.into_iter().enumerate() {
+            let step = format!("pipeline {}{}", draw.name(), if variant != day { " (the other of day and night)" } else { "" });
+            said(&step, true, &format!("{} of {}", n + 1, wanted.len()));
             let errors = [memory.await, internal.await, validation.await];
             if let Some(error) = errors.into_iter().flatten().next() {
                 return Err(format!("{}: {error}", draw.name()));
             }
-            built.extend(made?.pipelines);
+            if variant == day { built.extend(made?.pipelines) } else { other.extend(made?.pipelines) }
             said(&step, false, "");
         }
         let pipelines = Pipelines { pipelines: built };
+        let spare = Some((!day, Pipelines { pipelines: other }));
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -4548,7 +4566,8 @@ impl Renderer {
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
             tuning: Tuning { day, ..Tuning::default() },
-            spare: None,
+            spare,
+            made_since: 0,
             field: FieldFrame::default(),
             timing,
             clock: None,
@@ -4784,7 +4803,10 @@ impl Renderer {
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
         self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover, self.tuning, None)?;
-        self.spare = None;
+        // And the other of the day's and the night's, made now too, so
+        // that the switch between them makes none (`set_day`).
+        let other = Tuning { day: !self.tuning.day, ..self.tuning };
+        self.spare = Some((other.day, pipelines(&self.device, &self.layouts, self.config.format, shaders, &DAY_DRAWS, false, self.paint_cover, other, None)?));
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.precompute();
@@ -5779,16 +5801,24 @@ impl Renderer {
 
     /// Draws a frame and reports the work it took. Nothing is drawn, and
     /// no passes are reported, when the surface is not ready.
-    /// Whether the day's shaders draw `view`: with no clouds, the sun at
-    /// least `DAY_ELEVATION` up beyond the arc from the camera to its
-    /// horizon, so that it is that high wherever the ground in view is.
+    /// Whether the day's shaders draw `view`: the sun at least
+    /// `DAY_ELEVATION` up beyond the arc from the camera to its horizon,
+    /// so that it is that high wherever the ground in view is, and the
+    /// clouds leaving the sky's light at least `DAY_CLOUD_SHARE` of it.
     pub fn day(&self, view: &View) -> bool {
         if self.tuning.no_day {
             return false;
         }
         let elevation = (view.sun.direction.dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin();
         let horizon = (view.ground.radius / (view.ground.radius + view.ground.altitude.max(0.0))).acos();
-        view.clouds.is_none() && elevation >= DAY_ELEVATION + horizon
+        let share = view.clouds.as_ref().map_or(1.0, crate::clouds::sky_share);
+        share >= DAY_CLOUD_SHARE && elevation >= DAY_ELEVATION + horizon
+    }
+
+    /// How many pipelines have been made since the start, other than
+    /// for new shaders or tuning (`set_shaders`).
+    pub fn pipelines_made(&self) -> u32 {
+        self.made_since
     }
 
     /// Whether the last frame was drawn with the day's shaders.
@@ -5805,7 +5835,10 @@ impl Renderer {
         let tuning = Tuning { day, ..self.tuning };
         let made = match self.spare.take() {
             Some((kept, made)) if kept == day => Ok(made),
-            _ => pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &DAY_DRAWS, false, self.paint_cover, tuning, None),
+            _ => {
+                self.made_since += DAY_DRAWS.len() as u32;
+                pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &DAY_DRAWS, false, self.paint_cover, tuning, None)
+            }
         };
         // On a failure the variants drawn now stay.
         let Ok(made) = made else { return };

@@ -1090,6 +1090,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let day = if app.renderer.is_day() { "true" } else { "false" };
         if app.window.document().and_then(|d| d.body()).and_then(|b| b.get_attribute("data-day")).as_deref() != Some(day) {
             set_body(&app.window, "data-day", Some(day));
+            set_body(&app.window, "data-pipelines-made", Some(&app.renderer.pipelines_made().to_string()));
         }
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
