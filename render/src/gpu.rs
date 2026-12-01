@@ -5664,7 +5664,7 @@ impl Renderer {
         };
         self.drop_landmark(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false, &[]);
         self.landmarks.insert(key, landmark);
     }
 
@@ -5673,12 +5673,12 @@ impl Renderer {
     pub fn upload_bridges(&mut self, key: u64, mesh: &crate::bridges::Mesh) {
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings, &mesh.cells);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool, buildings: bool) {
+        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool, buildings: bool, cells: &[u32]) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
@@ -5714,10 +5714,38 @@ impl Renderer {
         // The least half of anything in it a pixel may be wider than,
         // across its cross-section or along it, and the least pixel any
         // part of it begins to fade at (`Held::thinnest`, `fade_start`).
-        let (indices, bands) = if buildings { crate::bridges::bands(&vertices, &indices, parts, starts[PARTS], starts[VERTICES]) } else { (indices, Vec::new()) };
-        // How high its highest point is, along up at its middle.
-        let up = (origin + centre.as_dvec3()).normalize();
-        let high = vertices.iter().map(|v| glam::Vec3::from_array(v.position).as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
+        // Each cell's triangles (`Mesh::cells`), the thickest buildings'
+        // first, with its bands, sphere and highest point.
+        // Only a tile of buildings has cells; anything else is one, of the
+        // tile's own sphere, with no bands.
+        let cell_counts: Vec<u32> = if buildings && !cells.is_empty() { cells.to_vec() } else { Vec::new() };
+        let mut sorted = Vec::with_capacity(indices.len());
+        let mut held_cells = Vec::with_capacity(cell_counts.len());
+        let mut at = 0usize;
+        for &count in &cell_counts {
+            let slice = &indices[at..(at + count as usize).min(indices.len())];
+            at += slice.len();
+            let points: Vec<glam::Vec3> = slice.iter().map(|&i| glam::Vec3::from_array(vertices[(i - starts[VERTICES]) as usize].position)).collect();
+            let (low, high_corner) = points.iter().fold((glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY), |(l, h), p| (l.min(*p), h.max(*p)));
+            let (middle, radius) = if points.is_empty() { (glam::Vec3::ZERO, 0.0) } else { ((low + high_corner) / 2.0, (high_corner - low).length() / 2.0) };
+            let up = (origin + middle.as_dvec3()).normalize();
+            let high = points.iter().map(|p| p.as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
+            let offset = sorted.len() as u32;
+            let bands = if buildings {
+                let (s, b) = crate::bridges::bands(&vertices, slice, parts, starts[PARTS], starts[VERTICES]);
+                sorted.extend(s);
+                b
+            } else {
+                sorted.extend_from_slice(slice);
+                Vec::new()
+            };
+            held_cells.push(crate::bridges::Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands });
+        }
+        sorted.extend_from_slice(&indices[at..]);
+        if held_cells.is_empty() {
+            held_cells.push(crate::bridges::Cell { offset: 0, count: indices.len() as u32, centre, radius, high: f32::INFINITY, bands: Vec::new() });
+        }
+        let indices = sorted;
         let mut lines = Vec::new();
         let parts: Vec<crate::bridges::PartUniform> = parts
             .iter()
@@ -5757,8 +5785,7 @@ impl Renderer {
                 tallest,
                 casts,
                 buildings,
-                bands,
-                high,
+                cells: held_cells,
             },
         );
     }
@@ -5848,9 +5875,13 @@ impl Renderer {
     /// rest, each the nearest tile first, into a buffer of their own
     /// (`Bridges::split`), made again when what is opaque changes. The
     /// shadows' casters draw the tiles whole, from `Bridges::drawn`.
-    fn split_buildings(device: &wgpu::Device, queue: &wgpu::Queue, b: &mut crate::bridges::Bridges, keys: &[u64], opaque: &HashMap<u64, (u32, u32)>, camera: glam::DVec3) {
+    fn split_buildings(device: &wgpu::Device, queue: &wgpu::Queue, b: &mut crate::bridges::Bridges, keys: &[u64], opaque: &HashMap<u64, Vec<(u32, u32)>>, camera: glam::DVec3) {
         use crate::bridges::{INDICES, SLOT_BYTES};
-        let mut tiles: Vec<(u64, (u32, u32))> = keys.iter().filter(|k| b.held[*k].buildings).map(|k| (*k, opaque.get(k).copied().unwrap_or((0, 0)))).collect();
+        let mut tiles: Vec<(u64, Vec<(u32, u32)>)> = keys
+            .iter()
+            .filter(|k| b.held[*k].buildings)
+            .map(|k| (*k, opaque.get(k).cloned().unwrap_or_else(|| vec![(0, 0); b.held[k].cells.len()])))
+            .collect();
         let gap = |key: &u64| {
             let h = &b.held[key];
             ((h.origin + h.centre.as_dvec3() - camera).length() - h.radius as f64).max(0.0)
@@ -5882,17 +5913,27 @@ impl Renderer {
         };
         // Each tile's large buildings, then the rest of its opaque, then
         // the rest: three ranges (`Split`).
-        for (key, (large, _)) in &tiles {
-            copy(b.held[key].indices.0, *large, &mut at);
+        // Cell by cell, each section one range of the buffer: one draw
+        // each, however many cells.
+        for (key, cells) in &tiles {
+            let h = &b.held[key];
+            for (cell, (large, _)) in h.cells.iter().zip(cells) {
+                copy(h.indices.0 + cell.offset, *large, &mut at);
+            }
         }
         b.split.large = (at / SLOT_BYTES[INDICES]) as u32;
-        for (key, (large, prefix)) in &tiles {
-            copy(b.held[key].indices.0 + large, prefix - large, &mut at);
+        for (key, cells) in &tiles {
+            let h = &b.held[key];
+            for (cell, (large, prefix)) in h.cells.iter().zip(cells) {
+                copy(h.indices.0 + cell.offset + large, prefix - large, &mut at);
+            }
         }
         b.split.opaque = (at / SLOT_BYTES[INDICES]) as u32;
-        for (key, (_, prefix)) in &tiles {
-            let (start, count) = b.held[key].indices;
-            copy(start + prefix, count - prefix, &mut at);
+        for (key, cells) in &tiles {
+            let h = &b.held[key];
+            for (cell, (_, prefix)) in h.cells.iter().zip(cells) {
+                copy(h.indices.0 + cell.offset + prefix, cell.count - prefix, &mut at);
+            }
         }
         queue.submit([encoder.finish()]);
         b.split.count = total;
@@ -5907,28 +5948,38 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: bool) -> HashMap<u64, (u32, u32)> {
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: bool) -> HashMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
-                let middle = h.origin + h.centre.as_dvec3();
-                let far = (middle - camera).length() + h.radius as f64;
-                let across = (far * pixel as f64) as f32;
-                // How steeply any of the tile is seen at least: the
-                // camera's height over its highest, over the farthest it
-                // is; as shallow as the shader lets it be.
-                let up = middle.normalize();
-                let over = ((camera - h.origin).dot(up) - h.high as f64).max(0.0);
-                let level = ((over / far) as f32).max(0.01);
-                let on_ground = across / level.sqrt();
-                // The most of its triangles, the thickest buildings'
-                // first, that are drawn whole.
-                let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start;
-                let prefix = h.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max()?;
-                // And of those, the buildings at least `LARGE_PIXELS`
-                // across, in the hybrid scene (`Draw::BuildingsLarge`).
-                let large = if large { h.bands.iter().filter(shown).filter(|band| LARGE_PIXELS * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix) } else { 0 };
-                (prefix > 0).then_some((key, (large, prefix)))
+                let cells: Vec<(u32, u32)> = h
+                    .cells
+                    .iter()
+                    .map(|cell| {
+                        // The cell at its farthest from the camera.
+                        let middle = h.origin + cell.centre.as_dvec3();
+                        let far = (middle - camera).length() + cell.radius as f64;
+                        let across = (far * pixel as f64) as f32;
+                        // How steeply any of the cell is seen at least: the
+                        // camera's height over its highest, over the
+                        // farthest it is; as shallow as the shader lets it
+                        // be (`landmark_fade`'s floor), where the camera
+                        // is no higher than its top.
+                        let up = middle.normalize();
+                        let over = ((camera - h.origin).dot(up) - cell.high as f64).max(0.0);
+                        let level = ((over / far) as f32).max(0.01);
+                        let on_ground = across / level.sqrt();
+                        // The most of its triangles, the thickest
+                        // buildings' first, that are drawn whole; and of
+                        // those, the buildings at least `LARGE_PIXELS`
+                        // across, in the hybrid scene (`Draw::BuildingsLarge`).
+                        let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start;
+                        let prefix = cell.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0);
+                        let wide = if large { cell.bands.iter().filter(shown).filter(|band| LARGE_PIXELS * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix) } else { 0 };
+                        (wide, prefix)
+                    })
+                    .collect();
+                cells.iter().any(|c| c.1 > 0).then_some((key, cells))
             })
             .collect()
     }

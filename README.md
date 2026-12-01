@@ -6672,7 +6672,12 @@ clips flicker as before. At 8 pixels the houses' edges against each
 other, no distance jump for the edges' pass, differed from four
 samples' at 1.5% of Sutro Tower's picture (`hybrid_test` holds 1%); at
 16 they do not. On the Mac fourth-and-king-night went from 95.2 to
-65.0 ms, san-jose-night from 109.7 to 97.0. The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
+65.0 ms, san-jose-night from 109.7 to 97.0. Each tile's buildings are judged cell by
+cell (4 by 4, `render::bridges::CELLS`, filed by their anchors as the
+page meshes the tile), each cell with its own sphere, highest point and
+bands of thickness up to 64 m, so that a building near the camera is
+not judged as at its tile's far side: fourth-and-king-night 65.3 to
+60.5 ms, downtown-night 71.9 to 67.0. The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
 the terrain and the roads are made over: its 144 level-10 blocks, 116
 of them with buildings, 3,722,538 buildings.
 

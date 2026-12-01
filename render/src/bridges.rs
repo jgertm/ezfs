@@ -43,7 +43,18 @@ pub struct Mesh {
     /// Whether it is a tile of buildings, drawn before the terrain
     /// (`gpu::Draw::Buildings`), rather than of decks, drawn over it.
     pub buildings: bool,
+    /// How many of `indices` are in each cell of the tile, in order
+    /// (`CELLS`): a tile of buildings is judged cell by cell for what of
+    /// it is drawn opaque or large (`gpu::Renderer::opaque_buildings`).
+    /// Empty for decks: one cell of all.
+    pub cells: Vec<u32>,
 }
+
+/// Cells along a side of a tile of buildings: 4, so that a cell's
+/// farthest point from a camera a few kilometres off is within a third
+/// or so of its nearest (a level-14 tile's cells are 600 m across), and
+/// a building near the camera is not judged as at the tile's far side.
+pub const CELLS: usize = 4;
 
 /// A deck: its lines, at most `landmark::MAX_LINES`, and the pixel
 /// sizes, m, where it begins to fade with the road it carries and where
@@ -215,12 +226,23 @@ pub(crate) struct Held {
     pub tallest: f32,
     pub casts: bool,
     pub buildings: bool,
-    /// A tile of buildings' triangles, the thickest buildings' first,
-    /// in bands (`bands`): what says how many of them are drawn opaque
-    /// (`gpu::Renderer::opaque_buildings`). None for decks.
-    pub bands: Vec<Band>,
-    /// The highest of it along up at its middle, m from `origin`.
+    /// Its cells (`Mesh::cells`), each judged apart.
+    pub cells: Vec<Cell>,
+}
+
+/// A cell of a tile of buildings as held: where its indices begin in the
+/// tile's, from their start, and how many; a sphere about it, its middle
+/// from the tile's origin, and its highest point along up there, m from
+/// the origin; and its triangles, the thickest buildings' first, in
+/// bands (`bands`). No bands for decks.
+#[derive(Clone, Debug)]
+pub struct Cell {
+    pub offset: u32,
+    pub count: u32,
+    pub centre: glam::Vec3,
+    pub radius: f32,
     pub high: f32,
+    pub bands: Vec<Band>,
 }
 
 /// The first `indices` of a tile of buildings' triangles: those of the
@@ -237,7 +259,7 @@ pub struct Band {
 }
 
 /// The half thicknesses, m, the bands of a tile of buildings begin at.
-const BANDS: [f32; 7] = [8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.0];
+const BANDS: [f32; 10] = [64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.0];
 
 /// A tile of buildings' indices sorted by how thick the building of each
 /// triangle is, the thickest first, and its bands (`Band`). `vertices`
@@ -308,7 +330,7 @@ pub(crate) struct Split {
     pub count: u32,
     /// Each tile in it, and how many of its indices are large and how
     /// many opaque.
-    pub tiles: Vec<(u64, (u32, u32))>,
+    pub tiles: Vec<(u64, Vec<(u32, u32)>)>,
 }
 
 impl Split {

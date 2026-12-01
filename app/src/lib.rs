@@ -2766,6 +2766,12 @@ fn fatal(message: &str) {
     if let Some(document) = web_sys::window().and_then(|w| w.document()) {
         show_page(&document);
         if let Some(status) = document.get_element_by_id("status") {
+            // The first reason it stopped, which is the cause: a panic
+            // leaves what it had borrowed borrowed, and the next code to
+            // borrow it panics too, saying nothing of the first.
+            if status.class_list().contains("fatal") {
+                return;
+            }
             status.set_text_content(Some(message));
             // Nothing else is on the page to read.
             let _ = status.class_list().add_1("fatal");

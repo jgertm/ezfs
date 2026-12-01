@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use building::lod;
+use render::bridges::CELLS;
 use building::tile::{Root, Tile};
 use glam::DVec3;
 use landmark::bridges::Node;
@@ -223,9 +224,25 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
     let mut indices = Vec::new();
     let mut parts = Vec::with_capacity(tile.parts.len());
     let mut tallest = 0.0f32;
-    for (n, part) in tile.parts.iter().enumerate() {
+    // The parts cell by cell (`render::bridges::CELLS`), by where their
+    // anchors are across the tile, each building in one; each cell's
+    // indices counted as they are made.
+    let cell_of = |part: &building::tile::Part| {
+        let [east, north, _] = building::tile::axes_of(tile.id);
+        let a = part.anchor.as_dvec3();
+        let half = tile.id.size().to_radians() * sim::geodesy::WGS84.a / 2.0;
+        let at = |along: f64| (((along / half + 1.0) / 2.0 * CELLS as f64).floor() as isize).clamp(0, CELLS as isize - 1) as usize;
+        at(a.dot(north)) * CELLS + at(a.dot(east))
+    };
+    let mut order: Vec<usize> = (0..tile.parts.len()).collect();
+    order.sort_by_key(|&n| cell_of(&tile.parts[n]));
+    let mut cells = vec![0u32; CELLS * CELLS];
+    for n in order {
+        let part = &tile.parts[n];
         let made = building::mesh::mesh(part, tile.origin);
         let first = vertices.len() as u32;
+        // Its place among the parts as sent, which its vertices name.
+        let slot = parts.len() as u32;
         vertices.extend(made.vertices.iter().map(|v| {
             render::landmark::Vertex::new(
                 v.position.to_array(),
@@ -235,14 +252,15 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
                 v.normal.to_array(),
                 1.0,
                 v.texture,
-                v.material as u32 | (n as u32) << 8,
+                v.material as u32 | slot << 8,
             )
         }));
         indices.extend(made.indices.iter().map(|i| i + first));
+        cells[cell_of(part)] += made.indices.len() as u32;
         tallest = tallest.max(part.height + part.rise);
         parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part, tile.window_scale) });
     }
-    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS, buildings: true }
+    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS, buildings: true, cells }
 }
 
 /// How far a building's colours are varied from its material's, either

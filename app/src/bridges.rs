@@ -277,6 +277,7 @@ fn mesh(tile: &Tile) -> render::bridges::Mesh {
         tallest: render::bridges::TALLEST,
         casts: true,
         buildings: false,
+        cells: Vec::new(),
     }
 }
 
