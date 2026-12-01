@@ -48,6 +48,67 @@ pub fn j(n: u32, x: f64) -> f64 {
     wanted / sum
 }
 
+/// J_0(x) to J_{n}(x) into `out` (its length n + 1), x > 0, by one run of
+/// the same backward recurrence as `j`.
+pub fn j_all(x: f64, out: &mut [f64]) {
+    let n = out.len().saturating_sub(1);
+    let top = {
+        let m = n.max(x.ceil() as usize);
+        let m = m + 20 + (40.0 * m as f64).sqrt() as usize;
+        m + (m & 1)
+    };
+    let (mut above, mut here) = (0.0f64, 1e-300f64);
+    let mut sum = 0.0f64;
+    for k in (1..=top).rev() {
+        let below = 2.0 * k as f64 / x * here - above;
+        above = here;
+        here = below;
+        if k - 1 <= n {
+            out[k - 1] = here;
+        }
+        if (k - 1) % 2 == 0 && k - 1 > 0 {
+            sum += 2.0 * here;
+        }
+        if here.abs() > 1e250 {
+            here *= 1e-250;
+            above *= 1e-250;
+            sum *= 1e-250;
+            for o in out.iter_mut() {
+                *o *= 1e-250;
+            }
+        }
+    }
+    sum += here;
+    for o in out.iter_mut() {
+        *o /= sum;
+    }
+}
+
+/// Y_0(x) and Y_1(x), 0 < x < 200, from the J's by Neumann's series (A&S
+/// 9.1.88): Y_0 = (2/pi)(ln(x/2) + gamma) J_0 - (4/pi) sum_k (-1)^k
+/// J_2k / k, and Y_1 = -Y_0', its derivative term by term with
+/// J_n' = (J_{n-1} - J_{n+1}) / 2 and J_0' = -J_1.
+pub fn y01(x: f64) -> (f64, f64) {
+    const EULER: f64 = 0.577_215_664_901_532_9;
+    const MOST: usize = 256;
+    let terms = (((x + 40.0) as usize + 2) & !1).min(MOST - 2);
+    let mut all = [0.0; MOST];
+    let jn = &mut all[..terms + 2];
+    j_all(x, jn);
+    let pi = std::f64::consts::PI;
+    let log = (x / 2.0).ln() + EULER;
+    let (mut series, mut derivative) = (0.0, 0.0);
+    for k in 1..=terms / 2 {
+        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let n = 2 * k;
+        series += sign * jn[n] / k as f64;
+        derivative += sign * (jn[n - 1] - jn[n + 1]) / 2.0 / k as f64;
+    }
+    let y0 = 2.0 / pi * log * jn[0] - 4.0 / pi * series;
+    let dy0 = 2.0 / pi * (jn[0] / x - log * jn[1]) - 4.0 / pi * derivative;
+    (y0, -dy0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::j;

@@ -118,14 +118,19 @@ pub fn harmonics(rotor: &Rotor, forces: &[Source], listener: [f64; 3], listener_
             // The retarded time, tau = t - r / c, by Newton's method from
             // the last sample's.
             if tau.is_nan() {
-                let (y, _, _) = at(t);
-                let d = [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
-                tau = t - dot(d, d).sqrt() / c;
+                // The hub's retarded time, exactly, for a start: with
+                // a = x(t) - U t and D = t - tau, |a + U D| = c D, a
+                // quadratic in D with one positive root below Mach 1. The
+                // blade is then within its radius of it.
+                let a = [x[0] - u[0] * t, x[1] - u[1] * t, x[2] - u[2] * t];
+                let (au, uu, aa) = (dot(a, u), dot(u, u), dot(a, a));
+                let delay = (au + (au * au + (c * c - uu) * aa).sqrt()) / (c * c - uu);
+                tau = t - delay;
             } else {
                 tau += dt;
             }
             let mut state = at(tau);
-            for _ in 0..4 {
+            for _ in 0..12 {
                 let (y, _, path) = state;
                 let d = [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
                 let r = dot(d, d).sqrt();

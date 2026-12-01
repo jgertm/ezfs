@@ -3191,11 +3191,12 @@ Within 5% in luminance and 0.002 in u'v'.
   panels or the slipstream striking the windscreen; its drone has its
   fundamental and little of its harmonics, because the cowling's patch
   is a metre from the tip path. The 172S takes the PC-21's transfers
-  for want of published levels for its cabin. In flight, in the disc's
-  plane where the thrust's and the torque's tones cancel, Formulation
-  1A and Hanson's eq. 20 differ by up to 10 dB at the third harmonic,
-  which is not explained; elsewhere they agree. The steady loading's
-  radial distribution is an estimate. The propeller's unsteady loading is only the
+  for want of published levels for its cabin. The steady loading's
+  radial distribution is an estimate, and its point forces put more of
+  it near the tip's path than a blade does: on the Commander's fuselage
+  the near field comes out 2 to 5 dB above the measurement; the
+  fuselage's boundary layer, which turns some of it away, is not
+  modelled either. The propeller's unsteady loading is only the
   once-a-turn part of a uniform crossflow round a cylindrical cowling:
   the inflow's higher circumferential harmonics (the wing root, the
   intake, the exhaust stacks), which radiate along the axis, and the
@@ -4674,11 +4675,29 @@ turned into samples, with a stated full scale and a limiter.
   forces at four radii of one blade, in an estimated radial
   distribution, worked out over one revolution at the listener and
   taken apart into harmonics (`sound/src/near.rs`). Far off it is
-  Hanson's eq. 20 and, at rest, Gutin's formula: a test holds it to
-  them. Near it, it is the blades' near field: on the fuselage of a
-  Commander 695A 0.36 m outside the tip path in cruise it gives 131,
-  129 and 117 dB at the first, second and fifth harmonics, where Wilby
-  and Wilby measured 128–131, 127–130 and 116–120 (NASA CR-178389).
+  Hanson's eq. 20, and Gutin's formula at rest and Garrick and Watkins's
+  far field in flight (NACA TN 3018, Report 1198, eqs. 31–32, which in
+  the disc's plane is eq. 20 term for term): a test holds it to them to
+  0.1 dB at rest and in flight. (An earlier evaluation disagreed with
+  eq. 20 by up to 10 dB in the disc's plane in flight: its first
+  retarded time of the revolution started from a guess so far off that
+  four Newton steps could miss it, and one wrong sample spread over
+  every harmonic. It now starts from the hub's retarded time, solved
+  exactly.) Near it, it is the blades' near field: on the fuselage of
+  a Commander 695A 0.36 m outside the tip path in cruise it gives 131,
+  129 and 116 dB at the first, second and fifth harmonics in free
+  space; on the fuselage, raised by its scattering (below), 136, 134
+  and 122, where Wilby and Wilby measured 128–131, 127–130 and 116–120
+  with a flush microphone (NASA CR-178389): 2 to 5 dB high.
+- **Scattering by the airframe**: a rigid surface raises the pressure
+  arriving at it, doubling it for a wave short against the body and
+  less for a long one (RP-1258, "Fuselage Scattering"). On a rigid
+  circular cylinder lit at right angles it is a series in Hankel
+  functions (Morse and Ingard, Theoretical Acoustics, sec. 8.1;
+  `sound/src/scatter.rs`, Y_0 and Y_1 by Neumann's series from the
+  J's): +4.6, +5.3 and +5.8 dB at the Commander's first, second and
+  fifth harmonics on its fuselage (k a 1.1, 2.2, 5.4). The cockpit's
+  drone is driven by the pressure on the cowling's skin, so raised.
   The tones rise steeply with tip Mach number and with power, the higher
   harmonics more steeply; they are loudest a little behind the
   propeller's plane and weak along its axis.
@@ -4709,18 +4728,17 @@ turned into samples, with a stated full scale and a limiter.
   heard with its own spectrum, flat to a kilohertz as a turboprop's
   cabin's broadband is (Wilby and Wilby, Fig. 14), times
   `wall_transfer`. The drone: the blades' near field on the top of the
-  cowling just behind the disc (Formulation 1A there), carried in by the
-  structure, times `structure_transfer`. The two are fitted (`//sound:
+  cowling just behind the disc (Formulation 1A there, raised by the
+  cowling's scattering), carried in by the structure, times
+  `structure_transfer`. The two are fitted (`//sound:
   synth_test`, `the_cockpit_against_published_levels`) to the
   blade-passing tone standing 25 dB over the rest of its third octave,
   as in a turboprop's cabin (Wilby and Wilby, Fig. 14), and to 90.5
   dB(A) in low cruise, the mean the USAF's survey found in single
   turboprops (Gasaway, 1976, DTIC ADA023407, from its abstract; the
   report itself could not be had). The survey's take-off level, 99.7
-  dB(A), is the check: the model gives 95.1 in the climb at full power.
-  The fitted transfer is 1.25: the cockpit hears more than the cowling's
-  patch feels, so that patch is not the whole of what drives it (the
-  slipstream's tip vortices on the windscreen are the likely rest).
+  dB(A), is the check: the model gives 95.2 in the climb at full power.
+  The fitted transfer is 0.725 of the pressure on the cowling's skin.
   Outside, the same patch radiates as a compact dipole (an estimate),
   which the chase camera barely hears.
 - **The exhaust** (`sound/src/exhaust.rs`). A turbine's: its core

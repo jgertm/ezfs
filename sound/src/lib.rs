@@ -12,6 +12,7 @@ pub mod spectrum;
 pub mod exhaust;
 pub mod model;
 pub mod near;
+pub mod scatter;
 pub mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;

@@ -538,7 +538,7 @@ thickness = [0.16, 0.05]        # the blades' thickness over chord at the root s
 canopy_density = 12.0           # kg/m^2: about 10 mm of acrylic; estimated
 canopy_run = 3.0                # m from the spinner to the windscreen; estimated from the drawing
 canopy_area = 3.5               # m^2: the tandem canopy, about 3.9 m long and 0.9 m across; estimated from the drawing
-structure_transfer = 1.248       # the cockpit's pressure over the forward fuselage's (top of the cowling, sound::model::COWL) at each propeller harmonic (sound::Cabin::transfer); fitted by //sound:synth_test, the_cockpit_against_published_levels, with wall_transfer, to the blade-passing tone 25 dB over its third octave (a turboprop's cabin, NASA CR-178389) and 90.5 dB(A) in low cruise (single turboprops, USAF 1976); more than 1: that patch is not all of what drives the cockpit
+structure_transfer = 0.725       # the cockpit's pressure over the pressure on the cowling's skin (sound::model::COWL, the free field raised by the cowling's scattering) at each propeller harmonic (sound::Cabin::transfer); fitted by //sound:synth_test, the_cockpit_against_published_levels, with wall_transfer, to the blade-passing tone 25 dB over its third octave (a turboprop's cabin, NASA CR-178389) and 90.5 dB(A) in low cruise (single turboprops, USAF 1976)
 wall_transfer = 0.545            # the cockpit's broadband over the canopy's wall pressure (sound::Cabin::wall); fitted with structure_transfer
 
 # The PT6A-68B's gas generator: four axial stages and a centrifugal one,

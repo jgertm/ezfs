@@ -117,8 +117,10 @@ fn the_tones_are_at_the_blade_passing_harmonics_and_move_with_the_propeller() {
 /// The steady loading's tones, by Formulation 1A with one point force a
 /// blade at 0.8 of the radius, far from the propeller, against Hanson's
 /// eq. (20) for a compact blade (Psi_L = 1), at rest and in flight at
-/// Mach 0.25: at rest in amplitude to 2 % and in phase to 6 degrees
-/// (its loading part is the sin part); in flight the two are printed. At rest eq. (20) is Gutin's formula (RP-1258 p. 22).
+/// Mach 0.25: in amplitude to 0.1 dB and in phase to 6 degrees (its
+/// loading part is the sin part). In the disc's plane in flight eq. (20)
+/// is also Garrick and Watkins's far field, NACA TN 3018 (Report 1198)
+/// eqs. (31)–(32), which reduce to it there: the third reference. At rest eq. (20) is Gutin's formula (RP-1258 p. 22).
 #[test]
 fn the_loading_far_off_is_hansons_eq_20() {
     let (_, ac) = pc21();
@@ -144,15 +146,9 @@ fn the_loading_far_off_is_hansons_eq_20() {
                     * sound::bessel::j(mb as u32, mb * 0.8 * mt * sin / dop);
                 let (lc, ls) = tones[m - 1];
                 let size = lc.hypot(ls);
-                if flying > 0.0 {
-                    // Printed, not held: in flight they differ, most where
-                    // the thrust's and the torque's tones cancel (README,
-                    // World, "Sound").
-                    println!("{flying} m/s, {listener:?}, harmonic {m}: 1A {:+.1} dB from eq. (20)", 20.0 * (size / hanson.abs()).log10());
-                    continue;
-                }
-                // To 2 %, or both below -120 dB (1e-6 Pa), where rounding is all.
-                assert!((size < 1e-6 && hanson.abs() < 1e-6) || (size / hanson.abs() - 1.0).abs() < 0.02, "harmonic {m} at {listener:?}, {flying} m/s: {size} Pa, eq. (20) {hanson}");
+                // To 0.1 dB, down to 1e-12 Pa (-200 dB), below which
+                // rounding is all.
+                assert!((size < 1e-12 && hanson.abs() < 1e-12) || (size / hanson.abs() - 1.0).abs() < 0.012, "harmonic {m} at {listener:?}, {flying} m/s: {size} Pa, eq. (20) {hanson}");
                 // In phase within 6 degrees, where there is a tone to hear
                 // (a millionth of a pascal is -120 dB).
                 assert!(size < 1e-4 || (lc.abs() < 0.1 * size && ls * hanson > 0.0), "harmonic {m} at {listener:?}, {flying} m/s: ({lc}, {ls}), eq. (20) (0, {hanson})");
@@ -170,11 +166,18 @@ fn the_loading_far_off_is_hansons_eq_20() {
 /// 131 dB (port), the second 127 to 130, the fifth 116 to 120. The
 /// cruise speed (144 m/s) and thrust (85 % of the power over it) are
 /// estimates; the blades are the PC-21's planform scaled to 1.345 m;
-/// A flush microphone on a rigid surface hears the pressure arriving
-/// doubled (+6 dB), less what the fuselage's boundary layer turns away,
-/// which the model has not. Printed: the model in the free field and
-/// doubled, and its thickness and loading parts; the free field held to
-/// within 3 dB of the measured range for the first two harmonics.
+/// A flush microphone on the fuselage hears the pressure arriving
+/// raised by the fuselage's scattering: doubled for a wave short against
+/// the fuselage, less for a long one (RP-1258, "Fuselage Scattering"),
+/// here a rigid cylinder of the Commander's fuselage's radius, about
+/// 0.7 m (its cabin is 1.27 m wide), lit at right angles
+/// (`sound::scatter::cylinder`). Printed: the model in the free field and
+/// on the fuselage, and its thickness and loading parts. On the fuselage
+/// the model is 2 to 5 dB above the measured range: what the fuselage's
+/// boundary layer turns away is not modelled (RP-1258, "Propagation
+/// Through a Fuselage Boundary Layer"), the Commander's cruise thrust is
+/// an estimate, and the point forces concentrate its blades' loading
+/// near the tip's path, which the microphone is near. Held within 6 dB.
 #[test]
 fn the_near_field_on_a_fuselage() {
     let (_, mut ac) = pc21();
@@ -213,19 +216,22 @@ fn the_near_field_on_a_fuselage() {
         voices(&a, &s)
     };
     let unloaded = voices(&ac, &Inputs { thrust: 0.0, torque: 0.0, ..s });
+    let mut errors = Vec::new();
     for (m, measured) in [(1, (128.0, 131.0)), (2, (127.0, 130.0)), (5, (116.0, 120.0))] {
+        let ka = m as f64 * 3.0 * omega / air.1 * 0.7;
+        let gain = 20.0 * sound::scatter::cylinder(ka).log10();
         let level = spl(v.harmonics[m - 1].amplitude() / std::f64::consts::SQRT_2);
         let far_level = spl(v_far.harmonics[m - 1].amplitude() * scale_far / std::f64::consts::SQRT_2);
         let loading = spl(thin.harmonics[m - 1].amplitude() / std::f64::consts::SQRT_2);
         let thickness = spl(unloaded.harmonics[m - 1].amplitude() / std::f64::consts::SQRT_2);
         println!(
-            "harmonic {m}: {level:.1} dB free field, {:.1} doubled (loading {loading:.1}, thickness {thickness:.1}; {far_level:.1} had it the far field's spreading); measured {measured:?}",
-            level + 6.0
+            "harmonic {m}: {level:.1} dB free field, {:.1} on the fuselage (k a {ka:.2}, {gain:+.1} dB) (loading {loading:.1}, thickness {thickness:.1}; {far_level:.1} had it the far field's spreading); measured {measured:?}",
+            level + gain
         );
-        if m <= 2 {
-            assert!(level > measured.0 - 3.0 && level < measured.1 + 3.0, "harmonic {m}: {level:.1} dB");
-        }
+        errors.push((level + gain - measured.1).max(measured.0 - level - gain).max(0.0));
     }
+    println!("outside the measured range by {errors:?} dB");
+    assert!(errors.iter().all(|e| *e < 6.0), "{errors:?}");
 }
 
 /// The tones rise with tip speed and with power as the model has them:
@@ -783,7 +789,12 @@ fn what_the_voices_cost() {
         sink += sound::bessel::j(40, 30.0 + 1e-6 * i as f64);
     }
     let bessel = started.elapsed().as_secs_f64() / n as f64;
-    println!("of which the near field at one place {:.3} ms; 300 Bessel functions {:.3} ms", near * 1e3, bessel * 1e3);
+    let started = std::time::Instant::now();
+    for i in 0..n * 16 {
+        sink += sound::scatter::cylinder(0.9 + 1e-6 * i as f64);
+    }
+    let scatter = started.elapsed().as_secs_f64() / n as f64;
+    println!("of which the near field at one place {:.3} ms; 300 Bessel functions {:.3} ms; 16 cylinders {:.3} ms", near * 1e3, bessel * 1e3, scatter * 1e3);
     let mut synth = Synth::new(RATE);
     let v = voices(&ac, &s);
     let mut out = vec![0.0f32; RATE as usize];

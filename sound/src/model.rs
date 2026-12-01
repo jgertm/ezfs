@@ -135,7 +135,8 @@ pub struct Cabin {
     /// The canopy's area, m^2.
     pub area: f64,
     /// The pressure in the cockpit over the pressure on the forward
-    /// fuselage just behind the disc (`COWL`), at each of the propeller's
+    /// fuselage's skin just behind the disc (`COWL`; the free field's
+    /// raised by the cowling's scattering), at each of the propeller's
     /// harmonics: the airframe's structure carrying the blades' near
     /// field in, and radiating it inside. An estimate, fitted to
     /// published cockpit levels (the aircraft's flight.toml says which).
@@ -416,6 +417,11 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         let facing = dot(to, e1) / distance;
         for (i, &(sc, ss)) in skin.iter().enumerate() {
             let m = (i + 1) as f64;
+            // The pressure on the cowling's skin: the free field's raised by
+            // the cowling's scattering, as a rigid cylinder of its radius's
+            // (`scatter`).
+            let raised = crate::scatter::cylinder(m * b * omega / c * p.nacelle);
+            let (sc, ss) = (sc * raised, ss * raised);
             if s.inside {
                 v.structure[i] = Tone { cos: ac.cabin.transfer * sc, sin: ac.cabin.transfer * ss };
             } else {

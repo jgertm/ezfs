@@ -178,7 +178,7 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
         crate::propulsion::Engine::Piston(_) => 0.0,
     };
     Heard {
-        shaft_speed: s.engine_speed,
+        shaft_speed: s.propeller_speed(),
         thrust: loads.thrust,
         torque: loads.torque,
         core,
