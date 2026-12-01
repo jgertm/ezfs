@@ -12,7 +12,7 @@
   "memory_mib": 361,
   "bytes_written": 229591560,
   "overdraw": 1.496,
-  "fragment_operations": 5950629811,
+  "fragment_operations": 5950321075,
   "shadow_triangles": 278856,
   "shadow_draw_calls": 8,
   "passes": [
@@ -293,7 +293,7 @@
     {
       "name": "sea state",
       "pass": "sea state",
-      "operations": 388,
+      "operations": 457,
       "texture_reads": 4,
       "coverage": null,
       "triangles": 2774
@@ -335,10 +335,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1415,
+      "operations": 1348,
       "texture_reads": 21,
       "coverage": 0.005,
-      "work": 4443.0,
+      "work": 4376.0,
       "triangles": 2774
     },
     {

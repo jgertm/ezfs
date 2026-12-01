@@ -285,7 +285,7 @@
     {
       "name": "sea state",
       "pass": "sea state",
-      "operations": 388,
+      "operations": 457,
       "texture_reads": 4,
       "coverage": null,
       "triangles": 430
@@ -326,10 +326,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1415,
+      "operations": 1348,
       "texture_reads": 21,
       "coverage": 0.0,
-      "work": 4220.0,
+      "work": 4153.0,
       "triangles": 430
     },
     {

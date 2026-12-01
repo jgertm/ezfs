@@ -10,7 +10,7 @@
   "triangles": 206557,
   "draw_calls": 67,
   "memory_mib": 241,
-  "bytes_written": 238509768,
+  "bytes_written": 225607368,
   "overdraw": 1.042,
   "fragment_operations": 2257609483,
   "shadow_triangles": 0,
@@ -87,14 +87,6 @@
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
-    },
-    {
-      "name": "sea state",
-      "draw_calls": 0,
-      "triangles": 0,
-      "pixels": 921600,
-      "samples": 1,
-      "bytes_written": 12902400
     },
     {
       "name": "scene solid",
@@ -363,13 +355,6 @@
       "coverage": null
     },
     {
-      "name": "sea state",
-      "pass": "sea state",
-      "operations": 388,
-      "texture_reads": 4,
-      "coverage": null
-    },
-    {
       "name": "buildings large",
       "pass": "scene solid",
       "operations": 2874,
@@ -405,10 +390,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1415,
+      "operations": 1348,
       "texture_reads": 21,
       "coverage": 0.0,
-      "work": 1050.0
+      "work": 983.0
     },
     {
       "name": "shore",
