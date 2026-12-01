@@ -274,10 +274,31 @@ fn times_its_share_of_the_scoreboard() {
         }
     }
     browser::mac::say_measured();
-    let after = browser::mac::Conditions::read().expect("the Mac's conditions");
-    println!("mac conditions at end: {}", after.json());
+    // The Mac as fit at the end as at the start: on 2026-12-01 a call
+    // checked fit at its start ran on into Low Power Mode, on battery and
+    // with the user at the Mac, and passed with times twice the Mac's.
+    let after = browser::mac::check("at end");
     print_reports(&saved);
+    if let Err(e) = after {
+        panic!("the Mac went unfit during the call, so its timings are not the Mac's: {e}");
+    }
     let problems = gallery::problems(&chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     assert!(failed.is_empty(), "the board: {failed:?}");
+    // Every view and step timed, each with the GPU's time: a timing that
+    // came back without them (on 2026-12-01 three of a call's six, the
+    // Mac going unfit under it) is not a timing.
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    for file in fs::read_dir(&saved).into_iter().flatten().flatten() {
+        if let Ok(report) = perf::parse(&fs::read(file.path()).unwrap_or_default()) {
+            runs.extend(report.runs.iter().map(|run| (run.scene.clone(), run.result.gpu_ms.is_some())));
+        }
+    }
+    let wanted: Vec<String> = mine
+        .iter()
+        .flat_map(|view| std::iter::once(view.clone()).chain(steps.split(';').filter(|s| !s.is_empty()).map(move |step| format!("{view} {step}"))))
+        .collect();
+    let missing: Vec<&String> = wanted.iter().filter(|name| !runs.iter().any(|(scene, _)| scene == *name)).collect();
+    let untimed: Vec<&String> = runs.iter().filter(|(_, gpu)| !gpu).map(|(scene, _)| scene).collect();
+    assert!(missing.is_empty() && untimed.is_empty(), "not timed: {missing:?}; without the GPU's time: {untimed:?}");
 }

@@ -732,6 +732,11 @@ fn board(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
     if !missing.is_empty() {
         println!("not timed: {}", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
     }
+    let untimed: Vec<&str> = board.rows.iter().filter(|row| row.gpu_median_ms.is_none()).map(|row| row.view.as_str()).collect();
+    if !untimed.is_empty() {
+        println!("not kept: without the GPU's time: {}", untimed.join(", "));
+        return Err(io::Error::other("the scoreboard is not whole: views without the GPU's time"));
+    }
     if board.rows.is_empty() || headings_stale(&logs, began) {
         println!("not kept: some of it was not measured in this run");
     } else {
@@ -823,13 +828,19 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
         "view", "gpu ms", "± noise", "fps", "main's gpu ms", "change"
     );
     let mut rows = Vec::new();
+    // Views or steps that came back without a timing, or without the GPU's
+    // time: the call fails for them rather than print a table with holes
+    // (2026-12-01: a call passed with three of its six untimed).
+    let mut holes = Vec::new();
     for view in views {
         let Some(row) = runs.iter().find(|row| &row.view == view) else {
             println!("{view:<22} not timed");
+            holes.push(format!("{view}: not timed"));
             continue;
         };
         let Some(mean) = row.gpu_median_ms else {
             println!("{view:<22} no GPU time");
+            holes.push(format!("{view}: no GPU time"));
             continue;
         };
         // Half the spread of the rounds' medians (of the frame time, as
@@ -852,6 +863,9 @@ fn timed(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
         rows.push(row.clone());
     }
     let board = scoreboard::Board { measured: browser::mac::utc(began), commit: checkout.to_string(), build, headings: vec![], rows, step: String::new() };
+    if !holes.is_empty() {
+        return Err(io::Error::other(format!("not kept, and not a timing: {}", holes.join("; "))));
+    }
     if !chrome_args.is_empty() {
         println!("not kept: TAKEN WITH NON-DEFAULT CHROME SWITCHES ({}): a diagnostic, never a reference", chrome_args.join(" "));
     } else if board.rows.is_empty() || headings_stale(&logs, began) {
