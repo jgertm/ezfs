@@ -14,6 +14,8 @@
 // distance, log2 of m in `.r` (`distance_out`, common.wgsl).
 @group(1) @binding(3) var solid: texture_2d<f32>;
 @group(1) @binding(4) var solid_distance: texture_2d<f32>;
+// Clamped to the edge, for gathers.
+@group(1) @binding(5) var gather: sampler;
 #endif
 #if COMPOSE
 // The thin pass, its samples averaged: colour, exposed and compressed as
@@ -83,6 +85,51 @@ fn jump(p: vec2i, step: vec2i) -> bool {
     return silhouette || (water_at(p) - 0.5) * (water_at(p + step) - 0.5) < 0.0;
 }
 
+// The four texels of `t`'s channel `c` about the corner `corner`
+// pixels from p, between pixels corner - 1 and corner on each axis: x
+// at (-1, 0) from the corner, y at (0, 0), z at (0, -1), w at (-1, -1)
+// (WGSL's `textureGather`).
+fn gathered_distance(p: vec2i, corner: vec2i) -> vec4f {
+    return textureGather(0, solid_distance, gather, vec2f(p + corner) / vec2f(textureDimensions(solid_distance)));
+}
+
+fn gathered_water(p: vec2i, corner: vec2i) -> vec4f {
+    return clamp(textureGather(3, solid, gather, vec2f(p + corner) / vec2f(textureDimensions(solid))), vec4f(0.0), vec4f(1.0));
+}
+
+// Whether there is an edge between p and each neighbour, down, up, right
+// and left (`jump` each way), from seven gathers rather than 24 loads:
+// most pixels have none, and are done with this.
+fn jumps(p: vec2i) -> vec4<bool> {
+    let a = gathered_distance(p, vec2i(-1, 1));
+    let b = gathered_distance(p, vec2i(1, 1));
+    let c = gathered_distance(p, vec2i(2, 1));
+    let e = gathered_distance(p, vec2i(1, -1));
+    let f = gathered_distance(p, vec2i(1, 2));
+    let g = gathered_water(p, vec2i(0, 0));
+    let h = gathered_water(p, vec2i(1, 1));
+    let here = b.w;
+    // Distances along the row from -2 to 2, and along the column.
+    let row = array<f32, 5>(a.w, a.z, here, b.z, c.z);
+    let column = array<f32, 5>(e.w, e.x, here, b.x, f.x);
+    let water_here = g.y;
+    // Down (+y), up (-y), right (+x), left (-x).
+    let sides = array<vec4f, 4>(
+        vec4f(column[1], column[3], column[4], h.x),
+        vec4f(column[3], column[1], column[0], g.z),
+        vec4f(row[1], row[3], row[4], h.z),
+        vec4f(row[3], row[1], row[0], g.x),
+    );
+    var out = vec4<bool>(false);
+    for (var i = 0; i < 4; i++) {
+        let s = sides[i];
+        let across = abs(s.y - here);
+        let silhouette = across > max(EDGE_JUMP, EDGE_STEEPER * max(abs(here - s.x), abs(s.z - s.y)));
+        out[i] = silhouette || (water_here - 0.5) * (s.w - 0.5) < 0.0;
+    }
+    return out;
+}
+
 // Where the edge between p and p + n runs out going along `along`, in
 // pixels from p to the seam it ends at, less a half; and which way it
 // turns there: a half towards p's side, a half away, or straight on.
@@ -135,6 +182,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
 #if EDGES_OFF
     return here;
 #else
+    if !any(jumps(p)) {
+        return here;
+    }
     var sum = vec4f(0.0);
     var share = 0.0;
     for (var side = 0; side < 4; side++) {

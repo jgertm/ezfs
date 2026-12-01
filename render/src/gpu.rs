@@ -2185,7 +2185,13 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
         Group::Lamps => vec![unfiltered_entry(0, float)],
-        Group::Edges => vec![unfiltered_entry(3, float), unfiltered_entry(4, float)],
+        // Filterable, for a sampler that gathers four texels at once
+        // (hybrid.wgsl, `jumps`); nothing is filtered.
+        Group::Edges => vec![
+            filtered_entry(3, wgpu::TextureViewDimension::D2),
+            filtered_entry(4, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry { binding: 5, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        ],
         Group::GlareSum => (1..7).map(|binding| unfiltered_entry(binding, float)).collect(),
         Group::Clouds => vec![
             unfiltered_entry(0, float),
@@ -2772,7 +2778,15 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
         edges_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("edges"),
             layout: &layouts.edges_group,
-            entries: &[texture(3, Target::SceneSolid), texture(4, Target::SceneDistanceResolved)],
+            entries: &[
+                texture(3, Target::SceneSolid),
+                texture(4, Target::SceneDistanceResolved),
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    // Clamped to the edge, as `textureLoad`s are clamped.
+                    resource: wgpu::BindingResource::Sampler(&device.create_sampler(&wgpu::SamplerDescriptor { label: Some("edges"), ..Default::default() })),
+                },
+            ],
         }),
         compose_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("compose"),
