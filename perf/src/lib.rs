@@ -154,9 +154,10 @@ fn is_zero(n: &u64) -> bool {
 /// (`samples=4`).
 pub const SCENE_PASS: &str = "scene";
 /// In the hybrid scene, the default, the passes that draw the world:
-/// the solid surfaces with one sample a pixel, and what is thin with four
-/// over them. Both are counted, into one record.
-pub const HYBRID_SCENE_PASSES: [&str; 2] = ["scene solid", "scene thin"];
+/// the solid surfaces with one sample a pixel, what is thin with four
+/// over them, and the lights after the composition. All are counted,
+/// into one record.
+pub const HYBRID_SCENE_PASSES: [&str; 3] = ["scene solid", "scene thin", "scene lights"];
 
 /// Draws of the scene's passes that fill their target, each sample once,
 /// whatever is in view (`render::Draw::fills_its_target`): the hybrid's

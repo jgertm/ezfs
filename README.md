@@ -1298,7 +1298,7 @@ holds what drawing it asks of the GPU:
 | `bytes_written` | bytes of render target the passes write: every sample of colour, depth and resolved colour, once |
 | `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it: a loop's body once |
 | `draws[].coverage` | how many times over the picture that draw was shaded |
-| `draws[].work` | what a fragment of that draw ran on average, in the same operations, every trip of every loop counted: for the scene's passes (with `samples=4` the one; in the hybrid scene, the default, its solid pass and its thin pass, one after the other in the record) |
+| `draws[].work` | what a fragment of that draw ran on average, in the same operations, every trip of every loop counted: for the scene's passes (with `samples=4` the one; in the hybrid scene, the default, its solid pass, its thin pass and its lights' pass, one after another in the record) |
 | `overdraw` | the same for the scene's passes as a whole: 1 is every sample shaded once; without the draws that fill their target, the hybrid's depth prime (`perf::FILLING_DRAWS`), a frame's cost like the tone map's, which `fragment_operations` counts |
 | `shadow_triangles`, `shadow_draw_calls` | of the frame's, those drawing the landmarks' shadow maps, the passes `shadow cascade *` |
 | `draws[].march_steps`, `light_steps` | for the clouds' march, how many samples a ray took along it and towards the light, on average over the rays of a frame, one for each block of 4 by 4 pixels |
@@ -1331,7 +1331,9 @@ counted 29 % more than with four samples, and the buildings' 23 % less,
 the primed depth hiding more of them (2026-12-01, 106 scenes). That is
 a real cost of the hybrid's order, not of counting; drawing large
 buildings in the solid pass changes it again. The lights, drawn after
-the composition in a pass of their own, are not counted yet.
+the composition in a pass of their own, are counted into textures of
+their own made for the count, so that the composed scene the meter
+reads in that frame is left as it is.
 
 The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A

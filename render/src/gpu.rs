@@ -3420,7 +3420,7 @@ const COUNT_WORK_UNIT: f64 = 1024.0;
 /// counted shaders of every one (`prepare`): a page drawn in the hybrid
 /// scene whose count's shaders were not, from the build of the other
 /// way, waited for its count for good.
-const COUNTED_PASSES: [&str; 3] = ["scene", "scene solid", "scene thin"];
+const COUNTED_PASSES: [&str; 4] = ["scene", "scene solid", "scene thin", "scene lights"];
 
 /// The counted passes drawn now, in order.
 fn counted_passes() -> impl Iterator<Item = &'static Pass> {
@@ -6479,10 +6479,60 @@ impl Renderer {
         let (width, height) = self.picture;
         // Resolved, or (the hybrid scene's solid pass) of one sample.
         let resolved = *desc.resolve.first().or(desc.colors.first()).expect("the counted pass has a colour");
-        let counts = &self.targets.held.iter().find(|h| h.target == resolved).expect("a target").texture;
+        // The hybrid scene's lights are drawn over the composed scene and
+        // its distance, which the meter reads in the same frame: they are
+        // counted into textures of their own of the same formats, made for
+        // the count and let go after it, with the solid surfaces' depth
+        // read as their pass reads it.
+        let scratch: Option<[wgpu::Texture; 2]> = (desc.name == "scene lights").then(|| {
+            [desc.colors[0], desc.colors[1]].map(|target| {
+                let format = target_desc(target).map_or(HDR_FORMAT, format_of);
+                self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("lights counted"),
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                })
+            })
+        });
+        let counts = match &scratch {
+            Some([colour, _]) => colour,
+            None => &self.targets.held.iter().find(|h| h.target == resolved).expect("a target").texture,
+        };
         (0..desc.draws.len().div_ceil(COUNT_CHANNELS.len()))
             .map(|round| {
-                let mut pass = self.begin_pass(encoder, Some(surface), desc, wgpu::Color::TRANSPARENT, None);
+                let mut pass = match &scratch {
+                    Some(textures) => {
+                        let views = textures.each_ref().map(|t| t.create_view(&Default::default()));
+                        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("lights counted"),
+                            color_attachments: &views
+                                .iter()
+                                .map(|view| {
+                                    Some(wgpu::RenderPassColorAttachment {
+                                        view,
+                                        depth_slice: None,
+                                        resolve_target: None,
+                                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                                    })
+                                })
+                                .collect::<Vec<_>>(),
+                            depth_stencil_attachment: desc.depth.map(|depth| wgpu::RenderPassDepthStencilAttachment {
+                                view: self.view_of(depth),
+                                depth_ops: None,
+                                stencil_ops: None,
+                            }),
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        })
+                    }
+                    None => self.begin_pass(encoder, Some(surface), desc, wgpu::Color::TRANSPARENT, None),
+                };
                 for (n, &draw) in desc.draws.iter().enumerate() {
                     // A draw of another round is drawn for its depth, and
                     // adds nothing.
@@ -7378,9 +7428,13 @@ mod tests {
 
     #[test]
     fn each_way_s_counted_pass_is_prepared() {
-        // Each way's pass that draws the ground, and the hybrid's pass of
-        // what is thin after it.
-        let drawing: Vec<&str> = PASSES.iter().filter(|p| p.when == When::Always && (p.draws.contains(&Draw::Terrain) || p.draws.contains(&Draw::Aircraft))).map(|p| p.name).collect();
+        // Each way's pass that draws the ground, and the hybrid's passes
+        // of what is thin and of the lights after it.
+        let drawing: Vec<&str> = PASSES
+            .iter()
+            .filter(|p| p.when == When::Always && [Draw::Terrain, Draw::Aircraft, Draw::Lights].iter().any(|d| p.draws.contains(d)))
+            .map(|p| p.name)
+            .collect();
         assert_eq!(drawing, COUNTED_PASSES);
     }
 
@@ -7453,7 +7507,7 @@ mod tests {
     fn the_counted_pass_can_be_counted() {
         // The hybrid scene's two, the solid surfaces' and what is thin's.
         let passes: Vec<&Pass> = counted_passes().collect();
-        assert_eq!(passes.iter().map(|p| p.name).collect::<Vec<_>>(), ["scene solid", "scene thin"]);
+        assert_eq!(passes.iter().map(|p| p.name).collect::<Vec<_>>(), ["scene solid", "scene thin", "scene lights"]);
         for pass in passes {
             // Counted in rounds of four draws: `Renderer::count`.
             assert!(!pass.draws.is_empty());
