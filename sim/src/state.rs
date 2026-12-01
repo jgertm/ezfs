@@ -26,8 +26,16 @@ pub struct State {
     /// Angular velocity (roll, pitch, yaw rates), body frame, rad/s.
     pub omega: DVec3,
     pub crashed: bool,
-    /// Speed of the engine's shaft, rad/s.
+    /// Speed of the propeller's shaft, rad/s, always forward (the way the
+    /// propeller turns, `Propeller::direction`). Each engine model is
+    /// written at the propeller: a turboprop's is its reduction gearbox's
+    /// output, not its power turbine. `State::propeller_speed` reads it.
     pub engine_speed: f64,
+    /// How far the propeller has turned since the flight began, rad, the
+    /// way it turns, less whole turns: where its blades are. The renderer
+    /// draws the blades here.
+    #[serde(default)]
+    pub propeller_angle: f64,
     /// Velocity the propeller induces at its disc, m/s.
     pub induced: f64,
     /// Where the flaps are, 0 (up) to 1; they follow the lever.
@@ -132,6 +140,12 @@ impl Controls {
 }
 
 impl State {
+    /// How fast the propeller turns, rad/s, the way it turns: for what is
+    /// drawn and heard of it.
+    pub fn propeller_speed(&self) -> f64 {
+        if self.crashed { 0.0 } else { self.engine_speed }
+    }
+
     /// Level, at a position and true heading, moving forward at `speed`.
     /// The position's height is above the ellipsoid.
     pub fn at(position: Geodetic, heading: f64, speed: f64) -> State {
@@ -145,6 +159,7 @@ impl State {
             omega: DVec3::ZERO,
             crashed: false,
             engine_speed: AIRBORNE_ENGINE_SPEED,
+            propeller_angle: 0.0,
             induced: 0.0,
             flap: 0.0,
             elevator: 0.0,

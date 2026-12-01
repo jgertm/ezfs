@@ -323,6 +323,12 @@ pub struct View {
     /// Where each node of the model is: its own axes to the model's, as
     /// `model::pose` gives them.
     pub aircraft_nodes: Vec<Mat4>,
+    /// How far each node of the model turns about its own axis in the
+    /// frame's exposure, which ends at the pose of `aircraft_nodes`, rad
+    /// (none past the end of the list): a rotor's blades are drawn as
+    /// their average over it (`model::rotors`). The exposure is the
+    /// display's frame time, or a still's shutter.
+    pub aircraft_sweep: Vec<f32>,
     /// Whether the aircraft is drawn at all. If not it casts no shadow
     /// either: the picture is of the world without it.
     pub aircraft_drawn: bool,

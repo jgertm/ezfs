@@ -26,3 +26,16 @@ rust_test(
         "@crates//:glam",
     ],
 )
+
+# The rotors measured from both aircraft against their published figures.
+rust_test(
+    name = "rotors_test",
+    size = "small",
+    srcs = ["tests/rotors.rs"],
+    data = [
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/pc21",
+    ],
+    edition = "2024",
+    deps = [":model"],
+)

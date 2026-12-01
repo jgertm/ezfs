@@ -28,6 +28,9 @@ pub struct Visual {
     /// How far the model reaches from its reference centre of gravity,
     /// m (`model::reach`): the size the chase camera frames.
     reach: f64,
+    /// Its rotors, as the renderer finds them (`model::rotors`): for
+    /// saying where their blades are drawn.
+    rotors: Vec<model::Rotor>,
 }
 
 /// A point in the body axes of an aircraft loaded with its centre of
@@ -55,6 +58,7 @@ impl Visual {
             legs: model::legs(&model, &Vec::from_iter(ac.contacts.iter().map(|k| body_to_model(&model, ac.cg, k.pos)))),
             cg: body_to_model(&model, ac.cg, DVec3::ZERO),
             reach: model::reach(&model, model.aircraft.reference_cg) as f64,
+            rotors: model::rotors(&model),
             model,
             wheel_radius,
         }
@@ -104,7 +108,7 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
             "gear_door" => (4.0 * flight.state.gear.min(1.0 - flight.state.gear)).clamp(0.0, 1.0),
             "airbrake" => flight.state.airbrake,
             "nose_wheel_steering" if a.max > 0.0 => steering / a.max as f64,
-            "propeller" => flight.propeller,
+            "propeller" => flight.state.propeller_angle,
             "wheel" => visual.wheel_radius[node].map_or(0.0, |radius| flight.rolled / radius as f64),
             _ => 0.0,
         };
@@ -219,7 +223,56 @@ pub fn heavens(utc: f64, camera: DVec3, sun_illuminance: Vec3, weather: &sim::at
     }
 }
 
-pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3) -> View {
+/// How far each node of the model turns in an exposure of `exposure` s
+/// ending now (`View::aircraft_sweep`): a propeller as fast as the
+/// simulation has it turning; nothing else is drawn blurred.
+fn sweep(visual: &Visual, flight: &Flight, exposure: f64) -> Vec<f32> {
+    visual
+        .model
+        .nodes
+        .iter()
+        .map(|node| match &node.articulation {
+            Some(a) if a.kind == model::Kind::Spin && a.control == "propeller" => (flight.state.propeller_speed() * exposure) as f32,
+            _ => 0.0,
+        })
+        .collect()
+}
+
+/// Where the first rotor's blades are in the picture, for a test to
+/// look there: the middle of each blade at three quarters of its tip's
+/// radius as it is at the middle of the exposure, and the middle of each
+/// gap between two, in pixels of a picture `size` across from its top
+/// left; with its speed, rev/min, and how far it turns in the exposure,
+/// degrees. None for an aircraft without one.
+pub fn blade_marks(visual: &Visual, view: &View, speed: f64, size: (u32, u32)) -> Option<serde_json::Value> {
+    let rotor = visual.rotors.first()?;
+    let node = view.aircraft_nodes.get(rotor.node)?;
+    let sweep = view.aircraft_sweep.get(rotor.node).copied().unwrap_or(0.0);
+    let r = 0.75 * rotor.tip;
+    let at = ((r - rotor.root) / (rotor.tip - rotor.root) * model::BANDS as f32).floor() as usize;
+    let band = rotor.bands[at.min(model::BANDS - 1)];
+    let second = rotor.axis.cross(rotor.first);
+    let tan = (view.fov_y / 2.0).tan();
+    let aspect = size.0 as f32 / size.1 as f32;
+    let pixel = |angle: f32| {
+        let local = rotor.axis * (rotor.plane + band.offset) + (rotor.first * angle.cos() + second * angle.sin()) * r;
+        let world = view.aircraft_pos + (view.aircraft_rot * node.transform_point3(local)).as_dvec3();
+        let seen = view.camera_rot.conjugate() * (world - view.camera_pos).as_vec3();
+        let ndc = (seen.x / (-seen.z * tan * aspect), seen.y / (-seen.z * tan));
+        let round = |v: f32| (v * 10.0).round() / 10.0;
+        [round((ndc.0 + 1.0) / 2.0 * size.0 as f32), round((1.0 - ndc.1) / 2.0 * size.1 as f32)]
+    };
+    let spacing = std::f32::consts::TAU / rotor.blades as f32;
+    let middle = band.centre - sweep / 2.0;
+    Some(serde_json::json!({
+        "rpm": (speed * 60.0 / std::f64::consts::TAU * 10.0).round() / 10.0,
+        "sweep": (sweep.to_degrees() * 100.0).round() / 100.0,
+        "blades": (0..rotor.blades).map(|k| pixel(middle + k as f32 * spacing)).collect::<Vec<_>>(),
+        "gaps": (0..rotor.blades).map(|k| pixel(middle + (k as f32 + 0.5) * spacing)).collect::<Vec<_>>(),
+    }))
+}
+
+pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3, exposure: f64) -> View {
     let (camera_pos, camera_rot, fov_y) = camera(visual, earth, flight);
     // The simulation's position is the centre of gravity; the model's
     // origin is wherever the model and the loading say that is from.
@@ -246,6 +299,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         aircraft_pos: model_origin,
         aircraft_rot: model_axes.as_quat(),
         aircraft_nodes: pose(visual, ac, earth, flight),
+        aircraft_sweep: sweep(visual, flight, exposure),
         // The page says otherwise when asked to: `hide-aircraft`.
         aircraft_drawn: true,
         sun: heavens.sun,

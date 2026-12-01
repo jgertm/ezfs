@@ -58,14 +58,17 @@ fn world(at: vec2i, highlights: bool) -> f32 {
     let m = textureLoad(scene_distance, at, 0);
     // The glare beyond the lights' own quads, at its mean (composite.wgsl).
     let seen = select(m.g + glare_at(at).a, max(m.g - m.b - max(m.a - 1.0, 0.0), 0.0), highlights);
-    return seen * c.a + dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    // The rotors' discs over it all.
+    let d = disc_at(at);
+    let y = vec3f(0.2126, 0.7152, 0.0722);
+    return (seen * c.a + dot(c.rgb, y)) * (1.0 - d.a) + dot(d.rgb, y);
 }
 
 // What the lights add at a point that the eye adapts to, exposed: their
 // veils and the ground the aircraft's own lights light, with the clouds'
 // transmittance over it.
 fn veiled(at: vec2i) -> f32 {
-    return (textureLoad(scene_distance, at, 0).b + glare_at(at).a) * clouds_at(at).a;
+    return (textureLoad(scene_distance, at, 0).b + glare_at(at).a) * clouds_at(at).a * (1.0 - disc_at(at).a);
 }
 
 #if CELLS
@@ -191,6 +194,14 @@ fn highlight() -> vec4f {
 // could be seen (`glare_drawn`, composite.wgsl; the frame's uniform).
 fn glare_drawn() -> bool {
     return frame.glare_weights[0].x > 0.5;
+}
+
+// Whether the rotors' discs may be at a pixel (`disc_at`): drawn this
+// frame, and it within their rectangle. Read at every point the meter
+// reads, they cost the M1 Pro 0.35 ms a frame.
+fn disc_here(pixel: vec2i) -> bool {
+    let p = vec2f(pixel);
+    return frame.tuning.y > 0u && all(p >= frame.disc_rect.xy) && all(p <= frame.disc_rect.zw);
 }
 
 // Whether the clouds were drawn this frame: not for a clear sky

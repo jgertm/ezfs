@@ -27,8 +27,6 @@ pub struct Flight {
     pub chase_heading: f64,
     /// Frame time not yet consumed by fixed simulation steps, s.
     pub leftover: f64,
-    /// How far the propeller has turned, rad, less whole turns.
-    pub propeller: f64,
     /// How far the wheels have rolled along the ground, m.
     pub rolled: f64,
     /// The time, UTC, as seconds since 1970 counted as POSIX does: see
@@ -49,6 +47,10 @@ pub struct Flight {
     /// above, about the vertical: see `carry`.
     #[serde(default)]
     pub turn: f64,
+    /// How fast a carried flight's propeller speeds up, as e-folds of
+    /// its speed a second, or slows down: see `carry`.
+    #[serde(default)]
+    pub spool: f64,
     /// Whether the parking brake is set: the wheel brakes are held on
     /// whatever the pilot's feet do. A flight that starts on a runway
     /// starts with it set, as an aircraft lined up is held, because a
@@ -112,13 +114,13 @@ impl Flight {
             paused: false,
             chase_heading: site.heading,
             leftover: 0.0,
-            propeller: 0.0,
             rolled: 0.0,
             utc: 0.0,
             weather: Weather::STANDARD,
             loads: None,
             carried: false,
             turn: 0.0,
+            spool: 0.0,
             parking_brake: true,
             lights: Switches::default(),
         }
@@ -244,15 +246,13 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     let telemetry = sim::telemetry(ac, earth, &state);
     let heading = telemetry.heading;
     let follow = 1.0 - (-3.0 * dt).exp();
-    // What turns for show: the propeller with the engine, the wheels with
-    // the ground. A wrecked aircraft's engine has stopped.
+    // What turns for show: the wheels with the ground. The propeller
+    // turns in the simulation (`State::propeller_angle`).
     let simulated = steps * DT;
-    let turning = if state.crashed { 0.0 } else { state.engine_speed };
     let rolling = if telemetry.on_ground { (state.att.conjugate() * state.vel).x } else { 0.0 };
     Flight {
         state,
         controls,
-        propeller: (flight.propeller + turning * simulated).rem_euclid(TAU),
         rolled: flight.rolled + rolling * simulated,
         chase_heading: flight.chase_heading
             + follow * angle_between(flight.chase_heading, heading),
@@ -274,7 +274,9 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
 /// the ground it stands on its wheels wherever it has got to
 /// (`State::parked`), its wheels turning. No force acts on it and the
 /// controls are not read, so where it is after n calls depends on the
-/// start, n and `dt` alone. The time runs and the propeller turns.
+/// start, n and `dt` alone. The time runs and the propeller turns, at a
+/// speed that grows by `spool` e-folds a second (or falls): for a clip of
+/// a propeller spooling up or down, each tenfold of speed taking as long.
 pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
     let state = &flight.state;
     let here = sim::geodesy::local(state.pos);
@@ -294,6 +296,8 @@ pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
         att: frame * (yaw * (from_local * state.att)),
         vel: frame * level,
         time: state.time + dt,
+        engine_speed: state.engine_speed * (flight.spool * dt).exp(),
+        propeller_angle: (state.propeller_angle + state.propeller_speed() * dt).rem_euclid(TAU),
         ..*state
     };
     let on_ground = sim::telemetry(ac, earth, state).on_ground;
@@ -305,7 +309,6 @@ pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
     };
     Flight {
         state,
-        propeller: (flight.propeller + state.engine_speed * dt).rem_euclid(TAU),
         rolled: flight.rolled + if on_ground { level.length() * dt } else { 0.0 },
         utc: flight.utc + dt,
         ..*flight

@@ -109,7 +109,56 @@ struct Frame {
     glare_near: array<vec4f, 6>,
     // x: the bits of `render::Tuning` (`tuned`); the rest free for more.
     tuning: vec4u,
+    // The plane of the aircraft's rotors, facing away from the sun: a
+    // point p with dot(p, xyz) > w is beyond it, where their cover falls
+    // (`aircraft_shadow`); w far negative for no rotors.
+    rotor_plane: vec4f,
+    // The rectangle of the picture the rotors' discs fall in, pixels:
+    // min x, min y, max x, max y (`render::gpu::disc_rect`).
+    disc_rect: vec4f,
 }
+
+// The aircraft's rotors, its propellers: `Rotor`, `rotor_cover`. A
+// uniform of their own, read by index by the aircraft's shaders alone.
+struct Rotors {
+    rotors: array<Rotor, MAX_ROTORS>,
+}
+
+@group(0) @binding(26) var<uniform> rotors: Rotors;
+
+// A rotor of the aircraft as it turns this frame (`model::Rotor`,
+// `render::gpu::RotorUniform`). Its blades are drawn as what an eye or a
+// camera sees of them over the frame's exposure, which ends now: each
+// point of their plane covered for the share of the exposure a blade is
+// over it (`rotor_cover`).
+struct Rotor {
+    // xyz: the middle of the plane of rotation, on the axis. w: how many
+    // blades; 0 for no rotor.
+    hub: vec4f,
+    // xyz: the axis, about which it turns right-handed. w: the blades'
+    // root, m from the axis.
+    axis: vec4f,
+    // xyz: square to the axis, where the angles of `bands` are measured
+    // from as it is now. w: the blades' tip, m.
+    first: vec4f,
+    // xyz: axis x first. w: the angle it turns through in the exposure,
+    // rad.
+    second: vec4f,
+    // x: how much of its blades the disc draws, against their own
+    // triangles: 0 at rest, 1 once the blur is wider than a pixel or two
+    // at the tip (`render::gpu::rotor_handover`). y: the size of a texel
+    // of the aircraft's shadow map, m, which its shadow is softened by.
+    turn: vec4f,
+    // From the root to the tip, each at its middle: the angle a blade
+    // covers seen along the axis, rad; where the first blade's middle
+    // is, rad; how far its surface rises along the axis per metre across
+    // it the way it turns; and how far its middle is from the plane
+    // along the axis, m (`model::Band`).
+    bands: array<vec4f, ROTOR_BANDS>,
+}
+
+const MAX_ROTORS = 2u;
+const ROTOR_BANDS = 24u;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 // The heights the terrain's shadows are marched over, and the result:
@@ -328,8 +377,20 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
 }
 
 // How much of the sun the aircraft leaves a point: its shadow map, with
-// four taps for a soft edge.
+// four taps for a soft edge, and its rotors' blades as they are over the
+// exposure, which the map does not hold: the share of the light they let
+// through, drawn over the same square (aircraft_shadow.wgsl, `ROTOR`).
+// One read here, not the blades worked out: worked out in this function
+// they cost the terrain's fragment, at its GPU's register limit, 3.8 ms
+// a frame on the M1 Pro.
 fn aircraft_shadow(p: vec3f) -> f32 {
+    return aircraft_shadow_but(p, MAX_ROTORS);
+}
+
+// The same for a point of a rotor's own blades, `own` (MAX_ROTORS for
+// none), which the rotors' average leaves alone: a blade is not in its
+// own shadow (nor, where there are two, in the other's).
+fn aircraft_shadow_but(p: vec3f, own: u32) -> f32 {
     if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) {
         return 1.0;
     }
@@ -345,7 +406,88 @@ fn aircraft_shadow(p: vec3f) -> f32 {
         let o = vec2f(f32(i & 1) - 0.5, f32(i >> 1) - 0.5) * texel;
         lit += textureSampleCompareLevel(aircraft_shadow_map, shadow_sampler, uv + o, depth);
     }
-    return lit * 0.25;
+    // In the landmarks' cover, past their cascades' layers; for a point
+    // beyond the rotors' plane from the sun: the map holds no depth.
+    var through = 1.0;
+    if own >= MAX_ROTORS && dot(p, frame.rotor_plane.xyz) > frame.rotor_plane.w {
+        through = textureSampleLevel(cascade_cover, lut_sampler, uv, CASCADES, 0.0).r;
+    }
+    return lit * 0.25 * through;
+}
+
+// The blades of rotor `n` at a radius, between the bands either side.
+fn rotor_band(n: u32, r: f32) -> vec4f {
+    let rotor = rotors.rotors[n];
+    let u = clamp((r - rotor.axis.w) / (rotor.first.w - rotor.axis.w) * f32(ROTOR_BANDS) - 0.5, 0.0, f32(ROTOR_BANDS - 1u));
+    let i = u32(u);
+    return mix(rotor.bands[i], rotor.bands[min(i + 1u, ROTOR_BANDS - 1u)], u - f32(i));
+}
+
+// Of a comb of blades, each `width` wide every `spacing`, the first from
+// 0: how much of the angle from 0 to `y` (0 or more) they cover,
+// integrated once more from 0 to `y`. Its second difference over a step
+// is the blades' cover averaged with a triangle of that half-width.
+fn blades_twice(y: f32, width: f32, spacing: f32) -> f32 {
+    let k = floor(y / spacing);
+    let v = y - k * spacing;
+    let whole = width * spacing * k * (k - 1.0) / 2.0 + k * (width * spacing - width * width / 2.0);
+    let part = k * width * v + select(width * v - width * width / 2.0, v * v / 2.0, v < width);
+    return whole + part;
+}
+
+// The share of a triangle of half-width `h` about 0, from -h to `s`.
+fn triangle_below(s: f32, h: f32) -> f32 {
+    let u = clamp(s / h, -1.0, 1.0);
+    return select(1.0 - 0.5 * (1.0 - u) * (1.0 - u), 0.5 * (1.0 + u) * (1.0 + u), u < 0.0);
+}
+
+// How much of a point of rotor `n`'s plane its blades cover, as the eye
+// takes in a frame: at `r` from the axis and `theta` from `first`, seen
+// along a line that runs `across` the way the blades turn per unit along
+// the axis, the point spreading over `blur` of angle itself (a pixel, or
+// a shadow map's texel).
+//
+// A blade at a radius is a flat plate across the plane, as the bands
+// give it: seen along the axis it covers `width`, and seen along the
+// line its two edges, at different heights along the axis, part or
+// close by `slope` times `across`; its middle shifts by its offset from
+// the plane times `across`. A frame is exposed for its time, in which
+// the blades turn through `rotor.second.w`, S, and the display then
+// holds it for as long: what the eye takes in of it is the blades'
+// place averaged over the two, a triangle of half-width S about where
+// they were a frame ago (the one box convolved with the other). The
+// average of N blades under it is the comb of their plates convolved
+// with the triangle: in closed form, the second difference of the comb
+// integrated twice (`blades_twice`), or, the triangle narrower than half
+// a spacing, the triangle's share over the plates within its reach,
+// which keeps its precision as the triangle shrinks to the point's own
+// blur at rest. At rest it is the blade drawn sharp, its edge spread over
+// the pixel; from about one spacing a frame up it is the disc, N width /
+// 2 pi, its ripple under a few percent of that, which does not crawl.
+fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
+    let rotor = rotors.rotors[n];
+    let band = rotor_band(n, r);
+    let spacing = 6.2831853 / max(rotor.hub.w, 1.0);
+    let width = min(band.x * abs(1.0 - band.z * across), spacing);
+    let sweep = rotor.second.w;
+    let h = max(sweep + blur, 1e-5);
+    // From the first blade's middle as it was a frame ago, as seen.
+    let x = theta - band.y + band.w * across / r + sweep;
+    if h < 0.5 * spacing {
+        let y = x - spacing * round(x / spacing);
+        var cover = 0.0;
+        for (var k = -1; k <= 1; k++) {
+            let m = y - f32(k) * spacing;
+            cover += triangle_below(m + 0.5 * width, h) - triangle_below(m - 0.5 * width, h);
+        }
+        return clamp(cover, 0.0, 1.0);
+    }
+    // The comb's own start, kept far enough from 0 that the triangle's
+    // reach does not go below it.
+    let c = x + 0.5 * width;
+    let y = c - spacing * floor(c / spacing) + spacing * ceil(h / spacing);
+    let second = blades_twice(y + h, width, spacing) - 2.0 * blades_twice(y, width, spacing) + blades_twice(y - h, width, spacing);
+    return clamp(second / (h * h), 0.0, 1.0);
 }
 
 // How much of the sun the landmarks leave a point `p`, relative to the

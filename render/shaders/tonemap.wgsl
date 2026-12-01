@@ -15,6 +15,9 @@ struct Tone {
     // where they differ (`Renderer::set_scale`): the scene drawn smaller
     // and scaled up here.
     picture: vec4f,
+    // The rectangle the rotors' discs fall in, pixels of the picture:
+    // min x, min y, max x, max y (`render::gpu::disc_rect`).
+    disc: vec4f,
 }
 
 @group(1) @binding(1) var<uniform> tone: Tone;
@@ -27,6 +30,13 @@ fn clouds_drawn() -> bool {
 // light's could be seen.
 fn glare_drawn() -> bool {
     return tone.exposure.z > 0.5;
+}
+
+// Whether the rotors' discs may be at a pixel: drawn this frame (w), and
+// it within their rectangle (`disc_at`, composite.wgsl).
+fn disc_here(pixel: vec2i) -> bool {
+    let p = vec2f(pixel);
+    return tone.exposure.w > 0.5 && all(p >= tone.disc.xy) && all(p <= tone.disc.zw);
 }
 
 @vertex
@@ -138,8 +148,9 @@ fn composited_between(point: vec2f) -> vec3f {
         let pixel = clamp(i + d, vec2i(0), last);
         let w = mix(1.0 - f.x, f.x, f32(d.x)) * mix(1.0 - f.y, f.y, f32(d.y));
         let c = clouds_at(pixel);
-        light += w * laid_over(textureLoad(scene, pixel, 0).rgb, c);
-        through += w * c.a;
+        let over = disc_at(pixel);
+        light += w * (over.rgb + laid_over(textureLoad(scene, pixel, 0).rgb, c) * (1.0 - over.a));
+        through += w * c.a * (1.0 - over.a);
     }
     return light + glare_at_point(point).rgb * through;
 }

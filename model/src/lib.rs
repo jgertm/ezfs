@@ -7,6 +7,7 @@
 
 mod cover;
 mod legs;
+mod rotor;
 
 use std::collections::BTreeMap;
 
@@ -15,6 +16,7 @@ use serde::Deserialize;
 
 pub use cover::{Aabb, cover};
 pub use legs::{Leg, legs};
+pub use rotor::{BANDS, Band, Rotor, is_blade, rotors};
 
 #[derive(Clone, Debug)]
 pub struct Model {

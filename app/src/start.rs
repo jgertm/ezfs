@@ -23,6 +23,9 @@
 //! | `hold-exposure` | present: the exposure stays where it first settles, however the picture changes after: frames of a clip are then each a matter of where the aircraft is and nothing before | absent |
 //! | `driven` | present: the page draws no frame of its own accord. Each call of `window.flightsimFrame()` is one frame, drawn before the call returns and on the canvas for the caller to take (`animate` in lib.rs); the page fires `flightsim-driven` on the document once they are there. For tools that film the page as fast as it draws, at no pace of the browser's (the gallery's clips) | absent |
 //! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
+//! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
+//! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
+//! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
@@ -55,6 +58,7 @@
 //! | `mottle` | `off`: the ground's mottling not worked out, its colour plain | mottled |
 //! | `spot` | `off`: the aircraft's own lights shine on nothing | shining |
 //! | `casters` | `off`: nothing drawn into the shadow maps | drawn |
+//! | `rotors` | `off`: the propellers' discs and their shadow not drawn, to time what they cost (a propeller turning is then not seen at all) | drawn |
 //! | `glare` | `off`: the glare's passes after the splat not drawn | drawn |
 //! | `tables` | `off`: the tables made every frame not made again: the sky's, the haze's, the weather map, the hills' shadows | made |
 //! | `meter` | `off`: the exposure not metered; it stays where it is | metered |
@@ -127,6 +131,12 @@ pub struct Start {
     pub driven: bool,
     /// The aircraft flown is not drawn, nor its shadow.
     pub hide_aircraft: bool,
+    /// The propeller's speed to start with, rev/min, and how fast a
+    /// carried flight's grows, e-folds a second; and its angle, degrees.
+    pub rpm: Option<(f64, f64)>,
+    pub propeller_angle: f64,
+    /// Each frame's exposure, s, where the page fixes it.
+    pub shutter: Option<f64>,
     /// The ordinary buildings are drawn (`buildings=none`: not, for
     /// timing what they cost).
     pub buildings: bool,
@@ -203,6 +213,9 @@ impl Default for Start {
             no_far: false,
             driven: false,
             hide_aircraft: false,
+            rpm: None,
+            propeller_angle: 0.0,
+            shutter: None,
             buildings: true,
             pixels: None,
             overdraw: false,
@@ -246,7 +259,7 @@ pub const HOME: &str = "KPAO";
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
-    "wind", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "lights",
+    "wind", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "lights", "rpm", "propeller-angle",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -366,6 +379,15 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
+            "rpm" => {
+                let (speed, rate) = value.split_once(',').unwrap_or((value, "0"));
+                start.rpm = Some((number(key, speed)?.max(0.0), number(key, rate)?));
+            }
+            "propeller-angle" => start.propeller_angle = number(key, value)?,
+            "shutter" => match number(key, value)? {
+                t if t > 0.0 && t <= 1.0 => start.shutter = Some(t),
+                _ => return Err(format!("shutter={value}: an exposure, s, over 0 and at most 1")),
+            },
             "buildings" if value == "none" => start.buildings = false,
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,
@@ -483,13 +505,14 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "mottle" if value == "off" => start.tuning.no_mottle = true,
             "spot" if value == "off" => start.tuning.no_spot = true,
             "casters" if value == "off" => start.tuning.no_casters = true,
+            "rotors" if value == "off" => start.tuning.no_rotor_discs = true,
             "glare" if value == "off" => start.tuning.no_glare = true,
             "tables" if value == "off" => start.tuning.no_tables = true,
             "tables" if value == "noskyview" => start.tuning.no_sky_view = true,
             "tables" if value == "noaerial" => start.tuning.no_aerial_table = true,
             "tables" if value == "noshadow" => start.tuning.no_sun_shadow = true,
             "meter" if value == "off" => start.tuning.no_meter = true,
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "spot" | "casters" | "glare" | "tables" | "meter" => {
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "spot" | "casters" | "rotors" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
             }
             "waves" => return Err(format!("waves={value}: off, onecorner, noreads, or 1 to 7 bands")),
@@ -676,6 +699,16 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
             State::at_rest(ac, earth, lat, lon, heading, &session::flight::PARKED)
         };
         Flight { state, ..on_runway }
+    };
+    let rad = sim::propulsion::rad_per_s;
+    let placed = Flight {
+        state: State {
+            engine_speed: start.rpm.map_or(placed.state.engine_speed, |(rpm, _)| rad(rpm)),
+            propeller_angle: start.propeller_angle.to_radians().rem_euclid(std::f64::consts::TAU),
+            ..placed.state
+        },
+        spool: start.rpm.map_or(0.0, |(_, rate)| rate),
+        ..placed
     };
     Flight {
         camera: start.camera,

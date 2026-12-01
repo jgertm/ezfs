@@ -410,11 +410,11 @@ gallery(
         "south-bay-cumulus": {"truth": "cloud-truth=on"},
     },
     # The scenes drawn at the user's canvas, 3024 by 1724 (`scene(native
-    # = True)`): what the passes write grows with the pixels, 181 bytes a
+    # = True)`): what the passes write grows with the pixels, 185 bytes a
     # pixel as the gallery's budget has it; and the memory with the
     # targets, 984 MiB for kpao-final-5km-night (2026-12-01).
     native_budget = {
-        "bytes_written": 181 * 3024 * 1724 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
+        "bytes_written": 185 * 3024 * 1724 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
         "memory_mib": 1100,
         # The terrain chosen finer for the smaller pixels: 346 draws for
         # kpao-final-5km-night, of the gallery's 340.
@@ -504,6 +504,33 @@ gallery(
             time = "15:59",
             aircraft = "pc21",
             draw_aircraft = True,
+        ),
+        scene(
+            name = "pc21-runway-spool",
+            title = "The PC-21's propeller spooling up",
+            about = "The default start in the PC-21 with its propeller at 1 rev/min, its blades drawn as themselves; its clip spools it up tenfold every 0.9 s to 1,800 rev/min: the blades smear, then dissolve into the disc, with no strobing and no pop.",
+            camera = "chase",
+            aircraft = "pc21",
+            draw_aircraft = True,
+            rpm = "1,2.5",
+        ),
+        scene(
+            name = "pc21-runway-governed",
+            title = "The PC-21's propeller at its governed speed",
+            about = "The same at 1,995 rev/min, the speed the governor holds in flight: a disc the runway shows through, with no blade standing still in it.",
+            camera = "chase",
+            aircraft = "pc21",
+            draw_aircraft = True,
+            rpm = 1995,
+        ),
+        scene(
+            name = "pc21-cockpit",
+            title = "Through the PC-21's propeller",
+            about = "From the PC-21's front seat, lined up on Palo Alto's 31 with the propeller at its governed speed: the runway seen through the disc.",
+            camera = "cockpit",
+            aircraft = "pc21",
+            draw_aircraft = True,
+            rpm = 1995,
         ),
         scene(
             name = "kpao-cockpit",
@@ -1958,10 +1985,15 @@ name = "golden-gate-marine",
         # scene's colour), the composition 16 (colour and distance), the
         # lights' pass 20 (colour and distance, and the solid depth it
         # tests against): 234,619,400 bytes with clouds.
+        # 185 and a layer of 2048 by 2048 more with the aircraft's
+        # rotors (2026-12-01): their discs' own pass, 4 bytes a pixel
+        # (one sample of colour and cover, a byte each), and their
+        # shadow's cover, a byte a texel of the cascades' cover's layer
+        # past theirs; neither runs where no rotor is drawn.
         # The budget is the clouded sum. It depends on nothing else in a
         # scene, so there is nothing to spare: a new render target means
         # new numbers here.
-        bytes_written = 181 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
+        bytes_written = 185 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the

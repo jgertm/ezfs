@@ -66,7 +66,7 @@ fn a_carried_flight_goes_straight_on_at_its_height_and_attitude() {
         // The bearing as on a sphere: within a fifth of a degree of the ellipsoid's.
         assert!((bearing - 320.0).abs() < 0.2, "pitch {pitch}: went towards {bearing}");
         assert!((end.utc - start.utc - 3.0).abs() < 1e-9, "the time ran {} s", end.utc - start.utc);
-        assert_ne!(end.propeller, start.propeller, "the propeller stood still");
+        assert_ne!(end.state.propeller_angle, start.state.propeller_angle, "the propeller stood still");
     }
 }
 
@@ -75,7 +75,7 @@ fn frame_n_is_the_same_however_it_is_reached() {
     let ac = aircraft();
     let start = airborne(&ac, 0.0);
     let (once, again) = (carried(&ac, start, 90), carried(&ac, start, 90));
-    assert_eq!((once.state.pos, once.state.att, once.utc, once.propeller), (again.state.pos, again.state.att, again.utc, again.propeller));
+    assert_eq!((once.state.pos, once.state.att, once.utc, once.state.propeller_angle), (again.state.pos, again.state.att, again.utc, again.state.propeller_angle));
     // And the frames on the way make no difference to it.
     let onward = carried(&ac, carried(&ac, start, 30), 60);
     assert_eq!((once.state.pos, once.utc), (onward.state.pos, onward.utc));

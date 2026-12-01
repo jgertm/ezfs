@@ -155,13 +155,16 @@ pub fn step(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls, dt: f64) -> S
         let (feed, decay) = (r.ground.tyre_feed[i], r.ground.tyre_decay[i]);
         *tyre = tyre_after(*tyre, feed, decay, crate::ground::touching(&r.ground, i), dt);
     }
+    let engine_speed = (s.engine_speed + r.shaft_acceleration * dt).max(0.0);
     State {
         time: s.time + dt,
         pos: s.pos + vel * dt,
         vel,
         att: (s.att + turn * (0.5 * dt)).normalize(),
         omega,
-        engine_speed: (s.engine_speed + r.shaft_acceleration * dt).max(0.0),
+        engine_speed,
+        // With the speed just found, as the position is.
+        propeller_angle: (s.propeller_angle + engine_speed * dt).rem_euclid(std::f64::consts::TAU),
         flap: s.flap + (c.flaps.clamp(0.0, 1.0) - s.flap).clamp(-dt / ac.flap_time, dt / ac.flap_time),
         blade_pitch: ac.rotor.governor.map_or(0.0, |g| {
             (s.blade_pitch + r.pitch_rate * dt).clamp(g.low_stop(r.on_ground, c.throttle).min(s.blade_pitch), g.travel)

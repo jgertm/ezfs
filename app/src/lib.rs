@@ -201,6 +201,8 @@ struct App {
     /// The flight moves only when asked, by this many seconds a step:
     /// see `steps_left`.
     stepped: Option<f64>,
+    /// Each frame's exposure where the page fixes it (`shutter`), s.
+    shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
     hold_exposure: bool,
     /// `Start::detail`.
@@ -556,6 +558,16 @@ fn frame(app: &mut App, now: f64) -> bool {
         (None, _) => elapsed.clamp(0.0, MAX_FRAME),
     };
     app.last_frame = Some(now);
+    // What each frame's picture is the average of, as an eye or a camera
+    // sees it (a turning propeller blurs over it): the time the frame is
+    // shown for, which is the time since the last; a still's a sixtieth,
+    // and a stepped page's its step, so that what they draw is the same
+    // on any machine; or what the page is told.
+    let exposure = app.shutter.unwrap_or(match app.stepped {
+        Some(step) => step,
+        None if app.still => 1.0 / 60.0,
+        None => elapsed.clamp(1.0 / 240.0, 1.0 / 24.0),
+    });
     if let Some(sender) = &mut app.telemetry {
         sender.tally.step(dt, elapsed);
     }
@@ -637,7 +649,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
         };
         laps.lap("flight: tick");
-        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance);
+        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure);
         laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
         if app.hide_aircraft {
@@ -662,6 +674,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard)
     });
     app.audio.frame(&heard, flight.paused);
+    // Where the propeller's blades are drawn, for tests: `data-flight`.
+    let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
     // A step is taken, and counted, in a frame the flight could move
     // in; while it waits for the ground under it the step waits too,
     // so that none is lost. A step asked for behind an open menu is
@@ -959,6 +973,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
+        // Where the propeller's blades are drawn, and how fast it turns.
+        "propeller": propeller_marks,
     })
     .to_string();
     if shown != app.flight_shown {
@@ -2606,6 +2622,7 @@ async fn run() -> Result<(), JsValue> {
         field_plane: None,
         still: start.still,
         stepped: start.stepped,
+        shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
         detail: start.detail,
@@ -2750,6 +2767,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     // among them.
     app.renderer.set_tuning(start.tuning).map_err(error)?;
     app.stepped = start.stepped;
+    app.shutter = start.shutter;
     app.hold_exposure = start.hold_exposure;
     app.detail = start.detail;
     app.hide_aircraft = start.hide_aircraft;

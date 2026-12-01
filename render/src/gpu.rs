@@ -34,6 +34,9 @@ use crate::{
 const MAX_BOXES: usize = 24;
 const MAX_NODES: usize = 64;
 const MAX_MATERIALS: usize = 32;
+/// How many rotors of a model are drawn as discs, and the bands each is
+/// described in: `MAX_ROTORS` and `ROTOR_BANDS` in common.wgsl.
+const MAX_ROTORS: usize = 2;
 const SAMPLES: u32 = 4;
 
 /// The samples a pixel of the scene's targets has now: `SAMPLES`, or
@@ -86,7 +89,7 @@ fn hybrid() -> bool {
 }
 
 /// The targets only the hybrid scene draws into, a texel each otherwise.
-const HYBRID_TARGETS: [Target; 4] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin];
+const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
 /// A target's samples: one, or the scene's now.
 fn samples_of(desc: &TargetDesc) -> u32 {
@@ -165,7 +168,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -339,6 +342,9 @@ pub struct Tuning {
     pub no_terrain: bool,
     pub no_buildings: bool,
     pub no_casters: bool,
+    /// The rotors' discs and their shadow not drawn, only their blades'
+    /// own triangles at rest: to time what the discs cost.
+    pub no_rotor_discs: bool,
     pub no_glare: bool,
     pub no_tables: bool,
     pub no_meter: bool,
@@ -413,6 +419,7 @@ impl Default for Tuning {
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
+            no_rotor_discs: false,
             no_glare: false,
             no_tables: false,
             no_meter: false,
@@ -477,6 +484,8 @@ impl Tuning {
             Draw::BuildingsLarge => self.no_buildings || !self.hybrid || self.solid_buildings,
             Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
+            Draw::RotorShadow => self.no_casters || self.no_rotor_discs,
+            Draw::Rotor => self.no_rotor_discs,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
             Draw::SkyView => self.no_tables || self.no_sky_view,
             Draw::Aerial => self.no_tables || self.no_aerial_table,
@@ -543,6 +552,11 @@ enum Target {
     SceneSolidDepth,
     SceneThin,
     SceneDistanceThin,
+    /// The hybrid scene's rotors' discs, one sample a pixel: their light,
+    /// exposed and compressed as the scene's is (`compressed`), by their
+    /// cover, and their cover; laid over the
+    /// scene with its clouds, lights and glare (composite.wgsl).
+    RotorDisc,
     /// The weather map: how much of the sky each cloud layer covers
     /// around the camera (cloud_weather.wgsl).
     CloudWeather,
@@ -696,7 +710,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 38] = [
+const TARGETS: [TargetDesc; 39] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -748,7 +762,7 @@ const TARGETS: [TargetDesc; 38] = [
         format: CASCADE_COVER_FORMAT,
         samples: 1,
         size: Some(CASCADE_TEXELS),
-        layers: shadow::CASCADES as u32,
+        layers: shadow::CASCADES as u32 + 1,
         divisor: 1,
         multiplier: 1,
         read: true,
@@ -801,6 +815,19 @@ const TARGETS: [TargetDesc; 38] = [
         target: Target::SceneThin,
         label: "scene thin",
         format: HDR_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::RotorDisc,
+        label: "rotor disc",
+        // A byte a channel, in the scene's compressed form: what it holds
+        // is dark and faint.
+        format: wgpu::TextureFormat::Rgba8Unorm,
         samples: 1,
         size: None,
         layers: 1,
@@ -1001,9 +1028,12 @@ enum Draw {
     WaterReflectance,
     SkyView,
     Aerial,
-    /// What the terrain hides of the sun, and the aircraft from the sun.
+    /// What the terrain hides of the sun, and the aircraft from the sun:
+    /// its triangles but its rotors' blades, then the share of the light
+    /// its rotors let through, as their discs (aircraft_shadow.wgsl).
     SunShadow,
     AircraftShadow,
+    RotorShadow,
     /// The landmarks from the sun, into a cascade of their shadow maps:
     /// the parts drawn whole, then the faint ones (landmark_shadow.wgsl).
     LandmarkShadow,
@@ -1037,7 +1067,17 @@ enum Draw {
     TerrainDepth,
     /// An airport's pavement and paint, over the terrain: `pavement`.
     Pavement,
+    /// The aircraft. Its rotors' blades are among its triangles, drawn by
+    /// it at rest, left out once they are drawn as their disc, and drawn
+    /// apart in the hand-over between (`Blades`).
     Aircraft,
+    /// The rotors' blades, at rest and in the hand-over to their disc, as
+    /// much of them as they keep blended over what is behind, before the
+    /// disc (aircraft.wgsl, `BLADES`).
+    Blades,
+    /// The rotors as the disc their blades blur into turning, over all
+    /// else, its cover blended (aircraft.wgsl, `ROTOR`).
+    Rotor,
     /// The sky, where nothing else was drawn.
     Sky,
     /// Landmarks, blended over what is behind them: `landmark`.
@@ -1094,7 +1134,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 45] = [
+const DRAWS: [Draw; 48] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -1104,6 +1144,7 @@ const DRAWS: [Draw; 45] = [
     Draw::Aerial,
     Draw::SunShadow,
     Draw::AircraftShadow,
+    Draw::RotorShadow,
     Draw::LandmarkShadow,
     Draw::LandmarkFaint,
     Draw::BridgesShadow,
@@ -1117,6 +1158,8 @@ const DRAWS: [Draw; 45] = [
     Draw::Edges,
     Draw::Pavement,
     Draw::Aircraft,
+    Draw::Blades,
+    Draw::Rotor,
     Draw::Sky,
     Draw::Landmark,
     Draw::Buildings,
@@ -1159,6 +1202,7 @@ impl Draw {
             Draw::Aerial => "aerial perspective",
             Draw::SunShadow => "sun shadow",
             Draw::AircraftShadow => "aircraft shadow",
+            Draw::RotorShadow => "rotor shadow",
             Draw::LandmarkShadow => "landmark shadow",
             Draw::LandmarkFaint => "landmark shadow, faint parts",
             Draw::BridgesShadow => "bridges shadow",
@@ -1172,6 +1216,8 @@ impl Draw {
             Draw::Pavement => "pavement",
             Draw::PavementDepth => "pavement depth",
             Draw::Aircraft => "aircraft",
+            Draw::Blades => "blades",
+            Draw::Rotor => "rotor",
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
             Draw::Buildings => "buildings",
@@ -1210,7 +1256,7 @@ impl Draw {
             Draw::SkyView => &["common", "atmosphere", "noise", "clouds", "lut", "sky_view"],
             Draw::Aerial => &["common", "atmosphere", "noise", "clouds", "lut", "aerial_perspective"],
             Draw::SunShadow => &["common", "atmosphere", "noise", "clouds", "lut", "sun_shadow"],
-            Draw::AircraftShadow => &["common", "atmosphere", "noise", "clouds", "aircraft_shadow"],
+            Draw::AircraftShadow | Draw::RotorShadow => &["common", "atmosphere", "noise", "clouds", "aircraft_shadow"],
             Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => {
                 &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark_shadow"]
             }
@@ -1220,7 +1266,7 @@ impl Draw {
             Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges => &["hybrid"],
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
-            Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
+            Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
             Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
@@ -1249,6 +1295,8 @@ impl Draw {
                 | Draw::TerrainDepth
                 | Draw::Pavement
                 | Draw::Aircraft
+                | Draw::Blades
+                | Draw::Rotor
                 | Draw::Sky
                 | Draw::Landmark
                 | Draw::Buildings
@@ -1260,6 +1308,7 @@ impl Draw {
                 | Draw::GlareSplat
                 | Draw::Stars
                 | Draw::AircraftShadow
+                | Draw::RotorShadow
                 | Draw::LandmarkShadow
                 | Draw::LandmarkFaint
                 | Draw::BridgesShadow
@@ -1304,6 +1353,9 @@ impl Draw {
             Draw::GlareSum => &["GLARE_SUM"],
             Draw::MeterCells => &["CELLS"],
             Draw::PavementDepth => &["DEPTH_ONLY"],
+            Draw::Blades => &["BLADES"],
+            Draw::RotorShadow => &["ROTOR"],
+            Draw::Rotor => &["ROTOR"],
             _ => &[],
         }
     }
@@ -1321,7 +1373,7 @@ impl Draw {
             Draw::SkyView => Stage::SkyView,
             Draw::Aerial => Stage::Aerial,
             Draw::SunShadow => Stage::SunShadow,
-            Draw::AircraftShadow => Stage::AircraftShadow,
+            Draw::AircraftShadow | Draw::RotorShadow => Stage::AircraftShadow,
             Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::BridgesShadow => Stage::Cascades,
             _ => Stage::Scene,
         }
@@ -1423,7 +1475,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 34] = [
+const PASSES: [Pass; 36] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -1446,12 +1498,25 @@ const PASSES: [Pass; 34] = [
     table_pass("sun shadow", &[Target::SunShadow], &[Draw::SunShadow], When::Always),
     Pass {
         name: "aircraft shadow",
-        colors: &[],
         resolve: &[],
+        colors: &[],
         depth: Some(Target::AircraftShadow),
         draws: &[Draw::AircraftShadow],
         when: When::Always,
         layer: None,
+    },
+    // The share of the sunlight the rotors let through, over the same
+    // square, in the layer of the landmarks' cover past their cascades':
+    // a texture of its own would be the terrain's seventeenth, past
+    // WebGPU's sixteen.
+    Pass {
+        name: "rotor shadow",
+        colors: &[Target::CascadeCover],
+        resolve: &[],
+        depth: None,
+        draws: &[Draw::RotorShadow],
+        when: When::Always,
+        layer: Some(shadow::CASCADES as u32),
     },
     // The landmarks', a cascade at a time.
     cascade_pass(CASCADE_PASSES[0], 0),
@@ -1469,7 +1534,7 @@ const PASSES: [Pass; 34] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars],
+        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Bridges, Draw::Lights, Draw::Stars, Draw::Blades, Draw::Rotor],
         when: When::Always,
         layer: None,
     },
@@ -1492,7 +1557,7 @@ const PASSES: [Pass; 34] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges],
+        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges, Draw::Blades],
         when: When::Always,
         layer: None,
     },
@@ -1527,6 +1592,23 @@ const PASSES: [Pass; 34] = [
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
         draws: &[Draw::Lights],
+        when: When::Always,
+        layer: None,
+    },
+    // The rotors' discs, with one sample a pixel, into a target of their
+    // own: laid over the scene after its clouds, its lights and their
+    // glare (composite.wgsl), which are behind them. Hidden by the solid
+    // surfaces' depth, and by what the thin pass covers in front of them,
+    // as the lights are. Not drawn when no disc is (`disc_drawn`).
+    Pass {
+        name: "rotor disc",
+        colors: &[Target::RotorDisc],
+        resolve: &[],
+        // No depth attachment: loading the whole of it cost the M1 Pro
+        // more than the discs; each fragment reads the solid depth at its
+        // own pixel instead (aircraft.wgsl, `DISC_LAYER`).
+        depth: None,
+        draws: &[Draw::Rotor],
         when: When::Always,
         layer: None,
     },
@@ -1571,7 +1653,7 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
 /// Whether a pass is drawn as the scene is drawn now: the one scene pass,
 /// or the hybrid's three (`Tuning::hybrid`).
 fn drawn_now(pass: &Pass) -> bool {
-    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose" | "scene lights");
+    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose" | "scene lights" | "rotor disc");
     if pass.name == "scene" { !hybrid() } else { !of_hybrid || hybrid() }
 }
 
@@ -1714,7 +1796,19 @@ struct FrameUniform {
     glare_weights: [[f32; 4]; 2],
     glare_near: [[f32; 4]; crate::glare::NEAR_ENTRIES / 4],
     tuning: [u32; 4],
+    rotor_plane: [f32; 4],
+    disc_rect: [f32; 4],
 }
+
+/// Mirrors `Rotors` in common.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct RotorsUniform {
+    rotors: [RotorUniform; MAX_ROTORS],
+}
+
+/// The rotors' uniform: `RotorsUniform`, common.wgsl's `Rotors`.
+const ROTORS_UNIFORM: u32 = 26;
 
 /// Mirrors `Atmosphere` in atmosphere.wgsl.
 #[repr(C)]
@@ -1782,6 +1876,102 @@ struct AircraftUniform {
     nodes: [[[f32; 4]; 4]; MAX_NODES],
     /// Base colour, then metallic and roughness.
     materials: [[[f32; 4]; 2]; MAX_MATERIALS],
+    /// The material of each band of each rotor's blades.
+    rotor_materials: [[u32; 4]; MAX_ROTORS * model::BANDS / 4],
+}
+
+/// Mirrors `Rotor` in common.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct RotorUniform {
+    hub: [f32; 4],
+    axis: [f32; 4],
+    first: [f32; 4],
+    second: [f32; 4],
+    turn: [f32; 4],
+    bands: [[f32; 4]; model::BANDS],
+}
+
+/// How much of a rotor's blades its disc draws: none while the blur of
+/// their tips over the exposure is under half a pixel, all of them once
+/// it is two, smoothly between, so that a propeller spooling up has its
+/// blades dissolve into the disc. Below half a pixel the blades' own
+/// triangles are the sharper picture (the disc is a flat plate's
+/// outline); above two, the triangles would strobe.
+fn rotor_handover(sweep: f32, tip_pixels: f32) -> f32 {
+    let t = ((sweep * tip_pixels - 0.5) / 1.5).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The rectangle of the picture, in pixels, that the rotors' discs drawn
+/// this frame fall in: min x, min y, max x, max y. The tone curve and
+/// the meter read their target only there (`disc_here`): read at every
+/// point the meter reads, it cost the M1 Pro 0.35 ms a frame. The whole
+/// picture where a disc reaches behind the camera.
+fn disc_rect(rotors: &[RotorUniform; MAX_ROTORS], view_proj: Mat4, picture: (u32, u32)) -> [f32; 4] {
+    let (w, h) = (picture.0 as f32, picture.1 as f32);
+    let mut rect = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for r in rotors.iter().filter(|r| r.hub[3] > 0.0 && r.turn[0] > 0.0) {
+        let hub = Vec3::from_slice(&r.hub[..3]);
+        let (first, second) = (Vec3::from_slice(&r.first[..3]), Vec3::from_slice(&r.second[..3]));
+        let reach = r.first[3] * 1.05 + 0.05;
+        for (a, b) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let clip = view_proj * (hub + (first * a + second * b) * reach).extend(1.0);
+            if clip.w <= 1e-3 {
+                return [0.0, 0.0, w, h];
+            }
+            let (x, y) = ((clip.x / clip.w + 1.0) * 0.5 * w, (1.0 - clip.y / clip.w) * 0.5 * h);
+            rect = [rect[0].min(x), rect[1].min(y), rect[2].max(x), rect[3].max(y)];
+        }
+    }
+    // A pixel either side, for the filter of a picture drawn smaller.
+    [rect[0] - 2.0, rect[1] - 2.0, rect[2] + 2.0, rect[3] + 2.0]
+}
+
+/// The plane of the rotors, facing away from the sun (`Frame::rotor_plane`
+/// in common.wgsl): through the middle of their hubs, square to the mean
+/// of their axes. A twin's rotors stand side by side in about one plane.
+fn rotor_plane(rotors: &[RotorUniform; MAX_ROTORS], sun: Vec3) -> [f32; 4] {
+    let present: Vec<&RotorUniform> = rotors.iter().filter(|r| r.hub[3] > 0.0).collect();
+    if present.is_empty() {
+        return [0.0, 0.0, 0.0, f32::MAX];
+    }
+    let hub = present.iter().map(|r| Vec3::from_slice(&r.hub[..3])).sum::<Vec3>() / present.len() as f32;
+    let axis = present.iter().map(|r| Vec3::from_slice(&r.axis[..3])).sum::<Vec3>().normalize_or_zero();
+    let away = if axis.dot(sun) > 0.0 { -axis } else { axis };
+    away.extend(away.dot(hub)).to_array()
+}
+
+/// The aircraft's rotors as the shaders take them this frame, their
+/// places from the pose of their nodes in camera-relative axes (`model`
+/// is `FrameUniform::model`), and the size of a pixel at a distance of
+/// 1 m: `pixel`.
+fn rotor_uniforms(aircraft: &Aircraft, view: &View, model: Mat4, pixel: f32) -> [RotorUniform; MAX_ROTORS] {
+    let mut out = [RotorUniform::zeroed(); MAX_ROTORS];
+    if !view.aircraft_drawn {
+        return out;
+    }
+    for (slot, rotor) in out.iter_mut().zip(&aircraft.rotors) {
+        let to_view = model * view.aircraft_nodes.get(rotor.node).copied().unwrap_or(Mat4::IDENTITY);
+        let hub = to_view.transform_point3(rotor.axis * rotor.plane);
+        let axis = to_view.transform_vector3(rotor.axis).normalize();
+        let first = to_view.transform_vector3(rotor.first).normalize();
+        let second = axis.cross(first);
+        let sweep = view.aircraft_sweep.get(rotor.node).copied().unwrap_or(0.0).abs();
+        let tip_pixels = rotor.tip / (hub.length().max(rotor.tip) * pixel);
+        *slot = RotorUniform {
+            hub: hub.extend(rotor.blades as f32).to_array(),
+            axis: axis.extend(rotor.root).to_array(),
+            first: first.extend(rotor.tip).to_array(),
+            second: second.extend(sweep).to_array(),
+            turn: [rotor_handover(sweep, tip_pixels), 2.0 * aircraft.bounds.1 / AIRCRAFT_SHADOW_SIZE as f32, 0.0, 0.0],
+            bands: std::array::from_fn(|i| {
+                let b = rotor.bands[i];
+                [b.width, b.centre, b.slope, b.offset]
+            }),
+        };
+    }
+    out
 }
 
 /// A corner of the aircraft's mesh, in the axes of the node it belongs to.
@@ -1790,7 +1980,9 @@ struct AircraftUniform {
 struct ModelVertex {
     position: [f32; 3],
     normal: [f32; 3],
-    /// Indices into the uniform's `nodes` and `materials`.
+    /// Indices into the uniform's `nodes` and `materials`; over the
+    /// material's 8 bits, the rotor the triangle is a blade of, counted
+    /// from 1, or 0.
     node: u16,
     material: u16,
 }
@@ -1936,6 +2128,8 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         glare_weights,
         glare_near,
         tuning: [0; 4],
+        rotor_plane: [0.0, 0.0, 0.0, f32::MAX],
+        disc_rect: [0.0; 4],
     }
 }
 
@@ -1996,10 +2190,13 @@ struct Layouts {
     edges: wgpu::PipelineLayout,
     edges_group: wgpu::BindGroupLayout,
     lamps: wgpu::PipelineLayout,
+    rotor: wgpu::PipelineLayout,
     lamps_group: wgpu::BindGroupLayout,
     /// The frame's group and the scene as the tonemap pass reads it.
     meter: wgpu::PipelineLayout,
     meter_group: wgpu::BindGroupLayout,
+    meter_cells: wgpu::PipelineLayout,
+    meter_cells_group: wgpu::BindGroupLayout,
     meter_read: wgpu::PipelineLayout,
     meter_read_group: wgpu::BindGroupLayout,
     /// The clouds' frame group, and the scene's distance and the noise
@@ -2031,6 +2228,7 @@ impl Layouts {
         match layout_groups(draw) {
             [Group::Frame, Group::Tile] => &self.tile,
             [Group::Frame, Group::Aircraft] => &self.aircraft,
+            [Group::Frame, Group::Aircraft, Group::Lamps] => &self.rotor,
             [Group::Frame, Group::Landmark] => &self.landmark,
             [Group::Frame, Group::Bridges] => &self.bridges,
             [Group::Empty, Group::Tonemap] => &self.tonemap,
@@ -2039,6 +2237,7 @@ impl Layouts {
             [Group::Empty, Group::Edges] => &self.edges,
             [Group::Frame, Group::Lamps] => &self.lamps,
             [Group::Frame, Group::Meter] => &self.meter,
+            [Group::CloudFrame, Group::MeterCells] => &self.meter_cells,
             [Group::Frame, Group::MeterRead] => &self.meter_read,
             [Group::CloudFrame, Group::Clouds] => &self.clouds,
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
@@ -2069,6 +2268,11 @@ enum Group {
     /// distance for keeping them; the noise for the clouds' shadows.
     Tonemap,
     Meter,
+    /// The meter's cells' reading: the clouds, the glare, the scene's
+    /// distance and the rotors' discs, beside the clouds' frame group,
+    /// which has few textures: with the frame's own, sixteen and the
+    /// discs would be seventeen.
+    MeterCells,
     /// What the meter reads: its cells (`Target::MeterCells`).
     MeterRead,
     Clouds,
@@ -2107,6 +2311,7 @@ impl Group {
             Group::Tonemap => "tonemap",
             Group::Meter => "meter",
             Group::MeterRead => "meter read",
+            Group::MeterCells => "meter cells",
             Group::Clouds => "clouds",
             Group::CloudResolve => "cloud resolve",
             Group::CloudShadow => "cloud shadow",
@@ -2126,7 +2331,9 @@ impl Group {
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
-        Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
+        Draw::Aircraft | Draw::Blades | Draw::AircraftShadow | Draw::RotorShadow => &[Group::Frame, Group::Aircraft],
+        // And what the thin pass covers, which hides it (`DISC_LAYER`).
+        Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
         Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
@@ -2137,7 +2344,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         // The meter reads its cells alone, which the cells' pass made
         // from the scene, the clouds and the glare: so that neither
         // stage has more than the 16 textures WebGPU allows by default.
-        Draw::MeterCells => &[Group::Frame, Group::Meter],
+        Draw::MeterCells => &[Group::CloudFrame, Group::MeterCells],
         Draw::Meter => &[Group::Frame, Group::MeterRead],
         Draw::Clouds => &[Group::CloudFrame, Group::Clouds],
         Draw::CloudResolve => &[Group::CloudFrame, Group::CloudResolve],
@@ -2216,6 +2423,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
                 uniform_entry(1, both),
                 uniform_entry(WAVES_UNIFORM, both),
                 uniform_entry(CASCADES_UNIFORM, both),
+                uniform_entry(ROTORS_UNIFORM, both),
                 uniform_entry(WATER_UNIFORM, both),
                 uniform_entry(CLOUDS_UNIFORM, both),
                 sampler_entry(TABLE_SAMPLER, wgpu::SamplerBindingType::Filtering),
@@ -2253,8 +2461,9 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
             filtered_entry(7, wgpu::TextureViewDimension::D2Array),
             wgpu::BindGroupLayoutEntry { binding: 8, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
         ],
-        // The aircraft's nodes and materials, read by the vertex shader.
-        Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+        // The aircraft's nodes and materials, read by the vertex shader,
+        // and its rotors' materials, by the disc's fragments.
+        Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT)],
         // A landmark's lines, read where its surfaces are shaded.
         Group::Landmark => vec![uniform_entry(0, both)],
         Group::Bridges => {
@@ -2265,8 +2474,9 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // exposure the scene was stored with; the clouds packed in whole
         // numbers (cloud_march.wgsl).
         // And the lights' glare (composite.wgsl).
-        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float)],
+        Group::Tonemap => vec![unfiltered_entry(0, float), uniform_entry(1, fragment), unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(6, float)],
         Group::Meter => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float)],
+        Group::MeterCells => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::MeterRead => vec![unfiltered_entry(5, float)],
         Group::Glare => vec![unfiltered_entry(0, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
@@ -2353,7 +2563,7 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .chain(every_counted_draw().map(|draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
-        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE")].map(|(draw, define)| (draw, false, Some(vec![define]))))
+        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE"), (Draw::Rotor, "DISC_LAYER")].map(|(draw, define)| (draw, false, Some(vec![define]))))
         .chain([Draw::Terrain, Draw::Shore].map(|draw| (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE"]))))
         // The water's variants, and the shore's in the hybrid scene too.
         .chain(WATER_VARIANTS.iter().flat_map(|&variant| {
@@ -2492,6 +2702,10 @@ fn pipelines(
         if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater) && tuning.live_probe && !counting {
             defines.push("LIVE_PROBE");
         }
+        // The rotors' discs into their own target in the hybrid scene.
+        if draw == Draw::Rotor && tuning.hybrid && !counting {
+            defines.push("DISC_LAYER");
+        }
         // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
         if draw == Draw::Edges && tuning.no_edges {
             defines.push("EDGES_OFF");
@@ -2515,6 +2729,9 @@ fn pipelines(
             // the terrain, which is then shaded only where it is above it.
             Draw::PavementDepth => Some(DepthUse::Surface),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
+            // Hidden by what is in front of it, hiding nothing: what is
+            // behind shows through it.
+            Draw::Rotor | Draw::Blades => Some(DepthUse::Tested),
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             // Through the window over the terrain, writing none
             // (pavement.wgsl).
@@ -2568,9 +2785,9 @@ fn pipelines(
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
-        } else if matches!(draw, Draw::Landmark | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::BuildingsSolid) {
+        } else if matches!(draw, Draw::Landmark | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::BuildingsSolid | Draw::Rotor | Draw::Blades) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
-        } else if draw == Draw::LandmarkFaint {
+        } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
         } else {
             None
@@ -2598,7 +2815,7 @@ fn pipelines(
                         blend
                     } else if draw == Draw::Lights {
                         Some(wgpu::BlendState { color: ADD, alpha: ADD })
-                    } else if matches!(draw, Draw::Pavement | Draw::Compose) {
+                    } else if matches!(draw, Draw::Pavement | Draw::Compose | Draw::Blades) {
                         // The pavement is where the terrain is, and an
                         // edge's share of a pixel is as near as the
                         // grass beside it: its distance and metered
@@ -2614,7 +2831,11 @@ fn pipelines(
                         Draw::Pavement if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
                         _ if i == 0 || counting => write_mask,
                         Draw::Lights => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA,
-                        Draw::Stars => wgpu::ColorWrites::empty(),
+                        // The disc leaves the distance, the metered light
+                        // and the cover of what is behind it: what it
+                        // lets through is what the clouds are marched to
+                        // and the lights hidden by.
+                        Draw::Stars | Draw::Rotor => wgpu::ColorWrites::empty(),
                         _ => write_mask,
                     },
                 })
@@ -2658,7 +2879,7 @@ fn pipelines(
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
-            Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
+            Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
@@ -2669,7 +2890,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -2797,6 +3018,7 @@ struct Targets {
     resolve_group: wgpu::BindGroup,
     /// The scene and the clouds as the meter reads them.
     meter_group: wgpu::BindGroup,
+    meter_cells_group: wgpu::BindGroup,
     meter_read_group: wgpu::BindGroup,
     /// Each level of the glare's pyramid but the last, for the halving
     /// after it; the levels, for their sum.
@@ -2853,12 +3075,18 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
                 },
                 texture(2, Target::Clouds),
                 texture(3, Target::GlareSum),
+                texture(6, Target::RotorDisc),
             ],
         }),
         meter_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meter"),
             layout: &layouts.meter_group,
             entries: &[texture(2, Target::Clouds), texture(3, Target::GlareSum), texture(4, Target::SceneDistanceResolved)],
+        }),
+        meter_cells_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("meter cells"),
+            layout: &layouts.meter_cells_group,
+            entries: &[texture(2, Target::Clouds), texture(3, Target::GlareSum), texture(4, Target::SceneDistanceResolved), texture(6, Target::RotorDisc)],
         }),
         meter_read_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("meter read"),
@@ -3034,6 +3262,7 @@ fn tables(
     waves: &wgpu::Buffer,
     cascades: &wgpu::Buffer,
     clouds: &wgpu::Buffer,
+    rotors: &wgpu::Buffer,
 ) -> Tables {
     let held = create_targets(device, 1, 1, true, |desc| desc.size.is_some());
     let noise = |label, size| {
@@ -3165,6 +3394,10 @@ fn tables(
                 wgpu::BindGroupEntry {
                     binding: CASCADES_UNIFORM,
                     resource: cascades.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: ROTORS_UNIFORM,
+                    resource: rotors.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: CLOUDS_UNIFORM,
@@ -3712,6 +3945,11 @@ struct Aircraft {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    /// The indices of what is not a rotor's blade, which come first; the
+    /// blades' follow.
+    body_count: u32,
+    /// Its rotors (`model::rotors`), at most `MAX_ROTORS`.
+    rotors: Vec<model::Rotor>,
     /// The size of the vertex and of the index buffer, bytes.
     vertex_bytes: u64,
     index_bytes: u64,
@@ -3758,22 +3996,53 @@ fn aircraft(
             material.name
         ));
     }
-    let (mut vertices, mut indices) = (Vec::new(), Vec::<u32>::new());
+    let rotors: Vec<model::Rotor> = model::rotors(model).into_iter().take(MAX_ROTORS).collect();
+    // The blades' triangles after the rest, each corner tagged with its
+    // rotor (`ModelVertex::material`).
+    let (mut vertices, mut body, mut blades) = (Vec::new(), Vec::<u32>::new(), Vec::<u32>::new());
     for (node, mesh) in model.nodes.iter().enumerate().filter_map(|(i, n)| Some((i, n.mesh?))) {
+        let rotor = rotors.iter().position(|r| r.node == node);
         for primitive in &model.meshes[mesh].primitives {
             let first = vertices.len() as u32;
-            indices.extend(primitive.indices.iter().map(|i| first + i));
+            let tagged = vertices.len() as u32 + primitive.positions.len() as u32;
+            // Each corner twice where it is a rotor's, once untagged for
+            // the hub and once tagged for the blades.
             vertices.extend(primitive.positions.iter().zip(&primitive.normals).map(|(p, n)| ModelVertex {
                 position: p.to_array(),
                 normal: n.to_array(),
                 node: node as u16,
                 material: primitive.material as u16,
             }));
+            let Some(r) = rotor else {
+                body.extend(primitive.indices.iter().map(|i| first + i));
+                continue;
+            };
+            vertices.extend(primitive.positions.iter().zip(&primitive.normals).map(|(p, n)| ModelVertex {
+                position: p.to_array(),
+                normal: n.to_array(),
+                node: node as u16,
+                material: primitive.material as u16 | ((r as u16 + 1) << 8),
+            }));
+            for t in primitive.indices.chunks_exact(3) {
+                if model::is_blade(&rotors[r], t.iter().map(|&i| primitive.positions[i as usize])) {
+                    blades.extend(t.iter().map(|i| tagged + i));
+                } else {
+                    body.extend(t.iter().map(|i| first + i));
+                }
+            }
         }
     }
+    let body_count = body.len() as u32;
+    let indices: Vec<u32> = body.into_iter().chain(blades).collect();
     let mut uniform = AircraftUniform::zeroed();
     for (slot, material) in uniform.materials.iter_mut().zip(&model.materials) {
         *slot = [material.base_color, [material.metallic, material.roughness, 0.0, 0.0]];
+    }
+    for (n, rotor) in rotors.iter().enumerate() {
+        for (i, band) in rotor.bands.iter().enumerate() {
+            let at = n * model::BANDS + i;
+            uniform.rotor_materials[at / 4][at % 4] = band.material as u32;
+        }
     }
     let buffer = |label, contents: &[u8], usage| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3791,6 +4060,8 @@ fn aircraft(
         vertices: buffer("aircraft vertices", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
         indices: buffer("aircraft indices", bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
         index_count: indices.len() as u32,
+        body_count,
+        rotors,
         vertex_bytes: size_of_val(vertices.as_slice()) as u64,
         index_bytes: size_of_val(indices.as_slice()) as u64,
         bind_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -4281,6 +4552,8 @@ pub struct Renderer {
     /// The landmarks' shadow maps' uniform, and the cascades of the
     /// frame being drawn.
     cascades_buffer: wgpu::Buffer,
+    /// The rotors' uniform (`RotorsUniform`), written every frame.
+    rotors_buffer: wgpu::Buffer,
     cascades: Option<[shadow::Cascade; shadow::CASCADES]>,
     /// The water's uniform: `water::Uniform`.
     water_buffer: wgpu::Buffer,
@@ -4338,6 +4611,9 @@ pub struct Renderer {
     scale: f32,
     tables: Tables,
     aircraft: Aircraft,
+    /// How much of each rotor's blades its disc draws this frame
+    /// (`rotor_handover`): which of the aircraft's draws draw them.
+    rotor_turn: [f32; MAX_ROTORS],
     /// One instance for each star, and how many.
     stars: wgpu::Buffer,
     star_count: u32,
@@ -4595,6 +4871,7 @@ impl Renderer {
         let edges_group = group(Group::Edges);
         let lamps_group = group(Group::Lamps);
         let meter_group = group(Group::Meter);
+        let meter_cells_group = group(Group::MeterCells);
         let meter_read_group = group(Group::MeterRead);
         let clouds_group = group(Group::Clouds);
         let cloud_frame_group = group(Group::CloudFrame);
@@ -4605,7 +4882,7 @@ impl Renderer {
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
-            size: 32,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -4630,8 +4907,10 @@ impl Renderer {
             compose: layout("compose", &[Some(&empty_group), Some(&compose_group)]),
             edges: layout("edges", &[Some(&empty_group), Some(&edges_group)]),
             lamps: layout("lamps", &[Some(&frame_group), Some(&lamps_group)]),
+            rotor: layout("rotor", &[Some(&frame_group), Some(&aircraft_group), Some(&lamps_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&meter_group)]),
             meter_read: layout("meter read", &[Some(&frame_group), Some(&meter_read_group)]),
+            meter_cells: layout("meter cells", &[Some(&cloud_frame_group), Some(&meter_cells_group)]),
             clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
@@ -4645,6 +4924,7 @@ impl Renderer {
             cloud_resolve_group,
             cloud_shadow_group,
             meter_group,
+            meter_cells_group,
             meter_read_group,
             frame_group,
             tile_group,
@@ -4735,7 +5015,13 @@ impl Renderer {
             contents: bytemuck::bytes_of(&crate::clouds::uniform(None, 1.0, 0, None)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer);
+        let rotors_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rotors"),
+            size: size_of::<RotorsUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer, &rotors_buffer);
         let targets = targets(&device, &layouts, (config.width, config.height), &tone_buffer, &tables, false);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let landmark_arena = bridges(&device, &layouts.bridges_group);
@@ -4779,6 +5065,7 @@ impl Renderer {
             tile_index_lists,
             frame_buffer,
             cascades_buffer,
+            rotors_buffer,
             cascades: None,
             atmosphere_buffer,
             atmosphere: None,
@@ -4806,6 +5093,7 @@ impl Renderer {
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
             tuning: Tuning { day, ..Tuning::default() },
+            rotor_turn: [0.0; MAX_ROTORS],
             spare,
             made_since: 0,
             field: FieldFrame::default(),
@@ -6297,6 +6585,17 @@ impl Renderer {
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
+        let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
+        self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
+        uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
+        // Whether the discs' own pass draws anything, for it and for what
+        // lays it over the scene (composite.wgsl, `disc_drawn`).
+        let rotors_drawn = view.aircraft_drawn && !self.aircraft.rotors.is_empty();
+        let disc_drawn = hybrid()
+            && view.aircraft_drawn
+            && !self.tuning.no_rotor_discs
+            && self.rotor_turn.iter().take(self.aircraft.rotors.len()).any(|&k| k > 0.0);
+        self.queue.write_buffer(&self.rotors_buffer, 0, bytemuck::bytes_of(&RotorsUniform { rotors }));
         // The sky-view table, kept while it stands for the sky within its
         // tolerance (`sky_view`), and read as it was made.
         let sky_now = crate::sky_view::Made {
@@ -6316,6 +6615,10 @@ impl Renderer {
             None => self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1])),
         }
         stats.sky_view_made = sky_kept.is_none();
+        // After the sky-view table's tuning is compared: the discs are not
+        // in it.
+        uniform.tuning[1] = u32::from(disc_drawn);
+        uniform.disc_rect = disc_rect(&rotors, Mat4::from_cols_array_2d(&uniform.view_proj), self.picture);
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {
@@ -6339,8 +6642,9 @@ impl Renderer {
         // to where they differ.
         let scaled = self.picture != (self.config.width, self.config.height);
         let tone = [
-            [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, 0.0],
+            [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, if disc_drawn { 1.0 } else { 0.0 }],
             [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, 0.0],
+            uniform.disc_rect,
         ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
         let wind = crate::water::wind(view.wind.x, view.wind.y);
@@ -6467,6 +6771,15 @@ impl Renderer {
             }
             // Nor the sky-view table, where it is kept.
             if !stats.sky_view_made && desc.draws.contains(&Draw::SkyView) {
+                continue;
+            }
+            // Nor the discs' pass, where there is no disc.
+            if !disc_drawn && desc.name == "rotor disc" {
+                continue;
+            }
+            // Nor the rotors' shadow, where no rotor is drawn: nothing
+            // reads it then (`Frame::rotor_plane`, common.wgsl).
+            if !rotors_drawn && desc.name == "rotor shadow" {
                 continue;
             }
             // Nor, where no light's glare could be seen, the glare's.
@@ -6632,13 +6945,15 @@ impl Renderer {
             (held, None) => self.view_of(held),
         };
         // A shadow map's cover starts with all the light let through.
-        let clear = if is_shadow_map(desc) { wgpu::Color::WHITE } else { clear };
+        let clear = if is_shadow_map(desc) || desc.name == "rotor shadow" { wgpu::Color::WHITE } else { clear };
         // The glare's splat adds each light's to nothing, its mean for
         // the meter in alpha too.
         let clear = if desc.colors.iter().any(|t| GLARE_LEVELS.contains(t) || *t == Target::GlareSum) { wgpu::Color::TRANSPARENT } else { clear };
         // The hybrid scene's thin pass starts with nothing covered, and
         // its composition lays that over what the solid pass drew.
         let clear = if desc.name == "scene thin" { wgpu::Color::TRANSPARENT } else { clear };
+        // The discs' target holds nothing where there is none.
+        let clear = if desc.name == "rotor disc" { wgpu::Color::TRANSPARENT } else { clear };
         let load = if matches!(desc.name, "scene compose" | "scene lights") { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
@@ -6680,7 +6995,7 @@ impl Renderer {
                 // only reads the solid depth, as a texture too: each
                 // light is hidden by what is at its own place
                 // (lights.wgsl).
-                depth_ops: (!(depth == Target::SceneSolidDepth && desc.name == "scene lights")).then(|| if is_shadow_map(desc) {
+                depth_ops: (!(depth == Target::SceneSolidDepth && matches!(desc.name, "scene lights" | "rotor disc"))).then(|| if is_shadow_map(desc) {
                     wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -6900,8 +7215,16 @@ impl Renderer {
             Draw::PavementDepth => self.draw_pavement(pass, view.expect("a view"), true),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
-            Draw::Aircraft | Draw::AircraftShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
-            Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass),
+            Draw::Aircraft | Draw::AircraftShadow | Draw::Blades | Draw::Rotor | Draw::RotorShadow if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
+            // The blades apart from the rest, which is shaded as it was
+            // before there were rotors; never into the shadow map, which
+            // the rotors' discs stand in for (`Draw::RotorShadow`).
+            Draw::Aircraft | Draw::AircraftShadow => self.draw_aircraft(pass, 0..self.aircraft.body_count),
+            Draw::Blades if self.rotor_turn.iter().take(self.aircraft.rotors.len()).any(|&k| k < 1.0) => self.draw_aircraft(pass, self.aircraft.body_count..self.aircraft.index_count),
+            Draw::Blades => Drawn::default(),
+            Draw::Rotor if self.rotor_turn.iter().take(self.aircraft.rotors.len()).any(|&k| k > 0.0) => self.draw_rotors(pass, true),
+            Draw::RotorShadow => self.draw_rotors(pass, false),
+            Draw::Rotor => Drawn::default(),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
             Draw::Buildings => self.draw_buildings(pass, false),
             Draw::BuildingsOpaque => self.draw_buildings(pass, true),
@@ -6940,7 +7263,8 @@ impl Renderer {
                 self.draw_triangle(pass)
             }
             Draw::MeterCells => {
-                pass.set_bind_group(1, &self.targets.meter_group, &[]);
+                pass.set_bind_group(0, &self.tables.cloud_frame, &[]);
+                pass.set_bind_group(1, &self.targets.meter_cells_group, &[]);
                 self.draw_triangle(pass)
             }
             Draw::Clouds => {
@@ -7334,15 +7658,26 @@ impl Renderer {
         Drawn { draw_calls: 1, triangles: b.split.large as u64 / 3 }
     }
 
-    fn draw_aircraft(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+    fn draw_aircraft(&self, pass: &mut wgpu::RenderPass, indices: std::ops::Range<u32>) -> Drawn {
         pass.set_bind_group(1, &self.aircraft.bind_group, &[]);
         pass.set_vertex_buffer(0, self.aircraft.vertices.slice(..));
         pass.set_index_buffer(self.aircraft.indices.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.aircraft.index_count, 0, 0..1);
-        Drawn {
-            draw_calls: 1,
-            triangles: self.aircraft.index_count as u64 / 3,
+        let triangles = indices.len() as u64 / 3;
+        pass.draw_indexed(indices, 0, 0..1);
+        Drawn { draw_calls: 1, triangles }
+    }
+
+    /// Each rotor's disc, an instance each (aircraft.wgsl, `ROTOR`).
+    fn draw_rotors(&self, pass: &mut wgpu::RenderPass, hidden_by: bool) -> Drawn {
+        const SEGMENTS: u32 = 48;
+        pass.set_bind_group(1, &self.aircraft.bind_group, &[]);
+        if hidden_by {
+            // What the thin pass covers, which hides a disc behind it.
+            pass.set_bind_group(2, &self.targets.lamps_group, &[]);
         }
+        let rotors = self.aircraft.rotors.len() as u32;
+        pass.draw(0..6 * SEGMENTS, 0..rotors);
+        Drawn { draw_calls: 1, triangles: (2 * SEGMENTS * rotors) as u64 }
     }
 
     /// The roadway lights of the landmark numbered `landmark` in the list
@@ -7541,6 +7876,7 @@ mod tests {
             ("atmosphere", size_of::<AtmosphereUniform>()),
             ("aircraft", size_of::<AircraftUniform>()),
             ("cascades", size_of::<CascadesUniform>()),
+            ("rotors", size_of::<RotorsUniform>()),
             ("clouds", size_of::<crate::clouds::Uniform>()),
             ("water", size_of::<crate::water::Uniform>()),
             ("waves", size_of::<crate::waves::Uniform>()),
@@ -7601,6 +7937,7 @@ mod tests {
                 "cloud weather",
                 "sun shadow",
                 "aircraft shadow",
+                "rotor shadow",
                 "shadow cascade 0",
                 "shadow cascade 1",
                 "shadow cascade 2",
@@ -7611,6 +7948,7 @@ mod tests {
                 "scene edges",
                 "scene compose",
                 "scene lights",
+                "rotor disc",
                 "glare splat",
                 "glare 1",
                 "glare 2",
@@ -7638,18 +7976,22 @@ mod tests {
         // shadow map, depth alone.
         assert_eq!(stats[3].bytes_written, 256 * 512 * 8);
         assert_eq!((stats[4].pixels, stats[4].bytes_written), (512 * 512, 512 * 512 * 4));
+        // The rotors' cover, a layer of the cascades' cover: a byte.
+        assert_eq!((stats[5].pixels, stats[5].bytes_written), (2048 * 2048, 2048 * 2048));
         // Each cascade one layer of 2048 by 2048: 16-bit depth and the
         // cover's byte.
-        for cascade in &stats[5..10] {
+        for cascade in &stats[6..11] {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
         // The hybrid scene: the solid surfaces with one sample of
         // colour, distance and depth; what is thin with four, resolved.
-        assert_eq!((stats[10].name, stats[10].pixels, stats[10].samples), ("scene solid", pixels, 1));
-        assert_eq!(stats[10].bytes_written, pixels * (8 + 8 + 4));
-        assert_eq!((stats[11].name, stats[11].pixels, stats[11].samples), ("scene thin", pixels, 4));
-        assert_eq!(stats[11].bytes_written, pixels * (4 * 8 + 4 * 4 + 4 * 8 + 8 + 8));
-        let stats = &stats[4..];
+        assert_eq!((stats[11].name, stats[11].pixels, stats[11].samples), ("scene solid", pixels, 1));
+        assert_eq!(stats[11].bytes_written, pixels * (8 + 8 + 4));
+        assert_eq!((stats[12].name, stats[12].pixels, stats[12].samples), ("scene thin", pixels, 4));
+        assert_eq!(stats[12].bytes_written, pixels * (4 * 8 + 4 * 4 + 4 * 8 + 8 + 8));
+        // The rotors' discs, one sample of four bytes.
+        assert_eq!((stats[16].name, stats[16].pixels, stats[16].bytes_written), ("rotor disc", pixels, pixels * 4));
+        let stats = &stats[6..];
         // The glare's pyramid, half the size each way and half again at
         // each level, the splat in four 16-bit floats and the rest in
         // 32-bit; its sum at half the size.

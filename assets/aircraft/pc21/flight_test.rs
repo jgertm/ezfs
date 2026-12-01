@@ -183,3 +183,66 @@ fn the_gear_stays_down_with_weight_on_the_wheels() {
     assert_eq!(end.gear, 0.0);
     assert!(!end.crashed && telemetry(&ac, EARTH, &end).on_ground);
 }
+
+/// The propeller's speed through a power change, a shut-down and a
+/// relight, standing on the brakes: what the drawn propeller and the
+/// engine's sound follow (`State::propeller_speed`). At idle the blades
+/// are on their ground stop and the propeller turns steadily below the
+/// governor's speed; the lever forward, the governor takes it to 100 %,
+/// 1995 rev/min (EASA IM.E.38), and holds it there; the lever back, it
+/// falls to idle again. Cut off, the propeller runs down; the fuel back
+/// on, the engine idles again (there is no starter: README, "The flight
+/// model"). Where the blades stand is the speed integrated.
+#[test]
+fn the_propeller_follows_its_governor_through_a_run_up_and_a_shut_down() {
+    let ac = aircraft();
+    let governor = ac.rotor.governor.expect("a constant-speed propeller");
+    let rpm = |s: &State| s.propeller_speed() * 60.0 / std::f64::consts::TAU;
+    let brakes = Controls { brake: 1.0, ..Controls::default() };
+    let full = Controls { throttle: 1.0, ..brakes };
+    let cut = Controls { cutoff: true, ..brakes };
+    // A script: (until, controls), s.
+    let script = [(10.0, brakes), (25.0, full), (115.0, brakes), (235.0, cut), (295.0, brakes)];
+    let site = Geodetic::from_degrees(37.4585, -122.1120, 0.0);
+    let mut s = State::at_rest(&ac, EARTH, site.lat, site.lon, 2.0, &brakes);
+    let idle = rpm(&s);
+    let mut speeds = vec![(0.0, idle)];
+    let (mut turned, mut unwrapped) = (0.0, 0.0);
+    for &(until, c) in &script {
+        while s.time < until - DT / 2.0 {
+            let next = step(&ac, EARTH, &s, &c, DT);
+            turned += next.engine_speed * DT;
+            unwrapped += (next.propeller_angle - s.propeller_angle).rem_euclid(std::f64::consts::TAU);
+            s = next;
+            speeds.push((s.time, rpm(&s)));
+        }
+    }
+    let at = |t: f64| speeds.iter().find(|(time, _)| *time >= t - 1e-9).expect("in the script").1;
+    let most = |a: f64, b: f64| speeds.iter().filter(|(t, _)| *t >= a && *t < b).map(|(_, r)| *r).fold(0.0, f64::max);
+    for t in [0.0, 9.9, 11.0, 12.0, 14.0, 16.0, 20.0, 24.9, 30.0, 60.0, 114.9, 120.0, 150.0, 234.9, 240.0, 294.9] {
+        println!("{t:6.1} s  {:7.1} rev/min", at(t));
+    }
+    println!("most while governed: {:.1} rev/min", most(10.0, 25.0));
+    // Idling steadily.
+    assert!(idle > 0.3 * governor.rpm && idle < 0.9 * governor.rpm, "idling at {idle} rev/min");
+    assert!((at(9.9) - idle).abs() < 0.01 * idle, "{} rev/min after 10 s at idle, {idle} at rest", at(9.9));
+    // Governed: within a percent of 1995 from 5 s after the lever.
+    for t in [15.0, 20.0, 24.9] {
+        assert!((at(t) - governor.rpm).abs() < 0.01 * governor.rpm, "{} rev/min at {t} s", at(t));
+    }
+    // The power comes on faster than the governor turns the blades
+    // (`[propeller.governor] rate`, estimated): the speed overshoots
+    // before they catch it. The PT6's overspeed governor would hold it
+    // nearer; its setting is not in our sources (README, World).
+    assert!(most(10.0, 25.0) < 1.08 * 2000.0, "overspeeds to {} rev/min", most(10.0, 25.0));
+    // Back to idle.
+    assert!((at(114.9) - idle).abs() < 0.03 * idle, "{} rev/min back at idle, {idle} before", at(114.9));
+    // Cut off: down, never up.
+    let run_down: Vec<f64> = speeds.iter().filter(|(t, _)| *t > 115.0 && *t < 235.0).map(|(_, r)| *r).collect();
+    assert!(run_down.windows(2).all(|w| w[1] <= w[0] + 1e-6), "the run-down is not monotonic");
+    assert!(at(234.9) < 0.3 * idle, "still at {} rev/min two minutes after the cut-off", at(234.9));
+    // Fuel on: idling again.
+    assert!((at(294.9) - idle).abs() < 0.05 * idle, "{} rev/min relit, {idle} before", at(294.9));
+    // The angle is the speed integrated, step by step.
+    assert!((unwrapped - turned).abs() < 1e-6 * turned, "turned {unwrapped} rad, the speed says {turned}");
+}

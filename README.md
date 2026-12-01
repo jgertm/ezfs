@@ -3652,7 +3652,30 @@ hidden in the code: the module named says the same.
   A governed propeller keeps its blades where they are when the fuel is
   cut, rather than feathering. Fuel burnt does not lighten the aircraft
   or empty the tanks (Loading, below); an engine can be starved
-  (`Controls::cutoff`) but not stopped or started otherwise.
+  (`Controls::cutoff`) but not stopped or started otherwise: with the
+  fuel back on it relights at once, without a starter or a light-off,
+  and the gas generator's speed (Ng) is not modelled, only its power
+  (`State::core`). The turboprop's power turbine and gearbox have no
+  friction, so cut off its propeller runs down only as the air brakes
+  it (from 1,320 rev/min at ground idle to 280 in two minutes) and
+  never quite stops. The PC-21's governor's gain and rate are
+  estimated: going to full power its propeller overshoots to 2,110
+  rev/min, 6 % over the 2,000 limit, for a second before the blades
+  catch it; the PT6A-68B's overspeed governor, which would hold it
+  nearer, and its setting are not in our sources. The flight model has
+  one engine and one propeller: a twin needs a state and a shaft for
+  each (the renderer draws two rotors already, `MAX_ROTORS`).
+- **Rotors as drawn** (Aircraft, "The model that is drawn"): the blades' triangles
+  are built at the low pitch stop and stay there; the governor's pitch
+  (`State::blade_pitch`) turns the flight model's blades, not the drawn
+  ones, nor the disc, whose blades are flat plates at the drawn pitch.
+  The disc is flat, in the plane of rotation: seen nearly edge on (more
+  than about 87 degrees off the axis, which the chase camera never is)
+  it is too thin, the blades' own depth along the axis left out. With
+  four samples a pixel (`samples=4`), not the hybrid scene, the clouds
+  are laid over the disc. Only a node driven by `propeller` turns blurred
+  (`scene::sweep`); a rotor of another kind needs its speed named
+  there.
 - **Landing gear** (`sim/src/ground.rs`): a strut is a linear spring, or
   two in series for a two-stage one, with linear damping, not a gas
   spring. Retractable gear carries load only down and locked; its drag
@@ -4344,7 +4367,15 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   its low pitch stop and feather. Thrust, torque, slipstream over the
   tail, P-factor and gyroscopic moments come out of it, along whatever
   axis the shaft has; static RPM is what the propeller holds the engine
-  to.
+  to. The state carries the propeller's speed and how far it has turned
+  (`State::engine_speed`, rad/s at the propeller, after any gearbox, and
+  `State::propeller_angle`; `State::propeller_speed` is the speed as the
+  drawn propeller and the engine's sound take it). The PC-21's governor
+  holds 100 %, 1995 rev/min (EASA IM.E.38, the PT6A-68B's data sheet);
+  on the ground at idle its blades sit on the ground stop and it turns
+  at about 1,320. Cut off, it runs down; the fuel back on, it idles
+  again. `the_propeller_follows_its_governor_through_a_run_up_and_a_shut_down`
+  (`assets/aircraft/pc21/flight_test.rs`) flies that.
 - **Gear and airbrake.** Retractable gear goes up and down at its own
   rate, not with weight on the wheels, and takes its drag with it; an
   airbrake comes out at its rate. Roll spoilers rise with the up-going
@@ -4438,7 +4469,7 @@ percent of real time, and allocates nothing.
 - **Moving parts.** Each frame the app poses the model's nodes from the
   flight: elevator, ailerons, spoilers, rudder and trim tab from the
   controls, the nose wheel from the pedals, the propeller from engine
-  speed, the wheels from the distance rolled, retractable gear, its doors
+  angle (`State::propeller_angle`), the wheels from the distance rolled, retractable gear, its doors
   and an airbrake from where the flight model has them, and the gear
   legs from how far the flight model's springs are pressed in. The elevator and the flaps are drawn where the
   flight model has them, not where the stick and the lever are.
@@ -4452,13 +4483,85 @@ percent of real time, and allocates nothing.
   as ambient light and as a reflection); `lit` in
   `render/shaders/common.wgsl` is the one place that does it. A model may
   have 64 nodes and 32 materials.
-- **Shadow.** The terrain shader casts the aircraft's shadow from at most
-  24 boxes, fitted to the model's triangles when it is loaded
-  (`model/src/cover.rs`).
+- **Shadow.** The aircraft casts its shadow on the ground and on itself
+  from a shadow map of its triangles, square over the sphere that holds
+  it (`aircraft_shadow` in common.wgsl), but for its rotors' blades,
+  whose shadow is their disc's (below).
+- **Rotors.** A propeller is drawn as what an eye sees of it turning.
+  `model::rotors` finds every node that spins and has blades (a node
+  whose triangles, seen along its axis, cover some radii only in part;
+  a wheel is whole) and measures its blades from the mesh: their count,
+  the hub, the tip, and in 24 bands from root to tip each blade's width
+  seen along the axis, where its middle is (a scimitar blade's sweeps
+  round), its pitch (how its surface rises along the axis across it)
+  and its material. Nothing about one aircraft's propeller is in code;
+  `//model:rotors_test` holds the measurement to the published figures:
+  the PC-21's five blades, 2,388 mm across, 12 degrees at the 30 in
+  station, and the 172's two, 76 in across, 60 in of pitch at three
+  quarters of the radius. Each frame the renderer is told how far each
+  node turns in the exposure (`View::aircraft_sweep`): the propeller's
+  speed from the state times the exposure, which is the frame's time on
+  the display (a still's and a clip's a sixtieth; `shutter=` in the
+  address fixes it). What the eye takes in of a frame is the blades over
+  its exposure and over the time the display then holds it: their place
+  averaged with a triangle two frames wide (`rotor_cover` in
+  common.wgsl). A box over one frame alone leaves a ripple that, at a
+  blade's spacing or so a frame, steps backwards from frame to frame
+  (the wagon wheel); the triangle leaves a tenth of it. The disc is an
+  annulus in the plane of rotation (`Draw::Rotor`, aircraft.wgsl,
+  `ROTOR`), each point as much covered as the blades over it in that
+  time, in closed form: the comb of the blades, each a flat plate at its
+  pitch seen along the line of sight, convolved with the triangle and
+  with the pixel. At rest that is the blade sharp; turning faster than a
+  spacing a frame it is the disc, five blades' width over the circle, a
+  tenth to a quarter dark, darker towards the root. It is lit as the
+  blade's surface is where it passes. In the hybrid scene it is drawn
+  with one sample a pixel into a target of its own after the lights
+  ("rotor disc", `DISC_LAYER`): its light, exposed and compressed as the
+  scene's, by its cover, and its cover. The tone curve and the meter lay
+  it over the scene with its clouds, its lights drawn as points and
+  their glare (`disc_at`, composite.wgsl), all of which are behind it,
+  so that flying in cloud the disc is seen against the cloud, and the
+  runway's lights through it. The solid surfaces' depth and what the
+  thin pass covers nearer (the nose, from the cockpit) hide it, read at
+  its own pixel as a light is hidden; the target is read only within
+  the rectangle the discs fall in (`disc_rect`). A few hundred
+  triangles, no `discard`, and nothing written to the depth. With four
+  samples (`samples=4` or `1`) it is drawn last in the scene's pass
+  instead, blended over what is behind, which leaves the clouds over
+  it. While the blades' tips blur less than half a pixel
+  in a frame their own triangles are drawn, sharper than a flat plate;
+  from there to two pixels (a few rev/min) they fade out, blended
+  (`Draw::Blades`), as the disc fades in, so a propeller spooling up has
+  its blades dissolve into the disc. The disc's shadow is the same
+  average: the disc is drawn from the sun over the shadow map's square,
+  as the share of the light it lets through (`Draw::RotorShadow`,
+  aircraft_shadow.wgsl), and the ground and the aircraft read it beside
+  the map. Worked out where they are shaded instead, the terrain's
+  fragment, at the M1's register limit, cost 3.8 ms a frame more. The gallery
+  holds the PC-21's propeller at rest (`pc21-runway-spool`, whose clip
+  spools it from 1 to 1,800 rev/min), at idle (`pc21-runway`), at its
+  governed speed (`pc21-runway-governed`, and in the air `user-2` to
+  `user-4`) and from the front seat (`pc21-cockpit`), and
+  `//app:propeller_test` that the page draws the blades where the state
+  puts them and, turning, an even disc.
+  What it costs on the user's M1 Pro (`//gallery:mac -- time`,
+  2026-12-01, against the same views before, 16.4, 13.8 and 17.1 ms):
+  0.9 ms a frame from the chase camera (`kpao-runway`, `user-1`) and
+  1.8 ms from the cockpit (`kpao-cockpit`), where the disc's annulus
+  spans much of the picture, mostly behind the nose. Of that, the discs
+  and their shadow are 0.6 and 1.5 ms (`rotors=off`), and 0.3 ms
+  is elsewhere. Drawn in the thin pass, laid under the clouds, the
+  discs cost 0.3 and 0.9.
+  `rotors=off` in the address leaves the discs out, to time them. The
+  aircraft's own triangles are shaded as they were: the blades are
+  drawn apart from them (`Draw::Blades`), and the shadow's average is
+  read from a map rather than worked out where the ground is shaded,
+  which cost the terrain's fragment 3.8 ms at its register limit.
 
 Not there yet: the model has no cabin interior, so the cockpit view shows
-only what is outside the fuselage; the glazing is opaque; the propeller is
-drawn as blades at every speed, not as a disc.
+only what is outside the fuselage; the glazing is opaque. See World,
+"What is still simplified", for what the propeller leaves out.
 
 ## Sound
 

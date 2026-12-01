@@ -257,6 +257,7 @@ rust_binary(
         ("no_webgpu", "//server:packed", None),
         ("scale", "//server:packed", None),
         ("day", "//server:packed", None),
+        ("propeller", "//server:packed", None),
     ]
 ]
 

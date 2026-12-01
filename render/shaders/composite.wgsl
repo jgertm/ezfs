@@ -12,6 +12,28 @@
 // (glare.wgsl, render/src/glare.rs): exposed, and in alpha its mean
 // over the lights' flashes, for the meter.
 @group(1) @binding(3) var glare: texture_2d<f32>;
+// The rotors' discs (`render::gpu`, "rotor disc"): their light, exposed
+// and compressed as the scene's is, by their cover, and in alpha their
+// cover. In front of the
+// clouds, the lights and their glare, all of which are behind them.
+@group(1) @binding(6) var disc: texture_2d<f32>;
+
+// The discs at a pixel: their exposed light, linear, by their cover, and
+// their cover; none where none was drawn this frame (`disc_here`, which
+// the tone curve and the meter each have).
+fn disc_at(pixel: vec2i) -> vec4f {
+    if !disc_here(pixel) {
+        return vec4f(0.0);
+    }
+    let d = textureLoad(disc, pixel, 0);
+    if d.a <= 0.0 {
+        return vec4f(0.0);
+    }
+    // The compression undone, as `laid_over` undoes the scene's.
+    let c = d.rgb / d.a;
+    let m = min(max(max(c.r, c.g), c.b), 1.0 - 1.0 / 256.0);
+    return vec4f(c / (1.0 - m) * d.a, d.a);
+}
 
 // The glare at a pixel: its sum, which is over the picture at 2 pixels a
 // texel, by the cubic B-spline through its texels, as glare.wgsl's
@@ -65,9 +87,10 @@ fn laid_over(stored: vec3f, c: vec4f) -> vec3f {
 }
 
 // The scene's exposed light at a pixel with the lights' glare in it and
-// the clouds over it: the glare is laid under the clouds as each light's
-// own quad is, in the scene.
+// the clouds over it, and the rotors' discs over all of it: the glare is
+// laid under the clouds as each light's own quad is, in the scene.
 fn composited(pixel: vec2i) -> vec3f {
     let c = clouds_at(pixel);
-    return laid_over(textureLoad(scene, pixel, 0).rgb, c) + glare_at(pixel).rgb * c.a;
+    let d = disc_at(pixel);
+    return d.rgb + (laid_over(textureLoad(scene, pixel, 0).rgb, c) + glare_at(pixel).rgb * c.a) * (1.0 - d.a);
 }
