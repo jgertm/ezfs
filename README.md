@@ -2394,6 +2394,21 @@ they are free to change, and have not been yet.
     sky), `mirror=even` (the sky a constant), `foam=off`,
     `water=noclouds`; and switched as it runs, `water=flat`,
     `waves=off`, `mirror=4` or `2`, and `waves=1` to `7` of its bands.
+    On 2026-12-01, on the M1 Pro in the hybrid scene, the water was 18
+    to 19 ms of `downtown-low` and `ksfo-final`: its waves 9 to 10, the
+    mirror's sky 3, the foam 1.5, the sun's glitter 1, the rest of its
+    shading under 7. The mirror's 3 ms are its eight reads of the 3-D
+    table of the sky from the water, scattered across it: placing the
+    samples without their arc cosine and square roots made it slower,
+    not faster; the shadowing between facets costs nothing; and the
+    eight samples of a pixel are almost never within a texel of each
+    other (of some two million pixels of water, about five), so one
+    read at their mean is not the same. Reading the water's and the
+    waves' tables from a storage buffer rather than a uniform changed
+    nothing. Each of the water's fragment and the land's is under the
+    GPU's register limit (`registers=probe` costs nothing), which one
+    more value held through the waves and the mirror had once crossed,
+    for 3 to 4 ms (water.wgsl, `water_surface`).
 - **Clouds** (`render/shaders/clouds.wgsl`, `cloud_weather.wgsl`,
   `cloud_march.wgsl`, `cloud_resolve.wgsl`, `composite.wgsl`; World,
   "Clouds"). The clouds are a field of cloud water, the `clouds`
