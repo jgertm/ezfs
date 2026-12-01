@@ -50,9 +50,10 @@ const CUTOFFS = 20;
 @group(0) @binding(13) var<uniform> water: Water;
 #if SEA_SHADE
 // The sea's state at each pixel of open water, worked out by the pass
-// before (water_pass.wgsl, `fs_sea`; `Tuning::sea_split`): the drawn
-// slope along the wind and across it, and the slope variances the drawn
-// waves take along and across; and the whitecaps' share. Bound in the
+// before (water_pass.wgsl, `fs_sea`; `Tuning::sea_split`): the slope the
+// eye sees (`seen_slope`) along the wind and across it, and the slope
+// variances the drawn waves leave along and across; and the whitecaps'
+// share. Bound in the
 // places of two tables open water does not read (the multiple
 // scattering's and the sky view's), within the sixteen textures a stage
 // may have (`Targets::sea_frame_group`).
@@ -525,6 +526,39 @@ fn waves_here(position: vec3f, height: f32, footprint: f32) -> Drawn {
     return waves_at(on, up, wu, cross(up, wu), footprint);
 }
 
+// The drawn slope along the line of sight moved to the one the eye sees
+// there (waves::seen): the backs of waves are hidden by the crests in
+// front, and the faces turned towards the eye fill more of the picture.
+// `v` is towards the eye.
+fn seen_slope(drawn: Drawn, v: vec3f, up: vec3f, wu: vec3f, wc: vec3f) -> vec3f {
+    let v_up = max(dot(v, up), 1e-4);
+    let d = level_of(v, up);
+    let along = drawn.upwind * dot(d, wu) * dot(d, wu) + drawn.crosswind * dot(d, wc) * dot(d, wc);
+    var slope = drawn.slope;
+#if WATER_NO_SEEN
+    // To time the slopes moved to the ones seen (`Tuning::water_no_seen`).
+    if false {
+#else
+    if along > 0.0 {
+#endif
+        let sigma = sqrt(along);
+        let t = dot(slope, d) / sigma;
+        let a = v_up / max(sqrt(max(1.0 - v_up * v_up, 0.0)) * sigma, 1e-6);
+        let fa = a / (1.0 + a) * f32(VISIBLE_SLOPES - 1);
+        let i = min(u32(fa), u32(VISIBLE_SLOPES - 2));
+        let ga = fa - f32(i);
+        let ft = clamp((t + WAVE_REMAP_REACH) / (2.0 * WAVE_REMAP_REACH), 0.0, 1.0) * f32(WAVE_REMAP - 1u);
+        let j = min(u32(ft), WAVE_REMAP - 2u);
+        let gt = ft - f32(j);
+        let k0 = i * WAVE_REMAP + j;
+        let k1 = k0 + WAVE_REMAP;
+        let low = mix(water.seen[k0 / 4u][k0 % 4u], water.seen[(k0 + 1u) / 4u][(k0 + 1u) % 4u], gt);
+        let high = mix(water.seen[k1 / 4u][k1 % 4u], water.seen[(k1 + 1u) / 4u][(k1 + 1u) % 4u], gt);
+        slope += d * mix(low, high, ga) * sigma;
+    }
+    return slope;
+}
+
 // The light leaving the water at `position` towards the eye, cd/m², lit
 // by the sun's, the moon's and the sky's light there (`lighting_of`).
 //
@@ -556,43 +590,18 @@ fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_
     let v = normalize(-position);
     let wu = wind_along(up);
     let wc = cross(up, wu);
-#if SEA_SHADE
-    let drawn = Drawn(state.x * wu + state.y * wc, 0.0, state.z, state.w, 0.0, 0.0);
-#endif
     let light = lighting_of(sun_in, moon_in, sky_in, up);
 
-    // The drawn slope along the line of sight moved to the one the eye
-    // sees there (waves::seen): the backs of waves are hidden by the
-    // crests in front, and the faces turned towards the eye fill more of
-    // the picture.
-    let v_up = max(dot(v, up), 1e-4);
-    let d = level_of(v, up);
-    let along = drawn.upwind * dot(d, wu) * dot(d, wu) + drawn.crosswind * dot(d, wc) * dot(d, wc);
-    var slope = drawn.slope;
-#if WATER_NO_SEEN
-    // To time the slopes moved to the ones seen (`Tuning::water_no_seen`).
-    if false {
+#if SEA_SHADE
+    // The slope seen and the slopes left, from the sea's state.
+    let slope = state.x * wu + state.y * wc;
+    let slopes = state.zw;
 #else
-    if along > 0.0 {
-#endif
-        let sigma = sqrt(along);
-        let t = dot(slope, d) / sigma;
-        let a = v_up / max(sqrt(max(1.0 - v_up * v_up, 0.0)) * sigma, 1e-6);
-        let fa = a / (1.0 + a) * f32(VISIBLE_SLOPES - 1);
-        let i = min(u32(fa), u32(VISIBLE_SLOPES - 2));
-        let ga = fa - f32(i);
-        let ft = clamp((t + WAVE_REMAP_REACH) / (2.0 * WAVE_REMAP_REACH), 0.0, 1.0) * f32(WAVE_REMAP - 1u);
-        let j = min(u32(ft), WAVE_REMAP - 2u);
-        let gt = ft - f32(j);
-        let k0 = i * WAVE_REMAP + j;
-        let k1 = k0 + WAVE_REMAP;
-        let low = mix(water.seen[k0 / 4u][k0 % 4u], water.seen[(k0 + 1u) / 4u][(k0 + 1u) % 4u], gt);
-        let high = mix(water.seen[k1 / 4u][k1 % 4u], water.seen[(k1 + 1u) / 4u][(k1 + 1u) % 4u], gt);
-        slope += d * mix(low, high, ga) * sigma;
-    }
-    // The mean normal, tilted by the drawn waves, and the slopes left.
-    let nrm = normalize(up - slope);
+    let slope = seen_slope(drawn, v, up, wu, wc);
     let slopes = max(water.wind.xy - vec2f(drawn.upwind, drawn.crosswind), vec2f(1e-5));
+#endif
+    // The mean normal, tilted by the drawn waves.
+    let nrm = normalize(up - slope);
     let water = water_rough(light, v, nrm, up, wu, wc, slopes, height, sunlit, position);
 
 #if SEA_SHADE

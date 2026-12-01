@@ -96,8 +96,9 @@ fn vs_sea(in: VsIn) -> SeaVsOut {
     return SeaVsOut(frame.view_proj * vec4f(position, 1.0), position, in.height);
 }
 
-// The drawn slope along the wind and across it, and the drawn waves'
-// slope variances along and across; and the whitecaps' share. In 16-bit
+// The slope the eye sees along the wind and across it, and the slope
+// variances the drawn waves leave along and across; and the whitecaps'
+// share. In 16-bit
 // floats: to 2^-11 of each, a slope to under a thousandth of the sea's
 // spread of slopes.
 struct SeaOut {
@@ -131,7 +132,12 @@ fn fs_sea(in: SeaVsOut) -> SeaOut {
     let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
 #endif
 #endif
-    var out = SeaOut(vec4f(dot(drawn.slope, wu), dot(drawn.slope, wc), drawn.upwind, drawn.crosswind), vec4f(foam, 0.0, 0.0, 0.0));
+    // The slope the eye sees and the slopes the drawn waves leave, as
+    // `water_surface` takes them: worked out here, where the registers
+    // allow, not in the shading, which is at their limit.
+    let slope = seen_slope(drawn, normalize(-in.position), up, wu, wc);
+    let slopes = max(water.wind.xy - vec2f(drawn.upwind, drawn.crosswind), vec2f(1e-5));
+    var out = SeaOut(vec4f(dot(slope, wu), dot(slope, wc), slopes), vec4f(foam, 0.0, 0.0, 0.0));
 #if LIVE_PROBE
     // Never on: bit 30 of the tuning is not set.
     out.foam.y += select(0.0, probe, tuned(30u));
