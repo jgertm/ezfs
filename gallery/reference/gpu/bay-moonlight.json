@@ -12,7 +12,7 @@
   "memory_mib": 295,
   "bytes_written": 225607368,
   "overdraw": 1.421,
-  "fragment_operations": 3996798091,
+  "fragment_operations": 4008588120,
   "shadow_triangles": 35827,
   "shadow_draw_calls": 6,
   "passes": [
@@ -371,10 +371,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0
+      "work": 91.0
     },
     {
       "name": "terrain depth",
@@ -396,28 +396,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.194,
-      "work": 5155.0,
+      "work": 5184.0,
       "triangles": 9156
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.231,
-      "work": 5715.0,
+      "work": 5746.0,
       "triangles": 13780
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.003,
-      "work": 4156.0,
+      "work": 4158.0,
       "triangles": 7479
     },
     {
@@ -484,10 +484,10 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2044.0,
+      "work": 2043.0,
       "triangles": 8147
     },
     {
@@ -618,7 +618,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 2.03,
-      "screen_gpu_ms": 3.5,
+      "screen_gpu_ms": 3.51,
       "screen": [
         1920,
         1080
@@ -629,7 +629,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 2.03,
-      "screen_gpu_ms": 3.5,
+      "screen_gpu_ms": 3.51,
       "screen": [
         1920,
         1080

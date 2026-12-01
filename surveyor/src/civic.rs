@@ -1,6 +1,7 @@
 //! Survey architectural sections in one local WGS 84 frame. Each footprint
 //! reads just its own lidar window even when two landmarks share an entry.
 mod civic_halls;
+mod curtain_campus;
 mod datum;
 mod dish;
 mod lidar;
@@ -21,6 +22,7 @@ enum Form {
     Office,
     CivicWings,
     ClockHall,
+    CurtainCampus,
 }
 #[derive(Parser)]
 struct Args {
@@ -32,6 +34,8 @@ struct Args {
     attribution: String,
     #[arg(long, value_enum)]
     form: Form,
+    #[arg(long)]
+    sections: Option<PathBuf>,
     /// Facade bays on each side of a tower, zero for continuous balconies.
     #[arg(long, value_delimiter = ',')]
     bays: Vec<usize>,
@@ -336,6 +340,7 @@ fn main() -> Result<(), String> {
     };
     let mut out = json!({"name":a.name,"attribution":a.attribution,"map_credit":m.attribution,"plan":s.plan,"osm_ways":a.way,"osm_relations":[],"towers":[],"courses":[],"arches":[],"measurements":[],"course_levels":[]});
     match a.form {
+        Form::CurtainCampus => curtain_campus::survey(&s, &mut out)?,
         Form::Office => offices(&s, &mut out)?,
         Form::Reflector => dish::survey(&s, &mut out)?,
         Form::ClockHall => civic_halls::ferry(&s, &mut out)?,

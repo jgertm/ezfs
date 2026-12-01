@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 826507,
+  "triangles": 826482,
   "draw_calls": 113,
   "memory_mib": 305,
   "bytes_written": 216689160,
   "overdraw": 1.711,
-  "fragment_operations": 5303819059,
+  "fragment_operations": 5303860531,
   "shadow_triangles": 259888,
   "shadow_draw_calls": 11,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 11,
-      "triangles": 318752,
+      "triangles": 318727,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -297,10 +297,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0
+      "work": 91.0
     },
     {
       "name": "terrain depth",
@@ -322,28 +322,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.0,
-      "work": 1141.0,
+      "work": 1170.0,
       "triangles": 2488
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.006,
-      "work": 3481.0,
+      "work": 3512.0,
       "triangles": 3782
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3196.0,
+      "work": 3198.0,
       "triangles": 145
     },
     {
@@ -388,7 +388,7 @@
       "texture_reads": 14,
       "coverage": 0.335,
       "work": 2189.0,
-      "triangles": 96470
+      "triangles": 96445
     },
     {
       "name": "buildings",
@@ -410,10 +410,10 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.141,
-      "work": 2181.0,
+      "work": 2180.0,
       "triangles": 12351
     },
     {
@@ -501,7 +501,7 @@
   ],
   "buildings": {
     "10": 1253,
-    "11": 13372,
+    "11": 13347,
     "12": 7299,
     "13": 100401,
     "14": 105577,

@@ -12,7 +12,7 @@
   "memory_mib": 328,
   "bytes_written": 216689160,
   "overdraw": 1.291,
-  "fragment_operations": 4802076979,
+  "fragment_operations": 4802689843,
   "shadow_triangles": 86641,
   "shadow_draw_calls": 10,
   "passes": [
@@ -296,10 +296,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0,
+      "work": 91.0,
       "triangles": 7352
     },
     {
@@ -322,28 +322,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.001,
-      "work": 4980.0,
+      "work": 5009.0,
       "triangles": 230
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.023,
-      "work": 4098.0,
+      "work": 4129.0,
       "triangles": 8092
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.012,
-      "work": 3497.0,
+      "work": 3499.0,
       "triangles": 9632
     },
     {
@@ -410,10 +410,10 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.101,
-      "work": 2072.0,
+      "work": 2071.0,
       "triangles": 12783
     },
     {

@@ -1781,6 +1781,18 @@ name = "golden-gate-marine",
             time = "18:30",
             camera = "cockpit",
         ),
+        scene(
+            name = "oracle-redwood-shores",
+            title = "Oracle at Redwood Shores",
+            about = "The glass office towers around Oracle Lagoon on the western shore of the bay.",
+            lat = 37.52735,
+            lon = -122.2640,
+            agl = 80,
+            heading = 355,
+            pitch = -10,
+            time = "19:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

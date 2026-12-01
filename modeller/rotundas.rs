@@ -206,6 +206,7 @@ struct Tower {
     axis: Option<DVec3>,
     /// Use a continuous skin when its open grid falls below this tolerance.
     skin_tolerance: Option<f64>,
+    max_tolerance: Option<f64>,
     surfaces: Vec<([f64; 2], [f64; 2], u8)>,
     /// Close a tier only when its openings are below this level’s tolerance.
     #[serde(default)]
@@ -339,6 +340,9 @@ fn model(campus: &Campus, tolerance: f64) -> Model {
         rotunda::revolve_faceted(&mut m, &pole, DVec3::ZERO, &section, sides);
     }
     for t in &campus.towers {
+        if t.max_tolerance.is_some_and(|h| tolerance >= h) {
+            continue;
+        }
         let mut section: Vec<_> = t
             .surfaces
             .iter()

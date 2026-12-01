@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 215486,
-  "draw_calls": 104,
+  "triangles": 215577,
+  "draw_calls": 105,
   "memory_mib": 226,
   "bytes_written": 216689160,
   "overdraw": 1.166,
-  "fragment_operations": 2344027853,
+  "fragment_operations": 2344113562,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 18,
-      "triangles": 36954,
+      "draw_calls": 19,
+      "triangles": 37045,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -285,10 +285,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0
+      "work": 91.0
     },
     {
       "name": "terrain depth",
@@ -310,28 +310,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.0,
-      "work": 4345.0,
+      "work": 4374.0,
       "triangles": 430
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.003,
-      "work": 3435.0,
+      "work": 3466.0,
       "triangles": 816
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3281.0,
+      "work": 3283.0,
       "triangles": 22474
     },
     {
@@ -384,7 +384,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 1927.0,
-      "triangles": 24456
+      "triangles": 24449
     },
     {
       "name": "aircraft",
@@ -397,11 +397,11 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1830.0,
-      "triangles": 3179
+      "work": 1829.0,
+      "triangles": 3277
     },
     {
       "name": "bridges",
@@ -466,7 +466,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 1.31,
+      "gpu_ms": 1.32,
       "screen_gpu_ms": 2.27,
       "screen": [
         1920,
@@ -487,7 +487,7 @@
     }
   ],
   "buildings": {
-    "10": 24456
+    "10": 24449
   },
   "terrain": {
     "L06 s08": 3200,

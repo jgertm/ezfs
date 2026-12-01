@@ -150,7 +150,13 @@ const ARCH = 2.;
 const PAIRED = 3.;
 const NONE = vec4f(0.);
 const CLOSED = vec4f(0.);
-const STANDARD = vec4f(.70,.58,24,RECT); // width, height, glass tint, opening
+// Window tint in a finish is an index into this glass palette. The campus
+// glass is estimated from the IMEG exterior photograph.
+const OFFICE_GLASS = 0.;
+const GREY_GLASS = 1.;
+const LAGOON_GLASS = 2.;
+const GLASS_TINTS = array(LOOK_WALLS[22], LOOK_WALLS[24], vec3f(.037,.16,.235));
+const STANDARD = vec4f(.70,.58,GREY_GLASS,RECT); // width, height, glass tint, opening
 const QUARTZ = vec3f(.77,.76,.72);
 const OFF = 0u;
 const OCCUPIED = 1u;
@@ -173,29 +179,29 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.17,.40,.62), 0, .6, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 26 Blue roof
     Finish(vec3f(.76,.47,.10), .6, .4, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 27 Gilt
     Finish(vec3f(.16,.095,.066), .25, .65, .22, PATCHES, vec4f(.23,0,0,0), METRIC, CLOSED, OFF), // 28 Patinated copper
-    Finish(LOOK_WALLS[25], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.97,10./14.75,22,RECT), OFF), // 29 Curtain wall, 10 ft of glass per 14 ft 9 in storey
+    Finish(LOOK_WALLS[25], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.97,10./14.75,OFFICE_GLASS,RECT), OFF), // 29 Curtain wall, 10 ft of glass per 14 ft 9 in storey
     Finish(QUARTZ, 0, .78, .14, PLAIN, NONE, TAPER, STANDARD, OCCUPIED), // 30 Quartz window courses
     Finish(QUARTZ, 0, .78, .14, PLAIN, NONE, METRIC, CLOSED, OFF), // 31 Quartz wings
     Finish(LOOK_WALLS[1], 0, .85, .18, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 32 Buff stucco
     Finish(LOOK_ROOFS[9], 0, .9, .18, RIBS, vec4f(.22,.09/.22,.32,1.-.32*.09/.22), METRIC, CLOSED, OFF), // 33 Clay pan tile
     Finish(vec3f(.46,.44,.36), 0, .88, .20, COURSES, vec4f(.45,.9,.015,.40), METRIC, CLOSED, OFF), // 34 Colusa sandstone
-    Finish(LOOK_WALLS[1], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.90,.81,24,RECT), OCCUPIED), // 35 Recessed arcade glass
+    Finish(LOOK_WALLS[1], 0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.90,.81,GREY_GLASS,RECT), OCCUPIED), // 35 Recessed arcade glass
     Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, METRIC, CLOSED, OFF), // 36 Tapestry brick
-    Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, SURVEY, vec4f(.75,.89,24,ARCH), OCCUPIED), // 37 Arched waiting-room windows
+    Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, SURVEY, vec4f(.75,.89,GREY_GLASS,ARCH), OCCUPIED), // 37 Arched waiting-room windows
     Finish(LOOK_WALLS[16], 0, .85, .55, PLAIN, NONE, SURVEY, STANDARD, OCCUPIED), // 38 Wing casements
     Finish(LOOK_WALLS[18], 0, .85, 0, PLAIN, NONE, SURVEY, STANDARD, OFF), // 39 Concrete office frame
     Finish(LOOK_WALLS[24], 0, .05, 0, PLAIN, NONE, METRIC, CLOSED, LIT_PANE), // 40 Illuminated glass
     Finish(LOOK_ROOFS[11], 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 41 Metal roof
-    Finish(LOOK_WALLS[1], 0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.18,.07,24,PAIRED), FLOOD_WINDOWS), // 42 Campanile paired openings
+    Finish(LOOK_WALLS[1], 0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.18,.07,GREY_GLASS,PAIRED), FLOOD_WINDOWS), // 42 Campanile paired openings
     Finish(LOOK_ROOFS[0], 0, .9, .35, PATCHES, vec4f(.11,0,0,0), METRIC, CLOSED, OFF), // 43 Roof membrane
     Finish(LOOK_ROOFS[1], 0, .48, .18, RIBS, vec4f(1.45,.055/1.45,-.42,1), METRIC, CLOSED, OFF), // 44 Sheet cladding
     Finish(LOOK_ROOFS[1], 0, .8, 0, RIBS, vec4f(.7112,.32,-.48,1.12), RAKE, CLOSED, OFF), // 45 Bench seating
     Finish(LOOK_ROOFS[0], 0, .48, .18, RIBS, vec4f(1.45,.055/1.45,-.42,1), METRIC, CLOSED, OFF), // 46 Canopy metal
-    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.6,1.8,0,0), METRIC, vec4f(1.-0.08/(1.8),1.-0.09/3.6,24,RECT), OFF), // 47 Arena curtain wall
+    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.6,1.8,0,0), METRIC, vec4f(1.-0.08/(1.8),1.-0.09/3.6,GREY_GLASS,RECT), OFF), // 47 Arena curtain wall
     Finish(LOOK_WALLS[16], 0, .9, .35, COURSES, vec4f(.067,.203,.01,.40), METRIC, CLOSED, OFF), // 48 Ballpark brickwork
     Finish(LOOK_WALLS[18], 0, .9, .30, COURSES, vec4f(1.2,3.6,.025,.25), METRIC, CLOSED, OFF), // 49 Stadium concrete
-    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.2,14.0,0,0), CYLINDER, vec4f(1.-0.07/(14.0),1.-0.06/3.2,24,RECT), LIT_PANE), // 50 Apple Park, 14 m by 3.2 m glazing
-    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(7.0,2.*3.14159265*20.5/44.,0,0), CYLINDER, vec4f(1.-0.03/(2.*3.14159265*20.5/44.),1.-0.0/7.0,24,RECT), LIT_PANE), // 51 Theater, 44 full-height panes
+    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(3.2,14.0,0,0), CYLINDER, vec4f(1.-0.07/(14.0),1.-0.06/3.2,GREY_GLASS,RECT), LIT_PANE), // 50 Apple Park, 14 m by 3.2 m glazing
+    Finish(LOOK_ROOFS[1], 0, .48, 0, BAYS, vec4f(7.0,2.*3.14159265*20.5/44.,0,0), CYLINDER, vec4f(1.-0.03/(2.*3.14159265*20.5/44.),1.-0.0/7.0,GREY_GLASS,RECT), LIT_PANE), // 51 Theater, 44 full-height panes
     Finish(vec3f(.869,.069,0), 0, .55, .12, PATCHES, vec4f(.045,0,0,0), SURVEY, CLOSED, OFF), // 52 District International Orange
     Finish(vec3f(.46,.49,.50), .12, .60, .16, PATCHES, vec4f(.065,0,0,0), SURVEY, CLOSED, OFF), // 53 Silver-grey bridge coating
     Finish(vec3f(.78,.79,.77), 0, .52, .12, PATCHES, vec4f(.05,0,0,0), SURVEY, CLOSED, OFF), // 54 White painted structural steel
@@ -205,14 +211,16 @@ const FINISHES = array<Finish, 77>(
     Finish(LOOK_ROOFS[0], 0, .55, .15, RIBS, vec4f(1.45,.055/1.45,-.32,1), METRIC, CLOSED, OFF), // 58 Pale roof sheets
     Finish(LOOK_ROOFS[3], 0, .90, .35, PATCHES, vec4f(.12,0,0,0), METRIC, CLOSED, OFF), // 59 Dark roof membrane
     Finish(vec3f(.31,.30,.28), 0, .90, .30, PLAIN, NONE, SURVEY, CLOSED, OFF), // 60 Concrete riding surface: survey UVs for lane paint in landmark.wgsl
-    Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), OFF), // 61 Unlit campus facade
-    Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,22,RECT), LIT_PANE), // 62 Same facade, occupied pane
+    Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,OFFICE_GLASS,RECT), OFF), // 61 Unlit campus facade
+    Finish(LOOK_WALLS[25], 0, .55, 0, BAYS, vec4f(3.9,3.,0,0), METRIC, vec4f(.975,.975,OFFICE_GLASS,RECT), LIT_PANE), // 62 Same facade, occupied pane
     Finish(vec3f(.62,.36,.20), 0, .85, .15, PATCHES, vec4f(.08,0,0,0), METRIC, CLOSED, OFF), // 63 Rotunda dome
     Finish(LOOK_WALLS[17], 0, .92, .28, COURSES, vec4f(.36,.80,.015,.35), METRIC, CLOSED, OFF), // 64 Quarry-faced depot sandstone
     Finish(LOOK_WALLS[9], 0, .80, .12, COURSES, vec4f(.15,3.65,.009,.32), METRIC, CLOSED, OFF), // 65 Painted lap siding
     Finish(LOOK_WALLS[0], 0, .89, .24, PLAIN, NONE, METRIC, CLOSED, OFF), // 66 Pale station stucco
     Finish(LOOK_ROOFS[0], 0, .75, .12, PATCHES, vec4f(.045,0,0,0), SURVEY, CLOSED, OFF), // 67 Pale composite shell
-    UNUSED, UNUSED, UNUSED, UNUSED, // 68–71
+    Finish(LOOK_WALLS[25], 0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED), // 68 Blue-green curtain glass
+    Finish(GLASS_TINTS[2], 0, .05, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 69 Glazed mechanical crown
+    UNUSED, UNUSED, // 70–71
     UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
     UNUSED, UNUSED, UNUSED, UNUSED, // 76–79
     UNUSED, UNUSED, UNUSED, UNUSED, // 80–83

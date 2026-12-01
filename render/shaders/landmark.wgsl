@@ -567,7 +567,7 @@ fn fs(in: VsOut) -> FsOut {
             let recess = material_cover_repeating(tex.y - 0.25, 0.50, 1.0, footprint.y);
             surface.color *= 1.0 - 0.09 * recess * material_cover(tex.x, 0.0, 0.92, footprint.x);
         }
-        let tint = material_look_wall(u32(finish.window.z)).color;
+        let tint = GLASS_TINTS[u32(finish.window.z)];
         surface = Surface(mix(surface.color, tint, pane), 0.0, mix(surface.roughness, 0.05, pane), 0.04);
         // Salesforce's Day for Night crown and the occupied Palo Alto
         // panes are separate surfaces. Leave those lighting surveys intact.

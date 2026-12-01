@@ -144,3 +144,90 @@ fn county_wings() {
     assert_eq!(s["vaults"].as_array().unwrap().len(), 2);
     assert!(s["arches"].as_array().unwrap().len() > 100);
 }
+
+#[test]
+fn oracle_redwood_shores() {
+    let finishes: &[u8] = &[68, material::CANOPY_METAL];
+    let s = delivered("oracle_campus", &[finishes; 4]);
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+
+    // Bounding-box centres of the six principal buildings in San Mateo
+    // County GIS Enterprise Data, BUILDING_FOOTPRINTS, read 2026-12-01.
+    // The original outlines are NAD83 / California III (US survey feet).
+    // The county and OSM have different delineations at the round ends.
+    // Check membership of the independent centre rather than exact corners.
+    // https://www.smcgov.org/tsd/gis-data-download
+    // East-west and north-south bounding dimensions in metres from the
+    // same county polygons, which delineate the roofs more coarsely.
+    let county = [
+        (37.5295700, -122.2658303, [32.7, 67.6]),
+        (37.5300650, -122.2651781, [39.5, 69.4]),
+        (37.5306145, -122.2643290, [53.0, 72.5]),
+        (37.5309362, -122.2633826, [63.3, 67.9]),
+        (37.5306912, -122.2624007, [59.8, 65.9]),
+        (37.5298433, -122.2619001, [62.1, 96.8]),
+    ];
+    let buildings = s["measurements"].as_array().unwrap();
+    assert_eq!(buildings.len(), 8);
+    for (i, (lat, lon, size)) in county.into_iter().enumerate() {
+        let footprint: Vec<[f64; 2]> =
+            serde_json::from_value(s["courses"][i]["outline"].clone()).unwrap();
+        let centre = plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(
+            lat, lon, 0.,
+        )));
+        assert!(
+            landmark::plan::inside(&footprint, centre.truncate()),
+            "tower {}",
+            i + 1
+        );
+        for (axis, span) in size.into_iter().enumerate() {
+            let (low, high) = footprint.iter().map(|p| p[axis]).fold(
+                (f64::INFINITY, f64::NEG_INFINITY),
+                |(low, high), x| (low.min(x), high.max(x)),
+            );
+            assert!((high - low - span).abs() < 3., "tower {} extent", i + 1);
+        }
+        let roof = buildings[i]["roof_above_grade"].as_f64().unwrap();
+        let crown = buildings[i]["top_above_grade"].as_f64().unwrap();
+        assert!(roof < crown && buildings[i]["roof_returns"].as_u64().unwrap() > 100);
+    }
+    // At 300 the published 222 ft includes the circular crown. Test the
+    // shipped surface against that figure, including its height datum.
+    let level = PlacedLevel::decode(&fs::read("assets/landmarks/oracle_campus.0.lmk").unwrap())
+        .unwrap();
+    for face in &level.model.sweeps {
+        let template = &level.model.templates[face.template as usize];
+        if template.vertices[0].material == 68 {
+            let full_height = face.rings[0].anchor.distance(face.rings[1].anchor);
+            assert!((2. * face.reach - full_height).abs() < 0.02, "facade extent");
+        }
+    }
+    let fine = level.model.mesh();
+    let foot: Vec<[f64; 2]> = serde_json::from_value(s["courses"][2]["outline"].clone()).unwrap();
+    let base = s["courses"][2]["bottom"].as_f64().unwrap();
+    let high = fine
+        .vertices
+        .iter()
+        .map(|v| plan.of(fine.origin + v.position.as_dvec3()))
+        .filter(|p| landmark::plan::inside(&foot, p.truncate()))
+        .map(|p| p.z - base)
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        (high - 222. * 0.3048).abs() < 0.5,
+        "300 Oracle crown {high} m"
+    );
+    // Leasing floor plans of buildings 100–300, and IMEG's published
+    // range of eight to sixteen storeys for the six-tower complex.
+    assert_eq!(
+        buildings[..3]
+            .iter()
+            .map(|m| m["floors"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [8, 12, 16]
+    );
+    // Burlingame council staff report, 18 June 2012, p.11: two storeys
+    // each at the conference centre and fitness club.
+    for hall in &buildings[6..] {
+        assert_eq!(hall["floors"], 2);
+    }
+}

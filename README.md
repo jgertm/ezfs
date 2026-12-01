@@ -5404,6 +5404,44 @@ gloss, weathering and construction joint pitches are estimates.
 | Lick Observatory | The observatory photographs show pale panelled domes. Moving shutter parts and panel widths are unresolved. |
 | Palace of Fine Arts | The reconstructed cast ornament imitates travertine. The warm dome and buff columns follow the city's photographs, with separate coat colours and weathering. The hall has a metal upper section. [City landmark nomination and photographs](https://ohp.parks.ca.gov/pages/1067/files/CHL_San%20Francisco_Palace%20of%20Fine%20Arts.pdf). |
 
+### Oracle at Redwood Shores
+
+OpenStreetMap supplies the six curved office outlines along Oracle Lagoon and
+the two low buildings on the parkway. San Mateo County's independent
+footprints place all six towers at the same sites. On the five western towers
+their east and west edges lie 3.8–5.9 m east of the map's edges. The survey
+registers each mapped outline against the local 2025 Bay-Delta roof returns
+before fitting circles to its curved sections. The roofs and local ground
+go through the surveyor's NAD83(2011), NAVD88 and GEOID18 conversion to
+the simulator's WGS 84 frame. A tower's main roof is the median of its
+building-class returns. On building 300 the cloud classifies much of the roof,
+including the raised round end, as a transmission tower. The fit includes
+these returns inside the footprint. Connected high roof cells distinguish
+the two raised ends at 500. The map supplies the lagoon shoreline and the
+regional road network supplies Oracle Parkway.
+[County footprints](https://www.smcgov.org/tsd/gis-data-download) and
+[Oracle campus plan](https://www.oracle.com/a/ocom/docs/olsc24-na-sf-driving-directions.pdf).
+
+The structural engineer lists six towers of eight to sixteen storeys. The
+leasing floor plans give 100, 200 and 300 Oracle Parkway eight, twelve and
+sixteen floors; the map gives 400, 500 and 600 fourteen, twelve and nine.
+Burlingame's planning report gives a campus range of 100–222 ft and two
+storeys each for the conference and fitness centres. Oracle's plan places
+the conference centre beside garage 320 at 350, and the fitness club beside
+garage 220 at 250. The map labels the latter shape as 350. The curved
+glass faces interpolate their radial normals at every mesh level. The
+three-metre glazing bay, silver spandrel width and blue-green reflectance
+are estimates from the engineer's photograph. The map records the same
+blue exterior colour on all six towers. Measured main roof heights above
+local grade, in address order, are 31.8, 47.3, 62.8, 55.1, 43.6 and
+35.9 m. The lidar places the two low roofs at 11.6 and 9.1 m. Daytime reflections and
+nighttime window occupancy use the same fitted storeys. Glazing in the
+raised mechanical crowns stays dark. Rooftop equipment, signs and interiors
+are unresolved.
+[Engineer’s description and photograph](https://imegcorp.com/project/high-profile-headquarters-campus/),
+[leasing floor plans](https://www.loopnet.com/Listing/100-Oracle-Pky-Redwood-City-CA/33616621/)
+and [council staff report, p. 11](https://cms6.revize.com/revize/burlingamecity/document_center/Planning/CC%20Staff%20Report%20-%2006.18.12.pdf#page=11).
+
 ### Stanford Dish
 
 The April 2020 Santa Clara County lidar supplies the rim in 48 angular

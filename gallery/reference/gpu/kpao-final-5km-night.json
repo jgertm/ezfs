@@ -7,13 +7,13 @@
   },
   "width": 3024,
   "height": 1724,
-  "triangles": 1143081,
-  "draw_calls": 346,
+  "triangles": 1143350,
+  "draw_calls": 347,
   "memory_mib": 984,
   "bytes_written": 970210024,
   "overdraw": 1.277,
-  "fragment_operations": 22246351816,
-  "shadow_triangles": 112666,
+  "fragment_operations": 22246320535,
+  "shadow_triangles": 112862,
   "shadow_draw_calls": 11,
   "passes": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 6,
-      "triangles": 62652,
+      "triangles": 62848,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -98,8 +98,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 68,
-      "triangles": 607861,
+      "draw_calls": 69,
+      "triangles": 607934,
       "pixels": 5213376,
       "samples": 4,
       "bytes_written": 500484096
@@ -344,7 +344,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 30260
+      "triangles": 30358
     },
     {
       "name": "bridges shadow",
@@ -359,7 +359,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 32392
+      "triangles": 32490
     },
     {
       "name": "buildings large",
@@ -464,7 +464,7 @@
       "texture_reads": 14,
       "coverage": 0.051,
       "work": 2836.0,
-      "triangles": 175947
+      "triangles": 175922
     },
     {
       "name": "buildings",
@@ -486,11 +486,11 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.006,
-      "work": 2185.0,
-      "triangles": 36688
+      "work": 2184.0,
+      "triangles": 36786
     },
     {
       "name": "bridges",
@@ -619,7 +619,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 9.1,
+      "gpu_ms": 9.11,
       "screen_gpu_ms": 15.73,
       "screen": [
         1920,
@@ -641,7 +641,7 @@
   ],
   "buildings": {
     "10": 18555,
-    "11": 44112,
+    "11": 44087,
     "12": 11967,
     "13": 116619,
     "14": 78806,

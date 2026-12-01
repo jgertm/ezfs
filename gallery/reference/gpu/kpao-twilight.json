@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 440151,
-  "draw_calls": 175,
+  "triangles": 440616,
+  "draw_calls": 176,
   "memory_mib": 305,
   "bytes_written": 216855048,
   "overdraw": 1.809,
-  "fragment_operations": 3496553165,
-  "shadow_triangles": 25534,
+  "fragment_operations": 3508580966,
+  "shadow_triangles": 25926,
   "shadow_draw_calls": 7,
   "passes": [
     {
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 7369,
+      "triangles": 7565,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 4,
-      "triangles": 15572,
+      "triangles": 15768,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -98,8 +98,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 45,
-      "triangles": 282079,
+      "draw_calls": 46,
+      "triangles": 282152,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -255,7 +255,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3702
+      "triangles": 3800
     },
     {
       "name": "bridges shadow",
@@ -270,7 +270,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3667
+      "triangles": 3765
     },
     {
       "name": "landmark shadow",
@@ -278,7 +278,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 6952
+      "triangles": 7050
     },
     {
       "name": "bridges shadow",
@@ -293,7 +293,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8620
+      "triangles": 8718
     },
     {
       "name": "buildings large",
@@ -306,10 +306,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0
+      "work": 91.0
     },
     {
       "name": "terrain depth",
@@ -331,28 +331,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.234,
-      "work": 5067.0,
+      "work": 5096.0,
       "triangles": 24430
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.201,
-      "work": 5278.0,
+      "work": 5309.0,
       "triangles": 16784
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.001,
-      "work": 3411.0,
+      "work": 3413.0,
       "triangles": 20515
     },
     {
@@ -396,8 +396,8 @@
       "operations": 2349,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2985.0,
-      "triangles": 765
+      "work": 3005.0,
+      "triangles": 740
     },
     {
       "name": "buildings",
@@ -419,11 +419,11 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 1869.0,
-      "triangles": 13851
+      "work": 1881.0,
+      "triangles": 13949
     },
     {
       "name": "bridges",
@@ -489,7 +489,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 2.27,
-      "screen_gpu_ms": 3.92,
+      "screen_gpu_ms": 3.93,
       "screen": [
         1920,
         1080
@@ -499,8 +499,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.27,
-      "screen_gpu_ms": 3.92,
+      "gpu_ms": 2.28,
+      "screen_gpu_ms": 3.93,
       "screen": [
         1920,
         1080
@@ -510,7 +510,7 @@
   ],
   "buildings": {
     "10": 19900,
-    "11": 19345,
+    "11": 19320,
     "12": 5389,
     "13": 11
   },

@@ -1,0 +1,5 @@
+{
+  "source": "100, 200 and 300 Oracle Parkway leasing plans list 8, 12 and 16 floors. IMEG, the structural engineer, confirms 8–16. Other tower counts are from OpenStreetMap. The arc pairs identify successive surveyed vertices on each curved face.",
+  "floors": {"23719393":8,"23719399":12,"23719401":16,"23719402":14,"25004746":12,"23719404":9,"387517867":2,"387517868":2},
+  "arcs": {"23719393":[[2,18]],"23719399":[[1,18]],"23719401":[[2,19]],"23719402":[[5,21]],"25004746":[[3,24],[27,42]],"23719404":[[0,6],[6,13],[18,27]]}
+}

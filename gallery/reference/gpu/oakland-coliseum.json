@@ -12,7 +12,7 @@
   "memory_mib": 334,
   "bytes_written": 216689160,
   "overdraw": 1.383,
-  "fragment_operations": 6010677043,
+  "fragment_operations": 6015182746,
   "shadow_triangles": 156142,
   "shadow_draw_calls": 13,
   "passes": [
@@ -295,10 +295,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0,
+      "work": 91.0,
       "triangles": 2613
     },
     {
@@ -321,28 +321,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.053,
-      "work": 5062.0,
+      "work": 5091.0,
       "triangles": 13142
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.112,
-      "work": 5890.0,
+      "work": 5921.0,
       "triangles": 21118
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3497.0,
+      "work": 3499.0,
       "triangles": 3801
     },
     {
@@ -409,10 +409,10 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.12,
-      "work": 2046.0,
+      "work": 2045.0,
       "triangles": 13496
     },
     {
@@ -490,7 +490,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 4.37,
-      "screen_gpu_ms": 7.54,
+      "screen_gpu_ms": 7.55,
       "screen": [
         1920,
         1080

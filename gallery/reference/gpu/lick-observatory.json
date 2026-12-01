@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 613043,
-  "draw_calls": 169,
+  "triangles": 613134,
+  "draw_calls": 170,
   "memory_mib": 287,
   "bytes_written": 216689160,
   "overdraw": 1.616,
-  "fragment_operations": 4656157286,
+  "fragment_operations": 4656815309,
   "shadow_triangles": 16085,
   "shadow_draw_calls": 11,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 38,
-      "triangles": 140198,
+      "draw_calls": 39,
+      "triangles": 140289,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -297,10 +297,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0
+      "work": 91.0
     },
     {
       "name": "terrain depth",
@@ -322,28 +322,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.004,
-      "work": 4398.0,
+      "work": 4427.0,
       "triangles": 4564
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.02,
-      "work": 3942.0,
+      "work": 3973.0,
       "triangles": 8238
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3348.0,
+      "work": 3350.0,
       "triangles": 20569
     },
     {
@@ -397,7 +397,7 @@
       "texture_reads": 14,
       "coverage": 0.001,
       "work": 1978.0,
-      "triangles": 21740
+      "triangles": 21733
     },
     {
       "name": "aircraft",
@@ -410,11 +410,11 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.011,
-      "work": 2218.0,
-      "triangles": 9372
+      "work": 2216.0,
+      "triangles": 9470
     },
     {
       "name": "bridges",
@@ -500,7 +500,7 @@
     }
   ],
   "buildings": {
-    "10": 15210,
+    "10": 15203,
     "11": 6439,
     "12": 0,
     "13": 213,

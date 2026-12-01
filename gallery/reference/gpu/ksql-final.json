@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 890128,
-  "draw_calls": 189,
+  "triangles": 890745,
+  "draw_calls": 190,
   "memory_mib": 335,
   "bytes_written": 216689160,
   "overdraw": 1.21,
-  "fragment_operations": 3342454272,
-  "shadow_triangles": 34651,
+  "fragment_operations": 3343985971,
+  "shadow_triangles": 35219,
   "shadow_draw_calls": 8,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 1714,
+      "triangles": 2086,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 7598,
+      "triangles": 7794,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 46,
-      "triangles": 467946,
+      "draw_calls": 47,
+      "triangles": 467995,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -242,7 +242,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 857
+      "triangles": 1043
     },
     {
       "name": "bridges shadow",
@@ -257,7 +257,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 857
+      "triangles": 1043
     },
     {
       "name": "landmark shadow",
@@ -265,7 +265,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3800
+      "triangles": 3898
     },
     {
       "name": "bridges shadow",
@@ -280,7 +280,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3798
+      "triangles": 3896
     },
     {
       "name": "buildings large",
@@ -294,10 +294,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 90,
+      "operations": 91,
       "texture_reads": 1,
       "coverage": 0.0,
-      "work": 90.0,
+      "work": 91.0,
       "triangles": 68338
     },
     {
@@ -320,28 +320,28 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1719,
+      "operations": 1748,
       "texture_reads": 23,
       "coverage": 0.028,
-      "work": 5557.0,
+      "work": 5586.0,
       "triangles": 12320
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4146,
+      "operations": 4177,
       "texture_reads": 27,
       "coverage": 0.028,
-      "work": 5563.0,
+      "work": 5594.0,
       "triangles": 20636
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3742,
+      "operations": 3744,
       "texture_reads": 13,
       "coverage": 0.042,
-      "work": 3510.0,
+      "work": 3512.0,
       "triangles": 88853
     },
     {
@@ -384,9 +384,9 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.029,
-      "work": 2159.0,
-      "triangles": 19899
+      "coverage": 0.028,
+      "work": 2160.0,
+      "triangles": 19782
     },
     {
       "name": "buildings",
@@ -395,7 +395,7 @@
       "texture_reads": 14,
       "coverage": 0.014,
       "work": 2137.0,
-      "triangles": 235233
+      "triangles": 235213
     },
     {
       "name": "aircraft",
@@ -408,11 +408,11 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2045,
+      "operations": 2044,
       "texture_reads": 14,
-      "coverage": 0.008,
-      "work": 2047.0,
-      "triangles": 9966
+      "coverage": 0.009,
+      "work": 2045.0,
+      "triangles": 10152
     },
     {
       "name": "bridges",
@@ -489,7 +489,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 3.56,
-      "screen_gpu_ms": 6.14,
+      "screen_gpu_ms": 6.15,
       "screen": [
         1920,
         1080
@@ -501,7 +501,7 @@
     "10": 20805,
     "11": 10039,
     "12": 14608,
-    "13": 112989,
+    "13": 112852,
     "14": 93235,
     "15": 3358,
     "16": 114

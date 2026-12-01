@@ -34,6 +34,7 @@ regional_maps(
         "coliseum_map": "37.746,-122.207,37.756,-122.195",
         "chase_map": "37.765,-122.392,37.771,-122.384",
         "oracle_map": "37.775,-122.394,37.781,-122.386",
+        "oracle_campus_map": "37.525,-122.272,37.535,-122.258",
         "levis_map": "37.399,-121.975,37.407,-121.966",
         "moffett_map": "37.408,-122.061,37.418,-122.044",
         "stanford_map": "37.412,-122.251,37.435,-122.162",
@@ -177,6 +178,7 @@ landmark_index(
         ":shoreline",
         ":ames",
         ":pa_towers",
+        ":oracle_campus",
         ":de_young",
         ":cal_academy",
         ":fourth_king",
@@ -1095,6 +1097,19 @@ rust_test(
 osm_extract(name = "dish_map")
 
 osm_extract(name = "pa_towers_map")
+osm_extract(name = "oracle_campus_map")
+
+genrule(
+    name = "oracle_campus_survey",
+    srcs = [":oracle_campus_map", "oracle_campus.json", "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_oracle_campus"],
+    outs = ["oracle_campus.survey.json"],
+    tools = ["//surveyor:surveyor_civic"],
+    cmd = "$(location //surveyor:surveyor_civic) --name 'Oracle Redwood Shores' --form curtain-campus --sections $(location oracle_campus.json) --map $(location :oracle_campus_map) --way 23719393,23719399,23719401,23719402,25004746,23719404,387517867,387517868 --attribution '2025 Bay-Delta lidar, NOAA Digital Coast' --geoid18 $(location @geoids//:geoid18) --out $@ $(locations @noaa_lidar//:sf_bay_2025_oracle_campus)",
+    tags = ["cpu:8"],
+)
+
+rotundas(name = "oracle_campus", survey = ":oracle_campus.survey.json", tolerances = ["0.25", "1.5", "5", "12"], tags = ["cpu:8"])
+
 
 osm_extract(name = "marin_civic_map")
 
@@ -1149,7 +1164,7 @@ rust_test(
     name = "civic_test",
     size = "small",
     srcs = ["civic_test.rs"],
-    data = [":landmarks", ":ownership", ":dish.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json", ":ferry.survey.json"],
+    data = [":landmarks", ":ownership", ":dish.survey.json", ":oracle_campus.survey.json", ":pa_towers.survey.json", ":marin_civic.survey.json", ":ferry.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

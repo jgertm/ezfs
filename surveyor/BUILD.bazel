@@ -194,12 +194,12 @@ rust_binary(
 
 rust_binary(
     name = "surveyor_civic",
-    srcs = ["src/civic.rs", "src/dish.rs", "src/civic_halls.rs", "src/datum.rs", "src/lidar.rs"],
+    srcs = ["src/civic.rs", "src/dish.rs", "src/civic_halls.rs", "src/curtain_campus.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/civic.rs",
     aliases = {LANDMARK["civic"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = LIDAR + ["//building", LANDMARK["civic"], "//noise"],
+    deps = LIDAR + ["@crates//:serde", "//building", LANDMARK["civic"], "//noise"],
 )
 
 rust_binary(
