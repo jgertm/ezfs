@@ -340,6 +340,22 @@ browser_test(
     ],
 )
 
+# What the waves cost open water, counted where the page draws it:
+# tests/water_counts.rs. A count to read.
+browser_test(
+    name = "water_counts_test",
+    srcs = ["tests/water_counts.rs"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Draws the open sea in a calm and in wind in the pinned headless Chrome
 # and holds the water to the sky it mirrors, by the optics of
 # render/src/water.rs.

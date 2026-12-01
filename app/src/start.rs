@@ -466,6 +466,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "water" if value == "fixedreflectance" => start.tuning.water_fixed_reflectance = true,
             "water" if value == "noseen" => start.tuning.water_no_seen = true,
             "water" if value == "noshadows" => start.tuning.water_no_shadows = true,
+            "water" if value == "counts" => start.tuning.water_counts = true,
+            "water" if value == "counts2" => (start.tuning.water_counts, start.tuning.water_counts_second) = (true, true),
             "water" if value == "noterrainshadow" => start.tuning.water_no_terrain_shadow = true,
             "water" if value == "noaircraftshadow" => start.tuning.water_no_aircraft_shadow = true,
             "water" if value == "nolandmarkshadow" => start.tuning.water_no_landmark_shadow = true,

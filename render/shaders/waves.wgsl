@@ -120,6 +120,9 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
     let zone = (upper > vec3f(0.0)) & (upper < vec3f(1.0));
     let fixed = vec3u(upper >= vec3f(1.0));
     let blended = u32(zone.x) + u32(zone.y) + u32(zone.z);
+#if WATER_COUNTS
+    wave_counts.y += f32((1u << blended) * (2u + u32(heights)));
+#endif
     for (var corner = 0u; corner < (1u << blended); corner++) {
         var bits = fixed;
         var next = 0u;

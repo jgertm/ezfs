@@ -48,6 +48,13 @@ const WAVE_REMAP_REACH = 4.0;
 const CUTOFFS = 20;
 
 @group(0) @binding(13) var<uniform> water: Water;
+#if WATER_COUNTS
+// What the waves cost a fragment, counted (`Tuning::water_counts`): the
+// bands read, the tiles' reads, and the bands read that hold under 1%
+// of the sea's slope variance; and those drawn at under half their
+// weight, fading out by the footprint.
+var<private> wave_counts: vec4f;
+#endif
 // The table of the sky seen from the water in three dimensions: across,
 // the azimuth from the light; down, the angle from the zenith, as within
 // a tile below; in depth, the light's angle, a height's tiles one after
@@ -446,6 +453,15 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
             continue;
         }
         let band = mix(waves.rows[i0], waves.rows[i1], g);
+#if WATER_COUNTS
+        wave_counts.x += 1.0;
+        if band.x * band.x < 0.01 * (water.wind.x + water.wind.y) {
+            wave_counts.z += 1.0;
+        }
+        if w < 0.5 {
+            wave_counts.w += 1.0;
+        }
+#endif
         let elevation = mix(waves.rows[i0 + 1u], waves.rows[i1 + 1u], g).x;
 #if FOAM_UNREAD
         // To time the elevations' reads (`Tuning::foam_unread`).
