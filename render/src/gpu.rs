@@ -100,6 +100,10 @@ fn sea_split() -> bool {
 /// The targets only the split sea draws into, a texel each otherwise.
 const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
 
+/// The draws `Tuning::live_probe` may hold one more value through, by
+/// its bits.
+pub const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::SeaState];
+
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
@@ -352,10 +356,11 @@ pub struct Tuning {
     pub water_fixed_reflectance: bool,
     pub water_no_seen: bool,
     pub water_no_shadows: bool,
-    /// One more value kept alive through the land's, the shore's and the
-    /// open water's fragments, which costs nothing unless a fragment is
-    /// at the GPU's limit of registers (`LIVE_PROBE`): to find which are.
-    pub live_probe: bool,
+    /// One more value kept alive through a fragment, which costs nothing
+    /// unless it is at the GPU's limit of registers (`LIVE_PROBE`): to
+    /// find which are. Which, by bit (`PROBED`): the land's, the shore's,
+    /// the open water's shading and the sea's state.
+    pub live_probe: u32,
     /// The foam's share a constant, and its light: to time each.
     pub foam_fixed: bool,
     pub foam_unlit: bool,
@@ -461,7 +466,7 @@ impl Default for Tuning {
             water_fixed_reflectance: false,
             water_no_seen: false,
             water_no_shadows: false,
-            live_probe: false,
+            live_probe: 0,
             foam_fixed: false,
             foam_unlit: false,
             foam_linear: false,
@@ -2847,7 +2852,7 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
         defines.push("WET_ALPHA");
     }
     // One more value held through the fragment (`Tuning::live_probe`).
-    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater | Draw::SeaState) && tuning.live_probe && !counting {
+    if PROBED.iter().enumerate().any(|(bit, &probed)| probed == draw && tuning.live_probe & (1 << bit) != 0) && !counting {
         defines.push("LIVE_PROBE");
     }
     // The rotors' discs into their own target in the hybrid scene.
@@ -8279,7 +8284,7 @@ mod tests {
             ("water_fixed_reflectance", Tuning { water_fixed_reflectance: !base.water_fixed_reflectance, ..base }),
             ("water_no_seen", Tuning { water_no_seen: !base.water_no_seen, ..base }),
             ("water_no_shadows", Tuning { water_no_shadows: !base.water_no_shadows, ..base }),
-            ("live_probe", Tuning { live_probe: !base.live_probe, ..base }),
+            ("live_probe", Tuning { live_probe: 15, ..base }),
             ("foam_fixed", Tuning { foam_fixed: !base.foam_fixed, ..base }),
             ("foam_unlit", Tuning { foam_unlit: !base.foam_unlit, ..base }),
             ("foam_linear", Tuning { foam_linear: !base.foam_linear, ..base }),
@@ -8328,7 +8333,9 @@ mod tests {
             assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
         }
         // And the one that was forgotten.
-        assert_ne!(pipeline_key(Tuning { live_probe: true, ..base }), pipeline_key(base));
+        for bit in 0..PROBED.len() {
+            assert_ne!(pipeline_key(Tuning { live_probe: 1 << bit, ..base }), pipeline_key(base));
+        }
     }
 
     #[test]

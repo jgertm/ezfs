@@ -109,6 +109,12 @@ struct SeaOut {
 fn fs_sea(in: SeaVsOut) -> SeaOut {
     // Derivatives are taken here, before any branching.
     let footprint = sqrt(length(dpdx(in.position)) * length(dpdy(in.position)));
+#if LIVE_PROBE
+    // One more value held to the end (`Tuning::live_probe`): from a
+    // texture, at the pixel, so neither worked out again where it is
+    // used nor the same for every fragment.
+    let probe = textureSampleLevel(wave_tiles, wave_sampler, in.clip.xy / 256.0, 0, 0.0).w;
+#endif
     let drawn = waves_here(in.position, in.height, footprint);
     let up = normalize(in.position + frame.up.xyz * frame.sphere.x);
     let wu = wind_along(up);
@@ -125,5 +131,10 @@ fn fs_sea(in: SeaVsOut) -> SeaOut {
     let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
 #endif
 #endif
-    return SeaOut(vec4f(dot(drawn.slope, wu), dot(drawn.slope, wc), drawn.upwind, drawn.crosswind), vec4f(foam, 0.0, 0.0, 0.0));
+    var out = SeaOut(vec4f(dot(drawn.slope, wu), dot(drawn.slope, wc), drawn.upwind, drawn.crosswind), vec4f(foam, 0.0, 0.0, 0.0));
+#if LIVE_PROBE
+    // Never on: bit 30 of the tuning is not set.
+    out.foam.y += select(0.0, probe, tuned(30u));
+#endif
+    return out;
 }
