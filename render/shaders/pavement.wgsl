@@ -315,7 +315,7 @@ fn fs(in: VsOut) -> PavementOut {
     let handed = select(0.0, far_share(position_dx, position_dy, up_at(in.position)), chunk.field_size.z > 0.5);
     // The far field under the pixel: paved, light, white and yellow.
     var texel = vec4f(0.0);
-    if far {
+    if far && handed > 0.0 {
         texel = textureSampleGrad(far_field, far_sampler, in.field, field_dx, field_dy);
     }
 
@@ -362,6 +362,15 @@ fn fs(in: VsOut) -> PavementOut {
     // counting pass adds what is drawn and is not the picture.
     if cover <= 0.0 {
         discard;
+    }
+#else
+    // Nothing of the pixel covered: nothing shaded, and nothing added
+    // through the blend, as the whole shader would have it. Most of a far
+    // mesh's fragments, where it draws none of the pavement: on the
+    // user's Mac, kpao-runway's far mesh, 425 triangles over the whole
+    // airport, cost 4.3 ms a frame shaded (2026-12-01).
+    if cover <= 0.0 {
+        return PavementOut(vec4f(0.0), vec4f(0.0));
     }
 #endif
 
