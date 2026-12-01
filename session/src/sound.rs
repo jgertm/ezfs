@@ -31,6 +31,39 @@ pub struct Table {
     /// A turbine's gas generator, if the engine is one.
     #[serde(default)]
     pub compressor: Option<CompressorTable>,
+    /// The engine's exhaust, if it is heard.
+    #[serde(default)]
+    pub exhaust: Option<ExhaustTable>,
+}
+
+/// `[sound.exhaust]`: where the exhaust leaves (from the propeller's hub,
+/// body axes, m) and a turbine's or a piston engine's figures; the rated
+/// power and a turbine's jet thrust come from the flight model's engine.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct ExhaustTable {
+    pub position: [f64; 3],
+    #[serde(default)]
+    pub turbine: Option<TurbineTable>,
+    #[serde(default)]
+    pub piston: Option<PistonTable>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct TurbineTable {
+    pub mass_flow: f64,
+    pub pressure_ratio: f64,
+    pub temperature_rise: f64,
+    pub jet_temperature: f64,
+    pub nozzle_area: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct PistonTable {
+    pub cylinders: u32,
+    pub displacement: f64,
+    pub exhaust_temperature: f64,
+    pub pulse: f64,
+    pub muffler: f64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -100,6 +133,28 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             },
         }),
         compressor,
+        exhaust: table.exhaust.map(|e| sound::exhaust::Exhaust {
+            position: e.position,
+            turbine: e.turbine.map(|t| sound::exhaust::Turbine {
+                mass_flow: t.mass_flow,
+                pressure_ratio: t.pressure_ratio,
+                temperature_rise: t.temperature_rise,
+                jet_temperature: t.jet_temperature,
+                nozzle_area: t.nozzle_area,
+                jet_thrust: match &ac.engine {
+                    sim::propulsion::Engine::Turboprop(t) => t.jet_thrust,
+                    sim::propulsion::Engine::Piston(_) => 0.0,
+                },
+            }),
+            piston: e.piston.map(|p| sound::exhaust::Piston {
+                cylinders: p.cylinders,
+                displacement: p.displacement,
+                rated_power: ac.engine.rated_power(),
+                exhaust_temperature: p.exhaust_temperature,
+                pulse: p.pulse,
+                muffler: p.muffler,
+            }),
+        }),
         airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
         cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer },
     }

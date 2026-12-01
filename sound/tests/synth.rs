@@ -300,15 +300,15 @@ fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
     let wall = db(b.bands[WALL].rms / a.bands[WALL].rms);
     assert!((wall - 20.0 * 2f64.powf(1.8).log10()).abs() < 0.01, "the wall pressure rises {wall:.2} dB");
 
-    // Each band as synthesised, alone.
+    // Each band as synthesised, alone; the exhaust's with the engine at
+    // three quarters of its power.
     for band in 0..BANDS {
-        let mut v = voices(&ac, &flying(100.0, band == WALL));
+        let mut v = voices(&ac, &Inputs { core: 0.75, ..flying(100.0, band == WALL) });
         v.harmonics = Default::default();
         v.structure = Default::default();
+        v.exhaust = Default::default();
         v.whine = 0.0;
-        // The wall pressure is only heard through the canopy: one that
-        // lets everything through, for this.
-        v.cabin = if band == WALL { 20_000.0 } else { 0.0 };
+        v.cabin = 0.0;
         for (i, other) in v.bands.iter_mut().enumerate() {
             if i != band {
                 other.rms = 0.0;
@@ -437,7 +437,6 @@ fn level_a(v: &sound::Voices) -> f64 {
 fn the_pc12s_take_off_level() {
     let (_, pc21) = pc21();
     let mut ac = pc21;
-    ac.compressor = None;
     let p = ac.propeller.as_mut().unwrap();
     let scale = 1.335 / p.radius;
     p.radius = 1.335;
@@ -451,18 +450,26 @@ fn the_pc12s_take_off_level() {
         thrust: 12_500.0,
         torque: power / omega,
         velocity: [speed, 0.0, 0.0],
+        inflow: [-speed, 0.0, 0.0],
+        // Its PT6A-67P at its take-off rating, its gas generator and
+        // exhaust taken as the PC-21's PT6A-68B's.
+        core: 1.0,
         ..inputs(rpm, 0.0, 0.0)
     };
     // The aircraft flying over: the microphone `height` below the shaft,
     // from 2 heights ahead of it to 4 behind.
-    let loudest = (-200..=400)
-        .map(|k| {
-            let behind = k as f64 * height / 100.0;
-            level_a(&voices(&ac, &Inputs { listener: [-behind, 0.0, height], ..base }))
-        })
-        .fold(f64::MIN, f64::max)
-        + 3.0;
-    println!("the PC-12/47E's take-off level by the model: {loudest:.1} dB(A); certificated 77.0");
+    let loudest = |ac: &Aircraft| {
+        (-200..=400)
+            .map(|k| {
+                let behind = k as f64 * height / 100.0;
+                level_a(&voices(ac, &Inputs { listener: [-behind, 0.0, height], ..base }))
+            })
+            .fold(f64::MIN, f64::max)
+            + 3.0
+    };
+    let quiet = Aircraft { exhaust: None, compressor: None, ..ac };
+    let (without, loudest) = (loudest(&quiet), loudest(&ac));
+    println!("the PC-12/47E's take-off level by the model: {loudest:.1} dB(A), {without:.1} without its engine's exhaust and whine; certificated 77.0");
     assert!(loudest < 77.0 + 3.0 && loudest > 77.0 - 15.0, "{loudest:.1} dB(A)");
 }
 
@@ -784,4 +791,38 @@ fn what_the_voices_cost() {
     synth.render(&v, &mut out);
     let render = started.elapsed().as_secs_f64();
     println!("the voices: {:.3} ms each, {:.1} ms a second at 60 a second; rendering: {:.1} ms a second ({sink:.1e})", each * 1e3, each * 60e3, render * 1e3);
+}
+
+/// The 172S flying over the Chapter 10 microphone, as the PC-12 above:
+/// certificated at 78.2 dB(A) on take-off (UK CAA noise data sheet
+/// UK.TC.A.00061, IO-360-L2A, McCauley 1A170E/JHA7660). Its take-off
+/// power 134 kW at 2,700 rev/min, its climb at 38 m/s, its height over
+/// the microphone (about 210 m, from its 50 ft point near 500 m and a
+/// gradient near 10 %) and its thrust (75 % of the power over the speed)
+/// estimates. Printed with and without its exhaust, which is an estimate
+/// (`sound::exhaust::Piston`); held within 6 dB.
+#[test]
+fn the_172s_take_off_level() {
+    let text = std::fs::read_to_string(std::env::var("C172").unwrap()).unwrap();
+    let sim_ac = sim::Aircraft::from_json(&text).unwrap();
+    let ac = session::sound::aircraft(&sim_ac, &session::sound::table(&text).unwrap().unwrap());
+    let (rpm, power, speed, height) = (2700.0, 134_000.0, 38.0, 210.0);
+    let omega = rpm * std::f64::consts::TAU / 60.0;
+    let base = Inputs {
+        shaft_speed: omega,
+        thrust: 0.75 * power / speed,
+        torque: power / omega,
+        velocity: [speed, 0.0, 0.0],
+        inflow: [-speed, 0.0, 0.0],
+        ..inputs(rpm, 0.0, 0.0)
+    };
+    let loudest = |ac: &Aircraft| {
+        (-200..=400)
+            .map(|k| level_a(&voices(ac, &Inputs { listener: [-(k as f64) * height / 100.0, 0.0, height], ..base })))
+            .fold(f64::MIN, f64::max)
+            + 3.0
+    };
+    let (with, without) = (loudest(&ac), loudest(&Aircraft { exhaust: None, ..ac }));
+    println!("the 172S's take-off level by the model: {with:.1} dB(A), {without:.1} without its exhaust; certificated 78.2");
+    assert!((with - 78.2).abs() < 6.0, "{with:.1} dB(A)");
 }

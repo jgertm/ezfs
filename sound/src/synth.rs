@@ -28,6 +28,7 @@ pub struct Synth {
     /// The blade-passing tone's and the whine's phase, in cycles.
     phase: f64,
     whine_phase: f64,
+    firing_phase: f64,
     /// The voices as they are now.
     now: Voices,
     inside: f64,
@@ -54,11 +55,13 @@ fn lowpass(x: f64, s: &mut f64, g: f64) -> f64 {
     y
 }
 
-/// White noise of unit variance: sample n of a key.
-fn white(key: u32, n: u64) -> f64 {
-    let h = noise::xxh32(key, &[n as u32, (n >> 32) as u32]);
-    // Uniform on (-1, 1), variance 1/3.
-    ((h as f64 + 0.5) / 4_294_967_296.0 * 2.0 - 1.0) * 3f64.sqrt()
+/// White noise of unit variance from a hash of the noise key and the sample.
+/// Two bands share a hash, each taking half its bits: sample n of the
+/// pair `i / 2`'s key, its high half for even `i` and its low for odd.
+fn white(hash: u32, i: usize) -> f64 {
+    let bits = if i % 2 == 0 { hash >> 16 } else { hash & 0xffff };
+    // Uniform on (-1, 1), variance 1/3, in steps of 2^-15 (-96 dB).
+    ((bits as f64 + 0.5) / 65_536.0 * 2.0 - 1.0) * 3f64.sqrt()
 }
 
 /// The variance of unit white noise after a band's filters: the
@@ -83,6 +86,7 @@ impl Synth {
             sample: 0,
             phase: 0.0,
             whine_phase: 0.0,
+            firing_phase: 0.0,
             now: Voices::default(),
             inside: 0.0,
             bands: [[0.0; 2]; BANDS],
@@ -108,6 +112,10 @@ impl Synth {
             *inside = Tone { cos: inside.cos * w, sin: inside.sin * w };
         }
         aim.whine *= alias(target.whine_frequency, rate);
+        for (i, tone) in aim.exhaust.iter_mut().enumerate() {
+            let w = alias((i + 1) as f64 * target.firing, rate);
+            *tone = Tone { cos: tone.cos * w, sin: tone.sin * w };
+        }
         let inside = if target.cabin > 0.0 { 1.0 } else { 0.0 };
         // The canopy's corner is held where it was when the listener steps
         // out, so that the fade out of the cabin is a fade.
@@ -141,6 +149,8 @@ impl Synth {
             if b.high > 0.0 { 1.0 / band_variance(b, rate).sqrt() } else { 0.0 }
         });
         let cabin_gain = gain(self.now.cabin.max(1.0), rate);
+        let audible = |t: &Tone| t.cos.abs() + t.sin.abs() > 1e-9;
+        let firing = aim.exhaust.iter().any(audible) || self.now.exhaust.iter().any(audible);
 
         for o in out.iter_mut() {
             let now = &mut self.now;
@@ -170,14 +180,35 @@ impl Synth {
             self.whine_phase = (self.whine_phase + now.whine_frequency / rate).fract();
             p += now.whine * (std::f64::consts::TAU * self.whine_phase).sin();
 
+            // A piston engine's exhaust, at its firing frequency (nothing
+            // to do for an engine without, nor once it has died away).
+            if firing {
+                now.firing += k * (aim.firing - now.firing);
+                self.firing_phase = (self.firing_phase + now.firing / rate).fract();
+                let (f1, g1) = (std::f64::consts::TAU * self.firing_phase).sin_cos();
+                let (mut fc, mut fs) = (1.0, 0.0);
+                for (tone, aim) in now.exhaust.iter_mut().zip(&aim.exhaust) {
+                    (fc, fs) = (fc * g1 - fs * f1, fs * g1 + fc * f1);
+                    tone.cos += k * (aim.cos - tone.cos);
+                    tone.sin += k * (aim.sin - tone.sin);
+                    p += tone.cos * fc + tone.sin * fs;
+                }
+            }
+
             let mut wall = 0.0;
+            let mut hashes = [0u32; BANDS.div_ceil(2)];
+            for (pair, h) in hashes.iter_mut().enumerate() {
+                if norms[2 * pair] != 0.0 || norms.get(2 * pair + 1).is_some_and(|n| *n != 0.0) {
+                    *h = noise::xxh32(self.keys[pair], &[self.sample as u32, (self.sample >> 32) as u32]);
+                }
+            }
             for i in 0..BANDS {
                 let band = &mut now.bands[i];
                 band.rms += k * (aim.bands[i].rms - band.rms);
                 if norms[i] == 0.0 {
                     continue;
                 }
-                let x = white(self.keys[i], self.sample);
+                let x = white(hashes[i / 2], i);
                 let state = &mut self.bands[i];
                 let high_passed = if band.low > 0.0 { x - lowpass(x, &mut state[0], lows[i]) } else { x };
                 let y = band.rms * norms[i] * lowpass(high_passed, &mut state[1], highs[i]);

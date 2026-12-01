@@ -546,3 +546,15 @@ blades = 24                     # estimated
 rpm = 37468.0
 idle_speed = 0.55               # at ground idle; estimated (a PT6's ground idle is near 52 to 60 % Ng)
 level = 3.5                     # Pa rms at 1 m at 100 %, about 105 dB; estimated
+
+# The PT6A-68B's exhaust (sound/src/exhaust.rs): two stacks either side
+# of the cowling behind the propeller. Its cycle is not published; the
+# figures are estimates typical of PT6A engines of this power.
+[sound.exhaust]
+position = [-1.0, 0.0, 0.0]     # m from the hub, the stacks' mean; estimated from the drawing
+[sound.exhaust.turbine]
+mass_flow = 4.2                 # kg/s at 100 % Ng; estimated
+pressure_ratio = 10.0           # estimated
+temperature_rise = 650.0        # K, T4 - T3 at the rating; estimated
+jet_temperature = 900.0         # K; estimated
+nozzle_area = 0.045             # m^2, both stacks: 4.2 kg/s at 900 K leaving at 241 m/s, the rated jet thrust's 1014 N over it

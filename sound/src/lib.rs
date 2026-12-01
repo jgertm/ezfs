@@ -9,6 +9,7 @@
 
 pub mod bessel;
 pub mod spectrum;
+pub mod exhaust;
 pub mod model;
 pub mod near;
 pub mod synth;
@@ -20,7 +21,7 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = 47;
+pub const AIRCRAFT_WORDS: usize = 65;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
 pub const INPUT_WORDS: usize = 25;
@@ -50,6 +51,18 @@ impl Aircraft {
         }
         w[45] = self.cabin.transfer;
         w[46] = self.cabin.wall;
+        if let Some(e) = &self.exhaust {
+            w[47] = 1.0;
+            w[48..51].copy_from_slice(&e.position);
+            if let Some(t) = &e.turbine {
+                w[51] = 1.0;
+                w[52..58].copy_from_slice(&[t.mass_flow, t.pressure_ratio, t.temperature_rise, t.jet_temperature, t.nozzle_area, t.jet_thrust]);
+            }
+            if let Some(p) = &e.piston {
+                w[58] = 1.0;
+                w[59..65].copy_from_slice(&[p.cylinders as f64, p.displacement, p.rated_power, p.exhaust_temperature, p.pulse, p.muffler]);
+            }
+        }
         w
     }
 
@@ -74,6 +87,25 @@ impl Aircraft {
             propeller,
             compressor,
             airframe: Airframe { wing_area: w[34], wing_span: w[35], wing: [w[36], w[37], w[38]] },
+            exhaust: (w[47] != 0.0).then(|| exhaust::Exhaust {
+                position: [w[48], w[49], w[50]],
+                turbine: (w[51] != 0.0).then(|| exhaust::Turbine {
+                    mass_flow: w[52],
+                    pressure_ratio: w[53],
+                    temperature_rise: w[54],
+                    jet_temperature: w[55],
+                    nozzle_area: w[56],
+                    jet_thrust: w[57],
+                }),
+                piston: (w[58] != 0.0).then(|| exhaust::Piston {
+                    cylinders: w[59] as u32,
+                    displacement: w[60],
+                    rated_power: w[61],
+                    exhaust_temperature: w[62],
+                    pulse: w[63],
+                    muffler: w[64],
+                }),
+            }),
             cabin: Cabin { surface_density: w[39], run: w[40], area: w[41], transfer: w[45], wall: w[46] },
         }
     }

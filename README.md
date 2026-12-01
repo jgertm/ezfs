@@ -3101,7 +3101,10 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
-- **Sound** (Sound). The cockpit's drone and broadband are sized by two
+- **Sound** (Sound). The exhaust's figures for the PT6A and the whole of
+  the piston exhaust's model are estimates; core noise's spectrum is
+  the method's 400 Hz peak for every engine, and the jet's peak Strouhal
+  number (0.2) is an estimate. The cockpit's drone and broadband are sized by two
   fitted transfers, not by a model of the structure, the canopy's
   panels or the slipstream striking the windscreen; its drone has its
   fundamental and little of its harmonics, because the cowling's patch
@@ -4472,6 +4475,26 @@ turned into samples, with a stated full scale and a limiter.
   slipstream's tip vortices on the windscreen are the likely rest).
   Outside, the same patch radiates as a compact dipole (an estimate),
   which the chase camera barely hears.
+- **The exhaust** (`sound/src/exhaust.rs`). A turbine's: its core
+  noise, the combustor's rumble, by the interim method of NASA TM
+  X-71627 (Motsinger's equation, its directivity loudest 120 to 180
+  degrees from the inlet, its spectrum peaking at 400 Hz), and its jet
+  mixing noise by Stone's method (NASA TM-79155, eqs. 5 to 7, with the
+  flight's effect on the jet's velocity), the jet's velocity from the
+  flight model's jet thrust. The PT6A's cycle (mass flow, pressure
+  ratio, temperatures, nozzle area) is not published; its figures in
+  `[sound.exhaust]` are estimates. Behind the aircraft, where the chase
+  camera is, it adds 4 to 7 dB at high power: it is what that view hears
+  besides the propeller's broadband. A piston engine's: tones at its
+  firing frequency (half its cylinders times its revolutions a second)
+  and harmonics, each blowdown a pulse of exhaust radiating as a simple
+  source, through a muffler; the pulse's size and length and the
+  muffler's loss are estimates, no published method having been had.
+  Checks: the PC-12/47E's certificated take-off level, 77.0 dB(A),
+  comes out at 78.2 with its engine's exhaust and whine (74.8 without),
+  the PT6A-67P taken as the PC-21's PT6A-68B; the 172S's, 78.2 dB(A)
+  (UK CAA noise data sheet UK.TC.A.00061), at 79.8, its exhaust adding
+  nothing that A-weighting keeps.
 - **The gas generator's whine**: the first compressor rotor's
   blade-passing tone, at its blades times the gas generator's speed.
   The engine model has no gas generator speed: the sound takes it from
@@ -4531,7 +4554,8 @@ refused (no AudioWorklet, a failure), the page flies as before and
 web/sound.js's `state()` says why. Chrome, Firefox (76 on) and Safari
 (14.1 on) have AudioWorklet; headless Chrome runs it without a device.
 
-**Cost.** Working out the voices takes about 0.5 ms natively (two
+**Cost.** The noise bands share their hashes, two to a hash, sixteen
+bits each. Working out the voices takes about 0.5 ms natively (two
 evaluations of the near field, at the listener and at the cowling, most
 of it); rendering, 7 ms a second of audio (`what_the_voices_cost`). In
 Chrome's wasm on the GPU worker the whole takes 41 ms of the audio

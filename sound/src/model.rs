@@ -157,6 +157,7 @@ pub struct Aircraft {
     pub compressor: Option<Compressor>,
     pub airframe: Airframe,
     pub cabin: Cabin,
+    pub exhaust: Option<crate::exhaust::Exhaust>,
 }
 
 /// The state heard, at an instant: the simulation's, in body axes
@@ -220,7 +221,9 @@ pub struct Band {
 pub const VORTEX: usize = 0;
 pub const WING: usize = 1;
 pub const WALL: usize = 2;
-pub const BANDS: usize = 3;
+pub const CORE: usize = 3;
+pub const JET: usize = 4;
+pub const BANDS: usize = 5;
 
 /// What the synthesiser makes, at an instant.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -234,6 +237,10 @@ pub struct Voices {
     pub bands: [Band; BANDS],
     /// The canopy's low-pass corner, Hz, for a listener inside; 0 outside.
     pub cabin: f64,
+    /// A piston engine's firing frequency as heard, Hz, and its harmonics
+    /// from the exhaust, Pa.
+    pub firing: f64,
+    pub exhaust: [Tone; crate::exhaust::FIRING_HARMONICS],
     /// For a listener inside, the propeller's harmonics carried in by the
     /// structure (`Cabin::transfer`): heard as they are, not through the
     /// canopy.
@@ -456,6 +463,15 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         // speed): pressure as the speed to the 2.5. Spherical spreading
         // from the hub.
         v.whine = std::f64::consts::SQRT_2 * comp.level * n.powf(2.5) / g.distance.max(1.0);
+    }
+
+    if let Some(e) = &ac.exhaust {
+        let speed = ac.compressor.map_or(0.0, |c| c.speed(s.core.clamp(0.0, 1.5)));
+        let x = crate::exhaust::heard(e, s, speed, heard);
+        v.bands[CORE] = x.core;
+        v.bands[JET] = x.jet;
+        v.firing = x.firing;
+        v.exhaust = x.tones;
     }
 
     if s.inside {

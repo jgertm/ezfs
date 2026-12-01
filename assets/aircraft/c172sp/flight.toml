@@ -726,8 +726,6 @@ checks = [
 # ---------------------------------------------------------------------------
 # Sound (sound/src/model.rs, session/src/sound.rs). What the propeller's
 # and the airframe's sound needs that the flight model has no use for.
-# The piston engine's own sound (its exhaust's firing pulses) is not
-# synthesised yet: README, World.
 [sound]
 thickness = [0.14, 0.06]        # the blades' thickness over chord at the root station and the tip; estimated for a forged aluminium blade
 canopy_density = 6.0            # kg/m^2: the cabin's skin, windscreen and windows taken together; estimated
@@ -735,3 +733,15 @@ canopy_run = 1.8                # m from the spinner to the windscreen; estimate
 canopy_area = 4.0               # m^2: the windscreen, doors, windows and roof over the cabin; estimated
 structure_transfer = 1.248       # sound::Cabin::transfer: the PC-21's fitted value, taken for want of published levels for the 172S's cabin
 wall_transfer = 0.545            # sound::Cabin::wall: likewise the PC-21's
+
+# The IO-360-L2A's exhaust (sound/src/exhaust.rs): through a muffler
+# under the cowling, out on the right. Estimated, for want of a method
+# that could be had.
+[sound.exhaust]
+position = [-1.2, 0.3, 0.6]     # m from the hub; estimated
+[sound.exhaust.piston]
+cylinders = 4
+displacement = 0.005916         # m^3: the IO-360's 361 in^3
+exhaust_temperature = 1000.0    # K at the pipe; estimated
+pulse = 0.3                     # the blowdown's share of the time between firings; estimated
+muffler = 15.0                  # dB; estimated
