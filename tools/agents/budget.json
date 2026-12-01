@@ -8,6 +8,11 @@
       "why": "0.9 billion occlusion rays at 1 microsecond each over 6,061 decks, on every core; no exact shortcut found (2026-11-28)."
     },
     {
+      "match": "^Drawing //gallery:hybrid_tested_",
+      "seconds": 90,
+      "why": "Five scenes at the user's canvas in one page, for //gallery:hybrid_test: 68 to 74 s alone (2026-12-01). Split up, the pages at 3024 by 1724 hold 1.6 to 1.8 GiB of the GPU each, more than the worker's 1.25 GiB slot: ten of them beside the gallery's batches filled the rented card."
+    },
+    {
       "match": "^Drawing //gallery:gallery_drawn",
       "seconds": 90,
       "why": "Eight scenes in one page on the GPU worker: a page load of 8 s, then 1 to 5 s a scene, twice that with twelve actions at once."

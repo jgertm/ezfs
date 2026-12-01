@@ -221,11 +221,17 @@ pub fn near_table(weights: &[f64; LEVELS]) -> [f32; NEAR_ENTRIES] {
 /// chase camera (lights.wgsl's `GLARE_EYE`).
 pub const EYE: f64 = 20.0;
 
-/// The faintest glare drawn, exposed: a 4096th of the exposure's white.
+/// The faintest glare drawn, exposed: a 2048th of the exposure's white.
 /// Where every light's glare at `NEAR_FADE` pixels, where only the levels
-/// draw it, would be fainter, the levels' passes are not run: under a
-/// tenth of a level of the display through the tone curve's toe.
-pub const FAINTEST: f64 = 1.0 / 4096.0;
+/// draw it, would be fainter, the levels' passes are not run: under half
+/// a level of an 8-bit display over black, which the display rounds away.
+/// Through the tone curve's toe (tonemap.wgsl: slope 0.3104 below 0.06)
+/// and the sRGB encoding's linear part (12.92), half a level is 1/2045.5
+/// exposed. It was a 4096th until 2026-12-01, a quarter of a level, which
+/// ran the passes for Palo Alto's runway 13 PAPI by day from 713 m up its
+/// approach (2.6 ms a frame on the user's Mac) for a veil no display
+/// shows.
+pub const FAINTEST: f64 = 1.0 / 2048.0;
 
 /// Above how many degrees of the sun every light is in its day mode: the
 /// controls switch from day to twilight where the light on a surface

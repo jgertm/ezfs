@@ -1097,7 +1097,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // over the faintest glare drawn it is.
         let glare = stats.glare_light.map_or_else(
             || "none".to_string(),
-            |(at, ratio)| format!("{:.1} m at {:.1},{:.1},{:.1}, {:.0} times the faintest", at.length(), at.x, at.y, at.z, ratio),
+            |(at, ratio)| format!("{:.1} m at {:.1},{:.1},{:.1}, {:.2} times the faintest", at.length(), at.x, at.y, at.z, ratio),
         );
         if app.window.document().and_then(|d| d.body()).and_then(|b| b.get_attribute("data-glare")).as_deref() != Some(glare.as_str()) {
             set_body(&app.window, "data-glare", Some(&glare));
