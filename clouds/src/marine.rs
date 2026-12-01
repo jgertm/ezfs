@@ -292,7 +292,7 @@ mod tests {
         // still fills the current's top 150 m. On the slope beyond the
         // ridge, where it meets the ground at the floor of the gap, all
         // of the deck is there.
-        let setup = MarineSetup { marine: Marine::SUMMER, rise: 0.0, scales: scales(Kind::Stratocumulus), shape: [crate::field::ShapeEpoch { weight: 0.5, column: [0.0; 3] }; 2], detail: [0.0; 3] };
+        let setup = MarineSetup { marine: Marine::SUMMER, rise: 0.0, scales: scales(Kind::Stratocumulus), shape: [crate::field::ShapeEpoch { weight: 0.5, column: [0.0; 3], billow: [0.0; 3], detail: [0.0; 3], carry: crate::field::Carry { carry: glam::DVec3::ZERO, up: glam::DVec3::Z, radius: 6.4e6, spin: glam::DVec3::ZERO } }; 2] };
         let sample = |p: [f32; 3]| MarineSample { spill: p[0] as f64, ground: p[1] as f64, distance: p[2] as f64, reach: 1.0 };
         let (base, top) = marine_deck(&setup, sample(valley), 0.0).unwrap();
         assert!((base - 127.0).abs() < 1e-9 && (top - 277.0).abs() < 1e-9, "{base} {top}");

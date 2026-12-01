@@ -396,6 +396,15 @@ HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisc
 gallery(
     name = "gallery",
     hybrid_tested = HYBRID_TESTED,
+    # The cumulus in motion against the truth: marched by brute force,
+    # one turn's rays alone (`cloud-truth`, `cloud-history`, app/src/start.rs).
+    clip_steps = {
+        "south-bay-cumulus": {"truth": "cloud-truth=on&cloud-history=off"},
+    },
+    # The cumulus still, against the truth.
+    picture_steps = {
+        "south-bay-cumulus": {"truth": "cloud-truth=on"},
+    },
     # The scenes drawn at the user's canvas, 3024 by 1724 (`scene(native
     # = True)`): what the passes write grows with the pixels, 181 bytes a
     # pixel as the gallery's budget has it; and the memory with the

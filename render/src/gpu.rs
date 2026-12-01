@@ -212,6 +212,13 @@ pub struct Tuning {
     /// resolve; without the weather map made again. To split what the
     /// clouds cost a GPU.
     pub cloud_half_steps: bool,
+    /// The clouds' resolve without what it kept from the frames before
+    /// (each frame's rays a block apart, spread): one turn's rays alone,
+    /// what the truth in motion is drawn with.
+    pub no_cloud_history: bool,
+    /// The clouds marched by brute force, in fine steps everywhere at
+    /// full detail: the truth the march is held to.
+    pub cloud_truth: bool,
     pub cloud_march_divisor: u32,
     pub no_cloud_resolve: bool,
     pub no_cloud_weather: bool,
@@ -339,6 +346,8 @@ impl Default for Tuning {
             coverage: true,
             samples: SAMPLES,
             cloud_half_steps: false,
+            no_cloud_history: false,
+            cloud_truth: false,
             cloud_march_divisor: 4,
             no_cloud_resolve: false,
             no_cloud_weather: false,
@@ -435,6 +444,9 @@ impl Tuning {
             | self.wave_bands.min(7) << 21
             | [self.no_land_points, self.no_pools, self.no_windows].iter().enumerate().map(|(n, &on)| u32::from(on) << (18 + n)).sum::<u32>()
             | u32::from(self.cloud_half_steps) << 24
+            | u32::from(self.no_cloud_history) << 25
+            | u32::from(self.cloud_truth) << 27
+
     }
 
     /// Whether `draw` is left out.

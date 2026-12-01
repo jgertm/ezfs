@@ -82,6 +82,11 @@ const CLOUD_HIDDEN_STEP = 2.0;
 // How many times the part of the ray before the first sample in a
 // cloud is halved to find the cloud's surface.
 const CLOUD_SURFACE_HALVINGS = 3u;
+// The brute-force march, the truth the march is held to (`cloud-truth`):
+// steps of this many m everywhere, every sample at full detail, and as
+// many as it takes.
+const CLOUD_TRUTH_STEP = 8.0;
+const CLOUD_TRUTH_STEPS = 16384u;
 // How deep a sample's powder reaches, m.
 const POWDER_DEPTH = 40.0;
 
@@ -400,6 +405,11 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     var steps = 0.0;
     var light_steps = 0.0;
     var budget = select(CLOUD_STEPS, CLOUD_STEPS / 2u, tuned(TUNED_CLOUD_HALF_STEPS));
+    let truth = tuned(TUNED_CLOUD_TRUTH);
+    let search = !truth;
+    if truth {
+        budget = CLOUD_TRUTH_STEPS;
+    }
     var lit = Lit(vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, -1e9, -1e9);
     for (var i = 0u; i < merged && budget > 0u && through > 0.0; i++) {
         let b = list[i].b;
@@ -416,7 +426,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         // is made again in short ones from the last sample that found
         // none, so that the surface of a cloud is found to a short step
         // and not sliced at a long one.
-        var fine = false;
+        var fine = truth;
         var near = false;
         var empty = 0u;
         var previous = 0.0;
@@ -450,6 +460,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                 // place matters little (Schneider and Vos 2015).
                 let hidden_step = 1.0 + CLOUD_HIDDEN_STEP * (1.0 - through);
                 dt = min(select(select(CLOUD_COARSE, CLOUD_NEAR_STEP, near) * short, short * hidden_step, fine), b - t);
+                if truth {
+                    dt = min(CLOUD_TRUTH_STEP, b - t);
+                }
                 tm = t + 0.5 * dt;
                 // The detail, 3 to 30 m, eats in only where a step is
                 // short enough to see it.
@@ -524,7 +537,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                     continue;
                 }
                 empty = 0u;
-                if previous <= 0.0 {
+                if previous <= 0.0 && search {
                     // Into cloud: its surface first, between this sample
                     // and the last that found none.
                     halving = 1u;

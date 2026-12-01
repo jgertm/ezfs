@@ -473,7 +473,7 @@ _index = rule(
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
-def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = []):
+def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = [], clip_steps = {}, picture_steps = {}):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -664,6 +664,32 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             height = NATIVE_HEIGHT,
             tags = ["manual"],
         )
+    # Pictures of scenes with a setting, the still as the gallery has it:
+    # `picture_steps` maps a scene to {name: setting}, each drawn as
+    # `:steps_<scene>_<name>` (`steps/<scene>.<name>.png`). `manual`.
+    for s in scenes:
+        for step, setting in picture_steps.get(s.name, {}).items():
+            _picture(
+                name = "steps_%s_%s" % (s.name, step),
+                queries = [_query(s).replace("&overdraw", "") + "&" + setting],
+                pngs = ["steps/%s.%s.png" % (s.name, step)],
+                counts = ["steps/%s.%s.counts.json" % (s.name, step)],
+                width = WIDTH,
+                height = HEIGHT,
+                tags = ["manual"],
+            )
+    # Clips of scenes with a setting, to find what moves in them:
+    # `clip_steps` maps a scene to {name: setting}, each filmed as
+    # `:<scene>.clip<name>`. `manual`.
+    for s in scenes:
+        for step, setting in clip_steps.get(s.name, {}).items():
+            _clip(
+                name = s.name + ".clip" + step,
+                scene = s.name,
+                stem = ".clip" + step,
+                query = _clip_query(s) + "&" + setting,
+                tags = ["manual"],
+            )
     for s in compared:
         for samples in ["1", "hybrid", "hybridsolid"]:
             _clip(

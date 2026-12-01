@@ -283,6 +283,10 @@ const TUNED_NO_POOLS = 19u;
 const TUNED_NO_WINDOWS = 20u;
 // The clouds' march with half its samples a ray (`render::Tuning`).
 const TUNED_CLOUD_HALF_STEPS = 24u;
+// The clouds' resolve without what it kept (`render::Tuning`).
+const TUNED_NO_CLOUD_HISTORY = 25u;
+// The clouds marched by brute force: the truth.
+const TUNED_CLOUD_TRUTH = 27u;
 
 // Whether this is the day's variant of a scene's shader (`DAY`,
 // `render::gpu::DAY_DRAWS`): drawn only when the sky everywhere in

@@ -33,10 +33,18 @@ struct CloudLayer {
     // from 0 to 128; w of the first: how much the detail erodes.
     column0: vec4f,
     column1: vec4f,
-    // Where the camera is in the shapes for the billows, and in the
-    // detail, texels.
-    billow: vec4f,
-    detail: vec4f,
+    // Where the camera is in the shapes for each epoch's billows, and
+    // in its detail, texels.
+    billow0: vec4f,
+    billow1: vec4f,
+    detail0: vec4f,
+    detail1: vec4f,
+    // How far each epoch's wind has carried the shapes and the map,
+    // ECEF axes, m (`field::Carry`).
+    carry0: vec4f,
+    carry1: vec4f,
+    map_carry0: vec4f,
+    map_carry1: vec4f,
     // The map's two epochs: their weights, then their keys.
     map_weights: vec4f,
     map_keys: vec4u,
@@ -60,9 +68,14 @@ struct Clouds {
     marine: vec4f,
     // x: how much of the sun reaches the aircraft through the clouds,
     // which the CPU marches once a frame (`clouds::report`); y: the
-    // billows' mean, z the shapes' red's (`field::ShapeStats`); w:
-    // unused.
+    // billows' mean, z the shapes' red's, w the detail's
+    // (`field::ShapeStats`).
     aircraft: vec4f,
+    // Up at the camera, and w one over its distance from the earth's
+    // centre, per m; east there times the tangent of its latitude over
+    // that distance (`field::Carry`).
+    earth: vec4f,
+    spin: vec4f,
     // The weather map's grid (`field::WeatherGrid`): its origin from the
     // camera, and its axes; w of the first, the size of a texel, m; of
     // the second, texels along a side.
@@ -277,12 +290,33 @@ fn cloud_water_extinction(kind: f32, above: f32) -> f32 {
     return CLOUD_EXTINCTION_PER_WATER * min(CLOUD_WATER_GRADIENT * max(above, 0.0), CLOUD_MAX_WATER);
 }
 
+// How the camera's north, east and down turn going `p` from it, a
+// rotation vector, rad (`field::Carry::turn`): the vertical tilts as
+// the earth curves, and north turns about it going east.
+fn cloud_bend(p: vec3f) -> vec3f {
+    return cross(clouds.earth.xyz, p) * clouds.earth.w + clouds.earth.xyz * dot(clouds.spin.xyz, p);
+}
+
+// `p` less how much further the place's own wind has carried it than
+// the camera's, for an epoch carried `carry` (`field::Carry::drifted`),
+// with `turn` the place's `cloud_bend`: so that the field is the
+// place's whoever looks.
+fn cloud_drifted(p: vec3f, turn: vec3f, carry: vec3f) -> vec3f {
+    return p - cross(turn, carry);
+}
+
+// Up at the place `p` from the camera (`field::Setup::up_at`).
+fn cloud_up_at(p: vec3f) -> vec3f {
+    let up = clouds.earth.xyz;
+    return normalize(up + (p - up * dot(up, p)) * clouds.earth.w);
+}
+
 // The map of cover of a layer at `p`: two epochs of two octaves of
 // value noise (`field::map_value`).
 fn cloud_map(l: CloudLayer, p: vec3f) -> f32 {
-    let o = p / l.scales.w;
-    let a0 = noise_at3(l.map_cell0.xyz, l.map_frac0.xyz, o);
-    let a1 = noise_at3(l.map_cell1.xyz, l.map_frac1.xyz, o);
+    let t = cloud_bend(p);
+    let a0 = noise_at3(l.map_cell0.xyz, l.map_frac0.xyz, cloud_drifted(p, t, l.map_carry0.xyz) / l.scales.w);
+    let a1 = noise_at3(l.map_cell1.xyz, l.map_frac1.xyz, cloud_drifted(p, t, l.map_carry1.xyz) / l.scales.w);
     let m = vec2f(
         noise_fractal_value3(l.map_keys.x, a0.cell, a0.frac, 2u, 0.5),
         noise_fractal_value3(l.map_keys.y, a1.cell, a1.frac, 2u, 0.5),
@@ -394,28 +428,41 @@ const CLOUD_SPLINE_MARGIN = 0.01;
 // (`field::column_at`): by the spline where `fine`, which is what the
 // eye sees; linearly for the light and the shadows.
 fn cloud_column(l: CloudLayer, p: vec3f, fine: bool) -> f32 {
+    let t = cloud_bend(p);
+    let p0 = l.column0.xyz + cloud_drifted(p, t, l.carry0.xyz) / l.scales.x;
+    let p1 = l.column1.xyz + cloud_drifted(p, t, l.carry1.xyz) / l.scales.x;
     var a = 0.0;
     var b = 0.0;
     if fine {
-        a = cloud_spline_at(l.column0.xyz + p / l.scales.x, 0.0).r;
-        b = cloud_spline_at(l.column1.xyz + p / l.scales.x, 0.0).r;
+        a = cloud_spline_at(p0, 0.0).r;
+        b = cloud_spline_at(p1, 0.0).r;
     } else {
-        a = cloud_low_at(l.column0.xyz + p / l.scales.x, 0.0).r;
-        b = cloud_low_at(l.column1.xyz + p / l.scales.x, 0.0).r;
+        a = cloud_low_at(p0, 0.0).r;
+        b = cloud_low_at(p1, 0.0).r;
     }
-    let mean = clouds.aircraft.z;
+    return cloud_blend_about(l, vec2f(a, b), clouds.aircraft.z);
+}
+
+// Two epochs' values mixed about their mean (`field::blend_about`).
+fn cloud_blend_about(l: CloudLayer, values: vec2f, mean: f32) -> f32 {
     let norm = max(length(l.optics.yz), 1e-6);
-    return mean + dot(l.optics.yz, vec2f(a, b) - mean) / norm;
+    return mean + dot(l.optics.yz, values - mean) / norm;
 }
 
 // The billows at `p` (`field::billow_at`).
 fn cloud_billow_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
-    return cloud_billows(cloud_smooth_at(l.billow.xyz + p / l.scales.y, lod).gba);
+    let t = cloud_bend(p);
+    let a = cloud_billows(cloud_smooth_at(l.billow0.xyz + cloud_drifted(p, t, l.carry0.xyz) / l.scales.y, lod).gba);
+    let b = cloud_billows(cloud_smooth_at(l.billow1.xyz + cloud_drifted(p, t, l.carry1.xyz) / l.scales.y, lod).gba);
+    return cloud_blend_about(l, vec2f(a, b), clouds.aircraft.y);
 }
 
 // The detail at `p` (`field::detail_at`).
 fn cloud_detail_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
-    return cloud_billows(cloud_high_at(l.detail.xyz + p / l.scales.z, lod).rgb);
+    let t = cloud_bend(p);
+    let a = cloud_billows(cloud_high_at(l.detail0.xyz + cloud_drifted(p, t, l.carry0.xyz) / l.scales.z, lod).rgb);
+    let b = cloud_billows(cloud_high_at(l.detail1.xyz + cloud_drifted(p, t, l.carry1.xyz) / l.scales.z, lod).rgb);
+    return cloud_blend_about(l, vec2f(a, b), clouds.aircraft.w);
 }
 
 // How much of a layer's full extinction there is where its column has
@@ -432,7 +479,7 @@ fn cloud_layer_density(l: CloudLayer, column: f32, billow: f32, y: f32, cover: f
 // `footprint` m across, which reads the noise as finely as `read` m:
 // the crate's field, without the erosion. x, and y the way up the
 // layer. The column through the place is read at the layer's base
-// straight below it, along the camera's up.
+// straight below it, along the place's own up.
 //
 // The march towards the light reads the noise finely however wide its
 // cone, and has the cone's width only in how soft the edges are: read
@@ -452,7 +499,7 @@ fn cloud_layer_near(i: u32, p: vec3f, z: f32, cover: f32, footprint: f32, read: 
     if y < 0.0 || y > 1.0 || cover <= 0.0 {
         return vec3f(0.0, y, -1.0);
     }
-    let below = p - frame.up.xyz * (z - l.heights.x);
+    let below = p - cloud_up_at(p) * (z - l.heights.x);
     // None for a sheet that covers the sky (`field::sheet`).
     let full_sheet = l.heights.w != KIND_CUMULUS && cover >= 1.0;
     var column = 0.0;

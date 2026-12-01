@@ -220,7 +220,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     if mine {
         fresh = marched_ray(textureLoad(marched, block, 0));
     }
-    if clouds.count.w == 0u {
+    if clouds.count.w == 0u || tuned(TUNED_NO_CLOUD_HISTORY) {
         return pack(fresh);
     }
     // Where the frame before saw what this pixel sees: at the clouds'

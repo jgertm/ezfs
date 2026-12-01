@@ -127,13 +127,63 @@ pub fn kind_index(kind: Kind) -> u32 {
     }
 }
 
-/// One of the two epochs of a layer's columns, as the camera sees it:
-/// its weight, and where the camera is in the shapes' texture for that
-/// epoch, texels from 0 to `LOW`.
+/// How far an epoch's wind has carried the field since the epoch's
+/// instant, and where the camera is on the earth, for the field to be a
+/// function of the place alone. The wind's direction is the camera's
+/// north, east and down; at a place `offset` from the camera those turn,
+/// to first order, by `up × offset / radius` (the vertical tilts as the
+/// earth curves) and by `up (east · offset) tan(latitude) / radius` (the
+/// meridians converge: north turns about the vertical going east), and
+/// the field there is carried along the place's own wind: `drifted`
+/// takes that turn off. Without it the
+/// field moved as the camera did: carried for years from a fixed instant
+/// in the camera's frame, 9 m of travel swung it by hundreds of metres
+/// (south-bay-cumulus, 2026-12-01). An epoch's carry is at most its
+/// period's: what is left at 30 km is a tenth of a metre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carry {
+    /// The wind times the seconds since the epoch's instant, ECEF, m.
+    pub carry: DVec3,
+    /// Up at the camera, and its distance from the earth's centre, m;
+    /// east at the camera times the tangent of its latitude over that
+    /// distance, per m.
+    pub up: DVec3,
+    pub radius: f64,
+    pub spin: DVec3,
+}
+
+impl Carry {
+    pub fn at(carry: DVec3, camera: DVec3) -> Carry {
+        let g = geodesy::from_ecef(camera);
+        let frame = geodesy::ned_frame(g.lat, g.lon);
+        let radius = camera.length();
+        Carry { carry, up: frame * DVec3::NEG_Z, radius, spin: frame * DVec3::Y * (g.lat.tan() / radius) }
+    }
+
+    /// How the camera's north, east and down turn going `offset` from
+    /// it: a rotation vector, rad.
+    pub fn turn(&self, offset: DVec3) -> DVec3 {
+        self.up.cross(offset) / self.radius + self.up * self.spin.dot(offset)
+    }
+
+    /// `offset` from the camera, less how much further the place's own
+    /// wind has carried it than the camera's.
+    pub fn drifted(&self, offset: DVec3) -> DVec3 {
+        offset - self.turn(offset).cross(self.carry)
+    }
+}
+
+/// One of the two epochs of a layer's shapes, as the camera sees it:
+/// its weight; where the camera is in the shapes' texture for the
+/// columns, the billows and the detail in that epoch, texels; and how
+/// far the epoch's wind has carried them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeEpoch {
     pub weight: f64,
     pub column: [f64; 3],
+    pub billow: [f64; 3],
+    pub detail: [f64; 3],
+    pub carry: Carry,
 }
 
 /// One of the two epochs of a layer's map: its weight, its key, and the
@@ -143,6 +193,7 @@ pub struct MapEpoch {
     pub weight: f64,
     pub key: u32,
     pub at: Point<3>,
+    pub carry: Carry,
 }
 
 /// A layer as the camera sees it at a time.
@@ -151,10 +202,6 @@ pub struct LayerSetup {
     pub layer: Layer,
     pub scales: Scales,
     pub shape: [ShapeEpoch; 2],
-    /// Where the camera is in the shapes' texture as the billows read it,
-    /// and in the detail's, texels.
-    pub billow: [f64; 3],
-    pub detail: [f64; 3],
     pub map: [MapEpoch; 2],
 }
 
@@ -168,7 +215,6 @@ pub struct MarineSetup {
     /// Its shapes, as a layer of stratocumulus's.
     pub scales: Scales,
     pub shape: [ShapeEpoch; 2],
-    pub detail: [f64; 3],
 }
 
 /// Texels along a side of the weather map.
@@ -236,6 +282,8 @@ pub struct ShapeStats {
     pub billow_mean: f32,
     /// The red's mean, which two epochs' columns are mixed about.
     pub red_mean: f32,
+    /// The detail's mean, which two epochs' detail is mixed about.
+    pub detail_mean: f32,
 }
 
 impl ShapeStats {
@@ -255,7 +303,9 @@ impl ShapeStats {
         let n = t.low.len() as f64;
         let mean: f64 = t.low.iter().map(|x| billows([x[1] as f64 / 255.0, x[2] as f64 / 255.0, x[3] as f64 / 255.0])).sum::<f64>() / n;
         let red: f64 = t.low.iter().map(|x| x[0] as f64 / 255.0).sum::<f64>() / n;
-        ShapeStats { quantiles, billow_mean: mean as f32, red_mean: red as f32 }
+        let m = t.high.len() as f64;
+        let detail: f64 = t.high.iter().map(|x| billows([x[0] as f64 / 255.0, x[1] as f64 / 255.0, x[2] as f64 / 255.0])).sum::<f64>() / m;
+        ShapeStats { quantiles, billow_mean: mean as f32, red_mean: red as f32, detail_mean: detail as f32 }
     }
 }
 
@@ -304,28 +354,34 @@ fn in_texture(carried: DVec3, texel: f64, origin: [f64; 3], size: u32) -> [f64; 
     [wrap(c.x + origin[0], n), wrap(c.y + origin[1], n), wrap(c.z + origin[2], n)]
 }
 
-/// The two epochs of a layer's columns: the layer's slot keeps layers
-/// from seeing the same clouds.
+/// The two epochs of a layer's shapes: the layer's slot keeps layers
+/// from seeing the same clouds. Each epoch's columns, billows and detail
+/// are carried by the wind from the epoch's own instant, at most a
+/// period: the two are mixed as the clouds change over it.
 fn shape_epochs(slot: u32, scales: Scales, camera: DVec3, wind: DVec3, utc: f64) -> [ShapeEpoch; 2] {
-    let carried = noise::advected(camera, wind, utc - SHAPE_SINCE);
     noise::epochs(utc, SHAPE_PERIOD).map(|epoch| {
+        let carried = noise::advected(camera, wind, epoch.elapsed);
         let key = CLOUD_SHAPE.key().epoch(epoch.index).octave(slot);
-        ShapeEpoch { weight: epoch.weight, column: in_texture(carried, scales.texel, offset(key, LOW), LOW) }
+        let billows = key.octave(100);
+        ShapeEpoch {
+            weight: epoch.weight,
+            column: in_texture(carried, scales.texel, offset(key, LOW), LOW),
+            billow: in_texture(carried, scales.billow, offset(billows, LOW), LOW),
+            detail: in_texture(carried, scales.detail, offset(billows.octave(1), HIGH), HIGH),
+            carry: Carry::at(wind * epoch.elapsed, camera),
+        }
     })
 }
 
-/// Where the camera is in the billows' and the detail's textures for a
-/// layer's slot.
-fn carried_in(slot: u32, scales: Scales, camera: DVec3, wind: DVec3, utc: f64) -> ([f64; 3], [f64; 3]) {
-    let carried = noise::advected(camera, wind, utc - SHAPE_SINCE);
-    let key = CLOUD_SHAPE.key().octave(100 + slot);
-    (
-        in_texture(carried, scales.billow, offset(key, LOW), LOW),
-        in_texture(carried, scales.detail, offset(key.octave(1), HIGH), HIGH),
-    )
-}
-
 impl Setup {
+    /// Up at the place `offset` from the camera: the camera's up turned
+    /// as the earth curves under the offset, to first order, so that a
+    /// column stands along the place's own vertical whoever looks.
+    pub fn up_at(&self, offset: DVec3) -> DVec3 {
+        let across = offset - self.up * self.up.dot(offset);
+        (self.up + across / self.camera.length()).normalize()
+    }
+
     /// The field of `clouds` seen from `camera` (ECEF) at `utc`, in a
     /// wind of `wind` (north, east and down, m/s, as the weather has it)
     /// with the sun `sun_elevation` radians above the horizon.
@@ -338,15 +394,13 @@ impl Setup {
             let map = noise::epochs(utc, MAP_PERIOD).map(|epoch| {
                 let key = CLOUD_COVER.key().epoch(epoch.index).octave(slot as u32);
                 let carried = noise::advected(camera, wind_ecef, epoch.elapsed);
-                MapEpoch { weight: epoch.weight, key: key.0, at: Point::new(volume(carried, scales.map_cell)) }
+                let carry = Carry::at(wind_ecef * epoch.elapsed, camera);
+                MapEpoch { weight: epoch.weight, key: key.0, at: Point::new(volume(carried, scales.map_cell)), carry }
             });
-            let (billow, detail) = carried_in(slot as u32, scales, camera, wind_ecef, utc);
             layers[slot] = Some(LayerSetup {
                 layer: *layer,
                 scales,
                 shape: shape_epochs(slot as u32, scales, camera, wind_ecef, utc),
-                billow,
-                detail,
                 map,
             });
         }
@@ -358,7 +412,6 @@ impl Setup {
                 rise: crate::marine::base_rise(&marine, wind.truncate().length(), sun_elevation),
                 scales,
                 shape: shape_epochs(slot, scales, camera, wind_ecef, utc),
-                detail: carried_in(slot, scales, camera, wind_ecef, utc).1,
             }
         });
         Setup {
@@ -428,7 +481,7 @@ fn map_value(l: &LayerSetup, offset: DVec3) -> f64 {
     blend(
         [l.map[0].weight, l.map[1].weight],
         [0, 1].map(|e| {
-            let at = l.map[e].at.offset((offset / l.scales.map_cell).to_array());
+            let at = l.map[e].at.offset((l.map[e].carry.drifted(offset) / l.scales.map_cell).to_array());
             fractal(value, Key(l.map[e].key), at, 2, 0.5)
         }),
     )
@@ -617,25 +670,34 @@ pub fn sheet(stats: &ShapeStats, kind: Kind, column: f64, billow: f64, y: f64, c
 pub fn column_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset: DVec3) -> f64 {
     let t = tables::installed();
     let values = [0, 1].map(|e| {
-        let o = shape[e].column;
-        tables::sample_spline(&t.low, LOW, [o[0] + offset.x / texel, o[1] + offset.y / texel, o[2] + offset.z / texel])[0]
+        let (o, d) = (shape[e].column, shape[e].carry.drifted(offset));
+        tables::sample_spline(&t.low, LOW, [o[0] + d.x / texel, o[1] + d.y / texel, o[2] + d.z / texel])[0]
     });
     blend_about([shape[0].weight, shape[1].weight], values, stats.red_mean as f64)
 }
 
-/// The billows at `offset` from the camera.
-pub fn billow_at(origin: [f64; 3], texel: f64, offset: DVec3) -> f64 {
+/// The billows at `offset` from the camera: two epochs mixed about their
+/// mean, as the columns are.
+pub fn billow_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset: DVec3) -> f64 {
     let t = tables::installed();
-    let s = tables::sample_smooth(&t.low, LOW, [origin[0] + offset.x / texel, origin[1] + offset.y / texel, origin[2] + offset.z / texel]);
-    billows([s[1], s[2], s[3]])
+    let values = [0, 1].map(|e| {
+        let (o, d) = (shape[e].billow, shape[e].carry.drifted(offset));
+        let s = tables::sample_smooth(&t.low, LOW, [o[0] + d.x / texel, o[1] + d.y / texel, o[2] + d.z / texel]);
+        billows([s[1], s[2], s[3]])
+    });
+    blend_about([shape[0].weight, shape[1].weight], values, stats.billow_mean as f64)
 }
 
 /// The detail at `offset` from the camera: its three sums as the
-/// billows are summed.
-pub fn detail_at(origin: [f64; 3], texel: f64, offset: DVec3) -> f64 {
+/// billows are summed, two epochs mixed about their mean.
+pub fn detail_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset: DVec3) -> f64 {
     let t = tables::installed();
-    let s = tables::sample(&t.high, HIGH, [origin[0] + offset.x / texel, origin[1] + offset.y / texel, origin[2] + offset.z / texel]);
-    billows([s[0], s[1], s[2]])
+    let values = [0, 1].map(|e| {
+        let (o, d) = (shape[e].detail, shape[e].carry.drifted(offset));
+        let s = tables::sample(&t.high, HIGH, [o[0] + d.x / texel, o[1] + d.y / texel, o[2] + d.z / texel]);
+        billows([s[0], s[1], s[2]])
+    });
+    blend_about([shape[0].weight, shape[1].weight], values, stats.detail_mean as f64)
 }
 
 /// The extinction coefficient of one layer at `offset` from the camera
@@ -655,9 +717,9 @@ pub fn layer_extinction(setup: &Setup, l: &LayerSetup, offset: DVec3, height: f6
     let column = if layer.kind != Kind::Cumulus && cover >= 1.0 {
         0.0
     } else {
-        column_at(&setup.stats, &l.shape, l.scales.texel, offset - setup.up * (height - layer.base))
+        column_at(&setup.stats, &l.shape, l.scales.texel, offset - setup.up_at(offset) * (height - layer.base))
     };
-    let billow = billow_at(l.billow, l.scales.billow, offset);
+    let billow = billow_at(&setup.stats, &l.shape, l.scales.billow, offset);
     let d = match layer.kind {
         Kind::Cumulus => cumulus(&setup.stats, column, billow, y, cover, l.scales.billows, [0.0, 0.0]),
         kind => sheet(&setup.stats, kind, column, billow, y, cover, l.scales.billows),
@@ -869,6 +931,41 @@ mod tests {
         let spread = (tops.iter().map(|t| (t - mean).powi(2)).sum::<f64>() / tops.len() as f64).sqrt();
         assert!(spread > 0.15 * depth, "the towers' tops spread by {spread} m about {mean} m");
         assert!(tops.iter().any(|t| *t > 0.8 * depth), "no tower near the layer's top");
+    }
+
+    /// Two viewers at different places see the same cloud at the same
+    /// instant: the same places in the world, from cameras 50 m and 3 km
+    /// apart, in a wind of 10 kt, have the same density. On 2026-12-01
+    /// a camera 9 m on saw a different field: the wind was turned into
+    /// the earth's axes at the camera and the shapes carried from 2024.
+    #[test]
+    fn two_viewers_see_the_same_cloud() {
+        install_for_tests();
+        let layer = Layer { kind: Kind::Cumulus, oktas: 5, base: 1000.0, top: 2500.0 };
+        let clouds = Clouds { layers: [Some(layer), None, None, None], marine: None };
+        let utc = 1.8e9 + 100.0;
+        let g = geodesy::from_ecef(camera());
+        let frame = geodesy::ned_frame(g.lat, g.lon);
+        let (north, east, up) = (frame * DVec3::X, frame * DVec3::Y, frame * DVec3::NEG_Z);
+        // 10 kt from 300 degrees, north, east and down.
+        let wind = DVec3::new(-2.57, 4.45, 0.0);
+        let a = Setup::new(&clouds, wind, utc, camera(), 0.5);
+        for moved in [(east + north) * 35.0 - up * 5.0, east * 3000.0 - north * 1000.0 + up * 800.0] {
+            let b = Setup::new(&clouds, wind, utc, camera() + moved, 0.5);
+            assert_eq!(a.grid, b.grid, "the weather map's grid moved");
+            let (n, mut differ, mut seen) = (400, 0, 0.0f64);
+            for k in 0..n {
+                let world = east * (k as f64 * 37.0) - north * 4000.0 + up * 1200.0;
+                let from_a = layer_extinction(&a, &a.layers[0].unwrap(), world, 1200.0);
+                let from_b = layer_extinction(&b, &b.layers[0].unwrap(), world - moved, 1200.0);
+                if (from_a - from_b).abs() > 0.02 * from_a.max(from_b).max(1e-9) {
+                }
+                differ += ((from_a - from_b).abs() > 0.02 * from_a.max(from_b).max(1e-9)) as usize;
+                seen = seen.max(from_a);
+            }
+            assert!(seen > 0.0, "no cloud along the line");
+            assert!(differ <= 2, "{differ} of {n} places differ with the camera {:.0} m away", moved.length());
+        }
     }
 
     #[test]

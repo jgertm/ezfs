@@ -15,8 +15,14 @@ pub struct LayerUniform {
     pub optics: [f32; 4],
     pub column0: [f32; 4],
     pub column1: [f32; 4],
-    pub billow: [f32; 4],
-    pub detail: [f32; 4],
+    pub billow0: [f32; 4],
+    pub billow1: [f32; 4],
+    pub detail0: [f32; 4],
+    pub detail1: [f32; 4],
+    pub carry0: [f32; 4],
+    pub carry1: [f32; 4],
+    pub map_carry0: [f32; 4],
+    pub map_carry1: [f32; 4],
     pub map_weights: [f32; 4],
     pub map_keys: [u32; 4],
     pub map_cell0: [i32; 4],
@@ -32,6 +38,8 @@ pub struct Uniform {
     pub count: [u32; 4],
     pub marine: [f32; 4],
     pub aircraft: [f32; 4],
+    pub earth: [f32; 4],
+    pub spin: [f32; 4],
     pub grid_origin: [f32; 4],
     pub grid_east: [f32; 4],
     pub grid_north: [f32; 4],
@@ -48,7 +56,11 @@ fn v3(a: [f64; 3]) -> [f32; 4] {
     [a[0] as f32, a[1] as f32, a[2] as f32, 0.0]
 }
 
-fn shapes(u: &mut LayerUniform, scales: &Scales, shape: &[ShapeEpoch; 2], detail: [f64; 3]) {
+fn v(a: glam::DVec3) -> [f32; 4] {
+    v3(a.to_array())
+}
+
+fn shapes(u: &mut LayerUniform, scales: &Scales, shape: &[ShapeEpoch; 2]) {
     u.scales = [scales.texel as f32, scales.billow as f32, scales.detail as f32, scales.map_cell as f32];
     u.optics[1] = shape[0].weight as f32;
     u.optics[2] = shape[1].weight as f32;
@@ -56,7 +68,12 @@ fn shapes(u: &mut LayerUniform, scales: &Scales, shape: &[ShapeEpoch; 2], detail
     u.column0 = v3(shape[0].column);
     u.column0[3] = scales.erosion as f32;
     u.column1 = v3(shape[1].column);
-    u.detail = v3(detail);
+    u.billow0 = v3(shape[0].billow);
+    u.billow1 = v3(shape[1].billow);
+    u.detail0 = v3(shape[0].detail);
+    u.detail1 = v3(shape[1].detail);
+    u.carry0 = v(shape[0].carry.carry);
+    u.carry1 = v(shape[1].carry.carry);
 }
 
 fn map(u: &mut LayerUniform, map: &[MapEpoch; 2]) {
@@ -67,6 +84,8 @@ fn map(u: &mut LayerUniform, map: &[MapEpoch; 2]) {
     u.map_frac0 = v3(map[0].at.frac);
     u.map_cell1 = cell(&map[1]);
     u.map_frac1 = v3(map[1].at.frac);
+    u.map_carry0 = v(map[0].carry.carry);
+    u.map_carry1 = v(map[1].carry.carry);
 }
 
 fn layer(l: &LayerSetup) -> LayerUniform {
@@ -75,8 +94,7 @@ fn layer(l: &LayerSetup) -> LayerUniform {
         optics: [optics::optical_depth(l.layer.kind, l.layer.top - l.layer.base) as f32, 0.0, 0.0, 0.0],
         ..LayerUniform::default()
     };
-    shapes(&mut u, &l.scales, &l.shape, l.detail);
-    u.billow = v3(l.billow);
+    shapes(&mut u, &l.scales, &l.shape);
     map(&mut u, &l.map);
     u
 }
@@ -106,7 +124,9 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
     let mut u = Uniform {
         count: [0, 0, frame as u32, previous.map_or(0, |p| if p.frozen { 2 } else { 1 })],
         marine: [0.0; 4],
-        aircraft: [aircraft, 0.5, 0.0, 0.0],
+        aircraft: [aircraft, 0.5, 0.0, 0.5],
+        earth: [0.0, 0.0, 1.0, 0.0],
+        spin: [0.0; 4],
         grid_origin: [0.0, 0.0, 0.0, WEATHER_SPACING as f32],
         grid_east: [1.0, 0.0, 0.0, WEATHER_SIZE as f32],
         grid_north: [0.0, 1.0, 0.0, 0.0],
@@ -129,6 +149,12 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
     };
     u.aircraft[1] = setup.stats.billow_mean;
     u.aircraft[2] = setup.stats.red_mean;
+    u.aircraft[3] = setup.stats.detail_mean;
+    // The camera's up and the meridians' turn, which every epoch's
+    // carry shares (`field::Carry`).
+    let carry = clouds::field::Carry::at(glam::DVec3::ZERO, setup.camera);
+    u.earth = [carry.up.x as f32, carry.up.y as f32, carry.up.z as f32, (1.0 / carry.radius) as f32];
+    u.spin = v(carry.spin);
     for k in 0..33 {
         u.quantiles[k / 4][k % 4] = setup.stats.quantiles[k];
     }
@@ -148,7 +174,7 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
             optics: [optics::optical_depth(Kind::Stratus, m.marine.thickness) as f32, 0.0, 0.0, 0.0],
             ..LayerUniform::default()
         };
-        shapes(&mut l, &m.scales, &m.shape, m.detail);
+        shapes(&mut l, &m.scales, &m.shape);
         u.marine_layer = l;
     }
     u
