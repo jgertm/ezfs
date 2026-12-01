@@ -52,6 +52,16 @@ pub const PRESENT: Duration = Duration::from_secs(12);
 const GRACE: Duration = Duration::from_secs(8);
 const GRACE_AFTER_START: Duration = Duration::from_secs(30);
 
+/// How long after the Mac's worker was last heard from a call still waits
+/// for it to come back, rather than fail at once: a worker heard from so
+/// lately has lost its network for a moment, and comes back by itself (its
+/// supervisor starts ssh and NativeLink again every 20 s or so). On
+/// 2026-12-01 at 07:17Z the Mac's Wi-Fi dropped its association for 53 s
+/// and the worker was back 88 s after it was last heard from; a timing
+/// asked for in between failed. A Mac asleep or switched off for longer
+/// than this fails a call at once, as before.
+const RECENT: Duration = Duration::from_secs(180);
+
 /// How long a call waits for the keeper before this one to let go of the
 /// Mac: as long as a Mac action may run (gallery/scoreboard_mac_test.rs,
 /// ACTION_LIMIT, 540 s), and a minute more.
@@ -78,6 +88,11 @@ pub struct Presence {
 impl Presence {
     pub fn connected(&self) -> bool {
         self.streams.load(Ordering::SeqCst) > 0 && self.heard.lock().expect("not poisoned").is_some_and(|at| at.elapsed() < PRESENT)
+    }
+
+    /// Whether the worker was heard from within `within`.
+    fn heard_within(&self, within: Duration) -> bool {
+        self.heard.lock().expect("not poisoned").is_some_and(|at| at.elapsed() < within)
     }
 
     fn heard(&self) {
@@ -222,7 +237,10 @@ impl Backend for MacBackend {
                         self.config.mac_worker_port
                     ));
                 }
-                if !handing_over && (began.elapsed() >= grace || self.released.load(Ordering::SeqCst)) {
+                // Gone a moment ago, the worker is waited for until `RECENT`
+                // after it was last heard from.
+                let lately = self.presence.heard_within(RECENT);
+                if !handing_over && !lately && (began.elapsed() >= grace || self.released.load(Ordering::SeqCst)) {
                     return Err(not_connected(&self.presence));
                 }
                 tokio::time::sleep(Duration::from_millis(200)).await;
@@ -373,8 +391,15 @@ impl Body for Heard {
 impl Drop for Heard {
     fn drop(&mut self) {
         if self.connect {
-            self.presence.streams.fetch_sub(1, Ordering::SeqCst);
-            crate::log(&format!("mac: the Mac's worker's stream ended; {}", self.presence.last()));
+            let left = self.presence.streams.fetch_sub(1, Ordering::SeqCst) - 1;
+            // A stream from before the worker connected again ends late,
+            // when its connection is torn down: it is not a second drop
+            // (2026-12-01, 07:18:39Z, 13 s after the worker was back).
+            if left > 0 {
+                crate::log(&format!("mac: an earlier stream of the Mac's worker ended; {left} still open, {}", self.presence.last()));
+            } else {
+                crate::log(&format!("mac: the Mac's worker's stream ended; {}", self.presence.last()));
+            }
         }
     }
 }
@@ -536,6 +561,38 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
         assert!(why.contains("the Mac's worker is not connected"), "{why}");
         assert!(why.contains("flightsim-mac-worker on"), "{why}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_waits_for_a_worker_gone_a_moment_ago() {
+        let config = crate::Cli::parse_from(["keeper", "status"]).config;
+        let settings = config.settings(crate::pool::Kind::Mac);
+        let backend = MacBackend {
+            config,
+            presence: Arc::new(Presence::default()),
+            tasks: Mutex::new(Vec::new()),
+            released: AtomicBool::new(false),
+            started: Instant::now() - GRACE_AFTER_START,
+            handing_over: AtomicBool::new(false),
+        };
+        // Last heard from a second short of `RECENT` ago: the call waits
+        // that second for it, then fails as it would have at once.
+        *backend.presence.heard.lock().unwrap() = Some(Instant::now() - RECENT + Duration::from_secs(1));
+        let began = Instant::now();
+        let Err(why) = backend.rent(&settings).await else { panic!("the Mac did not come back") };
+        assert!((Duration::from_millis(800)..Duration::from_secs(3)).contains(&began.elapsed()), "{:?}", began.elapsed());
+        assert!(why.contains("the Mac's worker is not connected"), "{why}");
+        // Back within it: the call goes to it.
+        *backend.presence.heard.lock().unwrap() = Some(Instant::now() - Duration::from_secs(60));
+        let presence = backend.presence.clone();
+        let back = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            presence.streams.fetch_add(1, Ordering::SeqCst);
+            presence.heard();
+            presence.serving.store(true, Ordering::SeqCst);
+        });
+        assert!(backend.rent(&settings).await.is_ok(), "the worker came back");
+        back.await.unwrap();
     }
 
     #[test]
