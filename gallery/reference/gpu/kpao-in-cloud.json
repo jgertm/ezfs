@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 826996,
-  "draw_calls": 233,
-  "memory_mib": 379,
-  "bytes_written": 242500104,
+  "triangles": 853674,
+  "draw_calls": 264,
+  "memory_mib": 388,
+  "bytes_written": 254711304,
   "overdraw": 1.163,
-  "fragment_operations": 3991336986,
+  "fragment_operations": 3805074483,
   "shadow_triangles": 100902,
   "shadow_draw_calls": 5,
   "passes": [
@@ -105,6 +105,14 @@
       "bytes_written": 12582912
     },
     {
+      "name": "sea state",
+      "draw_calls": 31,
+      "triangles": 26678,
+      "pixels": 921600,
+      "samples": 1,
+      "bytes_written": 12902400
+    },
+    {
       "name": "scene solid",
       "draw_calls": 157,
       "triangles": 278143,
@@ -156,9 +164,9 @@
       "name": "clouds",
       "draw_calls": 1,
       "triangles": 1,
-      "pixels": 57600,
+      "pixels": 14400,
       "samples": 1,
-      "bytes_written": 921600
+      "bytes_written": 230400
     },
     {
       "name": "cloud resolve",
@@ -353,6 +361,14 @@
       "triangles": 24652
     },
     {
+      "name": "sea state",
+      "pass": "sea state",
+      "operations": 388,
+      "texture_reads": 4,
+      "coverage": null,
+      "triangles": 26678
+    },
+    {
       "name": "buildings large",
       "pass": "scene solid",
       "operations": 2353,
@@ -389,10 +405,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1774,
-      "texture_reads": 24,
+      "operations": 1419,
+      "texture_reads": 22,
       "coverage": 0.098,
-      "work": 5279.0,
+      "work": 5141.0,
       "triangles": 26678
     },
     {
@@ -401,7 +417,7 @@
       "operations": 4203,
       "texture_reads": 28,
       "coverage": 0.11,
-      "work": 5458.0,
+      "work": 5449.0,
       "triangles": 26978
     },
     {
@@ -537,17 +553,17 @@
     {
       "name": "clouds",
       "pass": "clouds",
-      "operations": 4284,
+      "operations": 4298,
       "texture_reads": 68,
       "coverage": 1.0,
-      "march_steps": 18.7,
-      "light_steps": 45.9,
+      "march_steps": 18.68,
+      "light_steps": 45.83,
       "triangles": 1
     },
     {
       "name": "cloud resolve",
       "pass": "cloud resolve",
-      "operations": 374,
+      "operations": 387,
       "texture_reads": 7,
       "coverage": 1.0,
       "triangles": 1
@@ -581,8 +597,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.54,
-      "screen_gpu_ms": 6.11,
+      "gpu_ms": 3.57,
+      "screen_gpu_ms": 6.16,
       "screen": [
         1920,
         1080
@@ -592,8 +608,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.54,
-      "screen_gpu_ms": 6.11,
+      "gpu_ms": 3.57,
+      "screen_gpu_ms": 6.16,
       "screen": [
         1920,
         1080

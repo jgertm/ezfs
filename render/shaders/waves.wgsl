@@ -85,11 +85,13 @@ fn wave_zone(frac: vec3f) -> vec3f {
 // the way the wind blows and across it, and in w the elevation, m. `band`
 // is its row of the tables: its root slope variance and Δ.
 fn wave_band(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f) -> vec4f {
-    return wave_band_read(base, b, wu, wc, band, true);
+    let r = wave_band_read(base, b, wu, wc, band, true);
+    return vec4f(r.x * wu + r.y * wc, r.z);
 }
 
-// The same, its elevation read only if `heights`: 0 without, and a
-// third fewer reads.
+// The same, its slope along `wu` and `wc` in x and y and its elevation
+// in z, the elevation read only if `heights`: 0 without, and a third
+// fewer reads.
 fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, heights: bool) -> vec4f {
     let region = wave_region(base, b);
     let size = WAVE_ORIGIN_CELL * exp2(f32(WAVE_REGION_LAG) - f32(b));
@@ -172,5 +174,5 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         squares += weight * weight;
     }
     let n = band.x * inverseSqrt(squares);
-    return vec4f((slope.x * wu + slope.y * wc) * (n * WAVE_TILE_SCALE), height * n * frame.z);
+    return vec4f(slope * (n * WAVE_TILE_SCALE), height * n * frame.z, 0.0);
 }

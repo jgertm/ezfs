@@ -410,15 +410,17 @@ gallery(
         "south-bay-cumulus": {"truth": "cloud-truth=on"},
     },
     # The scenes drawn at the user's canvas, 3024 by 1724 (`scene(native
-    # = True)`): what the passes write grows with the pixels, 185 bytes a
+    # = True)`): what the passes write grows with the pixels, 199 bytes a
     # pixel as the gallery's budget has it; and the memory with the
     # targets, 984 MiB for kpao-final-5km-night (2026-12-01).
     native_budget = {
-        "bytes_written": 185 * 3024 * 1724 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
+        "bytes_written": 199 * 3024 * 1724 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
         "memory_mib": 1100,
         # The terrain chosen finer for the smaller pixels: 346 draws for
-        # kpao-final-5km-night, of the gallery's 340.
-        "draw_calls": 360,
+        # kpao-final-5km-night, of the gallery's 340; 409 since the open
+        # water's tiles are drawn twice, for its sea state and shaded
+        # (2026-12-01, `render::Tuning::sea_split`).
+        "draw_calls": 420,
     },
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
@@ -1990,10 +1992,15 @@ name = "golden-gate-marine",
         # (one sample of colour and cover, a byte each), and their
         # shadow's cover, a byte a texel of the cascades' cover's layer
         # past theirs; neither runs where no rotor is drawn.
+        # 199 since the open water's sea state is worked out in a pass of
+        # its own (2026-12-01, `render::Tuning::sea_split`): its slopes in
+        # four 16-bit floats, its whitecaps' share in one, and the solid
+        # pass's depth, 14 bytes a pixel, cleared and written whether or
+        # not there is open water.
         # The budget is the clouded sum. It depends on nothing else in a
         # scene, so there is nothing to spare: a new render target means
         # new numbers here.
-        bytes_written = 185 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
+        bytes_written = 199 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the

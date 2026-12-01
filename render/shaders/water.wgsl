@@ -48,6 +48,19 @@ const WAVE_REMAP_REACH = 4.0;
 const CUTOFFS = 20;
 
 @group(0) @binding(13) var<uniform> water: Water;
+#if SEA_SHADE
+// The sea's state at each pixel of open water, worked out by the pass
+// before (water_pass.wgsl, `fs_sea`; `Tuning::sea_split`): the drawn
+// slope along the wind and across it, and the slope variances the drawn
+// waves take along and across; and the whitecaps' share. Bound in the
+// places of two tables open water does not read (the multiple
+// scattering's and the sky view's), within the sixteen textures a stage
+// may have (`Targets::sea_frame_group`).
+@group(0) @binding(4) var sea_slopes: texture_2d<f32>;
+@group(0) @binding(6) var sea_foam: texture_2d<f32>;
+// The pixel shaded, to read them at.
+var<private> sea_pixel: vec2i;
+#endif
 #if WATER_COUNTS
 // What the waves cost a fragment, counted (`Tuning::water_counts`): the
 // bands read, the tiles' reads, and the bands read that hold under 1%
@@ -440,6 +453,7 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
     out.elevation_variance = total;
     let base = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, p / WAVE_ORIGIN_CELL);
     let bands = select(WAVE_BANDS, tuned_field(TUNED_WAVE_BANDS, 3u), tuned_field(TUNED_WAVE_BANDS, 3u) != 0u);
+    var flat = vec2f(0.0);
     for (var b = 0u; b < WAVE_BANDS; b++) {
         let i0 = 2u * (row * WAVE_BANDS + b);
         let i1 = i0 + 2u * WAVE_BANDS;
@@ -470,15 +484,15 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
         let heights = elevation >= 0.01 * total;
 #endif
         let drawn = wave_band_read(base, b, wu, wc, band, heights);
-        out.slope += drawn.xyz * w;
-        out.elevation += drawn.w * w;
+        flat += drawn.xy * w;
+        out.elevation += drawn.z * w;
         out.upwind += w * w * band.z;
         out.crosswind += w * w * band.w;
         out.drawn_elevation += select(0.0, w * w * elevation, heights);
     }
-    // Only the horizontal part of the slope: the band's lattice is in
-    // earth-centred axes, its waves on the water.
-    out.slope -= up * dot(out.slope, up);
+    // The slope along the wind and across it, both level: one value
+    // fewer held through the bands than its three earth-centred parts.
+    out.slope = flat.x * wu + flat.y * wc;
     return out;
 }
 
@@ -524,15 +538,27 @@ fn waves_here(position: vec3f, height: f32, footprint: f32) -> Drawn {
 // the WGSL's live values closely: working the light out after the
 // mirror's samples, which holds fewer, cost the 3 to 4 ms again. So the
 // instrument is a timing, not a count: `registers=probe` holds one more
-// value through this fragment, the shore's and the land's and costs
-// nothing while each is under the limit (on 2026-12-01 none was), and
-// `foam=fixed` against plain saves only the foam's own arithmetic.
+// value through this fragment, the shore's and the land's, and costs
+// nothing while each is under the limit; `foam=fixed` against plain saves
+// only the foam's own arithmetic. With the waves and the whitecaps in one
+// fragment the probe cost 0.8 to 1.3 ms (2026-12-01; before that day a
+// scene's tuning did not remake the pipelines for it, and the probe
+// timed nothing). So in the hybrid scene the waves are worked out in a
+// pass of their own (`SEA_SHADE`, water_pass.wgsl's `fs_sea`), and this
+// reads them: the open water 1.0 to 2.1 ms faster.
 fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_in: vec3f, moon_in: vec3f, sky_in: vec3f) -> vec3f {
+#if SEA_SHADE
+    let state = textureLoad(sea_slopes, sea_pixel, 0);
+#else
     let drawn = waves_here(position, height, footprint);
+#endif
     let up = normalize(position + frame.up.xyz * frame.sphere.x);
     let v = normalize(-position);
     let wu = wind_along(up);
     let wc = cross(up, wu);
+#if SEA_SHADE
+    let drawn = Drawn(state.x * wu + state.y * wc, 0.0, state.z, state.w, 0.0, 0.0);
+#endif
     let light = lighting_of(sun_in, moon_in, sky_in, up);
 
     // The drawn slope along the line of sight moved to the one the eye
@@ -569,6 +595,12 @@ fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_
     let slopes = max(water.wind.xy - vec2f(drawn.upwind, drawn.crosswind), vec2f(1e-5));
     let water = water_rough(light, v, nrm, up, wu, wc, slopes, height, sunlit, position);
 
+#if SEA_SHADE
+#if FOAM_OFF
+    return water;
+#endif
+    let foam = textureLoad(sea_foam, sea_pixel, 0).r;
+#else
     // Whitecaps: where the sea, drawn and not, is above the height that
     // the fraction Monahan and O'Muircheartaigh measured is above
     // (waves::foam).
@@ -586,6 +618,7 @@ fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_
     let foam = select(0.0, clamp(0.5 - 0.5 * (threshold - drawn.elevation) / sqrt(2.0 * unresolved), 0.0, 1.0), waves.misc.x > 0.0);
 #else
     let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
+#endif
 #endif
 #endif
     let mu_s = max(dot(frame.sun_dir.xyz, nrm), 0.0);

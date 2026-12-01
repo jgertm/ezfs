@@ -2408,10 +2408,22 @@ they are free to change, and have not been yet.
     own shadows were 1 to 2 ms (2 by downtown), the slopes moved to the
     ones the eye sees 0.6 to 0.8, the fetch's lookup and the reflectance
     table under 0.5 each; mipmapped tiles of the waves, read at the
-    level of the pixel's footprint, saved 0.3 ms at most. Each of the water's fragment and the land's is under the
-    GPU's register limit (`registers=probe` costs nothing), which one
-    more value held through the waves and the mirror had once crossed,
-    for 3 to 4 ms (water.wgsl, `water_surface`).
+    level of the pixel's footprint, saved 0.3 ms at most. The water's
+    fragment, its waves and its shading in one, was at the GPU's
+    register limit: one more value held through it (`registers=probe`)
+    cost 0.8 to 1.3 ms, and one more through the waves and the mirror
+    had once cost 3 to 4 (water.wgsl, `water_surface`). So the sea's
+    state, the drawn slope, the drawn waves' slope variances and the
+    whitecaps' share, is worked out in a pass of its own before the
+    solid pass, over the open water alone, into 10 bytes a pixel of
+    16-bit floats (a slope to 2^-11 of itself, under a thousandth of the
+    sea's spread of slopes); the solid pass shades from one read of it
+    (`sea=split`, the default; `sea=whole` as before). On the M1 Pro at
+    the board's views that and the corners' turns from their tangent
+    made the frame 1.6 to 2.6 ms faster (2026-12-01). Drawing the land's
+    depth first in that pass, so as not to work out the sea it hides,
+    was no faster. A pass for the whitecaps alone would not do: their
+    elevations come from the same reads as the slopes.
 - **Clouds** (`render/shaders/clouds.wgsl`, `cloud_weather.wgsl`,
   `cloud_march.wgsl`, `cloud_resolve.wgsl`, `composite.wgsl`; World,
   "Clouds"). The clouds are a field of cloud water, the `clouds`

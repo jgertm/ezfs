@@ -20,6 +20,9 @@ fn fs_water(in: VsOut) -> FsOut {
     let probe = surface_at.w;
 #endif
     let normal = normalize(surface_at.xyz);
+#if SEA_SHADE
+    sea_pixel = vec2i(in.clip.xy);
+#endif
     var water: vec3f;
     if tuned(TUNED_WATER_FLAT) {
         // A flat colour, lit as level ground is (`Tuning::water_flat`).
@@ -72,4 +75,55 @@ fn fs_water(in: VsOut) -> FsOut {
     out.color.r += select(0.0, probe, tuned(30u));
 #endif
     return out;
+}
+
+// The sea's state at each pixel of open water, before it is shaded
+// (`Tuning::sea_split`, `Draw::SeaState`): the waves the pixel resolves
+// (`waves_here`) and the whitecaps' share, for `water_surface` to read
+// (`SEA_SHADE`). The waves' loop and the shading each in a fragment of
+// its own, neither holding the other's values in its registers.
+struct SeaVsOut {
+    // The same as `vs`'s, to the last bit: the open water's draw in the
+    // solid pass reads this at its own pixels.
+    @builtin(position) @invariant clip: vec4f,
+    @location(0) position: vec3f,
+    @location(2) height: f32,
+}
+
+@vertex
+fn vs_sea(in: VsIn) -> SeaVsOut {
+    let position = in.position + tile.offset.xyz;
+    return SeaVsOut(frame.view_proj * vec4f(position, 1.0), position, in.height);
+}
+
+// The drawn slope along the wind and across it, and the drawn waves'
+// slope variances along and across; and the whitecaps' share. In 16-bit
+// floats: to 2^-11 of each, a slope to under a thousandth of the sea's
+// spread of slopes.
+struct SeaOut {
+    @location(0) slopes: vec4f,
+    @location(1) foam: vec4f,
+}
+
+@fragment
+fn fs_sea(in: SeaVsOut) -> SeaOut {
+    // Derivatives are taken here, before any branching.
+    let footprint = sqrt(length(dpdx(in.position)) * length(dpdy(in.position)));
+    let drawn = waves_here(in.position, in.height, footprint);
+    let up = normalize(in.position + frame.up.xyz * frame.sphere.x);
+    let wu = wind_along(up);
+    let wc = cross(up, wu);
+    // Whitecaps: as `water_surface` has them without this pass.
+    let threshold = waves.misc.y * sqrt(drawn.elevation_variance);
+    let unresolved = max(drawn.elevation_variance - drawn.drawn_elevation, 1e-8);
+#if FOAM_FIXED
+    let foam = 0.01;
+#else
+#if FOAM_LINEAR
+    let foam = select(0.0, clamp(0.5 - 0.5 * (threshold - drawn.elevation) / sqrt(2.0 * unresolved), 0.0, 1.0), waves.misc.x > 0.0);
+#else
+    let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
+#endif
+#endif
+    return SeaOut(vec4f(dot(drawn.slope, wu), dot(drawn.slope, wc), drawn.upwind, drawn.crosswind), vec4f(foam, 0.0, 0.0, 0.0));
 }

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 985879,
-  "draw_calls": 208,
-  "memory_mib": 346,
-  "bytes_written": 220883464,
+  "triangles": 1007913,
+  "draw_calls": 236,
+  "memory_mib": 354,
+  "bytes_written": 233785864,
   "overdraw": 1.792,
-  "fragment_operations": 4795118515,
+  "fragment_operations": 4794576614,
   "shadow_triangles": 122156,
   "shadow_draw_calls": 10,
   "passes": [
@@ -87,6 +87,14 @@
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
+    },
+    {
+      "name": "sea state",
+      "draw_calls": 28,
+      "triangles": 22034,
+      "pixels": 921600,
+      "samples": 1,
+      "bytes_written": 12902400
     },
     {
       "name": "scene solid",
@@ -302,6 +310,14 @@
       "triangles": 24493
     },
     {
+      "name": "sea state",
+      "pass": "sea state",
+      "operations": 388,
+      "texture_reads": 4,
+      "coverage": null,
+      "triangles": 22034
+    },
+    {
       "name": "buildings large",
       "pass": "scene solid",
       "operations": 2353,
@@ -338,10 +354,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1774,
-      "texture_reads": 24,
+      "operations": 1419,
+      "texture_reads": 22,
       "coverage": 0.004,
-      "work": 5070.0,
+      "work": 4928.0,
       "triangles": 22034
     },
     {
@@ -350,7 +366,7 @@
       "operations": 4203,
       "texture_reads": 28,
       "coverage": 0.004,
-      "work": 4395.0,
+      "work": 4390.0,
       "triangles": 15578
     },
     {
@@ -505,8 +521,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 4.21,
-      "screen_gpu_ms": 7.27,
+      "gpu_ms": 4.27,
+      "screen_gpu_ms": 7.38,
       "screen": [
         1920,
         1080
@@ -516,8 +532,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.21,
-      "screen_gpu_ms": 7.27,
+      "gpu_ms": 4.28,
+      "screen_gpu_ms": 7.38,
       "screen": [
         1920,
         1080

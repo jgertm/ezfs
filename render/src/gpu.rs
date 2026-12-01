@@ -89,6 +89,17 @@ fn hybrid() -> bool {
     SCENE_HYBRID.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Whether the open water's sea state is worked out in a pass of its own
+/// before it is shaded (`Tuning::sea_split`): in the hybrid scene only.
+static SEA_SPLIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+fn sea_split() -> bool {
+    hybrid() && SEA_SPLIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The targets only the split sea draws into, a texel each otherwise.
+const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
+
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
@@ -169,7 +180,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "NO_ROTOR_SHADOW"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "NO_ROTOR_SHADOW", "SEA_SHADE"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -245,6 +256,13 @@ pub struct Tuning {
     /// a pixel and what is thin with four (`SCENE_HYBRID`): the default.
     /// Off, the whole scene has `samples` (`samples=4` or `samples=1`).
     pub hybrid: bool,
+    /// In the hybrid scene, the open water's sea state (its waves and
+    /// whitecaps) worked out in a pass of its own before the solid pass,
+    /// which shades it from there (`Draw::SeaState`, `SEA_SHADE`): the
+    /// default since 2026-12-01. Each of the two fragments needs fewer
+    /// registers than the one did, which was at the M1 Pro's limit; the
+    /// open water took 1.0 to 2.1 ms less on it.
+    pub sea_split: bool,
     /// In the hybrid scene, the solid surfaces' edges left as drawn with
     /// one sample (`Draw::Edges`): to see and time what that pass does.
     pub no_edges: bool,
@@ -394,6 +412,7 @@ impl Default for Tuning {
             narrow: 0,
             prepass: false,
             hybrid: true,
+            sea_split: true,
             no_edges: false,
             solid_buildings: false,
             no_sky_view: false,
@@ -525,6 +544,7 @@ impl Tuning {
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
+            Draw::SeaState => self.no_terrain,
             Draw::TerrainDepth => self.no_terrain || !self.prepass,
             Draw::Buildings | Draw::BuildingsOpaque => self.no_buildings || (self.hybrid && self.solid_buildings),
             Draw::BuildingsLarge => self.no_buildings || !self.hybrid || self.solid_buildings,
@@ -603,6 +623,11 @@ enum Target {
     /// cover, and their cover; laid over the
     /// scene with its clouds, lights and glare (composite.wgsl).
     RotorDisc,
+    /// The open water's sea state, worked out before it is shaded
+    /// (`Tuning::sea_split`): its drawn slope and the drawn waves' slope
+    /// variances, and the whitecaps' share (water_pass.wgsl, `fs_sea`).
+    SeaSlopes,
+    SeaFoam,
     /// The weather map: how much of the sky each cloud layer covers
     /// around the camera (cloud_weather.wgsl).
     CloudWeather,
@@ -756,7 +781,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 39] = [
+const TARGETS: [TargetDesc; 41] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -861,6 +886,28 @@ const TARGETS: [TargetDesc; 39] = [
         target: Target::SceneThin,
         label: "scene thin",
         format: HDR_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::SeaSlopes,
+        label: "sea slopes",
+        format: wgpu::TextureFormat::Rgba16Float,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::SeaFoam,
+        label: "sea foam",
+        format: wgpu::TextureFormat::R16Float,
         samples: 1,
         size: None,
         layers: 1,
@@ -1098,6 +1145,10 @@ enum Draw {
     /// (terrain.wgsl, `SHORE`). `Terrain` draws the land.
     OpenWater,
     Shore,
+    /// The open water's sea state, before the solid pass shades it
+    /// (`Tuning::sea_split`): its waves and whitecaps (water_pass.wgsl,
+    /// `fs_sea`).
+    SeaState,
     /// The hybrid scene's (`Tuning::hybrid`): its multisampled depth made
     /// the solid surfaces', and what is thin laid over them.
     DepthPrime,
@@ -1180,7 +1231,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 48] = [
+const DRAWS: [Draw; 49] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -1198,6 +1249,7 @@ const DRAWS: [Draw; 48] = [
     Draw::Terrain,
     Draw::OpenWater,
     Draw::Shore,
+    Draw::SeaState,
     Draw::TerrainDepth,
     Draw::DepthPrime,
     Draw::Compose,
@@ -1256,6 +1308,7 @@ impl Draw {
             Draw::OpenWater => "open water",
             Draw::Shore => "shore",
             Draw::TerrainDepth => "terrain depth",
+            Draw::SeaState => "sea state",
             Draw::DepthPrime => "depth prime",
             Draw::Compose => "compose",
             Draw::Edges => "edges",
@@ -1310,6 +1363,7 @@ impl Draw {
             Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
             Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
+            Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges => &["hybrid"],
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
@@ -1339,6 +1393,7 @@ impl Draw {
                 | Draw::OpenWater
                 | Draw::Shore
                 | Draw::TerrainDepth
+                | Draw::SeaState
                 | Draw::Pavement
                 | Draw::Aircraft
                 | Draw::Blades
@@ -1367,13 +1422,18 @@ impl Draw {
         match self {
             Draw::OpenWater => "fs_water",
             Draw::TerrainDepth => "fs_depth",
+            Draw::SeaState => "fs_sea",
             _ => "fs",
         }
     }
 
     /// Its vertex shader's entry point.
     fn vertex_entry(self) -> &'static str {
-        if self == Draw::TerrainDepth { "vs_depth" } else { "vs" }
+        match self {
+            Draw::TerrainDepth => "vs_depth",
+            Draw::SeaState => "vs_sea",
+            _ => "vs",
+        }
     }
 
     /// The names defined for its shader besides those of every draw
@@ -1521,7 +1581,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 36] = [
+const PASSES: [Pass; 37] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -1589,6 +1649,20 @@ const PASSES: [Pass; 36] = [
     // is thin with four, over a depth primed with the solid surfaces',
     // its samples averaged with their coverage; and that laid over the
     // solid surfaces, colour and distance alike.
+    // The open water's sea state (`Tuning::sea_split`), for the solid
+    // pass to shade: its waves and whitecaps where it is nearest. Into
+    // the solid pass's depth, which that pass clears again. Not the
+    // land's depth first, to hide what it hides of the sea: on the M1
+    // Pro that was as fast or 0.4 ms slower (2026-12-01).
+    Pass {
+        name: "sea state",
+        colors: &[Target::SeaSlopes, Target::SeaFoam],
+        resolve: &[],
+        depth: Some(Target::SceneSolidDepth),
+        draws: &[Draw::SeaState],
+        when: When::Always,
+        layer: None,
+    },
     Pass {
         name: "scene solid",
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
@@ -1700,7 +1774,11 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
 /// or the hybrid's three (`Tuning::hybrid`).
 fn drawn_now(pass: &Pass) -> bool {
     let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose" | "scene lights" | "rotor disc");
-    if pass.name == "scene" { !hybrid() } else { !of_hybrid || hybrid() }
+    match pass.name {
+        "scene" => !hybrid(),
+        "sea state" => sea_split(),
+        _ => !of_hybrid || hybrid(),
+    }
 }
 
 /// The pass a draw belongs to.
@@ -2376,7 +2454,7 @@ impl Group {
 /// The groups of a draw's pipeline layout, in order: `Layouts::of`.
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
-        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
+        Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::Blades | Draw::AircraftShadow | Draw::RotorShadow => &[Group::Frame, Group::Aircraft],
         // And what the thin pass covers, which hides it (`DISC_LAYER`).
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
@@ -2611,9 +2689,19 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
         .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE"), (Draw::Rotor, "DISC_LAYER")].map(|(draw, define)| (draw, false, Some(vec![define]))))
         .chain([Draw::Terrain, Draw::Shore].map(|draw| (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE"]))))
+        // The open water shaded from the sea's state, and the sea's pass
+        // with one more value held (`Tuning::sea_split`).
+        .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
         // The water's variants, and the shore's in the hybrid scene too.
         .chain(WATER_VARIANTS.iter().flat_map(|&variant| {
-            [(Draw::OpenWater, vec![variant]), (Draw::Shore, vec![variant]), (Draw::Shore, vec!["WET_ALPHA", variant])].map(|(draw, extra)| (draw, false, Some(extra)))
+            [
+                (Draw::OpenWater, vec![variant]),
+                (Draw::Shore, vec![variant]),
+                (Draw::Shore, vec!["WET_ALPHA", variant]),
+                (Draw::SeaState, vec![variant]),
+                (Draw::OpenWater, vec![variant, "SEA_SHADE"]),
+            ]
+            .map(|(draw, extra)| (draw, false, Some(extra)))
         }));
     // And each of those that shades what the rotors' shadow falls on,
     // without it.
@@ -2719,8 +2807,14 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     if draw == Draw::Pavement {
         defines.extend(paint.defines());
     }
-    if matches!(draw, Draw::OpenWater | Draw::Shore) {
+    if matches!(draw, Draw::OpenWater | Draw::Shore | Draw::SeaState) {
         defines.extend(tuning.water_variant());
+    }
+    // The open water shaded from the sea's state (`Tuning::sea_split`);
+    // not when its waves are counted, which they are where they are
+    // worked out (`water=counts`).
+    if draw == Draw::OpenWater && tuning.sea_split && tuning.hybrid && !counting && !tuning.water_counts {
+        defines.push("SEA_SHADE");
     }
     // Not when counted: what the counting pass draws has no light
     // in it, and its shaders are the full ones.
@@ -2738,7 +2832,7 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
         defines.push("WET_ALPHA");
     }
     // One more value held through the fragment (`Tuning::live_probe`).
-    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater) && tuning.live_probe && !counting {
+    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater | Draw::SeaState) && tuning.live_probe && !counting {
         defines.push("LIVE_PROBE");
     }
     // The rotors' discs into their own target in the hybrid scene.
@@ -2810,7 +2904,7 @@ fn pipelines(
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -2965,7 +3059,7 @@ fn pipelines(
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Float16x4, 6 => Float16x4],
         };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth => vec![Some(terrain_layout)],
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
@@ -3044,7 +3138,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool,
             } else {
                 wgpu::TextureUsages::empty()
             };
-            let (w, h) = if (!clouded && CLOUD_TARGETS.contains(&desc.target)) || (!hybrid() && HYBRID_TARGETS.contains(&desc.target)) {
+            let (w, h) = if (!clouded && CLOUD_TARGETS.contains(&desc.target)) || (!hybrid() && HYBRID_TARGETS.contains(&desc.target)) || (!sea_split() && SEA_TARGETS.contains(&desc.target)) {
                 (1, 1)
             } else {
                 target_size(desc.target, width, height)
@@ -3112,6 +3206,9 @@ struct Targets {
     /// after it; the levels, for their sum.
     glare_groups: Vec<wgpu::BindGroup>,
     glare_sum_group: wgpu::BindGroup,
+    /// The scene's frame group with the sea's state in place of two
+    /// tables, for the open water shaded from it (`SEA_BINDINGS`).
+    sea_frame_group: wgpu::BindGroup,
     /// The hybrid scene's: see `Group::Prime`, `Group::Compose`.
     prime_group: wgpu::BindGroup,
     compose_group: wgpu::BindGroup,
@@ -3188,6 +3285,18 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
             .iter()
             .map(|&level| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }))
             .collect(),
+        sea_frame_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sea frame"),
+            layout: &layouts.frame_group,
+            entries: &tables
+                .scene_frame
+                .iter()
+                .map(|(binding, bound)| match SEA_BINDINGS.iter().find(|(b, _)| b == binding) {
+                    Some(&(_, target)) => texture(*binding, target),
+                    None => wgpu::BindGroupEntry { binding: *binding, resource: bound.resource() },
+                })
+                .collect::<Vec<_>>(),
+        }),
         prime_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("prime"),
             layout: &layouts.prime_group,
@@ -3245,11 +3354,45 @@ struct Tables {
     cloud_low_view: wgpu::TextureView,
     cloud_high_view: wgpu::TextureView,
     groups: Vec<(Stage, wgpu::BindGroup)>,
+    /// What the scene's frame group binds, each binding's resource.
+    scene_frame: Vec<(u32, Bound)>,
     /// The clouds' frame group, every table in it made.
     cloud_frame: wgpu::BindGroup,
     /// The noise and the weather map for the clouds' shadows.
     cloud_shadow: wgpu::BindGroup,
 }
+
+/// A resource a bind group binds, owned.
+enum Bound {
+    Buffer(wgpu::Buffer),
+    Sampler(wgpu::Sampler),
+    View(wgpu::TextureView),
+}
+
+impl Bound {
+    fn of(resource: &wgpu::BindingResource) -> Bound {
+        match resource {
+            wgpu::BindingResource::Buffer(binding) if binding.offset == 0 && binding.size.is_none() => Bound::Buffer(binding.buffer.clone()),
+            wgpu::BindingResource::Sampler(sampler) => Bound::Sampler((*sampler).clone()),
+            wgpu::BindingResource::TextureView(view) => Bound::View((*view).clone()),
+            _ => unreachable!("the frame's group binds whole buffers, samplers and views"),
+        }
+    }
+
+    fn resource(&self) -> wgpu::BindingResource<'_> {
+        match self {
+            Bound::Buffer(buffer) => buffer.as_entire_binding(),
+            Bound::Sampler(sampler) => wgpu::BindingResource::Sampler(sampler),
+            Bound::View(view) => wgpu::BindingResource::TextureView(view),
+        }
+    }
+}
+
+/// The bindings of the scene's frame group that the open water's
+/// fragments shaded from the sea's state read the sea at, in place of
+/// the tables they do not read: the multiple scattering's and the sky
+/// view's (water.wgsl, `SEA_SHADE`).
+const SEA_BINDINGS: [(u32, Target); 2] = [(4, Target::SeaSlopes), (6, Target::SeaFoam)];
 
 impl Tables {
     fn group(&self, stage: Stage) -> &wgpu::BindGroup {
@@ -3519,6 +3662,8 @@ fn tables(
             }
             entries
     };
+    // The scene's, owned, for the open water's own (`Targets::sea_frame_group`).
+    let scene_frame = frame_entries(Stage::Scene, &|_| true).iter().map(|entry| (entry.binding, Bound::of(&entry.resource))).collect();
     let groups = STAGES
         .iter()
         .map(|&stage| {
@@ -3546,6 +3691,7 @@ fn tables(
     });
     Tables {
         held,
+        scene_frame,
         water_sky,
         _stand_in: vec![stand_in, stand_in_depth, stand_in_cover, stand_in_cascades],
         cloud_low,
@@ -5421,7 +5567,7 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The day's variants are the renderer's to choose.
         let tuning = Tuning { day: self.tuning.day, ..tuning };
-        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
+        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.sea_split != self.tuning.sea_split;
         // Every variant of a shader the tuning chooses, and what else of
         // a pipeline it sets (`pipeline_key`): a scene set in the page
         // with a variant drew with the shaders before where its field was
@@ -5448,6 +5594,7 @@ impl Renderer {
             SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
             SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
             SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
+            SEA_SPLIT.store(tuning.sea_split, std::sync::atomic::Ordering::Relaxed);
             let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
             old.held.iter().for_each(|held| held.texture.destroy());
             self.clouds_kept = None;
@@ -7055,7 +7202,7 @@ impl Renderer {
         // its composition lays that over what the solid pass drew.
         let clear = if desc.name == "scene thin" { wgpu::Color::TRANSPARENT } else { clear };
         // The discs' target holds nothing where there is none.
-        let clear = if desc.name == "rotor disc" { wgpu::Color::TRANSPARENT } else { clear };
+        let clear = if matches!(desc.name, "rotor disc" | "sea state") { wgpu::Color::TRANSPARENT } else { clear };
         let load = if matches!(desc.name, "scene compose" | "scene lights") { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
@@ -7102,7 +7249,7 @@ impl Renderer {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
                     }
-                } else if depth == Target::SceneSolidDepth {
+                } else if depth == Target::SceneSolidDepth && desc.name != "sea state" {
                     wgpu::Operations {
                         load: wgpu::LoadOp::Clear(FARTHEST),
                         store: wgpu::StoreOp::Store,
@@ -7308,11 +7455,15 @@ impl Renderer {
         }
         pass.set_pipeline(pipelines.of(draw));
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
+        if draw == Draw::OpenWater && sea_split() {
+            pass.set_bind_group(0, &self.targets.sea_frame_group, &[]);
+        }
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view"), Quadrants::Land),
             Draw::OpenWater => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::Shore => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
             Draw::TerrainDepth => self.draw_terrain(pass, view.expect("a view"), Quadrants::All),
+            Draw::SeaState => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false),
             Draw::PavementDepth => self.draw_pavement(pass, view.expect("a view"), true),
             // An aircraft that is not drawn casts no shadow: its shadow
@@ -8065,6 +8216,13 @@ mod tests {
             ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
             ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),
             ("anisotropy", Tuning { anisotropy: 4, ..base }),
+            ("sea_split", Tuning { sea_split: !base.sea_split, ..base }),
+            ("water_counts", Tuning { water_counts: !base.water_counts, ..base }),
+            ("water_counts_second", Tuning { water_counts_second: !base.water_counts_second, ..base }),
+            ("water_no_terrain_shadow", Tuning { water_no_terrain_shadow: !base.water_no_terrain_shadow, ..base }),
+            ("water_no_aircraft_shadow", Tuning { water_no_aircraft_shadow: !base.water_no_aircraft_shadow, ..base }),
+            ("water_no_landmark_shadow", Tuning { water_no_landmark_shadow: !base.water_no_landmark_shadow, ..base }),
+            ("water_no_cloud_shadow", Tuning { water_no_cloud_shadow: !base.water_no_cloud_shadow, ..base }),
         ];
         let fields = format!("{base:?}").matches(": ").count();
         assert_eq!(changed.len(), fields, "a field of the tuning with no change tried here");
@@ -8072,10 +8230,18 @@ mod tests {
             DRAWS.iter().map(|&draw| source(&shaders, draw, &draw_defines(draw, false, PaintShown::Lit, tuning)).ok().map(|s| s.0)).collect()
         };
         let before = sources(base);
-        for (name, tuning) in changed {
-            if sources(tuning) != before {
-                assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
-            }
+        // Each tuning's shaders on a core of their own: three quarters of
+        // a second a tuning, and some seventy of them.
+        let cores = std::thread::available_parallelism().map_or(8, |n| n.get());
+        let differing: Vec<(&str, Tuning)> = std::thread::scope(|scope| {
+            let threads: Vec<_> = changed
+                .chunks(changed.len().div_ceil(cores))
+                .map(|chunk| scope.spawn(|| chunk.iter().filter(|(_, tuning)| sources(*tuning) != before).copied().collect::<Vec<_>>()))
+                .collect();
+            threads.into_iter().flat_map(|thread| thread.join().expect("a tuning's shaders")).collect()
+        });
+        for (name, tuning) in differing {
+            assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
         }
         // And the one that was forgotten.
         assert_ne!(pipeline_key(Tuning { live_probe: true, ..base }), pipeline_key(base));
@@ -8121,7 +8287,7 @@ mod tests {
     #[test]
     fn a_pass_writes_all_of_its_targets() {
         let surface = wgpu::TextureFormat::Bgra8Unorm;
-        let stats: Vec<PassStats> = frame_passes().map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
+        let mut stats: Vec<PassStats> = frame_passes().map(|pass| pass_stats(pass, surface, 1280, 720)).collect();
         let pixels = 1280 * 720;
         let names: Vec<&str> = stats.iter().map(|s| s.name).collect();
         assert_eq!(
@@ -8138,6 +8304,7 @@ mod tests {
                 "shadow cascade 2",
                 "shadow cascade 3",
                 "shadow cascade 4",
+                "sea state",
                 "scene solid",
                 "scene thin",
                 "scene edges",
@@ -8178,6 +8345,10 @@ mod tests {
         for cascade in &stats[6..11] {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
+        // The sea's state (`Tuning::sea_split`): its slopes in four 16-bit
+        // floats, its whitecaps' share in one, and the solid pass's depth.
+        let sea = stats.remove(11);
+        assert_eq!((sea.name, sea.pixels, sea.bytes_written), ("sea state", pixels, pixels * (8 + 2 + 4)));
         // The hybrid scene: the solid surfaces with one sample of
         // colour, distance and depth; what is thin with four, resolved.
         assert_eq!((stats[11].name, stats[11].pixels, stats[11].samples), ("scene solid", pixels, 1));
