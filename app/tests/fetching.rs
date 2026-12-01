@@ -34,14 +34,15 @@ use telemetry::{Body, Record};
 const LATENCY_MS: u64 = 40;
 
 /// How many of the page's frames the ground may take to reach its full
-/// detail from the renderer's start: 20 s at 60 a second, which a stall
-/// of the kind the gate is for, a minute and more, cannot meet at 20
-/// frames a second or more. Counted in frames, not seconds, so that the
-/// worker's load cannot move it: a loaded GPU draws fewer frames in
-/// the same time, never more. As seconds it failed at 22.0 s against
-/// 20 with nine processes on the worker's GPU (2026-12-01), where alone
-/// it takes 5.
-const TERRAIN_FRAMES: f64 = 1200.0;
+/// detail from the renderer's start. Alone on the GPU worker it took 157
+/// (5.4 s, the page drawing 29 a second, 2026-12-01): 600 is 20 s at
+/// that rate, and a stall of the kind the gate is for, a minute and
+/// more, cannot meet it at 10 frames a second or more. Counted in
+/// frames, not seconds, so that the worker's load cannot move it: a
+/// loaded GPU draws fewer frames in the same time, never more. As
+/// seconds it failed at 22.0 s against 20 with nine processes on the
+/// worker's GPU (2026-12-01).
+const TERRAIN_FRAMES: f64 = 600.0;
 
 /// Counts the frames the browser calls for, and notes the count when
 /// the page marks its renderer's start and its ground complete.
