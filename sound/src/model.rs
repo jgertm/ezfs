@@ -72,6 +72,15 @@ pub struct Propeller {
     /// From the root to the tip, in order of radius; `count` of them.
     pub stations: [Station; STATIONS],
     pub count: usize,
+    /// 1 turning clockwise seen from behind (right-handed about the
+    /// shaft forward), -1 the other way.
+    pub direction: f64,
+    /// The radius of the body just behind the disc (spinner and cowling)
+    /// at the propeller's station, m: the cylinder the inflow across the
+    /// disc is pushed round.
+    pub nacelle: f64,
+    /// The blades' sections' lift slope, per radian.
+    pub lift_slope: f64,
 }
 
 /// The gas generator of a turbine engine.
@@ -162,6 +171,12 @@ pub struct Inputs {
     pub listener_velocity: [f64; 3],
     /// The listener is inside the cabin.
     pub inside: bool,
+    /// The air's velocity at the propeller's hub relative to it, m/s, body
+    /// axes: the aircraft's motion through the air and its rotation, and
+    /// the velocity the lifting surfaces induce there (their upwash).
+    pub inflow: [f64; 3],
+    /// The velocity the propeller induces through its disc, m/s.
+    pub induced: f64,
 }
 
 /// A tone, as p(t) = cos_part cos(phase) + sin_part sin(phase), Pa.
@@ -217,6 +232,10 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn scale(a: [f64; 3], k: f64) -> [f64; 3] {
     [a[0] * k, a[1] * k, a[2] * k]
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn length(a: [f64; 3]) -> f64 {
@@ -365,7 +384,8 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             }
             integral *= h / 3.0;
             let thickness = -rho * c * c * b * d * over_y / (4.0 * std::f64::consts::PI * doppler_factor) * integral;
-            *tone = Tone { cos: thickness, sin: loading };
+            let (dc, ds) = distortion(p, s, &g, m, tip, mach, rho, c, over_y);
+            *tone = Tone { cos: thickness + dc, sin: loading + ds };
         }
 
         // Vortex noise, eq. (3): in their units, with the lift coefficient
@@ -425,6 +445,102 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         v.bands[WING] = wing(&ac.airframe, s, rho, c, speed);
     }
     v
+}
+
+/// The tones of harmonic m from the blades' loading changing once a turn,
+/// as each meets the inflow across the disc: Hanson's radiation formula
+/// for a fixed distortion, RP-1258 eq. (26) with eqs. (31)–(33), loading
+/// harmonics k = +1 and -1 (modes n = mB - k), at the effective radius,
+/// added to eq. (20)'s steady term as the cos and sin parts of `Tone`.
+///
+/// The inflow: the air across the disc at the hub (the aircraft's angle
+/// of attack and sideslip against the canted shaft, its rotation, the
+/// wing's upwash: `Inputs::inflow`), pushed round the nacelle as round a
+/// circular cylinder in potential flow, which at radius r makes its
+/// component along the blade's path (1 + a^2 / r^2) times as large and
+/// adds no other harmonic. The blade's loading answers it quasi-
+/// steadily: at a section turning at z Omega R through an axial inflow
+/// Va, an in-plane velocity u along its path changes its lift per span by
+/// (rho / 2) b u (2 z Omega R C_l + a0 Va) (the dynamic pressure's change
+/// and the angle of attack's), reduced by Liepmann's approximation to
+/// the Sears function, |S|^2 = 1 / (1 + 2 pi k) at the reduced frequency
+/// k = Omega b / (2 W) (Blake, Mechanics of Flow-Induced Sound and
+/// Vibration, 1986, vol. II ch. 11). C_l is the mean the thrust asks of
+/// the blades between their root and tip. Eq. (26)'s distance factor is
+/// taken as eq. (8)'s, sin(theta) / y, which its k = 0 term must equal.
+#[allow(clippy::too_many_arguments)]
+fn distortion(p: &Propeller, s: &Inputs, g: &Geometry, m: f64, tip: f64, mach: f64, rho: f64, c: f64, over_y: f64) -> (f64, f64) {
+    let omega = s.shaft_speed.max(0.0);
+    if tip <= 1e-6 || over_y == 0.0 || rho <= 0.0 {
+        return (0.0, 0.0);
+    }
+    // The disc's axes: e1 the body's up across the shaft, e2 a quarter
+    // turn on in the sense of rotation.
+    let axis = s.axis;
+    let up = sub([0.0, 0.0, -1.0], scale(axis, -axis[2]));
+    let e1 = scale(up, 1.0 / length(up).max(1e-12));
+    let e2 = scale(cross(axis, e1), p.direction.signum());
+    let across = sub(s.inflow, scale(axis, dot(s.inflow, axis)));
+    let speed_across = length(across);
+    if speed_across < 1e-6 {
+        return (0.0, 0.0);
+    }
+    let psi_c = dot(across, e2).atan2(dot(across, e1));
+    let listener = sub(s.listener, scale(axis, dot(s.listener, axis)));
+    let phi = dot(listener, e2).atan2(dot(listener, e1));
+
+    let (b, r, d) = (p.blades as f64, p.radius, 2.0 * p.radius);
+    let ze = EFFECTIVE_RADIUS;
+    let st = interpolate(&p.stations[..p.count], ze);
+    let span = 1.0 - p.stations[0].z;
+    let mr = (mach * mach + ze * ze * tip * tip).sqrt();
+    let bd = st.chord / d;
+    // The mean lift coefficient over the span, from the thrust:
+    // T = B (rho / 2) c^2 M_r^2 b R span C_l cos(phi), cos(phi) = z M_t / M_r.
+    let lift = s.thrust / (b * 0.5 * rho * c * c * mr * ze * tip * st.chord * r * span);
+    let section = ze * omega * r;
+    let axial = -dot(s.inflow, axis) + s.induced;
+    let w = section.hypot(axial);
+    let u = speed_across * (1.0 + (p.nacelle / (ze * r)).powi(2));
+    let reduced = omega * st.chord / (2.0 * w.max(1e-6));
+    let sears = (1.0 + std::f64::consts::TAU * reduced).powf(-0.5);
+    // The loading harmonic's size in Hanson's normalisation, by (rho/2)
+    // c^2 M_r^2 b, over the span: the amplitude of the sin(psi - psi_c)
+    // in the lift coefficient, times the span.
+    let amplitude = sears * u * (2.0 * section * lift + p.lift_slope * axial) / (c * c * mr * mr) * span;
+    let doppler = 1.0 - mach * g.cos;
+    let x = m * b * ze * tip * g.sin / doppler;
+    // 2 rho c^2 B D sin(theta) / (8 pi y (1 - M cos theta)): eq. (26)'s
+    // factor, doubled for the one-sided amplitude.
+    let factor = 2.0 * rho * c * c * b * d * over_y / (8.0 * std::f64::consts::PI * doppler);
+    let (mut re, mut im) = (0.0, 0.0);
+    for k in [1.0f64, -1.0] {
+        let n = m * b - k;
+        let kx = 2.0 * tip / mr * (m * b / doppler - k) * bd;
+        let ky = -2.0 / (ze * mr) * (m * b * (mr * mr * g.cos - mach) / doppler + k * mach) * bd;
+        let order = n.abs() as u32;
+        let jn = bessel::j(order, x) * if n < 0.0 && order % 2 == 1 { -1.0 } else { 1.0 };
+        // C_Lk S: +i/2 A e^{i psi_c} for k = 1, -i/2 A e^{-i psi_c} for k = -1
+        // (sin(psi - psi_c) in harmonics of e^{-i k Omega t}).
+        let (cl_re, cl_im) = {
+            let (sn, cs) = (k * psi_c).sin_cos();
+            // k i/2 A (cos + i sin) = A/2 (-k sin + i k cos)
+            (-k * 0.5 * amplitude * sn, k * 0.5 * amplitude * cs)
+        };
+        // eq. (26): -i factor/2 M_r^2 J_n k_y (C_Lk/2) Psi_L, times the
+        // mode's phase relative to the steady term's, e^{-i k (phi - pi/2)}.
+        let scalar = -factor * mr * mr * jn * ky * 0.5 * psi_l(kx / 2.0);
+        let (pa, pb) = {
+            let angle = -k * (phi - std::f64::consts::FRAC_PI_2);
+            let (sn, cs) = angle.sin_cos();
+            // (cl) * e^{i angle}
+            (cl_re * cs - cl_im * sn, cl_re * sn + cl_im * cs)
+        };
+        // times i: (pa + i pb) i = -pb + i pa
+        re += scalar * -pb;
+        im += scalar * pa;
+    }
+    (re, im)
 }
 
 /// Fink's clean wing, NASA/CR-2004-213014 eqs. (1)–(11).

@@ -3080,15 +3080,14 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
-- **Sound** (Sound). The propeller's tones are its steady loading and
-  thickness alone: the unsteady loading of inflow at an angle to the
-  shaft (angle of attack, sideslip, the PC-21's canted engine), of the
-  wing's upwash and of the slipstream striking the windscreen is left
-  out. Steady loading radiates little along the axis, so behind the
-  propeller, where both cameras are, the model's tones are weak and
-  the broadband dominates; real turboprops are more tonal there.
-  Hanson's formula for a fixed distortion (RP-1258 eq. 26) is the
-  next step. Also left out: the formulas' near field (they hold to
+- **Sound** (Sound). The propeller's unsteady loading is only the
+  once-a-turn part of a uniform crossflow round a cylindrical cowling:
+  the inflow's higher circumferential harmonics (the wing root, the
+  intake, the exhaust stacks), which radiate along the axis, and the
+  slipstream striking the windscreen and wing are left out. Behind the
+  propeller, where both cameras are, the model's tones are therefore
+  weak and the broadband dominates; real turboprops are more tonal
+  there. Also left out: the formulas' near field (they hold to
   about a diameter, and the cockpit is about 1.5 diameters from the
   disc), noise carried by the structure into the cockpit, a helmet's
   attenuation, the canopy's stiffness below its first resonance (the
@@ -4340,6 +4339,18 @@ turned into samples, with a stated full scale and a limiter.
   The tones rise steeply with tip Mach number and with power, the higher
   harmonics more steeply; they are loudest a little behind the
   propeller's plane and weak along its axis.
+- **The propeller in inflow at an angle**: the blades' loading changes
+  once a turn as each meets the air crossing the disc, which comes of
+  the angle of attack and sideslip against the canted shaft, the
+  aircraft's rotation and the wing's upwash at the hub (the flight
+  model's own horseshoe vortices), pushed round the cowling as round a
+  cylinder (the flight model's fuselage profile). The blades answer
+  quasi-steadily, reduced by Liepmann's approximation to the Sears
+  function, and the loading harmonics radiate by Hanson's formula for a
+  fixed distortion (RP-1258 eq. 26), which a test holds the model to.
+  It changes the tones with attitude; behind the disc it adds a few
+  decibels in a climb, little, because a five-bladed propeller's
+  once-a-turn loading radiates aft through J_4 of a small argument.
 - **The propeller's broadband (vortex) noise**: Schlegel, King and
   Mull's formula (JPL TR 32-1462, 1970, eq. 3), as V^6 of the blade
   speed at 0.7 radius and the blades' lift coefficient, peaking at a

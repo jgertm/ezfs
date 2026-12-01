@@ -94,7 +94,7 @@ export class Sound {
       sampleRate: this.context?.sampleRate ?? null,
       running: this.node !== null,
       posted: this.posted,
-      volume: this.last?.[20] ?? null,
+      volume: this.last?.[this.last.length - 1] ?? null,
       heard: this.heard,
       failed: this.failed,
     };

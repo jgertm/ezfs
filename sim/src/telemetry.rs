@@ -153,6 +153,13 @@ pub struct Heard {
     pub core: f64,
     /// The aircraft's velocity through the air, body axes, m/s.
     pub velocity: glam::DVec3,
+    /// The air's velocity at the propeller's hub relative to it, body
+    /// axes, m/s: the aircraft's motion and rotation, and the velocity
+    /// every strip's horseshoe vortex induces there (the wing's upwash),
+    /// as `aero` works out the flow at a strip.
+    pub inflow: glam::DVec3,
+    /// The velocity the propeller induces through its disc, m/s.
+    pub induced: f64,
     pub air: crate::atmosphere::Air,
 }
 
@@ -160,6 +167,12 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
     let air = air_at(earth, s, &local(s.pos));
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch);
+    let upwash: glam::DVec3 = ac
+        .strips
+        .iter()
+        .zip(&s.circulation)
+        .map(|(strip, circulation)| crate::vortex::induced(&strip.horseshoe, ac.rotor.hub, false) * *circulation)
+        .sum();
     let core = match &ac.engine {
         crate::propulsion::Engine::Turboprop(t) => s.core / t.rated_power,
         crate::propulsion::Engine::Piston(_) => 0.0,
@@ -170,6 +183,8 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
         torque: loads.torque,
         core,
         velocity: air.v_body,
+        inflow: flow + upwash,
+        induced: s.induced,
         air: air.air,
     }
 }

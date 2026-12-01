@@ -36,6 +36,8 @@ fn inputs(rpm: f64, thrust: f64, torque: f64) -> Inputs {
         listener: [0.0, 20.0, 0.0],
         listener_velocity: [0.0; 3],
         inside: false,
+        inflow: [0.0; 3],
+        induced: 0.0,
     }
 }
 
@@ -398,4 +400,165 @@ fn the_pc21s_levels() {
     }
     assert!(levels[2] - levels[0] > 20.0, "{levels:?}");
     assert!(levels[3] < levels[2], "{levels:?}");
+}
+
+/// A complex number, for the tests' own transcription of eq. (26).
+#[derive(Clone, Copy)]
+struct C(f64, f64);
+impl C {
+    fn mul(self, o: C) -> C {
+        C(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+    }
+    fn add(self, o: C) -> C {
+        C(self.0 + o.0, self.1 + o.1)
+    }
+    fn exp_i(a: f64) -> C {
+        C(a.cos(), a.sin())
+    }
+}
+
+/// The PC-21 climbing at 85 m/s, its disc meeting the air `alpha` below
+/// and `beta` beside its shaft (the shaft along the body's x axis here),
+/// heard at `listener`, its blades thin.
+fn climbing(alpha: f64, beta: f64, listener: [f64; 3]) -> (Aircraft, Inputs) {
+    let (_, mut ac) = pc21();
+    for st in ac.propeller.as_mut().unwrap().stations.iter_mut() {
+        st.thickness = 0.0;
+    }
+    let v = 85.0;
+    let velocity = [v * alpha.cos() * beta.cos(), v * beta.sin(), v * alpha.sin() * beta.cos()];
+    let s = Inputs {
+        velocity,
+        inflow: [-velocity[0], -velocity[1], -velocity[2]],
+        induced: 8.0,
+        listener,
+        ..inputs(1995.0, 9_000.0, 0.0)
+    };
+    (ac, s)
+}
+
+/// The tones of a propeller in inflow at an angle, against a direct
+/// transcription of RP-1258 eq. (26) for a fixed distortion (loading
+/// harmonics k = -1 and 1, modes n = mB - k, wave numbers eqs. 32–33, the
+/// effective radius 0.8), with the loading harmonics the model's
+/// quasi-steady answer to the inflow gives (written out again here):
+/// what the model adds to the steady tones is that formula.
+#[test]
+fn the_distortion_tones_are_hansons_eq_26() {
+    for listener in [[-12.8, 0.0, -4.1], [0.0, 20.0, 3.0], [15.0, -6.0, 2.0], [-3.6, 0.3, -0.9]] {
+        let (ac, s) = climbing(0.09, 0.05, listener);
+        // What the inflow across the disc adds: the voices with it, less
+        // those with only its part along the shaft.
+        let v = voices(&ac, &s);
+        let along = voices(&ac, &Inputs { inflow: [s.inflow[0], 0.0, 0.0], ..s });
+        let p = ac.propeller.unwrap();
+        let (b, r, c, rho) = (5.0f64, p.radius, s.speed_of_sound, s.density);
+        let d = 2.0 * r;
+        let omega = s.shaft_speed;
+        let (mt, mx) = (omega * r / c, s.velocity[0] / c);
+        let ze = 0.8;
+        let mr = (mx * mx + ze * ze * mt * mt).sqrt();
+        let chord = {
+            let st = &p.stations[..p.count];
+            let i = st.iter().position(|q| q.z >= ze).unwrap();
+            let t = (ze - st[i - 1].z) / (st[i].z - st[i - 1].z);
+            st[i - 1].chord + t * (st[i].chord - st[i - 1].chord)
+        };
+        let bd = chord / d;
+        let span = 1.0 - p.stations[0].z;
+        // The listener's retarded angle (eq. 12) and sideline distance.
+        let dist = (listener[0].powi(2) + listener[1].powi(2) + listener[2].powi(2)).sqrt();
+        let y = (listener[1].powi(2) + listener[2].powi(2)).sqrt();
+        let (c1, s1) = (listener[0] / dist, y / dist);
+        let cos = c1 * (1.0 - mx * mx * s1 * s1).sqrt() + mx * s1 * s1;
+        let sin = (1.0 - cos * cos).sqrt();
+        let dop = 1.0 - mx * cos;
+        // Azimuths from the body's up, clockwise seen from behind
+        // (direction 1): up is -z, a quarter turn on is +y.
+        let phi = listener[1].atan2(-listener[2]);
+        let across = [s.inflow[1], s.inflow[2]];
+        let psi = across[0].atan2(-across[1]);
+        let vc = across[0].hypot(across[1]);
+        // The loading: steady C_L S from the thrust, and the once-a-turn part.
+        let cl_s = s.thrust / (b * 0.5 * rho * c * c * mr * ze * mt * chord * r);
+        let section = ze * omega * r;
+        let axial = -s.inflow[0] + s.induced;
+        let w = section.hypot(axial);
+        let u = vc * (1.0 + (p.nacelle / (ze * r)).powi(2));
+        let sears = (1.0 + std::f64::consts::TAU * omega * chord / (2.0 * w)).powf(-0.5);
+        let a = sears * u * (2.0 * section * cl_s / span + p.lift_slope * axial) / (c * c * mr * mr) * span;
+        for m in 1..=4 {
+            let mb = m as f64 * b;
+            let x = mb * ze * mt * sin / dop;
+            let mut total = C(0.0, 0.0);
+            for k in [-1i32, 1] {
+                let kf = k as f64;
+                let n = mb - kf;
+                let kx = 2.0 * mt / mr * (mb / dop - kf) * bd;
+                let ky = -2.0 / (ze * mr) * (mb * (mr * mr * cos - mx) / dop + kf * mx) * bd;
+                let psi_l = if kx == 0.0 { 1.0 } else { 2.0 / kx * (kx / 2.0).sin() };
+                let clk = match k {
+                    1 => C(0.0, 0.5 * a).mul(C::exp_i(psi)),
+                    _ => C(0.0, -0.5 * a).mul(C::exp_i(-psi)),
+                };
+                let jn = sound::bessel::j(n as u32, x);
+                // -i rho c^2 B sin(theta) / (8 pi (y/D) (1 - M cos)), doubled;
+                // the modes' phases relative to the steady one's.
+                let factor = 2.0 * rho * c * c * b * sin / (8.0 * std::f64::consts::PI * (y / d) * dop);
+                let term = C(0.0, -factor * mr * mr * jn * ky * 0.5 * psi_l).mul(clk).mul(C::exp_i(-kf * (phi - std::f64::consts::FRAC_PI_2)));
+                total = total.add(term);
+            }
+            let want = total.0.hypot(total.1);
+            let (with, without) = (v.harmonics[m - 1], along.harmonics[m - 1]);
+            let got = (with.cos - without.cos).hypot(with.sin - without.sin);
+            assert!((got / want - 1.0).abs() < 1e-6, "harmonic {m} at {listener:?}: {got} Pa, eq. (26) {want}");
+        }
+    }
+}
+
+fn harmonic_db(alpha: f64, beta: f64, listener: [f64; 3], m: usize, distorted: bool) -> f64 {
+    let (ac, mut s) = climbing(alpha, beta, listener);
+    if !distorted {
+        s.inflow = [-85.0, 0.0, 0.0];
+        s.velocity = [85.0, 0.0, 0.0];
+    }
+    spl(voices(&ac, &s).harmonics[m - 1].amplitude() / std::f64::consts::SQRT_2)
+}
+
+/// Inflow at an angle adds to the tones behind the disc: from the chase
+/// camera's place the first harmonic rises over the steady tone; in the
+/// plane of the disc, where the steady tone is strong, it changes by
+/// little; and behind it follows the attitude.
+#[test]
+fn the_drone_behind_the_disc() {
+    let places = [("ahead", [20.0, 0.0, -5.0]), ("in the plane", [0.0, 20.0, 0.0]), ("behind", [-12.8, 0.0, -4.1])];
+    for (name, at) in places {
+        let (steady, angled) = (harmonic_db(0.0, 0.0, at, 1, false), harmonic_db(0.1, 0.06, at, 1, true));
+        println!("{name}: the first harmonic {steady:.1} dB steady, {angled:.1} dB at 6 degrees of attack and 3.4 of sideslip");
+        match name {
+            "behind" => assert!(angled - steady > 3.0),
+            "in the plane" => assert!((angled - steady).abs() < 3.0),
+            _ => {}
+        }
+    }
+    let behind = [-12.8, 0.0, -4.1];
+    let (low, high) = (harmonic_db(0.04, 0.0, behind, 1, true), harmonic_db(0.14, 0.0, behind, 1, true));
+    println!("behind, 2 and 8 degrees of attack: {low:.1} and {high:.1} dB");
+    assert!(high > low + 3.0);
+}
+
+/// A propeller turning the other way in the mirror image of the flow,
+/// heard from the mirror image of a place, sounds the same.
+#[test]
+fn the_other_way_round_is_the_mirror_image() {
+    let (ac, s) = climbing(0.08, 0.05, [-10.0, 3.0, -4.0]);
+    let mut other = ac;
+    other.propeller.as_mut().unwrap().direction = -1.0;
+    let mirror = |v: [f64; 3]| [v[0], -v[1], v[2]];
+    let t = Inputs { velocity: mirror(s.velocity), inflow: mirror(s.inflow), listener: mirror(s.listener), ..s };
+    let (a, b) = (voices(&ac, &s), voices(&other, &t));
+    for m in 0..6 {
+        let (x, y) = (a.harmonics[m].amplitude(), b.harmonics[m].amplitude());
+        assert!((x / y - 1.0).abs() < 1e-9, "harmonic {}: {x} and {y}", m + 1);
+    }
 }

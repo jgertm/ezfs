@@ -84,6 +84,12 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             radius,
             stations: out,
             count: n,
+            direction: p.direction,
+            nacelle: nacelle(ac),
+            lift_slope: match ac.description.sections.get(&p.section) {
+                Some(sim::section::Section::Subsonic(s)) => s.lift_slope,
+                None => std::f64::consts::TAU,
+            },
         }),
         compressor,
         airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
@@ -109,5 +115,21 @@ pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: 
         listener: body.to_array(),
         listener_velocity: [0.0; 3],
         inside,
+        inflow: h.inflow.to_array(),
+        induced: h.induced,
     }
+}
+
+/// The radius of the body at the propeller: the first circle of the
+/// flight model's profile of its fuselage behind the disc (the cowling's
+/// front), 0 if it has none.
+fn nacelle(ac: &Aircraft) -> f64 {
+    let hub = ac.description.propeller.hub.x;
+    ac.description
+        .bodies
+        .iter()
+        .flat_map(|b| &b.profile)
+        .filter(|p| p[0] <= hub)
+        .max_by(|a, b| a[0].total_cmp(&b[0]))
+        .map_or(0.0, |p| p[3])
 }

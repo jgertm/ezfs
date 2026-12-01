@@ -19,9 +19,10 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = 42;
+pub const AIRCRAFT_WORDS: usize = 45;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
-pub const INPUT_WORDS: usize = 21;
+/// The volume is the last.
+pub const INPUT_WORDS: usize = 25;
 
 impl Aircraft {
     pub fn words(&self) -> [f64; AIRCRAFT_WORDS] {
@@ -43,6 +44,9 @@ impl Aircraft {
         w[39] = self.cabin.surface_density;
         w[40] = self.cabin.run;
         w[41] = self.cabin.area;
+        if let Some(p) = &self.propeller {
+            w[42..45].copy_from_slice(&[p.direction, p.nacelle, p.lift_slope]);
+        }
         w
     }
 
@@ -52,6 +56,9 @@ impl Aircraft {
             radius: w[2],
             stations: std::array::from_fn(|i| Station { z: w[4 + 3 * i], chord: w[5 + 3 * i], thickness: w[6 + 3 * i] }),
             count: (w[3] as usize).clamp(1, model::STATIONS),
+            direction: w[42],
+            nacelle: w[43],
+            lift_slope: w[44],
         });
         let compressor = (w[28] != 0.0).then(|| Compressor {
             blades: w[29] as u32,
@@ -80,7 +87,9 @@ impl Inputs {
         w[13..16].copy_from_slice(&self.listener);
         w[16..19].copy_from_slice(&self.listener_velocity);
         w[19] = if self.inside { 1.0 } else { 0.0 };
-        w[20] = volume;
+        w[20..23].copy_from_slice(&self.inflow);
+        w[23] = self.induced;
+        w[24] = volume;
         w
     }
 
@@ -100,7 +109,9 @@ impl Inputs {
             listener: three(13),
             listener_velocity: three(16),
             inside: w[19] != 0.0,
+            inflow: three(20),
+            induced: w[23],
         };
-        (inputs, w[20])
+        (inputs, w[24])
     }
 }
