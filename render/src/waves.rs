@@ -515,7 +515,9 @@ pub fn row_omega(row: usize) -> f64 {
 pub struct Uniform {
     pub misc: [f32; 4],
     pub rows: [[f32; 4]; 2 * ROWS * BANDS],
-    pub outside: [[f32; 4]; 2],
+    /// The sea's whole elevation variance for each age, m²: the bands'
+    /// and that outside them.
+    pub whole: [[f32; 4]; 2],
     pub frames: [[f32; 4]; BANDS],
     pub motion: [[f32; 4]; BANDS],
 }
@@ -526,7 +528,7 @@ pub fn uniform(wind: f64) -> Uniform {
     let mut u = Uniform {
         misc: [wind as f32, quantile_above(whitecaps(wind).max(1e-12)) as f32, FOAM_REFLECTANCE[1] as f32, FOAM_REFLECTANCE[0] as f32],
         rows: [[0.0; 4]; 2 * ROWS * BANDS],
-        outside: [[0.0; 4]; 2],
+        whole: [[0.0; 4]; 2],
         frames: tiles::frames(),
         motion: [[0.0; 4]; BANDS],
     };
@@ -541,7 +543,7 @@ pub fn uniform(wind: f64) -> Uniform {
             u.rows[i] = [band.slope as f32, band.spreading as f32, band.upwind as f32, band.crosswind as f32];
             u.rows[i + 1] = [band.elevation as f32, 0.0, 0.0, 0.0];
         }
-        u.outside[row / 4][row % 4] = elevation_outside(&spectrum) as f32;
+        u.whole[row / 4][row % 4] = (elevation_outside(&spectrum) + bands.iter().map(|band| band.elevation).sum::<f64>()) as f32;
     }
     u
 }

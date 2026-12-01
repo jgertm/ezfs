@@ -16,8 +16,9 @@ struct Waves {
     // variance, Δ, and slope variances along and across the wind as
     // drawn; then its elevation variance as drawn.
     rows: array<vec4f, 176>,
-    // The elevation variance outside the bands, for each age.
-    outside: array<vec4f, 2>,
+    // The sea's whole elevation variance, the bands' and that outside
+    // them, for each age.
+    whole: array<vec4f, 2>,
     // For each band, its tile's axes from the wind's, over the tile's
     // size, cos α / L and sin α / L, 1/m; and a unit of its elevation
     // layer, m: `tiles::frames`.

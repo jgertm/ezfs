@@ -413,34 +413,36 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
     let f = clamp(log(omega / 0.84) / log(WAVE_YOUNGEST / 0.84), 0.0, 1.0) * f32(WAVE_ROWS - 1u);
     let row = min(u32(f), WAVE_ROWS - 2u);
     let g = f - f32(row);
-    let outside = mix(waves.outside[row / 4u][row % 4u], waves.outside[(row + 1u) / 4u][(row + 1u) % 4u], g);
-    out.elevation_variance = outside;
-
     // The sea's elevation variance, drawn and not: whitecaps are on the
     // crests of the bands that hold a hundredth of it or more, whose
     // elevation is read; the rest's is taken as unresolved, as a band
-    // too fine to draw is (`foam` below).
-    var total = outside;
-    for (var b = 0u; b < WAVE_BANDS; b++) {
-        total += mix(waves.rows[2u * (row * WAVE_BANDS + b) + 1u], waves.rows[2u * ((row + 1u) * WAVE_BANDS + b) + 1u], g).x;
-    }
+    // too fine to draw is (`foam` below). Summed over the bands for each
+    // age when the wind changes: the sum of the ages' mixes is the mix of
+    // their sums.
+    let total = mix(waves.whole[row / 4u][row % 4u], waves.whole[(row + 1u) / 4u][(row + 1u) % 4u], g);
+    out.elevation_variance = total;
     let base = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, p / WAVE_ORIGIN_CELL);
     let bands = select(WAVE_BANDS, tuned_field(TUNED_WAVE_BANDS, 3u), tuned_field(TUNED_WAVE_BANDS, 3u) != 0u);
     for (var b = 0u; b < WAVE_BANDS; b++) {
         let i0 = 2u * (row * WAVE_BANDS + b);
         let i1 = i0 + 2u * WAVE_BANDS;
-        let band = mix(waves.rows[i0], waves.rows[i1], g);
-        let elevation = mix(waves.rows[i0 + 1u], waves.rows[i1 + 1u], g).x;
-        out.elevation_variance += elevation;
         // waves::weight: all of a band where its shortest waves are eight
-        // footprints long, none where they are two.
+        // footprints long, none where they are two. A band not drawn here
+        // is not looked up.
         let shortest = WAVE_LONGEST / f32(2u << b);
         let t = clamp((log2(shortest / footprint) - 1.0) * 0.5, 0.0, 1.0);
         let w = select(t * t * (3.0 - 2.0 * t), 0.0, tuned(TUNED_WAVES_OFF));
         if w <= 0.0 || b >= bands {
             continue;
         }
+        let band = mix(waves.rows[i0], waves.rows[i1], g);
+        let elevation = mix(waves.rows[i0 + 1u], waves.rows[i1 + 1u], g).x;
+#if FOAM_UNREAD
+        // To time the elevations' reads (`Tuning::foam_unread`).
+        let heights = false;
+#else
         let heights = elevation >= 0.01 * total;
+#endif
         let drawn = wave_band_read(base, b, wu, wc, band, heights);
         out.slope += drawn.xyz * w;
         out.elevation += drawn.w * w;
