@@ -47,6 +47,9 @@ struct Args {
     keep: Option<String>,
     #[arg(long)]
     bodies: bool,
+    /// Trim at this throttle, climbing or descending, not level.
+    #[arg(long)]
+    throttle: Option<f64>,
 }
 
 /// The area-weighted angle of attack the pitch surface's strips meet,
@@ -71,7 +74,10 @@ fn main() {
     let base = flightlab::load(&args.flight);
     let ac = base.loaded(args.kg.unwrap_or(base.mass), args.forward);
     Day::STANDARD.earth(|earth| {
-        let p = Problem::level(args.altitude, args.knots * KNOT);
+        let p = match args.throttle {
+            None => Problem::level(args.altitude, args.knots * KNOT),
+            Some(x) => Problem::at_throttle(args.altitude, args.knots * KNOT, x),
+        };
         let t = trim(&ac, earth, &p);
         assert!(t.converged, "no trim");
         let d = measure::derivatives(&ac, earth, &p, &t);
@@ -91,6 +97,27 @@ fn main() {
             }
             sum / area
         };
+        // The thrust coefficient: the propeller's force along the flight
+        // path over the dynamic pressure and the wing's area.
+        let e = sim::rates(&ac, earth, &t.state, &t.controls).evaluation;
+        let tel = sim::telemetry(&ac, earth, &t.state);
+        let q = 0.5 * earth.weather.air(args.altitude).density * tel.tas * tel.tas;
+        let (sin, cos) = tel.alpha.sin_cos();
+        let thrust = e.rotor.force.x * cos + e.rotor.force.z * sin;
+        // With the propeller's own forces too, as a balance measures them:
+        // stick fixed, as `derivatives` holds it.
+        let whole = |dalpha: f64| {
+            let x = flightlab::trim::Steady { alpha: t.steady.alpha + dalpha, ..t.steady };
+            let mut fixed = ac.clone();
+            fixed.controls.pitch.hinge.alpha = 0.0;
+            let s = settle(&fixed, earth, state(&p, &x, &t.state), &t.controls, 400);
+            let e = sim::rates(&fixed, earth, &s, &t.controls).evaluation;
+            let (sin, cos) = (t.steady.alpha + dalpha).sin_cos();
+            ((e.loads.force.x * sin - e.loads.force.z * cos) / (q * ac.wing_area), e.loads.moment.y / (q * ac.wing_area * ac.chord))
+        };
+        let (a, b) = (whole(0.01), whole(-0.01));
+        let (cla, cma) = ((a.0 - b.0) / 0.02, (a.1 - b.1) / 0.02);
+        println!("thrust coefficient T'c {:.3}, -dCm/dCL {:.3}; with the propeller's own forces CL_alpha {cla:.3}, Cm_alpha {cma:.3}, -dCm/dCL {:.3}", thrust / (q * ac.wing_area), -d.pitch_alpha / d.lift_alpha, -cma / cla);
         println!("CL {:.3}, alpha {:.2} deg, d eps / d alpha {:.3}", d.lift, t.steady.alpha.to_degrees(), (eps(0.01) - eps(-0.01)) / 0.02);
         let settled = |dalpha: f64| {
             let x = flightlab::trim::Steady { alpha: t.steady.alpha + dalpha, ..t.steady };
