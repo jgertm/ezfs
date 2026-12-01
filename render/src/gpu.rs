@@ -7061,6 +7061,11 @@ impl Renderer {
             if !disc_drawn && desc.name == "rotor disc" {
                 continue;
             }
+            // Nor the sea's state, where no open water is drawn: nothing
+            // reads it then.
+            if desc.name == "sea state" && !self.open_water_drawn(view) {
+                continue;
+            }
             // Nor the rotors' shadow, where no rotor is drawn: nothing
             // reads it then (`Frame::rotor_plane`, common.wgsl).
             if !rotors_drawn && desc.name == "rotor shadow" {
@@ -7622,6 +7627,17 @@ impl Renderer {
     }
 
     /// The quadrants of the terrain's tiles of one kind (`Quadrants`).
+    /// Whether any of the terrain drawn has open water: the triangles
+    /// `draw_terrain` draws for `Quadrants::Open`.
+    fn open_water_drawn(&self, view: &View) -> bool {
+        view.terrain.iter().filter_map(|draw| Some((draw, self.tiles.get(&draw.key)?))).any(|(draw, tile)| {
+            match tile.shores.as_ref().filter(|(strides, _)| *strides == draw.strides) {
+                Some((_, shores)) => shores.open > 0,
+                None => (0..4).any(|quadrant| tile.water[quadrant].all && STRIDES.contains(&draw.strides[quadrant])),
+            }
+        })
+    }
+
     fn draw_terrain(&self, pass: &mut wgpu::RenderPass, view: &View, kind: Quadrants) -> Drawn {
         let mut drawn = Drawn::default();
         for draw in &view.terrain {
