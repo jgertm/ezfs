@@ -6184,7 +6184,12 @@ impl Renderer {
         // The meter's pixel, unless the last is still on its way.
         // The samples the clouds' march took, read with the counts.
         let march_buffer = count_buffers.as_ref().map(|_| self.copy_march(&mut encoder));
-        let meter_buffer = self.metering.is_none().then(|| {
+        // Not with the meter left out (`meter=off`): its target is then
+        // never drawn, and read it would say the picture is black, and
+        // the exposure would climb to its brightest; on 2026-12-01 the
+        // picture went white and the glare's passes, which only a bright
+        // light calls for, ran in every frame (+7 to +22 ms on the Mac).
+        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
                 size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
