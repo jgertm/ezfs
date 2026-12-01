@@ -675,6 +675,55 @@ mod tests {
         }
     }
 
+    /// Where a band's regions are mixed, near their faces, its slopes are
+    /// distributed as they are inside a region: the mix keeps not only
+    /// their variance but their shape, the tails the glitter is made of.
+    /// A band's slopes along the wind at points over twenty tiles, those
+    /// in a mix apart from the rest, each over the whole's deviation:
+    /// variance, kurtosis, and how many are beyond two and three.
+    #[test]
+    fn the_regions_mix_keeps_the_slopes_shape() {
+        let b = bands(&Spectrum::new(10.0, 0.84));
+        let motions = motions(1_782_000_000.0);
+        let origin = geodesy::to_ecef(geodesy::Geodetic { lat: 0.65, lon: -2.13, height: 0.0 });
+        let a0 = at(origin, origin);
+        let downwind = a0.east * a0.wind[0] + a0.north * a0.wind[1];
+        let across = a0.north * a0.wind[0] - a0.east * a0.wind[1];
+        for band in [4, 7] {
+            let mut weights = [0.0; BANDS];
+            weights[band] = 1.0;
+            let n = 300;
+            let spacing = tiles::tile(band) * 20.3 / n as f64;
+            let (mut mixed, mut whole) = (Vec::new(), Vec::new());
+            for i in 0..n {
+                for j in 0..n {
+                    let p = origin + downwind * (i as f64 * spacing) + across * (j as f64 * spacing * 1.07);
+                    let here = at(origin, p);
+                    let w = surface(&here, &b, &weights, &motions, tiles());
+                    let along = w.slope[0] * a0.wind[0] + w.slope[1] * a0.wind[1];
+                    let region = tiles::region_of(here.place, band);
+                    let mixing = region.frac.iter().any(|&f| tiles::zone(f) > 0.0 && tiles::zone(f) < 1.0);
+                    if mixing { mixed.push(along) } else { whole.push(along) }
+                }
+            }
+            let sigma = (mixed.iter().chain(&whole).map(|s| s * s).sum::<f64>() / (n * n) as f64).sqrt();
+            let shape = |v: &[f64]| {
+                let m2 = v.iter().map(|s| (s / sigma).powi(2)).sum::<f64>() / v.len() as f64;
+                let m4 = v.iter().map(|s| (s / sigma).powi(4)).sum::<f64>() / v.len() as f64;
+                let beyond = |k: f64| v.iter().filter(|s| (*s / sigma).abs() > k).count() as f64 / v.len() as f64;
+                (m2, m4 / (m2 * m2), beyond(2.0), beyond(3.0))
+            };
+            let (a, c) = (shape(&mixed), shape(&whole));
+            println!(
+                "band {band}: {:.0}% of the points in a mix; variance {:.3} against {:.3}, kurtosis {:.2} against {:.2}, beyond 2σ {:.4} against {:.4}, beyond 3σ {:.5} against {:.5}",
+                100.0 * mixed.len() as f64 / (n * n) as f64, a.0, c.0, a.1, c.1, a.2, c.2, a.3, c.3
+            );
+            assert!((a.0 / c.0 - 1.0).abs() < 0.08, "band {band}: variance");
+            assert!((a.1 - c.1).abs() < 0.3, "band {band}: kurtosis");
+            assert!((a.2 / c.2 - 1.0).abs() < 0.2, "band {band}: beyond 2σ");
+        }
+    }
+
     /// Over a patch of drawn waves, the slopes have the variance the
     /// bands say: the corners' mixing keeps it.
     #[test]

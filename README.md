@@ -2330,9 +2330,15 @@ they are free to change, and have not been yet.
     along the same lines: a band's tile repeats every 16 of its
     shortest waves, under the coarser bands' waves, and the sum of the
     bands a pixel draws never repeats. The tile is read in regions of
-    the noise lattice 16 tiles across, each from a place of its own,
-    mixed over an eighth of a region at its faces so as to keep the
-    variance. A band slides downwind at its group speed and its phase
+    the noise lattice a tile across, each from a place of its own and
+    turned by an angle of its own within 0.2 rad, mixed over an eighth
+    of a region at its faces so as to keep the variance: a tile holds
+    its waves on a lattice of wavevectors, and read 16 tiles to a region,
+    unturned, the sea seen from above was wallpaper, the tile repeating
+    and every region's waves on one lattice (2026-12-01:
+    `//gallery:sea_spectrum_test` holds it). The turn moves the slope
+    variances along and across the wind by at most sin² 0.2 of their
+    difference. A band slides downwind at its group speed and its phase
     turns, the dispersion relation to first order about the band's
     middle, within 1.5% downwind; so the same place at the same time
     has the same waves from any camera (`waves::tests`), and the
@@ -2341,8 +2347,14 @@ they are free to change, and have not been yet.
     half, and what is drawn is taken out of the slope variance the
     pixel is shaded with: where nothing is drawn the sea is exactly the
     statistical one, and the mean light of a patch of drawn waves is
-    the statistics' within 8.5% for the sky and 4.5% for the sun at
-    every distance (`waves::tests`). The eye sees more of the faces of
+    the statistics' within 8.5% for the sky and 7% for the sun at
+    every distance (`waves::tests`, the means of twelve patches). The
+    drawn waves shade brighter than the statistics: with every band
+    drawn, at 20° below the horizon the sky 7% and the sun 2 to 6%, at
+    45° the sky 1% and the sun 3%; a simplification, from the drawn
+    slopes being a sum of finitely many waves, not quite Gaussian, and
+    from the shadows the drawn waves cast on each other, which the
+    rough surface each point is shaded as does not know of. The eye sees more of the faces of
     waves turned to it and none of their backs: each point's slope along
     the line of sight is moved to the slope that has the same share of
     what is seen.
