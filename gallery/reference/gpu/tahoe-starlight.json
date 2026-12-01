@@ -9,10 +9,10 @@
   "height": 720,
   "triangles": 206554,
   "draw_calls": 62,
-  "memory_mib": 199,
+  "memory_mib": 200,
   "bytes_written": 166624968,
   "overdraw": 1.042,
-  "fragment_operations": 1825896075,
+  "fragment_operations": 1765406347,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -28,7 +28,7 @@
       "name": "aerial perspective",
       "draw_calls": 1,
       "triangles": 1,
-      "pixels": 65536,
+      "pixels": 32768,
       "samples": 1,
       "bytes_written": 524288
     },
@@ -197,7 +197,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1843,
+      "operations": 1840,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -323,12 +323,20 @@
       "coverage": null
     },
     {
-      "name": "buildings",
+      "name": "buildings opaque",
       "pass": "scene",
-      "operations": 2347,
+      "operations": 2349,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1826.0
+      "work": 1828.0
+    },
+    {
+      "name": "buildings",
+      "pass": "scene",
+      "operations": 2348,
+      "texture_reads": 14,
+      "coverage": 0.0,
+      "work": 1827.0
     },
     {
       "name": "pavement depth",
@@ -399,26 +407,26 @@
     {
       "name": "landmark",
       "pass": "scene",
-      "operations": 2044,
+      "operations": 2045,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1744.0
+      "work": 1745.0
     },
     {
       "name": "bridges",
       "pass": "scene",
-      "operations": 2352,
+      "operations": 2353,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1831.0
+      "work": 1832.0
     },
     {
       "name": "lights",
       "pass": "scene",
-      "operations": 82,
-      "texture_reads": 0,
+      "operations": 95,
+      "texture_reads": 1,
       "coverage": 0.0,
-      "work": 82.0,
+      "work": 95.0,
       "triangles": 14366
     },
     {
@@ -523,8 +531,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 1.16,
-      "screen_gpu_ms": 2.0,
+      "gpu_ms": 1.14,
+      "screen_gpu_ms": 1.97,
       "screen": [
         1920,
         1080
@@ -534,8 +542,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 1.16,
-      "screen_gpu_ms": 2.0,
+      "gpu_ms": 1.15,
+      "screen_gpu_ms": 1.98,
       "screen": [
         1920,
         1080
