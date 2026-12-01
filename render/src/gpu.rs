@@ -2652,6 +2652,68 @@ const ADD: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
+/// The variant of `draw`'s shader the tuning and the rest choose: every
+/// define its source is built with. Every choice of a variant is made
+/// here, so that `pipeline_key`, made from it, changes with every one
+/// (`Renderer::set_tuning`).
+fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -> Vec<&'static str> {
+    let mut defines = defines(counting);
+    if draw == Draw::Pavement {
+        defines.extend(paint.defines());
+    }
+    if matches!(draw, Draw::OpenWater | Draw::Shore) {
+        defines.extend(tuning.water_variant());
+    }
+    // Not when counted: what the counting pass draws has no light
+    // in it, and its shaders are the full ones.
+    if tuning.day && !counting && DAY_DRAWS.contains(&draw) {
+        defines.push("DAY");
+    }
+    // The buildings' cover as a sample mask in the hybrid scene
+    // (landmark.wgsl, `SAMPLE_MASK`).
+    if draw == Draw::Buildings && tuning.hybrid && tuning.coverage && !counting {
+        defines.push("SAMPLE_MASK");
+    }
+    // In the hybrid scene's solid pass, the land's and the shore's
+    // water share in the colour's alpha, for its edges (terrain.wgsl).
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.hybrid && !counting {
+        defines.push("WET_ALPHA");
+    }
+    // One more value held through the fragment (`Tuning::live_probe`).
+    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater) && tuning.live_probe && !counting {
+        defines.push("LIVE_PROBE");
+    }
+    // The rotors' discs into their own target in the hybrid scene.
+    if draw == Draw::Rotor && tuning.hybrid && !counting {
+        defines.push("DISC_LAYER");
+    }
+    // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
+    if draw == Draw::Edges && tuning.no_edges {
+        defines.push("EDGES_OFF");
+    }
+    defines
+}
+
+/// What the tuning chooses of the pipelines: each draw's defines
+/// (`draw_defines`), and what else of a pipeline it sets: the depth
+/// prepass's use of the depth, the buildings' cover as alpha to coverage,
+/// the hybrid scene's passes, the scene's samples and narrowed targets,
+/// the buildings in the solid pass. The pipelines are
+/// made again where it changes.
+fn pipeline_key(tuning: Tuning) -> String {
+    let defines: Vec<String> = DRAWS.iter().map(|&draw| format!("{}: {}", draw.name(), draw_defines(draw, false, PaintShown::Lit, tuning).join(" "))).collect();
+    format!(
+        "{} | prepass {} coverage {} hybrid {} samples {} narrow {} solid buildings {}",
+        defines.join("; "),
+        tuning.prepass,
+        tuning.coverage,
+        tuning.hybrid,
+        tuning.samples,
+        tuning.narrow,
+        tuning.solid_buildings
+    )
+}
+
 /// The pipelines that draw `draws` or, with `counting`, the ones that
 /// count how much of the picture they shade: the same in everything but
 /// what a fragment writes and how it is blended. See `Counting`.
@@ -2673,40 +2735,7 @@ fn pipelines(
         if !PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(&draw)) {
             continue;
         }
-        let mut defines = defines(counting);
-        if draw == Draw::Pavement {
-            defines.extend(paint.defines());
-        }
-        if matches!(draw, Draw::OpenWater | Draw::Shore) {
-            defines.extend(tuning.water_variant());
-        }
-        // Not when counted: what the counting pass draws has no light
-        // in it, and its shaders are the full ones.
-        if tuning.day && !counting && DAY_DRAWS.contains(&draw) {
-            defines.push("DAY");
-        }
-        // The buildings' cover as a sample mask in the hybrid scene
-        // (landmark.wgsl, `SAMPLE_MASK`).
-        if draw == Draw::Buildings && tuning.hybrid && tuning.coverage && !counting {
-            defines.push("SAMPLE_MASK");
-        }
-        // In the hybrid scene's solid pass, the land's and the shore's
-        // water share in the colour's alpha, for its edges (terrain.wgsl).
-        if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.hybrid && !counting {
-            defines.push("WET_ALPHA");
-        }
-        // One more value held through the fragment (`Tuning::live_probe`).
-        if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater) && tuning.live_probe && !counting {
-            defines.push("LIVE_PROBE");
-        }
-        // The rotors' discs into their own target in the hybrid scene.
-        if draw == Draw::Rotor && tuning.hybrid && !counting {
-            defines.push("DISC_LAYER");
-        }
-        // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
-        if draw == Draw::Edges && tuning.no_edges {
-            defines.push("EDGES_OFF");
-        }
+        let defines = draw_defines(draw, counting, paint, tuning);
         let (mut source, cost) = source(shaders, draw, &defines)?;
         if broken == Some(draw.name()) {
             source.push_str("\nfn broken( {\n");
@@ -5330,7 +5359,11 @@ impl Renderer {
         // The day's variants are the renderer's to choose.
         let tuning = Tuning { day: self.tuning.day, ..tuning };
         let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
-        let remake = resample || tuning.solid_buildings != self.tuning.solid_buildings || tuning.no_edges != self.tuning.no_edges || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
+        // Every variant of a shader the tuning chooses, and what else of
+        // a pipeline it sets (`pipeline_key`): a scene set in the page
+        // with a variant drew with the shaders before where its field was
+        // left out of a list here (`registers=probe` until 2026-12-01).
+        let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;
         if refilter {
@@ -7890,6 +7923,98 @@ mod tests {
         ] {
             assert!(size as u64 <= limits.max_uniform_buffer_binding_size as u64, "the {name} uniform: {size} bytes");
         }
+    }
+
+    /// A setting of the tuning that changes a draw's shader changes the
+    /// key its pipelines are made again by (`pipeline_key`,
+    /// `Renderer::set_tuning`): each field of the tuning changed once,
+    /// and as many as there are, so that a field added is tried too.
+    #[test]
+    fn every_setting_that_changes_a_shader_changes_the_pipeline_key() {
+        let base = Tuning::default();
+        let shaders = shaders();
+        let changed: Vec<(&str, Tuning)> = vec![
+            ("coverage", Tuning { coverage: !base.coverage, ..base }),
+            ("samples", Tuning { samples: 1, ..base }),
+            ("cloud_half_steps", Tuning { cloud_half_steps: !base.cloud_half_steps, ..base }),
+            ("no_cloud_history", Tuning { no_cloud_history: !base.no_cloud_history, ..base }),
+            ("cloud_truth", Tuning { cloud_truth: !base.cloud_truth, ..base }),
+            ("no_cloud_resolve", Tuning { no_cloud_resolve: !base.no_cloud_resolve, ..base }),
+            ("no_cloud_weather", Tuning { no_cloud_weather: !base.no_cloud_weather, ..base }),
+            ("narrow", Tuning { narrow: 1, ..base }),
+            ("hybrid", Tuning { hybrid: !base.hybrid, ..base }),
+            ("no_edges", Tuning { no_edges: !base.no_edges, ..base }),
+            ("solid_buildings", Tuning { solid_buildings: !base.solid_buildings, ..base }),
+            ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
+            ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
+            ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),
+            ("prepass", Tuning { prepass: !base.prepass, ..base }),
+            ("roads_off", Tuning { roads_off: !base.roads_off, ..base }),
+            ("far_roads", Tuning { far_roads: !base.far_roads, ..base }),
+            ("terrain_flat", Tuning { terrain_flat: !base.terrain_flat, ..base }),
+            ("water_flat", Tuning { water_flat: !base.water_flat, ..base }),
+            ("no_shadows", Tuning { no_shadows: !base.no_shadows, ..base }),
+            ("no_aerial", Tuning { no_aerial: !base.no_aerial, ..base }),
+            ("no_pavement", Tuning { no_pavement: !base.no_pavement, ..base }),
+            ("no_landmarks", Tuning { no_landmarks: !base.no_landmarks, ..base }),
+            ("no_decks", Tuning { no_decks: !base.no_decks, ..base }),
+            ("no_lights", Tuning { no_lights: !base.no_lights, ..base }),
+            ("no_waves", Tuning { no_waves: !base.no_waves, ..base }),
+            ("pavement_flat", Tuning { pavement_flat: !base.pavement_flat, ..base }),
+            ("pavement_no_paint", Tuning { pavement_no_paint: !base.pavement_no_paint, ..base }),
+            ("no_mottle", Tuning { no_mottle: !base.no_mottle, ..base }),
+            ("no_spot", Tuning { no_spot: !base.no_spot, ..base }),
+            ("no_hill_shadow", Tuning { no_hill_shadow: !base.no_hill_shadow, ..base }),
+            ("no_aircraft_shadow", Tuning { no_aircraft_shadow: !base.no_aircraft_shadow, ..base }),
+            ("no_landmark_shadow", Tuning { no_landmark_shadow: !base.no_landmark_shadow, ..base }),
+            ("no_cloud_shadow", Tuning { no_cloud_shadow: !base.no_cloud_shadow, ..base }),
+            ("roads_matt", Tuning { roads_matt: !base.roads_matt, ..base }),
+            ("mirror_samples", Tuning { mirror_samples: 4, ..base }),
+            ("mirror_even", Tuning { mirror_even: !base.mirror_even, ..base }),
+            ("no_foam", Tuning { no_foam: !base.no_foam, ..base }),
+            ("water_no_clouds", Tuning { water_no_clouds: !base.water_no_clouds, ..base }),
+            ("mirror_unshadowed", Tuning { mirror_unshadowed: !base.mirror_unshadowed, ..base }),
+            ("water_no_glitter", Tuning { water_no_glitter: !base.water_no_glitter, ..base }),
+            ("water_no_body", Tuning { water_no_body: !base.water_no_body, ..base }),
+            ("foam_unread", Tuning { foam_unread: !base.foam_unread, ..base }),
+            ("water_fixed_fetch", Tuning { water_fixed_fetch: !base.water_fixed_fetch, ..base }),
+            ("water_fixed_reflectance", Tuning { water_fixed_reflectance: !base.water_fixed_reflectance, ..base }),
+            ("water_no_seen", Tuning { water_no_seen: !base.water_no_seen, ..base }),
+            ("water_no_shadows", Tuning { water_no_shadows: !base.water_no_shadows, ..base }),
+            ("live_probe", Tuning { live_probe: !base.live_probe, ..base }),
+            ("foam_fixed", Tuning { foam_fixed: !base.foam_fixed, ..base }),
+            ("foam_unlit", Tuning { foam_unlit: !base.foam_unlit, ..base }),
+            ("foam_linear", Tuning { foam_linear: !base.foam_linear, ..base }),
+            ("wave_bands", Tuning { wave_bands: 3, ..base }),
+            ("wave_corners", Tuning { wave_corners: 1, ..base }),
+            ("wave_reads_off", Tuning { wave_reads_off: !base.wave_reads_off, ..base }),
+            ("no_land_points", Tuning { no_land_points: !base.no_land_points, ..base }),
+            ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
+            ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
+            ("day", Tuning { day: !base.day, ..base }),
+            ("no_day", Tuning { no_day: !base.no_day, ..base }),
+            ("no_terrain", Tuning { no_terrain: !base.no_terrain, ..base }),
+            ("no_buildings", Tuning { no_buildings: !base.no_buildings, ..base }),
+            ("no_casters", Tuning { no_casters: !base.no_casters, ..base }),
+            ("no_rotor_discs", Tuning { no_rotor_discs: !base.no_rotor_discs, ..base }),
+            ("no_glare", Tuning { no_glare: !base.no_glare, ..base }),
+            ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
+            ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),
+            ("anisotropy", Tuning { anisotropy: 4, ..base }),
+        ];
+        let fields = format!("{base:?}").matches(": ").count();
+        assert_eq!(changed.len(), fields, "a field of the tuning with no change tried here");
+        let sources = |tuning: Tuning| -> Vec<Option<String>> {
+            DRAWS.iter().map(|&draw| source(&shaders, draw, &draw_defines(draw, false, PaintShown::Lit, tuning)).ok().map(|s| s.0)).collect()
+        };
+        let before = sources(base);
+        for (name, tuning) in changed {
+            if sources(tuning) != before {
+                assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
+            }
+        }
+        // And the one that was forgotten.
+        assert_ne!(pipeline_key(Tuning { live_probe: true, ..base }), pipeline_key(base));
     }
 
     #[test]
