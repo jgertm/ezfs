@@ -46,19 +46,31 @@ const WAVE_ZONE = 0.125;
 @group(1) @binding(4) var wave_sampler: sampler;
 
 // The region of band b's tile a place is in, and how far through it:
-// `tiles::region_of`, a cell of the origin's lattice's octave b - 4.
+// `tiles::region_of`, a cell of the origin's lattice's octave
+// b - WAVE_REGION_LAG (`tiles::region_octave`).
+const WAVE_REGION_LAG = 0u;
 fn wave_region(base: NoiseAt3, b: u32) -> NoiseAt3 {
-    if b >= 4u {
-        let s = b - 4u;
+    if b >= WAVE_REGION_LAG {
+        let s = b - WAVE_REGION_LAG;
         let along = base.frac * f32(1u << s);
         let whole = floor(along);
         let cell = (bitcast<vec3u>(base.cell) << vec3u(s)) + bitcast<vec3u>(vec3i(whole));
         return NoiseAt3(bitcast<vec3i>(cell), along - whole);
     }
-    let s = 4u - b;
+    let s = WAVE_REGION_LAG - b;
     let cell = base.cell >> vec3u(s);
     let within = bitcast<vec3i>(bitcast<vec3u>(base.cell) - (bitcast<vec3u>(cell) << vec3u(s)));
     return NoiseAt3(cell, (vec3f(within) + base.frac) / f32(1u << s));
+}
+
+// The sine and cosine of the angle a region's corner turns the tile it
+// reads by, from its hash: `tiles::corner_turn`, within WAVE_TURN either
+// way.
+const WAVE_TURN = 0.2;
+fn wave_turn(hash: u32) -> vec2f {
+    let r = (hash * 0x9E3779B9u) >> 8u;
+    let angle = (f32(r) / 16777216.0 * 2.0 - 1.0) * WAVE_TURN;
+    return vec2f(sin(angle), cos(angle));
 }
 
 // tiles::zone: the weight of the region further along, none until the
@@ -80,7 +92,7 @@ fn wave_band(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f) -> vec4f
 // third fewer reads.
 fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, heights: bool) -> vec4f {
     let region = wave_region(base, b);
-    let size = WAVE_ORIGIN_CELL * exp2(4.0 - f32(b));
+    let size = WAVE_ORIGIN_CELL * exp2(f32(WAVE_REGION_LAG) - f32(b));
     let key = noise_octave(NOISE_WAVE_PHASE, WAVE_BANDS + b + 1u);
     let upper = wave_zone(region.frac);
     let frame = waves.frames[b];
@@ -126,11 +138,14 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         let weight = weights.x * weights.y * weights.z;
 #endif
         let hash = noise_hash3(key, bitcast<vec3u>(region.cell) + bits);
-        // The place from the corner, m, in the wind's axes, and in the
-        // tile's.
+        // The place from the corner, m, in the wind's axes turned by the
+        // corner's own angle (`tiles::corner_turn`), and in the tile's.
         let off = (region.frac - vec3f(bits)) * size;
-        let u = dot(off, wu);
-        let c = dot(off, wc);
+        let turn = wave_turn(hash);
+        let u0 = dot(off, wu);
+        let c0 = dot(off, wc);
+        let u = turn.y * u0 - turn.x * c0;
+        let c = turn.x * u0 + turn.y * c0;
         let q = vec2f(frame.x * u - frame.y * c, frame.y * u + frame.x * c) + vec2f(f32(hash & 0xffffu), f32(hash >> 16u)) / 65536.0 + motion.xy;
 #if WAVES_NO_READS
         // To time the tiles' reads (`Tuning`): a value from the place
@@ -147,7 +162,9 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         }
 #endif
         // Re(Z e^{-iψ}) of each.
-        slope += weight * (even * vec2f(dot(e.xy, motion.zw), dot(e.zw, motion.zw)) + aligned * vec2f(dot(a.xy, motion.zw), dot(a.zw, motion.zw)));
+        // The slope of the field turned is the tile's turned back.
+        let s = even * vec2f(dot(e.xy, motion.zw), dot(e.zw, motion.zw)) + aligned * vec2f(dot(a.xy, motion.zw), dot(a.zw, motion.zw));
+        slope += weight * vec2f(turn.y * s.x + turn.x * s.y, turn.y * s.y - turn.x * s.x);
         height += weight * (even * dot(h.xy, motion.zw) + aligned * dot(h.zw, motion.zw));
         squares += weight * weight;
     }

@@ -36,7 +36,7 @@
 //! **Regions.** A plane texture needs a plane, and the earth's surface is
 //! not one: the shader reads a band's tile in the plane of the wind's
 //! axes where it is, measured from the nearest corner of a lattice of
-//! regions, cubic cells of the noise lattice 16 tiles across
+//! regions, cubic cells of the noise lattice a tile across
 //! (`region_cell`). Each region reads the tile from a place of its own,
 //! from the hash of its corner, and near a region's faces, over an
 //! eighth of its size, the two regions are mixed as the corners of the
@@ -84,7 +84,7 @@ pub const SCALE: f64 = 4.0;
 pub const VERSION: u32 = 1;
 /// The regions' size in tiles, and the share of it the regions are mixed
 /// over at a face.
-pub const REGION_TILES: u32 = 16;
+pub const REGION_TILES: u32 = 1;
 pub const ZONE: f64 = 0.125;
 
 /// A band's tile across, m: `ACROSS` longest wavelengths.
@@ -101,7 +101,8 @@ pub fn rotation(band: usize) -> f64 {
 }
 
 /// A region's size, m: `REGION_TILES` tiles, a cell of the noise
-/// lattice's octave `band - 4` of `ORIGIN_CELL`.
+/// lattice's octave `band` of `ORIGIN_CELL` (waves.wgsl's
+/// `WAVE_REGION_LAG`, 0).
 pub fn region_cell(band: usize) -> f64 {
     REGION_TILES as f64 * tile(band)
 }
@@ -413,6 +414,19 @@ pub fn zone(frac: f64) -> f64 {
 /// Where a region's corner reads the tile from, in tiles.
 pub fn corner_offset(hash: u32) -> [f64; 2] {
     [(hash & 0xffff) as f64 / 65536.0, (hash >> 16) as f64 / 65536.0]
+}
+
+/// The most a region's tile is turned from the band's, rad.
+pub const TURN: f64 = 0.2;
+
+/// How far a region's corner turns the tile it reads, rad, from its
+/// hash: evenly within `TURN` either way (waves.wgsl, `wave_turn`). A
+/// tile holds its waves on a lattice of wavevectors, which every region
+/// reading it shares; turned, the regions' lattices differ, and the sea
+/// shows none.
+pub fn corner_turn(hash: u32) -> f64 {
+    let r = hash.wrapping_mul(0x9E37_79B9) >> 8;
+    (r as f64 / 16_777_216.0 * 2.0 - 1.0) * TURN
 }
 
 /// What each field of a band's tile draws: `drawn` of its waves, worked

@@ -201,8 +201,8 @@ pub const LONGEST: f64 = 512.0;
 
 /// The size of the noise lattice's cells that the renderer sends the
 /// camera's place on (`Frame::noise_cell` in common.wgsl), m. Band b's
-/// regions are cells of its octave b - 4 (`tiles::region_cell`): 65.5
-/// km down to 64 m.
+/// regions are cells of its octave b (`tiles::region_cell`), a tile
+/// across: 4.1 km down to 2 m.
 pub const ORIGIN_CELL: f64 = 4096.0;
 
 /// The longest wavelength of band b, m, and its lowest wavenumber: its
@@ -331,16 +331,22 @@ pub fn surface(at: &At, bands: &[Band; BANDS], weights: &[f64; BANDS], motions: 
                 continue;
             }
             let c = [0, 1, 2].map(|axis| region.cell[axis].wrapping_add(bit(axis)) as u32);
-            let offset = tiles::corner_offset(noise::xxh32(key.0, &c));
-            // The point from the corner, m, in the wind's axes.
+            let hash = noise::xxh32(key.0, &c);
+            let offset = tiles::corner_offset(hash);
+            // The point from the corner, m, in the wind's axes, turned by
+            // the corner's own angle.
             let from = glam::DVec3::from_array([0, 1, 2].map(|axis| (region.frac[axis] - bit(axis) as f64) * size));
+            let (st, ct) = tiles::corner_turn(hash).sin_cos();
             let (u, v) = (from.dot(downwind), from.dot(across));
+            let (u, v) = (ct * u - st * v, st * u + ct * v);
             let q = [(cos * u - sin * v) / l + offset[0] + m[0], (sin * u + cos * v) / l + offset[1] + m[1]];
             let e = tiles.sample(b, 0, q);
             let a = tiles.sample(b, 1, q);
             let h = tiles.sample(b, 2, q);
-            slope[0] += w * (even * turned(e[0], e[1]) + aligned * turned(a[0], a[1]));
-            slope[1] += w * (even * turned(e[2], e[3]) + aligned * turned(a[2], a[3]));
+            // The slope of the field turned is the tile's turned back.
+            let (sx, sy) = (even * turned(e[0], e[1]) + aligned * turned(a[0], a[1]), even * turned(e[2], e[3]) + aligned * turned(a[2], a[3]));
+            slope[0] += w * (ct * sx + st * sy);
+            slope[1] += w * (ct * sy - st * sx);
             elevation += w * (even * turned(h[0], h[1]) + aligned * turned(h[2], h[3]));
             squares += w * w;
         }
@@ -720,16 +726,21 @@ mod tests {
     /// slope as the eye sees it (`seen`) and rough with the slopes left
     /// over (`residual`), as the shader draws it. Sky
     /// and sun are mirrored by brute force over the slopes (`water::mirror`,
-    /// `water::glitter`). Held within 8.5% for the sky and 5% for the sun,
-    /// which the drawn waves' slopes being a sum of finitely many waves,
-    /// not quite Gaussian, and the shadows the drawn waves cast on each
-    /// other, which a tilted rough surface does not know of, account for:
-    /// at 20° below the horizon with everything drawn the sky is 8% over,
-    /// at 45° 2%, and the sun within 4.5% everywhere.
+    /// `water::glitter`), the means of twelve patches. Held within 8.5%
+    /// for the sky and 7% for the sun, which the drawn waves' slopes being
+    /// a sum of finitely many waves, not quite Gaussian, and the shadows
+    /// the drawn waves cast on each other, which a tilted rough surface
+    /// does not know of, account for: at 20° below the horizon with
+    /// everything drawn the sky is 7% over, at 45° 1%, and the sun 2 to 6%
+    /// over (2026-12-01; the same, to within half a percent, for the
+    /// regions of 16 tiles unturned before, whose one patch had said 4.5%).
     #[test]
     fn a_patch_of_drawn_waves_shades_as_the_statistics_do() {
         let n = water::index();
-        let origin = geodesy::to_ecef(geodesy::Geodetic { lat: 0.65, lon: -2.13, height: 0.0 });
+        // Twelve patches some 8 km apart, their means taken together: one
+        // patch is a few tiles of its coarsest band, whose waves it holds
+        // a few of, and a patch's mean differs from another's by some 3%.
+        let origins = [0.65, 0.6513, 0.6527, 0.6541, 0.6555, 0.6569, 0.6583, 0.6597, 0.6611, 0.6625, 0.6639, 0.6653].map(|lat| geodesy::to_ecef(geodesy::Geodetic { lat, lon: -2.13, height: 0.0 }));
         let motions = motions(1_782_000_000.0);
         let normalized = |a: DVec3| a.normalize();
         let mut worst: f64 = 0.0;
@@ -756,7 +767,6 @@ mod tests {
                     let horizontal = (view.x * view.x + view.y * view.y).sqrt();
                     let (cos, sin) = (view.x / horizontal, view.y / horizontal);
                     let drawn_along: f64 = (0..BANDS).map(|i| weights[i] * weights[i] * (b[i].moments.upwind * cos * cos + b[i].moments.crosswind * sin * sin)).sum();
-                    let a0 = at(origin, origin);
                     let count = 36;
                     let extent = first.map_or(1.0, |f| 3.0 * tiles::tile(f));
                     // A row of points a thread: each point mirrors the sky
@@ -764,8 +774,10 @@ mod tests {
                     // of thirty patches. The rows' sums are added in order.
                     let rows: Vec<(f64, f64)> = std::thread::scope(|scope| {
                         let (b, weights, rest, motions, table, sky) = (&b, &weights, &rest, &motions, &table, &sky);
-                        let mirroring: Vec<_> = (0..count)
-                            .map(|i| {
+                        let mirroring: Vec<_> = (0..count * origins.len())
+                            .map(|row| {
+                                let (origin, i) = (origins[row / count], row % count);
+                                let a0 = at(origin, origin);
                                 scope.spawn(move || {
                                     let (mut sum_sky, mut sum_sun) = (0.0, 0.0);
                         for j in 0..count {
@@ -806,7 +818,7 @@ mod tests {
                         mirroring.into_iter().map(|thread| thread.join().expect("a row of points")).collect()
                     });
                     let (sum_sky, sum_sun) = rows.iter().fold((0.0, 0.0), |sum, row| (sum.0 + row.0, sum.1 + row.1));
-                    let points = (count * count) as f64;
+                    let points = (count * count * origins.len()) as f64;
                     let (patch_sky, patch_sun) = (sum_sky / points, sum_sun / points);
                     let (err_sky, err_sun) = (patch_sky / statistical_sky - 1.0, patch_sun / statistical_sun.max(1e-12) - 1.0);
                     println!(
@@ -819,7 +831,7 @@ mod tests {
                         assert!(err_sky.abs() < 1e-3 && err_sun.abs() < 1e-3);
                     }
                     assert!(err_sky.abs() < 0.085, "sky {err_sky:+.3}");
-                    assert!(err_sun.abs() < 0.05, "sun {err_sun:+.3}");
+                    assert!(err_sun.abs() < 0.07, "sun {err_sun:+.3}");
                 }
             }
         }

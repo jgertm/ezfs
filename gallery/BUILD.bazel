@@ -419,7 +419,7 @@ gallery(
     # (2026-12-01). Any still now stops its page once its exposure has
     # taken `render::metering::STILL_STEPS` steps.
     sequences = {"batch7_night": (["kpao-ramp-evening", "kpao-final-night", "kpao-runway-night", "kpao-short-final-night"], "&samples=hybrid")},
-    samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo", "kpao-cockpit", "kpao-short-final-31", "ksfo-final", "ksfo-final-night", "kpao-final-night", "kpao-runway-night", "downtown-san-francisco-night"],
+    samples_compared = ["user-3", "user-4", "bay-low-sunset", "sea-down-300", "sea-down-1500", "sea-glitter-300", "sea-down-pacific", "pacific-low-windy", "kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo", "kpao-cockpit", "kpao-short-final-31", "ksfo-final", "ksfo-final-night", "kpao-final-night", "kpao-runway-night", "downtown-san-francisco-night"],
     scenes = [
         scene(
             name = "kpao-runway",
@@ -848,6 +848,59 @@ gallery(
             agl = 300,
             heading = 335,
             camera = "cockpit",
+        ),
+        scene(
+            name = "sea-down-300",
+            title = "The south bay straight down from 300 m",
+            about = "Open water north of the Dumbarton Bridge at noon in late November, in the page's 5 kt from 300: the waves as a pattern seen from above, where a repeat in them would show as a lattice.",
+            lat = 37.55,
+            lon = -122.17,
+            agl = 300,
+            heading = 300,
+            pitch = -90,
+            camera = "cockpit",
+            date = "2026-11-29",
+            time = "20:00",
+        ),
+        scene(
+            name = "sea-down-1500",
+            title = "The south bay straight down from 1,500 m",
+            about = "The same water from five times as high: longer waves the pixel resolves, and more of each band's tiles in view.",
+            lat = 37.55,
+            lon = -122.17,
+            agl = 1500,
+            heading = 300,
+            pitch = -90,
+            camera = "cockpit",
+            date = "2026-11-29",
+            time = "20:00",
+        ),
+        scene(
+            name = "sea-glitter-300",
+            title = "The south bay towards the noon sun from 300 m",
+            about = "The same water looking south and down towards the sun's glitter, the sun 32 degrees up: the facets that mirror it pick out the waves' pattern most.",
+            lat = 37.55,
+            lon = -122.17,
+            agl = 300,
+            heading = 180,
+            pitch = -35,
+            camera = "cockpit",
+            date = "2026-11-29",
+            time = "20:00",
+        ),
+        scene(
+            name = "sea-down-pacific",
+            title = "The Pacific straight down from 600 m in 20 kt",
+            about = "Open ocean west of Half Moon Bay at noon in a strong wind from 300: a long fetch, every band of the waves drawn with energy, seen from above.",
+            lat = 37.45,
+            lon = -122.6,
+            agl = 600,
+            heading = 300,
+            pitch = -90,
+            camera = "cockpit",
+            date = "2026-11-29",
+            time = "20:00",
+            wind = "300,20",
         ),
         scene(
             name = "dumbarton-above",
@@ -1960,6 +2013,30 @@ rust_test(
     data = [":sequence_batch7_night"],
     edition = "2024",
     env = {"PICTURES": "$(rootpaths :sequence_batch7_night)"},
+    target_compatible_with = select({
+        ":renderer_gpu": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [":gallery"],
+)
+
+# The sea drawn straight down shows no repeat: sea_spectrum_test.rs.
+# Each picture with the corner of a patch of open water in it, in the
+# sun's glitter where the waves show most.
+SEA_PATCHES = {
+    "sea-down-300": "20,440",
+    "sea-down-1500": "20,440",
+    "sea-down-pacific": "20,440",
+}
+
+rust_test(
+    name = "sea_spectrum_test",
+    size = "small",
+    srcs = ["sea_spectrum_test.rs"],
+    data = [":%s.png" % s for s in SEA_PATCHES],
+    edition = "2024",
+    env = {"PICTURES": ";".join(["$(rootpath :%s.png)@%s" % (s, p) for s, p in SEA_PATCHES.items()])},
+    rustc_flags = ["-Copt-level=3"],
     target_compatible_with = select({
         ":renderer_gpu": [],
         "//conditions:default": ["@platforms//:incompatible"],
