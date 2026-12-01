@@ -733,9 +733,13 @@ impl Chrome {
         match result.get("exceptionDetails") {
             Some(details) => Err(other(format!(
                 "{expression}: {}",
+                // An Error's description, or what else was thrown or
+                // rejected with (a string, from the page's own code).
                 details["exception"]["description"]
                     .as_str()
-                    .unwrap_or("threw")
+                    .map(str::to_string)
+                    .or_else(|| details["exception"].get("value").map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)))
+                    .unwrap_or_else(|| "threw".to_string())
             ))),
             None => Ok(result["result"]["value"].clone()),
         }
