@@ -145,7 +145,7 @@ fn prepared_name(draw: Draw, defines: &[&str]) -> String {
 /// (`Renderer::day`). The landmarks' and the bridges' are not among
 /// them: on the user's Mac their day variants drew downtown 1.9 ms
 /// slower, not faster.
-pub const DAY_DRAWS: [Draw; 6] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsSolid];
+pub const DAY_DRAWS: [Draw; 7] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsLarge, Draw::BuildingsSolid];
 
 /// The least elevation of the sun, rad, at which the sky lights the
 /// ground everywhere in view, out to the horizon, so brightly that no
@@ -428,6 +428,7 @@ impl Tuning {
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
             Draw::TerrainDepth => self.no_terrain || !self.prepass,
             Draw::Buildings | Draw::BuildingsOpaque => self.no_buildings || (self.hybrid && self.solid_buildings),
+            Draw::BuildingsLarge => self.no_buildings || !self.hybrid || self.solid_buildings,
             Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 | Draw::GlareSum => self.no_glare,
@@ -1007,6 +1008,14 @@ enum Draw {
     /// no samples to cover and so nothing to keep a tiled GPU from
     /// leaving what they hide unshaded.
     BuildingsOpaque,
+    /// Of those, in the hybrid scene, the ones large on screen, at least
+    /// `LARGE_PIXELS` across wherever they are drawn: in its solid pass,
+    /// with one sample, first, so that the ground they hide is not shaded
+    /// (`Renderer::opaque_buildings`). Its edges against what is behind
+    /// are distance jumps, which the edge pass smooths; only buildings
+    /// small on screen, which would flicker at one sample, stay in the
+    /// thin pass with four.
+    BuildingsLarge,
     /// The same, in the hybrid scene's solid pass, with one sample a
     /// pixel, laid over the ground by their cover (`Tuning::solid_buildings`).
     BuildingsSolid,
@@ -1039,7 +1048,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 44] = [
+const DRAWS: [Draw; 45] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -1066,6 +1075,7 @@ const DRAWS: [Draw; 44] = [
     Draw::Landmark,
     Draw::Buildings,
     Draw::BuildingsOpaque,
+    Draw::BuildingsLarge,
     Draw::BuildingsSolid,
     Draw::Bridges,
     Draw::Lights,
@@ -1120,6 +1130,7 @@ impl Draw {
             Draw::Landmark => "landmark",
             Draw::Buildings => "buildings",
             Draw::BuildingsOpaque => "buildings opaque",
+            Draw::BuildingsLarge => "buildings large",
             Draw::BuildingsSolid => "buildings solid",
             Draw::Bridges => "bridges",
             Draw::Lights => "lights",
@@ -1165,7 +1176,7 @@ impl Draw {
             Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1196,6 +1207,7 @@ impl Draw {
                 | Draw::Landmark
                 | Draw::Buildings
                 | Draw::BuildingsOpaque
+                | Draw::BuildingsLarge
                 | Draw::BuildingsSolid
                 | Draw::Bridges
                 | Draw::Lights
@@ -1235,6 +1247,9 @@ impl Draw {
             Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
             Draw::BuildingsSolid | Draw::BuildingsOpaque => &["BATCH"],
+            // In the solid pass, whose colour's alpha is the water's share
+            // for the edges' pass (hybrid.wgsl): none.
+            Draw::BuildingsLarge => &["BATCH", "DRY"],
             Draw::Shore => &["SHORE"],
             Draw::DepthPrime => &["PRIME"],
             Draw::Edges => &["EDGES"],
@@ -1422,7 +1437,7 @@ const PASSES: [Pass; 34] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
+        draws: &[Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2067,7 +2082,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::Aircraft | Draw::AircraftShadow => &[Group::Frame, Group::Aircraft],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
-        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
@@ -2442,7 +2457,7 @@ fn pipelines(
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -2594,7 +2609,7 @@ fn pipelines(
             Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
-            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -2603,7 +2618,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
@@ -3871,6 +3886,14 @@ impl Tile {
         self.water.iter().any(|q| q.some) && !self.water.iter().all(|q| q.all)
     }
 }
+
+/// How many pixels across a building must be, its least extent at its
+/// tile's farthest from the camera, to be drawn in the hybrid scene's
+/// solid pass (`Draw::BuildingsLarge`). At 8 the clips flicker as with
+/// none, but houses' edges against each other, which are no distance
+/// jump for the edges' pass, part from four samples' at 1.5% of Sutro
+/// Tower's picture, more than `hybrid_test` allows.
+const LARGE_PIXELS: f32 = 16.0;
 
 /// What a tile's surface is read with: where a pixel of it spans
 /// samples, filtered as anisotropically as `anisotropy` allows (16, the
@@ -5692,7 +5715,7 @@ impl Renderer {
     /// Where the tiles drawn are from the camera, and, if that set has
     /// changed, their indices copied together.
     fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
-        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel);
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.tuning.hybrid && !self.tuning.solid_buildings);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -5719,9 +5742,9 @@ impl Renderer {
     /// rest, each the nearest tile first, into a buffer of their own
     /// (`Bridges::split`), made again when what is opaque changes. The
     /// shadows' casters draw the tiles whole, from `Bridges::drawn`.
-    fn split_buildings(device: &wgpu::Device, queue: &wgpu::Queue, b: &mut crate::bridges::Bridges, keys: &[u64], opaque: &HashMap<u64, u32>, camera: glam::DVec3) {
+    fn split_buildings(device: &wgpu::Device, queue: &wgpu::Queue, b: &mut crate::bridges::Bridges, keys: &[u64], opaque: &HashMap<u64, (u32, u32)>, camera: glam::DVec3) {
         use crate::bridges::{INDICES, SLOT_BYTES};
-        let mut tiles: Vec<(u64, u32)> = keys.iter().filter(|k| b.held[*k].buildings).map(|k| (*k, opaque.get(k).copied().unwrap_or(0))).collect();
+        let mut tiles: Vec<(u64, (u32, u32))> = keys.iter().filter(|k| b.held[*k].buildings).map(|k| (*k, opaque.get(k).copied().unwrap_or((0, 0)))).collect();
         let gap = |key: &u64| {
             let h = &b.held[key];
             ((h.origin + h.centre.as_dvec3() - camera).length() - h.radius as f64).max(0.0)
@@ -5751,11 +5774,17 @@ impl Renderer {
                 *at += bytes;
             }
         };
-        for (key, prefix) in &tiles {
-            copy(b.held[key].indices.0, *prefix, &mut at);
+        // Each tile's large buildings, then the rest of its opaque, then
+        // the rest: three ranges (`Split`).
+        for (key, (large, _)) in &tiles {
+            copy(b.held[key].indices.0, *large, &mut at);
+        }
+        b.split.large = (at / SLOT_BYTES[INDICES]) as u32;
+        for (key, (large, prefix)) in &tiles {
+            copy(b.held[key].indices.0 + large, prefix - large, &mut at);
         }
         b.split.opaque = (at / SLOT_BYTES[INDICES]) as u32;
-        for (key, prefix) in &tiles {
+        for (key, (_, prefix)) in &tiles {
             let (start, count) = b.held[key].indices;
             copy(start + prefix, count - prefix, &mut at);
         }
@@ -5772,7 +5801,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32) -> HashMap<u64, u32> {
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: bool) -> HashMap<u64, (u32, u32)> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -5788,8 +5817,12 @@ impl Renderer {
                 let on_ground = across / level.sqrt();
                 // The most of its triangles, the thickest buildings'
                 // first, that are drawn whole.
-                let prefix = h.bands.iter().filter(|band| across <= 2.0 * band.thinnest && on_ground <= band.fade_start).map(|band| band.indices).max()?;
-                (prefix > 0).then_some((key, prefix))
+                let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start;
+                let prefix = h.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max()?;
+                // And of those, the buildings at least `LARGE_PIXELS`
+                // across, in the hybrid scene (`Draw::BuildingsLarge`).
+                let large = if large { h.bands.iter().filter(shown).filter(|band| LARGE_PIXELS * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix) } else { 0 };
+                (prefix > 0).then_some((key, (large, prefix)))
             })
             .collect()
     }
@@ -6688,6 +6721,7 @@ impl Renderer {
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
             Draw::Buildings => self.draw_buildings(pass, false),
             Draw::BuildingsOpaque => self.draw_buildings(pass, true),
+            Draw::BuildingsLarge => self.draw_buildings_large(pass),
             Draw::BuildingsSolid => self.draw_bridges(pass, true),
             Draw::Bridges => self.draw_bridges(pass, false),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
@@ -7077,7 +7111,7 @@ impl Renderer {
     /// (`Renderer::opaque_buildings`, `Run::opaque`).
     fn draw_buildings(&self, pass: &mut wgpu::RenderPass, opaque: bool) -> Drawn {
         let b = &self.bridges;
-        let range = if opaque { 0..b.split.opaque } else { b.split.opaque..b.split.count };
+        let range = if opaque { b.split.large..b.split.opaque } else { b.split.opaque..b.split.count };
         if range.is_empty() {
             return Drawn::default();
         }
@@ -7087,6 +7121,20 @@ impl Renderer {
         let triangles = range.len() as u64 / 3;
         pass.draw_indexed(range, 0, 0..1);
         Drawn { draw_calls: 1, triangles }
+    }
+
+    /// The buildings large on screen, in the hybrid scene's solid pass
+    /// (`Draw::BuildingsLarge`).
+    fn draw_buildings_large(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        let b = &self.bridges;
+        if b.split.large == 0 {
+            return Drawn::default();
+        }
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..b.split.large, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: b.split.large as u64 / 3 }
     }
 
     fn draw_aircraft(&self, pass: &mut wgpu::RenderPass) -> Drawn {

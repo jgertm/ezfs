@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
-    "driver": "NVIDIA 595.99.2.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.71.5.0)",
+    "driver": "NVIDIA 595.71.5.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 681698,
-  "draw_calls": 134,
+  "draw_calls": 135,
   "memory_mib": 310,
   "bytes_written": 216689160,
   "overdraw": 1.173,
-  "fragment_operations": 5418930586,
+  "fragment_operations": 5417282765,
   "shadow_triangles": 65612,
   "shadow_draw_calls": 12,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 97,
-      "triangles": 141522,
+      "draw_calls": 98,
+      "triangles": 141532,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 17,
-      "triangles": 455515,
+      "triangles": 455505,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -285,6 +285,15 @@
       "triangles": 7623
     },
     {
+      "name": "buildings large",
+      "pass": "scene solid",
+      "operations": 2348,
+      "texture_reads": 14,
+      "coverage": 0.001,
+      "work": 2128.0,
+      "triangles": 10
+    },
+    {
       "name": "pavement depth",
       "pass": "scene solid",
       "operations": 47,
@@ -306,7 +315,7 @@
       "operations": 2842,
       "texture_reads": 15,
       "coverage": 0.162,
-      "work": 3361.0,
+      "work": 3350.0,
       "triangles": 53444
     },
     {
@@ -376,9 +385,9 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.003,
-      "work": 2150.0,
-      "triangles": 1126
+      "coverage": 0.002,
+      "work": 2158.0,
+      "triangles": 1116
     },
     {
       "name": "buildings",

@@ -653,7 +653,12 @@ fn fs(in: VsOut) -> FsOut {
 #if COVERAGE
     return FsOut(vec4f(compressed(seen), cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #else
+#if DRY
+    // The hybrid scene's solid pass: whole, and no water (`Draw::BuildingsLarge`).
+    return FsOut(vec4f(compressed(seen), 0.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#else
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#endif
 #endif
 #endif
 #endif

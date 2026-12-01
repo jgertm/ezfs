@@ -301,16 +301,21 @@ pub(crate) struct Run {
 /// triangles, then the rest (`gpu::Renderer::split_buildings`).
 pub(crate) struct Split {
     pub buffer: wgpu::Buffer,
+    /// Where the large buildings end (`gpu::Draw::BuildingsLarge`), then
+    /// the rest of the opaque ones, then all.
+    pub large: u32,
     pub opaque: u32,
     pub count: u32,
-    /// Each tile in it, and how many of its indices are opaque.
-    pub tiles: Vec<(u64, u32)>,
+    /// Each tile in it, and how many of its indices are large and how
+    /// many opaque.
+    pub tiles: Vec<(u64, (u32, u32))>,
 }
 
 impl Split {
     pub fn new(device: &wgpu::Device) -> Split {
         Split {
             buffer: device.create_buffer(&wgpu::BufferDescriptor { label: Some("buildings drawn"), size: 4096, usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+            large: 0,
             opaque: 0,
             count: 0,
             tiles: Vec::new(),

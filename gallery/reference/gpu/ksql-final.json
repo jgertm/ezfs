@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
-    "driver": "NVIDIA 595.99.2.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.71.5.0)",
+    "driver": "NVIDIA 595.71.5.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 896580,
-  "draw_calls": 186,
+  "draw_calls": 187,
   "memory_mib": 336,
   "bytes_written": 216689160,
-  "overdraw": 1.209,
-  "fragment_operations": 3321492480,
+  "overdraw": 1.208,
+  "fragment_operations": 3318348902,
   "shadow_triangles": 34651,
   "shadow_draw_calls": 8,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 124,
-      "triangles": 374540,
+      "draw_calls": 125,
+      "triangles": 374556,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 46,
-      "triangles": 467962,
+      "triangles": 467946,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -283,6 +283,15 @@
       "triangles": 3798
     },
     {
+      "name": "buildings large",
+      "pass": "scene solid",
+      "operations": 2348,
+      "texture_reads": 14,
+      "coverage": 0.001,
+      "work": 2128.0,
+      "triangles": 16
+    },
+    {
       "name": "pavement depth",
       "pass": "scene solid",
       "operations": 47,
@@ -304,7 +313,7 @@
       "pass": "scene solid",
       "operations": 2842,
       "texture_reads": 15,
-      "coverage": 0.6,
+      "coverage": 0.599,
       "work": 3402.0,
       "triangles": 159748
     },
@@ -375,9 +384,9 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.021,
-      "work": 2157.0,
-      "triangles": 4047
+      "coverage": 0.02,
+      "work": 2158.0,
+      "triangles": 4031
     },
     {
       "name": "buildings",

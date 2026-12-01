@@ -6634,7 +6634,17 @@ frame a tile's opaque share is the bands no building of which is
 thinner than a pixel at the tile's farthest, nor has begun to fade there
 (`Renderer::opaque_buildings`). The same picture, 4 to 7 ms less of a
 frame in the hybrid scene on the user's Mac at user-4, user-2,
-downtown-low and mount-diablo. The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
+downtown-low and mount-diablo. In the hybrid scene the buildings at least
+`LARGE_PIXELS` (16) across at their tile's farthest are drawn in its
+solid pass, with one sample, first, so that the ground under them is
+not shaded, writing no water into the colour's alpha the edges' pass
+reads (`Draw::BuildingsLarge`); only those smaller on screen, which
+would flicker at one sample, stay in the thin pass with four. The
+clips flicker as before. At 8 pixels the houses' edges against each
+other, no distance jump for the edges' pass, differed from four
+samples' at 1.5% of Sutro Tower's picture (`hybrid_test` holds 1%); at
+16 they do not. On the Mac fourth-and-king-night went from 95.2 to
+65.0 ms, san-jose-night from 109.7 to 97.0. The bay area's box, the level-8 tiles 81 to 83 by 180 to 182
 the terrain and the roads are made over: its 144 level-10 blocks, 116
 of them with buildings, 3,722,538 buildings.
 

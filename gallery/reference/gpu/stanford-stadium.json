@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3080 (0x00002216)), NVIDIA-595.99.2.0)",
-    "driver": "NVIDIA 595.99.2.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.71.5.0)",
+    "driver": "NVIDIA 595.71.5.0"
   },
   "width": 1280,
   "height": 720,
   "triangles": 448279,
-  "draw_calls": 105,
+  "draw_calls": 106,
   "memory_mib": 278,
   "bytes_written": 216689160,
-  "overdraw": 1.503,
-  "fragment_operations": 5450253926,
+  "overdraw": 1.502,
+  "fragment_operations": 5444329882,
   "shadow_triangles": 56828,
   "shadow_draw_calls": 11,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 78,
-      "triangles": 211921,
+      "draw_calls": 79,
+      "triangles": 211940,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 8,
-      "triangles": 161289,
+      "triangles": 161270,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -286,6 +286,15 @@
       "triangles": 975
     },
     {
+      "name": "buildings large",
+      "pass": "scene solid",
+      "operations": 2348,
+      "texture_reads": 14,
+      "coverage": 0.002,
+      "work": 2150.0,
+      "triangles": 19
+    },
+    {
       "name": "pavement depth",
       "pass": "scene solid",
       "operations": 47,
@@ -306,8 +315,8 @@
       "pass": "scene solid",
       "operations": 2842,
       "texture_reads": 15,
-      "coverage": 1.208,
-      "work": 3684.0,
+      "coverage": 1.206,
+      "work": 3683.0,
       "triangles": 186378
     },
     {
@@ -376,9 +385,9 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.094,
-      "work": 2247.0,
-      "triangles": 34408
+      "coverage": 0.093,
+      "work": 2248.0,
+      "triangles": 34389
     },
     {
       "name": "buildings",
