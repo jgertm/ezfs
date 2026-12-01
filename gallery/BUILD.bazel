@@ -401,6 +401,10 @@ gallery(
     clip_steps = {
         "south-bay-cumulus": {"truth": "cloud-truth=on&cloud-history=off"},
     },
+    # The cumulus in flight held to the truth: `:south-bay-cumulus_held_test`.
+    held_to_truth = {
+        "south-bay-cumulus": "cloud-truth=on&cloud-history=off",
+    },
     # The cumulus still, against the truth.
     picture_steps = {
         "south-bay-cumulus": {"truth": "cloud-truth=on"},

@@ -277,6 +277,10 @@ CLIP_CONTAINER = "V_VP9"
 CLIP_QUANTIZER = 0
 CLIP_LATENCY = "realtime"
 
+# The frames of a clip a `held_to_truth` test compares: its first, every second
+# and its last.
+HELD_FRAMES = [0, 60, 120, 179]
+
 # The frames of a clip that are also written as pictures, by number, 0
 # the first: `--//gallery:clip_frames=0,90,179`, which `//gallery:clips
 # -- --frames` and `--at` set. None unless asked for.
@@ -298,7 +302,8 @@ def _clip_impl(ctx):
     stem = ctx.attr.scene + (ctx.attr.stem or ".clip")
     video = ctx.actions.declare_file(stem + ".webm")
     record = ctx.actions.declare_file(stem + ".json")
-    stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:])) for n in ctx.attr._frames[ClipFramesInfo].frames]
+    frames = ctx.attr.frames or ctx.attr._frames[ClipFramesInfo].frames
+    stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:])) for n in frames]
     server = ctx.attr._server[DefaultInfo].files_to_run
     renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
@@ -315,7 +320,7 @@ def _clip_impl(ctx):
     args.add("--latency", CLIP_LATENCY)
     args.add("--video", video)
     args.add("--record", record)
-    for n, still in zip(ctx.attr._frames[ClipFramesInfo].frames, stills):
+    for n, still in zip(frames, stills):
         args.add("--still=%d=%s" % (n, still.path))
     ctx.actions.run(
         executable = ctx.executable._film,
@@ -362,6 +367,9 @@ _clip = rule(
         # What follows the scene's name in the files' names: `.clip`
         # unless given.
         "stem": attr.string(default = ""),
+        # The frames written as pictures, whatever
+        # `--//gallery:clip_frames` says: for a test that reads them.
+        "frames": attr.int_list(),
         "_film": attr.label(default = "//gallery:film", executable = True, cfg = "exec"),
         "_frames": attr.label(default = "//gallery:clip_frames"),
         "_sheet": attr.label(default = "//gallery:sheet", executable = True, cfg = "exec"),
@@ -473,7 +481,7 @@ _index = rule(
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
-def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = [], clip_steps = {}, picture_steps = {}):
+def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = [], clip_steps = {}, picture_steps = {}, held_to_truth = {}):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -520,6 +528,14 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         holds 1.6 to 1.8 GiB of the GPU, more than the worker's slot of
         1.25, and ten of them beside the gallery's batches filled the
         rented card (2026-12-01).
+      clip_steps: scene to {name: setting}, each filmed as
+        `:<scene>.clip<name>`, `manual`.
+      picture_steps: scene to {name: setting}, each drawn as
+        `:steps_<scene>_<name>`, `manual`.
+      held_to_truth: scene to the setting of its truth
+        (`cloud-truth=on&cloud-history=off`): `:<scene>_held_test`
+        films the scene as drawn and as the truth and fails when it
+        drifts from the truth in flight (held_test.rs).
     """
 
     def draw(picture):
@@ -690,6 +706,34 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
                 query = _clip_query(s) + "&" + setting,
                 tags = ["manual"],
             )
+    # The clouds held in flight: `held_to_truth` maps a scene to the setting of
+    # its truth (`cloud-truth`), and `:<scene>_held_test` films both and
+    # fails when the scene drifts from the truth as it flies
+    # (held_test.rs).
+    for s in scenes:
+        if s.name not in held_to_truth:
+            continue
+        for stem, setting in [(".clipheld", ""), (".clipheldtruth", "&" + held_to_truth[s.name])]:
+            _clip(
+                name = s.name + stem,
+                scene = s.name,
+                stem = stem,
+                query = _clip_query(s) + setting,
+                frames = HELD_FRAMES,
+            )
+        rust_test(
+            name = s.name + "_held_test",
+            srcs = ["held_test.rs"],
+            crate_root = "held_test.rs",
+            data = [s.name + ".clipheld", s.name + ".clipheldtruth"],
+            edition = "2024",
+            env = {
+                "PLAIN": "$(rootpaths %s.clipheld)" % s.name,
+                "TRUTH": "$(rootpaths %s.clipheldtruth)" % s.name,
+            },
+            size = "small",
+            deps = [":gallery"],
+        )
     for s in compared:
         for samples in ["1", "hybrid", "hybridsolid"]:
             _clip(
