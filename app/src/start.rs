@@ -31,7 +31,7 @@
 //! | `paint-cover` | present: an airport's pavement is drawn black and its paint as how much of each pixel it covers, for a test to read back with `probe` (`render::Renderer::show_paint_cover`); `paint-cover=black`, the paint black too, the same picture without it | absent |
 //! | `buildings` | `none`: the ordinary buildings neither loaded nor drawn; `hidden`: loaded and not drawn | drawn |
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
-//! | `clouds-steps`, `cloud-march`, `cloud-resolve`, `cloud-weather` | `half`; `8` or `16`; `off`; `off`: the clouds' march with half its samples a ray, at 1 in 8 or 16 pixels each way rather than 4 (the resolve still reads blocks of 4: what it costs, not a right picture), without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
+//! | `clouds-steps`, `cloud-resolve`, `cloud-weather` | `half`; `off`; `off`: the clouds' march with half its samples a ray, without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
 //! | `cloud-history` | `off`: the clouds' resolve without what it kept from the frames before, one turn's rays alone (each a block apart, spread): with `cloud-truth`, the truth in motion | on |
 //! | `day` | `off`: never the scene's day shaders, which leave out what is on below a photocell's switch (`render::gpu::DAY_DRAWS`), to compare them | chosen by the sun |
@@ -394,8 +394,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "a2c" if value == "off" => start.tuning.coverage = false,
             "clouds-steps" if value == "half" => start.tuning.cloud_half_steps = true,
             "clouds-steps" => return Err(format!("clouds-steps={value}: half")),
-            "cloud-march" if ["8", "16"].contains(&value) => start.tuning.cloud_march_divisor = value.parse().expect("a number"),
-            "cloud-march" => return Err(format!("cloud-march={value}: 8 or 16, the march at 1 in that many pixels each way rather than 4")),
             "cloud-resolve" if value == "off" => start.tuning.no_cloud_resolve = true,
             "cloud-resolve" => return Err(format!("cloud-resolve={value}: off")),
             "cloud-weather" if value == "off" => start.tuning.no_cloud_weather = true,

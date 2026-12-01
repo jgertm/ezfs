@@ -44,9 +44,10 @@ const SAMPLES: u32 = 4;
 /// Held here rather than passed, as the targets' table is static.
 static SCENE_SAMPLES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(SAMPLES);
 
-/// The clouds' march's divisor now: 4, as `TARGETS` has it, or what
-/// `Tuning::cloud_march_divisor` says.
-static CLOUD_MARCH_DIVISOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(4);
+/// The clouds' march's block: one ray each frame for each block of this
+/// many pixels each way, each pixel's own every `CLOUD_BLOCK²` frames.
+/// `CLOUD_BLOCK` in clouds.wgsl.
+pub const CLOUD_BLOCK: u32 = 8;
 /// The scene's multisampled targets narrowed, to find whether their
 /// bytes a sample cost a tiled GPU (`Tuning::narrow`): bit 0 the colour
 /// (and what it resolves into) to 8 bits a channel, bit 1 the
@@ -209,10 +210,7 @@ pub struct Tuning {
     /// with `coverage` off: there are no samples to cover.
     pub samples: u32,
     /// The clouds' march with half its samples a ray (`CLOUD_STEPS` in
-    /// cloud_march.wgsl); at 1 in this many pixels each way rather than 4
-    /// (8 or 16: what the march's cost is per pixel; the resolve still
-    /// reads blocks of 4, so the picture is not right); without the
-    /// resolve; without the weather map made again. To split what the
+    /// cloud_march.wgsl); without the resolve; without the weather map made again. To split what the
     /// clouds cost a GPU.
     pub cloud_half_steps: bool,
     /// The clouds' resolve without what it kept from the frames before
@@ -222,7 +220,6 @@ pub struct Tuning {
     /// The clouds marched by brute force, in fine steps everywhere at
     /// full detail: the truth the march is held to.
     pub cloud_truth: bool,
-    pub cloud_march_divisor: u32,
     pub no_cloud_resolve: bool,
     pub no_cloud_weather: bool,
     /// The scene's multisampled targets narrowed (`SCENE_NARROW`), to
@@ -361,7 +358,7 @@ impl Default for Tuning {
             cloud_half_steps: false,
             no_cloud_history: false,
             cloud_truth: false,
-            cloud_march_divisor: 4,
+
             no_cloud_resolve: false,
             no_cloud_weather: false,
             narrow: 0,
@@ -563,8 +560,8 @@ enum Target {
     /// The coarse level's maps, uploaded with the heightfield: where the
     /// marine layer reaches, and how far the wind has blown over water.
     Coarse,
-    /// The clouds marched this frame, a ray for each block of 4 by 4
-    /// pixels: their light and transmittance, their distance and the
+    /// The clouds marched this frame, a ray for each block of
+    /// `CLOUD_BLOCK` by `CLOUD_BLOCK` pixels: their light and transmittance, their distance and the
     /// scene's, and the samples taken, packed (cloud_march.wgsl).
     CloudMarch,
     /// The clouds at the picture's size, kept from frame to frame
@@ -900,7 +897,7 @@ const TARGETS: [TargetDesc; 39] = [
         samples: 1,
         size: None,
         layers: 1,
-        divisor: 4,
+        divisor: CLOUD_BLOCK,
         multiplier: 1,
         read: true,
     },
@@ -1005,10 +1002,10 @@ fn target_format(target: Target, surface: wgpu::TextureFormat) -> (wgpu::Texture
 /// A target's size, pixels, when the surface is `width` by `height`.
 fn target_size(target: Target, width: u32, height: u32) -> (u32, u32) {
     let (divisor, multiplier) = target_desc(target).map_or((1, 1), |desc| (desc.divisor, desc.multiplier));
-    let divisor = if target == Target::CloudMarch { CLOUD_MARCH_DIVISOR.load(std::sync::atomic::Ordering::Relaxed) } else { divisor };
-    target_desc(target)
-        .and_then(|desc| desc.size)
-        .unwrap_or(((width * multiplier / divisor).max(1), (height * multiplier / divisor).max(1)))
+    // The march has a ray for every block, the last partly off the
+    // picture too, so that every pixel has rays of its own.
+    let part = |n: u32| if target == Target::CloudMarch { (n * multiplier).div_ceil(divisor) } else { n * multiplier / divisor };
+    target_desc(target).and_then(|desc| desc.size).unwrap_or((part(width).max(1), part(height).max(1)))
 }
 
 /// The bytes one sample of a format takes.
@@ -1625,7 +1622,7 @@ const PASSES: [Pass; 36] = [
     table_pass("glare 6", &[Target::Glare6], &[Draw::Glare6], When::Always),
     table_pass("glare sum", &[Target::GlareSum], &[Draw::GlareSum], When::Always),
     // The clouds in front of what the scene drew: a ray for each block
-    // of 4 by 4 pixels, then every pixel, from the frames before where
+    // of `CLOUD_BLOCK` by `CLOUD_BLOCK` pixels, then every pixel, from the frames before where
     // it was not its turn; then kept for the next frame (`render`).
     table_pass("clouds", &[Target::CloudMarch], &[Draw::Clouds], When::Always),
     table_pass("cloud resolve", &[Target::Clouds], &[Draw::CloudResolve], When::Always),
@@ -3889,11 +3886,17 @@ struct KeptClouds {
     weather: Option<([Option<clouds::Layer>; clouds::MAX_LAYERS], Option<clouds::Marine>)>,
 }
 
-/// How many frames the clouds take to settle: `Renderer::clouds_settled`.
-const CLOUDS_SETTLE: u32 = 16 * 8;
+/// How many turns the clouds take to settle: `Renderer::clouds_settled`.
+/// A still's, eight rounds, eight rays of each pixel's own, marched back
+/// to back. A page flown or timed, two rounds in frames of its own: 128
+/// frames, as long as before the march's block was 8, where eight
+/// rounds would be 512, half a minute on the M1 Pro.
+const CLOUDS_SETTLE: u32 = CLOUD_BLOCK * CLOUD_BLOCK * 8;
+const CLOUDS_SETTLE_FLOWN: u32 = CLOUD_BLOCK * CLOUD_BLOCK * 2;
 
 /// How many of the clouds' turns a still picture's frame marches, back
-/// to back: a whole round of the 16 a pixel's own ray comes in.
+/// to back: sixteen, a frame's work on the GPU as it was with blocks of
+/// 4 by 4, a quarter of a round of 8 by 8.
 const CLOUDS_BACK_TO_BACK: u32 = 16;
 
 /// How far the camera may move from one frame to the next, m, and the
@@ -4591,6 +4594,8 @@ pub struct Renderer {
     /// from it, and how many frames they have been kept for.
     clouds_kept: Option<KeptClouds>,
     clouds_kept_for: u32,
+    /// The last frame's `View::clouds_still`.
+    clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
     surface_said: &'static str,
     /// What the sky-view table was made for, with the renderer's tuning
@@ -5079,6 +5084,7 @@ impl Renderer {
             frame: 0,
             clouds_kept: None,
             clouds_kept_for: 0,
+            clouds_still: false,
             surface_said: "",
             sky_view_made: None,
             clouded: false,
@@ -5286,11 +5292,11 @@ impl Renderer {
 
     /// Whether the clouds drawn are as fine as they get: every pixel's
     /// own rays have been marched eight times since the camera last
-    /// jumped or the weather last changed (cloud_resolve.wgsl), which
-    /// takes 128 frames, and what the first was is a twenty-fifth of
-    /// what is kept. At once without clouds.
+    /// jumped or the weather last changed (cloud_resolve.wgsl) in a
+    /// still, twice in a page flown (`View::clouds_still`). At once
+    /// without clouds.
     pub fn clouds_settled(&self) -> bool {
-        self.clouds_kept_for >= CLOUDS_SETTLE || self.clouds_kept.as_ref().is_some_and(|k| k.weather.is_none())
+        self.clouds_kept_for >= if self.clouds_still { CLOUDS_SETTLE } else { CLOUDS_SETTLE_FLOWN } || self.clouds_kept.as_ref().is_some_and(|k| k.weather.is_none())
     }
 
     /// Draws an airport's pavement black and its paint as how much of
@@ -5323,7 +5329,7 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The day's variants are the renderer's to choose.
         let tuning = Tuning { day: self.tuning.day, ..tuning };
-        let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
+        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
         let remake = resample || tuning.solid_buildings != self.tuning.solid_buildings || tuning.no_edges != self.tuning.no_edges || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;
@@ -5344,7 +5350,6 @@ impl Renderer {
         if resample {
             // The scene's targets made again with the new samples.
             SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
-            CLOUD_MARCH_DIVISOR.store(tuning.cloud_march_divisor, std::sync::atomic::Ordering::Relaxed);
             SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
             SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
             let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
@@ -6670,6 +6675,7 @@ impl Renderer {
         // A place in the clouds now was, in the frame before, where the
         // wind has carried it from since.
         let carried = view.clouds.as_ref().map_or(glam::DVec3::ZERO, |s| s.wind);
+        self.clouds_still = view.clouds_still;
         let settled = self.clouds_settled();
         let steady = self.clouds_kept.as_ref().is_some_and(|was| was.continues(&kept) && was.same_place(&kept));
         let (right, up, forward, exposure) = (kept.right, kept.up, kept.forward, kept.exposure);
@@ -8002,9 +8008,9 @@ mod tests {
             assert_eq!((glare.pixels, glare.bytes_written), (w * h, w * h * bytes), "{}", glare.name);
         }
         assert_eq!((stats[18].pixels, stats[18].bytes_written), (pixels / 4, pixels / 4 * 8));
-        // The clouds marched at a quarter of the size each way, then kept
+        // The clouds marched at an eighth of the size each way, then kept
         // at the full size: their light and their depth.
-        assert_eq!((stats[19].pixels, stats[19].bytes_written), (pixels / 16, pixels / 16 * 16));
+        assert_eq!((stats[19].pixels, stats[19].bytes_written), (pixels / 64, pixels / 64 * 16));
         assert_eq!((stats[20].pixels, stats[20].bytes_written), (pixels, pixels * 16));
         // The meter's 48 by 27 cells and a row for the veil, two 32-bit
         // floats each, then its two pixels.

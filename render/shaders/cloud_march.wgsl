@@ -1,8 +1,8 @@
-// The clouds, marched at a quarter of the picture's size in each
-// direction: each frame, for each block of 4 by 4 pixels, one ray,
-// through the pixel of the block whose turn it is in the order of a
-// 4 by 4 Bayer matrix, so that over 16 frames every pixel has its own
-// ray (Schneider and Vos, "The Real-time Volumetric Cloudscapes of
+// The clouds, marched at an eighth of the picture's size in each
+// direction: each frame, for each block of CLOUD_BLOCK by CLOUD_BLOCK
+// pixels, one ray, through the pixel of the block whose turn it is in
+// the order of a Bayer matrix, so that over CLOUD_TURNS frames every
+// pixel has its own ray (Schneider and Vos, "The Real-time Volumetric Cloudscapes of
 // Horizon Zero Dawn", SIGGRAPH 2015). cloud_resolve.wgsl keeps the rays
 // of the frames before, moved to where the camera now sees them.
 //
@@ -316,7 +316,7 @@ fn cloud_lit(q: vec3f, zq: f32, t: f32, sun: vec3f, moon: vec3f) -> Lit {
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let full = vec2i(textureDimensions(scene_distance));
-    let pixel = min(vec2i(at.xy) * 4 + cloud_turn(clouds.count.z), full - 1);
+    let pixel = min(vec2i(at.xy) * CLOUD_BLOCK + cloud_turn(clouds.count.z), full - 1);
     let own = textureLoad(scene_distance, pixel, 0).r;
     let nearest = exp2(own);
     var out = Out(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(FARTHEST_LOG2, own, 0.0, 0.0));
@@ -329,7 +329,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     // Through a place within the pixel of its own for each of its turns,
     // which cloud_resolve.wgsl averages: an edge is then as smooth as
     // the share of the pixel it covers.
-    let within = vec2f(pixel) + 0.5 + cloud_jitter(clouds.count.z / 16u);
+    let within = vec2f(pixel) + 0.5 + cloud_jitter(clouds.count.z / CLOUD_TURNS);
     let ndc = vec2f(within.x / f32(full.x) * 2.0 - 1.0, 1.0 - within.y / f32(full.y) * 2.0);
     let dir = normalize(frame.cam_forward.xyz + ndc.x * frame.cam_right.xyz + ndc.y * frame.cam_up.xyz);
     let mu = dot(dir, frame.up.xyz);
@@ -394,7 +394,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     // moved on by the golden ratio each turn: a fixed sequence, the same
     // on every run, not randomness.
     let ign = fract(52.9829189 * fract(dot(vec2f(pixel), vec2f(0.06711056, 0.00583715))));
-    let start_offset = fract(ign + f32((clouds.count.z / 16u) % 4096u) * 0.6180339887);
+    let start_offset = fract(ign + f32((clouds.count.z / CLOUD_TURNS) % 4096u) * 0.6180339887);
     let sun = frame.sun_dir.xyz;
     let moon = frame.moon_dir.xyz;
     let nu_sun = dot(dir, sun);

@@ -58,7 +58,7 @@ struct CloudLayer {
 struct Clouds {
     // x: how many layers; y: 1 if there is a marine layer; z: the
     // frame's number since the clouds began to be kept, for the march's
-    // place in its block of 4 by 4 pixels and within that pixel; w: 1 if
+    // place in its block of CLOUD_BLOCK by CLOUD_BLOCK pixels and within that pixel; w: 1 if
     // the frame before's clouds can be reprojected, 2 if they are to be
     // kept as they are.
     count: vec4u,
@@ -158,9 +158,6 @@ fn cloud_extent() -> vec2f {
     return extent;
 }
 
-// Which pixel of its block of 4 by 4 the frame's ray goes through: the
-// one whose number in the 4 by 4 Bayer matrix is the frame's, modulo
-// 16: cloud_march.wgsl's rays, which cloud_resolve.wgsl keeps.
 // Where within its pixel the ray of a pixel's `turn`th turn goes, from
 // its middle, of a pixel: the R2 sequence (Roberts, "The Unreasonable
 // Effectiveness of Quasirandom Sequences", 2018), whose points cover the
@@ -170,14 +167,29 @@ fn cloud_jitter(turn: u32) -> vec2f {
     return fract(vec2f(0.5) + f32(turn % 4096u) * vec2f(0.7548776662, 0.5698402910)) - 0.5;
 }
 
+// The march's block: one ray each frame for each block of this many
+// pixels each way (`render::gpu::CLOUD_BLOCK`), a power of two.
+const CLOUD_BLOCK = 8;
+const CLOUD_TURNS = 64u;
+
+// Which pixel of its block the frame's ray goes through: the one whose
+// number in the Bayer matrix of the block's size is the frame's, modulo
+// the turns: cloud_march.wgsl's rays, which cloud_resolve.wgsl keeps.
+// The matrix nests 2 by 2's: the frame's number's lowest two bits place
+// the ray in a half of the block each way, the next two in a quarter,
+// and so on, each in the 2 by 2's order (0, 0), (1, 1), (1, 0), (0, 1):
+// consecutive turns are far apart, and every pixel has its turn.
 fn cloud_turn(frame_number: u32) -> vec2i {
-    var order = array<vec2i, 16>(
-        vec2i(0, 0), vec2i(2, 2), vec2i(2, 0), vec2i(0, 2),
-        vec2i(1, 1), vec2i(3, 3), vec2i(3, 1), vec2i(1, 3),
-        vec2i(1, 0), vec2i(3, 2), vec2i(3, 0), vec2i(1, 2),
-        vec2i(0, 1), vec2i(2, 3), vec2i(2, 1), vec2i(0, 3),
-    );
-    return order[frame_number % 16u];
+    var m = frame_number % CLOUD_TURNS;
+    var step = CLOUD_BLOCK / 2;
+    var at = vec2i(0);
+    while step > 0 {
+        let d = m & 3u;
+        at += step * vec2i(select(0, 1, d == 1u || d == 2u), select(0, 1, d == 1u || d == 3u));
+        m = m >> 2u;
+        step = step / 2;
+    }
+    return at;
 }
 
 fn cloud_any() -> bool {

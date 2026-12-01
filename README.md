@@ -1164,12 +1164,10 @@ At `kpao-overcast` on 2026-11-30 (366 ms a frame): the scene pass about
 (the scene at one sample a pixel rather than four; WebGPU allows no
 other count) takes the scene pass from 337 to about 30 ms at every
 view measured. The clouds' settings (`clouds-steps=half`,
-`cloud-march=8|16`, `cloud-resolve=off`, `cloud-weather=off`) are for
-the pass times, not a step's difference: the clouds converge over many
-frames, and a step that touches them starts that again, so a step's
-whole frame is not comparable with the plain one's; `cloud-march=8`
-and `16` leave the resolve reading blocks of four, and the picture never
-completes.
+`cloud-resolve=off`, `cloud-weather=off`) are for the pass times, not a
+step's difference: the clouds converge over many frames, and a step
+that touches them starts that again, so a step's whole frame is not
+comparable with the plain one's.
 
 **Two at once.** The Mac runs one action at a time, whichever checkouts
 ask: the others queue in the pool's scheduler here, in the order they

@@ -1119,6 +1119,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             // A still picture's clouds settle faster: what a frame of it
             // marches is the same whenever it is marched.
             clouds_back_to_back: app.still && complete,
+            clouds_still: app.still,
             ..view
         });
         // Which light has the glare's passes run, if any, for a test or a

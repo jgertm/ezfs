@@ -390,6 +390,11 @@ pub struct View {
     /// the clouds' turns may be marched back to back, several a frame,
     /// to settle sooner (`Renderer::render`).
     pub clouds_back_to_back: bool,
+    /// Whether the picture is a still (`still`): its clouds settle to
+    /// eight of each pixel's own rays, marched back to back; a page
+    /// flown, or timed, to two, in frames of its own
+    /// (`Renderer::clouds_settled`).
+    pub clouds_still: bool,
 }
 
 /// The earth around the camera, as a sphere fitted to it there, and the

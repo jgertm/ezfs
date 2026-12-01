@@ -331,6 +331,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         clouds: None,
         aircraft_cloud_light: 1.0,
         clouds_back_to_back: false,
+        clouds_still: false,
         bridges: Vec::new(),
         bridge_casters: Vec::new(),
         pavement: Vec::new(),

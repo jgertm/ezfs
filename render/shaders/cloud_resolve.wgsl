@@ -13,7 +13,7 @@
 //   this frame's nearest rays found, is a place; where the camera of the
 //   frame before saw the cloud now there, which the wind has carried
 //   since, is where its clouds are read.
-// - Accumulation: a pixel's own ray, on its turn every 16 frames, goes
+// - Accumulation: a pixel's own ray, on its turn every CLOUD_TURNS frames, goes
 //   through a place in the pixel of its own each turn (`cloud_jitter`)
 //   and joins the mean of its rays: of all of them while the camera is
 //   still, of the last seven or so while it moves. That smooths an edge
@@ -61,8 +61,8 @@ const RESOLVE_LEAST = 0.15;
 // around while the camera moves, in transmittance. What leaves a trail
 // is cloud kept where there is none now, which the transmittance
 // catches; the light is not held to the rays around: they are a handful
-// 4 pixels apart, and held to them a pixel's light would be theirs, the
-// same for each of a block's 16 pixels, and every cloud would turn to
+// CLOUD_BLOCK pixels apart, and held to them a pixel's light would be theirs, the
+// same for each of a block's pixels, and every cloud would turn to
 // blocks and blink as the camera moves.
 const RESOLVE_COVER_MARGIN = 0.3;
 // How much of what is kept this frame's rays around take the place of,
@@ -159,10 +159,10 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             return was;
         }
     }
-    let block = pixel / 4;
+    let block = pixel / CLOUD_BLOCK;
     let turn = cloud_turn(clouds.count.z);
     // Whether this frame's ray went through it.
-    let mine = all(pixel == min(block * 4 + turn, full - 1));
+    let mine = all(pixel == min(block * CLOUD_BLOCK + turn, full - 1));
     // This frame's rays around: their extent, and their spread over the
     // pixel.
     var low = vec4f(1e9);
@@ -179,8 +179,8 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         low = min(low, r.light);
         high = max(high, r.light);
         // Where its ray went through, and how near.
-        let d = vec2f(pixel - (q * 4 + turn));
-        let w = max(1.0 - abs(d.x) / 4.0, 0.0) * max(1.0 - abs(d.y) / 4.0, 0.0) * exp2(-RESOLVE_DEPTH_SHARPNESS * abs(r.depth.y - own));
+        let d = vec2f(pixel - (q * CLOUD_BLOCK + turn)) / f32(CLOUD_BLOCK);
+        let w = max(1.0 - abs(d.x), 0.0) * max(1.0 - abs(d.y), 0.0) * exp2(-RESOLVE_DEPTH_SHARPNESS * abs(r.depth.y - own));
         spread += w * r.light;
         matched += select(0.0, 1.0, abs(r.depth.y - own) <= RESOLVE_SAME);
         // The clouds' distance as much as each ray found cloud: one that
@@ -204,8 +204,8 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             }
             let q = clamp(block + o, vec2i(0), quarter - 1);
             let r = marched_ray(textureLoad(marched, q, 0));
-            let d = vec2f(pixel - (q * 4 + turn));
-            let w = exp2(-RESOLVE_DEPTH_SHARPNESS * abs(r.depth.y - own)) / (1.0 + dot(d, d) / 16.0);
+            let d = vec2f(pixel - (q * CLOUD_BLOCK + turn)) / f32(CLOUD_BLOCK);
+            let w = exp2(-RESOLVE_DEPTH_SHARPNESS * abs(r.depth.y - own)) / (1.0 + dot(d, d));
             spread += w * r.light;
             let found = w * (1.0 - r.light.a);
             spread_depth += found * r.depth.x;
@@ -253,7 +253,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     // The sixteen texels around, as a Catmull-Rom filter weighs them,
     // each only if it was of the same thing behind. A bilinear filter
     // would blur what is kept a little more each frame the camera moves,
-    // and a pixel's own ray every 16th frame would sharpen it again: a
+    // and a pixel's own ray every CLOUD_TURNS-th frame would sharpen it again: a
     // blink. The spline keeps what it moves as sharp as it was.
     let corner = vec2i(floor(before));
     let t = before - floor(before);
