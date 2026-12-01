@@ -29,6 +29,8 @@ fn the_keyboard_flies_the_page() -> io::Result<()> {
     // Over the ground: the airspeed reads the page's default breeze.
     assert!(readout(chrome, "gs")? < 3.0, "moving before the throttle is touched");
     assert!((400.0..1000.0).contains(&readout(chrome, "rpm")?), "idling at {} RPM", readout(chrome, "rpm")?);
+    // Standing on the runway the g meter reads one.
+    assert_eq!(readout(chrome, "g")?, 1.0, "the g meter standing");
     assert_eq!(control(chrome, "flaps")?, 0.0);
 
     // A command key: the flap lever moves a notch at once.

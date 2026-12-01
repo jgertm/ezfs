@@ -616,7 +616,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("input");
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
-    let (flight, view, telemetry, waiting, datum_height) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let (flight, view, telemetry, load_factor, waiting, datum_height) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -647,7 +647,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         // the centre of gravity moves with the loading, the datum not.
         let datum = sim::geodesy::from_ecef(flight.state.pos + flight.state.att * app.aircraft.description.datum);
         let datum_height = datum.height - (earth.ground)(datum.lat, datum.lon);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), waiting, datum_height)
+        // The g meter: one more evaluation of the flight a frame.
+        let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height)
     });
     // A step is taken, and counted, in a frame the flight could move
     // in; while it waits for the ground under it the step waits too,
@@ -1237,7 +1239,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             }
         }
     }
-    app.hud.show(&hud::readouts(&app.flight, &telemetry, waiting));
+    app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
     keeps
 }
 

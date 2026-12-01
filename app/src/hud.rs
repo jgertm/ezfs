@@ -23,7 +23,7 @@ const FEET: f64 = 3.280_84;
 const FEET_PER_MINUTE: f64 = 196.850_4;
 
 /// What each readout should say, keyed by element id.
-pub fn readouts(flight: &Flight, t: &Telemetry, loading: bool) -> Vec<(&'static str, String)> {
+pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool) -> Vec<(&'static str, String)> {
     let warning = if flight.state.crashed {
         "CRASHED · Backspace to restart"
     } else if flight.paused {
@@ -42,6 +42,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, loading: bool) -> Vec<(&'static 
         ("alt", format!("{:.0}", (t.altitude * FEET / 10.0).round() * 10.0)),
         ("hdg", format!("{:03.0}", t.heading.to_degrees().round() % 360.0)),
         ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0)),
+        ("g", format!("{load_factor:.1}")),
         ("thr", format!("{:.0}", c.throttle * 100.0)),
         ("trim", format!("{:+.0}", c.trim * 100.0)),
         // Empty, and so hidden, for an aircraft without them in the cockpit.

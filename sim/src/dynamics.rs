@@ -54,6 +54,9 @@ fn relax(x: f64, target: f64, rate: f64, dt: f64, most: f64) -> f64 {
 pub struct Rates {
     /// Acceleration relative to the earth, ECEF, m/s^2.
     pub acceleration: DVec3,
+    /// What an accelerometer at the centre of gravity reads, body axes,
+    /// m/s^2: every force but gravity, over the mass.
+    pub specific_force: DVec3,
     /// Rate of change of `State::omega`, body axes, rad/s^2.
     pub angular_acceleration: DVec3,
     /// Rate of change of the engine's speed, rad/s^2.
@@ -64,6 +67,16 @@ pub struct Rates {
     pub ground: GroundLoads,
     pub on_ground: bool,
     pub crashed: bool,
+}
+
+impl Rates {
+    /// The normal load factor, what a g meter shows: the specific force
+    /// along the airframe's up, in units of standard gravity (`G0`,
+    /// 9.80665 m/s^2, CGPM 1901). One in unaccelerated level flight and
+    /// standing on the ground, zero in free fall, negative pushed over.
+    pub fn load_factor(&self) -> f64 {
+        -self.specific_force.z / crate::atmosphere::G0
+    }
 }
 
 pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
@@ -91,6 +104,7 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
     let w = s.omega + earth_rate;
     Rates {
         acceleration: force / ac.mass + gravity + coriolis,
+        specific_force: s.att.conjugate() * force / ac.mass,
         angular_acceleration: ac.inertia_inverse * (moment - w.cross(ac.inertia * w + spin))
             + s.omega.cross(earth_rate),
         shaft_acceleration,

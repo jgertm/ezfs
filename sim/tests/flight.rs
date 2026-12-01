@@ -209,6 +209,36 @@ fn trimmed_and_let_go_it_returns_to_its_speed() {
 }
 
 #[test]
+fn the_g_meter_reads_one_standing_and_in_level_flight() {
+    let ac = aircraft();
+    // Standing on its wheels: the ground holds it against gravity, which
+    // at Palo Alto is 9.7996 m/s^2 against the standard 9.80665.
+    let start = parked(&ac, palo_alto(), 2.0);
+    let brakes = Controls { brake: 1.0, ..Controls::default() };
+    let (stood, _) = fly(&ac, &EARTH, start, 20.0, 1, |_, _| brakes);
+    let standing = rates(&ac, &EARTH, &stood, &brakes).load_factor();
+    assert!((0.99..1.005).contains(&standing), "{standing} g standing");
+
+    // Trimmed and level: the wing carries the weight. Along the
+    // airframe's up that is the weight times the cosine of its pitch.
+    let cruise = trim(&ac, &EARTH, &Problem::level(1000.0, 50.0));
+    assert!(cruise.converged);
+    let pitch = telemetry(&ac, &EARTH, &cruise.state).pitch;
+    let level = rates(&ac, &EARTH, &cruise.state, &cruise.controls).load_factor();
+    assert!((level - pitch.cos()).abs() < 0.01, "{level} g level at pitch {pitch}");
+
+    // The stick held back for a second: more than one. Forward: less.
+    let after = |stick: f64| {
+        let held = Controls { pitch: cruise.controls.pitch + stick, ..cruise.controls };
+        let (end, _) = fly(&ac, &EARTH, cruise.state, 1.0, 1, |_, _| held);
+        rates(&ac, &EARTH, &end, &held).load_factor()
+    };
+    let (pulled, pushed) = (after(0.3), after(-0.3));
+    assert!(pulled > 1.3, "{pulled} g pulled");
+    assert!(pushed < 0.7, "{pushed} g pushed");
+}
+
+#[test]
 fn holds_a_heading_over_a_long_leg() {
     let ac = aircraft();
     let cruise = trim(&ac, &EARTH, &Problem::level(1000.0, 50.0));
