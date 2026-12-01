@@ -20,6 +20,14 @@ pub struct Table {
     pub canopy_run: f64,
     /// The canopy's area, m^2.
     pub canopy_area: f64,
+    /// The structure's transfer of the forward fuselage's pressure into
+    /// the cockpit (`sound::Cabin::transfer`); 0 for none.
+    #[serde(default)]
+    pub structure_transfer: f64,
+    /// The cockpit's broadband over the canopy's mass law alone
+    /// (`sound::Cabin::wall`); 1 if not given.
+    #[serde(default = "one")]
+    pub wall_transfer: f64,
     /// A turbine's gas generator, if the engine is one.
     #[serde(default)]
     pub compressor: Option<CompressorTable>,
@@ -93,7 +101,7 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
         }),
         compressor,
         airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
-        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area },
+        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer },
     }
 }
 
@@ -132,4 +140,8 @@ fn nacelle(ac: &Aircraft) -> f64 {
         .filter(|p| p[0] <= hub)
         .max_by(|a, b| a[0].total_cmp(&b[0]))
         .map_or(0.0, |p| p[3])
+}
+
+fn one() -> f64 {
+    1.0
 }

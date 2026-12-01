@@ -13,11 +13,11 @@
 //!   Magliozzi, Hanson and Amiet, "Propeller and Propfan Noise", chapter 1
 //!   of Aeroacoustics of Flight Vehicles, NASA RP-1258 vol. 1 (1991): the
 //!   thickness (volume) noise by their eq. (8) integrated along the blade
-//!   with the parabolic section of eqs. (15)–(16), and the loading noise
-//!   (thrust and torque) by the effective-radius form, eq. (20), with
-//!   uniform chordwise loading, eqs. (23)–(24), at their effective radius
-//!   0.8. Steady loading only: what the propeller makes in a uniform
-//!   inflow along its shaft.
+//!   with the parabolic section of eqs. (15)–(16); the steady loading
+//!   (thrust and torque) by Farassat's Formulation 1A in the time domain,
+//!   near field included (`near`), which far off is their eq. (20); and the
+//!   loading's once-a-turn change in inflow at an angle by their eq. (26)
+//!   (`distortion`).
 //! - **The propeller's broadband (vortex) noise**: Schlegel, King and
 //!   Mull (1966) as given in Marte and Kurtz, "A Review of Aerodynamic
 //!   Noise From Propellers, Rotors, and Lift Fans", JPL TR 32-1462 (1970),
@@ -134,6 +134,20 @@ pub struct Cabin {
     pub run: f64,
     /// The canopy's area, m^2.
     pub area: f64,
+    /// The pressure in the cockpit over the pressure on the forward
+    /// fuselage just behind the disc (`COWL`), at each of the propeller's
+    /// harmonics: the airframe's structure carrying the blades' near
+    /// field in, and radiating it inside. An estimate, fitted to
+    /// published cockpit levels (the aircraft's flight.toml says which).
+    pub transfer: f64,
+    /// The cockpit's broadband over the wall pressure on its canopy (the
+    /// net of its patches, `voices`), heard with that pressure's own
+    /// spectrum: the canopy, its frames and seals and the skin round the
+    /// cockpit carrying it in. The mass law's low-pass would leave only a
+    /// rumble below a few hundred hertz, where a turboprop's cabin has its
+    /// broadband flat to a kilohertz (Wilby and Wilby, NASA CR-178389,
+    /// Fig. 14). An estimate, fitted likewise.
+    pub wall: f64,
 }
 
 /// An aircraft's sound: what of it there is, and its dimensions.
@@ -220,6 +234,10 @@ pub struct Voices {
     pub bands: [Band; BANDS],
     /// The canopy's low-pass corner, Hz, for a listener inside; 0 outside.
     pub cabin: f64,
+    /// For a listener inside, the propeller's harmonics carried in by the
+    /// structure (`Cabin::transfer`): heard as they are, not through the
+    /// canopy.
+    pub structure: [Tone; HARMONICS],
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -348,28 +366,16 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         let over_y = if g.sideline > 1e-6 { g.sin / g.sideline } else { 0.0 };
         let stations = &p.stations[..p.count];
         let at = |z: f64| -> Station { interpolate(stations, z) };
-        let eff = at(EFFECTIVE_RADIUS);
+        // The steady loading by Formulation 1A, near field and all.
+        let near = steady_loading(p, s, &g, c, &crate::near::sources(p.stations[0].z));
         for (i, tone) in v.harmonics.iter_mut().enumerate() {
             let m = (i + 1) as f64;
             let order = (m * b) as u32;
             let mb = m * b;
-            // Loading, eq. (20).
-            let mr = (mach * mach + EFFECTIVE_RADIUS * EFFECTIVE_RADIUS * tip * tip).sqrt().max(1e-9);
-            let x = mb * tip * (eff.chord / d) / (mr * doppler_factor);
-            let jl = bessel::j(order, mb * EFFECTIVE_RADIUS * tip * g.sin / doppler_factor);
-            let loading = if tip > 1e-6 {
-                mb * tip * over_y / (std::f64::consts::TAU * r * doppler_factor)
-                    * (g.cos / doppler_factor * s.thrust
-                        - s.torque / (EFFECTIVE_RADIUS * EFFECTIVE_RADIUS * tip * r))
-                    * psi_l(x)
-                    * jl
-            } else {
-                0.0
-            };
             // Thickness, eq. (8) doubled for the one-sided amplitude, by
             // Simpson's rule from the root station to the tip.
             let (z0, z1) = (stations[0].z, 1.0);
-            const STEPS: usize = 16;
+            const STEPS: usize = 8;
             let h = (z1 - z0) / STEPS as f64;
             let mut integral = 0.0;
             for k in 0..=STEPS {
@@ -385,7 +391,37 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             integral *= h / 3.0;
             let thickness = -rho * c * c * b * d * over_y / (4.0 * std::f64::consts::PI * doppler_factor) * integral;
             let (dc, ds) = distortion(p, s, &g, m, tip, mach, rho, c, over_y);
-            *tone = Tone { cos: thickness + dc, sin: loading + ds };
+            let (lc, ls) = near[i];
+            *tone = Tone { cos: thickness + lc + dc, sin: ls + ds };
+        }
+
+        // The forward fuselage in the near field: carried into the
+        // cockpit by the structure, or, heard outside, the skin's patch
+        // radiating as a compact dipole along its normal (up): its force
+        // the pressure over an area a half-wave of the harmonic's
+        // pattern round the cowling by the cowling's radius long, 2 pi a /
+        // (m B) by a. That radiation is an estimate, and so is its phase
+        // against the propeller's own.
+        let (patch, skin) = cowl(p, s, c);
+        let (e1, _) = disc_axes(p, s.axis);
+        let to = sub(s.listener, patch);
+        let distance = length(to).max(1e-3);
+        let facing = dot(to, e1) / distance;
+        for (i, &(sc, ss)) in skin.iter().enumerate() {
+            let m = (i + 1) as f64;
+            if s.inside {
+                v.structure[i] = Tone { cos: ac.cabin.transfer * sc, sin: ac.cabin.transfer * ss };
+            } else {
+                let area = std::f64::consts::TAU * p.nacelle / (m * b) * p.nacelle;
+                let k = m * b * omega / c;
+                // -i k F cos / (4 pi r), F = p A: the far field of a force.
+                let size = k * area * facing / (4.0 * std::f64::consts::PI * distance);
+                let (sn, cs) = (k * distance).sin_cos();
+                // (sc + i ss)(-i)(cs + i sn) size
+                let (re, im) = (sc * sn + ss * cs, ss * sn - sc * cs);
+                v.harmonics[i].cos += size * re;
+                v.harmonics[i].sin += size * im;
+            }
         }
 
         // Vortex noise, eq. (3): in their units, with the lift coefficient
@@ -438,13 +474,98 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             // independently, whose net force has that many times less
             // mean square than the same pressure over all of it.
             let patches = (ac.cabin.area / (std::f64::consts::PI * delta * delta)).max(1.0);
-            v.bands[WALL] = Band { low: 0.0, high: speed / delta, rms: WALL_PRESSURE * q / patches.sqrt() };
+            v.bands[WALL] = Band { low: 0.0, high: speed / delta, rms: ac.cabin.wall * WALL_PRESSURE * q / patches.sqrt() };
         }
         v.cabin = 10f64.powf(MASS_LAW / 20.0) / ac.cabin.surface_density.max(1e-3);
     } else {
         v.bands[WING] = wing(&ac.airframe, s, rho, c, speed);
     }
     v
+}
+
+/// The disc's axes: e1 the body's up across the shaft, e2 a quarter turn
+/// on in the sense of rotation.
+fn disc_axes(p: &Propeller, axis: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let up = sub([0.0, 0.0, -1.0], scale(axis, -axis[2]));
+    let e1 = scale(up, 1.0 / length(up).max(1e-12));
+    (e1, scale(cross(axis, e1), p.direction.signum()))
+}
+
+/// The steady loading's harmonics at the listener by Formulation 1A
+/// (`near`), near field included, in the frame of Hanson's terms: their
+/// common factor exp(i m B (phi - pi/2) + i m B Omega r / c) taken out
+/// (phi the listener's azimuth from e1 in the sense of rotation, r the
+/// retarded distance), so that they add to the thickness and distortion
+/// terms as eq. (20)'s did.
+fn steady_loading(p: &Propeller, s: &Inputs, g: &Geometry, c: f64, forces: &[crate::near::Source]) -> [(f64, f64); HARMONICS] {
+    let mut out = [(0.0, 0.0); HARMONICS];
+    let omega = s.shaft_speed;
+    if omega * p.radius / c < 1e-4 {
+        return out;
+    }
+    let (e1, e2) = disc_axes(p, s.axis);
+    let rotor = crate::near::Rotor {
+        blades: p.blades,
+        radius: p.radius,
+        speed: omega,
+        thrust: s.thrust,
+        torque: s.torque,
+        axis: s.axis,
+        e1,
+        e2,
+        velocity: s.velocity,
+        speed_of_sound: c,
+    };
+    crate::near::harmonics(&rotor, forces, s.listener, s.listener_velocity, &mut out);
+    let listener = sub(s.listener, scale(s.axis, dot(s.listener, s.axis)));
+    let phi = dot(listener, e2).atan2(dot(listener, e1));
+    let r = if g.sin > 1e-9 { g.sideline / g.sin } else { g.distance };
+    let b = p.blades as f64;
+    for (i, o) in out.iter_mut().enumerate() {
+        let mb = (i + 1) as f64 * b;
+        let angle = -mb * (phi - std::f64::consts::FRAC_PI_2) - mb * omega * r / c;
+        let (sn, cs) = angle.sin_cos();
+        *o = (o.0 * cs - o.1 * sn, o.0 * sn + o.1 * cs);
+    }
+    out
+}
+
+/// Where the forward fuselage's skin feels the blades' near field: on top
+/// of the cowling, this far behind the disc in tip radii, at the
+/// cowling's radius (`Propeller::nacelle`). An estimate of the patch that
+/// matters.
+pub const COWL: f64 = 0.4;
+
+/// The steady loading's harmonics at the patch of cowling `COWL` names,
+/// Pa, by Formulation 1A, as complex amplitudes in `near`'s frame.
+fn cowl(p: &Propeller, s: &Inputs, c: f64) -> ([f64; 3], [(f64, f64); HARMONICS]) {
+    let (e1, e2) = disc_axes(p, s.axis);
+    let at = sub(scale(e1, p.nacelle), scale(s.axis, COWL * p.radius));
+    let mut out = [(0.0, 0.0); HARMONICS];
+    if s.shaft_speed * p.radius / c > 1e-4 {
+        let rotor = crate::near::Rotor {
+            blades: p.blades,
+            radius: p.radius,
+            speed: s.shaft_speed,
+            thrust: s.thrust,
+            torque: s.torque,
+            axis: s.axis,
+            e1,
+            e2,
+            velocity: s.velocity,
+            speed_of_sound: c,
+        };
+        crate::near::harmonics(&rotor, &crate::near::sources(p.stations[0].z), at, [0.0; 3], &mut out);
+    }
+    (at, out)
+}
+
+/// The steady loading's harmonics as `voices` adds them (cos and sin
+/// parts, Pa), with the point forces given: for tests.
+pub fn loading_tones(p: &Propeller, s: &Inputs, forces: &[crate::near::Source]) -> [(f64, f64); HARMONICS] {
+    let c = s.speed_of_sound.max(1.0);
+    let mach = (dot(s.velocity, s.axis).max(0.0) / c).min(MACH_LIMIT);
+    steady_loading(p, s, &geometry(s.listener, s.axis, mach), c, forces)
 }
 
 /// The tones of harmonic m from the blades' loading changing once a turn,
@@ -474,12 +595,8 @@ fn distortion(p: &Propeller, s: &Inputs, g: &Geometry, m: f64, tip: f64, mach: f
     if tip <= 1e-6 || over_y == 0.0 || rho <= 0.0 {
         return (0.0, 0.0);
     }
-    // The disc's axes: e1 the body's up across the shaft, e2 a quarter
-    // turn on in the sense of rotation.
     let axis = s.axis;
-    let up = sub([0.0, 0.0, -1.0], scale(axis, -axis[2]));
-    let e1 = scale(up, 1.0 / length(up).max(1e-12));
-    let e2 = scale(cross(axis, e1), p.direction.signum());
+    let (e1, e2) = disc_axes(p, axis);
     let across = sub(s.inflow, scale(axis, dot(s.inflow, axis)));
     let speed_across = length(across);
     if speed_across < 1e-6 {

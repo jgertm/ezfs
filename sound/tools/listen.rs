@@ -225,6 +225,8 @@ fn main() {
             synth.render(&sound::voices(&heard, inputs), block);
         }
         let took = started.elapsed().as_secs_f64();
+        let half = frames.len() / 2;
+        let bpf = frames[half..].iter().map(|i| sound::voices(&heard, i).blade_passing).sum::<f64>() / (frames.len() - half) as f64;
         let output = render(&heard, frames);
         let (wav_path, png_path) = (out.join(format!("{name}.wav")), out.join(format!("{name}.png")));
         wav(&wav_path, &output).expect("the WAV");
@@ -236,10 +238,53 @@ fn main() {
             v.apply(&mut hp, sound::synth::FULL_SCALE * 1e-3); // far below the limiter
             (hp.iter().map(|x| (*x as f64 * 1e3).powi(2)).sum::<f64>() / hp.len() as f64).sqrt()
         };
-        println!("{} {}  {:.1} dB", wav_path.display(), png_path.display(), 20.0 * (rms / 20e-6).log10());
+        let (a_level, tone) = analyse(&pa[pa.len() / 2..], bpf);
+        let tone = match tone {
+            Some(t) => format!("{t:+.1} dB over the rest of its third octave"),
+            None => "with no broadband in its third octave".to_string(),
+        };
+        println!(
+            "{} {}  {:.1} dB, {a_level:.1} dB(A), blade passing {bpf:.0} Hz {tone}",
+            wav_path.display(),
+            png_path.display(),
+            20.0 * (rms / 20e-6).log10()
+        );
         (took, pa.len() as f64 / RATE)
     });
     laps::lap("render");
     let (took, audio): (f64, f64) = timings.iter().fold((0.0, 0.0), |(a, b), (t, s)| (a + t, b + s));
     println!("synthesis: {:.2} ms a second of audio, the model once a frame included", 1000.0 * took / audio);
+}
+
+/// A-weighting, IEC 61672-1:2013 eq. (E.6), dB.
+fn a_weight(f: f64) -> f64 {
+    let f2 = f * f;
+    let ra = 12194f64.powi(2) * f2 * f2
+        / ((f2 + 20.6f64.powi(2)) * ((f2 + 107.7f64.powi(2)) * (f2 + 737.9f64.powi(2))).sqrt() * (f2 + 12194f64.powi(2)));
+    20.0 * ra.log10() + 2.00
+}
+
+/// The A-weighted level of pressure samples (Pa), dB(A) re 20 uPa, and
+/// how far the blade-passing tone stands over the broadband of its
+/// third-octave band (the band's power less the tone's, against the
+/// tone's), dB: averaged over frames of 8192 samples.
+fn analyse(pa: &[f32], bpf: f64) -> (f64, Option<f64>) {
+    const N: usize = 8192;
+    let frames = pa.len() / N;
+    let mut power = vec![0.0f64; N / 2 + 1];
+    for k in 0..frames {
+        for (sum, p) in power.iter_mut().zip(sound::spectrum::power(&pa[k * N..(k + 1) * N])) {
+            *sum += p / frames as f64;
+        }
+    }
+    let bin = |f: f64| f * N as f64 / RATE;
+    let weighted: f64 = power.iter().enumerate().skip(1).map(|(k, p)| p * 10f64.powf(a_weight(k as f64 * RATE / N as f64) / 10.0)).sum();
+    let centre = bin(bpf).round() as usize;
+    let tone: f64 = power[centre - 3..=centre + 3].iter().sum();
+    let (low, high) = (bin(bpf * 2f64.powf(-1.0 / 6.0)).floor() as usize, bin(bpf * 2f64.powf(1.0 / 6.0)).ceil() as usize);
+    let band: f64 = power[low..=high].iter().sum();
+    let broadband = (band - tone) * (high - low + 1) as f64 / (high - low + 1 - 7) as f64;
+    // Below -60 dB re 20 uPa in the band there is no broadband to speak of.
+    let ratio = (broadband > 4e-16).then(|| 10.0 * (tone / broadband).log10());
+    (10.0 * (weighted / 4e-10).log10(), ratio)
 }

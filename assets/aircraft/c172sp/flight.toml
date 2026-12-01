@@ -692,3 +692,5 @@ thickness = [0.14, 0.06]        # the blades' thickness over chord at the root s
 canopy_density = 6.0            # kg/m^2: the cabin's skin, windscreen and windows taken together; estimated
 canopy_run = 1.8                # m from the spinner to the windscreen; estimated
 canopy_area = 4.0               # m^2: the windscreen, doors, windows and roof over the cabin; estimated
+structure_transfer = 1.248       # sound::Cabin::transfer: the PC-21's fitted value, taken for want of published levels for the 172S's cabin
+wall_transfer = 0.545            # sound::Cabin::wall: likewise the PC-21's

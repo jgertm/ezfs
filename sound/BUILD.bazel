@@ -26,13 +26,22 @@ rust_test(
     name = "synth_test",
     size = "small",
     srcs = ["tests/synth.rs"],
-    data = ["//assets/aircraft/pc21:flight"],
+    data = [
+        "//assets/aircraft/pc21",
+        "//assets/aircraft/pc21:flight",
+    ],
     edition = "2024",
-    env = {"PC21": "$(rootpath //assets/aircraft/pc21:flight)"},
+    env = {
+        "PC21": "$(rootpath //assets/aircraft/pc21:flight)",
+        "PC21_MODEL": "$(rootpath //assets/aircraft/pc21)",
+    },
     deps = [
         ":sound",
+        "//flightlab",
+        "//model",
         "//session",
         "//sim",
+        "@crates//:glam",
     ],
 )
 

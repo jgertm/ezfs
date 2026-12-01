@@ -3092,7 +3092,16 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
-- **Sound** (Sound). The propeller's unsteady loading is only the
+- **Sound** (Sound). The cockpit's drone and broadband are sized by two
+  fitted transfers, not by a model of the structure, the canopy's
+  panels or the slipstream striking the windscreen; its drone has its
+  fundamental and little of its harmonics, because the cowling's patch
+  is a metre from the tip path. The 172S takes the PC-21's transfers
+  for want of published levels for its cabin. In flight, in the disc's
+  plane where the thrust's and the torque's tones cancel, Formulation
+  1A and Hanson's eq. 20 differ by up to 10 dB at the third harmonic,
+  which is not explained; elsewhere they agree. The steady loading's
+  radial distribution is an estimate. The propeller's unsteady loading is only the
   once-a-turn part of a uniform crossflow round a cylindrical cowling:
   the inflow's higher circumferential harmonics (the wing root, the
   intake, the exhaust stacks), which radiate along the axis, and the
@@ -4341,13 +4350,20 @@ turned into samples, with a stated full scale and a limiter.
 
 - **The propeller's tones**, at the blade-passing frequency (blades
   times revolutions a second: the PC-21's five blades at 1,995 rev/min
-  make 166 Hz) and its first 16 harmonics. Hanson's frequency-domain
-  far-field formulas as Magliozzi, Hanson and Amiet give them (NASA
-  RP-1258 vol. 1, 1991, ch. 1): thickness noise integrated along the
-  blade (eq. 8, a parabolic section), loading noise from the thrust and
-  torque at the effective radius 0.8 (eq. 20), both with flight Mach
-  number, the retarded angle (eq. 12) and the chordwise source
-  transforms. At rest it is Gutin's formula, which a test holds it to.
+  make 166 Hz) and its first 16 harmonics. The thickness noise by
+  Hanson's far-field formula as Magliozzi, Hanson and Amiet give it
+  (NASA RP-1258 vol. 1, 1991, ch. 1, eq. 8, a parabolic section, with
+  flight Mach number and the retarded angle, eq. 12). The steady
+  loading, thrust and torque, by Farassat's Formulation 1A (NASA/TM-
+  2007-214853, eq. 68), exact near the propeller as well as far: point
+  forces at four radii of one blade, in an estimated radial
+  distribution, worked out over one revolution at the listener and
+  taken apart into harmonics (`sound/src/near.rs`). Far off it is
+  Hanson's eq. 20 and, at rest, Gutin's formula: a test holds it to
+  them. Near it, it is the blades' near field: on the fuselage of a
+  Commander 695A 0.36 m outside the tip path in cruise it gives 131,
+  129 and 117 dB at the first, second and fifth harmonics, where Wilby
+  and Wilby measured 128–131, 127–130 and 116–120 (NASA CR-178389).
   The tones rise steeply with tip Mach number and with power, the higher
   harmonics more steeply; they are loudest a little behind the
   propeller's plane and weak along its axis.
@@ -4371,20 +4387,40 @@ turned into samples, with a stated full scale and a limiter.
   77-29, as NASA/CR-2004-213014 gives it), as M^5 and the wing's
   boundary layer, with its lift-dipole directivity and Doppler-shifted
   peak.
-- **The wind in the cockpit**: the turbulent boundary layer's pressure
-  on the canopy, 0.006 of the dynamic pressure (Lowson, Wyle, 1965),
-  correlated over patches the boundary layer's thickness across, so
-  that the canopy feels their net force.
+- **The cockpit**, by two paths whose sizes are estimates fitted to
+  published levels. The broadband: the turbulent boundary layer's
+  pressure on the canopy, 0.006 of the dynamic pressure (Lowson, Wyle,
+  1965), correlated over patches the boundary layer's thickness across,
+  heard with its own spectrum, flat to a kilohertz as a turboprop's
+  cabin's broadband is (Wilby and Wilby, Fig. 14), times
+  `wall_transfer`. The drone: the blades' near field on the top of the
+  cowling just behind the disc (Formulation 1A there), carried in by the
+  structure, times `structure_transfer`. The two are fitted (`//sound:
+  synth_test`, `the_cockpit_against_published_levels`) to the
+  blade-passing tone standing 25 dB over the rest of its third octave,
+  as in a turboprop's cabin (Wilby and Wilby, Fig. 14), and to 90.5
+  dB(A) in low cruise, the mean the USAF's survey found in single
+  turboprops (Gasaway, 1976, DTIC ADA023407, from its abstract; the
+  report itself could not be had). The survey's take-off level, 99.7
+  dB(A), is the check: the model gives 95.1 in the climb at full power.
+  The fitted transfer is 1.25: the cockpit hears more than the cowling's
+  patch feels, so that patch is not the whole of what drives it (the
+  slipstream's tip vortices on the windscreen are the likely rest).
+  Outside, the same patch radiates as a compact dipole (an estimate),
+  which the chase camera barely hears.
 - **The gas generator's whine**: the first compressor rotor's
   blade-passing tone, at its blades times the gas generator's speed.
   The engine model has no gas generator speed: the sound takes it from
   the gas generator's power (`State::core`) by a power law through 100 %
   at the rated power and an idle point (`sound::Compressor::speed`, an
   estimate); 100 % is the PT6A-68's 37,468 rev/min (EASA TCDS IM.E.038).
-- **Inside**: everything heard through the canopy by the field-incidence
-  mass law, TL = 20 log(m f) - 47 dB (Beranek and Vér), which is a
-  first-order low-pass at 10^(47/20) / m: 19 Hz for the PC-21's
-  12 kg/m^2 of acrylic.
+- **Inside**, the outside's sources (the propeller's tones and vortex
+  noise, the whine) are heard through the canopy by the field-incidence
+  mass law, TL = 20 log(m f) - 47 dB (Beranek and Vér), a first-order
+  low-pass at 10^(47/20) / m: 19 Hz for the PC-21's 12 kg/m^2 of
+  acrylic, 19 dB down at 166 Hz and 34 dB at 1 kHz. It passes the
+  blade-passing tone poorly, which is why the cockpit's drone is the
+  structure's.
 - **Where the listener is**: the camera's place relative to the
   propeller's hub, in body axes, sets each source's distance and angle;
   the frequencies heard carry the Doppler factor of the listener's and
@@ -4431,11 +4467,15 @@ refused (no AudioWorklet, a failure), the page flies as before and
 web/sound.js's `state()` says why. Chrome, Firefox (76 on) and Safari
 (14.1 on) have AudioWorklet; headless Chrome runs it without a device.
 
-**Cost.** The synthesiser takes 20 ms of the audio thread a second of
-audio in Chrome's wasm on the GPU worker, the voices worked out 60
-times a second included (`//app:sound_test` prints it); the main
-thread's part is the propeller's loads and one message a frame. The
-module is 50 kB, 22 kB compressed, and the two scripts 5 kB.
+**Cost.** Working out the voices takes about 0.5 ms natively (two
+evaluations of the near field, at the listener and at the cowling, most
+of it); rendering, 7 ms a second of audio (`what_the_voices_cost`). In
+Chrome's wasm on the GPU worker the whole takes 41 ms of the audio
+thread a second of audio with the voices worked out 60 times a second,
+and the slowest block of 128 samples, the voices worked out in it,
+0.7 ms of its 2.7 (`//app:sound_test` prints both). The main thread's
+part is the propeller's loads, the wing's upwash at the hub and one
+message a frame. The module is about 55 kB, the two scripts 5 kB.
 
 **Testing.** `//sound:synth_test` renders the synthesiser for stated
 conditions and analyses it with a Fourier transform: the tones at the

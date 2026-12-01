@@ -33,10 +33,8 @@ pub struct Synth {
     inside: f64,
     /// Each band's high-pass and low-pass state, and the canopy's.
     bands: [[f64; 2]; BANDS],
-    /// The canopy's low-pass state for what is heard through it, and
-    /// for the wall pressure, which is only ever heard through it.
+    /// The canopy's low-pass state for what is heard through it.
     cabin: f64,
-    wall: f64,
     keys: [u32; BANDS],
     follow: f64,
 }
@@ -89,7 +87,6 @@ impl Synth {
             inside: 0.0,
             bands: [[0.0; 2]; BANDS],
             cabin: 0.0,
-            wall: 0.0,
             keys: std::array::from_fn(|i| noise::xxh32(KEY.0, &[i as u32])),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
         }
@@ -105,9 +102,10 @@ impl Synth {
         let k = self.follow;
         // What the voices head for, with tones past the band taken out.
         let mut aim = *target;
-        for (i, tone) in aim.harmonics.iter_mut().enumerate() {
+        for (i, (tone, inside)) in aim.harmonics.iter_mut().zip(aim.structure.iter_mut()).enumerate() {
             let w = alias((i + 1) as f64 * target.blade_passing, rate);
             *tone = Tone { cos: tone.cos * w, sin: tone.sin * w };
+            *inside = Tone { cos: inside.cos * w, sin: inside.sin * w };
         }
         aim.whine *= alias(target.whine_frequency, rate);
         let inside = if target.cabin > 0.0 { 1.0 } else { 0.0 };
@@ -156,11 +154,17 @@ impl Synth {
             let (s1, c1) = (std::f64::consts::TAU * self.phase).sin_cos();
             let (mut c, mut s) = (1.0, 0.0);
             let mut p = 0.0;
-            for (tone, aim) in now.harmonics.iter_mut().zip(&aim.harmonics) {
+            let mut structure = 0.0;
+            for ((tone, aim), (inside, aim_inside)) in
+                now.harmonics.iter_mut().zip(&aim.harmonics).zip(now.structure.iter_mut().zip(&aim.structure))
+            {
                 (c, s) = (c * c1 - s * s1, s * c1 + c * s1);
                 tone.cos += k * (aim.cos - tone.cos);
                 tone.sin += k * (aim.sin - tone.sin);
                 p += tone.cos * c + tone.sin * s;
+                inside.cos += k * (aim_inside.cos - inside.cos);
+                inside.sin += k * (aim_inside.sin - inside.sin);
+                structure += inside.cos * c + inside.sin * s;
             }
 
             self.whine_phase = (self.whine_phase + now.whine_frequency / rate).fract();
@@ -181,8 +185,10 @@ impl Synth {
             }
 
             let through = lowpass(p, &mut self.cabin, cabin_gain);
-            let wall = lowpass(wall, &mut self.wall, cabin_gain);
-            *o = (p + self.inside * (through - p) + wall) as f32;
+            // The wall's pressure reaches the cockpit by the cabin's own
+            // paths (`Cabin::wall`), with its own spectrum: not through the
+            // canopy's mass law.
+            *o = (p + self.inside * (through - p) + wall + structure) as f32;
             self.sample += 1;
         }
     }

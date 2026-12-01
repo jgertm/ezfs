@@ -77,12 +77,15 @@ fn the_engine_is_heard() -> io::Result<()> {
             new Float64Array(m.memory.buffer, m.sound_aircraft(), s.words.length).set(s.words);
             const at = new Float64Array(m.memory.buffer, m.sound_inputs(), inputs.length);
             const began = performance.now();
+            let worst = 0;
             for (let i = 0; i < 3750; i++) {
+                const block = performance.now();
                 if (i % 6 === 0) { inputs[0] *= 1.0001; at.set(inputs); }
                 m.sound_render(128);
+                worst = Math.max(worst, performance.now() - block);
             }
             const cost = (performance.now() - began) / 10;
-            return { samples: Array.from(samples), words: Array.from(s.words), inputs: Array.from(s.last), cost };
+            return { samples: Array.from(samples), words: Array.from(s.words), inputs: Array.from(s.last), cost, worst };
         })()",
     )?;
     let samples: Vec<f32> = rendered["samples"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
@@ -90,7 +93,11 @@ fn the_engine_is_heard() -> io::Result<()> {
     let mut inputs: Vec<f64> = rendered["inputs"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
     inputs[13..16].copy_from_slice(&[0.0, 20.0, 0.0]);
     inputs[19] = 0.0;
-    println!("the synthesiser in this browser's wasm: {:.2} ms a second of audio", rendered["cost"].as_f64().unwrap_or(f64::NAN));
+    println!(
+        "the synthesiser in this browser's wasm: {:.2} ms a second of audio; the slowest block of 128 samples, new words in it, {:.2} ms",
+        rendered["cost"].as_f64().unwrap_or(f64::NAN),
+        rendered["worst"].as_f64().unwrap_or(f64::NAN)
+    );
 
     let aircraft = sound::Aircraft::from_words(&words.try_into().expect("the aircraft's words"));
     let (inputs, volume) = sound::Inputs::from_words(&inputs.try_into().expect("the inputs' words"));

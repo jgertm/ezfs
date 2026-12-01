@@ -10,6 +10,7 @@
 pub mod bessel;
 pub mod spectrum;
 pub mod model;
+pub mod near;
 pub mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -19,7 +20,7 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = 45;
+pub const AIRCRAFT_WORDS: usize = 47;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
 pub const INPUT_WORDS: usize = 25;
@@ -47,6 +48,8 @@ impl Aircraft {
         if let Some(p) = &self.propeller {
             w[42..45].copy_from_slice(&[p.direction, p.nacelle, p.lift_slope]);
         }
+        w[45] = self.cabin.transfer;
+        w[46] = self.cabin.wall;
         w
     }
 
@@ -71,7 +74,7 @@ impl Aircraft {
             propeller,
             compressor,
             airframe: Airframe { wing_area: w[34], wing_span: w[35], wing: [w[36], w[37], w[38]] },
-            cabin: Cabin { surface_density: w[39], run: w[40], area: w[41] },
+            cabin: Cabin { surface_density: w[39], run: w[40], area: w[41], transfer: w[45], wall: w[46] },
         }
     }
 }
