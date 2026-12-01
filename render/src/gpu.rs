@@ -169,13 +169,29 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "NO_ROTOR_SHADOW"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
         .collect();
     std::iter::once(draw.name()).chain(variants).collect::<Vec<_>>().join(" ")
 }
+
+/// The draws whose shaders shade what the aircraft's shadow falls on
+/// (`aircraft_shadow`, common.wgsl), made without the rotors' where no
+/// rotor is drawn (`Tuning::no_rotor_shadow`).
+const ROTOR_SHADOWED: [Draw; 10] = [
+    Draw::Terrain,
+    Draw::OpenWater,
+    Draw::Shore,
+    Draw::Pavement,
+    Draw::Landmark,
+    Draw::Buildings,
+    Draw::BuildingsOpaque,
+    Draw::BuildingsLarge,
+    Draw::BuildingsSolid,
+    Draw::Bridges,
+];
 
 /// The water's shader with a part of it left out, to time what that part
 /// costs (`Tuning::water_variant`): left out of the shader, not skipped
@@ -342,6 +358,11 @@ pub struct Tuning {
     /// The rotors' discs and their shadow not drawn, only their blades'
     /// own triangles at rest: to time what the discs cost.
     pub no_rotor_discs: bool,
+    /// No rotor is drawn on the page (the aircraft hidden): the shaders
+    /// that shade what the aircraft's shadow falls on are made without
+    /// the rotors' (`NO_ROTOR_SHADOW`, common.wgsl). Set by the page, from
+    /// what it draws; with `no_rotor_discs`, the same.
+    pub no_rotor_shadow: bool,
     pub no_glare: bool,
     pub no_tables: bool,
     pub no_meter: bool,
@@ -417,6 +438,7 @@ impl Default for Tuning {
             no_buildings: false,
             no_casters: false,
             no_rotor_discs: false,
+            no_rotor_shadow: false,
             no_glare: false,
             no_tables: false,
             no_meter: false,
@@ -426,6 +448,12 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// Whether the shaders are made without the rotors' shadow: no rotor
+    /// drawn, or their discs and shadow switched off.
+    fn rotorless(&self) -> bool {
+        self.no_rotor_shadow || self.no_rotor_discs
+    }
+
     /// The water's shader's variant (`WATER_VARIANTS`), if any: the first
     /// of its parts left out.
     fn water_variant(&self) -> Option<&'static str> {
@@ -2566,6 +2594,15 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .chain(WATER_VARIANTS.iter().flat_map(|&variant| {
             [(Draw::OpenWater, vec![variant]), (Draw::Shore, vec![variant]), (Draw::Shore, vec!["WET_ALPHA", variant])].map(|(draw, extra)| (draw, false, Some(extra)))
         }));
+    // And each of those that shades what the rotors' shadow falls on,
+    // without it.
+    let every: Vec<(Draw, bool, Option<Vec<&str>>)> = every.collect();
+    let rotorless: Vec<(Draw, bool, Option<Vec<&str>>)> = every
+        .iter()
+        .filter(|(draw, counted, _)| !counted && ROTOR_SHADOWED.contains(draw))
+        .map(|(draw, counted, extra)| (*draw, *counted, Some(extra.clone().unwrap_or_default().into_iter().chain(["NO_ROTOR_SHADOW"]).collect())))
+        .collect();
+    let every = every.into_iter().chain(rotorless);
     // And each of the day's variants, with whatever else it is drawn with.
     let every: Vec<(Draw, bool, Option<Vec<&str>>)> = every.collect();
     let days: Vec<(Draw, bool, Option<Vec<&str>>)> = every
@@ -2686,6 +2723,10 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     // The rotors' discs into their own target in the hybrid scene.
     if draw == Draw::Rotor && tuning.hybrid && !counting {
         defines.push("DISC_LAYER");
+    }
+    // Without the rotors' shadow where none is drawn.
+    if tuning.rotorless() && !counting && ROTOR_SHADOWED.contains(&draw) {
+        defines.push("NO_ROTOR_SHADOW");
     }
     // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
     if draw == Draw::Edges && tuning.no_edges {
@@ -4742,7 +4783,7 @@ impl Renderer {
         atmosphere: &Atmosphere,
         stars: &[Star],
     ) -> Result<Renderer, String> {
-        Renderer::new_observed(target, width, height, shaders, model, atmosphere, stars, &|_, _, _| {}, None, false).await
+        Renderer::new_observed(target, width, height, shaders, model, atmosphere, stars, &|_, _, _| {}, None, false, false).await
     }
 
     /// `new`, saying each step of the start as it goes (`Said`). Each
@@ -4763,6 +4804,7 @@ impl Renderer {
         said: Said<'_>,
         broken: Option<&str>,
         day: bool,
+        no_rotor_shadow: bool,
     ) -> Result<Renderer, String> {
         // WebGPU, and nothing else: a browser without it is told so.
         if !webgpu().await {
@@ -5002,7 +5044,7 @@ impl Renderer {
             .iter()
             .map(|&(draw, day)| {
                 let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
-                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, ..Tuning::default() }, broken);
+                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, no_rotor_shadow, ..Tuning::default() }, broken);
                 // Popped as they were pushed, the last first.
                 let [validation, internal, memory] = scopes;
                 let popped = (memory.pop(), internal.pop(), validation.pop());
@@ -5127,7 +5169,7 @@ impl Renderer {
             aircraft,
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
-            tuning: Tuning { day, ..Tuning::default() },
+            tuning: Tuning { day, no_rotor_shadow, ..Tuning::default() },
             rotor_turn: [0.0; MAX_ROTORS],
             spare,
             made_since: 0,
@@ -7997,6 +8039,7 @@ mod tests {
             ("no_buildings", Tuning { no_buildings: !base.no_buildings, ..base }),
             ("no_casters", Tuning { no_casters: !base.no_casters, ..base }),
             ("no_rotor_discs", Tuning { no_rotor_discs: !base.no_rotor_discs, ..base }),
+            ("no_rotor_shadow", Tuning { no_rotor_shadow: !base.no_rotor_shadow, ..base }),
             ("no_glare", Tuning { no_glare: !base.no_glare, ..base }),
             ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
             ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),

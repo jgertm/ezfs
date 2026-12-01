@@ -2440,6 +2440,9 @@ async fn run() -> Result<(), JsValue> {
             let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
             sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
         },
+        // Whether no rotor is drawn, so that the shaders are made without
+        // their shadow at once (`Tuning::no_rotor_shadow`).
+        start.tuning.no_rotor_shadow || start.tuning.no_rotor_discs,
     )
     .await
     .map_err(error)?;

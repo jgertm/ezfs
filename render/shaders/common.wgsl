@@ -409,9 +409,16 @@ fn aircraft_shadow_but(p: vec3f, own: u32) -> f32 {
     // In the landmarks' cover, past their cascades' layers; for a point
     // beyond the rotors' plane from the sun: the map holds no depth.
     var through = 1.0;
+    // Left out of the shader where no rotor is drawn (`NO_ROTOR_SHADOW`,
+    // `render::Tuning::no_rotor_shadow`): held in every fragment that
+    // shades the ground, the read cost the M1 Pro 0.9 ms a frame at
+    // user-3 with no aircraft in view, taken or not (2026-12-01).
+#if NO_ROTOR_SHADOW
+#else
     if own >= MAX_ROTORS && dot(p, frame.rotor_plane.xyz) > frame.rotor_plane.w {
         through = textureSampleLevel(cascade_cover, lut_sampler, uv, CASCADES, 0.0).r;
     }
+#endif
     return lit * 0.25 * through;
 }
 

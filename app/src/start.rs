@@ -378,7 +378,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "turn" => start.turn = number(key, value)?,
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
-            "hide-aircraft" => start.hide_aircraft = true,
+            "hide-aircraft" => {
+                start.hide_aircraft = true;
+                // No rotor drawn: the shaders without their shadow.
+                start.tuning.no_rotor_shadow = true;
+            }
             "rpm" => {
                 let (speed, rate) = value.split_once(',').unwrap_or((value, "0"));
                 start.rpm = Some((number(key, speed)?.max(0.0), number(key, rate)?));
