@@ -269,7 +269,7 @@ controller = "stick"
 travel = [0.10, 0.10]          # m at the grip either way; estimated
 
 # Ailerons of 12 % chord behind the hinge with an overhang balance:
-# estimated as for the 172's (not computed).
+# estimated, of the order of a plain flap's with a balance (not computed).
 [controls.roll.hinge]
 alpha = -0.1
 delta = -0.3

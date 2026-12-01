@@ -233,8 +233,8 @@ FINDING in `handbook.rs` with the tolerance it is held to instead.
 
 `handling_test.rs`. Stability derivatives are within 30 % of those
 published for the type (the LaRCsim Cessna 172 linear model, as tabulated
-by Scott and Selig at UIUC; they are handbook-method estimates), except
-the elevator's, the fin's (side force 39 % and weathercock stability 64 %
+by Scott and Selig at UIUC; they are handbook-method estimates), measured
+stick fixed, except Cm_alpha (38 % more stable), the elevator's, the fin's (side force 39 % and weathercock stability 64 %
 more) and the rudder's. No flight-test measurement of the 172's modes was
 found, so these are checked against textbook approximations and are
 unverified against the aircraft: short period dead beat; phugoid 31 s
@@ -249,32 +249,37 @@ spin, which opposite rudder and forward stick stop.
 ### Controls
 
 `controls_test.rs`; `[controls]` in `flight.toml` (`sim/src/controls.rs`
-has the model). Cables and rods from a control wheel and pedals, all
-reversible, no bobweight or downspring modelled (none in the 172R
-handbook's description; the 172S's maintenance manual was not checked).
-The pilot applies at most 75 lbf of pull, 50 to turn the wheel and 150
-on a pedal (14 CFR 23.143(c), a wheel with both hands).
+has the model). Cables, a push-pull tube and bell cranks from a control
+wheel and pedals, all reversible, with balance weights on the elevators
+and no bobweight or downspring (the maintenance manual, 27-30-00). The
+pilot applies at most 75 lbf of pull, 50 to turn the wheel and 150 on a
+pedal (14 CFR 23.143(c), a wheel with both hands).
 
 | | Published | Estimated |
 |---|---|---|
-| Elevator | Ch_alpha -0.0584, Ch_delta -0.585 (Roskam, Part I, appendix B); travel 28 up, 23 down | the tab's Ch_tab; the wheel's travel, 0.17 m forward and 0.21 back |
-| Ailerons | travel 20 up, 15 down | Ch_alpha -0.1, Ch_delta -0.25 for Frise ailerons; the wheel's turn, 0.13 m at the rim |
+| Elevator | Ch_alpha -0.295, Ch_delta -0.59 (Nurohman, Arifianto and Barecasco, 2018, table 1, the 172S's reference data; their own Roskam-method figures -0.283 and -0.566); travel 28 up, 23 down | the tab's Ch_tab; the wheel's travel, 13 in, the middle of the 12 to 14 owners measure on Cessna singles (no document gives it: the maintenance manual sets the elevator's stops and keeps the yoke off the panel and the firewall) |
+| Ailerons | Ch_alpha -0.05, Ch_delta -0.1 (the same table); travel 20 up, 15 down | the wheel's turn, 0.13 m at the rim |
 | Rudder | travel | Ch_alpha -0.15, Ch_delta -0.35; the pedals' 0.09 m |
 
-The wheel's travel is set by the stick force per g it gives, about 26
-lbf/g, between the 20 that AOPA's Kolano gives for the 172 and the 19 to
-35 lbf/g NASA measured on other light aircraft with wheels (TN D-3726).
-That makes the wheel's whole travel 0.38 m, more than the 12 to 14 in
-owners quote for a Cessna's: the elevator's hinge moments may be on the
-high side, or its area (airframe.toml's elevator is 1.53 m^2). A full
-pull reaches 3.4 g at the manoeuvring speed (limit 3.8) and 4.5 g at
-Vne, where without the forces it reached 8 g at 140 KEAS. A full turn
-of the wheel rolls it at 33 degrees a second at 60 KEAS and 60 at 100,
-and no faster at Vne (62): the ailerons get heavy. A full pedal holds
-14 degrees of sideslip at 60 KEAS and 12 at Vne. Trimmed at 100 KEAS it
-takes 6.6 lbf of pull to fly at 80 and 9.4 of push at 125, as 14 CFR
-23.173 asks; a pull held and trimmed out, the stick let go, it holds
-its speed.
+Before these were found the elevator's Ch_alpha was -0.0584, a fifth of
+the real one, and the wheel's travel had been stretched to 0.38 m to make
+up for it.
+
+**Finding.** With these, a pull takes 17 lbf a g at the manoeuvring speed
+and 15 at 120 KEAS: more than the 9.1 lbf/g 23.155 asks, less than
+Kolano's "more than 20" for the 172 (AOPA, 1999) and the 19 to 35 NASA
+measured on other light aircraft with wheels (TN D-3726). The force side
+is published or measured; what is not is the elevator's power, half
+again as strong as published (Handling, below), so a g takes less of the
+elevator and less force. With the published power it would be about 25.
+A full pull reaches 3.7 g at the manoeuvring speed, where the wing stalls
+at the limit load, and 5.5 g at Vne, where without the forces it reached
+8 g at 140 KEAS. A full turn of the wheel takes the ailerons to their
+stops at any speed: 33 degrees a second at 60 KEAS, 60 at 100, 95 at Vne.
+A full pedal holds 13 degrees of sideslip at 60 KEAS and 12 at Vne.
+Trimmed at 100 KEAS it takes 4.1 lbf of pull to fly at 80 and 5.5 of
+push at 125, as 14 CFR 23.173 asks; a pull held and trimmed out, the
+stick let go, it holds its speed.
 
 ### Rigging
 
@@ -291,8 +296,8 @@ spiral took it from there: hands off it was at 50 degrees of bank within
 a minute. A 172 is rigged for that with the ground adjustable tab on the
 rudder, and a wing heavy with the eccentric bushings at the wings' rear
 spars. `flight_rig` sets them for no force on the wheel or pedals: the
-tab 1.9 degrees trailing edge left and the right wing's incidence 0.09
-degrees above the left's (each 0.045 degrees); after it, the airplane at
+tab 1.9 degrees trailing edge left and the right wing's incidence 0.08
+degrees above the left's (each 0.04 degrees); after it, the airplane at
 the rigging condition holds its wings within a degree and its heading
 within five for five minutes, hands off. At full power at 74 KIAS it wants 2.3 degrees of right rudder,
 and without it rolls left at about 2 degrees a second.

@@ -52,8 +52,10 @@ fn main() -> Result<(), String> {
         let full = scope.spawn(|| stall(&ac, 1.0));
         (clean.join().expect("a stall"), full.join().expect("a stall"))
     });
+    laps::lap("stalls");
     let day = Day { elevation: -1000.0, ..Day::STANDARD };
     let (vy, rate) = measure::best_climb(&ac, day, 0.0, 1.05 * stall_clean * KNOT, 3.0 * stall_clean * KNOT).ok_or("no climb trims at full throttle")?;
+    laps::lap("best climb");
     let speeds = serde_json::json!({
         "best_climb": vy / KNOT,
         "best_climb_fpm": (rate / FEET_PER_MINUTE).round(),

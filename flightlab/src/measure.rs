@@ -297,8 +297,23 @@ pub struct Derivatives {
 /// the problem the trim solved. Elevator, aileron and rudder are per
 /// radian of surface: the mean of the two ailerons, and the rudder
 /// measured as the simulation's travel says.
+///
+/// Stick fixed, as published derivatives are: the surfaces are held
+/// where the trim has them, not let float with the flow at them. The
+/// aircraft is flown with its hinge moments' part in the surfaces' angle
+/// of attack taken out, and the stick held where that puts the elevator
+/// at the trim's deflection.
 pub fn derivatives(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed) -> Derivatives {
-    let base_controls = t.controls;
+    let trimmed = rates(ac, earth, &t.state, &t.controls).evaluation.elevator;
+    let mut fixed = ac.clone();
+    for channel in [&mut fixed.controls.pitch, &mut fixed.controls.roll, &mut fixed.controls.yaw] {
+        channel.hinge.alpha = 0.0;
+    }
+    let ac = &fixed;
+    let free = rates(ac, earth, &t.state, &Controls { pitch: 0.0, ..t.controls }).evaluation.elevator;
+    let (up, down) = ac.pitch_travel;
+    let held = if trimmed < free { (trimmed - free) / (up - free) } else { -(trimmed - free) / (down - free) };
+    let base_controls = Controls { pitch: held, ..t.controls };
     let at = |x: &Steady, omega: DVec3, c: &Controls| {
         let s = State { omega, ..state(p, x, &t.state) };
         coefficients(ac, earth, &s, c)

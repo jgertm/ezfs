@@ -3653,9 +3653,10 @@ hidden in the code: the module named says the same.
   spoilers' and the trim tabs' own hinge moments, a tab's own lift
   (but its float of the surface is flown), and the airframe's twist
   under aileron load (aileron reversal) are left out. Every hinge
-  moment coefficient but the 172's elevator's, every gearing, the
-  PC-21's servo tab ratio and its booster are estimates (each
-  aircraft's flight.toml and README). The keys' and gamepad's force
+  moment coefficient but the 172's elevator's and ailerons', every
+  gearing, the PC-21's servo tab ratio and its booster are estimates
+  (each aircraft's flight.toml and README); the 172's wheel travel is
+  what owners measure, not a document's. The keys' and gamepad's force
   goes to the nose wheel's steering as it went before, as the pedals'
   share of their travel. The PC-21's automatic yaw compensation is a
   law of our own (tab angle in proportion to torque over dynamic
@@ -4306,8 +4307,8 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   growing with Mach number by Prandtl and Glauert's rule. So slow, a
   small force takes a surface to its stop, as before; fast, the same
   force moves it less, and a pull gives about the same load factor at
-  any speed: the stick force per g, 26 lbf/g in the 172S and 7 in the
-  PC-21, comes out of the model. Hands off, each surface floats where
+  any speed: the stick force per g, 15 to 17 lbf/g in the 172S and 6
+  to 7 in the PC-21, comes out of the model. Hands off, each surface floats where
   its hinge moments cancel: the elevator where its trim tab holds it,
   the ailerons and rudder where their trimmers do and the flow at them
   takes them. A control may have servo tabs, which take a share of the

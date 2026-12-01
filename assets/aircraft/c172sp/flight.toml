@@ -190,40 +190,49 @@ indicated_fuel = 0.00000006979       # fitted; kg/J
 # it moves, and the hinge moments of the surfaces it moves. All three are
 # reversible, cables and rods from the control wheel and the pedals (the
 # 172R handbook's description of the flight controls, section 7; the
-# 172S's is the same airframe and was not checked). No bobweight or
-# downspring is described there; none is modelled, and whether a 172S has
-# one was not checked against its maintenance manual.
+# 172S's is the same airframe and was not checked). Its maintenance
+# manual's elevator control system has a push-pull tube, cables, bell
+# cranks and balance weights on the elevators, and no bobweight or
+# downspring (27-30-00); none is modelled.
 #
-# The travel at the pilot's hand is not published. The wheel's fore and
-# aft travel is estimated, and checked by the stick force per g it gives
-# (handling_test.rs, against TN D-3726 and 14 CFR 23.155). The wheel's
-# turn and the pedals' travel are estimates.
+# The travel at the pilot's hand is not published: the maintenance
+# manual sets the elevator's travel at its stops and only asks that the
+# yoke clear the instrument panel at full up and the firewall at full down
+# (27-30-00, Elevator Control Adjustment/Test). Owners measure 12 to 14 in
+# of fore and aft travel on Cessna singles' yokes (a forum, not a
+# document); 13 in is taken, shared between forward and back as the
+# elevator's travel is, 23 degrees down and 28 up, and checked by the stick
+# force per g it gives (controls_test.rs). The wheel's turn and the pedals'
+# travel are estimates.
 [controls.pitch]
 controller = "wheel"
-travel = [0.17, 0.21]          # m, wheel forward and back from its centre; estimated
+travel = [0.149, 0.181]        # m, wheel forward and back from its centre: 13 in all told; estimated
 
-# Roskam, "Airplane Flight Dynamics and Automatic Flight Controls", Part
-# I, appendix B, airplane A: Ch_alpha -0.0584 and Ch_delta -0.585 per
-# radian. The tab's is estimated: -0.5 per radian on the whole elevator,
-# which on the strips that carry the tab (the right elevator's inner
-# part, 0.42 of the elevator's area times chord) is -1.19.
+# C. Nurohman, O. Arifianto and A. Barecasco, "Hinge moment coefficient
+# prediction tool and control force analysis of Extra-300 aerobatic
+# aircraft", J. Phys.: Conf. Ser. 1005, 012020 (2018), table 1, reference
+# data for the 172S: Ch_alpha -0.295 and Ch_delta -0.59 per radian (their
+# own calculation by Roskam's method, Airplane Design part VI, -0.283 and
+# -0.566). The Ch_delta of -0.585 this file took before from Roskam's
+# Airplane Flight Dynamics, part I, appendix B, agrees; its Ch_alpha of
+# -0.0584, a fifth of both, was wrong. The tab's is estimated: -0.5 per
+# radian on the whole elevator, which on the strips that carry the tab
+# (the right elevator's inner part, 0.42 of the elevator's area times
+# chord) is -1.19.
 [controls.pitch.hinge]
-alpha = -0.0584
-delta = -0.585
+alpha = -0.295
+delta = -0.59
 tab = -1.19
 
 [controls.roll]
 controller = "wheel"
 travel = [0.13, 0.13]          # m at the rim, either way: about 45 degrees of a wheel of 0.17 m radius; estimated
 
-# Frise ailerons, whose nose drops below the wing as they rise and
-# balances them. Estimated: a plain flap of a quarter of the chord with a
-# good aerodynamic balance has Ch_delta of a few tenths per radian and
-# Ch_alpha smaller (Roskam, Part VI, chapter 10, the hinge moment
-# method); not computed from its charts.
+# Frise ailerons: Nurohman, Arifianto and Barecasco (above), table 1,
+# reference data for the 172S: Ch_alpha -0.05 and Ch_delta -0.1 per radian.
 [controls.roll.hinge]
-alpha = -0.1
-delta = -0.25
+alpha = -0.05
+delta = -0.1
 
 [controls.yaw]
 controller = "pedals"
@@ -252,11 +261,11 @@ delta = -0.35
 # (rigging.rs), which turns the bushings and bends the tab until the
 # airplane flies hands off, wings level, with the ball centred.
 [lateral_trim]
-wing_incidence = 0.001585          # rad, the right wing's less the left's; rigged
+wing_incidence = 0.001349          # rad, the right wing's less the left's; rigged
 
 [lateral_trim.rudder]
 gearing = 0.855               # rudder per tab, Ch_tab / Ch_delta: the elevator's -0.5 / -0.585 above, for a tab of like proportions; estimated
-rig = 0.03239                     # rad, positive trailing edge left (nose right); rigged
+rig = 0.03302                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.26, 0.26]        # rad, 15 degrees either way, as far as such a tab is bent; estimated
 
 # Points that carry load on the ground: the bottom of each tyre with no

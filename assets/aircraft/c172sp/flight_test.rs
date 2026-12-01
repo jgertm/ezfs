@@ -56,8 +56,9 @@ fn stands_on_its_wheels_as_drawn() {
     // where the springs hold the flight model.
     let drawn = (model.aircraft.reference_cg.y - model.aircraft.ground_y) as f64;
     assert!((t.height - drawn).abs() < 0.003, "sits {} m up, drawn {drawn}", t.height);
-    // Level, but for the idling propeller's pull against the brakes.
-    assert!(t.pitch.abs() < 0.004, "sits at pitch {}", t.pitch);
+    // Level, but for the idling propeller's pull against the brakes, and
+    // the elevator floating in its slipstream.
+    assert!(t.pitch.abs() < 0.005, "sits at pitch {}", t.pitch);
     assert!(t.roll.abs() < 0.001, "sits at roll {}", t.roll);
 }
 
