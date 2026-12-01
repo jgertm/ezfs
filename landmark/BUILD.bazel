@@ -47,7 +47,7 @@ rust_library(
 # `//landmark/format` (`landmark::paving`) alone.
 rust_library(
     name = "paving",
-    srcs = ["src/paving.rs"],
+    srcs = ["src/paving.rs", "src/paving_far.rs"],
     crate_name = "landmark_paving",
     crate_root = "src/paving.rs",
     edition = "2024",

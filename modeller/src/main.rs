@@ -230,6 +230,25 @@ enum Command {
     /// the landmark's entry with them: where a level is the finer level
     /// itself, the finer level's file is its mesh, and the two share a
     /// file, as `lay` makes them in one step.
+    /// An airport's far field (`landmark_paving::far_field`): its
+    /// pavement's cover over its plan from the finest level's outlines and
+    /// marks, and the mesh the page draws it on, laid on the ground at the
+    /// coarsest tolerance.
+    PaveFar {
+        #[arg(long)]
+        pavement: PathBuf,
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        #[arg(long)]
+        leaf_level: u8,
+        #[arg(long, value_delimiter = ',', required = true)]
+        tolerances: Vec<f64>,
+        #[arg(long)]
+        field: PathBuf,
+        #[arg(long)]
+        mesh: PathBuf,
+    },
+    #[cfg(tool_airports)]
     PaveJoin {
         /// The landmark's entry, as its generator wrote it.
         #[arg(long)]
@@ -247,6 +266,16 @@ enum Command {
         pavement_out: Vec<PathBuf>,
         #[arg(long, value_delimiter = ',', required = true)]
         pavement_path: Vec<String>,
+        /// The far field's texture and mesh (`pave-far`), and where they
+        /// are served.
+        #[arg(long)]
+        far_field: Option<PathBuf>,
+        #[arg(long)]
+        far_mesh: Option<PathBuf>,
+        #[arg(long)]
+        far_field_path: Option<String>,
+        #[arg(long)]
+        far_mesh_path: Option<String>,
     },
     #[cfg(tool_airports)]
     /// Lays a landmark's pavement and paint on the ground the page draws
@@ -368,6 +397,7 @@ fn lay(paved: &landmark::pavement::Pavement, terrain: &[PathBuf], leaf: u8, tole
             inflated: paving.inflated_size() as u64,
             digest: index::digest(&bytes),
             triangles: paving.triangles() as u64,
+            far: None,
         }));
     }
     laps::lap("pavement written");
@@ -634,7 +664,22 @@ fn run(command: Command) -> Result<(), String> {
             Ok(())
         }
         #[cfg(tool_airports)]
-        Command::PaveJoin { entry, laid, same, out, pavement_out, pavement_path } => {
+        Command::PaveFar { pavement, terrain, leaf_level, tolerances, field, mesh } => {
+            let paved = landmark::pavement::Pavement::from_json(&read(&pavement)?)?;
+            let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf_level)?;
+            let finest = landmark_paving::drawn(&paved, tolerances[0], true);
+            let far = landmark_paving::far_field::far_field(&finest, landmark_paving::far_field::TEXEL);
+            laps::lap("the far field");
+            let laid = landmark_paving::far_field::far_mesh(&far, &paved, &ground, tolerances[0], landmark_paving::far_field::MESH_TOLERANCE)?;
+            laps::lap("the far mesh");
+            let [paved_area, _, white, yellow] = far.areas();
+            eprintln!("far field: {} by {} texels of {} m, {} levels, {paved_area:.0} m² paved, {white:.0} m² white and {yellow:.0} m² yellow; its mesh {} triangles", far.width, far.height, far.texel, far.levels.len(), laid.triangles());
+            fs::write(&field, far.encode()).map_err(|e| format!("{}: {e}", field.display()))?;
+            fs::write(&mesh, laid.encode()).map_err(|e| format!("{}: {e}", mesh.display()))?;
+            Ok(())
+        }
+        #[cfg(tool_airports)]
+        Command::PaveJoin { entry, laid, same, out, pavement_out, pavement_path, far_field, far_mesh, far_field_path, far_mesh_path } => {
             let mut entry: Entry = serde_json::from_str(&read(&entry)?).map_err(|e| format!("{}: {e}", entry.display()))?;
             let n = entry.levels.len();
             if [laid.len(), same.len(), pavement_out.len(), pavement_path.len()].iter().any(|&l| l != n) {
@@ -679,7 +724,21 @@ fn run(command: Command) -> Result<(), String> {
                     inflated: paving.inflated_size() as u64,
                     digest: index::digest(file),
                     triangles: paving.triangles() as u64,
+                    far: None,
                 }));
+            }
+            if let (Some(field), Some(mesh), Some(field_path), Some(mesh_path), Some(Some(finest))) = (far_field, far_mesh, far_field_path, far_mesh_path, written.first_mut()) {
+                let (field, mesh_file) = (bytes(&field)?, bytes(&mesh)?);
+                let laid = landmark_paving::Paving::decode(&mesh_file)?;
+                finest.far = Some(index::Far {
+                    field: field_path,
+                    field_bytes: field.len() as u64,
+                    field_digest: index::digest(&field),
+                    mesh: mesh_path,
+                    mesh_bytes: mesh_file.len() as u64,
+                    mesh_digest: index::digest(&mesh_file),
+                    mesh_triangles: laid.triangles() as u64,
+                });
             }
             for (level, paving) in entry.levels.iter_mut().zip(written) {
                 level.pavement = paving;

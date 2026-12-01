@@ -475,3 +475,34 @@ fn the_runway_s_edges_are_straight_and_as_wide_as_published() {
     assert!((width - published).abs() <= (traced_width - published).abs() + 0.05, "fitted {width} m against the trace's {traced_width} m, of {published}");
     assert!(wander < 0.375 && wander <= traced_wander + 0.05, "the fitted edges wander {wander} m, the trace's {traced_wander} m");
 }
+
+/// The far field (`kpao.far`) against the finest level's mesh: as much
+/// paved, within a fifth of a percent, and as much paint, within one
+/// percent (each counted at 64 points a texel of 2 m, against triangles
+/// summed exactly); and its far mesh holds all of it, its triangles over
+/// every texel with any pavement.
+#[test]
+fn the_far_field_paves_and_paints_what_the_mesh_does() {
+    let (pavement, levels) = (pavement(), levels());
+    let far = landmark_paving::far_field::FarField::decode(&fs::read("assets/airports/kpao.far").unwrap()).unwrap();
+    let (paved, paint, _) = areas(&pavement, &levels[0]);
+    let [far_paved, _, white, yellow] = far.areas();
+    println!("far field: {far_paved:.0} m² paved of the mesh's {paved:.0}, {:.0} m² of paint of {paint:.0}", white + yellow);
+    assert!((far_paved / paved - 1.0).abs() < 2e-3, "the far field paves {far_paved} m² of {paved}");
+    assert!(((white + yellow) / paint - 1.0).abs() < 1e-2, "the far field paints {} m² of {paint}", white + yellow);
+    let mesh = Paving::decode(&fs::read("assets/airports/kpao.far.pav").unwrap()).unwrap();
+    let covered: Vec<[DVec2; 3]> = triangles(&mesh).into_iter().map(|(corners, _)| corners.map(|c| pavement.plan_of(c))).collect();
+    let inside = |p: DVec2| covered.iter().any(|t| (0..3).all(|k| (t[(k + 1) % 3] - t[k]).perp_dot(p - t[k]) >= -1e-6) || (0..3).all(|k| (t[(k + 1) % 3] - t[k]).perp_dot(p - t[k]) <= 1e-6));
+    let mut missed = 0;
+    for y in 0..far.height {
+        for x in 0..far.width {
+            if far.levels[0][(y * far.width + x) as usize][0] > 0 {
+                let middle = DVec2::new(far.west + (x as f64 + 0.5) * far.texel, far.south + (y as f64 + 0.5) * far.texel);
+                if !inside(middle) {
+                    missed += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(missed, 0, "{missed} texels with pavement have no far mesh under them");
+}

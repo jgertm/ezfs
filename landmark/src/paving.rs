@@ -85,6 +85,9 @@ use terrain::{Tile, TileId};
 
 pub use landmark::paving::{BLOCK, BLOCKS, Chunk, FAR, MAGIC, Paving, Vertex, f16_bits, f16_value};
 
+#[path = "paving_far.rs"]
+pub mod far_field;
+
 use landmark::airport::{borders, simplified};
 use landmark::pavement::{Area, Mark, Pavement, kind, twice_area};
 use landmark_ground::Ground;

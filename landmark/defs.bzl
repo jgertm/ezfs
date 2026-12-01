@@ -627,6 +627,27 @@ def _aerodrome_impl(ctx):
             )
             laid.append(level)
             same.append(finer)
+        # Its far field: the pavement's cover over its plan, and the mesh
+        # the page draws it on (`landmark_paving::far_field`).
+        far_field = ctx.actions.declare_file(name + ".far")
+        far_mesh = ctx.actions.declare_file(name + ".far.pav")
+        far_args = ctx.actions.args()
+        far_args.add("pave-far")
+        far_args.add("--pavement", pavement)
+        far_args.add_joined("--terrain", terrain, join_with = ",", expand_directories = False)
+        far_args.add("--leaf-level", ctx.attr.leaf_level)
+        far_args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+        far_args.add("--field", far_field)
+        far_args.add("--mesh", far_mesh)
+        ctx.actions.run(
+            executable = ctx.executable._modeller,
+            arguments = [far_args],
+            inputs = [pavement] + terrain,
+            outputs = [far_field, far_mesh],
+            execution_requirements = {"cpu:8": ""},
+            mnemonic = "PaveFar",
+            progress_message = "Laying the far field of the pavement of %{label}",
+        )
         pavings = [ctx.actions.declare_file("%s.%d.pav" % (name, n)) for n in range(len(ctx.attr.tolerances))]
         laid_entry = ctx.actions.declare_file(name + ".landmark.json")
         join = ctx.actions.args()
@@ -637,15 +658,20 @@ def _aerodrome_impl(ctx):
         join.add("--out", laid_entry)
         join.add_joined("--pavement-out", pavings, join_with = ",")
         join.add_joined("--pavement-path", [paving.short_path for paving in pavings], join_with = ",")
+        join.add("--far-field", far_field)
+        join.add("--far-mesh", far_mesh)
+        join.add("--far-field-path", far_field.short_path)
+        join.add("--far-mesh-path", far_mesh.short_path)
         ctx.actions.run(
             executable = ctx.executable._modeller,
             arguments = [join],
-            inputs = [entry] + laid + same,
+            inputs = [entry, far_field, far_mesh] + laid + same,
             outputs = [laid_entry] + pavings,
             mnemonic = "PaveJoin",
             progress_message = "Writing the pavement of %{label}",
         )
         entry = laid_entry
+        pavings = pavings + [far_field, far_mesh]
     ownership = _ownership(ctx, plan, "airport")
     return [
         DefaultInfo(files = depset(meshes + pavings + [runways, lights])),

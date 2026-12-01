@@ -137,6 +137,24 @@ pub struct Paved {
     pub inflated: u64,
     pub digest: String,
     pub triangles: u64,
+    /// On an airport's finest level: its far field, the pavement's
+    /// cover over its plan, and the mesh the page draws it on
+    /// (`landmark_paving::far_field`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far: Option<Far>,
+}
+
+/// An airport's far field: its texture's file and its mesh's, each
+/// where it is served, its size and its digest, as a level's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Far {
+    pub field: String,
+    pub field_bytes: u64,
+    pub field_digest: String,
+    pub mesh: String,
+    pub mesh_bytes: u64,
+    pub mesh_digest: String,
+    pub mesh_triangles: u64,
 }
 
 /// The lights a landmark has: a `lights::Set`, JSON.
