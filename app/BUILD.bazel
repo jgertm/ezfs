@@ -255,6 +255,7 @@ rust_binary(
         ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
         ("scale", "//server:packed", None),
+        ("day", "//server:packed", None),
     ]
 ]
 

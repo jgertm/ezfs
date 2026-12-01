@@ -236,7 +236,7 @@ fn fs(in: VsOut) -> FsOut {
     // fails, at the illuminance their photocells switch at on a surface
     // facing the northern sky: half the sky's on level ground
     // (`lights::fixture::ROADWAY_SWITCH`).
-    let night = 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
+    let night = !DAY_ONLY && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
 
     // The moon casts no shadow.
     let illuminance = light.sun * max(dot(normal, sun), 0.0) * sunlit
@@ -279,16 +279,19 @@ fn fs(in: VsOut) -> FsOut {
             reflectance = mix(albedo, on.road.surface.color, on.road.cover);
         }
         // The street lights' pools on whatever is there, taken as matt, and
-        // the light seen as points (`Ground::land`), both in the lights' white.
-        let city = road_styles.light_colour.rgb;
-        let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
-        let land = land_points(land_at, up, position_dx, position_dy, on.land);
-        ground += (reflectance / PI * on.street + land / PI) * city;
-        // The meter reads the land's light at its mean, as a meter's cell
-        // does, not where its sparse points happen to fall on its grid: a
-        // turn of the view by a pixel would otherwise change which lights
-        // it sees.
-        unmeant = (land - on.land) / PI * city;
+        // the light seen as points (`Ground::land`), both in the lights' white:
+        // none by day.
+        if !DAY_ONLY {
+            let city = road_styles.light_colour.rgb;
+            let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
+            let land = land_points(land_at, up, position_dx, position_dy, on.land);
+            ground += (reflectance / PI * on.street + land / PI) * city;
+            // The meter reads the land's light at its mean, as a meter's
+            // cell does, not where its sparse points happen to fall on its
+            // grid: a turn of the view by a pixel would otherwise change
+            // which lights it sees.
+            unmeant = (land - on.land) / PI * city;
+        }
     }
 
 #if SHORE

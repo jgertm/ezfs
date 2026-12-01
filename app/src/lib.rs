@@ -1085,6 +1085,12 @@ fn frame(app: &mut App, now: f64) -> bool {
             clouds_back_to_back: app.still && complete,
             ..view
         });
+        // Which shaders drew it, the day's or the night's, for tests
+        // (`Renderer::day`).
+        let day = if app.renderer.is_day() { "true" } else { "false" };
+        if app.window.document().and_then(|d| d.body()).and_then(|b| b.get_attribute("data-day")).as_deref() != Some(day) {
+            set_body(&app.window, "data-day", Some(day));
+        }
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
         if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
@@ -2323,6 +2329,15 @@ async fn run() -> Result<(), JsValue> {
         &render_stars(&stars, utc),
         &said,
         start.break_shader.as_deref(),
+        // Which of the day's and the night's shaders to make first: the
+        // sun at the start, at its place or Palo Alto's airport, where a
+        // flight starts without one (`Renderer::day`, which chooses
+        // every frame; the others are made when first drawn with).
+        {
+            let (lat, lon) = start.place.unwrap_or((37.4611, -122.1150));
+            let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
+            sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
+        },
     )
     .await
     .map_err(error)?;

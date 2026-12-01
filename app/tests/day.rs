@@ -1,0 +1,57 @@
+//! The scene's day shaders (`render::gpu::DAY_DRAWS`), which leave out
+//! what is on below a photocell's switch, draw the picture the full
+//! shaders draw wherever the renderer chooses them: over Palo Alto in a
+//! clear evening, its streets, buildings and the airport's pavement in
+//! view, at the last of `TIMES` the day's are chosen at, the sun a few
+//! minutes above the bound (`render::DAY_ELEVATION` beyond the arc to
+//! the horizon), the picture drawn with them is the one drawn with
+//! `day=off` to within `LEVELS` at all but `PIXELS` of its pixels: the
+//! same shader less code that adds nothing, rounded as a compiler
+//! pleases. And at the next of `TIMES` the full shaders draw.
+
+mod page;
+
+use std::io;
+
+/// The evening of `page::DAY`'s date, UTC, five minutes apart, the sun
+/// setting at Palo Alto at about 02:50.
+const DATE: &str = "2026-04-21";
+const TIMES: [&str; 8] = ["02:10", "02:15", "02:20", "02:25", "02:30", "02:35", "02:40", "02:45"];
+
+const LEVELS: u8 = 2;
+const PIXELS: f64 = 0.0005;
+
+#[test]
+fn the_day_shaders_draw_what_the_full_ones_do_at_their_bound() -> io::Result<()> {
+    let place = "paused&bare&still&lat=37.4470&lon=-122.1250&agl=300&heading=60&pitch=-20&camera=cockpit&hide-aircraft";
+    let first = format!("{place}&date={DATE}&time={}", TIMES[0]);
+    let (_server, chrome) = &mut page::open(&first)?;
+    let mut draw = |chrome: &mut browser::Chrome, query: &str| -> io::Result<(bool, Vec<[u8; 3]>)> {
+        chrome.evaluate(&format!("window.flightsimScene('?{query}')"))?;
+        chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+        let png = chrome.screenshot()?;
+        let day = chrome.evaluate("document.body.dataset.day")?.as_str() == Some("true");
+        Ok((day, gallery::pixels(&png).map_err(io::Error::other)?.1))
+    };
+    // The last of the times the day's shaders draw at.
+    let mut last = None;
+    for (n, time) in TIMES.iter().enumerate() {
+        let (day, _) = draw(chrome, &format!("{place}&date={DATE}&time={time}"))?;
+        println!("{time} UTC: the {} shaders", if day { "day's" } else { "full" });
+        if !day {
+            assert!(n > 0, "at {time} UTC, the first time tried, the full shaders drew: the sun is below the bound already");
+            break;
+        }
+        last = Some(*time);
+    }
+    let time = last.expect("a time the day's shaders draw at");
+    assert_ne!(Some(time), TIMES.last().copied(), "the day's shaders drew at every time tried: the bound was not reached");
+    let (day, with_day) = draw(chrome, &format!("{place}&date={DATE}&time={time}"))?;
+    assert!(day, "at {time} UTC the day's shaders drew before and not now");
+    let (day, full) = draw(chrome, &format!("{place}&date={DATE}&time={time}&day=off"))?;
+    assert!(!day, "day=off drew with the day's shaders");
+    let off = with_day.iter().zip(&full).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEVELS)).count() as f64 / full.len() as f64;
+    println!("at {time} UTC, {:.4}% of the pixels more than {LEVELS} levels apart", off * 100.0);
+    assert!(off <= PIXELS, "at {time} UTC the day's shaders and the full ones differ by more than {LEVELS} levels at {:.4}% of the pixels", off * 100.0);
+    Ok(())
+}

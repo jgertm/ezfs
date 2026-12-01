@@ -284,6 +284,17 @@ const TUNED_NO_WINDOWS = 20u;
 // The clouds' march with half its samples a ray (`render::Tuning`).
 const TUNED_CLOUD_HALF_STEPS = 24u;
 
+// Whether this is the day's variant of a scene's shader (`DAY`,
+// `render::gpu::DAY_DRAWS`): drawn only when the sky everywhere in
+// view is so bright that no light on a photocell's switch is on (the
+// street lights, the land's points, the buildings' windows, a
+// landmark's lamps), whose terms are then left out, being nothing.
+#if DAY
+const DAY_ONLY = true;
+#else
+const DAY_ONLY = false;
+#endif
+
 fn tuned(bit: u32) -> bool {
     return (frame.tuning.x & (1u << bit)) != 0u;
 }

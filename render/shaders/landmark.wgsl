@@ -531,7 +531,7 @@ fn fs(in: VsOut) -> FsOut {
 #if BATCH
     var glow = vec3f(0.0);
     // Below the photocells' switch, the windows are lit.
-    let dark = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+    let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
     if material == BUILDING_WALL {
         let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
         let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up);
@@ -543,7 +543,7 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // The survey supplies coordinates in storeys and bays. Use the same
     // pixel-filtered pane in the daylight surface and in its night emission.
-    let dusk = 1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)));
+    let dusk = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
     var window_light = select(0.0, 1.0, material >= 19u && finish.light == LIT_PANE);
     if material >= 19u && finish.window.w != 0.0 {
         let glass_width = finish.window.x;
@@ -600,7 +600,7 @@ fn fs(in: VsOut) -> FsOut {
     // `roadway_shape`), lighting what is below it. What a head's light
     // falls on beyond 80 m is left out.
     let count = u32(landmark.lamp_info.x);
-    if count > 0u && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < LANDMARK_SWITCH {
+    if !DAY_ONLY && count > 0u && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < LANDMARK_SWITCH {
         var e = 0.0;
         for (var n = 0u; n < min(count, MAX_LAMPS); n++) {
             let head = landmark.offset.xyz + landmark.lamps[n].xyz;

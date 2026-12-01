@@ -133,6 +133,27 @@ fn defines(counting: bool) -> Vec<&'static str> {
 /// The name a draw's shader is prepared under: its own, or with the
 /// paint drawn as its cover, the pavement's variant's.
 fn prepared_name(draw: Draw, defines: &[&str]) -> String {
+    let name = variant_name(draw, defines);
+    if defines.contains(&"DAY") { format!("{name} day") } else { name }
+}
+
+/// The draws whose shaders have a day's variant (`DAY`, common.wgsl's
+/// `DAY_ONLY`): what is on below a photocell's switch left out
+/// (`Renderer::day`). The landmarks' and the bridges' are not among
+/// them: on the user's Mac their day variants drew downtown 1.9 ms
+/// slower, not faster.
+pub const DAY_DRAWS: [Draw; 6] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Draw::Buildings, Draw::BuildingsOpaque, Draw::BuildingsSolid];
+
+/// The least elevation of the sun, rad, at which the sky lights the
+/// ground everywhere in view, out to the horizon, so brightly that no
+/// light on a photocell's switch is on (`Renderer::day`): 3 degrees
+/// beyond the arc to the horizon, where the sky's illuminance on level
+/// ground is some 2,000 lx in a clear sky against the 64.6 lx (four
+/// times `lights::fixture::ROADWAY_SWITCH`, as the windows' `dark`
+/// ends) the shaders' switches turn on below. Not under clouds.
+pub const DAY_ELEVATION: f64 = 3.0 * std::f64::consts::PI / 180.0;
+
+fn variant_name(draw: Draw, defines: &[&str]) -> String {
     if defines.contains(&"EDGES_OFF") {
         format!("{} off", draw.name())
     } else if defines.contains(&"SAMPLE_MASK") {
@@ -265,6 +286,13 @@ pub struct Tuning {
     pub no_land_points: bool,
     pub no_pools: bool,
     pub no_windows: bool,
+    /// Whether the scene's shaders are the day's (`DAY_DRAWS`): set by
+    /// the renderer itself each frame (`Renderer::day`), whatever a page
+    /// sets.
+    pub day: bool,
+    /// The day's variants never drawn with: to compare them with the
+    /// night's in a test (`day=off`).
+    pub no_day: bool,
     /// More draws left out, to split a frame's time: the terrain, the
     /// buildings (still loaded), the shadow maps' casters, the glare's
     /// passes after the splat, the tables made every frame (the sky's,
@@ -324,6 +352,8 @@ impl Default for Tuning {
             no_land_points: false,
             no_pools: false,
             no_windows: false,
+            day: false,
+            no_day: false,
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
@@ -2192,7 +2222,15 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
         .chain([(Draw::Buildings, false, Some(&["SAMPLE_MASK"][..])), (Draw::Edges, false, Some(&["EDGES_OFF"][..]))])
         .chain(WATER_VARIANTS.iter().flat_map(|variant| [Draw::OpenWater, Draw::Shore].map(|draw| (draw, false, Some(std::slice::from_ref(variant))))));
-    for (draw, counted, extra) in every {
+    // And each of the day's variants, with whatever else it is drawn with.
+    let every: Vec<(Draw, bool, Option<Vec<&str>>)> = every.map(|(draw, counted, extra)| (draw, counted, extra.map(|e| e.to_vec()))).collect();
+    let days: Vec<(Draw, bool, Option<Vec<&str>>)> = every
+        .iter()
+        .filter(|(draw, counted, _)| !counted && DAY_DRAWS.contains(draw))
+        .map(|(draw, counted, extra)| (*draw, *counted, Some(extra.clone().unwrap_or_default().into_iter().chain(["DAY"]).collect())))
+        .collect();
+    for (draw, counted, extra) in every.into_iter().chain(days) {
+        let extra = extra.as_deref();
         let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
         let mut all = defines(counted);
         all.extend(extra.unwrap_or(&[]));
@@ -2295,6 +2333,11 @@ fn pipelines(
         }
         if matches!(draw, Draw::OpenWater | Draw::Shore) {
             defines.extend(tuning.water_variant());
+        }
+        // Not when counted: what the counting pass draws has no light
+        // in it, and its shaders are the full ones.
+        if tuning.day && !counting && DAY_DRAWS.contains(&draw) {
+            defines.push("DAY");
         }
         // The buildings' cover as a sample mask in the hybrid scene
         // (landmark.wgsl, `SAMPLE_MASK`).
@@ -4013,6 +4056,9 @@ pub struct Renderer {
     /// (km). See `set_marine`.
     coarse: Vec<[u16; 4]>,
     pipelines: Pipelines,
+    /// The variants of `DAY_DRAWS` for the other of day and night, once
+    /// made: kept, so that dusk and dawn make each only once (`set_day`).
+    spare: Option<(bool, Pipelines)>,
     targets: Targets,
     /// The meter's reading on its way back, if one is, with the exposure
     /// of the frame it is of.
@@ -4131,7 +4177,7 @@ impl Renderer {
         atmosphere: &Atmosphere,
         stars: &[Star],
     ) -> Result<Renderer, String> {
-        Renderer::new_observed(target, width, height, shaders, model, atmosphere, stars, &|_, _, _| {}, None).await
+        Renderer::new_observed(target, width, height, shaders, model, atmosphere, stars, &|_, _, _| {}, None, false).await
     }
 
     /// `new`, saying each step of the start as it goes (`Said`). Each
@@ -4151,6 +4197,7 @@ impl Renderer {
         stars: &[Star],
         said: Said<'_>,
         broken: Option<&str>,
+        day: bool,
     ) -> Result<Renderer, String> {
         // WebGPU, and nothing else: a browser without it is told so.
         if !webgpu().await {
@@ -4373,7 +4420,7 @@ impl Renderer {
             .iter()
             .map(|&draw| {
                 let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
-                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning::default(), broken);
+                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, ..Tuning::default() }, broken);
                 // Popped as they were pushed, the last first.
                 let [validation, internal, memory] = scopes;
                 let popped = (memory.pop(), internal.pop(), validation.pop());
@@ -4486,7 +4533,8 @@ impl Renderer {
             aircraft,
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
-            tuning: Tuning::default(),
+            tuning: Tuning { day, ..Tuning::default() },
+            spare: None,
             field: FieldFrame::default(),
             timing,
             clock: None,
@@ -4679,6 +4727,8 @@ impl Renderer {
     /// Says whether it made pipelines again, which the browser compiles
     /// as they are first drawn with: the frames after are slow.
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
+        // The day's variants are the renderer's to choose.
+        let tuning = Tuning { day: self.tuning.day, ..tuning };
         let resample = tuning.samples != self.tuning.samples || tuning.cloud_march_divisor != self.tuning.cloud_march_divisor || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
         let remake = resample || tuning.solid_buildings != self.tuning.solid_buildings || tuning.no_edges != self.tuning.no_edges || tuning.prepass != self.tuning.prepass || tuning.coverage != self.tuning.coverage || tuning.water_variant() != self.tuning.water_variant();
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
@@ -4720,6 +4770,7 @@ impl Renderer {
     /// Swaps in new shaders. On error the current ones stay in use.
     pub fn set_shaders(&mut self, shaders: &Shaders) -> Result<(), String> {
         self.pipelines = pipelines(&self.device, &self.layouts, self.config.format, shaders, &DRAWS, false, self.paint_cover, self.tuning, None)?;
+        self.spare = None;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.precompute();
@@ -5714,7 +5765,48 @@ impl Renderer {
 
     /// Draws a frame and reports the work it took. Nothing is drawn, and
     /// no passes are reported, when the surface is not ready.
+    /// Whether the day's shaders draw `view`: with no clouds, the sun at
+    /// least `DAY_ELEVATION` up beyond the arc from the camera to its
+    /// horizon, so that it is that high wherever the ground in view is.
+    pub fn day(&self, view: &View) -> bool {
+        if self.tuning.no_day {
+            return false;
+        }
+        let elevation = (view.sun.direction.dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin();
+        let horizon = (view.ground.radius / (view.ground.radius + view.ground.altitude.max(0.0))).acos();
+        view.clouds.is_none() && elevation >= DAY_ELEVATION + horizon
+    }
+
+    /// Whether the last frame was drawn with the day's shaders.
+    pub fn is_day(&self) -> bool {
+        self.tuning.day
+    }
+
+    /// Draws with the day's variants of `DAY_DRAWS` or the night's, making
+    /// them the first time, and keeping the others.
+    fn set_day(&mut self, day: bool) {
+        if day == self.tuning.day {
+            return;
+        }
+        let tuning = Tuning { day, ..self.tuning };
+        let made = match self.spare.take() {
+            Some((kept, made)) if kept == day => Ok(made),
+            _ => pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &DAY_DRAWS, false, self.paint_cover, tuning, None),
+        };
+        // On a failure the variants drawn now stay.
+        let Ok(made) = made else { return };
+        let mut old = HashMap::new();
+        for (draw, entry) in made.pipelines {
+            if let Some(was) = self.pipelines.pipelines.insert(draw, entry) {
+                old.insert(draw, was);
+            }
+        }
+        self.spare = Some((self.tuning.day, Pipelines { pipelines: old }));
+        self.tuning = tuning;
+    }
+
     pub fn render(&mut self, view: &View) -> Stats {
+        self.set_day(self.day(view));
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
         // A tile's vertices, and its surface's texels at every level.

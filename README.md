@@ -2081,6 +2081,19 @@ the same built with `-c opt` (Performance).
 (`TARGETS`). Six run once, when the renderer starts or its shaders
 change; the rest every frame:
 
+By day the ground's and the buildings' shaders are drawn without what
+is on below a photocell's switch (the street lights and their pools,
+the land's points, the lit windows), which is then nothing: a variant of
+each made with `DAY` (`DAY_DRAWS`), drawn when there are no clouds and
+the sun is at least 3 degrees up beyond the arc to the horizon
+(`Renderer::day`), where the sky lights the ground with some 2,000 lx
+against the 64.6 lx the switches turn on below. `//app:day_test` draws
+the picture both ways at the last minutes before the bound and finds it
+the same. The start makes the variants of the sun's state at its time
+and place, the others when first drawn with, once. In the hybrid scene
+on the user's Mac they took user-4 from 50.9 to 47.4 ms, downtown-low
+from 45.3 to 44.4 and the runway from 19.5 to 18.2.
+
 | Pass | When | Draws | Into |
 |---|---|---|---|
 | transmittance | once | how much light gets through the air from each height at each angle: its colour, and the columns of air, aerosol and ozone it crosses | 2 × 256×64 |
