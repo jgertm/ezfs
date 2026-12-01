@@ -22,6 +22,7 @@ pub mod pavement;
 pub mod scale;
 pub mod shader;
 pub mod shadow;
+pub mod sky_view;
 pub mod terrain;
 pub mod water;
 pub mod waves;
@@ -573,6 +574,9 @@ pub struct Stats {
     /// The pixels asked for with `Renderer::probe`, in the frame they
     /// arrive in: luminance, cd/m², as linear sRGB.
     pub probed: Option<Vec<Vec3>>,
+    /// Whether the sky-view table was made this frame, or kept from the
+    /// one before (`sky_view`).
+    pub sky_view_made: bool,
     /// What the renderer's own work in this frame took on the page's
     /// clock, ms, step by step, where it was given one
     /// (`Renderer::set_clock`).

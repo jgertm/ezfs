@@ -1809,8 +1809,10 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         sun_light: view.sun.illuminance.extend(0.0).to_array(),
         moon_light: view.moon.illuminance.extend(view.moon_disc).to_array(),
         planet: [planet_radius as f32, 0.0, (planet_radius + ground.altitude) as f32, ground.altitude as f32],
-        sky_x: sky_x.extend(0.0).to_array(),
-        sky_y: sky_y.extend(0.0).to_array(),
+        // And the camera's radius and the planet's the sky-view table is
+        // made for: these, unless it is kept (`Renderer::render`).
+        sky_x: sky_x.extend((planet_radius + ground.altitude) as f32).to_array(),
+        sky_y: sky_y.extend(planet_radius as f32).to_array(),
         aerial: [aerial as f32, 1.0 / aerial as f32, 0.0, 0.0],
         viewport: [width as f32, rows as f32, pixel * pixel, 0.0],
         night: view.night.extend(0.0).to_array(),
@@ -1837,7 +1839,8 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         cam_up: (view.camera_rot * Vec3::Y * tan).extend(0.0).to_array(),
         cam_forward: (view.camera_rot * Vec3::NEG_Z).extend(0.0).to_array(),
         sun_dir: view.sun.direction.normalize().extend(view.sun.radius).to_array(),
-        exposure: [crate::exposure(view.ev100), 0.0, 0.0, 0.0],
+        // And the exposure the sky-view table is made with.
+        exposure: [crate::exposure(view.ev100), crate::exposure(view.ev100), 0.0, 0.0],
         field_origin: (field.origin - view.camera_pos).as_vec3().extend(field.reference).to_array(),
         field_east: field.east.extend(0.0).to_array(),
         field_north: field.north.extend(0.0).to_array(),
@@ -3288,7 +3291,7 @@ impl Timing {
             match front.poll() {
                 Read::Waiting => break,
                 Read::Done(bytes) => {
-                    let total = frame_time(&bytes[..(2 * ran.len() * size_of::<u64>()).min(bytes.len())], self.period);
+                    let total = frame_time(&bytes, ran, self.period);
                     let passes = pass_times(&bytes, self.period);
                     if let (Some(kept), Some(ms)) = (&mut self.kept, total) {
                         let each = frame_passes()
@@ -3326,14 +3329,15 @@ fn pass_times(timestamps: &[u8], period: f32) -> Vec<Option<f64>> {
 }
 
 /// The time from the start of a frame's first pass to the end of its
-/// last, ms, from the same timestamps. This, not the sum of the pass
-/// times, is what the frame cost the GPU: a GPU that puts off a pass's
-/// work until it has seen the whole frame, as Apple's do, stamps the
-/// passes so that they overlap, and their sum counts that work twice.
-fn frame_time(timestamps: &[u8], period: f32) -> Option<f64> {
-    let tick = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().expect("eight bytes"));
-    let first = tick(timestamps.first_chunk::<8>()?);
-    let last = tick(timestamps.last_chunk::<8>()?);
+/// last, ms, from the same timestamps: of the passes that `ran`, since a
+/// pass left out stamps nothing. This, not the sum of the pass times, is
+/// what the frame cost the GPU: a GPU that puts off a pass's work until
+/// it has seen the whole frame, as Apple's do, stamps the passes so
+/// that they overlap, and their sum counts that work twice.
+fn frame_time(timestamps: &[u8], ran: &[bool], period: f32) -> Option<f64> {
+    let tick = |slot: usize| timestamps.get(8 * slot..8 * slot + 8).map(|bytes| u64::from_le_bytes(bytes.try_into().expect("eight bytes")));
+    let first = tick(2 * ran.iter().position(|&r| r)?)?;
+    let last = tick(2 * ran.iter().rposition(|&r| r)? + 1)?;
     Some(last.checked_sub(first)? as f64 * period as f64 / 1e6)
 }
 
@@ -4140,6 +4144,10 @@ pub struct Renderer {
     /// from it, and how many frames they have been kept for.
     clouds_kept: Option<KeptClouds>,
     clouds_kept_for: u32,
+    /// What the sky-view table was made for, with the renderer's tuning
+    /// then, and the radii and exposure it was made with: it is kept
+    /// while `sky_view::holds`.
+    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32)>,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -4603,6 +4611,7 @@ impl Renderer {
             frame: 0,
             clouds_kept: None,
             clouds_kept_for: 0,
+            sky_view_made: None,
             clouded: false,
             picture: (width.max(1), height.max(1)),
             scale: 1.0,
@@ -4796,10 +4805,13 @@ impl Renderer {
     }
 
     /// Forgets the clouds kept from the frames before: after a cut, a
-    /// new scene or start, the next frame's clouds are its own.
+    /// new scene or start, the next frame's clouds are its own. And the
+    /// sky-view table, which is made again: a still is drawn from tables
+    /// made for it.
     pub fn drop_kept_clouds(&mut self) {
         self.clouds_kept = None;
         self.clouds_kept_for = 0;
+        self.sky_view_made = None;
     }
 
     /// Whether the clouds drawn are as fine as they get: every pixel's
@@ -4878,6 +4890,7 @@ impl Renderer {
         self.spare = Some((other.day, pipelines(&self.device, &self.layouts, self.config.format, shaders, &DAY_DRAWS, false, self.paint_cover, other, None)?));
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
+        self.sky_view_made = None;
         self.precompute();
         Ok(())
     }
@@ -4886,6 +4899,7 @@ impl Renderer {
     /// and fills its tables again.
     pub fn set_atmosphere(&mut self, atmosphere: &Atmosphere) {
         self.atmosphere = Some(atmosphere.clone());
+        self.sky_view_made = None;
         self.queue.write_buffer(&self.atmosphere_buffer, 0, bytemuck::bytes_of(&atmosphere_uniform(atmosphere)));
         self.precompute();
     }
@@ -5957,6 +5971,7 @@ impl Renderer {
             gpu_frame_ms: None,
             metered: None,
             probed: None,
+            sky_view_made: false,
             cpu_laps: Vec::new(),
         };
         laps.lap("render: counts");
@@ -5980,6 +5995,25 @@ impl Renderer {
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
+        // The sky-view table, kept while it stands for the sky within its
+        // tolerance (`sky_view`), and read as it was made.
+        let sky_now = crate::sky_view::Made {
+            height: view.ground.altitude,
+            radius: view.ground.radius,
+            sun_elevation: (view.sun.direction.normalize().dot(view.ground.up) as f64).clamp(-1.0, 1.0).asin().to_degrees(),
+            sun_light: view.sun.illuminance.to_array(),
+            clouded: view.clouds.is_some(),
+        };
+        let sky_kept = self.sky_view_made.filter(|(made, tuning, ..)| *tuning == uniform.tuning && crate::sky_view::holds(made, &sky_now));
+        match sky_kept {
+            Some((_, _, radii, exposure)) => {
+                uniform.sky_x[3] = radii[0];
+                uniform.sky_y[3] = radii[1];
+                uniform.exposure[1] = exposure;
+            }
+            None => self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1])),
+        }
+        stats.sky_view_made = sky_kept.is_none();
         // The glare's passes, where any light's glare could be seen
         // (`glare::drawn`); the tone curve and the meter are told.
         let glare_drawn = {
@@ -6125,6 +6159,10 @@ impl Renderer {
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
+                continue;
+            }
+            // Nor the sky-view table, where it is kept.
+            if !stats.sky_view_made && desc.draws.contains(&Draw::SkyView) {
                 continue;
             }
             // Nor, where no light's glare could be seen, the glare's.
@@ -7257,7 +7295,10 @@ mod tests {
         // From the first stamp to the last, whatever lies between.
         let overlapping: Vec<u8> = [0u64, 7_000_000, 1_000_000, 9_000_000].iter().flat_map(|t| t.to_le_bytes()).collect();
         assert_eq!(pass_times(&overlapping, 1.0), [Some(7.0), Some(8.0)]);
-        assert_eq!(frame_time(&overlapping, 1.0), Some(9.0));
+        assert_eq!(frame_time(&overlapping, &[true, true], 1.0), Some(9.0));
+        // A pass left out stamps nothing: from the first that ran.
+        let left_out: Vec<u8> = [0u64, 0, 1_000_000, 3_000_000, 2_000_000, 4_000_000].iter().flat_map(|t| t.to_le_bytes()).collect();
+        assert_eq!(frame_time(&left_out, &[false, true, true], 1.0), Some(3.0));
     }
 
     #[test]

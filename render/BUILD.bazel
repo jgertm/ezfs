@@ -81,6 +81,30 @@ rust_test(
     deps = ["//geodesy"],
 )
 
+# The sky-view table's rule for keeping it (`sky_view`) against the sky
+# integrated on the CPU: tests/sky_view_reuse.rs. Optimised: it
+# integrates the sky along some 400,000 lines of sight.
+rust_test(
+    name = "sky_view_reuse_test",
+    size = "medium",
+    srcs = ["tests/sky_view_reuse.rs"],
+    data = ["//assets/sky:atmosphere"],
+    edition = "2024",
+    env = {
+        "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
+        "FLIGHTSIM_THREADS": "16",
+    },
+    rustc_flags = ["-Copt-level=3"],
+    tags = ["cpu:16"],
+    deps = [
+        ":render",
+        "//laps",
+        "//sim",
+        "//sky",
+        "@crates//:serde_json",
+    ],
+)
+
 # Writes the waves' tiles: //assets/waves:tiles, `waves::tiles`.
 rust_binary(
     name = "wave_tiles",

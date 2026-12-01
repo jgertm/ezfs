@@ -475,14 +475,22 @@ fn horizon_mu(r: f32, bottom: f32) -> f32 {
     return -sqrt(1.0 - s * s);
 }
 
+// The camera's radius and the planet's the sky-view table was made for,
+// which may be a frame or more before (render/src/sky_view.rs): its
+// rows are placed by them.
+fn sky_view_radii() -> vec2f {
+    return vec2f(frame.sky_x.w, frame.sky_y.w);
+}
+
 // Where a direction from the camera is kept in the sky-view table:
 // Hillaire's mapping, with texels gathered at the horizon, and around
 // it the azimuth from the sun, gathered towards the sun.
 fn sky_view_uv(dir: vec3f) -> vec2f {
-    let r = camera_radius();
+    let r = sky_view_radii().x;
+    let bottom = sky_view_radii().y;
     let up = frame.up.xyz;
     let mu = clamp(dot(dir, up), -1.0, 1.0);
-    let cos_beta = sqrt(max(1.0 - (ground_radius() / max(r, ground_radius())) * (ground_radius() / max(r, ground_radius())), 0.0));
+    let cos_beta = sqrt(max(1.0 - (bottom / max(r, bottom)) * (bottom / max(r, bottom)), 0.0));
     let beta = acos(cos_beta);
     let zenith_horizon = PI - beta;
     let zenith = acos(mu);
@@ -502,8 +510,8 @@ fn sky_view_uv(dir: vec3f) -> vec2f {
 
 // The direction a texel of the sky-view table is for.
 fn sky_view_dir(uv: vec2f) -> vec3f {
-    let r = camera_radius();
-    let s = ground_radius() / max(r, ground_radius());
+    let r = sky_view_radii().x;
+    let s = sky_view_radii().y / max(r, sky_view_radii().y);
     let cos_beta = sqrt(max(1.0 - s * s, 0.0));
     let beta = acos(cos_beta);
     let zenith_horizon = PI - beta;
@@ -526,9 +534,9 @@ fn sky_view_dir(uv: vec2f) -> vec3f {
 // included, cd/m², and below the horizon the ground's at the distance
 // the sea-level sphere is met.
 fn sky_luminance(dir: vec3f) -> vec3f {
-    // The table holds it times the exposure, as the scene does, to keep
-    // a night sky within what 16-bit floats resolve.
-    return textureSampleLevel(sky_view_lut, lut_sampler, sky_view_uv(dir), 0.0).rgb / frame.exposure.x;
+    // The table holds it times the exposure it was made with, as the
+    // scene does, to keep a night sky within what 16-bit floats resolve.
+    return textureSampleLevel(sky_view_lut, lut_sampler, sky_view_uv(dir), 0.0).rgb / frame.exposure.y;
 }
 
 // The camera's sun and moon, as `march` takes them, for a ray from the

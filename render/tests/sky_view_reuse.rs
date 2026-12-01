@@ -1,0 +1,188 @@
+//! How far the camera may climb and the sun move before the sky-view
+//! table, made for where they were, is more than `TOLERANCE` off the
+//! sky it stands for: the thresholds of `render::sky_view::holds`.
+//! The table's azimuths are measured from the sun's, so the camera's
+//! place and the sun's azimuth do not enter.
+//!
+//! Here the sky is integrated on the CPU (`sky::scattering`, the
+//! renderer's model) in each direction a texel of the table stands for,
+//! the ground at sea level below the horizon included, lit by the sun
+//! and the sky, for the table as made and for the camera and sun moved
+//! to the edge of the rule, every way at once; the luminance of no
+//! texel may change by more than `TOLERANCE`, the texels the horizon
+//! passes over aside (`change`). Over heights from the ground to 40 km,
+//! the sun from `DAY_ELEVATION` to the zenith, and clear air and hazes
+//! of several kinds.
+
+use std::f64::consts::PI;
+
+use sim::atmosphere::{Aerosol, AerosolKind, Weather};
+use sky::atmosphere::Atmosphere;
+use sky::scattering::{GROUND_ALBEDO, RADIUS, Sky};
+
+use render::sky_view::{DAY_ELEVATION, HORIZON_SHIFT, TOLERANCE, kept_heights, sun_turn};
+
+fn horizon(h: f64) -> f64 {
+    render::sky_view::horizon(h, RADIUS)
+}
+
+/// The table's size, render::gpu's SKY_VIEW_SIZE.
+const COLUMNS: usize = 192;
+const ROWS: usize = 108;
+
+/// Steps along each line of sight: as many as the renderer's table takes.
+const STEPS: usize = 32;
+
+fn read(name: &str) -> Vec<u8> {
+    let path = std::env::var(name).expect("the path in the environment");
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The direction of texel (column, row) of the table at height h: its
+/// cosine from the zenith and its azimuth from the sun's (atmosphere.wgsl,
+/// `sky_view_dir`).
+fn texel(column: usize, row: usize, h: f64) -> (f64, f64) {
+    let s = RADIUS / (RADIUS + h);
+    let beta = (1.0 - s * s).max(0.0).sqrt().acos();
+    let horizon = PI - beta;
+    let v = row as f64 / (ROWS - 1) as f64;
+    let zenith = if v < 0.5 {
+        let c = 1.0 - 2.0 * v;
+        (1.0 - c * c) * horizon
+    } else {
+        let c = 2.0 * v - 1.0;
+        horizon + c * c * beta
+    };
+    let a = 2.0 * (column as f64 + 0.5) / COLUMNS as f64 - 1.0;
+    (zenith.cos(), a.signum() * a * a * PI)
+}
+
+/// The texels looked at: every row, and of the half of the columns on
+/// one side of the sun (the sky is symmetric about it) the sixteen
+/// nearest the sun and every fourth beyond.
+fn texels() -> Vec<(usize, usize)> {
+    let columns: Vec<usize> = (COLUMNS / 2..COLUMNS).filter(|c| c - COLUMNS / 2 < 16 || c % 4 == 0 || *c == COLUMNS - 1).collect();
+    columns.iter().flat_map(|&c| (0..ROWS).map(move |r| (c, r))).collect()
+}
+
+struct Air {
+    sky: Sky,
+    /// Luminance per unit of each wavelength's transfer.
+    luminance: Vec<f64>,
+    /// The light level ground at sea level gets, per unit of the sun's,
+    /// at `GROUND_MUS` cosines of the sun.
+    ground: Vec<f64>,
+}
+
+const GROUND_MUS: usize = 257;
+
+impl Air {
+    fn new(atmosphere: &Atmosphere, weather: &Weather) -> Air {
+        let sky = Sky::new(atmosphere.medium(weather));
+        let rgb = [0.2126, 0.7152, 0.0722];
+        let luminance = (0..atmosphere.wavelengths.len()).map(|l| (0..3).map(|c| rgb[c] * atmosphere.weights[c][l]).sum()).collect::<Vec<f64>>();
+        let ground = laps::parallel::map_range(GROUND_MUS, |i| {
+            let mu_s = -0.2 + 1.2 * i as f64 / (GROUND_MUS - 1) as f64;
+            let e = sky.irradiance(0.0, mu_s, 12);
+            let direct = sky.sun_transmittance(0.0, mu_s);
+            e.iter().zip(&direct).zip(&luminance).map(|((e, d), w)| (e + d * mu_s.max(0.0)) * w).sum::<f64>()
+        });
+        Air { sky, luminance, ground }
+    }
+
+    /// The ground's light at a sun's cosine, interpolated.
+    fn ground_at(&self, mu_s: f64) -> f64 {
+        let x = ((mu_s + 0.2) / 1.2 * (GROUND_MUS - 1) as f64).clamp(0.0, (GROUND_MUS - 1) as f64);
+        let i = (x as usize).min(GROUND_MUS - 2);
+        let f = x - i as f64;
+        self.ground[i] * (1.0 - f) + self.ground[i + 1] * f
+    }
+
+    /// The luminance seen from height h in a direction at cosine mu from
+    /// the zenith and azimuth from the sun's, the sun `elevation`
+    /// degrees up: per unit of the sun's light.
+    fn seen(&self, h: f64, mu: f64, azimuth: f64, elevation: f64) -> f64 {
+        let (sin_s, mu_s) = (elevation.to_radians().cos(), elevation.to_radians().sin());
+        let sin = (1.0 - mu * mu).max(0.0).sqrt();
+        let nu = sin * sin_s * azimuth.cos() + mu * mu_s;
+        let (light, through) = self.sky.radiance_in(h, mu, mu_s, nu, STEPS);
+        let air: f64 = light.iter().zip(&self.luminance).map(|(l, w)| l * w).sum();
+        // The ground at sea level where the line of sight meets it.
+        let r = RADIUS + h;
+        let disc = r * r * (mu * mu - 1.0) + RADIUS * RADIUS;
+        if mu >= 0.0 || disc < 0.0 {
+            return air;
+        }
+        let t = (-r * mu - disc.sqrt()).max(0.0);
+        let mu_at = (r * mu_s + t * nu) / RADIUS;
+        let mean: f64 = through.iter().zip(&self.luminance).map(|(t, w)| t * w).sum::<f64>() / self.luminance.iter().sum::<f64>();
+        air + GROUND_ALBEDO / PI * self.ground_at(mu_at) * mean
+    }
+}
+
+/// The largest change of any texel's luminance, relative, between the
+/// table made at (h, elevation) and the sky at (h2, elevation2). Not of
+/// the texels between the two horizons, and as far again as the most
+/// the horizon may move, `HORIZON_SHIFT`: as the horizon moves, a texel
+/// right beside it in the table (Hillaire's rows are gathered at it)
+/// goes from sky to ground. That is the horizon's move, which the rule
+/// holds to `HORIZON_SHIFT`, not a texel's change of light.
+fn change(air: &Air, texels: &[(usize, usize)], (h, elevation): (f64, f64), (h2, elevation2): (f64, f64)) -> f64 {
+    let (a, b) = (horizon(h).min(horizon(h2)), horizon(h).max(horizon(h2)));
+    texels
+        .iter()
+        .filter(|&&(c, r)| {
+            let zenith = texel(c, r, h).0.clamp(-1.0, 1.0).acos();
+            zenith < a - HORIZON_SHIFT || zenith > b + HORIZON_SHIFT
+        })
+        .map(|&(c, r)| {
+            let (mu, azimuth) = texel(c, r, h);
+            let made = air.seen(h, mu, azimuth, elevation);
+            let now = air.seen(h2, mu, azimuth, elevation2);
+            (made / now - 1.0).abs()
+        })
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_kept_sky_view_is_within_its_tolerance() {
+    let atmosphere: Atmosphere = serde_json::from_slice(&read("ATMOSPHERE")).unwrap();
+    let hazes = [
+        Aerosol::CLEAR,
+        Aerosol { visibility: 8_000.0, scale_height: 2000.0, kind: AerosolKind::Urban },
+        Aerosol { visibility: 15_000.0, scale_height: 1000.0, kind: AerosolKind::MaritimePolluted },
+        Aerosol { visibility: 100_000.0, scale_height: 1200.0, kind: AerosolKind::ContinentalClean },
+    ];
+    let heights = [0.1, 10.0, 100.0, 500.0, 1500.0, 3000.0, 8000.0, 15000.0, 25000.0, 40000.0];
+    let elevations = [3.0, 3.5, 4.0, 5.0, 6.0, 8.0, 10.0, 13.0, 17.0, 22.0, 30.0, 40.0, 55.0, 70.0, 85.0, 89.0];
+    let texels = texels();
+    let mut worst = (0.0, String::new());
+    for aerosol in hazes {
+        let weather = Weather { aerosol, ..Weather::STANDARD };
+        let air = Air::new(&atmosphere, &weather);
+        let cases: Vec<(f64, f64)> = heights.iter().flat_map(|&h| elevations.iter().map(move |&e| (h, e))).collect();
+        let changes = laps::parallel::map(&cases, |_, &(h, e)| {
+            let mut most = 0.0f64;
+            for h2 in kept_heights(h, RADIUS) {
+                // As far as the rule lets the sun go either way: it takes
+                // the lower of the two elevations.
+                for turn in [sun_turn(e), -sun_turn(e - sun_turn(e))] {
+                    let e2 = (e + turn).min(90.0);
+                    if e2 < DAY_ELEVATION {
+                        continue;
+                    }
+                    most = most.max(change(&air, &texels, (h, e), (h2, e2)));
+                }
+            }
+            most
+        });
+        for (&(h, e), c) in cases.iter().zip(&changes) {
+            eprintln!("{:?} {:>6} m {:>4}°: {:.4}%", aerosol.kind, h, e, 100.0 * c);
+            if *c > worst.0 {
+                worst = (*c, format!("{:?} at {h} m, the sun {e}° up", aerosol.kind));
+            }
+        }
+    }
+    eprintln!("the most: {:.4}%, {}", 100.0 * worst.0, worst.1);
+    assert!(worst.0 <= TOLERANCE, "{:.4}% {}", 100.0 * worst.0, worst.1);
+}

@@ -2105,7 +2105,7 @@ from 45.3 to 44.4 and the runway from 19.5 to 18.2.
 | irradiance | once | the light the sky sheds on level ground, by height and sun angle, at sixteen wavelengths and as colour | 5 × 64×16 |
 | water sky | once | the sky seen from water at each height, for a light at each angle, by direction | 1024×384 |
 | water reflectance | once | the share of an even sky a rough sea reflects, by view and slope | 64×32 |
-| sky view | every frame | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
+| sky view | when it would change, see below | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
 | aerial perspective | every frame | the haze in front of the camera: 32 slices of 32×32 rays, light added and, beside it, light let through | 2048×32 |
 | cloud weather | every frame | how much of the sky each cloud layer covers, on a grid 300 km across about the camera | 512×512 |
 | sun shadow | every frame | how far above the ground a point must be to see the sun, over a heightfield around the camera, and how much of the sun the clouds let through to the ground there | 256×512 |
@@ -2116,6 +2116,31 @@ from 45.3 to 44.4 and the runway from 19.5 to 18.2.
 | cloud resolve | every frame | the clouds at every pixel, from the frames before reprojected and this frame's rays; then copied for the next frame | the picture's size, 4 × 32-bit |
 | meter | every frame | the scene's log-average luminance and the illuminance at the camera, read back for the exposure | 1 pixel |
 | tonemap | every frame | the scene with the clouds laid over it, through night vision and the tone curve | the canvas |
+
+**The sky-view table is kept while it holds, a stated approximation.**
+It is made again only when the camera's height, the planet under it or
+the sun's elevation or light has changed enough to move some texel's
+luminance by more than half a percent, or the horizon, where its rows
+are gathered, by more than 10 µrad (a fortieth of a pixel of the user's
+canvas); by day, the sun at least 3 degrees up, and without clouds,
+whose light it does not bound: at dusk, at night and under clouds it is
+made every frame. The thresholds (`render/src/sky_view.rs`): the sun's
+elevation within 0.0008 of itself in degrees, up to 0.025 degrees; the
+height within 0.15% (ln h), from 0.1 m up. //render:sky_view_reuse_test
+holds them to the tolerance against the sky integrated on the CPU at
+every texel's direction, from the ground to 40 km, the sun from 3
+degrees to the zenith, in clear air and three hazes (the most, 0.5%,
+in urban haze at 1.5 km with the sun 4 degrees up);
+//app:sky_view_kept_test holds the renderer's own table to it on the
+GPU (the most, 0.26%). The table keeps the exposure, the camera's
+radius and the planet's it was made with, which its readers use. By
+the rule, a frame in ten makes it in a climb at 5 m/s from 10 m to 3 km
+(two in five below 300 m), one in 300 in cruise, as many in a turn, and
+two in five taxiing with the camera 3 m up; on the user's Mac it
+cost 1.9 to 2.6 ms a frame (pacific-windy, golden-gate, downtown-low in
+the hybrid scene, 2026-12-01). A cut, a scene set and the air changed
+make it afresh, so the gallery's stills are drawn from tables made for
+them.
 
 All the tables are 16-bit floats. Every pass is a full-screen triangle
 in a fragment shader but the scene's and the shadow maps. That,

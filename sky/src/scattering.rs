@@ -323,13 +323,16 @@ impl Sky {
     /// from the ground at the end of a line of sight that meets it is
     /// not included.
     pub fn radiance(&self, height: f64, mu: f64, mu_s: f64, nu: f64) -> (Transfer, Transfer) {
+        self.radiance_in(height, mu, mu_s, nu, 320)
+    }
+
+    /// The same, in `steps` growing as the square of their number: short
+    /// near the eye, where the air is densest.
+    pub fn radiance_in(&self, height: f64, mu: f64, mu_s: f64, nu: f64, steps: usize) -> (Transfer, Transfer) {
         let m = &self.medium;
         let nl = self.lambdas();
         let r = RADIUS + height;
         let length = to_ground(r, mu).or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
-        // Steps growing as the square of their number: short near the
-        // eye, where the air is densest.
-        let steps = 320;
         let (pr, pm) = (rayleigh_phase(nu), mie_phase(nu, m.mie_g));
         let mut light = vec![0.0; nl];
         let mut transmittance = vec![1.0; nl];
