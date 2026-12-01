@@ -154,20 +154,13 @@ pub const DAY_DRAWS: [Draw; 6] = [Draw::Terrain, Draw::Shore, Draw::Pavement, Dr
 pub const DAY_ELEVATION: f64 = 3.0 * std::f64::consts::PI / 180.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
-    if defines.contains(&"EDGES_OFF") {
-        format!("{} off", draw.name())
-    } else if defines.contains(&"SAMPLE_MASK") {
-        format!("{} sample mask", draw.name())
-    } else if let Some(variant) = WATER_VARIANTS.iter().find(|variant| defines.contains(variant)) {
-        format!("{} {variant}", draw.name())
-    } else if defines.contains(&"PAINT_BLACK") {
-        format!("{} paint black", draw.name())
-    } else if defines.contains(&"PAINT_COVER") {
-        format!("{} paint cover", draw.name())
-
-    } else {
-        draw.name().to_string()
-    }
+    // Each variant's defines, in one order, after the draw's name.
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA"]
+        .into_iter()
+        .chain(WATER_VARIANTS)
+        .filter(|variant| defines.contains(variant))
+        .collect();
+    std::iter::once(draw.name()).chain(variants).collect::<Vec<_>>().join(" ")
 }
 
 /// The water's shader with a part of it left out, to time what that part
@@ -2230,20 +2223,23 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .map(|&draw| (draw, false, None))
         .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
-        .chain([(Draw::Buildings, false, Some(&["SAMPLE_MASK"][..])), (Draw::Edges, false, Some(&["EDGES_OFF"][..]))])
-        .chain(WATER_VARIANTS.iter().flat_map(|variant| [Draw::OpenWater, Draw::Shore].map(|draw| (draw, false, Some(std::slice::from_ref(variant))))));
+        .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
+        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA")].map(|(draw, define)| (draw, false, Some(vec![define]))))
+        // The water's variants, and the shore's in the hybrid scene too.
+        .chain(WATER_VARIANTS.iter().flat_map(|&variant| {
+            [(Draw::OpenWater, vec![variant]), (Draw::Shore, vec![variant]), (Draw::Shore, vec!["WET_ALPHA", variant])].map(|(draw, extra)| (draw, false, Some(extra)))
+        }));
     // And each of the day's variants, with whatever else it is drawn with.
-    let every: Vec<(Draw, bool, Option<Vec<&str>>)> = every.map(|(draw, counted, extra)| (draw, counted, extra.map(|e| e.to_vec()))).collect();
+    let every: Vec<(Draw, bool, Option<Vec<&str>>)> = every.collect();
     let days: Vec<(Draw, bool, Option<Vec<&str>>)> = every
         .iter()
         .filter(|(draw, counted, _)| !counted && DAY_DRAWS.contains(draw))
         .map(|(draw, counted, extra)| (*draw, *counted, Some(extra.clone().unwrap_or_default().into_iter().chain(["DAY"]).collect())))
         .collect();
     for (draw, counted, extra) in every.into_iter().chain(days) {
-        let extra = extra.as_deref();
         let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
         let mut all = defines(counted);
-        all.extend(extra.unwrap_or(&[]));
+        all.extend(extra.unwrap_or_default());
         let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
         let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
         let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
@@ -2353,6 +2349,11 @@ fn pipelines(
         // (landmark.wgsl, `SAMPLE_MASK`).
         if draw == Draw::Buildings && tuning.hybrid && tuning.coverage && !counting {
             defines.push("SAMPLE_MASK");
+        }
+        // In the hybrid scene's solid pass, the land's and the shore's
+        // water share in the colour's alpha, for its edges (terrain.wgsl).
+        if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.hybrid && !counting {
+            defines.push("WET_ALPHA");
         }
         // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
         if draw == Draw::Edges && tuning.no_edges {
@@ -2471,6 +2472,9 @@ fn pipelines(
                         // pass lays over the solid surfaces is as much as
                         // its geometry covers, not its lights.
                         Draw::Lights if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
+                        // Nor does the pavement change the water share the
+                        // solid pass keeps in the colour's alpha (`WET_ALPHA`).
+                        Draw::Pavement if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
                         Draw::Lights if hybrid() && !counting => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
                         _ if i == 0 || counting => write_mask,
                         Draw::Lights => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA,

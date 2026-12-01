@@ -30,5 +30,7 @@ fn fs_water(in: VsOut) -> FsOut {
     }
     // All water, whatever its share where a fragment of a triangle smaller
     // than a pixel is shaded, at the pixel's centre outside it.
+    // All of the pixel water, as the hybrid scene's edges' pass reads the
+    // colour's alpha (terrain.wgsl, `WET_ALPHA`): as written.
     return fs_out_own(water * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
 }

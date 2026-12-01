@@ -319,5 +319,15 @@ fn fs(in: VsOut) -> FsOut {
 
     // Aerial perspective: the air between scatters light in and takes
     // some of the ground's out.
-    return fs_out_own(surface * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
+    var out = fs_out_own(surface * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
+#if WET_ALPHA
+    // The hybrid scene's solid pass: how much of the pixel is water, for
+    // its edges' pass to find the shore by (hybrid.wgsl, `EDGES`).
+#if SHORE
+    out.color.a = wet;
+#else
+    out.color.a = 0.0;
+#endif
+#endif
+    return out;
 }

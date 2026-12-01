@@ -40,21 +40,31 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 // "Morphological antialiasing", HPG 2009): the line is found from where
 // the edge's run ends and which way it turns there, not by blurring.
 //
-// An edge is where the distance jumps: where neither side's slope, in
-// log2 of the distance, carries on to the other's by EDGE_JUMP. So the
+// An edge is where the distance jumps, a silhouette: the step in log2 of
+// the distance between the two pixels more than EDGE_STEEPER times the
+// slope on either side and more than EDGE_JUMP, so a ridge before a hill
+// a few hundredths farther is one and a crease in the ground, where the
+// slope changes but nothing jumps, is not; or where land meets water,
+// which the solid pass writes in the colour's alpha (terrain.wgsl,
+// `WET_ALPHA`), half of the pixel's or more between the two. So the
 // inside of a surface, however steeply it recedes, the water's glitter,
-// the roads and the paint, whose colours change but not their distance,
-// are left as drawn.
+// the roads and the paint, whose colours change but neither their
+// distance nor their water, are left as drawn.
 
-// The jump, log2 of the distance: a tenth more or less than the slope
-// gives.
-const EDGE_JUMP = 0.15;
+const EDGE_STEEPER = 3.0;
+// A hundredth of the distance, in log2.
+const EDGE_JUMP = 0.015;
 // How far a run is followed each way, pixels.
 const EDGE_SEARCH = 16;
 
 fn distance_at(p: vec2i) -> f32 {
     let size = vec2i(textureDimensions(solid_distance));
     return textureLoad(solid_distance, clamp(p, vec2i(0), size - 1), 0).r;
+}
+
+fn water_at(p: vec2i) -> f32 {
+    let size = vec2i(textureDimensions(solid));
+    return clamp(textureLoad(solid, clamp(p, vec2i(0), size - 1), 0).a, 0.0, 1.0);
 }
 
 // Whether pixel p and the one `step` from it lie on either side of an
@@ -64,7 +74,9 @@ fn jump(p: vec2i, step: vec2i) -> bool {
     let a = distance_at(p);
     let b = distance_at(p + step);
     let b1 = distance_at(p + 2 * step);
-    return min(abs(b - (2.0 * a - a0)), abs(a - (2.0 * b - b1))) > EDGE_JUMP;
+    let across = abs(b - a);
+    let silhouette = across > max(EDGE_JUMP, EDGE_STEEPER * max(abs(a - a0), abs(b1 - b)));
+    return silhouette || abs(water_at(p + step) - water_at(p)) > 0.5;
 }
 
 // Where the edge between p and p + n runs out going along `along`, in
@@ -113,7 +125,9 @@ fn across(p: vec2i, n: vec2i) -> f32 {
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let p = vec2i(at.xy);
-    let here = textureLoad(solid, p, 0);
+    // The colour's alpha is the solid pass's water share; the scene's
+    // is 1.
+    let here = vec4f(textureLoad(solid, p, 0).rgb, 1.0);
 #if EDGES_OFF
     return here;
 #else
@@ -123,7 +137,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         let n = array<vec2i, 4>(vec2i(0, 1), vec2i(0, -1), vec2i(1, 0), vec2i(-1, 0))[side];
         let w = across(p, n);
         if w > 0.0 {
-            sum += w * textureLoad(solid, p + n, 0);
+            sum += w * vec4f(textureLoad(solid, p + n, 0).rgb, 1.0);
             share += w;
         }
     }
