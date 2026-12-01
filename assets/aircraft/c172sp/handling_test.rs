@@ -13,6 +13,14 @@
 //!   figures for a 172 (Suit and Cannaday, its reference 4) on the same
 //!   lines. The model is flown at that loading and compared with the mean
 //!   of the eight cruise cases (lift coefficients 0.30 to 0.37).
+//! - Flight: W. T. Suit and R. L. Cannaday, "Comparison of stability
+//!   and control parameters for a light, single-engine, high-winged
+//!   aircraft using different flight test and parameter estimation
+//!   techniques", NASA TM-80163, September 1979 (NTRS 19800001985): a
+//!   172 at 838 kg and 28.8 % of the mean aerodynamic chord (table I and
+//!   the text), its derivatives by maximum likelihood, table IV. The
+//!   model is compared with its cruise, 54.2 m/s with trim power: the
+//!   mean of its two runs. Its Cm_q is with Cm_alpha_dot held at -4.
 //! - The derivatives of the Cessna 172 linear model of NASA's LaRCsim
 //!   (`c172_aero.c`), as tabulated by J. Scott and M. Selig, "Cessna 172
 //!   -- Linear Model", UIUC Applied Aerodynamics Group, 2000. They are
@@ -95,6 +103,29 @@ fn pitch_derivatives_against_flight() {
             ("Cm_elevator", d.pitch_elevator, cm_elevator, CM_ELEVATOR_GAP),
             ("Cm_q", d.pitch_q, cm_q, CM_Q_GAP),
         ]);
+    });
+}
+
+#[test]
+fn pitch_derivatives_against_langley() {
+    // Suit and Cannaday's 172: 838 kg at 28.8 % of the chord, 54.2 m/s.
+    let ac = at_mac(&aircraft(), 838.0 / flightlab::POUND, 0.288);
+    Day::STANDARD.earth(|earth| {
+        let p = Problem::level(1000.0, measure::true_airspeed(54.2, 1000.0, earth));
+        let t = trim(&ac, earth, &p);
+        assert!(t.converged);
+        let d = measure::derivatives(&ac, earth, &p, &t);
+        println!("CL {:.3}: {d:#?}", d.lift);
+        // Table IV, trim power at 54.2 m/s: -C_Z_alpha 5.18 and 5.27,
+        // Cm_alpha -0.68 and -0.676, Cm_elevator -1.19 and -1.17, Cm_q
+        // -15.34 and -15.35.
+        let (cl_alpha, cm_alpha, cm_elevator, cm_q) = (5.23, -0.678, -1.18, -15.35);
+        assert!((d.lift_alpha / cl_alpha - 1.0).abs() < 0.3, "CL_alpha {} against {cl_alpha}", d.lift_alpha);
+        assert!((d.pitch_q / cm_q - 1.0).abs() < 0.3, "Cm_q {} against {cm_q}", d.pitch_q);
+        // FINDING, as against Clarke and Shane's: the tail too stiff in
+        // pitch, the elevator too strong (README, "What is still
+        // simplified").
+        findings(&[("Cm_alpha", d.pitch_alpha, cm_alpha, 0.86), ("Cm_elevator", d.pitch_elevator, cm_elevator, 0.70)]);
     });
 }
 

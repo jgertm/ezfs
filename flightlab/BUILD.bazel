@@ -4,7 +4,7 @@ rust_library(
     name = "flightlab",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = ["src/bench.rs", "src/climb_sweep.rs", "src/controls_survey.rs"],
+        exclude = ["src/bench.rs", "src/climb_sweep.rs", "src/controls_survey.rs", "src/derivatives.rs"],
     ),
     edition = "2024",
     visibility = ["//visibility:public"],
@@ -66,5 +66,24 @@ rust_binary(
         ":flightlab",
         "//sim",
         "@crates//:clap",
+    ],
+)
+
+# An aircraft's derivatives, stick fixed, at a loading:
+# bazelisk run //flightlab:derivatives -- --flight assets/aircraft/c172sp/flight.json --forward 0.05
+rust_binary(
+    name = "derivatives",
+    srcs = ["src/derivatives.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":flightlab",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:glam",
     ],
 )

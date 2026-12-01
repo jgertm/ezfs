@@ -3699,19 +3699,29 @@ hidden in the code: the module named says the same.
   with an airbrake is drawn but not flown. An airbrake is drag only,
   with no pitching moment of its own.
 - **The 172's pitch** (`assets/aircraft/c172sp/handling_test.rs`).
-  Against the derivatives identified from flight of a 172M (Clarke and
-  Shane, University of Kansas, 1982, at 24.3 % MAC) the model's tail is
-  three times as stiff in pitch (Cm_alpha -1.55 against -0.51), its
-  elevator twice as strong (Cm_elevator -2.04 against -0.985) and its
-  pitch damping a fifth weak (Cm_q -14.5 against -18.5). The tail's own
-  lift slope and the wing's downwash at it agree with handbook methods
-  (DATCOM's dε/dα 0.31 against the model's 0.32): what is missing is
-  probably the fuselage's upwash ahead of the wing and downwash behind
-  it (Multhopp), the tail's lower dynamic pressure in the wing's and
-  fuselage's wakes, a stabilizer incidence that no source gives (-3
-  degrees assumed), and an elevator effectiveness (0.95 of thin-aerofoil
-  theory) raised to let the too-stiff tail stall the aircraft at the
-  forward limit. The tests hold each gap at its present size.
+  Against the derivatives identified from flight, each at its own
+  loading, the model's tail is too stiff in pitch and its elevator too
+  strong: against NASA Langley's 172 (Suit and Cannaday, NASA TM-80163,
+  1979, 28.8 % MAC) Cm_alpha -1.25 against -0.678 (+85 %) and
+  Cm_elevator -2.00 against -1.18 (+69 %), with Cm_q within 7 %; against
+  Clarke and Shane's 172M (University of Kansas, 1982, 24.3 % MAC) +203 %
+  and +107 %. Its stick-fixed neutral point is at about 53 % MAC, flight's
+  at about 42 % (Langley; Roskam's handbook figures agree) or 36 % (KU).
+  Taken part by part, none of the usual suspects is it: the tail's lift
+  slope and area are its geometry's, and its pitch damping is right; the
+  wing's downwash at the tail is DATCOM's (dε/dα 0.32 against 0.31); the
+  tail sits well below the wing's wake in cruise, so its dynamic pressure
+  is the free stream's; the propeller's own forces move Cm_alpha by 0.03;
+  the wing's aerodynamic centre is 2.7 % of the chord aft of its quarter
+  chord, which the high wing's lift tilting with the wind accounts for.
+  The fuselage's term by Multhopp's method (NACA TM 1036), computed from
+  the model's own upwash and downwash, is 0.19 per radian, as DATCOM's
+  empirical one is (0.18), and less than the 0.35 of Munk's moment that
+  the model has: it would make the model stiffer still, and is not
+  flown. The stabilizer's incidence has no source (-3 degrees assumed),
+  and the elevator's effectiveness (0.95 of thin-aerofoil theory) was
+  raised to let the too-stiff tail stall the aircraft at the forward
+  limit. The tests hold each gap at its present size.
 - **Loading** (`sim/src/loading.rs`). Loads are point masses at their
   stations (a pair of seats or tanks two half masses). So the two sides
   always carry the same: a pilot alone in the 172S's left seat, which
