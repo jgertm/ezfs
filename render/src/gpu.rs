@@ -2275,7 +2275,7 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         // Counted in either way of drawing the scene: a page may be
         // switched between them (`samples`), and counts whichever it
         // draws.
-        .chain(COUNTED_PASSES.iter().flat_map(|&name| PASSES.iter().find(|p| p.name == name).expect("a counted pass").draws).map(|&draw| (draw, true, None)))
+        .chain(every_counted_draw().map(|draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
         .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA")].map(|(draw, define)| (draw, false, Some(vec![define]))))
@@ -3407,21 +3407,49 @@ const COUNT_CHANNELS: [wgpu::Color; 2] = [
 /// when counting: `counted` in common.wgsl.
 const COUNT_WORK_UNIT: f64 = 1024.0;
 
-/// The pass whose shading is counted: the one that draws the world. It
-/// resolves into a target of `HDR_FORMAT` that can be read. It has more
-/// draws than there are channels, so it is counted in rounds, two draws
-/// to a round: each round draws the whole pass, for the depth to be
-/// what it is, with the draws of the other rounds adding nothing.
-fn counted_pass() -> &'static Pass {
-    pass_of(Draw::Terrain)
+/// The passes whose shading is counted: those that draw the world. With
+/// four samples, the one scene pass; in the hybrid scene, its solid pass
+/// and its thin pass, each counted just before it is drawn and their
+/// counts one after the other in the record, so that the buildings,
+/// landmarks, bridges and aircraft are held to their budgets as before.
+/// Each is read from a target of `HDR_FORMAT`: its resolve, or its
+/// colour where it has one sample. Each has more draws than there are
+/// channels, so it is counted in rounds, two draws to a round: each
+/// round draws the whole pass, for the depth to be what it is, with the
+/// draws of the other rounds adding nothing. The build prepares the
+/// counted shaders of every one (`prepare`): a page drawn in the hybrid
+/// scene whose count's shaders were not, from the build of the other
+/// way, waited for its count for good.
+const COUNTED_PASSES: [&str; 3] = ["scene", "scene solid", "scene thin"];
+
+/// The counted passes drawn now, in order.
+fn counted_passes() -> impl Iterator<Item = &'static Pass> {
+    frame_passes().filter(|pass| COUNTED_PASSES.contains(&pass.name))
 }
 
-/// The pass counted in each way of drawing the scene: with four samples,
-/// and the hybrid's solid pass (`drawn_now`). The build prepares the
-/// counted shaders of both (`prepare`): a page drawn in the hybrid scene
-/// whose count's shaders were not, from the build of the other way,
-/// waited for its count for good.
-const COUNTED_PASSES: [&str; 2] = ["scene", "scene solid"];
+/// The slots a pass's counts take in the record: its rounds' channels.
+fn count_slots(pass: &Pass) -> usize {
+    pass.draws.len().div_ceil(COUNT_CHANNELS.len()) * COUNT_CHANNELS.len()
+}
+
+/// Where a draw of `pass` is in the record of counts, if it is counted.
+fn counted_slot(pass: &Pass, draw: Draw) -> Option<usize> {
+    let mut before = 0;
+    for counted in counted_passes() {
+        if counted.name == pass.name {
+            return counted.draws.iter().position(|d| *d == draw).map(|n| before + n);
+        }
+        before += count_slots(counted);
+    }
+    None
+}
+
+/// Every draw that may be counted, whichever scene is drawn: for the
+/// build's shaders (`prepare`).
+#[cfg(feature = "naga")]
+fn every_counted_draw() -> impl Iterator<Item = Draw> {
+    PASSES.iter().filter(|pass| COUNTED_PASSES.contains(&pass.name)).flat_map(|pass| pass.draws.iter().copied())
+}
 
 /// The bytes of a pixel of `HDR_FORMAT`: four 16-bit floats.
 const COUNT_PIXEL_BYTES: u32 = 8;
@@ -5113,9 +5141,9 @@ impl Renderer {
     /// it is for a scene that stands still, not for every frame.
     pub fn count_fragments(&mut self) -> Result<(), String> {
         if self.counting.pipelines.is_none() {
-            let draws = counted_pass().draws;
+            let draws: Vec<Draw> = counted_passes().flat_map(|pass| pass.draws.iter().copied()).collect();
             self.counting.pipelines =
-                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, draws, true, self.paint_cover, self.tuning, None)?);
+                Some(pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &draws, true, self.paint_cover, self.tuning, None)?);
         }
         self.counting.asked = true;
         Ok(())
@@ -6195,7 +6223,7 @@ impl Renderer {
 
         let surface = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let mut count_buffers = None;
+        let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
         for (i, desc) in frame_passes().enumerate() {
             // A clear sky draws no clouds: neither their weather map, nor
@@ -6214,8 +6242,9 @@ impl Renderer {
             ran[i] = true;
             // The count goes just before the pass it counts, after the
             // tables it reads are made; the pass then draws over it.
-            if counted && desc.name == counted_pass().name {
-                count_buffers = Some(self.count(&mut encoder, &surface, view));
+            if counted && COUNTED_PASSES.contains(&desc.name) {
+                let buffers = self.count(&mut encoder, &surface, view, desc);
+                count_buffers.get_or_insert_with(Vec::new).extend(buffers);
             }
             let timestamps = self.timing.as_ref().filter(|_| timed.is_some()).map(|timing| {
                 wgpu::RenderPassTimestampWrites {
@@ -6238,7 +6267,7 @@ impl Renderer {
                 drawn.draw_calls += draw_calls;
                 drawn.triangles += triangles;
                 // A count is of the draws of the counted pass, in order.
-                let channel = desc.draws.iter().position(|d| *d == draw).filter(|_| desc.name == counted_pass().name);
+                let channel = counted_slot(desc, draw);
                 let counted = counts.as_ref().zip(channel).map(|(counts, channel)| (counts[2 * channel], counts[2 * channel + 1]));
                 let cost = self.pipelines.cost(draw);
                 stats.draws.push(DrawStats {
@@ -6445,8 +6474,7 @@ impl Renderer {
     /// every four of its draws, and copies each result into a new
     /// buffer; the buffers are returned to be read once the commands are
     /// submitted. See `Counting`.
-    fn count(&self, encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, view: &View) -> Vec<wgpu::Buffer> {
-        let desc = counted_pass();
+    fn count(&self, encoder: &mut wgpu::CommandEncoder, surface: &wgpu::TextureView, view: &View, desc: &Pass) -> Vec<wgpu::Buffer> {
         let pipelines = self.counting.pipelines.as_ref().expect("built when the count was asked for");
         let (width, height) = self.picture;
         // Resolved, or (the hybrid scene's solid pass) of one sample.
@@ -7336,7 +7364,9 @@ mod tests {
     /// drawing the scene counts the pass that draws the terrain.
     #[test]
     fn each_way_s_counted_pass_is_prepared() {
-        let drawing: Vec<&str> = PASSES.iter().filter(|p| p.when == When::Always && p.draws.contains(&Draw::Terrain)).map(|p| p.name).collect();
+        // Each way's pass that draws the ground, and the hybrid's pass of
+        // what is thin after it.
+        let drawing: Vec<&str> = PASSES.iter().filter(|p| p.when == When::Always && (p.draws.contains(&Draw::Terrain) || p.draws.contains(&Draw::Aircraft))).map(|p| p.name).collect();
         assert_eq!(drawing, COUNTED_PASSES);
     }
 
@@ -7407,12 +7437,19 @@ mod tests {
     /// picture is one that `mean_counts` reads.
     #[test]
     fn the_counted_pass_can_be_counted() {
-        let pass = counted_pass();
-        // Counted in rounds of four draws: `Renderer::count`.
-        assert!(!pass.draws.is_empty());
-        let resolve = TARGETS.iter().find(|desc| Some(&desc.target) == pass.resolve.first().or(pass.colors.first())).expect("a target to read");
-        assert!(resolve.read);
-        assert_eq!(resolve.format, HDR_FORMAT);
+        // The hybrid scene's two, the solid surfaces' and what is thin's.
+        let passes: Vec<&Pass> = counted_passes().collect();
+        assert_eq!(passes.iter().map(|p| p.name).collect::<Vec<_>>(), ["scene solid", "scene thin"]);
+        for pass in passes {
+            // Counted in rounds of four draws: `Renderer::count`.
+            assert!(!pass.draws.is_empty());
+            let resolve = TARGETS.iter().find(|desc| Some(&desc.target) == pass.resolve.first().or(pass.colors.first())).expect("a target to read");
+            assert!(resolve.read, "{}", pass.name);
+            assert_eq!(resolve.format, HDR_FORMAT);
+        }
+        // The thin pass's draws after the solid pass's rounds.
+        let solid = pass_of(Draw::Terrain);
+        assert_eq!(counted_slot(pass_of(Draw::Aircraft), Draw::DepthPrime), Some(count_slots(solid)));
         assert_eq!(texel_bytes(HDR_FORMAT), COUNT_PIXEL_BYTES as u64);
     }
 

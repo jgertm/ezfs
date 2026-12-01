@@ -153,14 +153,14 @@ fn is_zero(n: &u64) -> bool {
 /// The name of the pass that draws the world, with four samples a pixel
 /// (`samples=4`).
 pub const SCENE_PASS: &str = "scene";
-/// In the hybrid scene, the default, the pass that draws the solid
-/// surfaces with one sample a pixel: the one whose shading is counted.
-/// What is thin, drawn with four after it, is not.
-pub const HYBRID_SOLID_PASS: &str = "scene solid";
+/// In the hybrid scene, the default, the passes that draw the world:
+/// the solid surfaces with one sample a pixel, and what is thin with four
+/// over them. Both are counted, into one record.
+pub const HYBRID_SCENE_PASSES: [&str; 2] = ["scene solid", "scene thin"];
 
-/// Whether a pass is the one whose shading is counted: the scene's.
+/// Whether a pass is one whose shading is counted: the scene's.
 pub fn is_counted_scene(pass: &str) -> bool {
-    pass == SCENE_PASS || pass == HYBRID_SOLID_PASS
+    pass == SCENE_PASS || HYBRID_SCENE_PASSES.contains(&pass)
 }
 
 /// What the names of the passes that draw the landmarks' shadow maps
@@ -195,15 +195,15 @@ impl Counts {
         self.cascades().map(|pass| pass.draw_calls).sum()
     }
 
-    /// How many times over the picture was shaded by the scene's pass,
-    /// `SCENE_PASS`, which draws the world and is where surfaces hide
-    /// each other: 1 when every sample was shaded exactly once. None
+    /// How many times over the picture was shaded by the scene's passes
+    /// (`is_counted_scene`), which draw the world and are where surfaces
+    /// hide each other: 1 when every sample was shaded exactly once. None
     /// where it was not measured.
     pub fn overdraw(&self) -> Option<f64> {
-        let scene = self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
+        self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
         self.draws
             .iter()
-            .filter(|draw| draw.pass == scene.name)
+            .filter(|draw| is_counted_scene(&draw.pass))
             .map(|draw| draw.coverage)
             .sum()
     }
@@ -222,8 +222,8 @@ impl Counts {
     /// leave out what the other of their two draws keeps.
     pub fn fragment_operations(&self) -> Option<f64> {
         // Counted only if the scene's pass was.
-        let scene = self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
-        if self.draws.iter().any(|draw| draw.pass == scene.name && draw.coverage.is_none()) {
+        self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
+        if self.draws.iter().any(|draw| is_counted_scene(&draw.pass) && draw.coverage.is_none()) {
             return None;
         }
         Some(

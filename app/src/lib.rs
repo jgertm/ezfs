@@ -1383,7 +1383,10 @@ fn measure(app: &mut App, stats: &render::Stats, counting: bool) {
     let measuring = &mut app.measuring;
     // The count is of the scene's pass, whose draws' coverage is not
     // known otherwise.
-    if stats.draws.iter().any(|draw| perf::is_counted_scene(draw.pass) && draw.coverage.is_some()) {
+    // A draw counted, not one that fills its target, whose coverage is
+    // known without counting (the hybrid's depth prime): `work` is the
+    // count's alone.
+    if stats.draws.iter().any(|draw| perf::is_counted_scene(draw.pass) && draw.work.is_some()) {
         measuring.counted = Some(stats.draws.clone());
     }
     if counting && measuring.counted.is_none() {
