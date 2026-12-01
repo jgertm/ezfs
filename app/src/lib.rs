@@ -1256,11 +1256,22 @@ fn frame(app: &mut App, now: f64) -> bool {
                 );
             }
             // Where the exposure stands, for a test that waits on it to
-            // say why it waited: EV now, the reading's, settled.
+            // say why it waited: EV now, the reading's, settled; and the
+            // picture's log-average luminance and what the eye adapts
+            // to, cd/m², which is more where ISO 2720's floor holds it.
             set_body(
                 &app.window,
                 "data-exposure",
-                Some(&format!("{:.4} read {:.4} at {:.4} frame {}{}", app.exposure.ev100, render::metering::target(reading), reading.ev100, reading.frame, if app.exposure.settled { " settled" } else { "" })),
+                Some(&format!(
+                    "{:.4} read {:.4} at {:.4} frame {}{} picture {:.4} adapting {:.4}",
+                    app.exposure.ev100,
+                    render::metering::target(reading),
+                    reading.ev100,
+                    reading.frame,
+                    if app.exposure.settled { " settled" } else { "" },
+                    reading.picture.exp2(),
+                    render::metering::adapting_luminance(reading)
+                )),
             );
             // A still's clouds are kept as exposed light: at another
             // exposure they are gathered again, from their first ray, so

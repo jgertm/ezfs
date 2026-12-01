@@ -582,3 +582,20 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# How the land's colour sits under the meter in a few of the gallery's
+# scenes: printed, to compare two builds by hand. README, "The land's
+# colour".
+browser_test(
+    name = "land_exposure_test",
+    srcs = ["tests/land_exposure.rs"],
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)

@@ -3729,7 +3729,12 @@ hidden in the code: the module named says the same.
   320 m to 1.28 km) are not yet fitted to a measured distribution.
 - **The land's colour** (The land's colour, above):
   - It is 2004's: the fields, the fires' scars and the cities' edges
-    of that year, and its seasons, not the date's year's.
+    of that year, and its seasons, not the date's year's. 2004's spring
+    was dry: its April hills are khaki (red over green about 1.0, as
+    MODIS saw them on 24 and 26 April 2004), where a wet spring's, as
+    2024's, are green (0.7). A climatology of many years' monthly
+    reflectance (MODIS's MCD43, behind NASA's Earthdata login) would
+    give the usual year.
   - Beyond the Bay Area it is the Blue Marble's 8 km images, points
     9.8 km apart: the colour of a region, not of a valley.
   - Three bands stand for the spectrum: straight between their
