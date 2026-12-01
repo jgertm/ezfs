@@ -54,7 +54,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | brakes, while held | Space | bottom face button |
 | camera | C | top face button |
 | pause | P | start |
-| start on runway | 1 | select |
+| start afresh on runway | 1 | select |
 | start on final | 2 | left face button |
 | gear up, down | U | d-pad ← |
 | airbrake out, in | V | d-pad → |
@@ -2026,16 +2026,65 @@ the browser what changed:
 | the airport's runways (`kpao.runways.json`) | page reloads and the flight starts afresh on the runway |
 | the server itself, or a tar of tiles it serves from | the server starts itself again as the new program (`watch_builds`); ibazel keeps its process otherwise, and one left from before such a change served the new site with the old code |
 
-The flight is carried across a reload in the tab's session storage, and
-every reload saves it again, so a tab left open carries one flight
-through any number of builds. A snapshot names the airport it was flown
-at, the whole record of its runways, and is restored only at the same
-airport (`session::snapshot`): a flight standing where a runway used to
-be is not carried onto a build that has moved it. Before this, a tab
-open since the runway came from OurAirports went on starting the 172 on
-the grass 30 m beside the FAA's runway 31. 1 starts on the runway in
-any case; `//app:start_test` opens the dev server's page as a pilot does
-and holds the start to the centreline.
+A reload of this kind resumes the flight as any reload of the page does
+("A reload resumes the flight", below). A snapshot
+names the airport it was flown at, the whole record of its runways, and
+is restored only at the same airport (`session::snapshot`): a flight
+standing where a runway used to be is not carried onto a build that has
+moved it. Before this, a tab open since the runway came from
+OurAirports went on starting the 172 on the grass 30 m beside the FAA's
+runway 31. 1 starts afresh on the runway in any case;
+`//app:start_test` opens the dev server's page as a pilot does and holds
+the start to the centreline.
+
+#### A reload resumes the flight
+
+Any reload of the page, the browser's own (F5, Cmd-R) or the page's
+when its build has been replaced, fetches the page's files afresh and
+resumes the flight where it was: its place, attitude and speeds, the
+whole of the aircraft's state (engine, propeller, flaps, gear, trims,
+the airflow over each strip, crashed or not), the controls' settings,
+the parking brake, the loading, the camera, paused or not, the weather
+and the time the flight has reached, the aircraft, airport and runway.
+The page keeps a snapshot of it in the tab's session storage
+(`app/src/resume.rs`), written about once a second and when the tab is
+hidden or left (`pagehide`, `visibilitychange`), so a tab that crashes
+loses a second at most, and reads it as it starts, holding the flight
+with the loading screen up until the ground under it, and where it will
+be in ten seconds, has come; below 300 m the flight then waits for the
+finest ground under it, as any flight does. The snapshot is the tab's:
+local storage would be shared by every tab of the site, which would
+overwrite each other's, and would outlive the tab, resuming a week-old
+flight by surprise. Its format is versioned and its later fields have
+defaults, so a snapshot of an older build resumes in a newer one;
+`//session:snapshot_test` resumes one mid-air, in a turn with the flaps
+and gear moving, and holds the next four seconds to the same flight
+unreloaded, to the bit.
+
+It resumes only the flight it was taken of (`session::snapshot`):
+- the same settings that define a flight (`DEFINING` in
+  `app/src/start.rs`: where and how it starts, the aircraft, the date,
+  time and weather). An address typed with another airport, aircraft,
+  time or weather is a new start with what it says; one that differs
+  only in how the page draws or what it measures (`telemetry`,
+  `samples=`, `shadows=off`) resumes.
+- the same aircraft, with as many strips and wheels in its data: the
+  state holds a value for each.
+- the same airport record.
+
+A snapshot that is of another flight, or cannot be read, is dropped and
+the page starts as it would without one, saying nothing. A browser does
+not tell a page a hard reload (Shift-reload) from a reload
+(`PerformanceNavigationTiming.type` is `reload` for both), so a reload
+always resumes: 1, or the airport and aircraft menus, start afresh, and
+write the new start at once, so a reload right after resumes that. A
+page whose frames are asked for one by one (`driven`: the gallery's
+clips, `/bench`, the Mac's timings) or kept still (`still`: the
+gallery's stills) neither writes nor reads a snapshot.
+`//app:resume_test` flies off by the keyboard, reloads with the
+browser's own reload, and finds the flight where it was, with the
+flaps, the cockpit's view and the wind changed in the menu, in the same
+build and in another; and an address with another airport starts there.
 
 ### One build at a time
 

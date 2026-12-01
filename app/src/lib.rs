@@ -21,6 +21,7 @@ mod credits;
 mod menus;
 #[cfg(feature = "hot_reload")]
 mod reload;
+mod resume;
 mod scene;
 mod start;
 mod terrain_view;
@@ -142,6 +143,10 @@ struct App {
     /// Every frame the panel's rate has counted since the page began:
     /// what the telemetry's records add up to (`beacon::expose`).
     counted: u64,
+    /// Whether the flight is kept across a reload of the page, and when
+    /// it was last written (`resume`).
+    keeps_flight: bool,
+    kept_at: f64,
     /// Whether the page has been told that the picture is complete.
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
@@ -1584,6 +1589,7 @@ fn animate(app: Shared) {
                 sender.tally.call(drawn, app.rendered, app.drawing.len());
             }
             beacon::tick(app, now);
+            resume::tick(app, now);
             if let Some(callback) = next.borrow().as_ref() {
                 request(&window, callback);
             }
@@ -1752,6 +1758,8 @@ fn obey(app: &mut App, command: Command) {
     app.flight = flight;
     if matches!(command, Command::StartOnRunway | Command::StartInAir) {
         repicture(app);
+        // A reload now resumes the new start, not the flight before.
+        resume::save(app);
     }
 }
 
@@ -1923,6 +1931,7 @@ fn fly_from(app: &mut App, code: String, airport: airport::Airport, end: String)
         drop(cache);
         app.flight = Flight { paused: app.flight.paused, ..flight };
         remember(&app.window, &["airport", "runway", "lat", "lon", "agl", "heading", "pitch"], &[("airport", &app.code), ("runway", &app.runway)]);
+        resume::save(app);
         repicture(app);
         show_menu(app, None);
     });
@@ -2111,6 +2120,7 @@ async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
         ..flight
     };
     remember(&app.window, &["aircraft"], &[("aircraft", id)]);
+    resume::save(app);
     repicture(app);
     show_menu(app, None);
     Ok(())
@@ -2185,7 +2195,8 @@ fn on_change(app: &Shared, paths: Vec<String>) {
     let changed = move |suffix: &str| paths.iter().any(|p| p.ends_with(suffix));
     if changed(".wasm") || changed(".js") || changed(".html") || changed(".runways.json") || changed("assets/airports/airports.json") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
         let app = app.borrow();
-        reload::reload_page(&app.flight, &app.airport);
+        resume::save(&app);
+        reload::reload();
         return;
     }
     let app = app.clone();
@@ -2449,15 +2460,27 @@ async fn run() -> Result<(), JsValue> {
 
     let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
     let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
-    #[cfg(feature = "hot_reload")]
-    let restored = reload::take_snapshot(&airport);
-    #[cfg(not(feature = "hot_reload"))]
-    let restored = None;
+    // The flight a reload left, if it is of this page's flight.
+    let restored = resume::kept(&start).then(|| resume::take(&window, &entries[entry].id, &base, &airport)).flatten();
 
     // The ground under the runway has to be there before an aircraft can
-    // be stood on it.
-    let (lat, lon) = start::place(&start, &site);
-    tiles::load_at(&terrain, lat, lon).await?;
+    // be stood on it; under a resumed flight, and where it will be in
+    // ten seconds, before it flies on. Meanwhile the loading screen
+    // shows, as for any start, and nothing moves.
+    match &restored {
+        None => {
+            let (lat, lon) = start::place(&start, &site);
+            tiles::load_at(&terrain, lat, lon).await?;
+        }
+        Some(flight) => {
+            let [here, ahead] = [flight.state.pos, flight.state.pos + flight.state.vel * 10.0].map(sim::geodesy::from_ecef);
+            futures_util::future::try_join(
+                tiles::load_at(&terrain, here.lat.to_degrees(), here.lon.to_degrees()),
+                tiles::load_at(&terrain, ahead.lat.to_degrees(), ahead.lon.to_degrees()),
+            )
+            .await?;
+        }
+    }
     mark(&window, "ground");
     let flight = restored.unwrap_or_else(|| {
         with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
@@ -2529,6 +2552,8 @@ async fn run() -> Result<(), JsValue> {
         counts_drawn: false,
         frames: hud::FrameCounter::default(),
         counted: 0,
+        keeps_flight: resume::kept(&start),
+        kept_at: 0.0,
         settled: false,
         completed: false,
         terrain_completed: false,
@@ -2597,6 +2622,11 @@ async fn run() -> Result<(), JsValue> {
             let atmosphere = render_atmosphere(&a.atmosphere, &a.flight.weather);
             a.renderer.set_atmosphere(&atmosphere);
         }
+        // And at the time it had reached, not the address's.
+        if a.flight.utc != utc {
+            let stars = render_stars(&a.stars, a.flight.utc);
+            a.renderer.set_stars(&stars);
+        }
     }
     {
         let shared = Rc::downgrade(&app);
@@ -2606,19 +2636,21 @@ async fn run() -> Result<(), JsValue> {
     }
     watch_keyboard(&app);
     watch_menu(&app);
+    if app.borrow().keeps_flight {
+        resume::listen(&app);
+    }
     if app.borrow().telemetry.is_some() {
         beacon::expose(&app);
     }
     watch_credits(&app);
-    // A page of a build since replaced reloads; with hot reload, its
-    // flight carried across.
-    #[cfg(feature = "hot_reload")]
+    // A page of a build since replaced reloads, its flight written
+    // first: the page of the new build resumes it.
     assets::on_stale({
         let app = Rc::downgrade(&app);
         move || {
             if let Some(app) = app.upgrade() {
                 if let Ok(app) = app.try_borrow() {
-                    return reload::reload_page(&app.flight, &app.airport);
+                    resume::save(&app);
                 }
             }
             if let Some(window) = web_sys::window() {

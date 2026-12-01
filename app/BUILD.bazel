@@ -520,3 +520,25 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# A reload of the page resumes the flight: the browser's own reload, in
+# the air with the flaps out, the cockpit's view and other weather; an
+# address with another airport starts afresh there; and a reload into
+# another build of the site resumes it too.
+browser_test(
+    name = "resume_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/resume.rs",
+    ],
+    apart = 2,
+    crate_root = "tests/resume.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)

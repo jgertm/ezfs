@@ -1,16 +1,17 @@
 //! A flight carried across a reload of the page (`session::snapshot`):
-//! restored at the airport it was flown at, and at no other, so that a
-//! flight standing where a runway used to be is not carried onto a build
-//! that has moved the runway.
+//! resumed exactly, flying on as it would have; resumed from a snapshot
+//! of an older build, with fewer fields; and not resumed where the page
+//! would start another flight: other settings, another aircraft or one
+//! of another shape, or an airport whose runway has moved.
 
 use session::airport::{Airport, End, Runway};
 use session::flight::Flight;
-use session::snapshot::{restore, save};
+use session::snapshot::{Page, Refused, restore, save, settings};
 use sim::{Aircraft, Earth};
 
-fn aircraft() -> Aircraft {
-    let path = "assets/aircraft/c172sp/flight.json";
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+fn aircraft(id: &str) -> Aircraft {
+    let path = format!("assets/aircraft/{id}/flight.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
@@ -34,30 +35,131 @@ fn ourairports() -> Airport {
     }
 }
 
-fn started_at(airport: &Airport) -> Flight {
-    Flight::on_runway(&aircraft(), &Earth::SMOOTH, &airport.site("31").expect("runway 31"))
+/// The page's keys that define a flight, as `app/src/start.rs` has them
+/// (`DEFINING`), for these tests: a few of them.
+const DEFINING: &[&str] = &["airport", "aircraft", "date", "time", "wind"];
+
+fn page<'a>(airport: &'a Airport, ac: &Aircraft, settings: &'a str, id: &'a str) -> Page<'a> {
+    Page { settings, aircraft: id, strips: ac.strips.len(), contacts: ac.contacts.len(), airport }
+}
+
+fn started_at(ac: &Aircraft, airport: &Airport) -> Flight {
+    Flight::on_runway(ac, &Earth::SMOOTH, &airport.site("31").expect("runway 31"))
+}
+
+/// A flight as JSON: two flights the same to the bit write the same.
+fn exact(flight: &Flight) -> String {
+    serde_json::to_string(flight).expect("a flight writes")
+}
+
+/// Flies `frames` frames of `dt`, the keys `held` down.
+fn fly(ac: &Aircraft, flight: Flight, frames: usize, dt: f64, held: &[&str]) -> Flight {
+    let keys: input::Keys = held.iter().map(|k| k.to_string()).collect();
+    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+    (0..frames).fold(flight, |flight, _| session::flight::tick(ac, &Earth::SMOOTH, &flight, &inputs, dt))
+}
+
+/// In the air in a turn, the flaps and the gear on their way down, and
+/// resumed from a snapshot: the next seconds are the same to the bit as
+/// those flown without one. The step is deterministic and the snapshot's
+/// numbers read back exactly, the time left over between steps among
+/// them.
+#[test]
+fn a_flight_resumed_flies_on_as_it_would_have() {
+    let ac = aircraft("pc21");
+    let airport = faa();
+    let site = airport.site("31").expect("runway 31");
+    let mut flight = Flight::in_air(&ac, &Earth::SMOOTH, &site);
+    // The flaps' lever to full, and the gear's to down from up.
+    flight.state.gear = 1.0;
+    flight.controls.gear = 0.0;
+    flight.controls.flaps = 1.0;
+    flight.controls.throttle = 0.6;
+    // Frames of an uneven length, as a browser gives them.
+    let dt = 1.0 / 59.7;
+    let flight = fly(&ac, flight, 90, dt, &["KeyA"]);
+    assert!(flight.state.flap > 0.05 && flight.state.flap < 0.95, "the flaps are not on their way: {}", flight.state.flap);
+    assert!(flight.state.gear > 0.05 && flight.state.gear < 0.95, "the gear is not on its way: {}", flight.state.gear);
+    assert!(flight.leftover > 0.0, "nothing left over between steps to carry");
+    let on = page(&airport, &ac, "aircraft=pc21", "pc21");
+    let json = save(&flight, &on).expect("saved");
+    let resumed = restore(&json, &on).expect("resumed");
+    assert_eq!(exact(&resumed), exact(&flight));
+    let flown = fly(&ac, flight, 240, dt, &["KeyA", "KeyR"]);
+    let carried = fly(&ac, resumed, 240, dt, &["KeyA", "KeyR"]);
+    assert_eq!(exact(&carried), exact(&flown));
+    assert!(!flown.state.crashed && flown.state.vel.length() > 30.0, "{flown:?}");
 }
 
 #[test]
 fn a_flight_is_carried_across_a_reload_at_the_same_airport() {
-    let flight = started_at(&faa());
-    let restored = restore(&save(&flight, &faa()).expect("saved"), &faa()).expect("restored");
+    let ac = aircraft("c172sp");
+    let flight = started_at(&ac, &faa());
+    let airport = faa();
+    let on = page(&airport, &ac, "", "c172sp");
+    let restored = restore(&save(&flight, &on).expect("saved"), &on).expect("restored");
     assert_eq!(restored.state.pos, flight.state.pos);
     assert!(restored.parking_brake);
 }
 
 #[test]
 fn a_flight_started_at_a_runway_since_moved_is_not() {
-    let old = started_at(&ourairports());
-    let new = started_at(&faa());
+    let ac = aircraft("c172sp");
+    let old = started_at(&ac, &ourairports());
+    let new = started_at(&ac, &faa());
     // The two starts are as far apart as the user's screenshot showed.
     let apart = (old.state.pos - new.state.pos).length();
     assert!((30.0..50.0).contains(&apart), "{apart} m apart");
-    assert!(restore(&save(&old, &ourairports()).expect("saved"), &faa()).is_none());
+    let (before, now) = (ourairports(), faa());
+    let saved = save(&old, &page(&before, &ac, "", "c172sp")).expect("saved");
+    assert_eq!(restore(&saved, &page(&now, &ac, "", "c172sp")).err(), Some(Refused::Airport));
 }
 
+/// A reload with the same flight's settings resumes it, whatever else the
+/// address says; an address with another airport, aircraft, time or
+/// weather is another flight.
 #[test]
-fn a_snapshot_without_its_airport_is_not() {
-    let bare = serde_json::to_string(&started_at(&faa())).expect("a flight");
-    assert!(restore(&bare, &faa()).is_none());
+fn another_flight_is_not_resumed() {
+    let (c172, pc21) = (aircraft("c172sp"), aircraft("pc21"));
+    let airport = faa();
+    let query = settings("?airport=KPAO&telemetry&date=2026-04-20&time=17:30&samples=4", DEFINING);
+    assert_eq!(query, "airport=KPAO&date=2026-04-20&time=17:30");
+    assert_eq!(settings("?time=17:30&opt&airport=KPAO&date=2026-04-20", DEFINING), query, "the order the address has them in");
+    let flight = started_at(&c172, &airport);
+    let saved = save(&flight, &page(&airport, &c172, &query, "c172sp")).expect("saved");
+    assert!(restore(&saved, &page(&airport, &c172, &query, "c172sp")).is_ok());
+    let later = settings("?airport=KPAO&date=2026-04-20&time=18:30", DEFINING);
+    assert_eq!(restore(&saved, &page(&airport, &c172, &later, "c172sp")).err(), Some(Refused::Settings));
+    assert_eq!(restore(&saved, &page(&airport, &c172, &query, "pc21")).err(), Some(Refused::Aircraft));
+    // The same aircraft's data with another number of strips.
+    let reshaped = Page { strips: c172.strips.len() + 1, ..page(&airport, &c172, &query, "c172sp") };
+    assert_eq!(restore(&saved, &reshaped).err(), Some(Refused::Shape));
+    let _ = pc21;
+}
+
+/// A snapshot of a build before some fields were added, to the flight
+/// and to the aircraft's state, resumes, with their defaults; one of
+/// another format, or not a snapshot at all, is dropped.
+#[test]
+fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
+    let ac = aircraft("c172sp");
+    let airport = faa();
+    let on = page(&airport, &ac, "", "c172sp");
+    let flight = started_at(&ac, &airport);
+    let mut older: serde_json::Value = serde_json::from_str(&save(&flight, &on).expect("saved")).unwrap();
+    for field in ["lights", "parking_brake", "loads", "turn", "carried"] {
+        older["flight"].as_object_mut().unwrap().remove(field).expect(field);
+    }
+    for field in ["aileron", "rudder", "gear", "airbrake", "core", "blade_pitch"] {
+        older["flight"]["state"].as_object_mut().unwrap().remove(field).expect(field);
+    }
+    let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes");
+    assert_eq!(resumed.state.pos, flight.state.pos);
+    assert!(!resumed.parking_brake && resumed.lights.exterior, "the fields' defaults");
+    // Format 7: the airport and the flight, nothing else.
+    let seven = serde_json::json!({"airport": older["airport"], "flight": older["flight"]}).to_string();
+    assert_eq!(restore(&seven, &on).err(), Some(Refused::Format));
+    older["format"] = 9.into();
+    assert_eq!(restore(&older.to_string(), &on).err(), Some(Refused::Format));
+    assert_eq!(restore("not a snapshot", &on).err(), Some(Refused::Unreadable));
 }

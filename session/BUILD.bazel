@@ -65,19 +65,22 @@ rust_test(
     ],
 )
 
-# A flight carried across a reload of the page, at the airport it was
-# flown at and at no other.
+# A flight carried across a reload of the page: resumed to the bit,
+# from an older build's snapshot too, and not where the page would start
+# another flight.
 rust_test(
     name = "snapshot_test",
     size = "small",
     srcs = ["tests/snapshot.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
         "//assets/airports:kpao_runways",
     ],
     edition = "2024",
     deps = [
         ":session",
+        "//input",
         "//sim",
         "@crates//:serde_json",
     ],

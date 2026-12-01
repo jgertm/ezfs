@@ -130,10 +130,14 @@ fn about_palo_alto(_lat: f64, _lon: f64) -> f64 {
 
 /// A flight started at the start of runway 31 of `airport`, by this
 /// build's rule.
-fn started_at(airport: &Airport) -> Flight {
+fn c172() -> Aircraft {
     let path = "assets/aircraft/c172sp/flight.json";
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    let ac = Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
+    Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn started_at(airport: &Airport) -> Flight {
+    let ac = c172();
     let earth = Earth { ground: &about_palo_alto, sea_level: &about_palo_alto, ..Earth::SMOOTH };
     Flight::on_runway(&ac, &earth, &airport.site("31").expect("runway 31"))
 }
@@ -151,11 +155,14 @@ fn ourairports() -> Airport {
     }
 }
 
-/// Puts `json` in the tab's session storage under `key`, and reloads the
-/// page at its bare address, as the dev server's reload does.
+/// Reloads the page at its bare address, as the dev server's reload
+/// does, with `json` in the tab's session storage under `key`: put
+/// there as the page goes, after the page has written its own flight
+/// there (`resume`), its listener being the later.
 fn reload_with(chrome: &mut Chrome, key: &str, json: &str) -> io::Result<()> {
     chrome.evaluate(&format!(
-        "window.before_reload = true; history.replaceState(null, '', '/'); sessionStorage.setItem({key:?}, {json:?}); \
+        "window.before_reload = true; history.replaceState(null, '', '/'); \
+         addEventListener('pagehide', () => sessionStorage.setItem({key:?}, {json:?})); \
          setTimeout(() => location.reload(), 0); true"
     ))?;
     // The old page says it is complete until the new one replaces it; and
@@ -219,7 +226,11 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     let old = started_at(&ourairports());
     reload_with(chrome, "flightsim.flight.v6", &serde_json::to_string(&old)?)?;
     assert_at_the_start(chrome, "reloaded with a snapshot of the old start")?;
-    let saved = session::snapshot::save(&old, &ourairports()).expect("a snapshot");
+    // A snapshot of the page at its bare address, as the reload has it,
+    // of the same aircraft: of the same flight but for the runway.
+    let (ac, before) = (c172(), ourairports());
+    let page = session::snapshot::Page { settings: "", aircraft: "c172sp", strips: ac.strips.len(), contacts: ac.contacts.len(), airport: &before };
+    let saved = session::snapshot::save(&old, &page).expect("a snapshot");
     reload_with(chrome, session::snapshot::KEY, &saved)?;
     assert_at_the_start(chrome, "reloaded with a snapshot at the old runway")?;
 

@@ -248,7 +248,7 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         action: Action::Do(Command::StartOnRunway),
-        what: "start on runway",
+        what: "start afresh on runway",
         keys: keys(&["Digit1", "Backspace"], &[]),
         keys_label: "1",
         pad: Some(PadInput::Button(8)),

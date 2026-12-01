@@ -230,6 +230,16 @@ pub const RUNWAY: &str = "31";
 /// runways the page has in a file of their own (`assets::AIRPORT`).
 pub const HOME: &str = "KPAO";
 
+/// The settings that define a flight: where and how it starts, what
+/// flies, when and in what weather. A reload whose address has the same
+/// ones resumes the flight (`resume`, `session::snapshot`); the others
+/// (how it is drawn, what is measured, telemetry) can change across a
+/// reload without starting it afresh.
+pub const DEFINING: &[&str] = &[
+    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
+    "wind", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "lights",
+];
+
 /// Where a flight starts: the airport, by its location indicator, its
 /// record, and the end of the runway taken off from, laid out.
 #[derive(Clone, Debug)]
