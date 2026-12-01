@@ -3189,8 +3189,9 @@ Within 5% in luminance and 0.002 in u'v'.
   number (0.2) is an estimate. The cockpit's drone and broadband are sized by two
   fitted transfers, not by a model of the structure, the canopy's
   panels or the slipstream striking the windscreen; its drone has its
-  fundamental and little of its harmonics, because the cowling's patch
-  is a metre from the tip path. The 172S takes the PC-21's transfers
+  fundamental and its harmonics falling 17 dB each where a cabin's fall
+  3 to 4: no model of the slipstream on the windscreen or of the
+  structure's response is had. The 172S takes the PC-21's transfers
   for want of published levels for its cabin. The steady loading's
   radial distribution is an estimate, and its point forces put more of
   it near the tip's path than a blade does: on the Commander's fuselage
@@ -4727,10 +4728,10 @@ turned into samples, with a stated full scale and a limiter.
   1965), correlated over patches the boundary layer's thickness across,
   heard with its own spectrum, flat to a kilohertz as a turboprop's
   cabin's broadband is (Wilby and Wilby, Fig. 14), times
-  `wall_transfer`. The drone: the blades' near field on the top of the
-  cowling just behind the disc (Formulation 1A there, raised by the
-  cowling's scattering), carried in by the structure, times
-  `structure_transfer`. The two are fitted (`//sound:
+  `wall_transfer`. The drone: the blades' near field on the cowling's
+  front just behind the spinner, the skin nearest the tips' path
+  (Formulation 1A there, raised by the cowling's scattering), carried
+  in by the structure, times `structure_transfer`. The two are fitted (`//sound:
   synth_test`, `the_cockpit_against_published_levels`) to the
   blade-passing tone standing 25 dB over the rest of its third octave,
   as in a turboprop's cabin (Wilby and Wilby, Fig. 14), and to 90.5
@@ -4738,7 +4739,22 @@ turned into samples, with a stated full scale and a limiter.
   turboprops (Gasaway, 1976, DTIC ADA023407, from its abstract; the
   report itself could not be had). The survey's take-off level, 99.7
   dB(A), is the check: the model gives 95.2 in the climb at full power.
-  The fitted transfer is 0.725 of the pressure on the cowling's skin.
+  The fitted transfer is 0.0126 (-38 dB) of the pressure on the
+  cowling's skin. The drone's harmonics fall about 17 dB each (0, -16,
+  -34, -52 dB in low cruise), where a turboprop's cabin's fall 3 to 4
+  dB each (Wilby and Wilby, Fig. 14): no cited model at hand gives the
+  cockpit its ladder. Further aft the blades' rotating near field is cut
+  off (it falls some 50 dB a harmonic on the windscreen); the tip
+  vortices passing over the canopy (a vortex row and its image in
+  potential flow, Kutta–Joukowski's circulation, momentum theory's
+  slipstream) give harmonics falling as exp(-2 pi m h / lambda), 21 to
+  26 dB each at the 0.2 to 0.3 m the PC-21's canopy is estimated to lie
+  inside the slipstream's edge, and through the mass law some 30 dB more
+  than the published levels: exponentially sensitive to an estimated
+  height, and the mass law is not the coupling of a convected
+  hydrodynamic field. Outside, the cowling's front radiates as a compact
+  dipole (an estimate): 77 dB at the blade-passing frequency behind the
+  aircraft in a climb, still under the broadband there.
   Outside, the same patch radiates as a compact dipole (an estimate),
   which the chase camera barely hears.
 - **The exhaust** (`sound/src/exhaust.rs`). A turbine's: its core

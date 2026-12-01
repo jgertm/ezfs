@@ -646,7 +646,9 @@ fn the_drone_behind_the_disc() {
     let behind = [-12.8, 0.0, -4.1];
     let (low, high) = (harmonic_db(0.04, 0.0, behind, 1, true), harmonic_db(0.14, 0.0, behind, 1, true));
     println!("behind, 2 and 8 degrees of attack: {low:.1} and {high:.1} dB");
-    assert!(high > low + 3.0);
+    // The cowling's front, radiating its near field outside (`voices`),
+    // adds a steady part there that the attitude does not change.
+    assert!(high > low + 2.0);
 }
 
 /// A propeller turning the other way in the mirror image of the flow,
@@ -757,6 +759,10 @@ fn the_cockpit_against_published_levels() {
         heard.cabin.transfer * s2.sqrt(),
         heard.cabin.wall * w2.sqrt()
     );
+    // The ladder: the structure's harmonics in the cockpit, against the
+    // first's.
+    let ladder: Vec<String> = v.structure.iter().take(6).map(|t| format!("{:+.0}", 20.0 * (t.amplitude() / v.structure[0].amplitude()).log10())).collect();
+    println!("low cruise: the drone's harmonics 1 to 6 against the first, dB: {}", ladder.join(" "));
     let climb = flightlab::trim::Problem::at_throttle(300.0, 65.0, 1.0);
     let (takeoff, tone_takeoff, _) = cockpit(&ac, &heard, climb);
     println!("take-off climb: {takeoff:.1} dB(A), the tone {tone_takeoff:+.1} dB; the survey's 99.7");
@@ -837,3 +843,4 @@ fn the_172s_take_off_level() {
     println!("the 172S's take-off level by the model: {with:.1} dB(A), {without:.1} without its exhaust; certificated 78.2");
     assert!((with - 78.2).abs() < 6.0, "{with:.1} dB(A)");
 }
+

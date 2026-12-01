@@ -553,10 +553,12 @@ fn steady_loading(p: &Propeller, s: &Inputs, g: &Geometry, c: f64, forces: &[cra
 }
 
 /// Where the forward fuselage's skin feels the blades' near field: on top
-/// of the cowling, this far behind the disc in tip radii, at the
-/// cowling's radius (`Propeller::nacelle`). An estimate of the patch that
-/// matters.
-pub const COWL: f64 = 0.4;
+/// of the cowling's front just behind the spinner, this far behind the
+/// disc in tip radii, at the cowling's radius (`Propeller::nacelle`): the
+/// skin nearest the tips' path. Further aft the blades' rotating field
+/// is cut off and falls some 50 dB a harmonic. An estimate of the patch
+/// that matters.
+pub const COWL: f64 = 0.1;
 
 /// The steady loading's harmonics at the patch of cowling `COWL` names,
 /// Pa, by Formulation 1A, as complex amplitudes in `near`'s frame.
