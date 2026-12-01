@@ -356,6 +356,14 @@ rust_binary(
 )
 
 rust_binary(
+    name = "surveyor_grounded",
+    srcs = ["src/grounded.rs"],
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = ["//geodesy", "//landmark/format", "//landmark:ground", "@crates//:clap", "@crates//:serde_json"],
+)
+
+rust_binary(
     name = "surveyor_dome",
     srcs = ["src/dome.rs"],
     edition = "2024",

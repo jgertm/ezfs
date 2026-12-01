@@ -3340,6 +3340,22 @@ hidden in the code: the module named says the same.
   masonry by the architectural footlights. Individual fixture positions,
   output and the russet finish on the paired outer shafts are unresolved.
 
+- **Pillar Point.** From the Half Moon Bay harbour approach the white dome
+  stands on the bluff west of the breakwaters. Its approximate position is
+  the named cape rounded to a 0.002-degree grid, on the regional 3DEP
+  terrain. The pinned NOAA point-cloud tiles stop short of the headland.
+  The public coastal review describes a 62 ft shell and an overall
+  height of about 109 ft. The shell above its mounting ring is estimated
+  at seven eighths of its diameter from a harbour photograph. The pedestal
+  fills the remaining height. White follows the Coast Pilot, with an estimated matte
+  finish. Smaller structures and lights use the regional scenery. The terrain
+  resolves the harbour mouth and outer arms, and only parts of the inner arms.
+  It draws a rounded grass slope along the water where the photograph shows
+  an exposed cliff, and grass across the stone breakwaters.
+  [Harbour photograph](https://www.shltrip.com/Devil_Slide_To_Half_Moon_Bay.html).
+  [Coast Pilot 7, chapter 6, paragraph 285](https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15).
+  [Coastal Commission visual review, page 7](https://documents.coastal.ca.gov/reports/2008/5/F19a-5-2008.pdf#page=7).
+
 - **Mount Tamalpais.** The pinned lidar surveys stop short of West Peak.
   Its skyline uses the centre and diameter of the mapped dome on the
   regional terrain. The shell uses the height-to-diameter

@@ -186,6 +186,7 @@ landmark_index(
         ":marin_civic",
         ":ferry",
         ":umunhum",
+        ":pillar_point",
         ":west_peak",
         ":coit",
         ":palace",
@@ -568,6 +569,32 @@ rust_test(
     data = [":landmarks", ":alcatraz.lights.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam"],
+)
+
+# The named cape (USGS GNIS 234467), rounded to a 0.002-degree grid
+# for the harbour skyline. The elevation comes from the WGS 84 terrain.
+genrule(
+    name = "pillar_point_exterior",
+    srcs = ["pillar_point.json", "//assets/terrain:peninsula_coast_ground"],
+    outs = ["pillar_point.survey.json"],
+    tools = ["//surveyor:surveyor_grounded"],
+    cmd = "$(location //surveyor:surveyor_grounded) --exterior $(location pillar_point.json) --latitude 37.498 --longitude=-122.498 --block $(location //assets/terrain:peninsula_coast_ground) --leaf-level 13 --out $@",
+)
+
+radome(
+    name = "pillar_point",
+    survey = ":pillar_point_exterior",
+    tolerances = ["0.4", "1.5", "5"],
+    tags = ["cpu:8"],
+)
+
+rust_test(
+    name = "pillar_point_test",
+    size = "small",
+    srcs = ["pillar_point_test.rs"],
+    data = [":landmarks"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format"],
 )
 
 osm_extract(name = "west_peak_map")

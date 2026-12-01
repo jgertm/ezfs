@@ -94,6 +94,13 @@ terrain_tiles(
     visibility = ["//visibility:public"],
 )
 
+# Landmarks on this stretch of coast need only this block's bare ground.
+filegroup(
+    name = "peninsula_coast_ground",
+    srcs = [":bay_area_ground_8_81_181"],
+    visibility = ["//assets/landmarks:__pkg__"],
+)
+
 # The index as built, every page of it read from the files: what the
 # tests below look tiles up in.
 rust_library(

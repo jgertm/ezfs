@@ -7,8 +7,8 @@
   },
   "width": 3024,
   "height": 1724,
-  "triangles": 1143350,
-  "draw_calls": 347,
+  "triangles": 1143370,
+  "draw_calls": 348,
   "memory_mib": 984,
   "bytes_written": 970210024,
   "overdraw": 1.277,
@@ -98,8 +98,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 69,
-      "triangles": 607934,
+      "draw_calls": 70,
+      "triangles": 607954,
       "pixels": 5213376,
       "samples": 4,
       "bytes_written": 500484096
@@ -490,7 +490,7 @@
       "texture_reads": 14,
       "coverage": 0.006,
       "work": 2184.0,
-      "triangles": 36786
+      "triangles": 36806
     },
     {
       "name": "bridges",

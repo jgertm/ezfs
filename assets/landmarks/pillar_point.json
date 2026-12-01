@@ -1,0 +1,15 @@
+{
+  "name": "Pillar Point dome",
+  "dimensions": {
+    "diameter": 18.8976,
+    "shell_height": 16.5354,
+    "pedestal_height": 16.6878
+  },
+  "osm_ways": [],
+  "osm_relations": [],
+  "attribution": [
+    "California Coastal Commission CD-013-08, p. 7: exterior diameter 62 ft and overall height about 109 ft. https://documents.coastal.ca.gov/reports/2008/5/F19a-5-2008.pdf#page=7",
+    "US Coast Pilot 7, chapter 6, paragraph 285: conspicuous white landmark on the harbour approach. https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15",
+    "Approximate scenic position at the named cape, USGS GNIS 234467, rounded to a 0.002-degree grid. Base sampled from the regional terrain. The spherical shell is assumed to extend about seven eighths of its diameter above its mounting ring from the harbour photograph (https://www.shltrip.com/Devil_Slide_To_Half_Moon_Bay.html); the pedestal fills the remaining published height."
+  ]
+}

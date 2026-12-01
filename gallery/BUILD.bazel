@@ -1860,6 +1860,18 @@ name = "golden-gate-marine",
             time = "19:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "pillar-point-harbour",
+            title = "Pillar Point from the harbour approach",
+            about = "The white dome above the bluff, with the harbour and its breakwaters below.",
+            lat = 37.493,
+            lon = -122.482,
+            agl = 125,
+            heading = 296,
+            pitch = -7,
+            time = "19:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
