@@ -11,8 +11,8 @@
   "draw_calls": 207,
   "memory_mib": 325,
   "bytes_written": 216689160,
-  "overdraw": 1.433,
-  "fragment_operations": 3754959667,
+  "overdraw": 1.479,
+  "fragment_operations": 3863994163,
   "shadow_triangles": 111624,
   "shadow_draw_calls": 11,
   "passes": [
@@ -315,8 +315,8 @@
       "pass": "scene solid",
       "operations": 2842,
       "texture_reads": 15,
-      "coverage": 0.293,
-      "work": 2779.0,
+      "coverage": 0.339,
+      "work": 2751.0,
       "triangles": 149518
     },
     {
@@ -325,7 +325,7 @@
       "operations": 1769,
       "texture_reads": 23,
       "coverage": 0.0,
-      "work": 4677.0,
+      "work": 4664.0,
       "triangles": 8944
     },
     {
@@ -334,7 +334,7 @@
       "operations": 4198,
       "texture_reads": 27,
       "coverage": 0.003,
-      "work": 3566.0,
+      "work": 3558.0,
       "triangles": 12610
     },
     {
@@ -387,7 +387,7 @@
       "operations": 2349,
       "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2162.0,
+      "work": 2161.0,
       "triangles": 11632
     },
     {
@@ -396,7 +396,7 @@
       "operations": 2363,
       "texture_reads": 14,
       "coverage": 0.002,
-      "work": 2127.0,
+      "work": 2126.0,
       "triangles": 150930
     },
     {
@@ -413,7 +413,7 @@
       "operations": 2044,
       "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2223.0,
+      "work": 2222.0,
       "triangles": 30493
     },
     {
@@ -422,7 +422,7 @@
       "operations": 2353,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2113.0,
+      "work": 2116.0,
       "triangles": 228834
     },
     {
@@ -479,8 +479,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.65,
-      "screen_gpu_ms": 6.3,
+      "gpu_ms": 3.68,
+      "screen_gpu_ms": 6.35,
       "screen": [
         1920,
         1080
@@ -490,8 +490,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.65,
-      "screen_gpu_ms": 6.3,
+      "gpu_ms": 3.68,
+      "screen_gpu_ms": 6.35,
       "screen": [
         1920,
         1080
