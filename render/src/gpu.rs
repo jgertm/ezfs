@@ -7363,6 +7363,20 @@ mod tests {
     /// The build prepares counted shaders for these alone: each way of
     /// drawing the scene counts the pass that draws the terrain.
     #[test]
+    fn the_counted_draws_that_fill_their_target_are_perf_s() {
+        let filling: Vec<&str> = PASSES
+            .iter()
+            .filter(|p| COUNTED_PASSES.contains(&p.name))
+            .flat_map(|p| p.draws.iter())
+            .filter(|d| d.fills_its_target())
+            .map(|d| d.name())
+            .collect();
+        // The same as `perf::FILLING_DRAWS`, which leaves them out of the
+        // scene's overdraw.
+        assert_eq!(filling, ["depth prime"]);
+    }
+
+    #[test]
     fn each_way_s_counted_pass_is_prepared() {
         // Each way's pass that draws the ground, and the hybrid's pass of
         // what is thin after it.

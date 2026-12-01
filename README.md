@@ -1298,8 +1298,8 @@ holds what drawing it asks of the GPU:
 | `bytes_written` | bytes of render target the passes write: every sample of colour, depth and resolved colour, once |
 | `draws[].operations`, `texture_reads` | the size of each fragment shader, counted from the shader as naga reads it: a loop's body once |
 | `draws[].coverage` | how many times over the picture that draw was shaded |
-| `draws[].work` | what a fragment of that draw ran on average, in the same operations, every trip of every loop counted: for the scene's pass |
-| `overdraw` | the same for the scene's pass as a whole: 1 is every sample shaded once |
+| `draws[].work` | what a fragment of that draw ran on average, in the same operations, every trip of every loop counted: for the scene's passes (with `samples=4` the one; in the hybrid scene, the default, its solid pass and its thin pass, one after the other in the record) |
+| `overdraw` | the same for the scene's passes as a whole: 1 is every sample shaded once; without the draws that fill their target, the hybrid's depth prime (`perf::FILLING_DRAWS`), a frame's cost like the tone map's, which `fragment_operations` counts |
 | `shadow_triangles`, `shadow_draw_calls` | of the frame's, those drawing the landmarks' shadow maps, the passes `shadow cascade *` |
 | `draws[].march_steps`, `light_steps` | for the clouds' march, how many samples a ray took along it and towards the light, on average over the rays of a frame, one for each block of 4 by 4 pixels |
 | `fragment_operations` | shader operations run per frame: coverage times pixels times `work`, or the shader's size where there is no `work`, summed; the shadow maps' draws, whose shading is not counted, left out |
@@ -1321,6 +1321,17 @@ each, and the airport's pavement, which doubled the GPU's time for the
 view from the runway, cost it a few hundred operations; the water's
 eleven octaves of waves came to up to five and a half times the shader's size and were
 not seen at all.
+
+In the hybrid scene the counts follow its order (Rendering, "The hybrid
+scene"): the terrain is shaded in the solid pass before the buildings,
+which come in the thin pass after it, so ground that a building then
+covers has been shaded already, where in the one scene pass the
+buildings drawn first hid it. Over the gallery the terrain's shading
+counted 29 % more than with four samples, and the buildings' 23 % less,
+the primed depth hiding more of them (2026-12-01, 106 scenes). That is
+a real cost of the hybrid's order, not of counting; drawing large
+buildings in the solid pass changes it again. The lights, drawn after
+the composition in a pass of their own, are not counted yet.
 
 The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A
@@ -2702,8 +2713,9 @@ they are free to change, and have not been yet.
   shaded once a pixel, are mixed with the sky by how much of the pixel
   they cover in that form too: a disc thousands of times brighter than
   white has an edge, not a block of white pixels.
-- **The hybrid scene** (`samples=hybrid`, an experiment behind a
-  setting; `render::Tuning::hybrid`). On the M1 Pro at 3024 by 1724,
+- **The hybrid scene** (`samples=hybrid`, the default since 2026-12-01;
+  `render::Tuning::hybrid`; `samples=4` draws the whole scene with four
+  samples a pixel as before, `samples=1` with one). On the M1 Pro at 3024 by 1724,
   four samples a pixel cost the terrain's shading nine times one
   sample, flat-shaded terrain three times, the pavement thirteen, where
   a full-screen pass cost the same (2026-11-30, `-- time` steps
@@ -2733,7 +2745,13 @@ they are free to change, and have not been yet.
   evening ramp and then that final in one page). With four samples the
   quads are still hidden pixel by pixel, which reads two fifths less
   (World, "What is still simplified"). `//gallery:hybrid_test` holds
-  kpao-runway-night and ksfo-final-night to the four-sample pictures. On the Mac: kpao-runway
+  the hybrid to the four-sample pictures at the user's canvas at
+  night (kpao-runway-night, ksfo-final-night), at a skyline
+  (downtown-san-francisco), a shore (golden-gate) and wires
+  (sutro-tower): a share of pixels and the mean, which at
+  kpao-runway-night may move a level, since the wingtip lights' glare
+  lies over the wing tips in the hybrid, as in the eye, where four
+  samples cut it. On the Mac: kpao-runway
   90.5 ms a frame to 20.5, user-4 191.8 to 57.0, ksfo-final-night 367 to
   75; the cables and the masts as with four samples; the skyline of
   hills, drawn with one, stair-stepped (`:samples_4`, `:samples_1`,

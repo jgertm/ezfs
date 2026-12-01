@@ -1819,10 +1819,17 @@ name = "golden-gate-marine",
         # bytes; a clear one runs none of their passes, the march, the
         # resolve and the weather map, and writes 100 bytes a pixel,
         # 157,872,648 in all.
+        # 181 since the hybrid scene is the default (2026-12-01): its thin
+        # pass writes the 96 bytes a pixel the one scene pass did, and its
+        # other passes 64 more: the solid pass 20 (colour and distance in
+        # 16-bit floats and depth, one sample), the edge pass 8 (the
+        # scene's colour), the composition 16 (colour and distance), the
+        # lights' pass 20 (colour and distance, and the solid depth it
+        # tests against): 234,619,400 bytes with clouds.
         # The budget is the clouded sum. It depends on nothing else in a
         # scene, so there is nothing to spare: a new render target means
         # new numbers here.
-        bytes_written = 117 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
+        bytes_written = 181 * 1280 * 720 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3,
         # 2.16 in the road scenes that look down at hills: the ground
         # fills the picture and is shaded twice over where nearer tiles
         # hide farther ones, as it always was; before those scenes the
@@ -1831,7 +1838,10 @@ name = "golden-gate-marine",
         # with its glare out to 160 pixels (render/shaders/lights.wgsl),
         # a square of 320 a side, a ninth of the picture, at 43
         # operations a fragment, and a strobe between its flashes too,
-        # for the light the meter counts of it.
+        # for the light the meter counts of it. Without the draws that
+        # fill their target (`perf::FILLING_DRAWS`): the hybrid's depth
+        # prime shades every sample once, a frame's cost like the tone
+        # map's, counted in fragment_operations.
         overdraw = 3.2,
         # 24.3 billion over the Dumbarton Bridge from above
         # (dumbarton-above), where the water's loops run eleven octaves of

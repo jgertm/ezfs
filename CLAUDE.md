@@ -161,6 +161,14 @@ slow.
   of it loading the scene; filming waits for no clock. `--frames 6` or
   `--at 1.2,1.3` also writes those frames as PNGs beside each clip and
   on one sheet, taken in the page before encoding. README, "Clips".
+- The scene is drawn as the hybrid (`samples=hybrid`, the default):
+  the terrain, water, pavement and sky with one sample a pixel, their
+  edges smoothed after; the buildings, landmarks, bridges and aircraft
+  with four over them; the lights after, with one. `samples=4` draws
+  the whole scene with four samples as before, `samples=1` with one.
+  Everything draws the default (the page, the gallery and its
+  references, clips, `/bench`, the board); a page that means four
+  samples says `samples=4`. README, "The hybrid scene".
 - Gallery scenes are drawn without the aircraft flown, everywhere:
   stills, references, tests, `:accept`, `:compare` and clips. Only a
   scene about the aircraft itself says `draw_aircraft = True`

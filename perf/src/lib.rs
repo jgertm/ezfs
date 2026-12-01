@@ -158,6 +158,13 @@ pub const SCENE_PASS: &str = "scene";
 /// over them. Both are counted, into one record.
 pub const HYBRID_SCENE_PASSES: [&str; 2] = ["scene solid", "scene thin"];
 
+/// Draws of the scene's passes that fill their target, each sample once,
+/// whatever is in view (`render::Draw::fills_its_target`): the hybrid's
+/// depth prime, which makes the thin pass's depth the solid surfaces'.
+/// A cost of a frame like the tone map's, not surfaces drawn over each
+/// other: left out of `overdraw`, kept in `fragment_operations`.
+pub const FILLING_DRAWS: [&str; 1] = ["depth prime"];
+
 /// Whether a pass is one whose shading is counted: the scene's.
 pub fn is_counted_scene(pass: &str) -> bool {
     pass == SCENE_PASS || HYBRID_SCENE_PASSES.contains(&pass)
@@ -198,12 +205,13 @@ impl Counts {
     /// How many times over the picture was shaded by the scene's passes
     /// (`is_counted_scene`), which draw the world and are where surfaces
     /// hide each other: 1 when every sample was shaded exactly once. None
-    /// where it was not measured.
+    /// where it was not measured. Without the draws that fill their
+    /// target (`FILLING_DRAWS`).
     pub fn overdraw(&self) -> Option<f64> {
         self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
         self.draws
             .iter()
-            .filter(|draw| is_counted_scene(&draw.pass))
+            .filter(|draw| is_counted_scene(&draw.pass) && !FILLING_DRAWS.contains(&draw.name.as_str()))
             .map(|draw| draw.coverage)
             .sum()
     }
