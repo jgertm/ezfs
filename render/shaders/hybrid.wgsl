@@ -46,7 +46,7 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 // a few hundredths farther is one and a crease in the ground, where the
 // slope changes but nothing jumps, is not; or where land meets water,
 // which the solid pass writes in the colour's alpha (terrain.wgsl,
-// `WET_ALPHA`), half of the pixel's or more between the two. So the
+// `WET_ALPHA`): where it crosses a half between the two. So the
 // inside of a surface, however steeply it recedes, the water's glitter,
 // the roads and the paint, whose colours change but neither their
 // distance nor their water, are left as drawn.
@@ -54,8 +54,10 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 const EDGE_STEEPER = 3.0;
 // A hundredth of the distance, in log2.
 const EDGE_JUMP = 0.015;
-// How far a run is followed each way, pixels.
-const EDGE_SEARCH = 16;
+// How far a run is followed each way, pixels: a shore or a ridge seen far
+// off and nearly level makes steps tens of pixels long, and a run whose
+// ends are not found is taken as straight, and not mixed.
+const EDGE_SEARCH = 64;
 
 fn distance_at(p: vec2i) -> f32 {
     let size = vec2i(textureDimensions(solid_distance));
@@ -76,7 +78,9 @@ fn jump(p: vec2i, step: vec2i) -> bool {
     let b1 = distance_at(p + 2 * step);
     let across = abs(b - a);
     let silhouette = across > max(EDGE_JUMP, EDGE_STEEPER * max(abs(a - a0), abs(b1 - b)));
-    return silhouette || abs(water_at(p + step) - water_at(p)) > 0.5;
+    // A shore where the water's share crosses a half between the two:
+    // one edge however many pixels its blend spans.
+    return silhouette || (water_at(p) - 0.5) * (water_at(p + step) - 0.5) < 0.0;
 }
 
 // Where the edge between p and p + n runs out going along `along`, in
