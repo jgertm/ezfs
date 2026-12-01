@@ -98,6 +98,87 @@ const REACH: f64 = 256.0;
 /// level: the outline is opened on a raster of a quarter of it.
 const OPENED_FROM: f64 = 6.0;
 
+/// How far the traced edge of a survey's pavement is known to be from
+/// where it is, m: a lidar cell either way (`surveyor::airport::CELL`,
+/// 0.5 m: the edge is put on a cell's side and each cell is called paved
+/// or not whole), and the survey's horizontal error, 0.22 m at 95% for
+/// the 2025 San Francisco Bay–Delta lidar the airports are surveyed from
+/// (USGS, via NOAA Digital Coast; `unclassified_roof_accuracy` in
+/// assets/airports). At KSFO the trace wanders about runs that are in
+/// truth straight by 0.27 m (root mean square, median of the runs; 0.56 m
+/// at most), within it. An outline is fitted within it (`fitted`).
+const TRACED: f64 = 0.75;
+
+/// A traced outline fitted within `bound` of it, m: cut into the
+/// fewest runs that stay within the bound (Douglas–Peucker), each run one
+/// straight side; and where two runs both at least `LONG_RUN` long meet,
+/// their corner moved onto their own lines, fitted by least squares
+/// through the run's points of the trace: where the lines cross at a
+/// turn, between them where they do not, by no more than half the bound.
+/// A side that is in truth straight comes out one side through the middle
+/// of the trace's steps, not along their edges; an edge in truth
+/// irregular, or a curve, keeps what of it is larger than the bound. A
+/// corner moves little and only between long runs, so that what lies
+/// apart stays apart (moved freely, onto the lines' crossings, rings ran
+/// into one another at KSFO).
+pub fn fitted(ring: &[DVec2], bound: f64) -> Vec<DVec2> {
+    let kept = simplified(ring, bound);
+    if kept.len() < 3 {
+        return kept;
+    }
+    // Where each kept vertex is in the ring, in order round it.
+    let mut at: Vec<usize> = Vec::with_capacity(kept.len());
+    let mut from = 0;
+    for k in &kept {
+        let Some(n) = (from..ring.len()).chain(0..from).find(|&n| ring[n] == *k) else { return kept };
+        at.push(n);
+        from = n;
+    }
+    // Each run's line through its points, by least squares, and its length.
+    let runs: Vec<(DVec2, DVec2, f64)> = (0..at.len())
+        .map(|r| {
+            let (a, b) = (at[r], at[(r + 1) % at.len()]);
+            let points: Vec<DVec2> = if a <= b { ring[a..=b].to_vec() } else { ring[a..].iter().chain(&ring[..=b]).copied().collect() };
+            let middle = points.iter().copied().sum::<DVec2>() / points.len() as f64;
+            let (mut xx, mut yy, mut xy) = (0.0, 0.0, 0.0);
+            for p in &points {
+                let d = *p - middle;
+                xx += d.x * d.x;
+                yy += d.y * d.y;
+                xy += d.x * d.y;
+            }
+            let angle = 0.5 * (2.0 * xy).atan2(xx - yy);
+            let mut direction = DVec2::new(angle.cos(), angle.sin());
+            if direction.dot(ring[b] - ring[a]) < 0.0 {
+                direction = -direction;
+            }
+            (middle, direction, ring[a].distance(ring[b]))
+        })
+        .collect();
+    (0..at.len())
+        .map(|r| {
+            let (before, after) = (runs[(r + at.len() - 1) % at.len()], runs[r]);
+            let traced = ring[at[r]];
+            if before.2 < LONG_RUN || after.2 < LONG_RUN {
+                return traced;
+            }
+            let onto = |(m, d, _): (DVec2, DVec2, f64)| m + d * (traced - m).dot(d);
+            let cross = before.1.perp_dot(after.1);
+            let moved = if cross.abs() > 0.1 {
+                // Where the two lines cross.
+                before.0 + before.1 * ((after.0 - before.0).perp_dot(after.1) / cross)
+            } else {
+                (onto(before) + onto(after)) / 2.0
+            };
+            if moved.distance(traced) <= bound / 2.0 { moved } else { traced }
+        })
+        .collect()
+}
+
+/// The least length of the two runs a fitted corner is moved between, m:
+/// a run of a few cells is the trace's own noise, not an edge to fit.
+const LONG_RUN: f64 = 10.0;
+
 /// The coarsest lattice a level is cut along, in cells of the finest.
 const COARSEST_STRIDE: i64 = 32;
 
@@ -672,12 +753,26 @@ impl Drawn {
 /// What a level of tolerance `tolerance` draws of `pavement`.
 pub fn drawn(pavement: &Pavement, tolerance: f64, finest: bool) -> Drawn {
     let marks: Vec<Mark> = pavement.marks.iter().filter(|m| finest || m.longer() >= tolerance).copied().collect();
+    // Each level's outlines fitted within what the survey knows of them,
+    // and a coarser level's within half its tolerance where that is more.
+    let bound = if finest { TRACED } else { TRACED.max(tolerance / 2.0) };
+    let fit = |ring: &[[f64; 2]]| -> Vec<[f64; 2]> {
+        let points: Vec<DVec2> = ring.iter().map(|p| DVec2::from_array(*p)).collect();
+        fitted(&points, bound).iter().map(|p| p.to_array()).collect()
+    };
     if finest {
-        return Drawn { areas: pavement.areas.clone(), marks };
+        let areas = pavement
+            .areas
+            .iter()
+            .filter_map(|area| {
+                let outline = fit(&area.outline);
+                (outline.len() >= 3).then(|| Area { kind: area.kind, outline, holes: area.holes.iter().map(|h| fit(h)).filter(|h| h.len() >= 3).collect() })
+            })
+            .collect();
+        return Drawn { areas, marks };
     }
     let straightened = |ring: &[[f64; 2]]| -> Option<Vec<[f64; 2]>> {
-        let points: Vec<DVec2> = ring.iter().map(|p| DVec2::from_array(*p)).collect();
-        let kept: Vec<[f64; 2]> = simplified(&points, tolerance / 2.0).iter().map(|p| p.to_array()).collect();
+        let kept = fit(ring);
         (kept.len() >= 3 && twice_area(&kept).abs() / 2.0 >= tolerance * tolerance && twice_area(&kept).signum() == twice_area(ring).signum()).then_some(kept)
     };
     let areas: Vec<Area> = if tolerance < OPENED_FROM {

@@ -69,13 +69,16 @@ fn san_carlos_runway_and_lights_reach_the_page() {
     // paint the page draws at the finest level is paved, but for a
     // fringe's, which has no area until it is pushed out. The map's
     // taxiway lines run onto grass the lidar has here and there.
+    // The finest level's outline: the trace fitted within what the
+    // survey knows of it (`landmark_paving::fitted`).
+    let finest = landmark_paving::drawn(&pavement, paving.tolerance, true);
     let mut painted = 0;
     for c in &paving.chunks {
         for t in c.indices[c.paint as usize..].chunks_exact(3) {
             let k = [t[0], t[1], t[2]].map(|i| pavement.plan_of(c.origin + glam::Vec3::from_array(c.vertices[i as usize].position).as_dvec3()));
             if (k[1] - k[0]).perp_dot(k[2] - k[0]).abs() / 2.0 > 1e-4 {
                 let middle = (k[0] + k[1] + k[2]) / 3.0;
-                assert!(pavement.paved(middle).is_some(), "paint drawn off the pavement at {middle}");
+                assert!(finest.paved(middle), "paint drawn off the pavement at {middle}");
                 painted += 1;
             }
         }

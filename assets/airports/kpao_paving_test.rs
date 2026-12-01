@@ -224,8 +224,13 @@ fn each_level_paves_what_the_description_does_and_paints_its_marks() {
             assert!(made.paved(middle), "level of {tolerance} m: paint at {middle} is off the pavement");
         }
     }
+    // The finest level draws the trace fitted within what the survey
+    // knows of its edges (`landmark_paving::fitted`), whose sides cut
+    // across the steps of its cells: within half a percent of what it
+    // describes (on 2026-12-01, 0.27% more), and no more paint than there
+    // is.
     let (paved, paint, _) = areas(&pavement, &levels[0]);
-    assert!((paved / described - 1.0).abs() < 1e-4 && paint <= marks);
+    assert!((paved / described - 1.0).abs() < 5e-3 && paint <= marks, "the finest level paves {paved} m² of {described}, and paints {paint} m² of {marks}");
 }
 
 #[test]
@@ -405,4 +410,68 @@ fn fringes_are_blurred_and_the_pavement_has_no_seams() {
             assert!(open * 1000 <= total, "level {n}: {open} sides of the pavement's triangles that no other has, inside it");
         }
     }
+}
+
+/// The runway's two edges in the finest level's outline, against the
+/// FAA's record of runway 13/31: 2,443 by 70 ft (`kpao.runways.json`,
+/// from the record). Every 10 m along it, but for 100 m at either end,
+/// the paved width across its line; where a taxiway joins and the
+/// pavement runs on, more than 5 m wider than published, left out. The
+/// fitted outline (`landmark_paving::fitted`) must be as wide as
+/// published, within a metre, and no less so than the trace it was
+/// fitted to; and each edge straight: its offsets about their own
+/// least-squares line along the runway, root mean square, within half of
+/// what the fit may move an edge (0.375 m), and no further from straight
+/// than the trace's by more than 5 cm. On 2026-12-01: 21.40 m wide of
+/// 21.34 both, wandering 0.326 m traced and 0.340 m fitted, the fit's
+/// sides keeping what of the edge is larger than the survey's
+/// uncertainty.
+#[test]
+fn the_runway_s_edges_are_straight_and_as_wide_as_published() {
+    let (pavement, airport) = (pavement(), airport());
+    let line = airport.runways[0].line();
+    let published = 70.0 * 0.3048;
+    let fitted = drawn(&pavement, TOLERANCES[0], true);
+    // Each side's offset from the line, m, where the pavement there stops.
+    let edges = |paved: &dyn Fn(DVec2) -> bool| -> Vec<(f64, f64, f64)> {
+        let mut out = Vec::new();
+        let mut station = 100.0;
+        while station < line.length - 100.0 {
+            let reach = |sign: f64| {
+                let mut off = 0.0;
+                while off < 40.0 && paved(line.at(station, sign * (off + 0.02))) {
+                    off += 0.02;
+                }
+                off
+            };
+            let (left, right) = (reach(-1.0), reach(1.0));
+            if (left + right - published).abs() < 5.0 {
+                out.push((station, left, right));
+            }
+            station += 10.0;
+        }
+        out
+    };
+    let measured = |name: &str, paved: &dyn Fn(DVec2) -> bool| -> (f64, f64) {
+        let e = edges(paved);
+        let mut widths: Vec<f64> = e.iter().map(|(_, l, r)| l + r).collect();
+        widths.sort_by(f64::total_cmp);
+        let width = widths[widths.len() / 2];
+        // Each edge's wander about its own line along the runway.
+        let wander = |side: usize| {
+            let points: Vec<(f64, f64)> = e.iter().map(|&(s, l, r)| (s, if side == 0 { l } else { r })).collect();
+            let n = points.len() as f64;
+            let (ms, mo) = (points.iter().map(|p| p.0).sum::<f64>() / n, points.iter().map(|p| p.1).sum::<f64>() / n);
+            let slope = points.iter().map(|p| (p.0 - ms) * (p.1 - mo)).sum::<f64>() / points.iter().map(|p| (p.0 - ms).powi(2)).sum::<f64>();
+            (points.iter().map(|p| (p.1 - mo - slope * (p.0 - ms)).powi(2)).sum::<f64>() / n).sqrt()
+        };
+        let wander = (wander(0) + wander(1)) / 2.0;
+        println!("{name}: {} stations, {width:.2} m wide of {published:.2} published, edges wander {wander:.3} m", e.len());
+        (width, wander)
+    };
+    let (traced_width, traced_wander) = measured("the trace", &|p| pavement.paved(p).is_some());
+    let (width, wander) = measured("fitted", &|p| fitted.paved(p));
+    assert!((width - published).abs() < 1.0, "the fitted runway is {width} m wide of {published}");
+    assert!((width - published).abs() <= (traced_width - published).abs() + 0.05, "fitted {width} m against the trace's {traced_width} m, of {published}");
+    assert!(wander < 0.375 && wander <= traced_wander + 0.05, "the fitted edges wander {wander} m, the trace's {traced_wander} m");
 }

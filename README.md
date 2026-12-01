@@ -3256,7 +3256,12 @@ hidden in the code: the module named says the same.
   outline that runs along a line of the lattice and was cut there can
   lose its fringe and be anti-aliased by the four samples of a pixel
   alone: 8 sides of Palo Alto's 37,173 at its finest level, and 12 of
-  683 at its coarsest, drawn from 18 km. Paint is laid over
+  683 at its coarsest, drawn from 18 km. Far off and seen edge-on, an
+  outline whose sides are short against a pixel's footprint along the
+  view (170 m at KSFO's far strips from 3 km and 36 m up) is drawn in
+  blocks: each side's fringe covers its own side's half of the pixel,
+  and many of them overlap. Four samples smooth the blocks' edges; one
+  sample (the hybrid scene) does not. Paint is laid over
   asphalt's look whatever the pavement under it is. The pavement lies
   on the terrain's ground, carved to the lidar's under a surveyed
   airport (Terrain tiles, "Carves"). San Carlos's pavement and Pier 80's apron
@@ -5921,7 +5926,16 @@ lays them on the ground:
   vertex, and the clouds, which are composited by that distance, are as
   over the ground.
 - *Levels.* The landmark's tolerances, 0.1 to 25.6 m. A level's outline
-  is straightened to half its tolerance; from 6.4 m, parts narrower
+  is fitted within the larger of half its tolerance and what the survey
+  knows of the edge, 0.75 m (a lidar cell of 0.5 m either way and the
+  2025 survey's 0.22 m; `landmark_paving::fitted`): runs of the trace
+  that stay within that are one side, and where two long runs meet their
+  corner goes onto their least-squares lines. A straight edge is then
+  one side through the middle of the cells' steps (at KSFO the finest
+  level's sides went from 1.8 m at the median to several metres, and
+  its mesh from 15.5 MB to 10.6 MB); Palo Alto's runway is 21.40 m wide
+  of the record's 21.34, its edges 0.34 m from straight (root mean
+  square), `kpao_paving_test`. From 6.4 m, parts narrower
   than the tolerance are left out (an opening of the outline), so far
   away a runway is a slab and a taxiway goes once it is thinner than a
   pixel; a mark is left out of the levels whose tolerance is longer
