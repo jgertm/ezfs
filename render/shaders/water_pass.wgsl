@@ -32,8 +32,24 @@ fn fs_water(in: VsOut) -> FsOut {
         // To time the water's own shadows (`Tuning::water_no_shadows`).
         let sunlit = 1.0;
 #else
-        let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
-            * cloud_shadow(in.position, in.height);
+        // Each left out to time it (`Tuning::water_no_terrain_shadow` and the rest).
+        var sunlit = 1.0;
+#if WATER_NO_TERRAIN_SHADOW
+#else
+        sunlit *= terrain_shadow(in.position, 0.0);
+#endif
+#if WATER_NO_AIRCRAFT_SHADOW
+#else
+        sunlit *= aircraft_shadow(in.position);
+#endif
+#if WATER_NO_LANDMARK_SHADOW
+#else
+        sunlit *= landmark_shadow(in.position, normal, 0.0, 0.0);
+#endif
+#if WATER_NO_CLOUD_SHADOW
+#else
+        sunlit *= cloud_shadow(in.position, in.height);
+#endif
 #endif
         water = water_surface(in.position, in.height, sunlit, footprint, in.sun, in.moon, in.sky);
     }

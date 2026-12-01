@@ -199,7 +199,7 @@ const ROTOR_SHADOWED: [Draw; 10] = [
 /// its longest path holds every fragment to as what a fragment does.
 /// `water=flat` and `waves=off` are switched as the shader runs, as the
 /// survey's steps, which are too short for a shader made again.
-pub static WATER_VARIANTS: [&str; 17] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS", "MIRROR_UNSHADOWED", "WATER_NO_GLITTER", "WATER_NO_BODY", "FOAM_UNREAD", "FOAM_FIXED", "FOAM_UNLIT", "FOAM_LINEAR", "WATER_FIXED_FETCH", "WATER_FIXED_REFLECTANCE", "WATER_NO_SEEN", "WATER_NO_SHADOWS"];
+pub static WATER_VARIANTS: [&str; 21] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS", "MIRROR_UNSHADOWED", "WATER_NO_GLITTER", "WATER_NO_BODY", "FOAM_UNREAD", "FOAM_FIXED", "FOAM_UNLIT", "FOAM_LINEAR", "WATER_FIXED_FETCH", "WATER_FIXED_REFLECTANCE", "WATER_NO_SEEN", "WATER_NO_SHADOWS", "WATER_NO_TERRAIN_SHADOW", "WATER_NO_AIRCRAFT_SHADOW", "WATER_NO_LANDMARK_SHADOW", "WATER_NO_CLOUD_SHADOW"];
 
 /// How the paint is drawn: as itself, or as its cover for a test
 /// (`Renderer::show_paint_cover`), or black beside that.
@@ -314,6 +314,11 @@ pub struct Tuning {
     pub water_no_body: bool,
     /// The foam worked out without the waves' elevations read.
     pub foam_unread: bool,
+    /// Each of the shadows on open water left out: to time it.
+    pub water_no_terrain_shadow: bool,
+    pub water_no_aircraft_shadow: bool,
+    pub water_no_landmark_shadow: bool,
+    pub water_no_cloud_shadow: bool,
     /// The water's fetch a constant, its reflectance's table a guess, its
     /// slopes not moved to the ones seen, its own shadows left out: to
     /// time each.
@@ -418,6 +423,10 @@ impl Default for Tuning {
             water_no_glitter: false,
             water_no_body: false,
             foam_unread: false,
+            water_no_terrain_shadow: false,
+            water_no_aircraft_shadow: false,
+            water_no_landmark_shadow: false,
+            water_no_cloud_shadow: false,
             water_fixed_fetch: false,
             water_fixed_reflectance: false,
             water_no_seen: false,
@@ -466,6 +475,10 @@ impl Tuning {
             (self.water_no_glitter, "WATER_NO_GLITTER"),
             (self.water_no_body, "WATER_NO_BODY"),
             (self.foam_unread, "FOAM_UNREAD"),
+            (self.water_no_terrain_shadow, "WATER_NO_TERRAIN_SHADOW"),
+            (self.water_no_aircraft_shadow, "WATER_NO_AIRCRAFT_SHADOW"),
+            (self.water_no_landmark_shadow, "WATER_NO_LANDMARK_SHADOW"),
+            (self.water_no_cloud_shadow, "WATER_NO_CLOUD_SHADOW"),
             (self.water_fixed_fetch, "WATER_FIXED_FETCH"),
             (self.water_fixed_reflectance, "WATER_FIXED_REFLECTANCE"),
             (self.water_no_seen, "WATER_NO_SEEN"),
