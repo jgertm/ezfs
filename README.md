@@ -2685,9 +2685,15 @@ they are free to change, and have not been yet.
   their depth kept; then, over a four-sample depth primed from it by a
   full-screen draw, what is thin or has edges the eye follows (the
   buildings, whose cover is a sample mask, the aircraft, the
-  landmarks, the bridges and the lights, which write no alpha); and
-  lays that, resolved, over the solid surfaces in the compressed form
-  the target stores, colour and distance alike. On the Mac: kpao-runway
+  landmarks and the bridges); lays that, resolved, over the solid
+  surfaces in the compressed form the target stores, colour and
+  distance alike; and over that draws the lights, with one sample a
+  pixel, as the one scene pass draws them: screened over it, what the
+  meter reads of them added, their cores among it, so that the night's
+  exposure is as with four samples. The solid surfaces' depth hides
+  them, and what the thin pass covers in front of one hides that much
+  of it (`//gallery:hybrid_test` holds kpao-runway-night and
+  ksfo-final-night to the four-sample pictures). On the Mac: kpao-runway
   90.5 ms a frame to 20.5, user-4 191.8 to 57.0, ksfo-final-night 367 to
   75; the cables and the masts as with four samples; the skyline of
   hills, drawn with one, stair-stepped (`:samples_4`, `:samples_1`,

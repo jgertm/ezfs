@@ -65,6 +65,14 @@ struct VsOut {
 // The scene's distance, resolved (`distance_out`, common.wgsl): what
 // hides a light from the splat, as the scene's depth hides its quad.
 @group(1) @binding(4) var scene_distance: texture_2d<f32>;
+#else
+// In the hybrid scene, where the lights are drawn after the rest with
+// one sample a pixel (`render::gpu`, "scene lights"): its thin pass's
+// distance, resolved, log2 of m times how much of the pixel is covered
+// in red and that cover in alpha. What it covers in front of a light
+// hides that much of it; the solid surfaces hide it by their depth. A
+// texel of nothing in the one scene pass, where the depth does it all.
+@group(1) @binding(0) var thin_distance: texture_2d<f32>;
 #endif
 
 // The least blur, pixels: a star's (stars.wgsl).
@@ -222,7 +230,10 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
 #else
     let offset = corners[index] * reach;
     clip = vec4f(clip.xy + offset * 2.0 / frame.viewport.xy * clip.w, clip.zw);
-    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, vec3f(0.0), select(0.0, 1.0, whole));
+    // log2 of how far in front of the camera, brought towards it, as the
+    // splat has it: for what the hybrid scene's thin pass covers.
+    let seen = vec3f(0.0, 0.0, log2(max(clip.w, 1e-3)));
+    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen, select(0.0, 1.0, whole));
 #endif
 }
 
@@ -282,6 +293,10 @@ fn fs(in: VsOut) -> FsOut {
     // 2π σ² pixels' worth of its peak (`vs`); and its veil apart.
     let veil_mean = in.mean * spread;
     let mean = in.mean * blur / (2.0 * PI * in.sigma * in.sigma * frame.viewport.z) + veil_mean;
-    return fs_out_light(core + glare, mean, veil_mean);
+    // What of the pixel the hybrid scene's thin pass covers in front of
+    // the light (none in the one scene pass).
+    let thin = textureLoad(thin_distance, min(vec2u(in.clip.xy), textureDimensions(thin_distance) - 1u), 0);
+    let kept = 1.0 - select(0.0, clamp(thin.a, 0.0, 1.0), thin.a > 0.0 && thin.r / thin.a < in.seen_at.z);
+    return fs_out_light((core + glare) * kept, mean * kept, veil_mean * kept);
 }
 #endif

@@ -1341,7 +1341,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 33] = [
+const PASSES: [Pass; 34] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -1410,7 +1410,7 @@ const PASSES: [Pass; 33] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges, Draw::Lights],
+        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::Aircraft, Draw::Landmark, Draw::Bridges],
         when: When::Always,
         layer: None,
     },
@@ -1429,6 +1429,22 @@ const PASSES: [Pass; 33] = [
         resolve: &[],
         depth: None,
         draws: &[Draw::Compose],
+        when: When::Always,
+        layer: None,
+    },
+    // The lights drawn as points, over what is composed, with one sample
+    // a pixel: their light screened over it and what the meter reads of
+    // them added, as the one scene pass draws them (the four-sample
+    // thin pass could not: its alpha is how much of a pixel it covers,
+    // which the composition lays over the solid surfaces by). Hidden by
+    // the solid surfaces' depth, and by what the thin pass covers in
+    // front of them (lights.wgsl).
+    Pass {
+        name: "scene lights",
+        colors: &[Target::Scene, Target::SceneDistanceResolved],
+        resolve: &[],
+        depth: Some(Target::SceneSolidDepth),
+        draws: &[Draw::Lights],
         when: When::Always,
         layer: None,
     },
@@ -1473,7 +1489,7 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
 /// Whether a pass is drawn as the scene is drawn now: the one scene pass,
 /// or the hybrid's three (`Tuning::hybrid`).
 fn drawn_now(pass: &Pass) -> bool {
-    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose");
+    let of_hybrid = matches!(pass.name, "scene solid" | "scene thin" | "scene edges" | "scene compose" | "scene lights");
     if pass.name == "scene" { !hybrid() } else { !of_hybrid || hybrid() }
 }
 
@@ -1892,6 +1908,8 @@ struct Layouts {
     compose_group: wgpu::BindGroupLayout,
     edges: wgpu::PipelineLayout,
     edges_group: wgpu::BindGroupLayout,
+    lamps: wgpu::PipelineLayout,
+    lamps_group: wgpu::BindGroupLayout,
     /// The frame's group and the scene as the tonemap pass reads it.
     meter: wgpu::PipelineLayout,
     meter_group: wgpu::BindGroupLayout,
@@ -1932,6 +1950,7 @@ impl Layouts {
             [Group::Empty, Group::Prime] => &self.prime,
             [Group::Empty, Group::Compose] => &self.compose,
             [Group::Empty, Group::Edges] => &self.edges,
+            [Group::Frame, Group::Lamps] => &self.lamps,
             [Group::Frame, Group::Meter] => &self.meter,
             [Group::Frame, Group::MeterRead] => &self.meter_read,
             [Group::CloudFrame, Group::Clouds] => &self.clouds,
@@ -1982,6 +2001,10 @@ enum Group {
     Prime,
     Compose,
     Edges,
+    /// The hybrid scene's thin pass's distance, resolved, for the lights
+    /// drawn after it to be hidden by what it covers (lights.wgsl): a
+    /// texel of nothing otherwise.
+    Lamps,
     /// Nothing: a place-holder for a group a pipeline does not use.
     Empty,
 }
@@ -2006,6 +2029,7 @@ impl Group {
             Group::Prime => "prime",
             Group::Compose => "compose",
             Group::Edges => "edges",
+            Group::Lamps => "lamps",
             Group::Empty => "empty",
         }
     }
@@ -2022,6 +2046,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
         Draw::Edges => &[Group::Empty, Group::Edges],
+        Draw::Lights => &[Group::Frame, Group::Lamps],
         // The meter reads its cells alone, which the cells' pass made
         // from the scene, the clouds and the glare: so that neither
         // stage has more than the 16 textures WebGPU allows by default.
@@ -2159,6 +2184,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::Glare => vec![unfiltered_entry(0, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
+        Group::Lamps => vec![unfiltered_entry(0, float)],
         Group::Edges => vec![unfiltered_entry(3, float), unfiltered_entry(4, float)],
         Group::GlareSum => (1..7).map(|binding| unfiltered_entry(binding, float)).collect(),
         Group::Clouds => vec![
@@ -2474,15 +2500,10 @@ fn pipelines(
                         None
                     },
                     write_mask: match draw {
-                        // In the hybrid scene's thin pass a light adds to
-                        // what is there and covers none of it: what the
-                        // pass lays over the solid surfaces is as much as
-                        // its geometry covers, not its lights.
-                        Draw::Lights if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
-                        // Nor does the pavement change the water share the
-                        // solid pass keeps in the colour's alpha (`WET_ALPHA`).
+                        // In the hybrid scene the pavement leaves the water
+                        // share the solid pass keeps in the colour's alpha
+                        // (`WET_ALPHA`) as it is.
                         Draw::Pavement if hybrid() && !counting && i == 0 => wgpu::ColorWrites::COLOR,
-                        Draw::Lights if hybrid() && !counting => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
                         _ if i == 0 || counting => write_mask,
                         Draw::Lights => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA,
                         Draw::Stars => wgpu::ColorWrites::empty(),
@@ -2676,6 +2697,7 @@ struct Targets {
     /// The hybrid scene's: see `Group::Prime`, `Group::Compose`.
     prime_group: wgpu::BindGroup,
     compose_group: wgpu::BindGroup,
+    lamps_group: wgpu::BindGroup,
     edges_group: wgpu::BindGroup,
 }
 
@@ -2756,6 +2778,11 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
             label: Some("compose"),
             layout: &layouts.compose_group,
             entries: &[texture(1, Target::SceneThin), texture(2, Target::SceneDistanceThin)],
+        }),
+        lamps_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lamps"),
+            layout: &layouts.lamps_group,
+            entries: &[texture(0, Target::SceneDistanceThin)],
         }),
         glare_sum_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glare sum"),
@@ -4359,6 +4386,7 @@ impl Renderer {
         let prime_group = group(Group::Prime);
         let compose_group = group(Group::Compose);
         let edges_group = group(Group::Edges);
+        let lamps_group = group(Group::Lamps);
         let meter_group = group(Group::Meter);
         let meter_read_group = group(Group::MeterRead);
         let clouds_group = group(Group::Clouds);
@@ -4394,6 +4422,7 @@ impl Renderer {
             prime: layout("prime", &[Some(&empty_group), Some(&prime_group)]),
             compose: layout("compose", &[Some(&empty_group), Some(&compose_group)]),
             edges: layout("edges", &[Some(&empty_group), Some(&edges_group)]),
+            lamps: layout("lamps", &[Some(&frame_group), Some(&lamps_group)]),
             meter: layout("meter", &[Some(&frame_group), Some(&meter_group)]),
             meter_read: layout("meter read", &[Some(&frame_group), Some(&meter_read_group)]),
             clouds: layout("clouds", &[Some(&cloud_frame_group), Some(&clouds_group)]),
@@ -4419,6 +4448,7 @@ impl Renderer {
             prime_group,
             compose_group,
             edges_group,
+            lamps_group,
         };
         let mut tile_index_bytes = 0;
         let tile_indices = STRIDES
@@ -6218,7 +6248,7 @@ impl Renderer {
         // The hybrid scene's thin pass starts with nothing covered, and
         // its composition lays that over what the solid pass drew.
         let clear = if desc.name == "scene thin" { wgpu::Color::TRANSPARENT } else { clear };
-        let load = if desc.name == "scene compose" { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
+        let load = if matches!(desc.name, "scene compose" | "scene lights") { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
         // neither is kept.
@@ -6260,6 +6290,12 @@ impl Renderer {
                     wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
+                    }
+                } else if depth == Target::SceneSolidDepth && desc.name == "scene lights" {
+                    // The lights are hidden by what the solid pass drew.
+                    wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Discard,
                     }
                 } else if depth == Target::SceneSolidDepth {
                     wgpu::Operations {
@@ -6438,7 +6474,13 @@ impl Renderer {
             }
             Draw::BridgesShadow => self.draw_bridge_casters(pass, view.expect("a view"), layer.expect("a cascade")),
             Draw::Stars => self.draw_stars(pass),
-            Draw::Lights => self.draw_lamps(pass),
+            Draw::Lights => {
+                // What the hybrid scene's thin pass covers, to hide them
+                // by (a texel of nothing otherwise); the splat, which
+                // draws them too, has its own.
+                pass.set_bind_group(1, &self.targets.lamps_group, &[]);
+                self.draw_lamps(pass)
+            }
             Draw::DepthPrime | Draw::Compose | Draw::Edges => {
                 pass.set_bind_group(0, &self.layouts.empty, &[]);
                 let group = match draw {

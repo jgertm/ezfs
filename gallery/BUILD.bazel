@@ -390,7 +390,7 @@ gallery(
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
     # scenes of thin masts; and two skylines of hills.
-    samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo"],
+    samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo", "kpao-cockpit", "kpao-short-final-31", "ksfo-final", "ksfo-final-night", "kpao-final-night", "kpao-runway-night", "downtown-san-francisco-night"],
     scenes = [
         scene(
             name = "kpao-runway",
@@ -1883,4 +1883,23 @@ name = "golden-gate-marine",
         # A frame at 60 a second, on every device with a benchmark.
         gpu_ms = 16.6,
     ),
+)
+
+# The hybrid scene against the scene with four samples, at night, drawn
+# at the user's canvas each way (gallery/hybrid_test.rs). Held under the
+# gpu renderer, whose pictures these are.
+HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night"]
+
+rust_test(
+    name = "hybrid_test",
+    size = "small",
+    srcs = ["hybrid_test.rs"],
+    data = [":native%s/%s.png" % (samples, s) for s in HYBRID_TESTED for samples in ["4", "hybrid"]],
+    edition = "2024",
+    env = {"PAIRS": ";".join(["$(rootpath :native4/%s.png),$(rootpath :nativehybrid/%s.png)" % (s, s) for s in HYBRID_TESTED])},
+    target_compatible_with = select({
+        ":renderer_gpu": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [":gallery"],
 )
