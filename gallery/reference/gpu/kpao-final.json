@@ -12,7 +12,7 @@
   "memory_mib": 329,
   "bytes_written": 216689160,
   "overdraw": 1.121,
-  "fragment_operations": 3039412838,
+  "fragment_operations": 3044527718,
   "shadow_triangles": 51656,
   "shadow_draw_calls": 6,
   "passes": [
@@ -316,19 +316,19 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1748,
+      "operations": 1769,
       "texture_reads": 23,
       "coverage": 0.03,
-      "work": 4980.0,
+      "work": 5048.0,
       "triangles": 5284
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4177,
+      "operations": 4198,
       "texture_reads": 27,
       "coverage": 0.09,
-      "work": 4764.0,
+      "work": 4803.0,
       "triangles": 14668
     },
     {
@@ -485,7 +485,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 2.7,
-      "screen_gpu_ms": 4.65,
+      "screen_gpu_ms": 4.66,
       "screen": [
         1920,
         1080

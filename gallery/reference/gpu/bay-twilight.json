@@ -12,7 +12,7 @@
   "memory_mib": 336,
   "bytes_written": 216855048,
   "overdraw": 1.509,
-  "fragment_operations": 5167554048,
+  "fragment_operations": 5176354406,
   "shadow_triangles": 34960,
   "shadow_draw_calls": 12,
   "passes": [
@@ -331,19 +331,19 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1748,
+      "operations": 1769,
       "texture_reads": 23,
       "coverage": 0.057,
-      "work": 4778.0,
+      "work": 4863.0,
       "triangles": 26890
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4177,
+      "operations": 4198,
       "texture_reads": 27,
       "coverage": 0.112,
-      "work": 7033.0,
+      "work": 7075.0,
       "triangles": 19526
     },
     {

@@ -322,16 +322,16 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1748,
+      "operations": 1769,
       "texture_reads": 23,
       "coverage": 0.0,
-      "work": 4691.0,
+      "work": 4703.0,
       "triangles": 8944
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4177,
+      "operations": 4198,
       "texture_reads": 27,
       "coverage": 0.003,
       "work": 3568.0,
