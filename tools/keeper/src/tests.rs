@@ -81,14 +81,23 @@ async fn fake_worker(name: String, behaviour: Behaviour, destroyed: Arc<AtomicUs
                         if path.ends_with("/Execute") {
                             let _ = tx.send(operation(2, None));
                             if let Behaviour::Work(delay) = behaviour {
+                                // Running from the moment it is accepted
+                                // until its answer has been taken, as a
+                                // real worker's NativeLink counts it: on a
+                                // loaded machine the answer's last frames
+                                // took longer than the keeper's patience to
+                                // go, and a count let go at the end of the
+                                // work said the worker ran nothing while
+                                // the keeper waited for them (2026-12-01).
+                                running.fetch_add(1, Ordering::SeqCst);
                                 tokio::spawn(async move {
-                                    running.fetch_add(1, Ordering::SeqCst);
                                     let _ = tx.send(operation(3, None));
                                     tokio::time::sleep(delay).await;
                                     let _ = tx.send(operation(4, Some(Outcome::Exit(0))));
                                     let mut trailers = hyper::HeaderMap::new();
                                     trailers.insert("grpc-status", HeaderValue::from_static("0"));
                                     let _ = tx.send(Frame::trailers(trailers));
+                                    tx.closed().await;
                                     running.fetch_sub(1, Ordering::SeqCst);
                                 });
                             } else {
