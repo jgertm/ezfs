@@ -379,20 +379,13 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
 }
 
 // How much of the sun the aircraft leaves a point: its shadow map, with
-// four taps for a soft edge, and its rotors' blades as they are over the
-// exposure, which the map does not hold: the share of the light they let
-// through, drawn over the same square (aircraft_shadow.wgsl, `ROTOR`).
-// One read here, not the blades worked out: worked out in this function
-// they cost the terrain's fragment, at its GPU's register limit, 3.8 ms
-// a frame on the M1 Pro.
+// four taps for a soft edge. Not the rotors' blades, which the map does
+// not hold: their shadow is `rotor_through`, which the aircraft's own
+// surfaces read, and laid over the ground after it is drawn
+// (render/shaders/rotor_decal.wgsl). Read here, in every fragment that
+// shades the ground, at its GPU's register limit, it cost the M1 Pro
+// 0.9 ms a frame taken or not (2026-12-01).
 fn aircraft_shadow(p: vec3f) -> f32 {
-    return aircraft_shadow_but(p, MAX_ROTORS);
-}
-
-// The same for a point of a rotor's own blades, `own` (MAX_ROTORS for
-// none), which the rotors' average leaves alone: a blade is not in its
-// own shadow (nor, where there are two, in the other's).
-fn aircraft_shadow_but(p: vec3f, own: u32) -> f32 {
     if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) {
         return 1.0;
     }
@@ -408,20 +401,24 @@ fn aircraft_shadow_but(p: vec3f, own: u32) -> f32 {
         let o = vec2f(f32(i & 1) - 0.5, f32(i >> 1) - 0.5) * texel;
         lit += textureSampleCompareLevel(aircraft_shadow_map, shadow_sampler, uv + o, depth);
     }
-    // In the landmarks' cover, past their cascades' layers; for a point
-    // beyond the rotors' plane from the sun: the map holds no depth.
-    var through = 1.0;
-    // Left out of the shader where no rotor is drawn (`NO_ROTOR_SHADOW`,
-    // `render::Tuning::no_rotor_shadow`): held in every fragment that
-    // shades the ground, the read cost the M1 Pro 0.9 ms a frame at
-    // user-3 with no aircraft in view, taken or not (2026-12-01).
-#if NO_ROTOR_SHADOW
-#else
-    if own >= MAX_ROTORS && dot(p, frame.rotor_plane.xyz) > frame.rotor_plane.w {
-        through = textureSampleLevel(cascade_cover, lut_sampler, uv, CASCADES, 0.0).r;
+    return lit * 0.25;
+}
+
+// The share of the sun the rotors' blades let reach a point, as they are
+// over the exposure: drawn from the sun over the aircraft's shadow map's
+// square, in the landmarks' cover past their cascades' layers
+// (aircraft_shadow.wgsl, `ROTOR`); 1 for a point not beyond the rotors'
+// plane from the sun, since the map holds no depth.
+fn rotor_through(p: vec3f) -> f32 {
+    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) || dot(p, frame.rotor_plane.xyz) <= frame.rotor_plane.w {
+        return 1.0;
     }
-#endif
-    return lit * 0.25 * through;
+    let light = frame.light_view_proj * vec4f(p, 1.0);
+    let uv = vec2f(light.x * 0.5 + 0.5, 0.5 - light.y * 0.5);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
+        return 1.0;
+    }
+    return textureSampleLevel(cascade_cover, lut_sampler, uv, CASCADES, 0.0).r;
 }
 
 // The blades of rotor `n` at a radius, between the bands either side.

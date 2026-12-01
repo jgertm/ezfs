@@ -58,7 +58,7 @@
 //! | `mottle` | `off`: the ground's mottling not worked out, its colour plain | mottled |
 //! | `spot` | `off`: the aircraft's own lights shine on nothing | shining |
 //! | `casters` | `off`: nothing drawn into the shadow maps | drawn |
-//! | `rotors` | `off`: the propellers' discs and their shadow not drawn, to time what they cost (a propeller turning is then not seen at all) | drawn |
+//! | `rotors` | `off`: the propellers' discs and their shadow not drawn, to time what they cost (a propeller turning is then not seen at all); `noshadow`: their shadow alone not drawn | drawn |
 //! | `glare` | `off`: the glare's passes after the splat not drawn | drawn |
 //! | `tables` | `off`: the tables made every frame not made again: the sky's, the haze's, the weather map, the hills' shadows | made |
 //! | `meter` | `off`: the exposure not metered; it stays where it is | metered |
@@ -378,11 +378,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "turn" => start.turn = number(key, value)?,
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
-            "hide-aircraft" => {
-                start.hide_aircraft = true;
-                // No rotor drawn: the shaders without their shadow.
-                start.tuning.no_rotor_shadow = true;
-            }
+            "hide-aircraft" => start.hide_aircraft = true,
             "rpm" => {
                 let (speed, rate) = value.split_once(',').unwrap_or((value, "0"));
                 start.rpm = Some((number(key, speed)?.max(0.0), number(key, rate)?));
@@ -519,6 +515,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "spot" if value == "off" => start.tuning.no_spot = true,
             "casters" if value == "off" => start.tuning.no_casters = true,
             "rotors" if value == "off" => start.tuning.no_rotor_discs = true,
+            "rotors" if value == "noshadow" => start.tuning.rotor_shadow_off = true,
             "glare" if value == "off" => start.tuning.no_glare = true,
             "tables" if value == "off" => start.tuning.no_tables = true,
             "tables" if value == "noskyview" => start.tuning.no_sky_view = true,

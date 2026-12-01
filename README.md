@@ -4597,28 +4597,56 @@ percent of real time, and allocates nothing.
   its blades dissolve into the disc. The disc's shadow is the same
   average: the disc is drawn from the sun over the shadow map's square,
   as the share of the light it lets through (`Draw::RotorShadow`,
-  aircraft_shadow.wgsl), and the ground and the aircraft read it beside
-  the map. Worked out where they are shaded instead, the terrain's
-  fragment, at the M1's register limit, cost 3.8 ms a frame more. The gallery
-  holds the PC-21's propeller at rest (`pc21-runway-spool`, whose clip
-  spools it from 1 to 1,800 rev/min), at idle (`pc21-runway`), at its
-  governed speed (`pc21-runway-governed`, and in the air `user-2` to
-  `user-4`) and from the front seat (`pc21-cockpit`), and
-  `//app:propeller_test` that the page draws the blades where the state
-  puts them and, turning, an even disc.
+  aircraft_shadow.wgsl). The aircraft reads it where it is shaded
+  (`rotor_through`); the ground does not. Read in the terrain's, the
+  water's, the pavement's and the landmarks' fragments, at the M1's
+  register limit, it cost 0.9 ms a frame whether a fragment was in the
+  shadow or not (worked out there, rather than read, 3.8). So it is
+  laid over what the solid pass drew, multiplied into its colour in
+  place as a second draw of the edges' pass, which writes that colour
+  anyway (`Draw::RotorDecal`, rotor_decal.wgsl; a pass of its own wrote
+  the colour again, 8 bytes a pixel): each rotor's disc swept along
+  the sunlight to the ground, a slanted cylinder whose inside faces are
+  drawn, so that only the pixels the shadow can fall on are touched;
+  each finds the point it shows from the solid pass's distance, the
+  share of the sun the blades take there, and multiplies the colour by
+  1 - (1 - through) * share, the share the sun's part of the point's
+  diffuse light against the sky's and the moon's, channel by channel,
+  at the normal the distances around the pixel give, its shadows from
+  the hills, the aircraft and the landmarks counted. What that leaves
+  out: the specular light is taken as shared as the diffuse; the colour
+  multiplied is the scene's stored, compressed form, as if linear,
+  which leaves a bright pixel a little light; what the thin pass draws
+  (the buildings, the landmarks' thin parts) has no rotor shadow: the
+  PC-21 parked at Palo Alto with the sun behind it and a hangar or a
+  building a few metres ahead casts its fuselage's shadow on the wall
+  but not the disc's, which falls on the ground in front of the wall
+  and stops at its foot; nor,
+  with one scene pass (`samples=4`), is the disc itself kept out of it.
+  Against the shadow read where the ground was shaded, the gallery's
+  pictures differ by a level at most but for a few pixels at the edges
+  of the blades' shadows at rest. The gallery holds the PC-21's
+  propeller at rest (`pc21-runway-spool`, whose clip spools it from 1
+  to 1,800 rev/min), at idle (`pc21-runway`), at its governed speed
+  (`pc21-runway-governed`, and in the air `user-2` to `user-4`) and from
+  the front seat (`pc21-cockpit`), and `//app:propeller_test` that the
+  page draws the blades where the state puts them and, turning, an even
+  disc.
   What it costs on the user's M1 Pro (`//gallery:mac -- time`,
-  2026-12-01, against the same views before, 16.4, 13.8 and 17.1 ms):
-  0.9 ms a frame from the chase camera (`kpao-runway`, `user-1`) and
-  1.8 ms from the cockpit (`kpao-cockpit`), where the disc's annulus
-  spans much of the picture, mostly behind the nose. Of that, the discs
-  and their shadow are 0.6 and 1.5 ms (`rotors=off`), and 0.3 ms
-  is elsewhere. Drawn in the thin pass, laid under the clouds, the
-  discs cost 0.3 and 0.9.
-  `rotors=off` in the address leaves the discs out, to time them. The
+  2026-12-01, against `rotors=off`): 0.5 to 0.6 ms a frame from the
+  chase camera (`user-1`, `user-3`, `kpao-runway`, `mount-diablo`) and
+  1.6 ms from the cockpit (`kpao-cockpit`), of which the shadow, its
+  map, the decal and the aircraft's read, is 0.2 to 0.3
+  (`rotors=noshadow`), and the rest the discs: their pass, and the tone
+  curve and the meter reading them within the rectangle they fall in.
+  From the cockpit the disc's annulus spans much of the picture, most
+  of it behind the nose; drawing the aircraft's depth before it, so
+  that a depth test rejects that part before it is shaded, saved
+  nothing and cut the disc off whole at the edges of the canopy, and
+  was left out. `rotors=off` in the address leaves the discs and their
+  shadow out, `rotors=noshadow` the shadow alone, to time them. The
   aircraft's own triangles are shaded as they were: the blades are
-  drawn apart from them (`Draw::Blades`), and the shadow's average is
-  read from a map rather than worked out where the ground is shaded,
-  which cost the terrain's fragment 3.8 ms at its register limit.
+  drawn apart from them (`Draw::Blades`).
 
 Not there yet: the model has no cabin interior, so the cockpit view shows
 only what is outside the fuselage; the glazing is opaque. See World,

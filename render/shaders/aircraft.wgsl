@@ -220,9 +220,14 @@ fn shade(in: VsOut) -> FsOut {
     // faces the sun.
     let sunlit = terrain_shadow(in.position, frame.up.w + dot(in.position, up))
 #if BLADES
-        * aircraft_shadow_but(in.position + normal * 0.02, in.rotor)
+        * aircraft_shadow(in.position + normal * 0.02)
 #else
         * aircraft_shadow(in.position + normal * 0.02)
+#if SELF_ROTOR_SHADOW
+        // The rotors' shadow on itself, in the hybrid scene; with one
+        // scene pass the decal over it all lays it (rotor_decal.wgsl).
+        * rotor_through(in.position + normal * 0.02)
+#endif
 #endif
         * landmark_shadow(in.position, normal, 0.0, 0.0)
         // The clouds' shadow, worked out for the aircraft on the CPU.
