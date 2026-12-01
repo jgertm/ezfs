@@ -468,7 +468,7 @@ _index = rule(
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
-def gallery(name, scenes, budget, samples_compared = []):
+def gallery(name, scenes, budget, samples_compared = [], sequences = {}):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -492,6 +492,11 @@ def gallery(name, scenes, budget, samples_compared = []):
         every record and the page.
       scenes: `scene(...)` values.
       budget: a `budget(...)` value, which every scene is held to.
+      sequences: pages of scenes set one after another, as a batch sets
+        them, for what one scene leaves behind for the next: `{name:
+        (scene names, what each scene's query adds)}`, each drawn by
+        `:sequence_<name>` into `sequence_<name>/<k>-<scene>.png`.
+        `manual`.
       samples_compared: names of scenes drawn at the user's canvas with
         the scene's four samples a pixel and with one (`samples=1`), to
         look at what multisampling buys at 220 pixels an inch:
@@ -584,6 +589,16 @@ def gallery(name, scenes, budget, samples_compared = []):
             name = s.name + ".clip",
             scene = s.name,
             query = _clip_query(s),
+            tags = ["manual"],
+        )
+
+    by_name = {s.name: s for s in scenes}
+    for sequence, (names, added) in sequences.items():
+        _picture(
+            name = "sequence_" + sequence,
+            queries = [_query(by_name[n]) + added for n in names],
+            pngs = ["sequence_%s/%d-%s.png" % (sequence, k, n) for k, n in enumerate(names)],
+            counts = ["sequence_%s/%d-%s.counts.json" % (sequence, k, n) for k, n in enumerate(names)],
             tags = ["manual"],
         )
 

@@ -2720,10 +2720,20 @@ they are free to change, and have not been yet.
   distance alike; and over that draws the lights, with one sample a
   pixel, as the one scene pass draws them: screened over it, what the
   meter reads of them added, their cores among it, so that the night's
-  exposure is as with four samples. The solid surfaces' depth hides
-  them, and what the thin pass covers in front of one hides that much
-  of it (`//gallery:hybrid_test` holds kpao-runway-night and
-  ksfo-final-night to the four-sample pictures). On the Mac: kpao-runway
+  exposure is as with four samples. Each light's whole quad is shown or
+  hidden by what is at its own place: the solid surfaces' depth there
+  (the farthest of the 3 by 3 pixels about it, as the glare's splat
+  reads the scene's distance), and what the thin pass covers in front
+  of it. Hidden pixel by pixel, as the one scene pass does, the ground
+  beside a light, nearer than it, cut its veil, which is in the eye:
+  with one sample a pixel the meter read three fifths less of the
+  runway lights' veils on kpao-final-night's final than with none
+  hidden, and the exposure went round four values for good, the
+  page never settling (2026-12-01; `//gallery:sequence_test`, its
+  evening ramp and then that final in one page). With four samples the
+  quads are still hidden pixel by pixel, which reads two fifths less
+  (World, "What is still simplified"). `//gallery:hybrid_test` holds
+  kpao-runway-night and ksfo-final-night to the four-sample pictures. On the Mac: kpao-runway
   90.5 ms a frame to 20.5, user-4 191.8 to 57.0, ksfo-final-night 367 to
   75; the cables and the masts as with four samples; the skyline of
   hills, drawn with one, stair-stepped (`:samples_4`, `:samples_1`,
@@ -3000,6 +3010,16 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
+- With four samples a pixel (`samples=4`) a light's quad is hidden by
+  the scene's depth pixel by pixel, sample by sample, and the ground
+  beside a light, nearer than it, cuts its veil: on kpao-final-night's
+  final the meter reads two fifths less of the runway lights' veils
+  than are seen, and the night's exposure is 1.1 EV darker than in the
+  hybrid scene, which hides each light by what is at its own place
+  (Rendering, "The hybrid scene"). The four-sample pass writes its
+  depth as it draws, and holds it in four samples, so its lights cannot
+  read it; they would need a pass of their own after it, reading a copy
+  of the scene's distance.
 - The airports a flight can start at (`//assets/airports:airports`)
   are only those of the conterminous United States. The FAA's data
   gives positions in NAD 83 and elevations above NAVD 88; the build has

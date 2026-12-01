@@ -390,6 +390,12 @@ gallery(
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
     # scenes of thin masts; and two skylines of hills.
+    # The hybrid scene's evening ramp at Palo Alto and then its final at
+    # night in one page, as `gallery_drawn_7` draws them: the night never
+    # settled, its lights' veils read through the ground beside them
+    # (lights.wgsl), and the evening's count waited for for good, its
+    # shaders not built for the hybrid's solid pass (2026-12-01).
+    sequences = {"evening_to_night_hybrid": (["kpao-ramp-evening", "kpao-final-night"], "&samples=hybrid")},
     samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo", "kpao-cockpit", "kpao-short-final-31", "ksfo-final", "ksfo-final-night", "kpao-final-night", "kpao-runway-night", "downtown-san-francisco-night"],
     scenes = [
         scene(
@@ -1889,6 +1895,22 @@ name = "golden-gate-marine",
 # at the user's canvas each way (gallery/hybrid_test.rs). Held under the
 # gpu renderer, whose pictures these are.
 HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night"]
+
+# The sequences drawn (`gallery(sequences = ...)`): a page that never
+# settles fails its drawing, and with it this test.
+rust_test(
+    name = "sequence_test",
+    size = "small",
+    srcs = ["sequence_test.rs"],
+    data = [":sequence_evening_to_night_hybrid"],
+    edition = "2024",
+    env = {"PICTURES": "$(rootpaths :sequence_evening_to_night_hybrid)"},
+    target_compatible_with = select({
+        ":renderer_gpu": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [":gallery"],
+)
 
 rust_test(
     name = "hybrid_test",

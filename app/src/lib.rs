@@ -1040,8 +1040,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
             app.measuring.asked = true;
+            // A count that cannot be made is a fault of the build, and
+            // the stats waited for would never come: said at once.
             if let Err(e) = app.renderer.count_fragments() {
-                app.hud.set("status", &e);
+                panic!("counting the scene's shading: {e}");
             }
         }
         // With the picture settled, have the pixels asked for read, once.
@@ -1350,7 +1352,7 @@ fn measure(app: &mut App, stats: &render::Stats, counting: bool) {
     let measuring = &mut app.measuring;
     // The count is of the scene's pass, whose draws' coverage is not
     // known otherwise.
-    if stats.draws.iter().any(|draw| draw.pass == perf::SCENE_PASS && draw.coverage.is_some()) {
+    if stats.draws.iter().any(|draw| perf::is_counted_scene(draw.pass) && draw.coverage.is_some()) {
         measuring.counted = Some(stats.draws.clone());
     }
     if counting && measuring.counted.is_none() {

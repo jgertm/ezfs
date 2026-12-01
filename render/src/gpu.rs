@@ -2192,7 +2192,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::Glare => vec![unfiltered_entry(0, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
-        Group::Lamps => vec![unfiltered_entry(0, float)],
+        Group::Lamps => vec![unfiltered_entry(0, float), unfiltered_entry(1, wgpu::TextureSampleType::Depth)],
         // Filterable, for a sampler that gathers four texels at once
         // (hybrid.wgsl, `jumps`); nothing is filtered.
         Group::Edges => vec![
@@ -2268,7 +2268,10 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
     let every = DRAWS
         .iter()
         .map(|&draw| (draw, false, None))
-        .chain(counted_pass().draws.iter().map(|&draw| (draw, true, None)))
+        // Counted in either way of drawing the scene: a page may be
+        // switched between them (`samples`), and counts whichever it
+        // draws.
+        .chain(COUNTED_PASSES.iter().flat_map(|&name| PASSES.iter().find(|p| p.name == name).expect("a counted pass").draws).map(|&draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
         .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA")].map(|(draw, define)| (draw, false, Some(vec![define]))))
@@ -2322,6 +2325,9 @@ enum DepthUse {
     Same,
     /// Written everywhere, whatever is there (`Draw::DepthPrime`).
     Prime,
+    /// Drawn whatever is there, which it reads to hide itself
+    /// (`Draw::Lights` in the hybrid scene).
+    Read,
 }
 
 /// What is drawn laid over what is there by how much of the pixel it
@@ -2428,6 +2434,9 @@ fn pipelines(
             Draw::Sky | Draw::Stars => Some(DepthUse::Behind),
             // Through the window over the terrain, writing none
             // (pavement.wgsl).
+            // Each light in the hybrid scene hidden by what is at its
+            // place, its whole quad (lights.wgsl).
+            Draw::Lights if hybrid() && !counting => Some(DepthUse::Read),
             Draw::Lights | Draw::Pavement => Some(DepthUse::Tested),
             _ => None,
         };
@@ -2440,6 +2449,7 @@ fn pipelines(
                 DepthUse::Tested => (false, CLOSER),
                 DepthUse::Same => (false, wgpu::CompareFunction::Equal),
                 DepthUse::Prime => (true, wgpu::CompareFunction::Always),
+                DepthUse::Read => (false, wgpu::CompareFunction::Always),
             };
             // A shadow map's surfaces are pushed back from the sun a
             // little, more where they slope away from it, so that a
@@ -2804,7 +2814,7 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
         lamps_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("lamps"),
             layout: &layouts.lamps_group,
-            entries: &[texture(0, Target::SceneDistanceThin)],
+            entries: &[texture(0, Target::SceneDistanceThin), texture(1, Target::SceneSolidDepth)],
         }),
         glare_sum_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glare sum"),
@@ -3401,6 +3411,13 @@ const COUNT_WORK_UNIT: f64 = 1024.0;
 fn counted_pass() -> &'static Pass {
     pass_of(Draw::Terrain)
 }
+
+/// The pass counted in each way of drawing the scene: with four samples,
+/// and the hybrid's solid pass (`drawn_now`). The build prepares the
+/// counted shaders of both (`prepare`): a page drawn in the hybrid scene
+/// whose count's shaders were not, from the build of the other way,
+/// waited for its count for good.
+const COUNTED_PASSES: [&str; 2] = ["scene", "scene solid"];
 
 /// The bytes of a pixel of `HDR_FORMAT`: four 16-bit floats.
 const COUNT_PIXEL_BYTES: u32 = 8;
@@ -6371,17 +6388,14 @@ impl Renderer {
             depth_stencil_attachment: desc.depth.map(|depth| wgpu::RenderPassDepthStencilAttachment {
                 view: target(depth),
                 // A shadow map is read by later passes, and the hybrid
-                // scene's solid depth by its thin pass.
-                depth_ops: Some(if is_shadow_map(desc) {
+                // scene's solid depth by its thin pass. The lights' pass
+                // only reads the solid depth, as a texture too: each
+                // light is hidden by what is at its own place
+                // (lights.wgsl).
+                depth_ops: (!(depth == Target::SceneSolidDepth && desc.name == "scene lights")).then(|| if is_shadow_map(desc) {
                     wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
-                    }
-                } else if depth == Target::SceneSolidDepth && desc.name == "scene lights" {
-                    // The lights are hidden by what the solid pass drew.
-                    wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Discard,
                     }
                 } else if depth == Target::SceneSolidDepth {
                     wgpu::Operations {
@@ -6410,7 +6424,8 @@ impl Renderer {
         let desc = counted_pass();
         let pipelines = self.counting.pipelines.as_ref().expect("built when the count was asked for");
         let (width, height) = self.picture;
-        let resolved = *desc.resolve.first().expect("the counted pass is resolved");
+        // Resolved, or (the hybrid scene's solid pass) of one sample.
+        let resolved = *desc.resolve.first().or(desc.colors.first()).expect("the counted pass has a colour");
         let counts = &self.targets.held.iter().find(|h| h.target == resolved).expect("a target").texture;
         (0..desc.draws.len().div_ceil(COUNT_CHANNELS.len()))
             .map(|round| {
@@ -7283,6 +7298,14 @@ mod tests {
         assert_eq!((stats[22].pixels, stats[22].bytes_written), (2, 8));
         assert_eq!((stats[23].pixels, stats[23].samples), (pixels, 1));
         assert_eq!(stats[23].bytes_written, pixels * 4);
+    }
+
+    /// The build prepares counted shaders for these alone: each way of
+    /// drawing the scene counts the pass that draws the terrain.
+    #[test]
+    fn each_way_s_counted_pass_is_prepared() {
+        let drawing: Vec<&str> = PASSES.iter().filter(|p| p.when == When::Always && p.draws.contains(&Draw::Terrain)).map(|p| p.name).collect();
+        assert_eq!(drawing, COUNTED_PASSES);
     }
 
     #[test]

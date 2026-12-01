@@ -8,8 +8,15 @@
 //
 // A light is a point at the place it stands, brought towards the camera
 // by a little so that the ground it stands on, drawn at a coarse level
-// of detail, does not hide it. Its quad is tested against the scene's
-// depth and does not write it.
+// of detail, does not hide it. In the one scene pass its quad is tested
+// against the scene's depth and does not write it. In the hybrid scene
+// the whole quad is shown or hidden by what is at the light's own place
+// (`hidden`): the glare about a light that is seen is in the eye, and
+// the ground beside it, nearer than the light, does not hide it. Tested
+// pixel by pixel with one sample, the veils of a final's runway lights
+// lost three fifths of what the meter reads of them where the eye looks,
+// and two fifths with four samples, which cover a pixel's edge in part
+// (kpao-final-night, 2026-12-01).
 
 struct LampIn {
     // From the camera, m.
@@ -55,10 +62,15 @@ struct VsOut {
     @location(7) mean: f32,
     // For the splat: the pixel the light is at, and log2 of how far in
     // front of the camera it is, brought towards it, m.
+    // In the scene, the pixel the light is at and log2 of how far it is,
+    // brought towards the camera, m.
     @location(8) @interpolate(flat) seen_at: vec3f,
     // 1 where the light is within GLARE_EYE of the eye and its quad draws
     // all its glare.
     @location(9) @interpolate(flat) whole: f32,
+    // The light's depth, brought towards the camera, reversed: what
+    // hides it in the hybrid scene (`hidden`).
+    @location(10) @interpolate(flat) depth: f32,
 }
 
 #if GLARE_SPLAT
@@ -73,6 +85,9 @@ struct VsOut {
 // hides that much of it; the solid surfaces hide it by their depth. A
 // texel of nothing in the one scene pass, where the depth does it all.
 @group(1) @binding(0) var thin_distance: texture_2d<f32>;
+// The hybrid scene's solid surfaces' depth, which its lights' pass reads
+// and does not write; a texel of the farthest in the one scene pass.
+@group(1) @binding(1) var solid_depth: texture_depth_2d;
 #endif
 
 // The least blur, pixels: a star's (stars.wgsl).
@@ -146,7 +161,7 @@ fn luminance_of(c: vec3f) -> f32 {
 
 @vertex
 fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
-    let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0, vec3f(0.0), 0.0);
+    let nowhere = VsOut(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0), 1.0, vec3f(0.0), 1.0, 1.0, 0.0, 0.0, vec3f(0.0), 0.0, 0.0);
     let corners = array(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0));
     let distance = length(lamp.offset);
     if distance < 0.05 {
@@ -226,14 +241,15 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     let at = pixel / GLARE_FIRST + 0.5 * (field - frame.viewport.xy / GLARE_FIRST);
     let corner = at + corners[index];
     clip = vec4f(corner.x / field.x * 2.0 - 1.0, 1.0 - corner.y / field.y * 2.0, 0.0, 1.0);
-    return VsOut(clip, at, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen_at, 0.0);
+    return VsOut(clip, at, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen_at, 0.0, 0.0);
 #else
     let offset = corners[index] * reach;
+    let depth = clip.z / clip.w;
     clip = vec4f(clip.xy + offset * 2.0 / frame.viewport.xy * clip.w, clip.zw);
-    // log2 of how far in front of the camera, brought towards it, as the
-    // splat has it: for what the hybrid scene's thin pass covers.
-    let seen = vec3f(0.0, 0.0, log2(max(clip.w, 1e-3)));
-    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen, select(0.0, 1.0, whole));
+    // Where it is, and log2 of how far in front of the camera, brought
+    // towards it, as the splat has it: for what hides it.
+    let seen = vec3f(pixel, log2(max(clip.w, 1e-3)));
+    return VsOut(clip, offset, peak, sigma, illuminance, pixel_degrees, reach, share, mean_illuminance, seen, select(0.0, 1.0, whole), depth);
 #endif
 }
 
@@ -278,6 +294,34 @@ fn fs(in: VsOut) -> @location(0) vec4f {
     return vec4f(light, mean) * share;
 }
 #else
+// How much of a light at pixel `at`, of depth `depth`, is hidden in the
+// hybrid scene: by the solid surfaces where they are nearer than it at
+// every one of the 3 by 3 pixels about it (the farthest of them, as the
+// splat reads the scene's distance: a light at the edge of what holds
+// it is seen), and by as much of its pixel as the thin pass covers in
+// front of it. Outside the picture nothing is known: none. In the one
+// scene pass the depth read is of the farthest and the thin pass's of
+// nothing, and its depth test hides it.
+fn hidden(at: vec3f, depth: f32) -> f32 {
+    let size = vec2i(textureDimensions(solid_depth));
+    if any(at.xy < vec2f(0.0)) || any(at.xy >= vec2f(size)) {
+        return 0.0;
+    }
+    let p = vec2i(at.xy);
+    var farthest = 1.0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            farthest = min(farthest, textureLoad(solid_depth, clamp(p + vec2i(i, j), vec2i(0), size - 1), 0));
+        }
+    }
+    // Reversed depth: nearer is greater.
+    if depth < farthest {
+        return 1.0;
+    }
+    let thin = textureLoad(thin_distance, clamp(p, vec2i(0), vec2i(textureDimensions(thin_distance)) - 1), 0);
+    return select(0.0, clamp(thin.a, 0.0, 1.0), thin.a > 0.0 && thin.r / thin.a < at.z);
+}
+
 @fragment
 fn fs(in: VsOut) -> FsOut {
     let r2 = dot(in.offset, in.offset);
@@ -293,10 +337,7 @@ fn fs(in: VsOut) -> FsOut {
     // 2π σ² pixels' worth of its peak (`vs`); and its veil apart.
     let veil_mean = in.mean * spread;
     let mean = in.mean * blur / (2.0 * PI * in.sigma * in.sigma * frame.viewport.z) + veil_mean;
-    // What of the pixel the hybrid scene's thin pass covers in front of
-    // the light (none in the one scene pass).
-    let thin = textureLoad(thin_distance, min(vec2u(in.clip.xy), textureDimensions(thin_distance) - 1u), 0);
-    let kept = 1.0 - select(0.0, clamp(thin.a, 0.0, 1.0), thin.a > 0.0 && thin.r / thin.a < in.seen_at.z);
+    let kept = 1.0 - hidden(in.seen_at, in.depth);
     return fs_out_light((core + glare) * kept, mean * kept, veil_mean * kept);
 }
 #endif

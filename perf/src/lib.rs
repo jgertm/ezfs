@@ -150,8 +150,18 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-/// The name of the pass that draws the world.
+/// The name of the pass that draws the world, with four samples a pixel
+/// (`samples=4`).
 pub const SCENE_PASS: &str = "scene";
+/// In the hybrid scene, the default, the pass that draws the solid
+/// surfaces with one sample a pixel: the one whose shading is counted.
+/// What is thin, drawn with four after it, is not.
+pub const HYBRID_SOLID_PASS: &str = "scene solid";
+
+/// Whether a pass is the one whose shading is counted: the scene's.
+pub fn is_counted_scene(pass: &str) -> bool {
+    pass == SCENE_PASS || pass == HYBRID_SOLID_PASS
+}
 
 /// What the names of the passes that draw the landmarks' shadow maps
 /// begin with, one pass for each cascade: `render::shadow`.
@@ -190,7 +200,7 @@ impl Counts {
     /// each other: 1 when every sample was shaded exactly once. None
     /// where it was not measured.
     pub fn overdraw(&self) -> Option<f64> {
-        let scene = self.passes.iter().find(|pass| pass.name == SCENE_PASS)?;
+        let scene = self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
         self.draws
             .iter()
             .filter(|draw| draw.pass == scene.name)
@@ -212,7 +222,7 @@ impl Counts {
     /// leave out what the other of their two draws keeps.
     pub fn fragment_operations(&self) -> Option<f64> {
         // Counted only if the scene's pass was.
-        let scene = self.passes.iter().find(|pass| pass.name == SCENE_PASS)?;
+        let scene = self.passes.iter().find(|pass| is_counted_scene(&pass.name))?;
         if self.draws.iter().any(|draw| draw.pass == scene.name && draw.coverage.is_none()) {
             return None;
         }
