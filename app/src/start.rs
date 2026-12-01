@@ -38,6 +38,7 @@
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders | on |
 //! | `edges` | `off`: in the hybrid scene, the solid surfaces' edges left as drawn with one sample a pixel | on |
 //! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
+//! | `paving` | a level of the airports' pavement, the finest `0`: every chunk drawn at it, to look at what each level draws | each chunk's own |
 //! | `detail` | a share, as `0.25`: the terrain chosen as for a picture that share as tall, far fewer triangles at the same pixels, to time what they cost; not for looking at | 1 |
 //! | `narrow` | `colour`, `distance`, `depth`, `all`, `nodistance` (the distance target left out of the scene's pass): the scene's multisampled targets in narrower formats, to time their bytes a sample; repeatable; not for looking at | off |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
@@ -111,6 +112,10 @@ pub struct Start {
     /// tiles and strides at the same pixels, to time what its triangles
     /// cost a GPU. 1 as drawn.
     pub detail: f64,
+    /// The level every chunk of the airports' pavement is drawn at, the
+    /// finest 0, in place of the one its footprint asks for: to look at
+    /// what each level draws (`paving=2`).
+    pub paving: Option<usize>,
     /// Frames are drawn when asked for, and not otherwise.
     pub driven: bool,
     /// The aircraft flown is not drawn, nor its shadow.
@@ -184,6 +189,7 @@ impl Default for Start {
             turn: 0.0,
             hold_exposure: false,
             detail: 1.0,
+            paving: None,
             driven: false,
             hide_aircraft: false,
             buildings: true,
@@ -408,6 +414,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "foam" if value == "off" => start.tuning.no_foam = true,
             "prepass" if value == "on" => start.tuning.prepass = true,
             "prepass" => return Err(format!("prepass={value}: on")),
+            "paving" => match value.parse::<usize>() {
+                Ok(level) => start.paving = Some(level),
+                _ => return Err(format!("paving={value}: a level of the pavement, the finest 0")),
+            },
             "detail" => match value.parse::<f64>() {
                 Ok(share) if share > 0.0 && share <= 1.0 => start.detail = share,
                 _ => return Err(format!("detail={value}: a share above 0, at most 1")),

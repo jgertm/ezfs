@@ -728,7 +728,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades(eye.position, view.sun.direction);
         let standing = landmarks.select(&eye, &casting, &cascades);
-        let paving = landmarks.pavement(&standing.draws, &eye.view());
+        let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
         let kept: Vec<landmarks::Level> = standing.casters.iter().chain(&paving.used).copied().collect();
         landmarks.settle(&mut app.renderer, &kept, app.frame);

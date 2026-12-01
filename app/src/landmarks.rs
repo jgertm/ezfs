@@ -275,7 +275,7 @@ impl Landmarks {
     /// chunk's nearest point. A chunk whose level has not arrived is
     /// drawn at the nearest that has, a coarser one first, and the level
     /// is fetched.
-    pub fn pavement(&self, drawn: &[Level], view: &scene::View) -> Pavement {
+    pub fn pavement(&self, drawn: &[Level], view: &scene::View, forced: Option<usize>) -> Pavement {
         let mut out = Pavement { complete: true, ..Pavement::default() };
         for &(n, _) in drawn {
             let entry = &self.index.landmarks[n];
@@ -302,7 +302,7 @@ impl Landmarks {
                 if !view.sees(&sphere) || 2.0 * radius * view.pixels_per_metre(&sphere) < index::SPECK {
                     continue;
                 }
-                let want = entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius)));
+                let want = forced.map_or_else(|| entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius))), |l| l.min(entry.levels.len() - 1));
                 // A level that has arrived without this block leaves it
                 // out: what pavement there is there is too thin to draw.
                 if self.paved.contains_key(&(n, want)) && !at.iter().any(|&(l, _)| l == want) {
