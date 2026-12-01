@@ -250,6 +250,30 @@ centre of gravity, measured stick fixed with power on.
   Cm_elevator +60 %, and the fin's side force (+39 %), weathercock
   stability (+68 %) and rudder power (+53 %).
 
+Where the pitch gap is, at Langley's loading (838 kg, 28.8 % MAC,
+cruise), Cm_alpha per radian taken apart (`//flightlab:derivatives`,
+stick fixed), beside a handbook build-up and the full-scale tunnel test
+of a high-wing single of the same kind (Greer, Shivers, Fink and Carter,
+NASA TN D-7149, 1973: a heavier airplane, not a 172):
+
+| | flight (Langley) | tunnel (TN D-7149) | handbook | model |
+|---|---|---|---|---|
+| wing | | | +0.18 (ac at 25 %) | +0.04 (ac 28.0 %, its lift tilting at the high wing's metre of height) |
+| fuselage and bodies | | | +0.18 (Multhopp) | +0.39 (Munk) |
+| wing and body | | +0.46 (tail off, ac 18 %) | +0.36 | +0.43 |
+| tail | | about -1.47 (q_t/q 1.0, dε/dα 0.18) | -1.56 (a_t 3.47, dε/dα 0.31) | -1.69 (a_t 3.83, dε/dα 0.32) |
+| total | -0.678 (np 42 %) | about -1.0 (np 51 %) | -1.20 (np 51 %) | -1.26 (np 52 %) |
+| Cm_elevator | -1.18 | -1.72 | | -2.00 |
+
+The model is the handbook's within 5 % and the tunnel's within a
+quarter; flight is the outlier, its neutral point 9 % of the chord ahead
+of both (and Clarke and Shane's 15 %). No term of the model differs
+from its handbook value enough to explain flight, and the model's
+departures from the handbook partly cancel; making them the handbook's
+would stiffen it. What flight has that these do not: cruise power,
+Cm_alpha_dot held at -4 in the fit, the alpha vane's upwash correction,
+and a tailcone that bends.
+
 Each finding is held at the gap it had when found, so that it cannot
 grow unseen. Before they were compared at their own centres of gravity,
 these were taken at the reference loading, 30.8 % MAC, against figures

@@ -1,6 +1,10 @@
 //! An aircraft's stability and control derivatives, stick fixed, about
 //! a trimmed level flight at a loading of your choosing, beside the
-//! dε/dα its tail strips see.
+//! dε/dα its tail strips see; and, to take Cm_alpha apart, the main wing
+//! alone (`--bare`), one surface alone (`--alone`), or some surfaces
+//! with or without the bodies (`--keep`, `--bodies`). The parts are
+//! measured with the trim's controls: for them stick fixed, build the
+//! aircraft with the elevator's hinge moment in alpha at zero.
 //!
 //!     bazelisk run //flightlab:derivatives -- --flight assets/aircraft/c172sp/flight.json --kg 950 --forward 0.05 --knots 104
 //!
@@ -33,6 +37,33 @@ struct Args {
     /// volume, about the same state.
     #[arg(long)]
     bare: bool,
+    /// Also one surface alone (its name in airframe.toml): its lift
+    /// slope on its own area, about the same state.
+    #[arg(long)]
+    alone: Option<String>,
+    /// Also these surfaces together (names, comma separated), with
+    /// `--bodies` the bodies' volume kept: Cm_alpha about the same state.
+    #[arg(long)]
+    keep: Option<String>,
+    #[arg(long)]
+    bodies: bool,
+}
+
+/// The area-weighted angle of attack the pitch surface's strips meet,
+/// every strip's induced velocity counted (the slipstream not), rad.
+fn tail_alpha(ac: &sim::Aircraft, s: &sim::State) -> f64 {
+    let n = ac.strips.len();
+    let v_body = s.att.conjugate() * s.vel;
+    let (mut sum, mut area) = (0.0, 0.0);
+    for (i, strip) in ac.strips.iter().enumerate().filter(|(_, s)| s.pitch_surface) {
+        let mut flow = -(v_body + s.omega.cross(strip.at));
+        for j in 0..n {
+            flow += ac.influence[i * n + j] * s.circulation[j] + ac.influence_delayed[i * n + j] * s.wake[j];
+        }
+        sum += strip.area * flow.dot(strip.normal).atan2(flow.dot(strip.chord_dir));
+        area += strip.area;
+    }
+    sum / area
 }
 
 fn main() {
@@ -61,10 +92,39 @@ fn main() {
             sum / area
         };
         println!("CL {:.3}, alpha {:.2} deg, d eps / d alpha {:.3}", d.lift, t.steady.alpha.to_degrees(), (eps(0.01) - eps(-0.01)) / 0.02);
+        let settled = |dalpha: f64| {
+            let x = flightlab::trim::Steady { alpha: t.steady.alpha + dalpha, ..t.steady };
+            settle(&ac, earth, state(&p, &x, &t.state), &t.controls, 400)
+        };
+        println!("in place: the tail's local alpha per alpha {:.3}", (tail_alpha(&ac, &settled(0.01)) - tail_alpha(&ac, &settled(-0.01))) / 0.02);
         println!("{d:#?}");
-        if args.bare {
+        if let Some(keep) = &args.keep {
+            let keep: Vec<&str> = keep.split(',').collect();
             let mut desc = ac.description.clone();
-            let main = ac.strips.iter().zip(&desc.strips).find(|(s, _)| s.main).map(|(_, d)| d.surface.clone()).unwrap();
+            for s in desc.strips.iter_mut().filter(|s| !keep.contains(&s.surface.as_str())) {
+                s.chord *= 1e-6;
+            }
+            if !args.bodies {
+                for b in &mut desc.bodies {
+                    b.volume = 0.0;
+                }
+            }
+            let mut some = sim::Aircraft::new(desc).unwrap();
+            some.cg = ac.cg;
+            let at = |dalpha: f64| {
+                let x = flightlab::trim::Steady { alpha: t.steady.alpha + dalpha, ..t.steady };
+                measure::coefficients(&some, earth, &state(&p, &x, &t.state), &t.controls).0
+            };
+            let (a, b) = (at(0.01), at(-0.01));
+            println!("{keep:?}{}: CL_alpha {:.3}, Cm_alpha {:.3}", if args.bodies { " with the bodies" } else { "" }, (a.lift - b.lift) / 0.02, (a.pitch - b.pitch) / 0.02);
+        }
+        let surfaces: Vec<String> = if args.bare {
+            vec![ac.strips.iter().zip(&ac.description.strips).find(|(s, _)| s.main).map(|(_, d)| d.surface.clone()).unwrap()]
+        } else {
+            Vec::new()
+        };
+        for main in surfaces.into_iter().chain(args.alone.clone()) {
+            let mut desc = ac.description.clone();
             for s in desc.strips.iter_mut().filter(|s| s.surface != main) {
                 s.chord *= 1e-6;
             }
@@ -77,9 +137,16 @@ fn main() {
                 let x = flightlab::trim::Steady { alpha: t.steady.alpha + dalpha, ..t.steady };
                 measure::coefficients(&bare, earth, &state(&p, &x, &t.state), &t.controls).0
             };
+            let settled = |dalpha: f64| {
+                let x = flightlab::trim::Steady { alpha: t.steady.alpha + dalpha, ..t.steady };
+                settle(&bare, earth, state(&p, &x, &t.state), &t.controls, 400)
+            };
+            println!("{main} alone: the tail's local alpha per alpha {:.3}", (tail_alpha(&bare, &settled(0.01)) - tail_alpha(&bare, &settled(-0.01))) / 0.02);
             let (a, b) = (at(0.01), at(-0.01));
             let (cla, cma) = ((a.lift - b.lift) / 0.02, (a.pitch - b.pitch) / 0.02);
-            println!("the wing alone: CL_alpha {cla:.3}, Cm_alpha {cma:.3}, aerodynamic centre {:+.3} of the chord behind the centre of gravity", -cma / cla);
+            let area: f64 = bare.strips.iter().zip(&bare.description.strips).filter(|(_, d)| d.surface == main).map(|(s, _)| s.area).sum();
+            println!("{main} alone: lift slope {:.3} per radian on its own {area:.3} m^2", cla * bare.wing_area / area);
+            println!("{main} alone: CL_alpha {cla:.3}, Cm_alpha {cma:.3}, aerodynamic centre {:+.3} of the chord behind the centre of gravity", -cma / cla);
         }
     });
 }
