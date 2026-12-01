@@ -12,7 +12,7 @@
   "memory_mib": 353,
   "bytes_written": 216689160,
   "overdraw": 1.124,
-  "fragment_operations": 4851518054,
+  "fragment_operations": 4753266278,
   "shadow_triangles": 22712,
   "shadow_draw_calls": 8,
   "passes": [
@@ -317,7 +317,7 @@
       "operations": 1769,
       "texture_reads": 23,
       "coverage": 0.672,
-      "work": 5576.0,
+      "work": 5418.0,
       "triangles": 51264
     },
     {
@@ -326,7 +326,7 @@
       "operations": 4198,
       "texture_reads": 27,
       "coverage": 0.031,
-      "work": 4663.0,
+      "work": 4649.0,
       "triangles": 18164
     },
     {
@@ -471,8 +471,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.32,
-      "screen_gpu_ms": 5.73,
+      "gpu_ms": 3.29,
+      "screen_gpu_ms": 5.69,
       "screen": [
         1920,
         1080
@@ -482,8 +482,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.32,
-      "screen_gpu_ms": 5.73,
+      "gpu_ms": 3.3,
+      "screen_gpu_ms": 5.69,
       "screen": [
         1920,
         1080

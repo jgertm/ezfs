@@ -2340,7 +2340,7 @@ they are free to change, and have not been yet.
     shortest waves, under the coarser bands' waves, and the sum of the
     bands a pixel draws never repeats. The tile is read in regions of
     the noise lattice a tile across, each from a place of its own and
-    turned by an angle of its own within 0.2 rad, mixed over an eighth
+    turned by an angle of its own within 0.2 rad, mixed over a sixteenth
     of a region at its faces so as to keep the variance: a tile holds
     its waves on a lattice of wavevectors, and read 16 tiles to a region,
     unturned, the sea seen from above was wallpaper, the tile repeating

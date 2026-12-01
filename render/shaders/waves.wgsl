@@ -38,7 +38,7 @@ const WAVE_YOUNGEST = 5.0;
 const WAVE_FETCH_LIMIT = 2.0e6;
 // tiles::SCALE and tiles::ZONE.
 const WAVE_TILE_SCALE = 4.0;
-const WAVE_ZONE = 0.125;
+const WAVE_ZONE = 0.0625;
 
 @group(0) @binding(17) var<uniform> waves: Waves;
 // The bands' tiles, three layers a band (`tiles`), read round and round.

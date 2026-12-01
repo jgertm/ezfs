@@ -83,9 +83,12 @@ pub const SCALE: f64 = 4.0;
 /// The file's version: what `encode` writes.
 pub const VERSION: u32 = 1;
 /// The regions' size in tiles, and the share of it the regions are mixed
-/// over at a face.
+/// over at a face: a sixteenth, half a band's longest wave. A point mixes
+/// (1 + 2 ZONE)^3 corners of a band on average, 1.20 (an eighth's 1.42
+/// cost the M1 Pro about a millisecond more, 2026-12-01), and the mix
+/// keeps the slopes' variance and shape (`waves::tests`).
 pub const REGION_TILES: u32 = 1;
-pub const ZONE: f64 = 0.125;
+pub const ZONE: f64 = 0.0625;
 
 /// A band's tile across, m: `ACROSS` longest wavelengths.
 pub fn tile(band: usize) -> f64 {
