@@ -143,7 +143,20 @@ fn main() {
                 measure::coefficients(&some, earth, &state(&p, &x, &t.state), &t.controls).0
             };
             let (a, b) = (at(0.01), at(-0.01));
-            println!("{keep:?}{}: CL_alpha {:.3}, Cm_alpha {:.3}", if args.bodies { " with the bodies" } else { "" }, (a.lift - b.lift) / 0.02, (a.pitch - b.pitch) / 0.02);
+            let side = |dbeta: f64| {
+                let x = flightlab::trim::Steady { beta: t.steady.beta + dbeta, ..t.steady };
+                measure::coefficients(&some, earth, &state(&p, &x, &t.state), &t.controls).0
+            };
+            let (l, r) = (side(0.01), side(-0.01));
+            println!(
+                "{keep:?}{}: CL_alpha {:.3}, Cm_alpha {:.3}, CY_beta {:.3}, Cn_beta {:.4}, Cl_beta {:.4}",
+                if args.bodies { " with the bodies" } else { "" },
+                (a.lift - b.lift) / 0.02,
+                (a.pitch - b.pitch) / 0.02,
+                (l.side - r.side) / 0.02,
+                (l.yaw - r.yaw) / 0.02,
+                (l.roll - r.roll) / 0.02
+            );
         }
         let surfaces: Vec<String> = if args.bare {
             vec![ac.strips.iter().zip(&ac.description.strips).find(|(s, _)| s.main).map(|(_, d)| d.surface.clone()).unwrap()]

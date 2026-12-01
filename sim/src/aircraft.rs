@@ -368,6 +368,10 @@ pub struct Strip {
     pub pitch_surface: bool,
     /// Whether it is part of the main wing: the surface of largest area.
     pub main: bool,
+    /// Whether it stands upright behind the main wing's trailing edge (a
+    /// fin), where the sideslip is `Aircraft::sidewash` of the free
+    /// stream's.
+    pub behind_wing_upright: bool,
 }
 
 /// An aircraft ready to fly.
@@ -405,6 +409,19 @@ pub struct Aircraft {
     /// Whether each body's centre is in the slipstream, and how far
     /// behind the disc and off the shaft.
     pub body_wash: Vec<(f64, f64, DVec3)>,
+    /// What the sideslip at an upright surface behind the wing is of the
+    /// free stream's: the sidewash of the wing and body and the loss of
+    /// dynamic pressure there together, (1 + dσ/dβ) η_v, by the USAF
+    /// DATCOM's correlation (section 5.2.1.1):
+    ///
+    ///     0.724 + 3.06 (S_v / S) / (1 + cos Λ) + 0.4 z_w / d + 0.009 A,
+    ///
+    /// S_v the upright surfaces' area, Λ their quarter-chord sweep, z_w
+    /// the wing root's quarter chord below the body's centre line, d the
+    /// body's depth there, A the wing's aspect ratio. 1 for an aircraft
+    /// without a fuselage or a fin.
+    pub sidewash: f64,
+
     pub aero: Aero,
     pub flaps: [Flap; INPUTS],
     pub rotor: Rotor,
@@ -542,6 +559,7 @@ impl Aircraft {
                     beside,
                     pitch_surface: s.controls.iter().any(|c| c.input == Input::Elevator),
                     main: false,
+                    behind_wing_upright: false,
                 })
             })
             .collect::<Result<Vec<Strip>, String>>()?;
@@ -606,6 +624,18 @@ impl Aircraft {
             })
             .collect();
 
+        // The main wing's trailing edge, at its aftmost, and the upright
+        // surfaces behind it.
+        let trailing = strips
+            .iter()
+            .filter(|s| s.main)
+            .map(|s| s.at.x + 0.75 * s.chord * s.chord_dir.x)
+            .fold(f64::MAX, f64::min);
+        let strips: Vec<Strip> = strips
+            .into_iter()
+            .map(|s| Strip { behind_wing_upright: !s.main && s.normal.y.abs() > 0.7 && s.at.x < trailing, ..s })
+            .collect();
+
         // A strip feels another's wake at once if they are on the same
         // surface or abreast; one well behind another feels it late.
         let front = strips.iter().map(|s| s.at.x).fold(f64::MIN, f64::max);
@@ -630,6 +660,35 @@ impl Aircraft {
             }
         }
 
+        // The main wing's strip nearest the centre line: its root.
+        let root = strips
+            .iter()
+            .filter(|s| s.main)
+            .min_by(|a, b| a.at.y.abs().total_cmp(&b.at.y.abs()));
+        // The fin's sidewash and dynamic pressure ratio.
+        let upright: Vec<&Strip> = strips.iter().filter(|s| s.behind_wing_upright).collect();
+        let fuselage_at = |x: f64| {
+            let body = d.bodies.iter().find(|b| b.profile.len() > 1)?;
+            let p = &body.profile;
+            let i = p.windows(2).position(|w| x <= w[0][0] && x >= w[1][0])?;
+            let t = (x - p[i][0]) / (p[i + 1][0] - p[i][0]);
+            Some((p[i][2] + t * (p[i + 1][2] - p[i][2]), p[i][3] + t * (p[i + 1][3] - p[i][3])))
+        };
+        let sidewash = match (root, fuselage_at(root.map_or(0.0, |r| r.at.x)), upright.is_empty()) {
+            (Some(root), Some((centre_z, radius)), false) => {
+                let area: f64 = upright.iter().map(|s| s.area).sum();
+                // The quarter-chord line's sweep, from the lowest strip
+                // to the highest.
+                let (low, high) = (
+                    upright.iter().max_by(|a, b| a.at.z.total_cmp(&b.at.z)).unwrap(),
+                    upright.iter().min_by(|a, b| a.at.z.total_cmp(&b.at.z)).unwrap(),
+                );
+                let sweep = ((low.at.x - high.at.x) / (low.at.z - high.at.z).abs().max(1e-6)).atan();
+                let aspect = d.wing_span * d.wing_span / d.wing_area;
+                0.724 + 3.06 * (area / d.wing_area) / (1.0 + sweep.cos()) + 0.4 * (root.at.z - centre_z) / (2.0 * radius) + 0.009 * aspect
+            }
+            _ => 1.0,
+        };
         // Groups of up to three neighbours on a surface that lies flat.
         let mut image_groups: Vec<(usize, usize)> = Vec::new();
         for (i, strip) in strips.iter().enumerate() {
@@ -687,6 +746,7 @@ impl Aircraft {
             image_groups,
             bodies: d.bodies.clone(),
             body_wash,
+            sidewash,
             aero: d.aero,
             flaps,
             rotor,

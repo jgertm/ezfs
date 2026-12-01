@@ -304,8 +304,8 @@ elevator's hinge moment), and the booster's ratio (3) and the most it
 holds (400 N m). They are held to what the PC-21 was certified to: a
 stick force per g between 5.0 and 8.6 lbf/g, so that a pilot can reach
 +8 g with between 35 lbf (23.155(a)) and 60 (23.143(c)), at every
-loading the data sheet allows: it gives 5.3 lbf/g at the light aft
-corner (2450 kg, 28 % MAC), 6.3 to 7.4 at 3100 kg from 28 % to 24 %,
+loading the data sheet allows: it gives 5.5 lbf/g at the light aft
+corner (2450 kg, 28 % MAC), 6.5 to 7.7 at 3100 kg from 28 % to 24 %,
 much the same at any speed. Full aileron is reached to Vmo, as the data sheet allows
 (manoeuvring speed for the ailerons 370 KEAS), and the published roll
 rate at 250 KEAS with it. A full pull gives 8.2 g at 250 KEAS and 12.0

@@ -125,14 +125,33 @@ fn pitch_derivatives_against_langley() {
         // FINDING, as against Clarke and Shane's: the tail too stiff in
         // pitch, the elevator too strong (README, "What is still
         // simplified").
-        findings(&[("Cm_alpha", d.pitch_alpha, cm_alpha, 0.86), ("Cm_elevator", d.pitch_elevator, cm_elevator, 0.70)]);
+        findings(&[("Cm_alpha", d.pitch_alpha, cm_alpha, 0.86), ("Cm_elevator", d.pitch_elevator, cm_elevator, 0.57)]);
+        // Table VII, the lateral derivatives of its cruise runs 24, 25 and
+        // 31 (CL 0.34 to 0.39): CY_beta -0.595, -0.563, -0.59; Cn_beta
+        // 0.044, 0.042, 0.051; Cl_p -0.404, -0.44, -0.477; Cn_r -0.098,
+        // -0.095, -0.105.
+        let (cy_beta, cn_beta, cl_p, cn_r) = (-0.583, 0.046, -0.440, -0.099);
+        // FINDING: less side force and more weathercock stability than
+        // flight, even with DATCOM's sidewash at the fin (aircraft.rs,
+        // `Aircraft::sidewash`); more roll damping than Langley's, though
+        // Clarke and Shane's 172M had as much (-0.61).
+        findings(&[
+            ("CY_beta", d.side_beta, cy_beta, LATERAL_GAPS[0]),
+            ("Cn_beta", d.yaw_beta, cn_beta, LATERAL_GAPS[1]),
+            ("Cl_p", d.roll_p, cl_p, LATERAL_GAPS[2]),
+        ]);
+        assert!((d.yaw_r / cn_r - 1.0).abs() < 0.3, "Cn_r {} against {cn_r}", d.yaw_r);
     });
 }
 
+/// The lateral gaps against Langley's flight when found, 2026-12-01:
+/// CY_beta -39 %, Cn_beta +78 %, Cl_p +34 %.
+const LATERAL_GAPS: [f64; 3] = [0.40, 0.79, 0.35];
+
 /// The gaps against flight when they were found, 2026-12-01: +203 %,
-/// +107 % and -21 %.
+/// +91 % and -21 %.
 const CM_ALPHA_GAP: f64 = 2.04;
-const CM_ELEVATOR_GAP: f64 = 1.08;
+const CM_ELEVATOR_GAP: f64 = 0.92;
 const CM_Q_GAP: f64 = 0.22;
 
 #[test]
@@ -155,6 +174,8 @@ fn stability_derivatives_are_those_published_for_the_type() {
             ("Cn_r", d.yaw_r, -0.099, 0.3),
             ("Cl_aileron", d.roll_aileron, 0.178, 0.3),
             ("CY_rudder", d.side_rudder, 0.187, 0.3),
+            ("CY_beta", d.side_beta, -0.31, 0.3),
+            ("Cn_beta", d.yaw_beta, 0.065, 0.3),
         ];
         let out: Vec<String> = checks
             .iter()
@@ -165,17 +186,13 @@ fn stability_derivatives_are_those_published_for_the_type() {
         // FINDINGS, with the gap when found as the most it may be. The
         // tail is stiffer in pitch and the elevator stronger than both
         // these estimates and flight (pitch_derivatives_against_flight)
-        // say. The fin has more side force and weathercock stability:
-        // the published figures take a quarter off it for the sidewash
-        // of a high wing, which the strips do not produce, and the
-        // propeller's wash is over it here.
+        // say; so is the rudder, with the effectiveness Lowry and
+        // Polhamus's chart gives its chord ratio (flight.toml).
         findings(&[
             ("Cm_alpha", d.pitch_alpha, -0.89, 0.75),
-            ("CL_elevator", d.lift_elevator, 0.43, 0.63),
-            ("Cm_elevator", d.pitch_elevator, -1.28, 0.61),
-            ("CY_beta", d.side_beta, -0.31, 0.40),
-            ("Cn_beta", d.yaw_beta, 0.065, 0.69),
-            ("Cn_rudder", d.yaw_rudder, -0.0657, 0.54),
+            ("CL_elevator", d.lift_elevator, 0.43, 0.50),
+            ("Cm_elevator", d.pitch_elevator, -1.28, 0.48),
+            ("Cn_rudder", d.yaw_rudder, -0.0657, 0.73),
         ]);
         // Published with either sign of little weight: the rudder rolls
         // the aircraft a little the way it yaws it. The ailerons' yaw is

@@ -108,23 +108,23 @@ stall_shift = 0.101             # fitted
 drag = 0.9
 
 [flaps.aileron]
-effectiveness = 0.6
+effectiveness = 0.6           # estimated: Frise ailerons, which Lowry and Polhamus's plain-flap chart (NACA TN 3911) does not cover; it would give 0.73, which makes Cl_aileron 0.26 against Langley's flight 0.18 to 0.22 and Roskam's 0.178
 saturation = 0.5
 stall_shift = 0.5
 drag = 1.7
 
-# The elevator has to be able to stall the aircraft with full flap and the
-# centre of gravity forward, as the real one can (the handbook's stall
-# speeds are the same at both limits); that takes nearly the whole of the
-# theory's effect.
+# The elevator and rudder: effectiveness from Lowry and
+# Polhamus's measured section flap effectiveness for unsealed gaps
+# (NACA TN 3911, 1957, figure 7, at +-10 degrees), over thin-aerofoil
+# theory's at the same chord ratio.
 [flaps.elevator]
-effectiveness = 0.95
+effectiveness = 0.877         # at its chord ratio 0.43, extrapolated past the chart's 0.32; Lowry and Polhamus, NACA TN 3911, 1957, figure 7, gap open, over thin-aerofoil theory
 saturation = 0.6
 stall_shift = 0.5
 drag = 1.7
 
 [flaps.rudder]
-effectiveness = 0.8
+effectiveness = 0.897         # at its mean chord ratio 0.46, extrapolated past the chart's 0.32; Lowry and Polhamus, NACA TN 3911, 1957, figure 7, gap open, over thin-aerofoil theory
 saturation = 0.5
 stall_shift = 0.5
 drag = 1.7
@@ -261,11 +261,11 @@ delta = -0.35
 # (rigging.rs), which turns the bushings and bends the tab until the
 # airplane flies hands off, wings level, with the ball centred.
 [lateral_trim]
-wing_incidence = 0.001349          # rad, the right wing's less the left's; rigged
+wing_incidence = 0.001459          # rad, the right wing's less the left's; rigged
 
 [lateral_trim.rudder]
 gearing = 0.855               # rudder per tab, Ch_tab / Ch_delta: the elevator's -0.5 / -0.585 above, for a tab of like proportions; estimated
-rig = 0.03302                     # rad, positive trailing edge left (nose right); rigged
+rig = 0.02563                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.26, 0.26]        # rad, 15 degrees either way, as far as such a tab is bent; estimated
 
 # Points that carry load on the ground: the bottom of each tyre with no

@@ -234,45 +234,25 @@ FINDING in `handbook.rs` with the tolerance it is held to instead.
 `handling_test.rs`. Each set of derivatives is compared at its own
 centre of gravity, measured stick fixed with power on.
 
-- **Against flight.** Clarke and Shane identified the longitudinal
-  derivatives of a 172M from flight (University of Kansas, KU-FRL-407-7,
-  1982, table 6.3; NASA Langley's own flight figures on the same lines
-  in its figure 6.17). At their 2158 lb and 24.3 % MAC, in cruise:
-  CL_alpha 5.43 against 4.48 measured, within 30 %. FINDING: Cm_alpha
-  -1.55 against -0.51 (+203 %), Cm_elevator -2.04 against -0.985
-  (+107 %), Cm_q -14.5 against -18.5 (-21 %). The tail is three times
-  as stiff in pitch as the real one, its elevator twice as strong,
-  though its pitch damping is a little weak: the tail's lift follows the
-  aircraft's angle of attack too closely, not its own too strongly.
+- **Against flight, first.** NASA Langley's 172 (Suit and Cannaday,
+  NASA TM-80163, 1979, tables IV and VII; 838 kg at 28.8 % MAC, cruise):
+  FINDING Cm_alpha -1.25 against -0.678 (+85 %), Cm_elevator -1.85
+  against -1.18 (+56 %), CY_beta -0.36 against -0.58 (-39 %), Cn_beta
+  0.082 against 0.046 (+78 %), Cl_p -0.59 against -0.44 (+34 %); Cm_q,
+  CL_alpha and Cn_r within 30 %. Clarke and Shane's 172M (University of
+  Kansas, KU-FRL-407-7, 1982, table 6.3; 2158 lb at 24.3 % MAC): Cm_alpha
+  +203 %, Cm_elevator +91 %, Cm_q -21 %. Langley's trim curves at two
+  centres of gravity (its figure 5), which need no identification and no
+  inertia, agree with its maximum-likelihood figures: the flight neutral
+  point is near 40 % MAC, the model's near 52 %. The elevator to trim per
+  unit of lift, which a pilot sees, is the model's within 10 %: flight's
+  Cm_alpha and Cm_elevator are both smaller by much the same factor. The
+  pitch inertia Langley used (1480 kg m^2) is more than the model's at
+  that mass (1322), so it cannot explain the factor.
 - **Against handbook estimates.** The LaRCsim Cessna 172 linear model
-  (Scott and Selig, UIUC; Roskam's figures, for 25 % MAC): ten of
-  sixteen within 30 %. FINDING: Cm_alpha +74 %, CL_elevator +62 %,
-  Cm_elevator +60 %, and the fin's side force (+39 %), weathercock
-  stability (+68 %) and rudder power (+53 %).
-
-Where the pitch gap is, at Langley's loading (838 kg, 28.8 % MAC,
-cruise), Cm_alpha per radian taken apart (`//flightlab:derivatives`,
-stick fixed), beside a handbook build-up and the full-scale tunnel test
-of a high-wing single of the same kind (Greer, Shivers, Fink and Carter,
-NASA TN D-7149, 1973: a heavier airplane, not a 172):
-
-| | flight (Langley) | tunnel (TN D-7149) | handbook | model |
-|---|---|---|---|---|
-| wing | | | +0.18 (ac at 25 %) | +0.04 (ac 28.0 %, its lift tilting at the high wing's metre of height) |
-| fuselage and bodies | | | +0.18 (Multhopp) | +0.39 (Munk) |
-| wing and body | | +0.46 (tail off, ac 18 %) | +0.36 | +0.43 |
-| tail | | about -1.47 (q_t/q 1.0, dε/dα 0.18) | -1.56 (a_t 3.47, dε/dα 0.31) | -1.69 (a_t 3.83, dε/dα 0.32) |
-| total | -0.678 (np 42 %) | about -1.0 (np 51 %) | -1.20 (np 51 %) | -1.26 (np 52 %) |
-| Cm_elevator | -1.18 | -1.72 | | -2.00 |
-
-The model is the handbook's within 5 % and the tunnel's within a
-quarter; flight is the outlier, its neutral point 9 % of the chord ahead
-of both (and Clarke and Shane's 15 %). No term of the model differs
-from its handbook value enough to explain flight, and the model's
-departures from the handbook partly cancel; making them the handbook's
-would stiffen it. What flight has that these do not: cruise power,
-Cm_alpha_dot held at -4 in the fit, the alpha vane's upwash correction,
-and a tailcone that bends.
+  (Scott and Selig, UIUC; Roskam's figures, for 25 % MAC): twelve of
+  sixteen within 30 %. FINDING: Cm_alpha +74 %, CL_elevator +49 %,
+  Cm_elevator +47 %, Cn_rudder +72 %.
 
 Each finding is held at the gap it had when found, so that it cannot
 grow unseen. Before they were compared at their own centres of gravity,
@@ -309,21 +289,18 @@ Before these were found the elevator's Ch_alpha was -0.0584, a fifth of
 the real one, and the wheel's travel had been stretched to 0.38 m to make
 up for it.
 
-**Finding.** With these, a pull takes 17 lbf a g at the manoeuvring speed
-and 15 at 120 KEAS: more than the 9.1 lbf/g 23.155 asks, less than
-Kolano's "more than 20" for the 172 (AOPA, 1999) and the 19 to 35 NASA
-measured on other light aircraft with wheels (TN D-3726). The force side
-is published or measured; what is not is the elevator's power, half
-again as strong as published (Handling, below), so a g takes less of the
-elevator and less force. With the published power it would be about 25.
-A full pull reaches 3.7 g at the manoeuvring speed, where the wing stalls
-at the limit load, and 5.5 g at Vne, where without the forces it reached
-8 g at 140 KEAS. A full turn of the wheel takes the ailerons to their
-stops at any speed: 33 degrees a second at 60 KEAS, 60 at 100, 95 at Vne.
-A full pedal holds 13 degrees of sideslip at 60 KEAS and 12 at Vne.
-Trimmed at 100 KEAS it takes 4.1 lbf of pull to fly at 80 and 5.5 of
-push at 125, as 14 CFR 23.173 asks; a pull held and trimmed out, the
-stick let go, it holds its speed.
+**Finding.** With these, a pull takes 20 lbf a g at the manoeuvring speed
+and 18 at 120 KEAS (25 at the forward limit, 12 light and aft): more
+than the 9.1 lbf/g 23.155 asks, about Kolano's "more than 20" for the
+172 (AOPA, 1999), within the 19 to 35 NASA measured on other light
+aircraft with wheels (TN D-3726). The force side is published or
+measured; the elevator's power is still stronger than flight's (Handling,
+below), so a g takes less of the elevator and less force. A full pull
+reaches 3.5 g at the manoeuvring speed, where the wing stalls at the limit
+load, and 5.1 g at Vne, where without the forces it reached 8 g at 140
+KEAS. Trimmed at 100 KEAS it takes a pull to fly slower and a push to
+fly faster, as 14 CFR 23.173 asks; a pull held and trimmed out, the stick
+let go, it holds its speed.
 
 ### Rigging
 

@@ -274,7 +274,13 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     let mut flows = [DVec3::ZERO; MAX_STRIPS];
     let mut washed = [DVec3::ZERO; MAX_STRIPS];
     for (i, strip) in ac.strips.iter().enumerate() {
-        let free = flow_at(strip.at);
+        let mut free = flow_at(strip.at);
+        if strip.behind_wing_upright {
+            // The sideslip a fin meets: the free stream's, less the
+            // sidewash and loss of dynamic pressure behind the wing and
+            // body (`Aircraft::sidewash`).
+            free.y += (ac.sidewash - 1.0) * -a.v_body.y;
+        }
         let row = i * n;
         let mut flow = free;
         for j in 0..n {

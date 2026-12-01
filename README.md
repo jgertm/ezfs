@@ -3721,30 +3721,29 @@ hidden in the code: the module named says the same.
   surface's hinge moments, not each on its own, and the tab that moves
   with an airbrake is drawn but not flown. An airbrake is drag only,
   with no pitching moment of its own.
-- **The 172's pitch** (`assets/aircraft/c172sp/handling_test.rs`).
-  Against the derivatives identified from flight, each at its own
-  loading, the model's tail is too stiff in pitch and its elevator too
-  strong: against NASA Langley's 172 (Suit and Cannaday, NASA TM-80163,
-  1979, 28.8 % MAC) Cm_alpha -1.25 against -0.678 (+85 %) and
-  Cm_elevator -2.00 against -1.18 (+69 %), with Cm_q within 7 %; against
-  Clarke and Shane's 172M (University of Kansas, 1982, 24.3 % MAC) +203 %
-  and +107 %. Its stick-fixed neutral point is at about 53 % MAC, flight's
-  at about 42 % (Langley; Roskam's handbook figures agree) or 36 % (KU).
-  Taken part by part, none of the usual suspects is it: the tail's lift
-  slope and area are its geometry's, and its pitch damping is right; the
-  wing's downwash at the tail is DATCOM's (dε/dα 0.32 against 0.31); the
-  tail sits well below the wing's wake in cruise, so its dynamic pressure
-  is the free stream's; the propeller's own forces move Cm_alpha by 0.03;
-  the wing's aerodynamic centre is 2.7 % of the chord aft of its quarter
-  chord, which the high wing's lift tilting with the wind accounts for.
-  The fuselage's term by Multhopp's method (NACA TM 1036), computed from
-  the model's own upwash and downwash, is 0.19 per radian, as DATCOM's
-  empirical one is (0.18), and less than the 0.35 of Munk's moment that
-  the model has: it would make the model stiffer still, and is not
-  flown. The stabilizer's incidence has no source (-3 degrees assumed),
-  and the elevator's effectiveness (0.95 of thin-aerofoil theory) was
-  raised to let the too-stiff tail stall the aircraft at the forward
-  limit. The tests hold each gap at its present size.
+- **The 172's pitch and yaw** (`assets/aircraft/c172sp/handling_test.rs`,
+  its README's Handling). Against the derivatives NASA Langley and the
+  University of Kansas identified from flight, each at its own loading,
+  the model's tail is too stiff in pitch (Cm_alpha +85 % against
+  Langley's), its elevator too strong (+56 %), its fin too stiff in yaw
+  (Cn_beta +78 %) with too little side force (-39 %); its pitch and yaw
+  damping are right. Flight's own trim curves, which need no inertia,
+  agree with its identified figures, so the gap is the airframe's, not
+  the identification's. Taken apart, the model agrees with a handbook
+  build-up and with NASA's full-scale tunnel test of a high-wing single
+  (TN D-7149): the wing's and tail's lift slopes, the downwash at the
+  tail (dε/dα 0.32, DATCOM 0.31) and the fuselage's moment (Munk's, which
+  matches the tunnel's tail-off measurement; Multhopp's, about half of
+  it, does not and was tried and taken out). The propeller's power
+  makes the tunnel's airplane less stable (0.07 of the chord in
+  -dCm/dCL from no thrust to climb), and the model hardly at all (0.004):
+  the wing's turning of the slipstream is not modelled; at cruise it is
+  worth a few per cent of the chord, by the tunnel's figures and by
+  Langley's own idle-against-cruise runs, not the gap. The elevator's
+  and rudder's effectiveness are Lowry and Polhamus's (NACA TN 3911) for
+  their chord ratios, extrapolated past the chart; the fin's sideslip is
+  DATCOM's sidewash correlation's (`Aircraft::sidewash`). The tests hold
+  each gap at its present size.
 - **Loading** (`sim/src/loading.rs`). Loads are point masses at their
   stations (a pair of seats or tanks two half masses). So the two sides
   always carry the same: a pilot alone in the 172S's left seat, which
@@ -4393,8 +4392,8 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   growing with Mach number by Prandtl and Glauert's rule. So slow, a
   small force takes a surface to its stop, as before; fast, the same
   force moves it less, and a pull gives about the same load factor at
-  any speed: the stick force per g, 15 to 17 lbf/g in the 172S and 6
-  to 7 in the PC-21, comes out of the model. Hands off, each surface floats where
+  any speed: the stick force per g, 18 to 20 lbf/g in the 172S and 6
+  to 8 in the PC-21, comes out of the model. Hands off, each surface floats where
   its hinge moments cancel: the elevator where its trim tab holds it,
   the ailerons and rudder where their trimmers do and the flow at them
   takes them. A control may have servo tabs, which take a share of the

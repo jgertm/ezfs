@@ -429,8 +429,15 @@ pub fn static_rpm(ac: &Aircraft, earth: &Earth, throttle: f64) -> f64 {
 /// whole flight, which carries on with the stick held back.
 pub fn stall_flown(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64, from: f64) -> (f64, Vec<Sample>) {
     let speed = true_airspeed(from, altitude, earth);
-    let entry = trim(ac, earth, &Problem { flap, ..Problem::at_throttle(altitude, speed, 0.0) });
-    assert!(entry.converged, "no trimmed glide to enter the stall from");
+    let glide = Problem { flap, ..Problem::at_throttle(altitude, speed, 0.0) };
+    let mut entry = trim(ac, earth, &glide);
+    if !entry.converged {
+        // The trim cannot take it all: the tab on its stop the way it
+        // was going, and the pilot holds the rest with the stick.
+        let tab = entry.steady.pitch.signum();
+        entry = trim(ac, earth, &Problem { stick_free: false, tab, start: Steady { pitch: 0.0, ..glide.start }, ..glide });
+    }
+    assert!(entry.converged, "no trimmed glide to enter the stall from: residual {}", entry.residual);
     let mut straight = Straight::new(&entry.controls, 0.0);
     let mut stick = Loop::new(0.0, 0.05, 0.0, (0.0, 1.0));
     let mut previous = from;
