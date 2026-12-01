@@ -805,8 +805,18 @@ impl Chrome {
                     .ok()
                     .and_then(|text| text.as_str().map(str::to_string))
                     .unwrap_or_default();
+                // And how far it got: the marks it left since it was last
+                // loaded or set, and the body's short flags.
+                let state = self
+                    .evaluate(
+                        "performance.getEntriesByType('mark').map(m => `${m.name.replace('flightsim:', '')} ${(m.startTime / 1000).toFixed(1)}`).join(', ') + \
+                         ' | ' + Object.entries(document.body?.dataset ?? {}).filter(([, v]) => v.length < 200).map(([k, v]) => `${k}=${v}`).join(' ')",
+                    )
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default();
                 return Err(other(format!(
-                    "{expression} still not true after {limit:?}. The page shows:\n{shown}\nConsole:\n{}",
+                    "{expression} still not true after {limit:?}. The page's marks and flags: {state}\nThe page shows:\n{shown}\nConsole:\n{}",
                     self.console.join("\n")
                 )));
             }

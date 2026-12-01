@@ -468,7 +468,7 @@ _index = rule(
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
-def gallery(name, scenes, budget, samples_compared = [], sequences = {}):
+def gallery(name, scenes, budget, samples_compared = [], sequences = {}, hybrid_tested = []):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -505,6 +505,13 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}):
         `:samples_hybrid`, with its buildings in its solid pass too,
         `:samples_hybridsolid`; and filmed each way, `:<s>.clip1`,
         `:<s>.cliphybrid` and `:<s>.cliphybridsolid`. `manual`.
+      hybrid_tested: names of scenes drawn at the user's canvas with four
+        samples and in the hybrid scene for `:hybrid_test`, all of a way
+        in one action, `:hybrid_tested_4` and `:hybrid_tested_hybrid`
+        (`tested4/<s>.png`, `testedhybrid/<s>.png`): a page at that size
+        holds 1.6 to 1.8 GiB of the GPU, more than the worker's slot of
+        1.25, and ten of them beside the gallery's batches filled the
+        rented card (2026-12-01).
     """
 
     def draw(picture):
@@ -605,7 +612,7 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}):
     compared = [s for s in scenes if s.name in samples_compared]
     # Each way of sampling compared, by the name its pictures and clips
     # take, and what it adds to a scene's query.
-    sampled = {"4": "", "1": "&samples=1", "hybrid": "&samples=hybrid", "hybridsolid": "&samples=hybrid&buildings=solid"}
+    sampled = {"4": "&samples=4", "1": "&samples=1", "hybrid": "&samples=hybrid", "hybridsolid": "&samples=hybrid&buildings=solid"}
     for samples, query in sampled.items():
         # A scene an action: seven at the user's canvas in one page took
         # 144 to 213 s on the worker (2026-11-30), past the 45 s a
@@ -623,6 +630,17 @@ def gallery(name, scenes, budget, samples_compared = [], sequences = {}):
         native.filegroup(
             name = "samples_" + samples,
             srcs = ["samples_%s_%s" % (samples, s.name) for s in compared],
+            tags = ["manual"],
+        )
+    tested = [s for s in scenes if s.name in hybrid_tested]
+    for samples in ["4", "hybrid"]:
+        _picture(
+            name = "hybrid_tested_" + samples,
+            queries = [_query(s).replace("&overdraw", "") + sampled[samples] for s in tested],
+            pngs = ["tested%s/%s.png" % (samples, s.name) for s in tested],
+            counts = ["tested%s/%s.counts.json" % (samples, s.name) for s in tested],
+            width = NATIVE_WIDTH,
+            height = NATIVE_HEIGHT,
             tags = ["manual"],
         )
     for s in compared:

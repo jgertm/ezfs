@@ -385,8 +385,17 @@ rust_binary(
     ],
 )
 
+# The hybrid scene, the default, against the scene with four samples,
+# drawn at the user's canvas each way (gallery/hybrid_test.rs): at night,
+# a skyline (downtown's towers against the sky and each other), a shore
+# (the Marin headlands' coast at the Golden Gate) and wires (Sutro
+# Tower's lattice), where the hybrid was hardest won. Held under the gpu
+# renderer, whose pictures these are.
+HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisco", "golden-gate", "sutro-tower"]
+
 gallery(
     name = "gallery",
+    hybrid_tested = HYBRID_TESTED,
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
     # scenes of thin masts; and two skylines of hills.
@@ -1891,10 +1900,6 @@ name = "golden-gate-marine",
     ),
 )
 
-# The hybrid scene against the scene with four samples, at night, drawn
-# at the user's canvas each way (gallery/hybrid_test.rs). Held under the
-# gpu renderer, whose pictures these are.
-HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night"]
 
 # The sequences drawn (`gallery(sequences = ...)`): a page that never
 # settles fails its drawing, and with it this test.
@@ -1916,9 +1921,9 @@ rust_test(
     name = "hybrid_test",
     size = "small",
     srcs = ["hybrid_test.rs"],
-    data = [":native%s/%s.png" % (samples, s) for s in HYBRID_TESTED for samples in ["4", "hybrid"]],
+    data = [":tested%s/%s.png" % (samples, s) for s in HYBRID_TESTED for samples in ["4", "hybrid"]],
     edition = "2024",
-    env = {"PAIRS": ";".join(["$(rootpath :native4/%s.png),$(rootpath :nativehybrid/%s.png)" % (s, s) for s in HYBRID_TESTED])},
+    env = {"PAIRS": ";".join(["$(rootpath :tested4/%s.png),$(rootpath :testedhybrid/%s.png)" % (s, s) for s in HYBRID_TESTED])},
     target_compatible_with = select({
         ":renderer_gpu": [],
         "//conditions:default": ["@platforms//:incompatible"],

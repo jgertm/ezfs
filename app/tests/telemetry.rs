@@ -165,7 +165,9 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     }
     assert!(start.timestamp_query, "the worker's Chrome measures the GPU's time");
     let gpu = seconds.iter().rev().find_map(|s| s.gpu.as_ref()).expect("the GPU's time in a second");
-    assert!(gpu.contains_key("scene") && gpu["frame"] > 0.0, "{gpu:?}");
+    // The scene's passes: the hybrid's (`scene solid`, `scene thin`, ...),
+    // or the one of `samples=4`.
+    assert!(gpu.keys().any(|pass| pass.starts_with("scene")) && gpu["frame"] > 0.0, "{gpu:?}");
     // The record sent as the panel was read, as the server kept it, and
     // against the panel: the counts of the same last frame drawn.
     let kept = records.iter().find(|r| r.n == sent_record.n).expect("the record sent on demand, kept");

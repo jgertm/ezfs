@@ -198,6 +198,8 @@ struct App {
     /// `Start::detail`.
     detail: f64,
     exposure_held: bool,
+    /// How many times the picture was started again (`redrawn`).
+    redrawn: u64,
     /// The aircraft flown is not drawn.
     hide_aircraft: bool,
     /// What the last frame drawn took on the page's clock, ms, step by
@@ -848,6 +850,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     if app.still && !app.renderer.clouds_settled() && !app.exposure_held {
         app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
+        set_body(&app.window, "data-clouds-unsettled", Some(&app.picture_from.to_string()));
     }
     // The heights for the terrain's shadows, around the camera, made
     // again once it has moved on or the terrain has come in.
@@ -1163,9 +1166,34 @@ fn frame(app: &mut App, now: f64) -> bool {
             set_body(&app.window, "data-probe", serde_json::to_string(&reading).ok().as_deref());
             app.measuring.probe_read = true;
         }
+        if app.frame % 30 == 0 {
+            set_body(
+                &app.window,
+                "data-frame",
+                Some(&format!(
+                    "page {} drawn {} from {} metering {} read {} surface {} in flight {} rested {:?} settled {}",
+                    app.frame,
+                    app.renderer.frame(),
+                    app.picture_from,
+                    app.renderer.metering(),
+                    stats.metered.map_or(-1, |r| r.frame as i64),
+                    app.renderer.surface_said(),
+                    app.drawing.len(),
+                    app.rested.as_ref().map(|r| r.1),
+                    app.settled
+                )),
+            );
+        }
         if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
             let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
+            // Where the exposure stands, for a test that waits on it to
+            // say why it waited: EV now, the reading's, settled.
+            set_body(
+                &app.window,
+                "data-exposure",
+                Some(&format!("{:.4} read {:.4} at {:.4} frame {}{}", app.exposure.ev100, render::metering::target(reading), reading.ev100, reading.frame, if app.exposure.settled { " settled" } else { "" })),
+            );
             // A still's clouds are kept as exposed light: at another
             // exposure they are gathered again, from their first ray, so
             // that they hold nothing of the exposures on the way to it.
@@ -1318,6 +1346,9 @@ fn unsettle(app: &mut App) {
 /// asked for.
 fn redrawn(app: &mut App) {
     app.picture_from = app.renderer.frame();
+    // How often, for a test that waits on the picture to say why.
+    app.redrawn += 1;
+    set_body(&app.window, "data-redrawn", Some(&format!("{} times, last at frame {}", app.redrawn, app.picture_from)));
     if !app.exposure_held {
         app.exposure.settled = false;
     }
@@ -2512,6 +2543,7 @@ async fn run() -> Result<(), JsValue> {
         still: start.still,
         stepped: start.stepped,
         hold_exposure: start.hold_exposure,
+        redrawn: 0,
         detail: start.detail,
         exposure_held: false,
         hide_aircraft: start.hide_aircraft,

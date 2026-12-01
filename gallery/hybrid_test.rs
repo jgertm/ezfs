@@ -1,6 +1,7 @@
-//! The hybrid scene (`samples=hybrid`) against the scene with four
-//! samples a pixel, at night: drawn each way at the user's canvas
-//! (`:samples_4_<scene>`, `:samples_hybrid_<scene>`), the two pictures
+//! The hybrid scene (`samples=hybrid`, the default) against the scene
+//! with four samples a pixel (`samples=4`), at night, at a skyline, a
+//! shore and a lattice of wires: drawn each way at the user's canvas
+//! (`:hybrid_tested_4`, `:hybrid_tested_hybrid`), the two pictures
 //! must be nearly the same, pixel by pixel and as a whole. A whole that
 //! has moved is an exposure that has: the meter reads what the lights
 //! add, and on 2026-12-01 the hybrid's thin pass, which could not keep
@@ -19,7 +20,7 @@ const SHARE: f64 = 0.01;
 const SHIFT: f64 = 0.5;
 
 #[test]
-fn the_hybrid_scene_at_night_is_the_four_sample_scene() {
+fn the_hybrid_scene_is_the_four_sample_scene() {
     let pairs = env::var("PAIRS").expect("PAIRS is set by the build");
     let mut failures = Vec::new();
     for pair in pairs.split(';') {

@@ -76,7 +76,10 @@ fn format_of(desc: &TargetDesc) -> wgpu::TextureFormat {
 /// eye follows, with four, laid over them. On the M1 Pro a pixel of
 /// terrain shaded with four samples cost six to nine times one with one
 /// (2026-11-30), where a full-screen pass cost the same.
-static SCENE_HYBRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The default since 2026-12-01: on the M1 Pro it held the scoreboard's
+/// views at a quarter to a half of four samples' time, its pictures within
+/// a third of a percent of their pixels (README, "The hybrid scene").
+static SCENE_HYBRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 fn hybrid() -> bool {
     SCENE_HYBRID.load(std::sync::atomic::Ordering::Relaxed)
@@ -216,7 +219,8 @@ pub struct Tuning {
     /// find what their bytes cost: not for the picture.
     pub narrow: u32,
     /// The scene drawn as two passes, the solid surfaces with one sample
-    /// a pixel and what is thin with four (`SCENE_HYBRID`).
+    /// a pixel and what is thin with four (`SCENE_HYBRID`): the default.
+    /// Off, the whole scene has `samples` (`samples=4` or `samples=1`).
     pub hybrid: bool,
     /// In the hybrid scene, the solid surfaces' edges left as drawn with
     /// one sample (`Draw::Edges`): to see and time what that pass does.
@@ -324,7 +328,7 @@ impl Default for Tuning {
             no_cloud_weather: false,
             narrow: 0,
             prepass: false,
-            hybrid: false,
+            hybrid: true,
             no_edges: false,
             solid_buildings: false,
             no_sky_view: false,
@@ -4161,6 +4165,8 @@ pub struct Renderer {
     /// from it, and how many frames they have been kept for.
     clouds_kept: Option<KeptClouds>,
     clouds_kept_for: u32,
+    /// What the canvas last said when asked for a texture to draw into.
+    surface_said: &'static str,
     /// What the sky-view table was made for, with the renderer's tuning
     /// then, and the radii and exposure it was made with: it is kept
     /// while `sky_view::holds`.
@@ -4628,6 +4634,7 @@ impl Renderer {
             frame: 0,
             clouds_kept: None,
             clouds_kept_for: 0,
+            surface_said: "",
             sky_view_made: None,
             clouded: false,
             picture: (width.max(1), height.max(1)),
@@ -4855,6 +4862,16 @@ impl Renderer {
     /// stays where it is, settled.
     pub fn unmetered(&self) -> bool {
         self.tuning.no_meter
+    }
+
+    /// Whether a reading of the meter is on its way back.
+    pub fn metering(&self) -> bool {
+        self.metering.is_some()
+    }
+
+    /// What the canvas last said when asked for a texture to draw into.
+    pub fn surface_said(&self) -> &'static str {
+        self.surface_said
     }
 
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
@@ -5992,7 +6009,15 @@ impl Renderer {
             cpu_laps: Vec::new(),
         };
         laps.lap("render: counts");
-        let frame = match self.surface.get_current_texture() {
+        let current = self.surface.get_current_texture();
+        self.surface_said = match &current {
+            wgpu::CurrentSurfaceTexture::Success(_) => "success",
+            wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
+            wgpu::CurrentSurfaceTexture::Outdated => "outdated",
+            wgpu::CurrentSurfaceTexture::Lost => "lost",
+            _ => "other",
+        };
+        let frame = match current {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -7241,7 +7266,11 @@ mod tests {
                 "shadow cascade 2",
                 "shadow cascade 3",
                 "shadow cascade 4",
-                "scene",
+                "scene solid",
+                "scene thin",
+                "scene edges",
+                "scene compose",
+                "scene lights",
                 "glare splat",
                 "glare 1",
                 "glare 2",
@@ -7274,10 +7303,13 @@ mod tests {
         for cascade in &stats[5..10] {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
-        assert_eq!((stats[10].name, stats[10].pixels, stats[10].samples), ("scene", pixels, 4));
-        // And four samples of the distance, the metered light and the
-        // aircraft's own lights' share in 16-bit floats, resolved.
-        assert_eq!(stats[10].bytes_written, pixels * (4 * 8 + 4 * 4 + 8 + 4 * 8 + 8));
+        // The hybrid scene: the solid surfaces with one sample of
+        // colour, distance and depth; what is thin with four, resolved.
+        assert_eq!((stats[10].name, stats[10].pixels, stats[10].samples), ("scene solid", pixels, 1));
+        assert_eq!(stats[10].bytes_written, pixels * (8 + 8 + 4));
+        assert_eq!((stats[11].name, stats[11].pixels, stats[11].samples), ("scene thin", pixels, 4));
+        assert_eq!(stats[11].bytes_written, pixels * (4 * 8 + 4 * 4 + 4 * 8 + 8 + 8));
+        let stats = &stats[4..];
         // The glare's pyramid, half the size each way and half again at
         // each level, the splat in four 16-bit floats and the rest in
         // 32-bit; its sum at half the size.
@@ -7378,7 +7410,7 @@ mod tests {
         let pass = counted_pass();
         // Counted in rounds of four draws: `Renderer::count`.
         assert!(!pass.draws.is_empty());
-        let resolve = TARGETS.iter().find(|desc| Some(&desc.target) == pass.resolve.first()).expect("a resolve target");
+        let resolve = TARGETS.iter().find(|desc| Some(&desc.target) == pass.resolve.first().or(pass.colors.first())).expect("a target to read");
         assert!(resolve.read);
         assert_eq!(resolve.format, HDR_FORMAT);
         assert_eq!(texel_bytes(HDR_FORMAT), COUNT_PIXEL_BYTES as u64);

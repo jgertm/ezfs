@@ -30,7 +30,7 @@
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `clouds-steps`, `cloud-march`, `cloud-resolve`, `cloud-weather` | `half`; `8` or `16`; `off`; `off`: the clouds' march with half its samples a ray, at 1 in 8 or 16 pixels each way rather than 4 (the resolve still reads blocks of 4: what it costs, not a right picture), without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `day` | `off`: never the scene's day shaders, which leave out what is on below a photocell's switch (`render::gpu::DAY_DRAWS`), to compare them | chosen by the sun |
-//! | `samples` | `1`: the scene drawn with one sample a pixel rather than 4 (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover). `hybrid`: the terrain, pavement and sky with one, the buildings, landmarks, bridges, aircraft and lights with four, laid over them | 4 |
+//! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror (left out of its shaders) | waves |
@@ -356,7 +356,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "cloud-weather" if value == "off" => start.tuning.no_cloud_weather = true,
             "cloud-weather" => return Err(format!("cloud-weather={value}: off")),
             // WebGPU allows 1 and 4 (a texture of 2 samples is refused).
-            "samples" if ["1", "4"].contains(&value) => start.tuning.samples = value.parse().expect("a number"),
+            // A count is the whole scene with that many, not the hybrid.
+            "samples" if ["1", "4"].contains(&value) => {
+                start.tuning.samples = value.parse().expect("a number");
+                start.tuning.hybrid = false;
+            }
             // The solid surfaces with one sample a pixel, what is thin
             // with four, laid over them (`render::Tuning::hybrid`).
             "samples" if value == "hybrid" => start.tuning.hybrid = true,
