@@ -179,7 +179,7 @@ fn variant_name(draw: Draw, defines: &[&str]) -> String {
 /// its longest path holds every fragment to as what a fragment does.
 /// `water=flat` and `waves=off` are switched as the shader runs, as the
 /// survey's steps, which are too short for a shader made again.
-pub static WATER_VARIANTS: [&str; 6] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS"];
+pub static WATER_VARIANTS: [&str; 9] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS", "MIRROR_UNSHADOWED", "WATER_NO_GLITTER", "WATER_NO_BODY"];
 
 /// How the paint is drawn: as itself, or as its cover for a test
 /// (`Renderer::show_paint_cover`), or black beside that.
@@ -283,6 +283,12 @@ pub struct Tuning {
     pub mirror_even: bool,
     pub no_foam: bool,
     pub water_no_clouds: bool,
+    /// The water's mirror without its facets' shadowing, without the
+    /// sun's and the moon's glitter, without the light from below: to
+    /// time each.
+    pub mirror_unshadowed: bool,
+    pub water_no_glitter: bool,
+    pub water_no_body: bool,
     pub wave_bands: u32,
     /// The waves' regions read at their nearest corner alone, not
     /// blended (1; 8 as drawn); and their tiles not read: to time each.
@@ -358,6 +364,9 @@ impl Default for Tuning {
             mirror_even: false,
             no_foam: false,
             water_no_clouds: false,
+            mirror_unshadowed: false,
+            water_no_glitter: false,
+            water_no_body: false,
             wave_bands: 0,
             wave_corners: 8,
             wave_reads_off: false,
@@ -386,6 +395,9 @@ impl Tuning {
             (self.mirror_even, "MIRROR_EVEN"),
             (self.no_foam, "FOAM_OFF"),
             (self.water_no_clouds, "WATER_NO_CLOUDS"),
+            (self.mirror_unshadowed, "MIRROR_UNSHADOWED"),
+            (self.water_no_glitter, "WATER_NO_GLITTER"),
+            (self.water_no_body, "WATER_NO_BODY"),
             (self.wave_corners == 1, "WAVES_ONE_CORNER"),
             (self.wave_reads_off, "WAVES_NO_READS"),
         ]

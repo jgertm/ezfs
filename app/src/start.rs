@@ -33,8 +33,8 @@
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
-//! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror (left out of its shaders) | waves |
-//! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1` and `even` (the sky a constant) left out of its shaders | 8 |
+//! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror; `noglitter`: no sun's or moon's glitter; `nobody`: no light from below (each left out of its shaders) | waves |
+//! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders | on |
 //! | `edges` | `off`: in the hybrid scene, the solid surfaces' edges left as drawn with one sample a pixel | on |
 //! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
@@ -409,8 +409,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
             },
             "water" if value == "flat" => start.tuning.water_flat = true,
             "water" if value == "noclouds" => start.tuning.water_no_clouds = true,
-            "water" => return Err(format!("water={value}: flat or noclouds")),
+            "water" if value == "noglitter" => start.tuning.water_no_glitter = true,
+            "water" if value == "nobody" => start.tuning.water_no_body = true,
+            "water" => return Err(format!("water={value}: flat, noclouds, noglitter or nobody")),
             "mirror" if value == "even" => start.tuning.mirror_even = true,
+            "mirror" if value == "unshadowed" => start.tuning.mirror_unshadowed = true,
             "mirror" => match value.parse::<u32>() {
                 Ok(n @ (1 | 2 | 4 | 8)) => start.tuning.mirror_samples = n,
                 _ => return Err(format!("mirror={value}: 8, 4, 2 or 1 samples, or even")),

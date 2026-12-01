@@ -299,7 +299,12 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
         let r = 2.0 * v_m * m - v;
         let r_z = dot(r, up);
         if r_z > 0.0 {
+#if MIRROR_UNSHADOWED
+            // To time it (`Tuning::mirror_unshadowed`).
+            let shadowed = 1.0;
+#else
             let shadowed = (1.0 + lambda_v) / (1.0 + lambda_v + water_lambda(r, nrm, wu, wc, slopes));
+#endif
             let weight = weights[k / 2u] * 0.5 * water_fresnel(v_m) * shadowed;
             let r_level = level_of(r, up);
 #if MIRROR_EVEN
@@ -337,8 +342,13 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
     let sky = mirror * water_reflectance(v_z, var_t);
 
     // The sun and the moon, mirrored by the waves.
+#if WATER_NO_GLITTER
+    // To time it (`Tuning::water_no_glitter`).
+    let lights = vec3f(0.0);
+#else
     let lights = glitter(v, sun, nrm, wu, wc, slopes, lambda_v) * light.sun * sunlit
         + glitter(v, moon, nrm, wu, wc, slopes, lambda_v) * light.moon;
+#endif
 
     // Light that went in, was scattered back up by the water and got
     // out again towards the eye: L = r_rs E_d (1 - F) / n² / (1 - r π r_rs),
@@ -357,7 +367,12 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
     let n = water.body.w;
     let body = r_rs * down / (1.0 - water.surface.y * PI * r_rs) * (1.0 - water_fresnel(v_z)) / (n * n);
 
+#if WATER_NO_BODY
+    // To time it (`Tuning::water_no_body`).
+    return sky + lights;
+#else
     return sky + lights + body;
+#endif
 }
 
 // The waves drawn at a point: the slope of the surface as a horizontal
