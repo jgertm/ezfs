@@ -1108,9 +1108,14 @@ which NativeLink takes higher first: `time` 100, a survey or the bench
 0, the board's shards −100, so that other checkouts' questions run
 between them (the keeper declares the range, −1000 to 1000, in its
 answer to Bazel's capabilities; without it Bazel refuses any but 0).
-One `time` asks at most 12 timings of the Mac, views × (1 + steps) ×
-rounds: each is about 8 s there, and the first view's picture 8–23 s to
-complete; a larger question is split into calls, between which the
+One `time` holds the Mac at most 120 s by its estimate, which the
+runner prints and refuses past (`estimate` in gallery/src/mac.rs): 10 s
+for Chrome and the inputs, and for each view its picture made complete
+(8 s and 40 frames the first time, 1 s and 5 frames for each further
+step or round) and each timing's warm-up and frames, every frame at the
+view's last time on a board. Three day views of 20 ms, a step each,
+twice, are about 95 s; three night views at four samples the same way
+166, refused; a larger question is split into calls, between which the
 others' questions run. **The scoreboard is the reference after a merge, run on
 request; it is not for iterating**: to see what a change bought, `--
 time <view>... --step ...`.

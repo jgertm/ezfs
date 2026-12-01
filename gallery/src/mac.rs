@@ -216,26 +216,69 @@ fn priority(what: &What) -> i32 {
     }
 }
 
-/// The most timings one `time` may ask of the Mac: views × (1 + steps) ×
-/// repeat. Each is about 7 s there (1 s of warm-up, 3 s timed, a frame
-/// more, and its picture made complete: a new view's 6 to 9 s, a step's
-/// or a repeat's 1 to 3 s), and the call 10 s more (Chrome, the first
-/// load, fetching the inputs): twelve fit the action's budget, 120 s
-/// (tools/agents/budget.json). Measured 2026-11-30: twelve with 2 s of
-/// warm-up and 4 s timed took 128 s, of which 76 s timing and 40 s
-/// completing pictures; twenty took 158 s. A larger question is several
-/// calls, and the others' questions run between them.
-pub const MOST_TIMINGS: usize = 12;
+/// The most seconds one `time` may ask of the Mac: the action's budget
+/// (tools/agents/budget.json, `time_mac_test`). A larger question is
+/// several calls, and the others' questions run between them.
+pub const MOST_SECONDS: f64 = 120.0;
 
-/// Whether a `time` asks no more than `MOST_TIMINGS` of the Mac.
-fn within(views: usize, steps: usize, repeat: u32) -> Result<(), String> {
-    let timings = views * (1 + steps) * repeat as usize;
-    if timings > MOST_TIMINGS {
+/// A frame of a view whose time no board has: a slow one's.
+const UNKNOWN_FRAME_S: f64 = 0.1;
+
+/// How long a `time` will hold the Mac, s: 10 for Chrome and the inputs;
+/// for each view, its picture made complete the first time (8 s and 40
+/// frames: a night view at four samples took 27 s, a day view's 6 to 9)
+/// and again for each further step or round (1 s and 5 frames); and for
+/// every timing its warm-up (10 frames, at least 1 s) and its timing
+/// (`seconds`, at least 10 frames), a frame more. Each view's frame from
+/// `frame_s`, every timing of it at that frame, so that a step that is
+/// cheaper is counted long. Measured 2026-12-01: three night views at
+/// four samples, each with the hybrid as a step, twice, took 139 s on
+/// the Mac and 196 s as an action; this says 166. Three day views of
+/// 20 ms the same way: 95. The cap of twelve timings it replaces let the
+/// night call through and held day calls to the same twelve.
+pub fn estimate(views: &[String], steps: usize, repeat: u32, seconds: u32, frame_s: impl Fn(&str) -> Option<f64>) -> f64 {
+    let timings = (1 + steps) * repeat as usize;
+    10.0 + views
+        .iter()
+        .map(|view| {
+            let f = frame_s(view).unwrap_or(UNKNOWN_FRAME_S);
+            let timing = (10.0 * f).max(1.0) + (10.0 * f).max(seconds as f64) + f;
+            8.0 + 40.0 * f + (timings - 1) as f64 * (1.0 + 5.0 * f) + timings as f64 * timing
+        })
+        .sum::<f64>()
+}
+
+/// Each view's frame, s, from the newest board or timing kept that has
+/// it (`scoreboard::dir()` and beside it).
+fn frame_times() -> std::collections::BTreeMap<String, f64> {
+    let base = scoreboard::dir();
+    let mut files: Vec<PathBuf> = [base.clone(), base.with_file_name("scoreboard-steps"), base.with_file_name("time")]
+        .iter()
+        .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    // By name, which begins with when: oldest first, the newest last.
+    files.sort_by_key(|p| p.file_name().map(|n| n.to_os_string()));
+    let mut times = std::collections::BTreeMap::new();
+    for file in files {
+        let Some(board) = fs::read(&file).ok().and_then(|b| serde_json::from_slice::<scoreboard::Board>(&b).ok()) else { continue };
+        for row in board.rows.iter().filter(|r| r.valid() && !r.view.contains(' ')) {
+            times.insert(row.view.clone(), row.frame_ms / 1000.0);
+        }
+    }
+    times
+}
+
+/// Whether a `time` holds the Mac no longer than `MOST_SECONDS`.
+fn within(views: &[String], steps: usize, repeat: u32, seconds: u32, frame_s: impl Fn(&str) -> Option<f64>) -> Result<f64, String> {
+    let s = estimate(views, steps, repeat, seconds, &frame_s);
+    if s > MOST_SECONDS {
         return Err(format!(
-            "{views} view(s) × (1 + {steps} step(s)) × {repeat} round(s) = {timings} timings, more than the {MOST_TIMINGS} one call may ask of the Mac: split it into calls of fewer views or steps, or --repeat 1"
+            "{} view(s) × (1 + {steps} step(s)) × {repeat} round(s) would hold the Mac about {s:.0} s by their frames' times, more than the {MOST_SECONDS} s one call may: split it into calls of fewer views or steps, or --repeat 1",
+            views.len()
         ));
     }
-    Ok(())
+    Ok(s)
 }
 
 /// The gallery's scenes, by name, from gallery/BUILD.bazel, each with
@@ -886,8 +929,10 @@ fn run() -> io::Result<()> {
         What::Shot { view, .. } => vec![format!("--test_env=QUERY={}", view_query(&workspace, view)?)],
         _ => vec![],
     };
-    if let What::Time { views, steps, repeat, .. } = &cli.what {
-        within(views.len(), steps.len(), *repeat).map_err(io::Error::other)?;
+    if let What::Time { views, steps, repeat, seconds, .. } = &cli.what {
+        let times = frame_times();
+        let s = within(views, steps.len(), *repeat, *seconds, |v| times.get(v).copied()).map_err(io::Error::other)?;
+        println!("about {s:.0} s of the Mac by the views' last frame times ({})", views.iter().map(|v| times.get(v).map_or(format!("{v} unknown"), |f| format!("{v} {:.0} ms", f * 1000.0))).collect::<Vec<_>>().join(", "));
         let gallery = gallery_scenes(&fs::read_to_string(workspace.join("gallery/BUILD.bazel"))?);
         let (set, clouds) = set_of(views, &board_views(&workspace)?, &gallery).map_err(io::Error::other)?;
         extra.push(format!("--test_env=SET={set}"));
@@ -1049,10 +1094,14 @@ mod tests {
 
     #[test]
     fn a_time_asks_no_more_than_the_budget_holds() {
-        assert!(within(2, 2, 2).is_ok());
-        assert!(within(4, 2, 1).is_ok());
-        let refused = within(4, 4, 1).unwrap_err();
-        assert!(refused.contains("20 timings") && refused.contains("split"), "{refused}");
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Day views of 20 ms: twelve timings fit.
+        assert!(within(&names(&["a", "b", "c"]), 1, 2, 3, |_| Some(0.02)).is_ok());
+        // The night call of 2026-12-01: three views a step twice, 139 s.
+        let night = estimate(&names(&["a", "b", "c"]), 1, 2, 3, |v| Some(match v { "a" => 0.37, "b" => 0.21, _ => 0.27 }));
+        assert!((139.0..200.0).contains(&night), "{night}");
+        let refused = within(&names(&["a", "b", "c"]), 1, 2, 3, |_| Some(0.3)).unwrap_err();
+        assert!(refused.contains("split"), "{refused}");
     }
 
     #[test]
