@@ -165,7 +165,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -291,6 +291,10 @@ pub struct Tuning {
     pub water_no_body: bool,
     /// The foam worked out without the waves' elevations read.
     pub foam_unread: bool,
+    /// One more value kept alive through the land's, the shore's and the
+    /// open water's fragments, which costs nothing unless a fragment is
+    /// at the GPU's limit of registers (`LIVE_PROBE`): to find which are.
+    pub live_probe: bool,
     /// The foam's share a constant, and its light: to time each.
     pub foam_fixed: bool,
     pub foam_unlit: bool,
@@ -374,6 +378,7 @@ impl Default for Tuning {
             water_no_glitter: false,
             water_no_body: false,
             foam_unread: false,
+            live_probe: false,
             foam_fixed: false,
             foam_unlit: false,
             foam_linear: false,
@@ -2321,7 +2326,8 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .chain(every_counted_draw().map(|draw| (draw, true, None)))
         .chain([(Draw::Pavement, false, PaintShown::Cover), (Draw::Pavement, false, PaintShown::Black)].map(|(d, c, p)| (d, c, Some(p.defines()))))
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
-        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA")].map(|(draw, define)| (draw, false, Some(vec![define]))))
+        .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE")].map(|(draw, define)| (draw, false, Some(vec![define]))))
+        .chain([Draw::Terrain, Draw::Shore].map(|draw| (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE"]))))
         // The water's variants, and the shore's in the hybrid scene too.
         .chain(WATER_VARIANTS.iter().flat_map(|&variant| {
             [(Draw::OpenWater, vec![variant]), (Draw::Shore, vec![variant]), (Draw::Shore, vec!["WET_ALPHA", variant])].map(|(draw, extra)| (draw, false, Some(extra)))
@@ -2454,6 +2460,10 @@ fn pipelines(
         // water share in the colour's alpha, for its edges (terrain.wgsl).
         if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.hybrid && !counting {
             defines.push("WET_ALPHA");
+        }
+        // One more value held through the fragment (`Tuning::live_probe`).
+        if matches!(draw, Draw::Terrain | Draw::Shore | Draw::OpenWater) && tuning.live_probe && !counting {
+            defines.push("LIVE_PROBE");
         }
         // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
         if draw == Draw::Edges && tuning.no_edges {

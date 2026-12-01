@@ -14,6 +14,11 @@ fn fs_water(in: VsOut) -> FsOut {
     let footprint = sqrt(length(dpdx(in.position)) * length(dpdy(in.position)));
     // The normal at the tile's own samples, as the terrain has it.
     let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
+#if LIVE_PROBE
+    // One more value held to the end (`Tuning::live_probe`): from a
+    // texture, so not worked out again where it is used.
+    let probe = surface_at.w;
+#endif
     let normal = normalize(surface_at.xyz);
     var water: vec3f;
     if tuned(TUNED_WATER_FLAT) {
@@ -31,5 +36,10 @@ fn fs_water(in: VsOut) -> FsOut {
     // than a pixel is shaded, at the pixel's centre outside it.
     // All of the pixel water, as the hybrid scene's edges' pass reads the
     // colour's alpha (terrain.wgsl, `WET_ALPHA`): as written.
-    return fs_out_own(water * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
+    var out = fs_out_own(water * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
+#if LIVE_PROBE
+    // Never on: bit 30 of the tuning is not set.
+    out.color.r += select(0.0, probe, tuned(30u));
+#endif
+    return out;
 }

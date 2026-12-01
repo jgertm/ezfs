@@ -214,6 +214,11 @@ fn fs(in: VsOut) -> FsOut {
     // The normal and the water at the tile's own samples, between
     // whichever vertices it is drawn with.
     let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
+#if LIVE_PROBE
+    // One more value held to the end (`Tuning::live_probe`): from a
+    // texture, so not worked out again where it is used.
+    let probe = surface_at.w;
+#endif
     let water = surface_at.w;
 
     let up = up_at(in.position);
@@ -328,6 +333,10 @@ fn fs(in: VsOut) -> FsOut {
 #else
     out.color.a = 0.0;
 #endif
+#endif
+#if LIVE_PROBE
+    // Never on: bit 30 of the tuning is not set.
+    out.color.r += select(0.0, probe, tuned(30u));
 #endif
     return out;
 }

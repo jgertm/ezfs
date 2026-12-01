@@ -494,7 +494,13 @@ fn waves_here(position: vec3f, height: f32, footprint: f32) -> Drawn {
 // `foam=fixed` against plain). So what can be worked out again from the
 // position and the frame is, after the waves (the vertical, the eye's
 // direction, the wind's axes, the light), and nothing the waves do not
-// need is held through them.
+// need is held through them. The compiler's allocation does not follow
+// the WGSL's live values closely: working the light out after the
+// mirror's samples, which holds fewer, cost the 3 to 4 ms again. So the
+// instrument is a timing, not a count: `registers=probe` holds one more
+// value through this fragment, the shore's and the land's and costs
+// nothing while each is under the limit (on 2026-12-01 none was), and
+// `foam=fixed` against plain saves only the foam's own arithmetic.
 fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_in: vec3f, moon_in: vec3f, sky_in: vec3f) -> vec3f {
     let drawn = waves_here(position, height, footprint);
     let up = normalize(position + frame.up.xyz * frame.sphere.x);
