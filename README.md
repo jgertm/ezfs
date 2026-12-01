@@ -3578,6 +3578,17 @@ hidden in the code: the module named says the same.
   profile in height, as an altimeter set to QNH reckons; it is not
   hydrostatically consistent. Above 86 km the top layer is carried on,
   which is wrong there.
+- **Cumulus.** A layer's oktas are taken as the share of the ground its
+  clouds cover seen from straight above (`Layer::cover`,
+  `field::threshold`). An observer's oktas are of the sky dome, which
+  near the horizon sees the clouds' sides as well, so cumulus are drawn
+  denser than the report: BKN covers three quarters of the ground under
+  the layer, leaving clouds close-packed. The conversion between the
+  two, from a published relation, is to come. And the strongest
+  hundredth of the columns are cut flat at the layer's top
+  (`field::cumulus`, its crown clamped at the ceiling), where a tower
+  should dome below it; the columns' sizes (`tables`, Worley cells of
+  320 m to 1.28 km) are not yet fitted to a measured distribution.
 - **The ground's mottling** (`noise` in `render/shaders/terrain.wgsl`)
   is older than the rules for randomness (Conventions, below) and does
   not keep them: its lattice lies in the plane tangent to the earth at
