@@ -84,7 +84,7 @@ pub const SCALE: f64 = 4.0;
 pub const VERSION: u32 = 1;
 /// The regions' size in tiles, and the share of it the regions are mixed
 /// over at a face: a sixteenth, half a band's longest wave. A point mixes
-/// (1 + 2 ZONE)^3 corners of a band on average, 1.20 (an eighth's 1.42
+/// (1 + ZONE)^3 corners of a band on average, 1.20 (an eighth's 1.42
 /// cost the M1 Pro about a millisecond more, 2026-12-01), and the mix
 /// keeps the slopes' variance and shape (`waves::tests`).
 pub const REGION_TILES: u32 = 1;
