@@ -45,3 +45,18 @@ rust_test(
         "@crates//:serde_json",
     ],
 )
+
+# Altitude is above mean sea level, EGM2008's, where it is far from the
+# ellipsoid: tests/sea_level.rs.
+rust_test(
+    name = "sea_level_test",
+    size = "small",
+    srcs = ["tests/sea_level.rs"],
+    data = ["//assets/geoid:egm2008"],
+    edition = "2024",
+    env = {"GEOID": "$(rootpath //assets/geoid:egm2008)"},
+    deps = [
+        ":sim",
+        "//terrain",
+    ],
+)

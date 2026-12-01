@@ -27,6 +27,16 @@ pub fn ellipsoid(_lat: f64, _lon: f64) -> f64 {
     0.0
 }
 
+impl Earth<'_> {
+    /// The height above mean sea level, m, of a point `height` above the
+    /// ellipsoid at a latitude and longitude (rad): altitude, as a pilot
+    /// and the atmosphere mean it, everywhere the flight, the scene and
+    /// the sky take one.
+    pub fn altitude(&self, lat: f64, lon: f64, height: f64) -> f64 {
+        height - (self.sea_level)(lat, lon)
+    }
+}
+
 impl Earth<'static> {
     /// An earth with no terrain whose sea level is the ellipsoid.
     pub const SMOOTH: Earth<'static> = Earth {

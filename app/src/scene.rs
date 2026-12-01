@@ -260,7 +260,8 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         ground: Ground {
             up: up.as_vec3(),
             height: g.height - (earth.ground)(g.lat, g.lon),
-            altitude: g.height - (earth.sea_level)(g.lat, g.lon),
+            // Above mean sea level, EGM2008's: the sky's sea level.
+            altitude: earth.altitude(g.lat, g.lon, g.height),
             // The sphere that best fits the ellipsoid here.
             radius: (meridian_radius(g.lat) * normal_radius(g.lat)).sqrt(),
             east: pattern_east.as_vec3(),

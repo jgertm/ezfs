@@ -66,7 +66,7 @@ const STALLED: f64 = 0.6;
 pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
     let local = local(s.pos);
     let g = local.geodetic;
-    let altitude = g.height - (earth.sea_level)(g.lat, g.lon);
+    let altitude = earth.altitude(g.lat, g.lon, g.height);
     let air = air_at(earth, s, &local);
     let to_ned = local.frame.conjugate();
     let (yaw, pitch, roll) = (to_ned * s.att).to_euler(EulerRot::ZYX);

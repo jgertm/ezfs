@@ -109,7 +109,7 @@ pub struct AirData {
 /// over `earth`: the air there, and the aircraft's velocity through it.
 pub fn air_at(earth: &Earth, s: &State, local: &Local) -> AirData {
     let g = local.geodetic;
-    let air = earth.weather.air(g.height - (earth.sea_level)(g.lat, g.lon));
+    let air = earth.weather.air(earth.altitude(g.lat, g.lon, g.height));
     air_data(s, air, local.frame * earth.weather.wind)
 }
 
