@@ -35,7 +35,7 @@
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror; `noglitter`: no sun's or moon's glitter; `nobody`: no light from below (each left out of its shaders) | waves |
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
-//! | `foam` | `off`: no whitecaps, left out of the water's shaders; `unread`: worked out without the waves' elevations read | on |
+//! | `foam` | `off`: no whitecaps, left out of the water's shaders; `unread`: worked out without the waves' elevations read; `fixed`: its share a constant; `unlit`: its light a constant; `linear`: its share without the error function | on |
 //! | `edges` | `off`: in the hybrid scene, the solid surfaces' edges left as drawn with one sample a pixel | on |
 //! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
 //! | `paving` | a level of the airports' pavement, the finest `0`: every chunk drawn at it, to look at what each level draws | each chunk's own |
@@ -420,6 +420,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             },
             "foam" if value == "off" => start.tuning.no_foam = true,
             "foam" if value == "unread" => start.tuning.foam_unread = true,
+            "foam" if value == "fixed" => start.tuning.foam_fixed = true,
+            "foam" if value == "unlit" => start.tuning.foam_unlit = true,
+            "foam" if value == "linear" => start.tuning.foam_linear = true,
             "prepass" if value == "on" => start.tuning.prepass = true,
             "prepass" => return Err(format!("prepass={value}: on")),
             "paving" => match value.parse::<usize>() {

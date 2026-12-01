@@ -518,10 +518,25 @@ fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, hei
 #if FOAM_OFF
     return water;
 #endif
+#if FOAM_FIXED
+    // To time its share's working out (`Tuning::foam_fixed`).
+    let foam = 0.01;
+#else
+#if FOAM_LINEAR
+    // To time the error function (`Tuning::foam_linear`).
+    let foam = select(0.0, clamp(0.5 - 0.5 * (threshold - drawn.elevation) / sqrt(2.0 * unresolved), 0.0, 1.0), waves.misc.x > 0.0);
+#else
     let foam = select(0.0, 0.5 * (1.0 - erf_scaled((threshold - drawn.elevation) / sqrt(2.0 * unresolved))), waves.misc.x > 0.0);
+#endif
+#endif
     let mu_s = max(dot(frame.sun_dir.xyz, nrm), 0.0);
     let mu_m = max(dot(frame.moon_dir.xyz, nrm), 0.0);
     let lit = light.sun * sunlit * mu_s + light.moon * mu_m + ambient(light, nrm, up);
+#if FOAM_UNLIT
+    // To time its lighting (`Tuning::foam_unlit`).
+    let white = vec3f(waves.misc.w, waves.misc.z, waves.misc.z) * 1000.0;
+#else
     let white = vec3f(waves.misc.w, waves.misc.z, waves.misc.z) / PI * lit;
+#endif
     return mix(water, white, foam);
 }
