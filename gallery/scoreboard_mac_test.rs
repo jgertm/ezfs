@@ -132,6 +132,12 @@ fn times_its_share_of_the_scoreboard() {
         println!("dawn: its toggles cannot be read in chrome-headless-shell (no chrome://gpu); the switches were given as above");
     }
     println!("lap: chrome {:.1} s", started.elapsed().as_secs_f64());
+    // Chrome's processes at the start, for the stall probe's to be read
+    // against: a renderer listed here and missing there has died.
+    if let Ok(info) = chrome.browser_devtools("SystemInfo.getProcessInfo", json!({})) {
+        let kinds: Vec<String> = info["processInfo"].as_array().into_iter().flatten().map(|p| format!("{} {}", p["type"].as_str().unwrap_or("?"), p["id"])).collect();
+        println!("processes: {}", kinds.join(", "));
+    }
     let host = perf::Host {
         name: format!("the user's MacBook Pro (Apple M1 Pro), {WIDTH}x{HEIGHT} at {SCALE}x"),
         gpu: gpu.device.clone(),

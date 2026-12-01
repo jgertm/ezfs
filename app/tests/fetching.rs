@@ -2,7 +2,8 @@
 //! a city, where terrain, roads, landmarks, buildings, bridges and
 //! lights all load at once, from a server that answers each file
 //! `LATENCY_MS` late, as one across a LAN does, the ground reaches its
-//! full detail within `TERRAIN_WITHIN` of the renderer's start, and a
+//! full detail within `TERRAIN_FRAMES` of the page's frames from the
+//! renderer's start, and a
 //! terrain tile takes from being asked for to coming no more than
 //! `FIRST` of what the other kinds' files do, on the mean; and telemetry
 //! counts each kind's fetches.
@@ -32,10 +33,22 @@ use telemetry::{Body, Record};
 /// machine on the same network.
 const LATENCY_MS: u64 = 40;
 
-/// How long the ground may take to reach its full detail from the
-/// renderer's start, s: what a stall of the kind the gate is for, a
-/// minute and more, cannot meet.
-const TERRAIN_WITHIN: f64 = 20.0;
+/// How many of the page's frames the ground may take to reach its full
+/// detail from the renderer's start: 20 s at 60 a second, which a stall
+/// of the kind the gate is for, a minute and more, cannot meet at 20
+/// frames a second or more. Counted in frames, not seconds, so that the
+/// worker's load cannot move it: a loaded GPU draws fewer frames in
+/// the same time, never more. As seconds it failed at 22.0 s against
+/// 20 with nine processes on the worker's GPU (2026-12-01), where alone
+/// it takes 5.
+const TERRAIN_FRAMES: f64 = 1200.0;
+
+/// Counts the frames the browser calls for, and notes the count when
+/// the page marks its renderer's start and its ground complete.
+const FRAMES: &str = "window.flightsimFrames = { n: 0, at: {} };
+    (function count() { flightsimFrames.n++; requestAnimationFrame(count); })();
+    new PerformanceObserver(list => { for (const e of list.getEntries()) flightsimFrames.at[e.name] = flightsimFrames.n; })
+        .observe({ entryTypes: ['mark'] });";
 /// The most a terrain tile may take from being asked for to coming on
 /// the mean, as a share of the other kinds' files' mean.
 const FIRST: f64 = 0.5;
@@ -47,6 +60,7 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     let latency = LATENCY_MS.to_string();
     let server = gallery::serve(Path::new(&server), &["--latency-ms", &latency, "--telemetry-dir", dir.to_str().expect("a path")])?;
     let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    chrome.before_every_page(FRAMES)?;
     // Over the bay at San Francisco's waterfront, looking at the city:
     // the Bay Bridge, the Ferry Building, downtown's buildings, roads.
     let query = format!("telemetry&lat=37.8162&lon=-122.372&agl=300&heading=219&camera=cockpit&{}&{}", page::SCALE, page::DAY);
@@ -59,9 +73,10 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     chrome.wait_for("performance.getEntriesByName('flightsim:complete').length > 0", chrome.patience())?;
     let complete = number(chrome, &mark("complete"))?;
     let before = number(chrome, "Number(document.body.dataset.othersBeforeTerrain)")?;
+    let frames = number(chrome, "flightsimFrames.at['flightsim:terrain'] - flightsimFrames.at['flightsim:renderer']")?;
     // A record of a second or two more.
     chrome.evaluate("new Promise(done => setTimeout(() => done(true), 2500))")?;
-    println!("the renderer started at {renderer:.1} s, the ground complete at {terrain:.1} s, everything at {complete:.1} s");
+    println!("the renderer started at {renderer:.1} s, the ground complete at {terrain:.1} s ({frames:.0} frames on), everything at {complete:.1} s");
 
     // Each kind's fetches, all told, from the server's file.
     let mut totals: std::collections::BTreeMap<String, (u32, u32, u64)> = Default::default();
@@ -92,7 +107,11 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     for kind in ["terrain", "roads", "buildings", "landmarks"] {
         assert!(totals.get(kind).is_some_and(|t| t.1 > 0), "telemetry counts no {kind} fetched: {totals:?}");
     }
-    assert!(terrain - renderer < TERRAIN_WITHIN, "the ground took {:.1} s from the renderer's start to reach its full detail, more than {TERRAIN_WITHIN} s", terrain - renderer);
+    assert!(
+        frames.is_finite() && frames < TERRAIN_FRAMES,
+        "the ground took {frames:.0} frames ({:.1} s) from the renderer's start to reach its full detail, more than {TERRAIN_FRAMES}",
+        terrain - renderer
+    );
     let others: u32 = totals.iter().filter(|(k, _)| *k != "terrain" && *k != "start").map(|(_, t)| t.1).sum();
     println!("of the other kinds' {others} files, {before} had come when the ground was complete");
     println!("the longest from asking to coming, ms: {longest:?}");

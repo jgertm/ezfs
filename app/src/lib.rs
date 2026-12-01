@@ -893,7 +893,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     // Settled once every pixel's own ray through the clouds has been
     // marched too (cloud_resolve.wgsl), which the frames drawn while
     // complete see to.
-    let settled = complete && app.exposure.settled && app.renderer.clouds_settled();
+    // Without the meter (`meter=off`) nothing will move the exposure:
+    // it is as settled as it will be.
+    let settled = complete && (app.exposure.settled || app.renderer.unmetered()) && app.renderer.clouds_settled();
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;

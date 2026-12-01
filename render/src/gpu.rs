@@ -4822,6 +4822,12 @@ impl Renderer {
     /// through them (`survey` in app/src/lib.rs).
     /// Says whether it made pipelines again, which the browser compiles
     /// as they are first drawn with: the frames after are slow.
+    /// Whether the meter is left out (`meter=off`): the exposure then
+    /// stays where it is, settled.
+    pub fn unmetered(&self) -> bool {
+        self.tuning.no_meter
+    }
+
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The day's variants are the renderer's to choose.
         let tuning = Tuning { day: self.tuning.day, ..tuning };
