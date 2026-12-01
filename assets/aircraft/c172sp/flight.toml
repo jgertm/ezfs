@@ -186,13 +186,54 @@ ram_recovery = 0.2            # fitted
 pumping = 0.055               # 0.7 bar of manifold vacuum over an indicated mean effective pressure of 12.5; Heywood section 13.6
 indicated_fuel = 0.00000006979       # fitted; kg/J
 
-# The elevator's hinge moments, which decide where it floats (sim/src/
-# aero.rs). Roskam, Part I, appendix B, airplane A: Ch_alpha -0.0584 and
-# Ch_delta -0.585 per radian. The tab's is estimated.
-[pitch_control]
-hinge_alpha = -0.0584
-hinge_delta = -0.585
-hinge_tab = -0.5
+# The flight controls (sim/src/controls.rs): what the pilot holds, how far
+# it moves, and the hinge moments of the surfaces it moves. All three are
+# reversible, cables and rods from the control wheel and the pedals (the
+# 172R handbook's description of the flight controls, section 7; the
+# 172S's is the same airframe and was not checked). No bobweight or
+# downspring is described there; none is modelled, and whether a 172S has
+# one was not checked against its maintenance manual.
+#
+# The travel at the pilot's hand is not published. The wheel's fore and
+# aft travel is estimated, and checked by the stick force per g it gives
+# (handling_test.rs, against TN D-3726 and 14 CFR 23.155). The wheel's
+# turn and the pedals' travel are estimates.
+[controls.pitch]
+controller = "wheel"
+travel = [0.17, 0.21]          # m, wheel forward and back from its centre; estimated
+
+# Roskam, "Airplane Flight Dynamics and Automatic Flight Controls", Part
+# I, appendix B, airplane A: Ch_alpha -0.0584 and Ch_delta -0.585 per
+# radian. The tab's is estimated: -0.5 per radian on the whole elevator,
+# which on the strips that carry the tab (the right elevator's inner
+# part, 0.42 of the elevator's area times chord) is -1.19.
+[controls.pitch.hinge]
+alpha = -0.0584
+delta = -0.585
+tab = -1.19
+
+[controls.roll]
+controller = "wheel"
+travel = [0.13, 0.13]          # m at the rim, either way: about 45 degrees of a wheel of 0.17 m radius; estimated
+
+# Frise ailerons, whose nose drops below the wing as they rise and
+# balances them. Estimated: a plain flap of a quarter of the chord with a
+# good aerodynamic balance has Ch_delta of a few tenths per radian and
+# Ch_alpha smaller (Roskam, Part VI, chapter 10, the hinge moment
+# method); not computed from its charts.
+[controls.roll.hinge]
+alpha = -0.1
+delta = -0.25
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.09, 0.09]          # m of pedal either way; estimated
+
+# A rudder with a small horn balance at its top. Estimated as the
+# ailerons' (not computed).
+[controls.yaw.hinge]
+alpha = -0.15
+delta = -0.35
 
 # Where the ailerons and the rudder sit hands off (sim/src/aircraft.rs,
 # `LateralTrim`). The rudder has a ground adjustable trim tab at the base
@@ -211,11 +252,11 @@ hinge_tab = -0.5
 # (rigging.rs), which turns the bushings and bends the tab until the
 # airplane flies hands off, wings level, with the ball centred.
 [lateral_trim]
-wing_incidence = 0.001689          # rad, the right wing's less the left's; rigged
+wing_incidence = 0.001585          # rad, the right wing's less the left's; rigged
 
 [lateral_trim.rudder]
 gearing = 0.855               # rudder per tab, Ch_tab / Ch_delta: the elevator's -0.5 / -0.585 above, for a tab of like proportions; estimated
-rig = 0.0438                     # rad, positive trailing edge left (nose right); rigged
+rig = 0.03239                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.26, 0.26]        # rad, 15 degrees either way, as far as such a tab is bent; estimated
 
 # Points that carry load on the ground: the bottom of each tyre with no

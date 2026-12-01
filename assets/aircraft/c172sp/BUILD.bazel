@@ -36,6 +36,7 @@ aircraft_flight(
     fit = "fit.rs",
     handbook = "handbook.rs",
     test_srcs = [
+        "controls_test.rs",
         "flight_test.rs",
         "handling_test.rs",
         "lateral_test.rs",

@@ -72,6 +72,14 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
 
+The pitch, roll and rudder keys and sticks are the force the pilot
+applies, not where the controls go (Aircraft, The flight model,
+Controls): slow, a light touch takes a surface to its stop; fast, the
+air holds it back, and a full pull gives about the same g at any speed.
+A key held builds to the pilot's full force in two thirds of a second.
+Let go, and the controls float where the trim holds them; trim off a
+force you are holding and the aircraft stays where it is.
+
 A flight that starts on the runway starts with its parking brake set,
 and the instruments show BRAKES: a runway is not level (the first 80 m
 of Palo Alto's 31 fall 0.7%), and an idling aircraft with its brakes off
@@ -1763,7 +1771,8 @@ it runs, about every second; the panel at the top right says
   waited for and failed, landmarks waited for; each kind of file's
   fetches (`app/src/gate.rs`): started, come, failed, bytes, waiting and
   on the wire, the longest a fetch waited at the gate and the longest a
-  file took from being asked for to coming; where the camera is;
+  file took from being asked for to coming; where the camera is; the
+  force the pilot holds about each axis, N (`stick`);
   simulated time over real time (a frame moves the flight by at most
   0.1 s, so below ten frames a second the flight runs slow); and what
   went wrong since the last record: script errors, promises rejected
@@ -3608,20 +3617,36 @@ hidden in the code: the module named says the same.
   1.46 m below it in its flight model. The 172 holds
   on the steepest runway there is, Courchevel's 18.6%
   (`//session:takeoff_test`).
-- **Controls.** The elevator floats on its hinge moments without
-  inertia or friction. The ailerons and rudder sit where their trims put
-  them, but do not float with the flow at them: a rudder's float in a
-  sideslip, which weakens directional stability with the feet off, is
-  left out. A trim tab's own lift is left out; only the surface's float
-  against it is flown, with a hinge-moment ratio taken from the
-  elevator's. The PC-21's automatic yaw compensation is a law of our
-  own (tab angle in proportion to torque over dynamic pressure), as its
-  real one is not published; its gain and both aircraft's rigging are
-  set by `flight_rig` for one cruise (and the PC-21's climb), and the
-  conditions they are rigged in are estimates for the PC-21. Geared
-  (Flettner) tabs and the tab that moves with an airbrake are drawn but
-  not flown. An airbrake is drag only, with no pitching moment of its
-  own.
+- **Controls** (`sim/src/controls.rs`). A surface is where the forces
+  on it balance, at once: it has no inertia, the control system no
+  friction or breakout (NASA TN D-3726 measured about 6 lb in pitch, 2
+  in roll and 20 in yaw on the light aircraft it tested), the elevator
+  no weight to swing under g and no bobweight or downspring, and an
+  actuator no rate limit. A boosted control's actuator holds whatever
+  its moment allows at once. The hinge moments are linear in the
+  surface's angle of attack and deflection, with no change at the stall
+  of the surface or the wing, and their compressibility is Prandtl and
+  Glauert's to the critical Mach number and held there: the shock
+  induced changes of a transonic surface's hinge moments, which is why
+  fast aircraft have powered controls, are not modelled. A linkage's
+  differential travel (the ailerons') changes its gearing only at the
+  centre, and the float is taken with the gearing there. The roll
+  spoilers' and the trim tabs' own hinge moments, a tab's own lift
+  (but its float of the surface is flown), and the airframe's twist
+  under aileron load (aileron reversal) are left out. Every hinge
+  moment coefficient but the 172's elevator's, every gearing, the
+  PC-21's servo tab ratio and its booster are estimates (each
+  aircraft's flight.toml and README). The keys' and gamepad's force
+  goes to the nose wheel's steering as it went before, as the pedals'
+  share of their travel. The PC-21's automatic yaw compensation is a
+  law of our own (tab angle in proportion to torque over dynamic
+  pressure), as its real one is not published; its gain and both
+  aircraft's rigging are set by `flight_rig` for one cruise (and the
+  PC-21's climb), and the conditions they are rigged in are estimates
+  for the PC-21. Geared (Flettner) tabs are flown as part of their
+  surface's hinge moments, not each on its own, and the tab that moves
+  with an airbrake is drawn but not flown. An airbrake is drag only,
+  with no pitching moment of its own.
 - **Loading** (`sim/src/loading.rs`). Loads are point masses at their
   stations (a pair of seats or tanks two half masses). So the two sides
   always carry the same: a pilot alone in the 172S's left seat, which
@@ -4249,13 +4274,36 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   rate, not with weight on the wheels, and takes its drag with it; an
   airbrake comes out at its rate. Roll spoilers rise with the up-going
   aileron.
-- **Controls.** Flaps are a control. The elevator floats where its hinge
-  moment is zero, which the trim tab sets: stick position is how far
-  the pilot has moved it from there, so the stick's centre is "hands
-  off" and a trimmed aircraft holds its speed. The ailerons and the
-  rudder sit hands off where their trims put them (`LateralTrim` in
-  `sim/src/aircraft.rs`), and the stick and pedals move them from
-  there the same way.
+- **Controls** (`sim/src/controls.rs`). The keys and the gamepad's
+  sticks are the force the pilot applies, not a position: nothing
+  pushes back on a key or a thumb. A full key or a full stick is all a
+  pilot has, by 14 CFR 23.143(c)'s temporary limits for the controller
+  the aircraft has: 60 lbf of pull and 30 sideways on a stick, 75 and
+  50 on a wheel with both hands, 150 on a pedal. Each surface goes where
+  that force, through the control's gearing (the surfaces' travel over
+  the hand's), balances the air's hinge moments on it, taken strip by
+  strip in the flow each strip meets, the slipstream included:
+  q S c (Ch_alpha alpha + Ch_delta delta + Ch_tab tab), its coefficients
+  growing with Mach number by Prandtl and Glauert's rule. So slow, a
+  small force takes a surface to its stop, as before; fast, the same
+  force moves it less, and a pull gives about the same load factor at
+  any speed: the stick force per g, 26 lbf/g in the 172S and 7 in the
+  PC-21, comes out of the model. Hands off, each surface floats where
+  its hinge moments cancel: the elevator where its trim tab holds it,
+  the ailerons and rudder where their trimmers do and the flow at them
+  takes them. A control may have servo tabs, which take a share of the
+  hinge moment off the pilot (the PC-21's elevator), a hydraulic booster
+  that adds to the pilot's force up to what it can hold (the PC-21's
+  ailerons), or, for aircraft to come, be powered, with an artificial
+  feel and an actuator the air can blow back. Each aircraft's
+  `[controls]` in `flight.toml` says what it has and where each number
+  is from. Trimming takes the force off: hold a pull, trim until it is
+  gone, let go, and the aircraft stays at that speed. Flaps are a
+  control too. The page's `?telemetry` sends the force held about each
+  axis, N, in each second's record (`stick`).
+  Scripted pilots (the tests', `flightlab`) fly by position
+  (`Controls::by_position`): where a control should be, from where it
+  floats towards a stop, and the force it takes up to all a pilot has.
 - **Rigging.** A real aircraft is rigged to fly hands off in cruise, and
   so is each one here. The propeller rolls it left with its torque and
   yaws it left with its swirl on the fin and its P-factor; the
@@ -4267,11 +4315,11 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   and aileron trim. `bazelisk run //assets/aircraft/<id>:flight_rig`
   sets the ground settings (and the compensation's gain) by flying the
   aircraft's `rigging.rs` conditions, reading off the aileron and rudder
-  held, and moving them by as much, as a rigger bends a tab between
+  held from where they would float, and moving them by as much, as a rigger bends a tab between
   flights; it writes them into `flight.toml`. Away from that condition
   the tendencies come back: at full power at climb speed the 172S wants
   2.3 degrees of right rudder and rolls left at 2 degrees a second
-  without, and the PC-21's ball stays centred but its torque rolls it
+  without, and the PC-21's pedals stay free but its torque rolls it
   left until trimmed. `lateral_test.rs` of each aircraft holds both.
   `flightlab::lateral` measures it all, and breaks the rolling and
   yawing moments down by source.
@@ -4292,7 +4340,7 @@ to the 18 figures Pilatus and its type certificate publish (its flight
 manual is not public); each aircraft's README has the outcome and what
 could not be matched.
 
-The step takes about 22 microseconds natively in cruise and 40 near the
+The step takes about 24 microseconds natively in cruise and 39 near the
 ground (`bazelisk run -c opt //flightlab:bench`), half a percent to one
 percent of real time, and allocates nothing.
 

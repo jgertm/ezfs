@@ -145,11 +145,24 @@ pub fn torque_over_pressure(ac: &Aircraft, earth: &Earth, t: &Trimmed) -> f64 {
 }
 
 /// The aileron and rudder (stick and pedals, -1 to 1) a trimmed flight
-/// in `p` needs, and the trim.
+/// in `p` holds from hands off (`held`), and the trim.
 fn needs(ac: &Aircraft, earth: &Earth, p: &Problem) -> (f64, f64, Trimmed) {
     let t = crate::trim::trim(ac, earth, p);
     assert!(t.converged, "no trim for rigging: {p:?}");
-    (t.steady.aileron, t.steady.rudder, t)
+    let (aileron, rudder) = held(ac, earth, &t);
+    (aileron, rudder, t)
+}
+
+/// How far a trimmed flight holds the ailerons and the rudder from where
+/// they would float with the stick and pedals let go, as the stick and
+/// pedals (-1 to 1 of the surfaces' travel, rolling right and yawing
+/// right). Zero for both is hands off. (`Steady::aileron` and `rudder`
+/// are from where the trims set them, which is not where they float.)
+pub fn held(ac: &Aircraft, earth: &Earth, t: &Trimmed) -> (f64, f64) {
+    let e = rates(ac, earth, &t.state, &t.controls).evaluation;
+    let from_float = |input: sim::aircraft::Input, k: usize| e.inputs[input as usize] - e.floats[k];
+    // Nose right is rudder trailing edge right, its input's negative.
+    (from_float(sim::aircraft::Input::Aileron, 1), -from_float(sim::aircraft::Input::Rudder, 2))
 }
 
 /// The aircraft rigged: the ground settings of its trimmers (and the
@@ -230,7 +243,9 @@ pub fn main(rigging: fn(&Earth) -> Rigging) {
         for (name, p) in [("cruise", Some(r.cruise)), ("climb", r.climb)] {
             let Some(p) = p else { continue };
             let t = crate::trim::trim(&rigged, earth, &p);
-            println!("{name}: aileron {:+.5}, rudder {:+.5}, sideslip {:+.3} deg", t.steady.aileron, t.steady.rudder, t.steady.beta.to_degrees());
+            let (aileron, rudder) = held(&rigged, earth, &t);
+            let force = t.state.stick / sim::controls::POUND_FORCE;
+            println!("{name}: aileron {aileron:+.5}, rudder {rudder:+.5} held, {:+.3} and {:+.3} lbf; sideslip {:+.3} deg", force.y, force.z, t.steady.beta.to_degrees());
         }
         rigged
     });

@@ -61,6 +61,7 @@ aircraft_flight(
     reference = ":reference",
     rigging = "rigging.rs",
     test_srcs = [
+        "controls_test.rs",
         "flight_test.rs",
         "lateral_test.rs",
         "loading_test.rs",

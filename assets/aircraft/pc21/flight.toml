@@ -228,14 +228,71 @@ spool_time = 1.2                # s; estimated, a PT6 accelerates from flight id
 specific_fuel = 1.0e-7          # kg/J, 0.6 lb/(shp h); estimated, typical of PT6A engines of this power
 jet_thrust = 1014.0
 
-# The elevator's hinge moments, which decide where it floats (sim/src/
-# aero.rs). Estimated for a sealed elevator with a horn balance and
-# geared (Flettner) tabs, which lighten it: Ch_delta -0.4 and Ch_alpha
-# -0.1 per radian, the trim tab's -0.4.
-[pitch_control]
-hinge_alpha = -0.1
-hinge_delta = -0.4
-hinge_tab = -0.4
+# The flight controls (sim/src/controls.rs). Pilatus: "hydraulically
+# assisted ailerons and roll spoilers" (brochure); Flight International's
+# flight test (P. Collins, "Fast learner", 2 December 2008): "Controls are
+# manual with servo tabs, but the ailerons are hydraulically boosted with
+# interconnected spoilers". The data sheet lists Flettner (geared) tabs
+# on both elevators and on the ailerons (tcds:p6; the ailerons' fixed at
+# 0 by SB 27-015). So the elevator and the rudder are reversible, worked
+# by the pilot through rods with geared tabs lightening them, and the
+# ailerons are reversible with a hydraulic booster. A centre stick and
+# pedals. Nothing is published of the gearing, the boost or the hinge
+# moments: all estimated, and the elevator's checked by the stick force
+# per g it gives (flight_test.rs, against 14 CFR 23.143 and 23.155).
+[controls.pitch]
+controller = "stick"
+travel = [0.10, 0.13]          # m at the grip, forward and back; estimated
+
+# Estimated for a sealed elevator with a horn balance and geared
+# (Flettner) tabs, which lighten it: Ch_delta -0.4 and Ch_alpha -0.1 per
+# radian. The trim tab is on the right elevator only, and moves both
+# halves through their common hinge: estimated as -0.4 per radian on the
+# whole elevator, which on the strips that carry the tab (0.33 of the
+# elevator's area times chord) is -1.21.
+[controls.pitch.hinge]
+alpha = -0.1
+delta = -0.4
+tab = -1.21
+
+# The servo tabs (Flight International's word; the data sheet's
+# Flettner tabs): the pilot carries a quarter of the elevator's hinge
+# moment. Estimated, for a stick force per g of about 7 lbf: 14 CFR
+# 23.155(a) asks for at least 35 lbf (a stick's cap of W/140) to reach
+# +8 g, 23.143(c) for at most 60 lbf, and the +8 g must be reachable.
+[controls.pitch.drive]
+kind = "servo_tab"
+ratio = 3.0
+
+[controls.roll]
+controller = "stick"
+travel = [0.10, 0.10]          # m at the grip either way; estimated
+
+# Ailerons of 12 % chord behind the hinge with an overhang balance:
+# estimated as for the 172's (not computed).
+[controls.roll.hinge]
+alpha = -0.1
+delta = -0.3
+
+# The booster's ratio and the most it holds are not published. Estimated
+# so that a pilot's full force gives full aileron up to Vmo, which the
+# data sheet allows (manoeuvring speed for the ailerons 370 KEAS, for the
+# elevator and rudder 220: tcds:p2) and Pilatus's 200 degrees a second
+# at 250 KEAS (brochure) asks for.
+[controls.roll.drive]
+kind = "boosted"
+ratio = 3.0
+moment = 400.0                 # N m on both ailerons; estimated
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.09, 0.09]          # m of pedal either way; estimated
+
+# A rudder with a horn balance and its trim tab: estimated as the
+# elevator's.
+[controls.yaw.hinge]
+alpha = -0.1
+delta = -0.4
 
 # Where the ailerons and the rudder sit hands off (sim/src/aircraft.rs,
 # `LateralTrim`).
@@ -262,17 +319,17 @@ hinge_tab = -0.4
 # `rig` is the ailerons' neutral as rigged, written by the same tool.
 [lateral_trim.rudder]
 gearing = 1.0                 # rudder per tab, Ch_tab / Ch_delta as the elevator's above; estimated
-rig = -0.04525                     # rad, positive trailing edge left (nose right); rigged
+rig = -0.03833                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.0785, 0.3316]    # rad: 4.5 degrees right, 19 left; tcds:p6
 cockpit = [-0.0785, 0.3316]   # rad from the rigging, at the trim's ends: the whole travel; estimated
 
 [lateral_trim.rudder.aid]
-per_torque = 0.01406              # rad of tab per m^3 of torque over dynamic pressure; rigged
+per_torque = 0.01243              # rad of tab per m^3 of torque over dynamic pressure; rigged
 least_pressure = 1600.0       # Pa, 100 KEAS: slower, it holds what it had there; estimated
 
 [lateral_trim.aileron]
 gearing = 1.0                 # it moves the ailerons' neutral itself
-rig = 0.01895                     # rad of the right aileron, up; rigged
+rig = 0.01759                     # rad of the right aileron, up; rigged
 travel = [-0.07, 0.07]        # rad, 4 degrees either way with the rigging; estimated
 cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
 

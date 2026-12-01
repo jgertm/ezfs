@@ -15,7 +15,7 @@
 #[path = "rigging.rs"]
 mod rigging;
 
-use flightlab::lateral::{breakdown, hands_off, untrimmed};
+use flightlab::lateral::{breakdown, hands_off, held, untrimmed};
 use flightlab::measure::true_airspeed;
 use flightlab::trim::{Problem, trim};
 use flightlab::{Day, KNOT};
@@ -32,8 +32,10 @@ fn rigged_for_cruise_it_flies_hands_off_for_five_minutes() {
         let t = trim(&ac, earth, &rigging::rigging(earth).cruise);
         assert!(t.converged);
         // The rigging is in the flight model: nothing is held.
-        assert!(t.steady.aileron.abs() < 1e-3 && t.steady.rudder.abs() < 1e-3, "holding {} aileron, {} rudder", t.steady.aileron, t.steady.rudder);
-        let free = Controls { roll: 0.0, yaw: 0.0, ..t.controls };
+        let (aileron, rudder) = held(&ac, earth, &t);
+        assert!(aileron.abs() < 1e-3 && rudder.abs() < 1e-3, "holding {aileron} aileron, {rudder} rudder");
+        assert!(t.state.stick.length() < 0.1, "holding {} N", t.state.stick);
+        let free = Controls { roll: 0.0, yaw: 0.0, by_position: false, ..t.controls };
         let h = hands_off(&ac, earth, &t.state, &free, 300.0);
         assert!(h.most_bank < 1f64.to_radians(), "banked {} degrees", h.most_bank.to_degrees());
         assert!(h.heading_change.abs() < 5f64.to_radians(), "turned {} degrees", h.heading_change.to_degrees());
@@ -57,7 +59,7 @@ fn at_full_power_in_the_climb_it_wants_right_rudder_and_rolls_left_without() {
         assert!(t.converged);
         let degrees = t.steady.rudder * ac.rudder_travel.to_degrees();
         assert!((1.0..6.0).contains(&degrees), "right rudder of {degrees} degrees");
-        let free = Controls { roll: 0.0, yaw: 0.0, ..t.controls };
+        let free = Controls { roll: 0.0, yaw: 0.0, by_position: false, ..t.controls };
         let h = hands_off(&ac, earth, &t.state, &free, 10.0);
         let rate = h.early_roll_rate.to_degrees();
         assert!((-5.0..-0.5).contains(&rate), "rolls at {rate} degrees a second");

@@ -4,7 +4,7 @@ rust_library(
     name = "flightlab",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = ["src/bench.rs", "src/climb_sweep.rs"],
+        exclude = ["src/bench.rs", "src/climb_sweep.rs", "src/controls_survey.rs"],
     ),
     edition = "2024",
     visibility = ["//visibility:public"],
@@ -38,6 +38,24 @@ rust_binary(
 rust_binary(
     name = "climb_sweep",
     srcs = ["src/climb_sweep.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":flightlab",
+        "//sim",
+        "@crates//:clap",
+    ],
+)
+
+# Load factor and roll rate from the pilot's full inputs, speed by speed:
+# bazelisk run //flightlab:controls_survey -- --flight assets/aircraft/pc21/flight.json --speed 250
+rust_binary(
+    name = "controls_survey",
+    srcs = ["src/controls_survey.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/pc21:flight",

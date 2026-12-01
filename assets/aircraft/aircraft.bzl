@@ -242,8 +242,10 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             edition = "2024",
             # The handbook's checks are flown several at a time, on every
             # core (flightlab::fitting::outcomes): Bazel is told, so that
-            # it does not start as many other tests beside them.
-            tags = ["cpu:8"] if src.name.startswith("performance") else [],
+            # it does not start as many other tests beside them. The
+            # controls' tests are a few flights each, in the test
+            # harness's threads.
+            tags = ["cpu:8"] if src.name.startswith("performance") else ["cpu:4"] if src.name.startswith("controls") else [],
             env = {"FLIGHTSIM_THREADS": "8"} if src.name.startswith("performance") else {},
             deps = [
                 "//flightlab",

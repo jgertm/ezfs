@@ -334,6 +334,8 @@ pub fn derivatives(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed) -> De
     let (up, e_up) = at(&x, DVec3::ZERO, &Controls { pitch: stick, ..base_controls });
     let (down, e_down) = at(&x, DVec3::ZERO, &Controls { pitch: -stick, ..base_controls });
     let elevator = slope(up, down, e_up - e_down);
+    // The ailerons and rudder per radian of how far they really went:
+    // a position held is measured from where each floats.
     let travel = |input: sim::aircraft::Input| {
         let (count, sum) = ac
             .strips
@@ -343,16 +345,30 @@ pub fn derivatives(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed) -> De
             .fold((0.0, 0.0), |(n, sum), k| (n + 1.0, sum + 0.5 * (k.max - k.min)));
         sum / count
     };
+    let moved = |c: &Controls, input: sim::aircraft::Input| {
+        let s = settle(ac, earth, state(p, &x, &t.state), c, 300);
+        rates(ac, earth, &s, c).evaluation.inputs[input as usize]
+    };
+    let (roll_plus, roll_minus) = (
+        Controls { roll: base_controls.roll + stick, ..base_controls },
+        Controls { roll: base_controls.roll - stick, ..base_controls },
+    );
+    let aileron_input = sim::aircraft::Input::Aileron;
     let aileron = slope(
-        at(&x, DVec3::ZERO, &Controls { roll: base_controls.roll + stick, ..base_controls }).0,
-        at(&x, DVec3::ZERO, &Controls { roll: base_controls.roll - stick, ..base_controls }).0,
-        2.0 * stick * travel(sim::aircraft::Input::Aileron),
+        at(&x, DVec3::ZERO, &roll_plus).0,
+        at(&x, DVec3::ZERO, &roll_minus).0,
+        (moved(&roll_plus, aileron_input) - moved(&roll_minus, aileron_input)) * travel(aileron_input),
     );
     // Positive rudder is trailing edge left, which is left pedal.
+    let (left, right) = (
+        Controls { yaw: base_controls.yaw - stick, ..base_controls },
+        Controls { yaw: base_controls.yaw + stick, ..base_controls },
+    );
+    let rudder_input = sim::aircraft::Input::Rudder;
     let rudder = slope(
-        at(&x, DVec3::ZERO, &Controls { yaw: base_controls.yaw - stick, ..base_controls }).0,
-        at(&x, DVec3::ZERO, &Controls { yaw: base_controls.yaw + stick, ..base_controls }).0,
-        2.0 * stick * travel(sim::aircraft::Input::Rudder),
+        at(&x, DVec3::ZERO, &left).0,
+        at(&x, DVec3::ZERO, &right).0,
+        (moved(&left, rudder_input) - moved(&right, rudder_input)) * travel(rudder_input),
     );
     Derivatives {
         lift: base.lift,
@@ -478,7 +494,7 @@ pub fn takeoff(ac: &Aircraft, earth: &Earth, flap: f64, liftoff: f64, climb: f64
         } else {
             yaw
         };
-        Controls { throttle: 1.0, pitch: stick, roll, yaw, flaps: flap, ..Controls::default() }
+        Controls { throttle: 1.0, pitch: stick, roll, yaw, flaps: flap, ..Controls::held() }
     });
     let ground = trace[0].telemetry.height;
     let off = trace.iter().rposition(|x| x.telemetry.on_ground)? + 1;
@@ -626,4 +642,127 @@ pub fn oscillation(times: &[f64], values: &[f64], about: f64) -> Option<(f64, f6
     let zeta = decrement / (std::f64::consts::PI.powi(2) + decrement * decrement).sqrt();
     // The period above is the damped one, which is what is observed.
     Some((period, zeta))
+}
+
+// ---------------------------------------------------------------------
+// Control forces (`sim::controls`).
+
+/// The trim's controls as forces: what its pilot applies to hold it,
+/// the fraction of the pilot's strength (`Controls::by_position` off).
+pub fn forces(ac: &Aircraft, t: &Trimmed) -> Controls {
+    use sim::controls::Axis;
+    let k = |axis| ac.controls.strength(axis);
+    Controls {
+        pitch: t.state.stick.x / k(Axis::Pitch),
+        roll: t.state.stick.y / k(Axis::Roll),
+        yaw: t.state.stick.z / k(Axis::Yaw),
+        by_position: false,
+        ..t.controls
+    }
+}
+
+/// The load factor a pull held from the trim `t` reaches: `fraction` of
+/// the pilot's strength, positive pulling, everything else as trimmed.
+/// The most in `seconds`, and the first time 90 % of that rise is
+/// reached, s.
+pub fn pull(ac: &Aircraft, earth: &Earth, t: &Trimmed, fraction: f64, seconds: f64) -> (f64, f64) {
+    let c = Controls { pitch: fraction, ..forces(ac, t) };
+    let (_, trace) = fly(ac, earth, t.state, seconds, 1, |_, _| c);
+    let n: Vec<(f64, f64)> = trace.iter().map(|x| (x.state.time, rates(ac, earth, &x.state, &c).load_factor())).collect();
+    let most = n.iter().map(|x| x.1).fold(f64::MIN, f64::max);
+    let start = n.first().map_or(1.0, |x| x.1);
+    let soon = n.iter().find(|x| x.1 - start >= 0.9 * (most - start)).map_or(f64::NAN, |x| x.0);
+    (most, soon)
+}
+
+/// Stick force per g about the trim `t`, N per g: a pull of `fraction`
+/// of the pilot's strength held, over the rise in load factor it holds
+/// once the short period has settled (its mean over the second half
+/// second after a second), before the speed has fallen much: the
+/// steady pull-up of a flight test.
+pub fn force_per_g(ac: &Aircraft, earth: &Earth, t: &Trimmed, fraction: f64) -> f64 {
+    let base = forces(ac, t);
+    let c = Controls { pitch: base.pitch + fraction, ..base };
+    let (_, trace) = fly(ac, earth, t.state, 1.5, 1, |_, _| c);
+    let held: Vec<f64> = trace.iter().filter(|x| x.state.time >= 1.0).map(|x| rates(ac, earth, &x.state, &c).load_factor()).collect();
+    let n = held.iter().sum::<f64>() / held.len() as f64;
+    let start = rates(ac, earth, &t.state, &base).load_factor();
+    fraction * ac.controls.strength(sim::controls::Axis::Pitch) / (n - start)
+}
+
+/// The pull, N, that holds a steady flight at `equivalent` airspeed
+/// with the trim tab and throttle of `t` (a trim at `altitude`, solved
+/// by `p`): the stick force against speed about a trim.
+pub fn force_off_trim(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed, equivalent: f64) -> Option<f64> {
+    let speed = true_airspeed(equivalent, p.altitude, earth);
+    let off = Problem {
+        stick_free: false,
+        tab: t.steady.pitch,
+        given: [Variable::Speed, Variable::Throttle],
+        start: Steady { speed, pitch: 0.0, throttle: t.steady.throttle, ..t.steady },
+        ..*p
+    };
+    let held = trim(ac, earth, &off);
+    held.converged.then_some(held.state.stick.x)
+}
+
+/// The steady roll rate a full lateral force from wings level gives,
+/// deg/s: the most in the first three seconds, by when the roll has
+/// built up.
+pub fn roll_rate(ac: &Aircraft, earth: &Earth, t: &Trimmed, fraction: f64) -> f64 {
+    let c = Controls { roll: fraction, ..forces(ac, t) };
+    let (_, trace) = fly(ac, earth, t.state, 3.0, 5, |_, _| c);
+    trace.iter().map(|x| x.state.omega.x * fraction.signum()).fold(0.0, f64::max).to_degrees()
+}
+
+/// The sideslip a pedal force holds, deg: `fraction` of the pilot's
+/// strength on the right pedal from the trim `t`, the wings held level
+/// with the stick, sideslip's mean over the last of `seconds`.
+pub fn pedal_sideslip(ac: &Aircraft, earth: &Earth, t: &Trimmed, fraction: f64, seconds: f64) -> f64 {
+    let base = forces(ac, t);
+    let mut wings = Loop { sum: 0.0, ..Loop::new(1.5, 0.5, -0.4, (-1.0, 1.0)) };
+    let (_, trace) = fly(ac, earth, t.state, seconds, 5, |s: &State, tel: &Telemetry| {
+        // A lateral force from a loop that holds the wings level.
+        let roll = wings.output(-tel.roll, s.omega.x);
+        Controls { yaw: base.yaw + fraction, roll, by_position: false, ..base }
+    });
+    let last: Vec<f64> = trace.iter().filter(|x| x.state.time > seconds - 1.0).map(|x| x.telemetry.beta).collect();
+    (last.iter().sum::<f64>() / last.len() as f64).to_degrees()
+}
+
+/// Trimming a held force out, as a pilot does: from the trim `t`, a
+/// pilot pulls or pushes to hold the attitude that holds `equivalent`
+/// airspeed (wings level, throttle as trimmed), and while a force is held moves the trim tab
+/// the way that takes it off, at `trim_rate` of the tab's travel a
+/// second, as the trim keys do. After `seconds` the stick is let go.
+/// Returns the force held when let go, N, the airspeed then, and the
+/// airspeed `after` seconds later, m/s EAS.
+pub fn trim_out(ac: &Aircraft, earth: &Earth, t: &Trimmed, equivalent: f64, trim_rate: f64, seconds: f64, after: f64) -> (f64, f64, f64) {
+    use sim::controls::Axis;
+    let strength = ac.controls.strength(Axis::Pitch);
+    let base = forces(ac, t);
+    // The pilot flies the attitude, and the attitude for the speed.
+    let start = telemetry(ac, earth, &t.state).pitch;
+    let mut speed = Loop::new(0.01, 0.002, 0.0, (-0.3, 0.3));
+    let mut wings = Loop::new(1.5, 0.5, -0.4, (-1.0, 1.0));
+    let mut trim = base.trim;
+    let (held, trace) = fly(ac, earth, t.state, seconds, 25, |s: &State, tel: &Telemetry| {
+        let attitude = start + speed.output(tel.ias - equivalent, 0.0);
+        let pitch = (2.0 * (attitude - tel.pitch) - 0.8 * s.omega.y).clamp(-1.0, 1.0);
+        let roll = wings.output(-tel.roll, s.omega.x);
+        // Trim the force away: a pull wants nose-up trim. Held still
+        // within a pound of force, as a pilot's thumb is.
+        if (pitch * strength).abs() > sim::controls::POUND_FORCE {
+            trim = (trim + trim_rate * DT * pitch.signum()).clamp(-1.0, 1.0);
+        }
+        Controls { pitch, roll, trim, ..base }
+    });
+    let force = trace.last().map_or(0.0, |x| x.state.stick.x);
+    let released = Controls { pitch: 0.0, roll: 0.0, trim, ..base };
+    let mut wings = Loop::new(1.5, 0.5, -0.4, (-1.0, 1.0));
+    let (end, _) = fly(ac, earth, held, after, 250, |s: &State, tel: &Telemetry| {
+        Controls { roll: wings.output(-tel.roll, s.omega.x), ..released }
+    });
+    let ias = |s: &State| telemetry(ac, earth, s).ias;
+    (force, ias(&held), ias(&end))
 }

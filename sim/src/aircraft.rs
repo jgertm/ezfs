@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use glam::{DMat3, DVec3};
 use serde::{Deserialize, Serialize};
 
+use crate::controls::ControlSystem;
 use crate::loading::{self, Loading, Loads};
 use crate::propulsion::{Engine, Propeller, Rotor};
 use crate::section::{Flap, Section};
@@ -44,7 +45,9 @@ pub struct Description {
     pub aero: Aero,
     pub propeller: Propeller,
     pub engine: Engine,
-    pub pitch_control: PitchControl,
+    /// The flight controls: what the pilot holds, its gearing, the
+    /// surfaces' hinge moments and what drives them. See `controls`.
+    pub controls: ControlSystem,
     /// Where the ailerons and the rudder sit with the pilot's hands and
     /// feet off: their tabs, rigging and trims. None of it: centred.
     #[serde(default)]
@@ -219,19 +222,8 @@ pub struct Body {
     pub airbrake: bool,
 }
 
-/// The reversible pitch control: a surface the pilot holds, trimmed by a
-/// tab. See `aero` for what stick position means.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct PitchControl {
-    /// Hinge moment coefficient of the surface per radian of the tail's
-    /// angle of attack, of its own deflection and of the tab's.
-    pub hinge_alpha: f64,
-    pub hinge_delta: f64,
-    pub hinge_tab: f64,
-}
-
-/// The trims of the ailerons and the rudder. See `aero` for what the
-/// stick and pedals then mean.
+/// The trims of the ailerons and the rudder: where each surface's own
+/// hinge moment is zero. See `controls`.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct LateralTrim {
     #[serde(default)]
@@ -417,7 +409,7 @@ pub struct Aircraft {
     pub flaps: [Flap; INPUTS],
     pub rotor: Rotor,
     pub engine: Engine,
-    pub pitch_control: PitchControl,
+    pub controls: ControlSystem,
     /// Travel of the pitch control's surface in the section's sense, rad.
     pub pitch_travel: (f64, f64),
     pub lateral_trim: LateralTrim,
@@ -666,6 +658,7 @@ impl Aircraft {
         let (aileron_travel, rudder_travel) = (travel(Input::Aileron), travel(Input::Rudder));
 
         let inertia = d.inertia.matrix();
+        d.controls.check()?;
         if d.mass <= 0.0 || inertia.determinant() <= 0.0 {
             return Err("mass and inertia must be positive".into());
         }
@@ -698,7 +691,7 @@ impl Aircraft {
             flaps,
             rotor,
             engine: d.engine,
-            pitch_control: d.pitch_control,
+            controls: d.controls,
             pitch_travel,
             lateral_trim: d.lateral_trim,
             aileron_travel,

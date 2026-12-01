@@ -97,6 +97,7 @@ pub const PARKED: Controls = Controls {
     airbrake: 0.0,
     roll_trim: 0.0,
     yaw_trim: 0.0,
+    by_position: false,
 };
 
 impl Flight {

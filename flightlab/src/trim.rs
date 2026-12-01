@@ -214,6 +214,9 @@ pub fn controls(p: &Problem, x: &Steady) -> Controls {
         airbrake: 0.0,
         roll_trim: p.roll_trim,
         yaw_trim: p.yaw_trim,
+        // The trim's pilot holds the controls where the trim needs
+        // them, as the scripted pilots that start from it do.
+        by_position: true,
     }
 }
 

@@ -132,7 +132,7 @@ fn takes_off_and_climbs() {
         let (roll, yaw) = straight.fly(s, t);
         let off = (2.0 - t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
         let (roll, yaw) = if t.on_ground { (0.0, (3.0 * off - 1.5 * s.omega.z).clamp(-1.0, 1.0)) } else { (roll, yaw) };
-        Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::default() }
+        Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::held() }
     };
     let end = fly(&ac, parked(&ac), 90.0, pilot);
     let t = telemetry(&ac, EARTH, &end);

@@ -64,6 +64,11 @@ pub struct State {
     pub aileron: f64,
     #[serde(default)]
     pub rudder: f64,
+    /// The force the pilot applies about each axis, N: pulling, rolling
+    /// right, pushing the right pedal. Not integrated: recorded each
+    /// step for the instruments, as the surfaces are.
+    #[serde(default)]
+    pub stick: DVec3,
 }
 
 /// Engine speed a flight starts with in the air, rad/s (2300 rev/min);
@@ -71,10 +76,14 @@ pub struct State {
 const AIRBORNE_ENGINE_SPEED: f64 = 240.0;
 
 /// Pilot inputs, already shaped. Stick axes are -1..1, the rest 0..1.
+///
+/// The stick and pedals are forces (`controls`): the fraction of the
+/// most a pilot applies, signed. A scripted pilot that commands
+/// positions says so with `by_position`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Controls {
     /// Positive pulls the stick back (nose up). 0 is hands off, with the
-    /// elevator floating where the trim tab holds it; see `aero`.
+    /// elevator floating where the trim tab holds it; see `controls`.
     pub pitch: f64,
     /// Positive rolls right.
     pub roll: f64,
@@ -103,6 +112,23 @@ pub struct Controls {
     pub roll_trim: f64,
     #[serde(default)]
     pub yaw_trim: f64,
+    /// `pitch`, `roll` and `yaw` are where the pilot holds the controls,
+    /// not forces: the stick from where the elevator floats, the stick
+    /// and pedals sideways from where the trims set the ailerons and
+    /// rudder, 0, towards a stop, 1, as the inputs meant before the
+    /// forces were modelled. The pilot applies the force that takes, up
+    /// to all a pilot has. For scripted pilots, which fly by position;
+    /// see `controls`. Hands off is a force of 0 with this off.
+    #[serde(default)]
+    pub by_position: bool,
+}
+
+impl Controls {
+    /// Nothing moved, held by a pilot who flies by position
+    /// (`by_position`): where a scripted pilot starts.
+    pub fn held() -> Controls {
+        Controls { by_position: true, ..Controls::default() }
+    }
 }
 
 impl State {
@@ -132,6 +158,7 @@ impl State {
             airbrake: 0.0,
             aileron: 0.0,
             rudder: 0.0,
+            stick: DVec3::ZERO,
         }
     }
 

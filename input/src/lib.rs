@@ -26,8 +26,9 @@ pub type Keys = HashSet<String>;
 /// (`sim::Controls::trim`, `roll_trim`, `yaw_trim`).
 pub const TRIM_RANGE: f64 = 1.0;
 
-/// How fast the keys move the stick away from the centre, and how fast
-/// it springs back when they are released, in travels per second.
+/// How fast a held key builds the pilot's force on the stick or pedal,
+/// and how fast it eases off when the key is released, in the pilot's
+/// full force per second (`sim::controls`).
 const KEY_RATE: f64 = 1.5;
 const KEY_RETURN_RATE: f64 = 3.0;
 
@@ -95,19 +96,23 @@ fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
     current + (target - current).clamp(-rate * dt, rate * dt)
 }
 
-/// Turns what the pilot is doing into control positions, `dt` seconds
-/// after `previous`.
+/// Turns what the pilot is doing into controls, `dt` seconds after
+/// `previous`.
 ///
-/// The stick and pedals, an axis at a time:
+/// The stick and pedals, an axis at a time, are the force the pilot
+/// applies, a fraction of all a pilot has (`sim::controls`): where the
+/// control then goes is the simulation's business, between that force
+/// and the air on the surfaces. Nothing pushes back on a key or a
+/// thumb, so the input is the force, not a position.
 ///
-/// - A deflected gamepad stick is the control's position, there and
-///   then: the pilot's thumb is doing the shaping. It wins over the
-///   keys, so the two never pull against each other.
+/// - A deflected gamepad stick is the force, there and then: the
+///   pilot's thumb is doing the shaping. It wins over the keys, so the
+///   two never pull against each other.
 /// - A key is all or nothing, so with the gamepad's stick at rest the
-///   control travels toward a held key at a limited rate and springs
-///   back when it is released.
+///   force builds toward a held key's full force at a limited rate and
+///   eases off when it is released: hands off, the control floats.
 /// - A gamepad stick that was let go of since the last frame takes the
-///   control to the centre with it at once, not at the keys' rate.
+///   force off with it at once, not at the keys' rate.
 ///
 /// Throttle and trim move at a rate while a key, trigger or d-pad
 /// direction is held, and stay where they are left; an analogue trigger
@@ -140,6 +145,8 @@ pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
         airbrake: previous.airbrake,
         roll_trim: (previous.roll_trim + TRIM_RATE * dt * rate(Action::RollTrim)).clamp(-TRIM_RANGE, TRIM_RANGE),
         yaw_trim: (previous.yaw_trim + TRIM_RATE * dt * rate(Action::YawTrim)).clamp(-TRIM_RANGE, TRIM_RANGE),
+        // The pilot's hands and feet are forces.
+        by_position: false,
     }
 }
 

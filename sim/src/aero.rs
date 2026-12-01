@@ -52,32 +52,17 @@
 //! lift of a wing and body together is close to that of the whole wing
 //! alone).
 //!
-//! **The pitch control.** The simulator's stick has no force feedback,
-//! so its position cannot be the real stick's: a real pilot trims the
-//! force to zero and lets go. Here the stick's centre is "no force". With
-//! the stick centred the elevator floats where its hinge moment is zero,
-//!
-//!     delta_free = -(Ch_alpha alpha_tail + Ch_tab delta_tab) / Ch_delta,
-//!
-//! which the trim tab and the flow at the tail decide. Stick position is
-//! how far the pilot has moved the elevator from there towards a stop:
-//! 0 is hands off, +1 the elevator fully up, -1 fully down. Trimmed and
-//! released, the aircraft flies stick-free. The elevator has no inertia
-//! or friction: it is where its hinge moment puts it at once.
-//!
-//! **Ailerons and rudder.** The same holds for them, with their trims
-//! (`aircraft::LateralTrim`): a tab, bent on the ground or set from the
-//! cockpit, or a trim that moves the control's neutral, decides where
-//! the surface sits hands off, and the stick and pedals move it from
-//! there towards a stop. With no trim that is the centre. Their float
-//! with the flow at the surface is left out: they are held by the
-//! pilot, or by a powered control.
+//! **Controls.** The pilot's inputs are forces, and the surfaces go
+//! where those forces and the air's hinge moments balance: `controls`
+//! has the whole account. The hinge moments are taken here, strip by
+//! strip, from the flow each strip meets.
 
 use geodesy::Local;
 use glam::DVec3;
 
 use crate::aircraft::{Aircraft, INPUTS, Input, Inputs, MAX_STRIPS, Strip};
 use crate::atmosphere::{Air, SEA_LEVEL_DENSITY};
+use crate::controls::{Axis, Balance};
 use crate::earth::Earth;
 use crate::propulsion::{RotorLoads, Slipstream};
 use crate::section::{Deflected, FlapEffect, flap_effect};
@@ -187,6 +172,12 @@ pub struct Evaluation {
     pub inputs: Inputs,
     /// Deflection of the pitch surface, rad, positive trailing edge down.
     pub elevator: f64,
+    /// The force the pilot applies about each axis, N: pulling, rolling
+    /// right, yawing right.
+    pub stick: DVec3,
+    /// Where the elevator, ailerons and rudder would float with no force
+    /// on them, as inputs (`Inputs`' elevator, aileron, rudder).
+    pub floats: [f64; 3],
     /// What each strip's circulation and attached fraction tend to, and
     /// how fast, 1/s.
     pub circulation: [f64; MAX_STRIPS],
@@ -202,6 +193,10 @@ pub struct Evaluation {
 /// Where the ground effect begins and is fully felt, in wing spans of
 /// height. Above the first the images are left out.
 const GROUND_EFFECT_SPANS: (f64, f64) = (2.0, 1.5);
+
+/// The dynamic pressure, Pa, whose hinge stiffness centres a control
+/// with no air on it (`hinge_balance`).
+const STILL_PRESSURE: f64 = 1.0;
 
 /// Flow speeds below this, m/s, carry no loads worth computing.
 const STILL: f64 = 0.05;
@@ -327,26 +322,41 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         }
     }
 
-    // Where the elevator floats, and where the pilot has put it.
-    let (tail_alpha, tail_area) = ac.strips.iter().enumerate().filter(|(_, strip)| strip.pitch_surface).fold(
-        (0.0, 0.0),
-        |(sum, area), (i, strip)| {
-            let f = strip.in_slipstream;
-            let flow = flows[i] * (1.0 - f) + washed[i] * f;
-            (sum + strip.area * flow.dot(strip.normal).atan2(flow.dot(strip.chord_dir)), area + strip.area)
-        },
-    );
-    let tail_alpha = if a.tas > 1.0 && tail_area > 0.0 { tail_alpha / tail_area } else { 0.0 };
+    // Where the pilot's forces and the air's hinge moments put the
+    // surfaces.
     let mut inputs: Inputs = [0.0; INPUTS];
-    let (aileron, rudder) = lateral(ac, c, engine_torque, a.qbar, on_ground);
-    inputs[Input::Aileron as usize] = aileron;
-    inputs[Input::Rudder as usize] = rudder;
     inputs[Input::Flap as usize] = s.flap.clamp(0.0, 1.0);
     inputs[Input::ElevatorTrim as usize] = c.trim.clamp(-1.0, 1.0);
+    let trims = lateral_trims(ac, c, engine_torque, a.qbar, on_ground);
+    let mut stick = DVec3::ZERO;
+    let mut floats = [0.0; 3];
+    for (k, axis) in [Axis::Pitch, Axis::Roll, Axis::Yaw].into_iter().enumerate() {
+        let input = surface_input(axis);
+        let balance = hinge_balance(ac, a, &flows, &washed, &inputs, axis, trims[k]);
+        let channel = ac.controls.channel(axis);
+        let strength = ac.controls.strength(axis);
+        let asked = [c.pitch, c.roll, c.yaw][k].clamp(-1.0, 1.0);
+        let free = channel.position(&balance, 0.0);
+        let force = if c.by_position {
+            // As the inputs meant before the forces were modelled: the
+            // elevator from where it floats, the ailerons and rudder
+            // from where their trimmers set them, towards a stop.
+            let from = if axis == Axis::Pitch { free } else { balance.neutral };
+            let p = if asked > 0.0 { from + asked * (1.0 - from) } else { from + asked * (1.0 + from) };
+            let force = if asked.abs() >= 1.0 { asked * strength } else { channel.force_at(&balance, p) };
+            force.clamp(-strength, strength)
+        } else {
+            asked * strength
+        };
+        floats[k] = input_sense(axis) * free;
+        stick[k] = force;
+        inputs[input as usize] = input_sense(axis) * channel.position(&balance, force);
+    }
+    let aileron = inputs[Input::Aileron as usize];
     inputs[Input::Spoiler as usize] = aileron;
-    let elevator = pitch_surface(ac, tail_alpha, c, &inputs);
-    let (down_stop, up_stop) = (ac.pitch_travel.1, ac.pitch_travel.0);
-    inputs[Input::Elevator as usize] = if elevator > 0.0 { elevator / down_stop } else { -elevator / up_stop };
+    let (up_stop, down_stop) = ac.pitch_travel;
+    let u = inputs[Input::Elevator as usize];
+    let elevator = if u > 0.0 { u * down_stop } else { -u * up_stop };
 
     // The strips.
     let mut e = Evaluation {
@@ -357,6 +367,8 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         core_rate,
         inputs,
         elevator,
+        stick,
+        floats,
         circulation: [0.0; MAX_STRIPS],
         attached: [1.0; MAX_STRIPS],
         circulation_rate: [0.0; MAX_STRIPS],
@@ -432,38 +444,99 @@ pub fn drive<'a>(a: &'a AirData, s: &State, c: &Controls, ram: f64) -> crate::pr
     }
 }
 
-/// Where the ailerons and the rudder are, as inputs (aileron roll right,
-/// rudder trailing edge left, -1 to 1 of their travel): where the trims
-/// leave them, moved towards a stop by the stick and pedals. The rudder
-/// floats where its tab holds it whatever the sideslip: its own float
-/// with the flow across the fin is left out, as the ailerons' is.
-pub fn lateral(ac: &Aircraft, c: &Controls, engine_torque: f64, qbar: f64, on_ground: bool) -> (f64, f64) {
+/// The input that moves each axis's surfaces.
+fn surface_input(axis: Axis) -> Input {
+    match axis {
+        Axis::Pitch => Input::Elevator,
+        Axis::Roll => Input::Aileron,
+        Axis::Yaw => Input::Rudder,
+    }
+}
+
+/// The surface input per unit of the control's position: pulling puts
+/// the elevator trailing edge up (its input negative), a right pedal the
+/// rudder trailing edge right (its input negative too).
+fn input_sense(axis: Axis) -> f64 {
+    match axis {
+        Axis::Pitch | Axis::Yaw => -1.0,
+        Axis::Roll => 1.0,
+    }
+}
+
+/// Where the ailerons' and the rudder's trimmers set their neutral, as
+/// inputs (aileron roll right, rudder trailing edge left, -1 to 1 of
+/// their travel); the elevator's tab is its own term.
+pub fn lateral_trims(ac: &Aircraft, c: &Controls, engine_torque: f64, qbar: f64, on_ground: bool) -> [f64; 3] {
     let t = &ac.lateral_trim;
     let free = |trimmer: Option<crate::aircraft::Trimmer>, trim: f64, travel: f64| {
         trimmer.map_or(0.0, |k| k.surface(trim, engine_torque, qbar, on_ground) / travel).clamp(-1.0, 1.0)
     };
-    let towards = |free: f64, stick: f64| {
-        let stick = stick.clamp(-1.0, 1.0);
-        if stick > 0.0 { free + stick * (1.0 - free) } else { free + stick * (1.0 + free) }
-    };
-    let aileron = towards(free(t.aileron, c.roll_trim, ac.aileron_travel), c.roll);
     // Nose right is trailing edge right: the input's negative.
-    let rudder = -towards(free(t.rudder, c.yaw_trim, ac.rudder_travel), c.yaw);
-    (aileron, rudder)
+    [0.0, free(t.aileron, c.roll_trim, ac.aileron_travel), -free(t.rudder, c.yaw_trim, ac.rudder_travel)]
 }
 
-/// Deflection of the pitch control's surface, rad, positive trailing
-/// edge down: where it floats, moved towards a stop by the stick.
-fn pitch_surface(ac: &Aircraft, tail_alpha: f64, c: &Controls, inputs: &Inputs) -> f64 {
-    let p = &ac.pitch_control;
-    let (up_stop, down_stop) = ac.pitch_travel;
-    let tab = ac
-        .strips
-        .iter()
-        .flat_map(|strip| strip.controls.iter().flatten())
-        .find(|k| k.input == Input::ElevatorTrim)
-        .map_or(0.0, |k| k.deflection(inputs));
-    let free = (-(p.hinge_alpha * tail_alpha + p.hinge_tab * tab) / p.hinge_delta).clamp(up_stop, down_stop);
-    let stick = c.pitch.clamp(-1.0, 1.0);
-    if stick > 0.0 { free + stick * (up_stop - free) } else { free - stick * (down_stop - free) }
+/// The air's hinge moments on an axis's surfaces as the control's
+/// generalised force (`controls::Balance`), strip by strip in the flow
+/// each meets: `flows` outside the slipstream, `washed` inside it.
+/// `trim` is the input the trimmer sets the surface's neutral to.
+fn hinge_balance(
+    ac: &Aircraft,
+    a: &AirData,
+    flows: &[DVec3; MAX_STRIPS],
+    washed: &[DVec3; MAX_STRIPS],
+    inputs: &Inputs,
+    axis: Axis,
+    trim: f64,
+) -> Balance {
+    let input = surface_input(axis);
+    let sense = input_sense(axis);
+    let channel = ac.controls.channel(axis);
+    let h = channel.hinge;
+    let at = |u: f64| {
+        let mut i = *inputs;
+        i[input as usize] = u;
+        i
+    };
+    let (low, high, neutral) = (at(-sense), at(sense), at(trim));
+    let mut balance = Balance { neutral: sense * trim, ..Balance::default() };
+    let mut weights = 0.0;
+    let mut stiffness = [0.0; 2];
+    for (i, strip) in ac.strips.iter().enumerate() {
+        let Some(surface) = strip.controls.iter().flatten().find(|k| k.input == input) else { continue };
+        let f = strip.in_slipstream;
+        let flow = flows[i] * (1.0 - f) + washed[i] * f;
+        let v2 = flows[i].length_squared() * (1.0 - f) + washed[i].length_squared() * f;
+        let alpha = if v2 > STILL * STILL { flow.dot(strip.normal).atan2(flow.dot(strip.chord_dir)) } else { 0.0 };
+        let m = a.mach.min(strip.section.critical_mach());
+        let compressibility = 1.0 / (1.0 - m * m).sqrt();
+        let chord = surface.chord_fraction * strip.chord;
+        let area = strip.area * surface.span_fraction * surface.chord_fraction;
+        let k = 0.5 * a.density * v2 * area * chord * compressibility;
+        let tab = strip
+            .controls
+            .iter()
+            .flatten()
+            .find(|t| t.input == Input::ElevatorTrim && axis == Axis::Pitch)
+            .map_or(0.0, |t| t.deflection(inputs));
+        let rest = h.alpha * alpha + h.tab * tab - h.delta * surface.deflection(&neutral);
+        let d = [-surface.deflection(&low), surface.deflection(&high)];
+        balance.add(k, d, h.delta, rest, area);
+        weights += area;
+        for s in 0..2 {
+            stiffness[s] += area * chord * h.delta * d[s] * d[s];
+        }
+    }
+    if weights > 0.0 {
+        balance.reach = balance.reach.map(|r| r / weights);
+    }
+    // With no air on it a surface would go wherever the least force
+    // took it. It rests at its neutral instead, held there as by its
+    // hinge stiffness in a pascal of dynamic pressure: the friction and
+    // the circuit's own centring that are not modelled. In flight it is
+    // a part in several hundred thousand.
+    for s in 0..2 {
+        balance.b[s] += STILL_PRESSURE * stiffness[s];
+        balance.a[s] -= STILL_PRESSURE * stiffness[s] * balance.neutral;
+    }
+    balance
 }

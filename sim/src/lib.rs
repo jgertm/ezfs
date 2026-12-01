@@ -5,6 +5,7 @@
 pub mod aero;
 pub mod aircraft;
 pub mod atmosphere;
+pub mod controls;
 pub mod dynamics;
 pub mod earth;
 pub mod ground;

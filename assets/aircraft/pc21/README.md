@@ -281,6 +281,42 @@ the thermodynamic lapse exponent -0.41; the 1080 SHP limit holding to 89
 KEAS and lifting to the full rating by 262 KEAS; aileron effectiveness
 0.99; brake friction 0.25 (the end of its range).
 
+### Controls
+
+`controls_test.rs`; `[controls]` in `flight.toml` (`sim/src/controls.rs`
+has the model). What is published of the PC-21's controls is their
+travel (the data sheet) and their kind: Pilatus's "hydraulically
+assisted ailerons and roll spoilers" (brochure), and Flight
+International's flight test, "Controls are manual with servo tabs, but
+the ailerons are hydraulically boosted with interconnected spoilers"
+(P. Collins, "Fast learner", 2 December 2008). So: a centre stick and
+pedals; the elevator and rudder reversible, worked by the pilot, the
+elevator lightened by its tabs; the ailerons reversible with a booster.
+The pilot applies at most 60 lbf of pull, 30 sideways and 150 on a
+pedal (14 CFR 23.143(c), a stick).
+
+Everything else is estimated: the stick's and pedals' travel (0.10 m
+forward, 0.13 back, 0.10 either side; 0.09 m), every hinge moment
+coefficient (elevator Ch_alpha -0.1, Ch_delta -0.4, its tab's -1.21 on
+the strips that carry it; ailerons -0.1 and -0.3; rudder -0.1 and
+-0.4), the servo tabs' share (the pilot carries a quarter of the
+elevator's hinge moment), and the booster's ratio (3) and the most it
+holds (400 N m). They are held to what the PC-21 was certified to: a
+stick force per g between 5.0 and 8.6 lbf/g, so that a pilot can reach
++8 g with between 35 lbf (23.155(a)) and 60 (23.143(c)); it gives
+6 to 7, much the same at any speed. Full aileron is reached to Vmo, as the data sheet allows
+(manoeuvring speed for the ailerons 370 KEAS), and the published roll
+rate at 250 KEAS with it. A full pull gives 8.3 g at 250 KEAS, 10.7 at
+320 and 12.9 at Vmo, where without the forces it gave 15 at 320: past
+the +8 g limit, as a strong pull can be, but by the force a g, not the
+elevator's stop. Full pedal holds 16 degrees of sideslip at 150 KEAS,
+5.5 at 250 and 1 at Vmo. Trimmed, it takes
+a pull to fly slower and a push to fly faster, as 14 CFR 23.173 asks,
+but only about 2 lbf 40 knots off a 250 KEAS trim: at 7 lbf/g, the
+static part of that gradient (about twice the force per g over the
+speed) can be no more. Let go after trimming at 200 KEAS it drifts 15
+knots in 20 s, within the 10 % 23.173(b) allows.
+
 ### Rigging
 
 `lateral_test.rs`, `rigging.rs`. The engine is canted 3.5 degrees right
@@ -288,13 +324,15 @@ and 4 down (the drawing); with the rudder tab at zero that over-corrects
 in a fast cruise (the thrust line yaws it right by 3750 N m at 270 KTAS,
 the swirl on the fin left by 2050), and the engine's torque, 2400 N m at
 60 % power, rolls it left. `flight_rig` sets the rudder tab's rigging
-(2.6 degrees trailing edge right), the gain of the automatic yaw
-compensation (0.0141 rad of tab per m^3 of torque over dynamic pressure)
-and the ailerons' neutral (1.1 degrees, right aileron up) so that it
-flies hands off with the ball centred at 270 KTAS and 15 000 ft; it then
-holds its wings within 0.15 degrees and its heading within 3 degrees
-for five minutes. At full power the compensation keeps the ball centred
-from 100 to 170 KEAS, where without it the rudder wanted goes from 0.5
+(2.2 degrees trailing edge right), the gain of the automatic yaw
+compensation (0.0124 rad of tab per m^3 of torque over dynamic pressure)
+and the ailerons' neutral (1.0 degree, right aileron up) so that it
+flies with no force on the stick or pedals at 270 KTAS and 15 000 ft,
+with 2.0 degrees of sideslip: hands off, the rudder floats with the
+flow across the fin; it then
+holds its wings within a degree and its heading within five for five
+minutes. At full power the compensation keeps the pedals free from 100
+to 170 KEAS, where without it the rudder wanted goes from 0.5
 to 1.4 degrees right of the cruise's, and the torque rolls it left at
 6 degrees a second at 170 KEAS until the aileron trim, a quarter of its
 estimated travel, takes it out. How the real compensation works and
@@ -366,12 +404,15 @@ What the PC-21 has that the simulation leaves out:
 7. **The gear's and doors' own drag in transit,** and the doors at all:
    the gear's drag goes in proportion to its position.
 8. **The airbrake's pitching moment and its automatic elevator tab
-   deflection,** the Flettner tabs' gearing, the rudder trim tab and the
-   automatic yaw compensation: the flight model has one elevator trim
-   tab input and no rudder trim.
+   deflection,** and the Flettner tabs' gearing as tabs of their own:
+   they are flown as the servo tabs' share of the elevator's hinge
+   moment. The automatic yaw compensation is a law of our own.
 9. **Flaps that move aft:** the flap is a hinged flap of fixed chord;
    reaching the published Vso takes a flap that does better (Findings).
 10. **Struts as gas springs:** a linear spring with a stiffer second
     stage stands in for each two-stage oleo.
 11. **Structure:** the +8 / -4 g limits and Vmo are not limits the
     simulation enforces or checks.
+12. **The controls' details:** their friction and breakout, the
+    surfaces' inertia, the booster's rate, the spoilers' hinge moments,
+    and the stick's, pedals' and hinge moments' real values (Controls).

@@ -252,6 +252,14 @@ impl Section {
         }
     }
 
+    /// The Mach number above which the section's compressibility rule
+    /// stops growing.
+    pub fn critical_mach(&self) -> f64 {
+        match self {
+            Section::Subsonic(s) => s.critical_mach,
+        }
+    }
+
     /// Chords of travel over which separation follows the angle of attack.
     pub fn separation_lag(&self) -> f64 {
         match self {

@@ -97,6 +97,7 @@ const BRAKES: Controls = Controls {
     airbrake: 0.0,
     roll_trim: 0.0,
     yaw_trim: 0.0,
+    by_position: false,
 };
 
 #[test]
@@ -142,7 +143,7 @@ fn takes_off_from_livermore() {
             let off = (heading - t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
             let (roll, yaw) =
                 if t.on_ground { (0.0, (3.0 * off - 1.5 * s.omega.z).clamp(-1.0, 1.0)) } else { (roll, yaw) };
-            Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::default() }
+            Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::held() }
         };
         let (end, trace) = fly(&ac, earth, start, 60.0, pilot);
         let t = telemetry(&ac, earth, &end);

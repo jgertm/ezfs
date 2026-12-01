@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use glam::DVec3;
 use sim::aero::{GroundPlane, air_data, evaluate};
-use sim::aircraft::{Aero, Body, Description, Hull, Inertia, Input, PitchControl, StripControl, StripDescription};
+use sim::controls::{Channel, ControlSystem, Controller, Drive, Hinge};
+use sim::aircraft::{Aero, Body, Description, Hull, Inertia, Input, StripControl, StripDescription};
 use sim::dynamics::relaxed;
 use sim::propulsion::{BladeStation, Engine, Piston, Propeller};
 use sim::section::{Flap, Section, Subsonic};
@@ -99,7 +100,19 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
             pumping: 0.0,
             ram_recovery: 0.0,
         }),
-        pitch_control: PitchControl { hinge_alpha: 0.0, hinge_delta: -1.0, hinge_tab: 0.0 },
+        controls: {
+            let channel = |controller| Channel {
+                controller,
+                travel: [0.1, 0.1],
+                hinge: Hinge { alpha: 0.0, delta: -1.0, tab: 0.0 },
+                drive: Drive::Manual,
+            };
+            ControlSystem {
+                pitch: channel(Controller::Stick),
+                roll: channel(Controller::Stick),
+                yaw: channel(Controller::Pedals),
+            }
+        },
         lateral_trim: Default::default(),
         flap_time: 1.0,
         gear_time: None,

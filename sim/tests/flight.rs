@@ -162,7 +162,7 @@ fn takes_off_and_climbs() {
             } else {
                 (roll, yaw)
             };
-            Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::default() }
+            Controls { throttle: 1.0, pitch, roll, yaw, ..Controls::held() }
         };
         let start = parked(&ac, site, heading);
         let (end, trace) = fly(&ac, &EARTH, start, 90.0, 1, pilot);

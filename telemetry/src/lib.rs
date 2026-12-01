@@ -280,6 +280,10 @@ pub struct Second {
     pub tiles_failed: u32,
     /// Where the camera is: degrees, and m above the WGS 84 ellipsoid.
     pub camera: [f64; 3],
+    /// The force the pilot applies at the end of the second, N: pulling,
+    /// rolling right, pushing the right pedal (`sim::controls`).
+    #[serde(default)]
+    pub stick: [f64; 3],
     /// The page's fetches in the second, by kind of file (`app/src/gate.rs`):
     /// `start`, `terrain`, `roads`, `landmarks`, `buildings`, `bridges`,
     /// `lights`. A kind that did nothing is left out.
@@ -456,6 +460,7 @@ pub struct Now {
     pub landmarks_waited_for: u32,
     pub tiles_failed: u32,
     pub camera: [f64; 3],
+    pub stick: [f64; 3],
     pub fetches: BTreeMap<String, Fetches>,
     pub scale: f64,
     pub said: Vec<(String, String)>,
@@ -511,6 +516,7 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         landmarks_waited_for: now.landmarks_waited_for,
         tiles_failed: now.tiles_failed,
         camera: [round(now.camera[0], 6), round(now.camera[1], 6), round(now.camera[2], 1)],
+        stick: now.stick.map(|f| round(f, 1)),
         fetches: now.fetches,
         sim_rate: if tally.elapsed > 0.0 { round(tally.simulated / tally.elapsed, 3) } else { 0.0 },
         messages: messages(&now.said),
