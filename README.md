@@ -6108,6 +6108,16 @@ The glare is now drawn once for the picture (render/src/glare.rs):
   cubic B-spline, each by a weight fitted for the pixel's angle to the
   kernel, which the tone curve and the meter read. Its cost does not
   grow with the number of lights.
+- *Splatted unexposed.* The splat is 16-bit floats, which blend: each
+  light's illuminance at the eye times 16, which the sum takes back and
+  exposes (lights.wgsl). Splatted exposed and scaled by 1/1024, a
+  final's runway and city lights fell below the floats' range as the
+  exposure went down, which the meter read as darker, which raised the
+  exposure again: kpao-short-final-night's went round six values for
+  good in the hybrid scene (2026-12-01). What falls below them now,
+  under 4e-6 lx at the eye, falls below whatever the exposure. A still
+  whose exposure takes more than `render::metering::STILL_STEPS` steps
+  stops its page and says where it stands.
 - *Held to the kernel* on the CPU, texel for texel as the shaders draw
   it (`glare::tests`): the levels' mean to 2.6% from 8 pixels to 120,
   a ring about any one light to 4.3%, any one pixel to 8.1%, as where a

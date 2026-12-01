@@ -399,12 +399,15 @@ gallery(
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
     # scenes of thin masts; and two skylines of hills.
-    # The hybrid scene's evening ramp at Palo Alto and then its final at
-    # night in one page, as `gallery_drawn_7` draws them: the night never
-    # settled, its lights' veils read through the ground beside them
-    # (lights.wgsl), and the evening's count waited for for good, its
-    # shaders not built for the hybrid's solid pass (2026-12-01).
-    sequences = {"evening_to_night_hybrid": (["kpao-ramp-evening", "kpao-final-night"], "&samples=hybrid")},
+    # The scenes of `gallery_drawn_7` from the evening ramp at Palo Alto
+    # to the short final at night, in one page in the hybrid scene: the
+    # evening's count waited for for good, its shaders not built for the
+    # hybrid's solid pass; the finals' exposure went round for good, the
+    # lights' veils cut by the ground beside them (lights.wgsl) and the
+    # glare's faint lights lost from its 16-bit floats with the exposure
+    # (2026-12-01). Any still now stops its page once its exposure has
+    # taken `render::metering::STILL_STEPS` steps.
+    sequences = {"batch7_night": (["kpao-ramp-evening", "kpao-final-night", "kpao-runway-night", "kpao-short-final-night"], "&samples=hybrid")},
     samples_compared = ["kpao-runway", "downtown-san-francisco", "golden-gate", "kgo-towers", "sutro-tower", "santa-cruz-mountains", "mount-diablo", "kpao-cockpit", "kpao-short-final-31", "ksfo-final", "ksfo-final-night", "kpao-final-night", "kpao-runway-night", "downtown-san-francisco-night"],
     scenes = [
         scene(
@@ -1917,9 +1920,9 @@ rust_test(
     name = "sequence_test",
     size = "small",
     srcs = ["sequence_test.rs"],
-    data = [":sequence_evening_to_night_hybrid"],
+    data = [":sequence_batch7_night"],
     edition = "2024",
-    env = {"PICTURES": "$(rootpaths :sequence_evening_to_night_hybrid)"},
+    env = {"PICTURES": "$(rootpaths :sequence_batch7_night)"},
     target_compatible_with = select({
         ":renderer_gpu": [],
         "//conditions:default": ["@platforms//:incompatible"],

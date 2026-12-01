@@ -182,7 +182,20 @@ pub struct Exposure {
     /// A still's exposure before its last step: where a reading asking
     /// to go back to it ends the way (`update`).
     pub left: f32,
+    /// A still's steps since it was last settled, or since its first
+    /// reading: one that takes more than `STILL_STEPS` will not settle.
+    pub steps: u32,
 }
+
+/// The most steps a still picture's exposure takes to settle. Every
+/// scene of the gallery settles in three or fewer, in the hybrid scene
+/// (2026-12-01: 104 in one, 9 in two, 1 in three); one whose
+/// meter reads what the exposure changes, more than the step it makes,
+/// goes round for good (`kpao-final-night`, `kpao-short-final-night` in
+/// the hybrid scene, the lights' veils cut by the ground and the glare's
+/// faint lights lost from its 16-bit floats with the exposure), and the
+/// page says so rather than waiting (app/src/lib.rs).
+pub const STILL_STEPS: u32 = 12;
 
 impl Default for Exposure {
     /// Before any reading, set for daylight.
@@ -192,6 +205,7 @@ impl Default for Exposure {
             metered: false,
             settled: false,
             left: f32::NAN,
+            steps: 0,
         }
     }
 }
@@ -231,9 +245,9 @@ pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exp
             return exposure;
         }
         if (wanted - reading.ev100).abs() < FIXED || wanted == exposure.left {
-            return Exposure { settled: true, ..exposure };
+            return Exposure { settled: true, steps: 0, ..exposure };
         }
-        return Exposure { ev100: wanted, metered: true, settled: false, left: exposure.ev100 };
+        return Exposure { ev100: wanted, metered: true, settled: false, left: exposure.ev100, steps: exposure.steps + 1 };
     }
     // Whether the frame read asks for the exposure it was drawn with.
     let tolerance = if still { FIXED } else { SETTLED };
@@ -251,6 +265,7 @@ pub fn update(exposure: Exposure, reading: Metered, dt: f64, still: bool) -> Exp
         // And the exposure from now on is that one, near enough.
         settled: agrees && (ev100 - reading.ev100).abs() < tolerance,
         left: exposure.ev100,
+        steps: if still { exposure.steps + 1 } else { 0 },
     }
 }
 
@@ -401,6 +416,31 @@ mod tests {
             }
         }
         assert!(exposure.settled, "{seen:?}");
+    }
+
+    /// A still picture whose meter reads more than the step it makes
+    /// counts its steps past `STILL_STEPS`.
+    #[test]
+    fn a_still_picture_that_cannot_settle_counts_its_steps() {
+        // Each reading asks for the next of three exposures, round and
+        // round, as kpao-short-final-night's went round six.
+        let way = [0.2942f32, 0.3524, 0.3074];
+        let read = |ev100: f32| {
+            let next = way.iter().position(|&w| w == ev100).map_or(way[0], |k| way[(k + 1) % way.len()]);
+            // The picture whose reading asks for it, found by halving.
+            let at = |picture: f64| Metered { picture, incident: -1.86, highlight: -24.0, lights: -24.0, ev100, frame: 0 };
+            let (mut lo, mut hi) = (-30.0, 30.0);
+            for _ in 0..80 {
+                let mid = 0.5 * (lo + hi);
+                if target(at(mid)) < next { lo = mid } else { hi = mid }
+            }
+            at(0.5 * (lo + hi))
+        };
+        let mut exposure = Exposure { ev100: way[0], metered: true, ..Exposure::default() };
+        for _ in 0..=STILL_STEPS + 1 {
+            exposure = update(exposure, read(exposure.ev100), 0.016, true);
+        }
+        assert!(!exposure.settled && exposure.steps > STILL_STEPS, "{exposure:?}");
     }
 
     /// A still picture settles within what the meter reads of one point

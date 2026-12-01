@@ -153,7 +153,7 @@ const GLARE_FIRST = 2.0;
 // render/src/gpu.rs, whose sizes are the picture's times 3/4 at the
 // first level, rounded down.
 // What the splat is scaled by: glare.wgsl's GLARE_SPLAT_SCALE.
-const GLARE_SPLAT_SCALE = 1.0 / 1024.0;
+const GLARE_SPLAT_SCALE = 16.0;
 
 fn luminance_of(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
@@ -284,13 +284,20 @@ fn fs(in: VsOut) -> @location(0) vec4f {
     if share <= 0.0 || in.seen_at.z > scene + 0.002 {
         return vec4f(0.0);
     }
-    // In 16-bit floats, which add: scaled by GLARE_SPLAT_SCALE, which
-    // the sum takes back (glare.wgsl), so that a light a metre from the
-    // eye is held, and only glare too faint to see falls below the
-    // floats' normal range.
+    // In 16-bit floats, which add: the illuminance at the eye, lx, not
+    // exposed, times GLARE_SPLAT_SCALE, which the sum takes back with the
+    // exposure (glare.wgsl). What falls below the floats' range is then
+    // lost whatever the exposure: lost from exposed light, scaled by
+    // 1/1024, a final's runway and city lights fell out of the meter's
+    // reading as the exposure went down, which raised it again, and
+    // kpao-short-final-night's exposure went round six values for good
+    // (2026-12-01). A light splatted is 20 m or more from the eye
+    // (`GLARE_EYE`): 200,000 cd there is 500 lx, 8,000 here, which
+    // several such may add to; the least held as a normal float is
+    // 4e-6 lx, a fiftieth of a 200 cd runway edge light's at 1 km.
     let held = 60000.0;
-    let light = min(in.illuminance * in.glare * frame.exposure.x * GLARE_SPLAT_SCALE, vec3f(held));
-    let mean = min(in.mean * in.glare * frame.exposure.x * GLARE_SPLAT_SCALE, held);
+    let light = min(in.illuminance * in.glare * GLARE_SPLAT_SCALE, vec3f(held));
+    let mean = min(in.mean * in.glare * GLARE_SPLAT_SCALE, held);
     return vec4f(light, mean) * share;
 }
 #else

@@ -1187,6 +1187,17 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
             let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
+            // A still whose exposure goes round for good is a fault: said
+            // at once, with where it stands, not waited on.
+            if app.still && app.exposure.steps > render::metering::STILL_STEPS {
+                panic!(
+                    "the still's exposure did not settle in {} steps: EV {:.4}, the last reading asking for {:.4} of a frame at {:.4}",
+                    render::metering::STILL_STEPS,
+                    app.exposure.ev100,
+                    render::metering::target(reading),
+                    reading.ev100
+                );
+            }
             // Where the exposure stands, for a test that waits on it to
             // say why it waited: EV now, the reading's, settled.
             set_body(
@@ -1369,6 +1380,7 @@ fn repicture(app: &mut App) {
     app.exposure = render::metering::Exposure {
         metered: false,
         settled: false,
+        steps: 0,
         ..app.exposure
     };
     if app.settled {

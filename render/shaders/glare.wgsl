@@ -56,8 +56,9 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 #if GLARE_SUM
 // What the splat was scaled by to keep in its 16-bit floats (lights.wgsl),
-// which the levels keep.
-const GLARE_SPLAT_SCALE = 1.0 / 1024.0;
+// which the levels keep: illuminance at the eye, not exposed. The sum
+// takes it back and exposes it.
+const GLARE_SPLAT_SCALE = 16.0;
 
 // Each level read where this texel of the sum, which is over the picture
 // alone at 2 pixels a texel, is in the first level's field (lights.wgsl,
@@ -69,7 +70,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let field = floor(picture * 3.0 / 4.0);
     let c = at.xy + 0.5 * (field - picture / 2.0);
     let sum = (w[0].y * bspline(level1, c / 2.0) + w[0].z * bspline(level2, c / 4.0) + w[0].w * bspline(level3, c / 8.0)
-        + w[1].x * bspline(level4, c / 16.0) + w[1].y * bspline(level5, c / 32.0) + w[1].z * bspline(level6, c / 64.0)) / GLARE_SPLAT_SCALE;
+        + w[1].x * bspline(level4, c / 16.0) + w[1].y * bspline(level5, c / 32.0) + w[1].z * bspline(level6, c / 64.0)) * (frame.exposure.x / GLARE_SPLAT_SCALE);
     return min(sum, vec4f(60000.0));
 }
 #else
