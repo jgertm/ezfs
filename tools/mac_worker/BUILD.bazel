@@ -16,6 +16,23 @@ rust_test(
     tags = ["manual"],
 )
 
+rust_test(
+    name = "conditions_test_binary",
+    srcs = ["conditions_test.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = ["//browser"],
+)
+
+# Whether the Mac is fit to time, without timing: `bazelisk run
+# //gallery:mac -- fit`. Manual.
+mac_test(
+    name = "conditions_test",
+    size = "small",
+    tags = ["manual"],
+    test = ":conditions_test_binary",
+)
+
 # The smallest thing on the Mac: `bazelisk test //tools/mac_worker:hello_test
 # --config=mac`. Manual: nothing in //... needs the Mac.
 mac_test(

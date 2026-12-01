@@ -94,6 +94,9 @@ enum What {
         #[arg(long = "chrome-arg", allow_hyphen_values = true)]
         chrome_args: Vec<String>,
     },
+    /// Whether the Mac is fit to time now: its conditions read there in a
+    /// second, nothing timed, nothing refused.
+    Fit,
     /// A contact sheet of two pictures `shot` took, here, nothing sent to
     /// the Mac: both whole, a quarter the size, side by side, and under
     /// them each `--crop` of both at twice the size; and how many pixels
@@ -204,13 +207,14 @@ fn test(what: &What) -> (&'static str, &'static str) {
         What::Scoreboard { .. } => ("gallery", "scoreboard_mac_test"),
         What::Time { .. } => ("gallery", "time_mac_test"),
         What::Shot { .. } | What::Sheet { .. } => ("gallery", "shot_mac_test"),
+        What::Fit => ("tools/mac_worker", "conditions_test"),
     }
 }
 
 /// The Mac's queue's priority for a kind of question: higher sooner.
 fn priority(what: &What) -> i32 {
     match what {
-        What::Time { .. } | What::Shot { .. } | What::Sheet { .. } => 100,
+        What::Time { .. } | What::Shot { .. } | What::Sheet { .. } | What::Fit => 100,
         What::Survey { .. } | What::Bench { .. } => 0,
         What::Scoreboard { .. } => -100,
     }
@@ -575,6 +579,10 @@ fn bazel_args(cli: &Cli, extra: &[String]) -> Vec<String> {
         && !steps.is_empty()
     {
         args.push(format!("--test_env=STEPS={}", steps.join(";")));
+    }
+    // A passing test keeps what it says to itself without this.
+    if matches!(cli.what, What::Fit) {
+        args.push("--test_arg=--nocapture".into());
     }
     if let What::Bench { scenes } = &cli.what {
         args.push(format!("--test_env=SCENES={scenes}"));
@@ -975,6 +983,17 @@ fn run() -> io::Result<()> {
     if let What::Scoreboard { steps } = &cli.what {
         println!("the scoreboard is the reference after a merge, run on request; to see what a change bought, `-- time <view>... --step ...`");
         return board(&workspace, package, test, began, &checkout, steps, status.success());
+    }
+    if matches!(cli.what, What::Fit) {
+        let log = fs::read_to_string(workspace.join("bazel-testlogs").join(package).join(test).join("test.log")).unwrap_or_default();
+        let Some(line) = log.lines().find_map(|l| l.strip_prefix("mac conditions now: ")) else {
+            return Err(io::Error::other(format!("the Mac's conditions were not read: {status}")));
+        };
+        let conditions: serde_json::Value = serde_json::from_str(line).map_err(io::Error::other)?;
+        let faults: Vec<&str> = conditions["faults"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).collect();
+        println!("{line}");
+        println!("{}", if faults.is_empty() { "the Mac is fit to time".to_string() } else { format!("the Mac is not fit to time: {}", faults.join(", ")) });
+        return Ok(());
     }
     if let What::Shot { view, steps, out, crop } = &cli.what {
         return shots(&workspace, package, test, began, &checkout, view, steps, out, *crop, status.success());
