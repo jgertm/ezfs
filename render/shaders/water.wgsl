@@ -339,7 +339,12 @@ fn water_rough(light: Lighting, v: vec3f, nrm: vec3f, up: vec3f, wu: vec3f, wc: 
         let cover = cloud_light(position, height, max(dot(sun, up), 0.0), true).cover;
         mirror = mix(mirror, light.sky / PI, cover);
     }
+#if WATER_FIXED_REFLECTANCE
+    // To time the reflectance's table (`Tuning::water_fixed_reflectance`).
+    let sky = mirror * (0.02 + var_t + v_z * 1e-3);
+#else
     let sky = mirror * water_reflectance(v_z, var_t);
+#endif
 
     // The sun and the moon, mirrored by the waves.
 #if WATER_NO_GLITTER
@@ -408,7 +413,12 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
     }
     // How young the sea is here: Ω from the fetch (waves::inverse_wave_age),
     // as a row of the tables.
+#if WATER_FIXED_FETCH
+    // To time the fetch's lookup (`Tuning::water_fixed_fetch`).
+    let x = 9.80665 * 3.0e4 / (wind * wind);
+#else
     let x = 9.80665 * fetch_at(p) / (wind * wind);
+#endif
     let omega = clamp(0.84 * pow(max(tanh(pow(x / 2.2e4, 0.4)), 1e-9), -0.75), 0.84, WAVE_YOUNGEST);
     let f = clamp(log(omega / 0.84) / log(WAVE_YOUNGEST / 0.84), 0.0, 1.0) * f32(WAVE_ROWS - 1u);
     let row = min(u32(f), WAVE_ROWS - 2u);
@@ -517,7 +527,12 @@ fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_
     let d = level_of(v, up);
     let along = drawn.upwind * dot(d, wu) * dot(d, wu) + drawn.crosswind * dot(d, wc) * dot(d, wc);
     var slope = drawn.slope;
+#if WATER_NO_SEEN
+    // To time the slopes moved to the ones seen (`Tuning::water_no_seen`).
+    if false {
+#else
     if along > 0.0 {
+#endif
         let sigma = sqrt(along);
         let t = dot(slope, d) / sigma;
         let a = v_up / max(sqrt(max(1.0 - v_up * v_up, 0.0)) * sigma, 1e-6);

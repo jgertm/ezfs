@@ -2405,7 +2405,12 @@ they are free to change, and have not been yet.
     other (of some two million pixels of water, about five), so one
     read at their mean is not the same. Reading the water's and the
     waves' tables from a storage buffer rather than a uniform changed
-    nothing. Each of the water's fragment and the land's is under the
+    nothing. Of the rest of its shading (`water=noshadows`, `noseen`,
+    `fixedfetch`, `fixedreflectance`, each left out of its shaders), its
+    own shadows were 1 to 2 ms (2 by downtown), the slopes moved to the
+    ones the eye sees 0.6 to 0.8, the fetch's lookup and the reflectance
+    table under 0.5 each; mipmapped tiles of the waves, read at the
+    level of the pixel's footprint, saved 0.3 ms at most. Each of the water's fragment and the land's is under the
     GPU's register limit (`registers=probe` costs nothing), which one
     more value held through the waves and the mirror had once crossed,
     for 3 to 4 ms (water.wgsl, `water_surface`).

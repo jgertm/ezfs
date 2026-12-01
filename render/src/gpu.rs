@@ -179,7 +179,7 @@ fn variant_name(draw: Draw, defines: &[&str]) -> String {
 /// its longest path holds every fragment to as what a fragment does.
 /// `water=flat` and `waves=off` are switched as the shader runs, as the
 /// survey's steps, which are too short for a shader made again.
-pub static WATER_VARIANTS: [&str; 13] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS", "MIRROR_UNSHADOWED", "WATER_NO_GLITTER", "WATER_NO_BODY", "FOAM_UNREAD", "FOAM_FIXED", "FOAM_UNLIT", "FOAM_LINEAR"];
+pub static WATER_VARIANTS: [&str; 17] = ["MIRROR_ONE", "MIRROR_EVEN", "FOAM_OFF", "WATER_NO_CLOUDS", "WAVES_ONE_CORNER", "WAVES_NO_READS", "MIRROR_UNSHADOWED", "WATER_NO_GLITTER", "WATER_NO_BODY", "FOAM_UNREAD", "FOAM_FIXED", "FOAM_UNLIT", "FOAM_LINEAR", "WATER_FIXED_FETCH", "WATER_FIXED_REFLECTANCE", "WATER_NO_SEEN", "WATER_NO_SHADOWS"];
 
 /// How the paint is drawn: as itself, or as its cover for a test
 /// (`Renderer::show_paint_cover`), or black beside that.
@@ -298,6 +298,13 @@ pub struct Tuning {
     pub water_no_body: bool,
     /// The foam worked out without the waves' elevations read.
     pub foam_unread: bool,
+    /// The water's fetch a constant, its reflectance's table a guess, its
+    /// slopes not moved to the ones seen, its own shadows left out: to
+    /// time each.
+    pub water_fixed_fetch: bool,
+    pub water_fixed_reflectance: bool,
+    pub water_no_seen: bool,
+    pub water_no_shadows: bool,
     /// One more value kept alive through the land's, the shore's and the
     /// open water's fragments, which costs nothing unless a fragment is
     /// at the GPU's limit of registers (`LIVE_PROBE`): to find which are.
@@ -387,6 +394,10 @@ impl Default for Tuning {
             water_no_glitter: false,
             water_no_body: false,
             foam_unread: false,
+            water_fixed_fetch: false,
+            water_fixed_reflectance: false,
+            water_no_seen: false,
+            water_no_shadows: false,
             live_probe: false,
             foam_fixed: false,
             foam_unlit: false,
@@ -423,6 +434,10 @@ impl Tuning {
             (self.water_no_glitter, "WATER_NO_GLITTER"),
             (self.water_no_body, "WATER_NO_BODY"),
             (self.foam_unread, "FOAM_UNREAD"),
+            (self.water_fixed_fetch, "WATER_FIXED_FETCH"),
+            (self.water_fixed_reflectance, "WATER_FIXED_REFLECTANCE"),
+            (self.water_no_seen, "WATER_NO_SEEN"),
+            (self.water_no_shadows, "WATER_NO_SHADOWS"),
             (self.foam_fixed, "FOAM_FIXED"),
             (self.foam_unlit, "FOAM_UNLIT"),
             (self.foam_linear, "FOAM_LINEAR"),

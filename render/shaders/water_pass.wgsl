@@ -28,8 +28,13 @@ fn fs_water(in: VsOut) -> FsOut {
         let illuminance = light.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + light.moon * max(dot(up, frame.moon_dir.xyz), 0.0) + ambient(light, up, up);
         water = vec3f(0.02, 0.04, 0.06) / PI * illuminance;
     } else {
+#if WATER_NO_SHADOWS
+        // To time the water's own shadows (`Tuning::water_no_shadows`).
+        let sunlit = 1.0;
+#else
         let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
             * cloud_shadow(in.position, in.height);
+#endif
         water = water_surface(in.position, in.height, sunlit, footprint, in.sun, in.moon, in.sky);
     }
     // All water, whatever its share where a fragment of a triangle smaller
