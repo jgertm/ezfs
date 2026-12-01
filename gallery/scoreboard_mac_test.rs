@@ -184,6 +184,11 @@ fn times_its_share_of_the_scoreboard() {
     // does, or a page that stops answering ends it, Chrome killed at once,
     // with what was timed kept.
     let (mut done, mut since, mut partial, mut said) = (0usize, std::time::Instant::now(), None::<String>, String::new());
+    // Every 10 s, what Chrome's processes and the page hold: their CPU
+    // seconds and the page's memory, to see a stop coming. A gap in
+    // these is the page's thread kept from answering (the bench's settle
+    // starved DevTools so, 2026-12-01).
+    let mut watched = std::time::Instant::now();
     let outcome: Result<String, String> = match opened {
         Err(e) => Err(format!("the page did not open: {e}")),
         Ok(()) => loop {
@@ -199,6 +204,22 @@ fn times_its_share_of_the_scoreboard() {
             let looked: Value = serde_json::from_str(looked.as_str().unwrap_or("[]")).unwrap_or_default();
             if let Some(text) = looked[4].as_str() {
                 said = text.to_string();
+            }
+            if watched.elapsed() > Duration::from_secs(10) {
+                watched = std::time::Instant::now();
+                let processes: Vec<String> = chrome
+                    .browser_devtools("SystemInfo.getProcessInfo", json!({}))
+                    .ok()
+                    .and_then(|info| info["processInfo"].as_array().cloned())
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|p| format!("{} {} {:.1} s", p["type"].as_str().unwrap_or("?"), p["id"], p["cpuTime"].as_f64().unwrap_or(f64::NAN)))
+                    .collect();
+                let memory = chrome
+                    .evaluate("JSON.stringify({js: performance.memory?.usedJSHeapSize})")
+                    .map(|v| v.as_str().unwrap_or("").to_string())
+                    .unwrap_or_else(|e| e.to_string());
+                println!("watch {:.0} s: {said}; processes: {}; page: {memory}", started.elapsed().as_secs_f64(), processes.join(", "));
             }
             if let Some(report) = looked[3].as_str() {
                 partial = Some(report.to_string());
@@ -241,6 +262,11 @@ fn times_its_share_of_the_scoreboard() {
                     .map(|p| (format!("{} {}", p["type"].as_str().unwrap_or("?"), p["id"]), p["cpuTime"].as_f64().unwrap_or(f64::NAN)))
                     .collect()
             };
+            // Whether the page's target is there still, and what it is.
+            match chrome.browser_devtools("Target.getTargets", json!({})) {
+                Ok(targets) => println!("stall: targets {}", targets["targetInfos"]),
+                Err(e) => println!("stall: no targets: {e}"),
+            }
             let before = cpu(&mut chrome);
             std::thread::sleep(Duration::from_secs(3));
             let after = cpu(&mut chrome);

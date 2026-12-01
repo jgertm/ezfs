@@ -145,9 +145,13 @@
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   // A task of its own, which a browser does not hold back as it does
   // timers: what to wait with for the GPU, as the clips do (film.js).
+  // One channel for every turn: a new one each time, thousands while a
+  // scene settles, kept the collector busy a sixth of the time.
+  const channel = new MessageChannel();
+  let woken = [];
+  channel.port1.onmessage = () => woken.shift()?.();
   const turn = () => new Promise((done) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => done();
+    woken.push(done);
     channel.port2.postMessage(0);
   });
   // The same at the lowest priority, where the browser has priorities:
@@ -273,7 +277,11 @@
       const keep = page.flightsimFrame();
       kept += keep ? 1 : 0;
       if (keep && body.dataset.stats) return kept;
-      do { await turn(); } while (page.flightsimBusy());
+      // At the lowest priority (`pass`): turn after turn at the page's
+      // own, for as long as a scene settles, held back DevTools' every
+      // question to the page behind them, past the 20 s the Mac's runner
+      // gives one at 512 frames (2026-12-01).
+      do { await pass(); } while (page.flightsimBusy());
     }
   }
 
