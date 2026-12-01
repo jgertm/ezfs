@@ -8,11 +8,11 @@
   "width": 1280,
   "height": 720,
   "triangles": 954002,
-  "draw_calls": 192,
+  "draw_calls": 193,
   "memory_mib": 329,
   "bytes_written": 216689160,
   "overdraw": 1.497,
-  "fragment_operations": 3726984499,
+  "fragment_operations": 3727013069,
   "shadow_triangles": 122261,
   "shadow_draw_calls": 11,
   "passes": [
@@ -82,7 +82,7 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 122,
+      "draw_calls": 123,
       "triangles": 341161,
       "pixels": 921600,
       "samples": 1,
@@ -386,18 +386,18 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.005,
-      "work": 2144.0,
-      "triangles": 2221
+      "coverage": 0.006,
+      "work": 2152.0,
+      "triangles": 14080
     },
     {
       "name": "buildings",
       "pass": "scene thin",
       "operations": 2363,
       "texture_reads": 14,
-      "coverage": 0.003,
-      "work": 2121.0,
-      "triangles": 233010
+      "coverage": 0.002,
+      "work": 2101.0,
+      "triangles": 221151
     },
     {
       "name": "aircraft",

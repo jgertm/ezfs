@@ -8,7 +8,7 @@
   "width": 1280,
   "height": 720,
   "triangles": 444451,
-  "draw_calls": 48,
+  "draw_calls": 49,
   "memory_mib": 225,
   "bytes_written": 216689160,
   "overdraw": 1.121,
@@ -82,7 +82,7 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 26,
+      "draw_calls": 27,
       "triangles": 310488,
       "pixels": 921600,
       "samples": 1,
@@ -386,7 +386,7 @@
       "texture_reads": 14,
       "coverage": 0.006,
       "work": 2322.0,
-      "triangles": 29388
+      "triangles": 41761
     },
     {
       "name": "buildings",
@@ -395,7 +395,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 2143.0,
-      "triangles": 24211
+      "triangles": 11838
     },
     {
       "name": "aircraft",

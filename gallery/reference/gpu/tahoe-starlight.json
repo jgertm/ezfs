@@ -8,7 +8,7 @@
   "width": 1280,
   "height": 720,
   "triangles": 206557,
-  "draw_calls": 65,
+  "draw_calls": 66,
   "memory_mib": 224,
   "bytes_written": 225607368,
   "overdraw": 1.042,
@@ -90,7 +90,7 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 47,
+      "draw_calls": 48,
       "triangles": 177809,
       "pixels": 921600,
       "samples": 1,

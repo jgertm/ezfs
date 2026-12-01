@@ -8,11 +8,11 @@
   "width": 1280,
   "height": 720,
   "triangles": 1449452,
-  "draw_calls": 236,
+  "draw_calls": 237,
   "memory_mib": 384,
   "bytes_written": 216689160,
-  "overdraw": 1.468,
-  "fragment_operations": 4242665779,
+  "overdraw": 1.469,
+  "fragment_operations": 4244345856,
   "shadow_triangles": 213506,
   "shadow_draw_calls": 8,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 168,
-      "triangles": 372104,
+      "draw_calls": 169,
+      "triangles": 372175,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 52,
-      "triangles": 845633,
+      "triangles": 845562,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -288,7 +288,8 @@
       "operations": 2348,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1827.0
+      "work": 1827.0,
+      "triangles": 71
     },
     {
       "name": "pavement depth",
@@ -382,18 +383,18 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.215,
-      "work": 2176.0,
-      "triangles": 232397
+      "coverage": 0.235,
+      "work": 2174.0,
+      "triangles": 360034
     },
     {
       "name": "buildings",
       "pass": "scene thin",
       "operations": 2363,
       "texture_reads": 14,
-      "coverage": 0.054,
-      "work": 2203.0,
-      "triangles": 344709
+      "coverage": 0.035,
+      "work": 2221.0,
+      "triangles": 217001
     },
     {
       "name": "aircraft",

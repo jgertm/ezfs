@@ -11,8 +11,8 @@
   "draw_calls": 122,
   "memory_mib": 311,
   "bytes_written": 216689160,
-  "overdraw": 1.403,
-  "fragment_operations": 5839782912,
+  "overdraw": 1.411,
+  "fragment_operations": 5847116083,
   "shadow_triangles": 309443,
   "shadow_draw_calls": 9,
   "passes": [
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 98,
-      "triangles": 256314,
+      "triangles": 256392,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 7,
-      "triangles": 454929,
+      "triangles": 454851,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -288,9 +288,9 @@
       "pass": "scene solid",
       "operations": 2348,
       "texture_reads": 14,
-      "coverage": 0.0,
-      "work": 1827.0,
-      "triangles": 152
+      "coverage": 0.006,
+      "work": 2205.0,
+      "triangles": 230
     },
     {
       "name": "pavement depth",
@@ -313,8 +313,8 @@
       "pass": "scene solid",
       "operations": 2842,
       "texture_reads": 15,
-      "coverage": 0.878,
-      "work": 4990.0,
+      "coverage": 0.874,
+      "work": 4993.0,
       "triangles": 218868
     },
     {
@@ -384,18 +384,18 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.122,
-      "work": 2212.0,
-      "triangles": 117718
+      "coverage": 0.161,
+      "work": 2192.0,
+      "triangles": 204731
     },
     {
       "name": "buildings",
       "pass": "scene thin",
       "operations": 2363,
       "texture_reads": 14,
-      "coverage": 0.044,
-      "work": 2150.0,
-      "triangles": 219238
+      "coverage": 0.011,
+      "work": 2147.0,
+      "triangles": 132147
     },
     {
       "name": "aircraft",
@@ -488,7 +488,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.63,
+      "gpu_ms": 4.64,
       "screen_gpu_ms": 8.0,
       "screen": [
         1920,

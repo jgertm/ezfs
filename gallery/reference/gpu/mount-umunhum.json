@@ -12,7 +12,7 @@
   "memory_mib": 335,
   "bytes_written": 216689160,
   "overdraw": 1.351,
-  "fragment_operations": 4291737293,
+  "fragment_operations": 4291728998,
   "shadow_triangles": 5288,
   "shadow_draw_calls": 10,
   "passes": [
@@ -386,8 +386,8 @@
       "operations": 2349,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2138.0,
-      "triangles": 129
+      "work": 2137.0,
+      "triangles": 974
     },
     {
       "name": "buildings",
@@ -395,8 +395,8 @@
       "operations": 2363,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2060.0,
-      "triangles": 46601
+      "work": 2052.0,
+      "triangles": 45756
     },
     {
       "name": "aircraft",

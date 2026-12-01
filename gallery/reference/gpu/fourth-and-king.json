@@ -11,8 +11,8 @@
   "draw_calls": 140,
   "memory_mib": 338,
   "bytes_written": 216689160,
-  "overdraw": 1.598,
-  "fragment_operations": 5828233421,
+  "overdraw": 1.593,
+  "fragment_operations": 5530337280,
   "shadow_triangles": 278377,
   "shadow_draw_calls": 10,
   "passes": [
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 106,
-      "triangles": 178676,
+      "triangles": 179487,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 16,
-      "triangles": 688744,
+      "triangles": 687933,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -289,9 +289,9 @@
       "pass": "scene solid",
       "operations": 2348,
       "texture_reads": 14,
-      "coverage": 0.329,
-      "work": 2366.0,
-      "triangles": 1657
+      "coverage": 0.517,
+      "work": 2295.0,
+      "triangles": 2468
     },
     {
       "name": "pavement depth",
@@ -314,8 +314,8 @@
       "pass": "scene solid",
       "operations": 2842,
       "texture_reads": 15,
-      "coverage": 0.745,
-      "work": 5006.0,
+      "coverage": 0.635,
+      "work": 5004.0,
       "triangles": 128260
     },
     {
@@ -333,7 +333,7 @@
       "operations": 4146,
       "texture_reads": 27,
       "coverage": 0.008,
-      "work": 4748.0,
+      "work": 4732.0,
       "triangles": 6938
     },
     {
@@ -385,18 +385,18 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.263,
-      "work": 2231.0,
-      "triangles": 47092
+      "coverage": 0.195,
+      "work": 2260.0,
+      "triangles": 82873
     },
     {
       "name": "buildings",
       "pass": "scene thin",
       "operations": 2363,
       "texture_reads": 14,
-      "coverage": 0.042,
-      "work": 2190.0,
-      "triangles": 434143
+      "coverage": 0.027,
+      "work": 2176.0,
+      "triangles": 397551
     },
     {
       "name": "aircraft",
@@ -478,8 +478,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.0,
-      "screen_gpu_ms": 8.64,
+      "gpu_ms": 4.92,
+      "screen_gpu_ms": 8.5,
       "screen": [
         1920,
         1080
@@ -489,8 +489,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.0,
-      "screen_gpu_ms": 8.63,
+      "gpu_ms": 4.92,
+      "screen_gpu_ms": 8.5,
       "screen": [
         1920,
         1080

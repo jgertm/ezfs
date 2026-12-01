@@ -11,8 +11,8 @@
   "draw_calls": 106,
   "memory_mib": 278,
   "bytes_written": 216689160,
-  "overdraw": 1.502,
-  "fragment_operations": 5444313293,
+  "overdraw": 1.507,
+  "fragment_operations": 5452783718,
   "shadow_triangles": 56828,
   "shadow_draw_calls": 11,
   "passes": [
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 79,
-      "triangles": 211940,
+      "triangles": 211966,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 8,
-      "triangles": 161270,
+      "triangles": 161244,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -290,9 +290,9 @@
       "pass": "scene solid",
       "operations": 2348,
       "texture_reads": 14,
-      "coverage": 0.002,
-      "work": 2150.0,
-      "triangles": 19
+      "coverage": 0.004,
+      "work": 2137.0,
+      "triangles": 45
     },
     {
       "name": "pavement depth",
@@ -315,7 +315,7 @@
       "pass": "scene solid",
       "operations": 2842,
       "texture_reads": 15,
-      "coverage": 1.206,
+      "coverage": 1.205,
       "work": 3683.0,
       "triangles": 186378
     },
@@ -385,18 +385,18 @@
       "pass": "scene thin",
       "operations": 2349,
       "texture_reads": 14,
-      "coverage": 0.093,
-      "work": 2248.0,
-      "triangles": 34389
+      "coverage": 0.102,
+      "work": 2240.0,
+      "triangles": 55705
     },
     {
       "name": "buildings",
       "pass": "scene thin",
       "operations": 2363,
       "texture_reads": 14,
-      "coverage": 0.021,
+      "coverage": 0.016,
       "work": 2158.0,
-      "triangles": 103945
+      "triangles": 82603
     },
     {
       "name": "aircraft",
@@ -489,7 +489,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.79,
+      "gpu_ms": 2.8,
       "screen_gpu_ms": 4.82,
       "screen": [
         1920,
