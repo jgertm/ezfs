@@ -233,8 +233,15 @@ fn fs(in: VsOut) -> FsOut {
 
     let normal = normalize(surface_at.xyz);
     let steepness = 1.0 - dot(normal, up);
-    let sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
+    // The shadows only dim the sun's light (`lit`; the moon casts none):
+    // where none of it reaches, as all night, they are not looked up, and
+    // the picture is the same. At san-jose-night on the user's Mac the
+    // lookups were 2.3 ms a frame (2026-12-01).
+    var sunlit = 1.0;
+    if any(in.sun > vec3f(0.0)) {
+        sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
         * cloud_shadow(in.position, in.height);
+    }
 
     let light = lighting_of(in.sun, in.moon, in.sky, up);
     // Street lights and the land's other light come on as the light
