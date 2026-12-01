@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 647126,
+  "triangles": 646843,
   "draw_calls": 113,
   "memory_mib": 301,
   "bytes_written": 216689160,
-  "overdraw": 1.507,
-  "fragment_operations": 6178774118,
+  "overdraw": 1.506,
+  "fragment_operations": 6175408435,
   "shadow_triangles": 94474,
   "shadow_draw_calls": 9,
   "passes": [
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 83,
-      "triangles": 241623,
+      "triangles": 241340,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -294,10 +294,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 47,
-      "texture_reads": 0,
+      "operations": 90,
+      "texture_reads": 1,
       "coverage": 0.0,
-      "work": 47.0
+      "work": 90.0
     },
     {
       "name": "terrain depth",
@@ -319,29 +319,29 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1733,
+      "operations": 1719,
       "texture_reads": 23,
       "coverage": 0.002,
-      "work": 4850.0,
+      "work": 4696.0,
       "triangles": 4988
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4160,
+      "operations": 4146,
       "texture_reads": 27,
       "coverage": 0.05,
-      "work": 4311.0,
+      "work": 4301.0,
       "triangles": 9826
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3089,
-      "texture_reads": 12,
-      "coverage": 0.001,
-      "work": 2844.0,
-      "triangles": 646
+      "operations": 3742,
+      "texture_reads": 13,
+      "coverage": 0.0,
+      "work": 3497.0,
+      "triangles": 363
     },
     {
       "name": "buildings solid",
@@ -487,7 +487,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.57,
+      "gpu_ms": 3.56,
       "screen_gpu_ms": 6.15,
       "screen": [
         1920,

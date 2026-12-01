@@ -29,6 +29,18 @@
 // distances each vertex carries to the lines that bound it; vertices on
 // an edge are pushed out by a pixel's footprint so that the blur is
 // drawn (`landmark::paving`, "Edges and paint").
+//
+// Where a pixel's footprint along the view is long against the
+// outline's sides, several sides fall within one pixel and the cover
+// worked out from each alone is wrong: strips far off a low eye drew as
+// blocks. There an airport's far mesh draws its far field instead
+// (`landmark_paving::far_field`): how much of each texel of a grid over
+// the airport's plan is paved, light, white and yellow, read with the
+// pixel's footprint, anisotropically, so that its cover is the mean
+// under the pixel. The far mesh lies under all of it, the grass between
+// strips filled; its own outline is a texel or two past the pavement's.
+// `far_share` says how much the far mesh draws; a chunk of a level is
+// not drawn wherever the far mesh draws all of it.
 
 struct Chunk {
     // xyz: the chunk's origin relative to the camera. w: how far its
@@ -45,9 +57,40 @@ struct Chunk {
     // the blur too.
     grid_east: vec4f,
     grid_north: vec4f,
+    // A far mesh's far field: its plan's origin relative to the camera
+    // and the texel, m; east and the grid's west; north and its south;
+    // its width and height in texels. z: 1 on a far mesh, and on a
+    // chunk of a level whose airport's far mesh is drawn too.
+    field_origin: vec4f,
+    field_east: vec4f,
+    field_north: vec4f,
+    field_size: vec4f,
 }
 
 @group(1) @binding(0) var<uniform> chunk: Chunk;
+// The far field, where a terrain tile's surface is bound (render::gpu,
+// `PavedField`), and the tiles' surfaces' sampler: filtered between
+// levels, and anisotropic.
+@group(1) @binding(5) var far_field: texture_2d<f32>;
+@group(1) @binding(6) var far_sampler: sampler;
+
+// The kind of a far mesh's vertices: `landmark_paving::far_field::FAR_KIND`.
+const FAR_KIND = 5u;
+
+// The shortest sides of an outline the hand-over is made for, m: those
+// the fit leaves are 10 m and longer (`landmark_paving::LONG_RUN`), a
+// few shorter between them. Per side cover holds while a pixel's
+// footprint along the view is within four of them, and is all gone by
+// eight.
+const FAR_SIDE = 5.0;
+
+// The narrowest paint the far field hands back to the mesh for while a
+// pixel resolves it across the view, m: a threshold stripe, 5.75 ft
+// (AC 150/5340-1M paragraph 2.5.5, `landmark::aerodrome::
+// threshold_stripes`), and as wide a gap between two. Read by the
+// field's 2 m texels, the stripes at the far end of Palo Alto's runway,
+// two pixels across, went to a light band (2026-12-01).
+const FAR_ACROSS = 1.7526;
 
 // The illuminance at which street lights are on: terrain.wgsl's.
 const ROADWAY_SWITCH = 16.1459;
@@ -115,6 +158,8 @@ struct VsOut {
     @location(10) @interpolate(flat) kind: u32,
     @location(11) fade: f32,
     @location(12) @interpolate(flat) either: f32,
+    // Where it is in the far field, 0 to 1 east and north.
+    @location(13) field: vec2f,
 }
 
 fn up_at(position: vec3f) -> vec3f {
@@ -176,6 +221,9 @@ fn vs(in: VsIn) -> VsOut {
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let haze = haze(pixel, ray, distance);
+    let plan = position - chunk.field_origin.xyz;
+    let field = (vec2f(dot(plan, chunk.field_east.xyz), dot(plan, chunk.field_north.xyz)) - vec2f(chunk.field_east.w, chunk.field_north.w))
+        / (max(chunk.field_origin.w, 1e-3) * max(chunk.field_size.xy, vec2f(1.0)));
     return VsOut(
         clip,
         position,
@@ -191,7 +239,32 @@ fn vs(in: VsIn) -> VsOut {
         u32(in.extra.x + 0.5),
         in.extra.y,
         in.extra.w,
+        field,
     );
+}
+
+// How much of the pavement the far mesh draws, from the pixel's
+// footprint on the ground, `dx` and `dy`: none while the footprint along
+// the view is within four of the shortest sides (`FAR_SIDE`), all of it
+// from eight; and none while the footprint across it is under half the
+// narrowest paint (`FAR_ACROSS`), all from the whole of it, which is
+// more than half a texel: what a pixel resolves across the view, a
+// stripe or an edge, is drawn by the mesh, as it is. On a runway, its
+// far end is a long way along the view and a short way across it, and
+// the mesh draws it and its threshold's stripes.
+fn far_share(dx: vec3f, dy: vec3f, up: vec3f) -> f32 {
+    let gx = dx - up * dot(dx, up);
+    let gy = dy - up * dot(dy, up);
+    // The footprint's axes: the square roots of the eigenvalues of
+    // its Gram matrix.
+    let a = dot(gx, gx);
+    let b = dot(gx, gy);
+    let c = dot(gy, gy);
+    let mid = 0.5 * (a + c);
+    let spread = sqrt(max(0.25 * (a - c) * (a - c) + b * b, 0.0));
+    let along = sqrt(mid + spread);
+    let across = sqrt(max(mid - spread, 0.0));
+    return smoothstep(4.0 * FAR_SIDE, 8.0 * FAR_SIDE, along) * smoothstep(0.5 * FAR_ACROSS, FAR_ACROSS, across);
 }
 
 // How much of the pixel is inside a line, from the distance to it and
@@ -234,6 +307,17 @@ fn fs(in: VsOut) -> PavementOut {
     let road_dx = dpdx(road_at);
     let road_dy = dpdy(road_at);
     let footprint = sqrt(length(position_dx) * length(position_dy));
+    let field_dx = dpdx(in.field);
+    let field_dy = dpdy(in.field);
+    let far = in.kind == FAR_KIND;
+    // How much the far mesh draws here: on a far mesh, its share; on a
+    // chunk of a level, whether it draws all.
+    let handed = select(0.0, far_share(position_dx, position_dy, up_at(in.position)), chunk.field_size.z > 0.5);
+    // The far field under the pixel: paved, light, white and yellow.
+    var texel = vec4f(0.0);
+    if far {
+        texel = textureSampleGrad(far_field, far_sampler, in.field, field_dx, field_dy);
+    }
 
     // The share of the pixel covered: across the two pairs of lines,
     // each pair exact across a strip narrower than the pixel.
@@ -248,6 +332,17 @@ fn fs(in: VsOut) -> PavementOut {
     if in.fade > 0.0 {
         cover *= 1.0 - smoothstep(0.5 * in.fade, in.fade, footprint);
     }
+    // The far mesh: its outline's cover, which holds all the field's,
+    // times how much of the pixel the field paves, by how much it draws
+    // here. Over a level's chunk, which it is drawn after: where it draws
+    // some, it lies over that chunk's pavement, whole; where all, the
+    // chunk draws nothing.
+    if far {
+        cover *= texel.x * handed;
+    } else if handed >= 1.0 {
+        cover = 0.0;
+    }
+    let painted = select(0.0, (texel.z + texel.w) / max(texel.x, 1e-3), far);
 #if DEPTH_ONLY
     // Before the terrain, the depth of what covers its pixels whole, and
     // nothing else (`render::Draw::PavementDepth`): the terrain under it
@@ -259,7 +354,7 @@ fn fs(in: VsOut) -> PavementOut {
     return PavementOut(vec4f(0.0), vec4f(0.0));
 #else
     // Its paint left out, for a survey (`render::Tuning`).
-    if tuned(TUNED_PAVEMENT_NO_PAINT) && in.kind >= 2u {
+    if tuned(TUNED_PAVEMENT_NO_PAINT) && in.kind >= 2u && !far {
         cover = 0.0;
     }
 #if COUNT
@@ -296,6 +391,17 @@ fn fs(in: VsOut) -> PavementOut {
     var surface: Surface;
     if in.kind <= 1u {
         surface = material_surface(select(MATERIAL_ROAD, MATERIAL_CONCRETE, in.kind == 1u), road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
+    } else if far {
+        // Concrete where most of what is paved under the pixel is, and
+        // the paint over it by its share, as worn as far off it is not
+        // seen to be.
+        let paved = max(texel.x, 1e-3);
+        surface = material_surface(select(MATERIAL_ROAD, MATERIAL_CONCRETE, texel.y > 0.5 * paved), road_at * road_metres, texture_footprint, at, at, 0.0, vec4f(0.0));
+        if !tuned(TUNED_PAVEMENT_NO_PAINT) {
+            let white = min(texel.z / paved, 1.0);
+            let yellow = min(texel.w / paved, 1.0 - white);
+            surface.color = surface.color * (1.0 - white - yellow) + road_paint_colour(0u) * white + road_paint_colour(1u) * yellow;
+        }
     } else {
         // Paint wears off in patches a few decimetres across, down to
         // three quarters of what was laid, over asphalt's look.
@@ -334,7 +440,8 @@ fn fs(in: VsOut) -> PavementOut {
     // sixty-fourth of what the target stores, both blended by their
     // cover as ever, so that the pixel holds the paint's cover, samples
     // and all, times that.
-    out.color = vec4f(vec3f(select(0.0, PAINT_COVER_STORED, in.kind >= 2u) * cover), cover);
+    let paint = select(select(0.0, 1.0, in.kind >= 2u), min(painted, 1.0), far);
+    out.color = vec4f(vec3f(PAINT_COVER_STORED * paint * cover), cover);
 #endif
     return PavementOut(out.color, out.distance);
 #endif

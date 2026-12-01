@@ -38,6 +38,9 @@ pub struct Landmarks {
     /// Meshes that have arrived and are not yet in the renderer, with
     /// the pavement of an airport's level.
     arrived: Vec<(Level, render::landmark::Mesh, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
+    /// Airports' far meshes that have arrived, with their far fields:
+    /// each under the level one past the airport's last (`far_level`).
+    arrived_far: Vec<(Level, render::pavement::Mesh, Vec<Chunk>)>,
     /// Where each chunk of each level's pavement in the renderer is.
     paved: HashMap<Level, Vec<Chunk>>,
     /// Levels in the renderer, and the frame each was last drawn in.
@@ -55,6 +58,7 @@ pub async fn open() -> Result<Shared, JsValue> {
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
+        arrived_far: Vec::new(),
         paved: HashMap::new(),
         held: HashMap::new(),
         in_flight: HashSet::new(),
@@ -92,9 +96,12 @@ pub struct Selection {
 #[derive(Default)]
 pub struct Pavement {
     /// Each chunk: its level, which of the level's chunks, the tile it
-    /// is cut from, and whether it is large enough in the picture to be
-    /// drawn for its depth before the terrain (`DEPTH_SPAN`).
-    pub draws: Vec<(Level, usize, terrain::TileId, bool)>,
+    /// is cut from, whether it is large enough in the picture to be
+    /// drawn for its depth before the terrain (`DEPTH_SPAN`), and whether
+    /// its airport's far mesh is drawn too, which it hands over to
+    /// (pavement.wgsl, `far_share`). A far mesh's chunks come after
+    /// its airport's others.
+    pub draws: Vec<(Level, usize, terrain::TileId, bool, bool)>,
     /// The levels it is drawn from, which are kept while they are.
     pub used: Vec<Level>,
     /// Levels a chunk in sight asks for that have not arrived.
@@ -129,6 +136,34 @@ const PUSHED: f64 = 64.0;
 /// afar, whose chunks are a few pixels of a draw each.
 const DEPTH_SPAN: f64 = 0.5;
 
+/// An airport's far mesh's level: one past its last (`fetch`).
+pub fn far_level(index: &Index, n: usize) -> Option<Level> {
+    let levels = &index.landmarks[n].levels;
+    levels.first()?.pavement.as_ref()?.far.as_ref()?;
+    Some((n, levels.len()))
+}
+
+/// How far wrong the footprints of a chunk's pixels worked out here may
+/// be, as a factor: the eye's height over the chunk's ground taken as
+/// over its middle, a pixel's angle as at the middle of the picture.
+const FOOTPRINT_SLACK: f64 = 2.0;
+
+/// The footprint of a pixel on flat ground `distance` from the eye, along
+/// the view and across it, m: `angle` a pixel, `height` the eye's above
+/// the ground.
+fn footprints(angle: f64, distance: f64, height: f64) -> (f64, f64) {
+    let across = angle * distance;
+    (across * (distance / height.max(1.0)).max(1.0), across)
+}
+
+/// What `far_share` in pavement.wgsl says of footprints along and
+/// across: 0 where none of the pavement is the far mesh's, 1 where all.
+fn far_share(along: f64, across: f64) -> f64 {
+    let step = |a: f64, b: f64, x: f64| ((x - a) / (b - a)).clamp(0.0, 1.0);
+    step(4.0 * render::pavement::FAR_SIDE, 8.0 * render::pavement::FAR_SIDE, along)
+        * step(0.5 * render::pavement::FAR_ACROSS, render::pavement::FAR_ACROSS, across)
+}
+
 /// How many frames a level may go undrawn before its mesh is dropped.
 const KEEP_FRAMES: u64 = 600;
 
@@ -140,7 +175,7 @@ impl Landmarks {
 
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
-        self.in_flight.is_empty() && self.arrived.is_empty()
+        self.in_flight.is_empty() && self.arrived.is_empty() && self.arrived_far.is_empty()
     }
 
     /// What to draw from `eye`, and what casts a shadow into the
@@ -252,9 +287,11 @@ impl Landmarks {
     /// `<airport> <level> triangles`.
     pub fn pavement_tally(&self, paving: &Pavement) -> std::collections::BTreeMap<String, u64> {
         let mut out = std::collections::BTreeMap::new();
-        for &((n, level), chunk, _, _) in &paving.draws {
-            let name = &self.index.landmarks[n].name;
+        for &((n, level), chunk, _, _, _) in &paving.draws {
+            let entry = &self.index.landmarks[n];
+            let name = &entry.name;
             let triangles = self.paved.get(&(n, level)).and_then(|c| c.get(chunk)).map_or(0, |c| c.triangles as u64);
+            let level = if level == entry.levels.len() { "far".to_string() } else { level.to_string() };
             *out.entry(format!("{name} {level} chunks")).or_insert(0) += 1;
             *out.entry(format!("{name} {level} triangles")).or_insert(0) += triangles;
         }
@@ -275,13 +312,32 @@ impl Landmarks {
     /// chunk's nearest point. A chunk whose level has not arrived is
     /// drawn at the nearest that has, a coarser one first, and the level
     /// is fetched.
-    pub fn pavement(&self, drawn: &[Level], view: &scene::View, forced: Option<usize>) -> Pavement {
+    ///
+    /// An airport's far mesh is fetched with the first of its pavement in
+    /// sight, and drawn after the rest, each chunk of it where some
+    /// pixel of it may draw its far field (pavement.wgsl, `far_share`);
+    /// a chunk of a level is left out where the far mesh draws all of it.
+    /// Each is judged by the footprints of a pixel at its nearest and
+    /// farthest points, with `FOOTPRINT_SLACK`.
+    pub fn pavement(&self, drawn: &[Level], view: &scene::View, forced: Option<usize>, far: bool) -> Pavement {
         let mut out = Pavement { complete: true, ..Pavement::default() };
+        let angle = 1.0 / view.focal;
+        // The footprints along and across at a sphere's nearest and
+        // farthest points, from the eye's height over its middle.
+        let reach = |centre: glam::DVec3, radius: f64| {
+            let height = (view.eye - centre).dot(centre.normalize()).abs();
+            let distance = centre.distance(view.eye);
+            (footprints(angle, (distance - radius).max(1.0), height), footprints(angle, distance + radius, height))
+        };
         for &(n, _) in drawn {
             let entry = &self.index.landmarks[n];
             if entry.levels.iter().all(|l| l.pavement.is_none()) {
                 continue;
             }
+            // A level forced, or the far field left out, draws the levels alone.
+            let far = far_level(&self.index, n).filter(|_| far && forced.is_none());
+            let far_chunks = far.and_then(|level| self.paved.get(&level));
+            let mut in_sight = false;
             let loaded: Vec<(usize, &Vec<Chunk>)> = (0..entry.levels.len()).filter_map(|l| self.paved.get(&(n, l)).map(|c| (l, c))).collect();
             // Each block's chunk at each loaded level, and a sphere about
             // all of them.
@@ -301,6 +357,14 @@ impl Landmarks {
                 let sphere = scene::Volume::sphere(centre, radius + PUSHED);
                 if !view.sees(&sphere) || 2.0 * radius * view.pixels_per_metre(&sphere) < index::SPECK {
                     continue;
+                }
+                in_sight = true;
+                // All of it the far mesh's.
+                if far_chunks.is_some() {
+                    let ((along, across), _) = reach(centre, radius);
+                    if far_share(along / FOOTPRINT_SLACK, across / FOOTPRINT_SLACK) >= 1.0 {
+                        continue;
+                    }
                 }
                 let want = forced.map_or_else(|| entry.level(view.pixels_per_metre(&scene::Volume::sphere(centre, radius))), |l| l.min(entry.levels.len() - 1));
                 // A level that has arrived without this block leaves it
@@ -322,10 +386,31 @@ impl Landmarks {
                     }
                 }
                 let span = 2.0 * radius / (centre.distance(view.eye) - radius).max(1.0);
-                out.draws.push(((n, drawn.0), drawn.1, tile, span >= DEPTH_SPAN));
+                out.draws.push(((n, drawn.0), drawn.1, tile, span >= DEPTH_SPAN, far_chunks.is_some()));
                 if !out.used.contains(&(n, drawn.0)) {
                     out.used.push((n, drawn.0));
                 }
+            }
+            let Some(far) = far.filter(|_| in_sight) else { continue };
+            match far_chunks {
+                Some(chunks) => {
+                    out.used.push(far);
+                    for (k, c) in chunks.iter().enumerate() {
+                        let sphere = scene::Volume::sphere(c.centre, c.radius + PUSHED);
+                        if !view.sees(&sphere) {
+                            continue;
+                        }
+                        let (_, (along, across)) = reach(c.centre, c.radius);
+                        if far_share(along * FOOTPRINT_SLACK, across * FOOTPRINT_SLACK) > 0.0 {
+                            out.draws.push((far, k, c.tile, false, false));
+                        }
+                    }
+                }
+                None if !self.failed.contains(&far) => {
+                    out.complete = false;
+                    out.fetch.push(far);
+                }
+                None => {}
             }
         }
         out
@@ -340,6 +425,11 @@ impl Landmarks {
                 renderer.upload_pavement(key(level), &pavement);
                 self.paved.insert(level, chunks);
             }
+            self.held.insert(level, frame);
+        }
+        for (level, mesh, chunks) in self.arrived_far.drain(..) {
+            renderer.upload_pavement(key(level), &mesh);
+            self.paved.insert(level, chunks);
             self.held.insert(level, frame);
         }
         for level in drawn {
@@ -408,6 +498,7 @@ fn paving(paving: &landmark::paving::Paving) -> (render::pavement::Mesh, Vec<Chu
     let chunks = paving.chunks.iter().map(|c| Chunk { tile: c.tile, block: c.block, centre: c.origin, radius: c.radius, triangles: (c.indices.len() / 3) as u32 }).collect();
     let mesh = render::pavement::Mesh {
         below: 0.0,
+        field: None,
         chunks: paving
             .chunks
             .iter()
@@ -445,7 +536,45 @@ fn grid_per_metre(vertices: &[landmark::paving::Vertex]) -> [[f32; 3]; 2] {
     [(inverse * xe).as_vec3().to_array(), (inverse * xn).as_vec3().to_array()]
 }
 
+/// An airport's far field as the renderer takes it.
+fn field(far: &landmark::paving::far::FarField) -> Result<render::pavement::Field, String> {
+    if far.texel as f32 != render::pavement::FAR_TEXEL {
+        return Err(format!("a far field of {} m texels; the renderer reads {} m", far.texel, render::pavement::FAR_TEXEL));
+    }
+    Ok(render::pavement::Field {
+        origin: far.plan.origin(),
+        east: far.plan.east().as_vec3().to_array(),
+        north: far.plan.north().as_vec3().to_array(),
+        west: far.west as f32,
+        south: far.south as f32,
+        texel: far.texel as f32,
+        width: far.width,
+        height: far.height,
+        levels: far.levels.clone(),
+    })
+}
+
+/// Fetches an airport's far mesh and its far field (`far_level`).
+async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
+    let far = {
+        let l = landmarks.borrow();
+        l.index.landmarks[level.0].levels[0].pavement.as_ref().and_then(|p| p.far.clone()).ok_or_else(|| JsValue::from_str("no far field"))?
+    };
+    let error = |at: &str, e: &dyn std::fmt::Display| JsValue::from_str(&format!("{at}: {e}"));
+    let (field_at, mesh_at) = (format!("{}?v={}", far.field, far.field_digest), format!("{}?v={}", far.mesh, far.mesh_digest));
+    let field_bytes = assets::load_bytes(&field_at).await?;
+    let field = field(&landmark::paving::far::FarField::decode(&field_bytes).map_err(|e| error(&field_at, &e))?).map_err(|e| error(&field_at, &e))?;
+    let mesh_bytes = assets::load_bytes(&mesh_at).await?;
+    let (mut mesh, chunks) = paving(&landmark::paving::Paving::decode(&mesh_bytes).map_err(|e| error(&mesh_at, &e))?);
+    mesh.field = Some(field);
+    landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
+    Ok(())
+}
+
 async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
+    if landmarks.borrow().index.landmarks[level.0].levels.len() == level.1 {
+        return fetch_far(landmarks, level).await;
+    }
     let (address, paved) = {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
         (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)))

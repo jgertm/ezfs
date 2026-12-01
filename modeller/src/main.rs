@@ -668,7 +668,7 @@ fn run(command: Command) -> Result<(), String> {
             let paved = landmark::pavement::Pavement::from_json(&read(&pavement)?)?;
             let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf_level)?;
             let finest = landmark_paving::drawn(&paved, tolerances[0], true);
-            let far = landmark_paving::far_field::far_field(&finest, landmark_paving::far_field::TEXEL);
+            let far = landmark_paving::far_field::far_field(&finest, paved.plan, landmark_paving::far_field::TEXEL);
             laps::lap("the far field");
             let laid = landmark_paving::far_field::far_mesh(&far, &paved, &ground, tolerances[0], landmark_paving::far_field::MESH_TOLERANCE)?;
             laps::lap("the far mesh");

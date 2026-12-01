@@ -3986,6 +3986,37 @@ struct PavedChunk {
     roads: Option<u64>,
 }
 
+/// A level of an airport's pavement on the GPU: how far below the
+/// finest ground it may lie, its chunks, and on a far mesh the far field
+/// it draws.
+struct PavedLevel {
+    below: f32,
+    chunks: Vec<PavedChunk>,
+    field: Option<PavedField>,
+}
+
+/// An airport's far field on the GPU (`pavement::Field`): its texture,
+/// bound where a terrain tile's surface is (pavement.wgsl, `far`), and
+/// where it lies.
+struct PavedField {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    origin: glam::DVec3,
+    east: [f32; 3],
+    north: [f32; 3],
+    /// West, south, texel, width and height.
+    grid: [f32; 5],
+}
+
+impl PavedLevel {
+    fn destroy(&self) {
+        self.chunks.iter().for_each(PavedChunk::destroy);
+        if let Some(field) = &self.field {
+            field.texture.destroy();
+        }
+    }
+}
+
 impl PavedChunk {
     fn destroy(&self) {
         destroy(&self.vertices);
@@ -4003,14 +4034,19 @@ struct TileUniform {
     road_metres: [f32; 4],
 }
 
-/// Mirrors `Chunk` in pavement.wgsl: a tile's, and how a chunk's grid
-/// changes with a metre (`pavement::Chunk::grid_per_metre`).
+/// Mirrors `Chunk` in pavement.wgsl: a tile's, how a chunk's grid
+/// changes with a metre (`pavement::Chunk::grid_per_metre`), and where
+/// its airport's far field is.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct PavementUniform {
     tile: TileUniform,
     grid_east: [f32; 4],
     grid_north: [f32; 4],
+    field_origin: [f32; 4],
+    field_east: [f32; 4],
+    field_north: [f32; 4],
+    field_size: [f32; 4],
 }
 
 /// The table of a tile with no roads: `road::grid::empty`, a header
@@ -4181,7 +4217,7 @@ pub struct Renderer {
     /// one for where there are none.
     roads: HashMap<u64, RoadTable>,
     /// Airports' pavement, by the key of the landmark's level.
-    pavement: HashMap<u64, (f32, Vec<PavedChunk>)>,
+    pavement: HashMap<u64, PavedLevel>,
     no_roads: RoadTable,
     /// What the roads' far field is read with (`RoadTable`).
     road_far_sampler: wgpu::Sampler,
@@ -5411,9 +5447,10 @@ impl Renderer {
             tile.bind_group = bind_group;
             tile.roads = None;
         }
-        for (_, chunks) in self.pavement.values_mut() {
+        for PavedLevel { chunks, field, .. } in self.pavement.values_mut() {
+            let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
             for chunk in chunks.iter_mut().filter(|chunk| chunk.roads == Some(key)) {
-                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
+                chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
                 chunk.roads = None;
             }
         }
@@ -5462,6 +5499,8 @@ impl Renderer {
     /// the landmark's level it is drawn with; it goes with it
     /// (`drop_landmark`).
     pub fn upload_pavement(&mut self, key: u64, mesh: &crate::pavement::Mesh) {
+        let field = mesh.field.as_ref().map(|field| self.upload_field(field));
+        let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
         let chunks = mesh
             .chunks
             .iter()
@@ -5479,14 +5518,50 @@ impl Renderer {
                     indices: buffer("pavement", bytemuck::cast_slice(&chunk.indices), wgpu::BufferUsages::INDEX),
                     count: chunk.indices.len() as u32,
                     grid_per_metre: chunk.grid_per_metre,
-                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler)),
+                    bind_group: Self::group_of(&self.device, &self.layouts.tile_group, &uniform, (&self.no_roads, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler)),
                     uniform,
                     roads: None,
                 }
             })
             .collect();
-        if let Some((_, old)) = self.pavement.insert(key, (mesh.below, chunks)) {
-            old.iter().for_each(PavedChunk::destroy);
+        if let Some(old) = self.pavement.insert(key, PavedLevel { below: mesh.below, chunks, field }) {
+            old.destroy();
+        }
+    }
+
+    /// An airport's far field as a texture with its levels, read through
+    /// the tiles' surfaces' sampler: filtered, its levels too, and
+    /// anisotropic as the tuning says (`Tuning::anisotropy`).
+    fn upload_field(&self, field: &crate::pavement::Field) -> PavedField {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pavement far field"),
+            size: wgpu::Extent3d { width: field.width, height: field.height, depth_or_array_layers: 1 },
+            mip_level_count: field.levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let (mut w, mut h) = (field.width, field.height);
+        for (level, texels) in field.levels.iter().enumerate() {
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                bytemuck::cast_slice(texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            w = w.div_ceil(2).max(1);
+            h = h.div_ceil(2).max(1);
+        }
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        PavedField {
+            texture,
+            view,
+            origin: field.origin,
+            east: field.east,
+            north: field.north,
+            grid: [field.west, field.south, field.texel, field.width as f32, field.height as f32],
         }
     }
 
@@ -5515,13 +5590,14 @@ impl Renderer {
     fn bind_pavement_roads(&mut self, draws: &[crate::pavement::Draw]) {
         for draw in draws {
             let wanted = draw.roads.map(|roads| roads.key).filter(|key| self.roads.contains_key(key));
-            let Some((_, chunks)) = self.pavement.get_mut(&draw.key) else { continue };
+            let Some(PavedLevel { chunks, field, .. }) = self.pavement.get_mut(&draw.key) else { continue };
             let Some(chunk) = chunks.get_mut(draw.chunk) else { continue };
             if chunk.roads == wanted {
                 continue;
             }
             let table = wanted.map_or(&self.no_roads, |key| &self.roads[&key]);
-            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (table, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (&self.no_surface_view, &self.surface_sampler));
+            let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
+            chunk.bind_group = Self::group_of(&self.device, &self.layouts.tile_group, &chunk.uniform, (table, &self.road_far_sampler), &self.road_styles, (&self.wave_tiles_view, &self.wave_sampler), (surface, &self.surface_sampler));
             chunk.roads = wanted;
         }
     }
@@ -5916,8 +5992,8 @@ impl Renderer {
         if let Some(placed) = self.landmarks.remove(&key).and_then(|l| l.placed) {
             destroy(&placed.buffer);
         }
-        if let Some((_, chunks)) = self.pavement.remove(&key) {
-            chunks.iter().for_each(PavedChunk::destroy);
+        if let Some(level) = self.pavement.remove(&key) {
+            level.destroy();
         }
         Self::drop_parts(&mut self.landmark_arena, key);
         for batch in self.caster_batches.iter_mut().flatten().filter(|batch| batch.keys.contains(&key)) {
@@ -5953,7 +6029,7 @@ impl Renderer {
         let paved: BTreeSet<(u64, usize)> = view.pavement.iter().map(|draw| (draw.key, draw.chunk)).collect();
         let paved_bytes: u64 = paved
             .iter()
-            .filter_map(|(key, n)| self.pavement.get(key).and_then(|(_, chunks)| chunks.get(*n)))
+            .filter_map(|(key, n)| self.pavement.get(key).and_then(|level| level.chunks.get(*n)))
             .map(|chunk| chunk.vertices.size() + chunk.indices.size())
             .sum();
         let slot_bytes = crate::bridges::SLOT_BYTES;
@@ -6078,7 +6154,7 @@ impl Renderer {
             tiles_refused: (self.bridges.refused.len() + self.landmark_arena.refused.len()) as u32,
             target_bytes: held_bytes(&self.targets.held) + held_bytes(&self.tables.held),
             vertex_bytes: self.aircraft.vertex_bytes
-                + self.pavement.values().flat_map(|(_, chunks)| chunks).map(|c| c.vertices.size()).sum::<u64>()
+                + self.pavement.values().flat_map(|level| &level.chunks).map(|c| c.vertices.size()).sum::<u64>()
                 + self.tiles.len() as u64 * tile_vertex_bytes
                 + self.landmark_arena.vertices.size()
                 + self.identity_placements.size()
@@ -6087,7 +6163,7 @@ impl Renderer {
                 + self.stars.size()
                 + self.lamps.size(),
             index_bytes: self.aircraft.index_bytes
-                + self.pavement.values().flat_map(|(_, chunks)| chunks).map(|c| c.indices.size()).sum::<u64>()
+                + self.pavement.values().flat_map(|level| &level.chunks).map(|c| c.indices.size()).sum::<u64>()
                 + self.tile_index_bytes
                 + self.tiles.values().filter_map(|tile| tile.shores.as_ref()).map(|(_, shores)| shores.indices.size()).sum::<u64>()
                 + self.landmark_arena.indices.size()
@@ -6918,16 +6994,17 @@ impl Renderer {
     /// their depth before the terrain (`Draw::PavementDepth`).
     fn draw_pavement(&self, pass: &mut wgpu::RenderPass, view: &View, depth_only: bool) -> Drawn {
         let mut drawn = Drawn::default();
-        let chunks: Vec<(&crate::pavement::Draw, f32, &PavedChunk)> = view
+        let chunks: Vec<(&crate::pavement::Draw, &PavedLevel, &PavedChunk)> = view
             .pavement
             .iter()
             .filter(|draw| !depth_only || draw.depth)
             .filter_map(|draw| {
-                let (below, chunks) = self.pavement.get(&draw.key)?;
-                Some((draw, *below, chunks.get(draw.chunk)?))
+                let level = self.pavement.get(&draw.key)?;
+                Some((draw, level, level.chunks.get(draw.chunk)?))
             })
             .collect();
-        for &(draw, below, chunk) in &chunks {
+        for &(draw, level, chunk) in &chunks {
+            let below = level.below;
             let roads = draw.roads.filter(|roads| chunk.roads == Some(roads.key));
             let [east, north] = chunk.grid_per_metre;
             let uniform = PavementUniform {
@@ -6938,6 +7015,12 @@ impl Renderer {
                 },
                 grid_east: [east[0], east[1], east[2], 0.0],
                 grid_north: [north[0], north[1], north[2], 0.0],
+                // The far mesh's field, or on a chunk of a level whether
+                // it hands over to its airport's far mesh.
+                field_origin: level.field.as_ref().map_or([0.0; 4], |f| (f.origin - view.camera_pos).as_vec3().extend(f.grid[2]).to_array()),
+                field_east: level.field.as_ref().map_or([0.0; 4], |f| [f.east[0], f.east[1], f.east[2], f.grid[0]]),
+                field_north: level.field.as_ref().map_or([0.0; 4], |f| [f.north[0], f.north[1], f.north[2], f.grid[1]]),
+                field_size: level.field.as_ref().map_or([0.0, 0.0, if draw.far { 1.0 } else { 0.0 }, 0.0], |f| [f.grid[3], f.grid[4], 1.0, 0.0]),
             };
             self.queue.write_buffer(&chunk.uniform, 0, bytemuck::bytes_of(&uniform));
         }

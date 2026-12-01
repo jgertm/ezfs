@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 896580,
-  "draw_calls": 187,
-  "memory_mib": 336,
+  "triangles": 890128,
+  "draw_calls": 189,
+  "memory_mib": 335,
   "bytes_written": 216689160,
-  "overdraw": 1.208,
-  "fragment_operations": 3318348902,
+  "overdraw": 1.209,
+  "fragment_operations": 3340425830,
   "shadow_triangles": 34651,
   "shadow_draw_calls": 8,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 125,
-      "triangles": 374556,
+      "draw_calls": 127,
+      "triangles": 368104,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -294,10 +294,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 47,
-      "texture_reads": 0,
+      "operations": 90,
+      "texture_reads": 1,
       "coverage": 0.0,
-      "work": 47.0,
+      "work": 90.0,
       "triangles": 68338
     },
     {
@@ -320,29 +320,29 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1733,
+      "operations": 1719,
       "texture_reads": 23,
       "coverage": 0.028,
-      "work": 5709.0,
+      "work": 5557.0,
       "triangles": 12320
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4160,
+      "operations": 4146,
       "texture_reads": 27,
       "coverage": 0.028,
-      "work": 5637.0,
+      "work": 5563.0,
       "triangles": 20636
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3089,
-      "texture_reads": 12,
-      "coverage": 0.041,
-      "work": 2857.0,
-      "triangles": 95305
+      "operations": 3742,
+      "texture_reads": 13,
+      "coverage": 0.042,
+      "work": 3510.0,
+      "triangles": 88853
     },
     {
       "name": "buildings solid",
@@ -477,8 +477,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.57,
-      "screen_gpu_ms": 6.17,
+      "gpu_ms": 3.56,
+      "screen_gpu_ms": 6.15,
       "screen": [
         1920,
         1080
@@ -488,8 +488,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.57,
-      "screen_gpu_ms": 6.17,
+      "gpu_ms": 3.56,
+      "screen_gpu_ms": 6.14,
       "screen": [
         1920,
         1080

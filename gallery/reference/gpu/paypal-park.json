@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 794327,
-  "draw_calls": 129,
+  "triangles": 794323,
+  "draw_calls": 130,
   "memory_mib": 318,
   "bytes_written": 216689160,
   "overdraw": 1.619,
-  "fragment_operations": 6364065485,
+  "fragment_operations": 6363883008,
   "shadow_triangles": 143380,
   "shadow_draw_calls": 11,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 99,
-      "triangles": 212342,
+      "draw_calls": 100,
+      "triangles": 212338,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -297,10 +297,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 47,
-      "texture_reads": 0,
+      "operations": 90,
+      "texture_reads": 1,
       "coverage": 0.0,
-      "work": 47.0,
+      "work": 90.0,
       "triangles": 1880
     },
     {
@@ -323,29 +323,29 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1733,
+      "operations": 1719,
       "texture_reads": 23,
       "coverage": 0.001,
-      "work": 4697.0,
+      "work": 4543.0,
       "triangles": 3430
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4160,
+      "operations": 4146,
       "texture_reads": 27,
       "coverage": 0.022,
-      "work": 4115.0,
+      "work": 4113.0,
       "triangles": 4492
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3089,
-      "texture_reads": 12,
+      "operations": 3742,
+      "texture_reads": 13,
       "coverage": 0.0,
-      "work": 2543.0,
-      "triangles": 3060
+      "work": 3196.0,
+      "triangles": 3056
     },
     {
       "name": "buildings solid",

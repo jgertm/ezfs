@@ -730,7 +730,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades(eye.position, view.sun.direction);
         let standing = landmarks.select(&eye, &casting, &cascades);
-        let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving);
+        let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
         let kept: Vec<landmarks::Level> = standing.casters.iter().chain(&paving.used).copied().collect();
         landmarks.settle(&mut app.renderer, &kept, app.frame);
@@ -739,7 +739,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let pavement: Vec<render::pavement::Draw> = paving
         .draws
         .iter()
-        .map(|&(level, chunk, tile, depth)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile), depth })
+        .map(|&(level, chunk, tile, depth, far)| render::pavement::Draw { key: landmarks::key(level), chunk, roads: roads::for_tile(&selection.draws, tile), depth, far })
         .collect();
     laps.lap("landmarks");
     // The bridges in sight, each tile as fine as its distance asks.

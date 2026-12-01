@@ -6,25 +6,16 @@
 //! view is long against the outline's sides, which the mesh's blurred
 //! edges cannot then draw (README, "Airports' pavement as a mesh").
 //!
-//! # The file
-//!
-//! `<airport>.far`: `MAGIC`; the grid's south-west corner, plan metres
-//! east and north, two f64; its texel, m, f64; its width and height in
-//! texels and how many levels, three u32; then, deflated, each level's
-//! texels row by row from the south, four bytes each: paved, light,
-//! white, yellow, each a share of the texel from 0 to 255. A level is
-//! half the one before a side, rounded up, its texels the means of the
-//! four under them (those past the edge counted as nothing), down to one
-//! texel. All little-endian.
+//! The file is `landmark::paving::far`'s.
 
 use glam::DVec2;
 
 use crate::{Drawn, Paving};
 use landmark::pavement::{Area, Pavement, kind};
+use landmark::plan::Plan;
 use landmark_ground::Ground;
 
-/// The file's first eight bytes.
-pub const MAGIC: &[u8; 8] = b"PAVFAR01";
+pub use landmark::paving::far::{ALIGN, FarField, LEVELS, MAGIC, level_sizes};
 
 /// A texel's side, m: at KSFO from 3 km a pixel is about 2 m across the
 /// view, and the texture is read with the pixel's footprint across the
@@ -35,97 +26,11 @@ pub const TEXEL: f64 = 2.0;
 /// Samples along each side of a texel.
 const SAMPLES: usize = 8;
 
-/// A far field: its grid, and its levels' texels.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FarField {
-    pub west: f64,
-    pub south: f64,
-    pub texel: f64,
-    pub width: u32,
-    pub height: u32,
-    /// Each level's texels, row by row from the south: paved, light,
-    /// white, yellow.
-    pub levels: Vec<Vec<[u8; 4]>>,
-}
-
-impl FarField {
-    /// The paved area, m², and the white and yellow paint's, of the
-    /// finest level: its shares times a texel's area.
-    pub fn areas(&self) -> [f64; 4] {
-        let texel = self.texel * self.texel;
-        let mut out = [0.0; 4];
-        for t in &self.levels[0] {
-            for c in 0..4 {
-                out[c] += t[c] as f64 / 255.0 * texel;
-            }
-        }
-        out
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        let mut body = Vec::new();
-        for level in &self.levels {
-            for t in level {
-                body.extend_from_slice(t);
-            }
-        }
-        let mut out = MAGIC.to_vec();
-        out.extend(self.west.to_le_bytes());
-        out.extend(self.south.to_le_bytes());
-        out.extend(self.texel.to_le_bytes());
-        out.extend(self.width.to_le_bytes());
-        out.extend(self.height.to_le_bytes());
-        out.extend((self.levels.len() as u32).to_le_bytes());
-        out.extend(miniz_oxide::deflate::compress_to_vec(&body, 9));
-        out
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<FarField, String> {
-        if bytes.len() < 44 || &bytes[..8] != MAGIC {
-            return Err("not a far field of pavement".into());
-        }
-        let f64_at = |at: usize| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
-        let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-        let (west, south, texel) = (f64_at(8), f64_at(16), f64_at(24));
-        let (width, height, count) = (u32_at(32), u32_at(36), u32_at(40));
-        let sizes = level_sizes(width, height, count as usize);
-        let total: usize = sizes.iter().map(|(w, h)| (w * h) as usize * 4).sum();
-        let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[44..], total).map_err(|e| format!("{e:?}"))?;
-        if body.len() != total {
-            return Err(format!("a far field of {} bytes, not {total}", body.len()));
-        }
-        let mut at = 0;
-        let levels = sizes
-            .iter()
-            .map(|(w, h)| {
-                let n = (w * h) as usize;
-                let level = body[at..at + 4 * n].chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
-                at += 4 * n;
-                level
-            })
-            .collect();
-        Ok(FarField { west, south, texel, width, height, levels })
-    }
-}
-
-/// Each level's width and height, from `width` by `height` halved,
-/// rounded up, `count` levels.
-pub fn level_sizes(width: u32, height: u32, count: usize) -> Vec<(u32, u32)> {
-    let mut out = Vec::with_capacity(count);
-    let (mut w, mut h) = (width, height);
-    for _ in 0..count {
-        out.push((w, h));
-        w = w.div_ceil(2).max(1);
-        h = h.div_ceil(2).max(1);
-    }
-    out
-}
-
 /// The far field of what `drawn` (a level's outlines and marks) paves and
 /// paints, `texel` metres a texel: `SAMPLES` by `SAMPLES` points a texel,
 /// each paved by the area that holds it and painted by the last mark that
-/// does, counted.
-pub fn far_field(drawn: &Drawn, texel: f64) -> FarField {
+/// does, counted; on `plan`, the pavement's.
+pub fn far_field(drawn: &Drawn, plan: Plan, texel: f64) -> FarField {
     let rings: Vec<(u8, &Vec<[f64; 2]>)> = drawn.areas.iter().flat_map(|a| a.rings().into_iter().map(move |r| (a.kind, r))).collect();
     let (mut lo, mut hi) = (DVec2::splat(f64::MAX), DVec2::splat(f64::MIN));
     for (_, ring) in &rings {
@@ -135,14 +40,14 @@ pub fn far_field(drawn: &Drawn, texel: f64) -> FarField {
         }
     }
     if lo.x > hi.x {
-        return FarField { west: 0.0, south: 0.0, texel, width: 1, height: 1, levels: vec![vec![[0; 4]]] };
+        return FarField { plan, west: 0.0, south: 0.0, texel, width: 1, height: 1, levels: vec![vec![[0; 4]]] };
     }
     // A margin all round as wide as the far mesh grows beyond the
     // pavement, and two texels, so that its ground is all on the grid.
     let margin = GROWN + 2.0 * texel;
     let (west, south) = (lo.x - margin, lo.y - margin);
-    let width = ((hi.x + margin - west) / texel).ceil() as u32;
-    let height = ((hi.y + margin - south) / texel).ceil() as u32;
+    let width = (((hi.x + margin - west) / texel).ceil() as u32).next_multiple_of(ALIGN);
+    let height = (((hi.y + margin - south) / texel).ceil() as u32).next_multiple_of(ALIGN);
     let step = texel / SAMPLES as f64;
     let columns = width as usize * SAMPLES;
     // Each side of every ring, and each mark, filed by the rows of
@@ -250,11 +155,11 @@ pub fn far_field(drawn: &Drawn, texel: f64) -> FarField {
     let finest: Vec<[f32; 4]> = rows.iter().flatten().map(|t| t.map(|v| v as f32 / 255.0)).collect();
     // The coarser levels, each texel the mean of the four under it, in
     // floats, down to one texel.
-    let count = (width.max(height) as f64).log2().ceil() as usize + 1;
+    let count = LEVELS;
     let sizes = level_sizes(width, height, count);
     let mut levels: Vec<Vec<[f32; 4]>> = vec![finest];
     for k in 1..count {
-        let (pw, ph) = sizes[k - 1];
+        let (pw, _) = sizes[k - 1];
         let (w, h) = sizes[k];
         let before = &levels[k - 1];
         let mut level = vec![[0.0f32; 4]; (w * h) as usize];
@@ -263,11 +168,9 @@ pub fn far_field(drawn: &Drawn, texel: f64) -> FarField {
                 let mut sum = [0.0f32; 4];
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let (sx, sy) = (2 * x + dx, 2 * y + dy);
-                    if sx < pw && sy < ph {
-                        let t = before[(sy * pw + sx) as usize];
-                        for c in 0..4 {
-                            sum[c] += t[c];
-                        }
+                    let t = before[(sy * pw + sx) as usize];
+                    for c in 0..4 {
+                        sum[c] += t[c];
                     }
                 }
                 level[(y * w + x) as usize] = sum.map(|s| s / 4.0);
@@ -276,7 +179,7 @@ pub fn far_field(drawn: &Drawn, texel: f64) -> FarField {
         levels.push(level);
     }
     let levels = levels.iter().map(|l| l.iter().map(|t| t.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)).collect()).collect();
-    FarField { west, south, texel, width, height, levels }
+    FarField { plan, west, south, texel, width, height, levels }
 }
 
 /// The vertices' kind of a far mesh (`landmark::pavement::kind`, after
@@ -323,13 +226,17 @@ pub fn far_ground(far: &FarField, pavement: &Pavement) -> Pavement {
     Pavement { plan: pavement.plan, height: pavement.height, areas, footprints: Vec::new(), marks: Vec::new() }
 }
 
-/// Texels the far mesh's outer edge lies past the pavement's.
-const EDGE: i64 = 2;
+/// Texels the far mesh's outer edge lies past the pavement's: room for
+/// its outline to be straightened by half of `MESH_TOLERANCE` and still
+/// hold all the pavement, with a texel to spare.
+const EDGE: i64 = 4;
 
-/// The tolerance the far mesh is laid at, m: its outline straightened by
-/// half of it, less than `EDGE` texels, so that it still holds all the
-/// pavement; the lattice it is cut along as coarse as that allows.
-pub const MESH_TOLERANCE: f64 = 1.6;
+/// The tolerance the far mesh is laid at, m: the lattice it is cut along
+/// as coarse as that allows. Its cover is the field's, so its own edges
+/// need only hold the pavement (`EDGE`). At 1.6 m KSFO's was 122,716
+/// triangles, drawn wherever any pixel of an airport hands over, which
+/// from a runway's threshold is all of it (2026-12-01).
+pub const MESH_TOLERANCE: f64 = 6.4;
 
 /// A mask of `w` by `h` grown by squares of `reach` texels each way.
 fn dilated(mask: &[bool], w: i64, h: i64, reach: i64) -> Vec<bool> {
@@ -396,7 +303,7 @@ mod tests {
             areas: vec![Area { kind: kind::ASPHALT, outline: square(0.0, 0.0, 100.0), holes: vec![hole] }],
             marks: vec![Mark { kind: kind::WHITE, corners: [[10.0, 10.0], [20.0, 10.0], [20.0, 11.0], [10.0, 11.0]] }],
         };
-        let far = far_field(&drawn, TEXEL);
+        let far = far_field(&drawn, Plan::at(geodesy::Geodetic::from_degrees(37.46, -122.11, 0.0)), TEXEL);
         let [paved, light, white, yellow] = far.areas();
         assert!((paved - 9900.0).abs() < 10.0, "{paved}");
         assert!(light == 0.0 && yellow == 0.0);

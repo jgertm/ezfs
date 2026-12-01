@@ -34,6 +34,9 @@
 use glam::DVec3;
 use terrain::TileId;
 
+#[path = "paving_far_file.rs"]
+pub mod far;
+
 pub const MAGIC: [u8; 4] = *b"PAV2";
 
 /// The side of a chunk, in cells of its tile: a tile of 256 is cut into

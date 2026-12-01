@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 679171,
-  "draw_calls": 132,
+  "triangles": 679425,
+  "draw_calls": 135,
   "memory_mib": 301,
   "bytes_written": 216689160,
   "overdraw": 1.269,
-  "fragment_operations": 4096839168,
+  "fragment_operations": 4097972736,
   "shadow_triangles": 19508,
   "shadow_draw_calls": 8,
   "passes": [
@@ -82,8 +82,8 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 100,
-      "triangles": 309173,
+      "draw_calls": 103,
+      "triangles": 309427,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -293,10 +293,10 @@
     {
       "name": "pavement depth",
       "pass": "scene solid",
-      "operations": 47,
-      "texture_reads": 0,
+      "operations": 90,
+      "texture_reads": 1,
       "coverage": 0.0,
-      "work": 47.0,
+      "work": 90.0,
       "triangles": 52852
     },
     {
@@ -319,29 +319,29 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1733,
+      "operations": 1719,
       "texture_reads": 23,
       "coverage": 0.082,
-      "work": 5848.0,
+      "work": 5696.0,
       "triangles": 52468
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4160,
+      "operations": 4146,
       "texture_reads": 27,
       "coverage": 0.111,
-      "work": 5254.0,
+      "work": 5195.0,
       "triangles": 11720
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3089,
-      "texture_reads": 12,
+      "operations": 3742,
+      "texture_reads": 13,
       "coverage": 0.031,
-      "work": 2892.0,
-      "triangles": 53168
+      "work": 3545.0,
+      "triangles": 53422
     },
     {
       "name": "buildings solid",
@@ -488,7 +488,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 3.13,
-      "screen_gpu_ms": 5.4,
+      "screen_gpu_ms": 5.41,
       "screen": [
         1920,
         1080

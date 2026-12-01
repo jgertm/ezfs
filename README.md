@@ -3303,10 +3303,12 @@ hidden in the code: the module named says the same.
   alone: 8 sides of Palo Alto's 37,173 at its finest level, and 12 of
   683 at its coarsest, drawn from 18 km. Far off and seen edge-on, an
   outline whose sides are short against a pixel's footprint along the
-  view (170 m at KSFO's far strips from 3 km and 36 m up) is drawn in
-  blocks: each side's fringe covers its own side's half of the pixel,
-  and many of them overlap. Four samples smooth the blocks' edges; one
-  sample (the hybrid scene) does not. Paint is laid over
+  view (170 m at KSFO's far strips from 3 km and 36 m up) was drawn in
+  blocks, each side's fringe covering its own side's half of the pixel;
+  there each airport's far field draws it instead (below), but for
+  what a pixel still resolves across the view. The far field's texels
+  are 2 m, and it holds the area paved, light and painted, not each
+  mark: the marks it draws are their means. Paint is laid over
   asphalt's look whatever the pavement under it is. The pavement lies
   on the terrain's ground, carved to the lidar's under a surveyed
   airport (Terrain tiles, "Carves"). San Carlos's pavement and Pier 80's apron
@@ -6000,6 +6002,32 @@ lays them on the ground:
   and 77,394 of paint. Palo Alto's at 25.6 m leaves out the taxiways, a
   fifth of the pavement. A taxiway is in every level whatever the map
   says of its width: the levels follow the surveyed pavement.
+- *The far field* (`landmark_paving::far_field`, `<airport>.far` and
+  `<airport>.far.pav`). Where a pixel's footprint along the view is
+  long against the outline's sides, several fall in one pixel and the
+  cover worked out from each alone is wrong: KSFO's far strips from a
+  low eye drew as blocks. Each airport has a texture over its plan, 2 m
+  a texel, of how much of each texel is paved, how much of that is
+  concrete, and how much is painted white and yellow, counted from 8 by
+  8 points a texel of the finest level's outlines and marks, with
+  levels of detail the means of the four texels under them (its sides
+  multiples of 256 texels, so that WebGPU's levels halve them exactly;
+  9 levels, to 512 m), read anisotropically; and a mesh under it, the
+  paved texels closed over the grass between strips and grown by 8 m,
+  laid at 6.4 m. Its cover is the field's: the texture's mean holds the
+  finest level's area to 0.2% and its paint to 1% (`kpao_paving_test`).
+  The hand-over is per pixel (pavement.wgsl, `far_share`): the far mesh
+  draws none of it while the footprint along the view is within four
+  of the shortest sides the fit leaves (5 m), all of it from eight; and
+  none while the footprint across it is within half a threshold stripe
+  (5.75 ft), all from a whole one, so that what a pixel resolves across
+  the view, a stripe or a runway's edge, is the mesh's, exact. A chunk of
+  a level is left out where the far mesh draws all of it, and the far
+  mesh is drawn only where some of it may, each judged at the chunk's
+  nearest or farthest point. KSFO: the texture 2,304 by 2,048, 756 kB
+  as served and 24 MB with its levels on the GPU; the mesh 17,945
+  triangles, 339 kB. From `ksfo-final` at 1280 by 720 the pavement drew 365,084
+  triangles and draws 159,650. `pavement=nofar` leaves it out.
 - *Laid a level at a time.* Each level is a build step of its own
   (`modeller pave-level`, `landmark_paving::pave_level`), which reads
   the airport's pavement and the blocks of terrain it lies on alone

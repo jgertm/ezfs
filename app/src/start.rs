@@ -43,7 +43,7 @@
 //! | `narrow` | `colour`, `distance`, `depth`, `all`, `nodistance` (the distance target left out of the scene's pass): the scene's multisampled targets in narrower formats, to time their bytes a sample; repeatable; not for looking at | off |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
-//! | `pavement` | `off`: the airports' pavement not drawn; `flat`: shaded a flat lit colour, no surface, paint, shadows or lights; `nopaint`: its paint left out | drawn |
+//! | `pavement` | `off`: the airports' pavement not drawn; `flat`: shaded a flat lit colour, no surface, paint, shadows or lights; `nopaint`: its paint left out; `nofar`: its far field not drawn, the levels' meshes drawn as far as they are seen (`landmark_paving::far_field`), to compare | drawn |
 //! | `landmarks` | `off`: the landmarks not drawn (their shadows still cast) | drawn |
 //! | `decks` | `off`: the bridges' decks not drawn | drawn |
 //! | `lamps` | `off`: the lights drawn as points, and their glare, not drawn (`lights` is the aircraft's own) | drawn |
@@ -116,6 +116,8 @@ pub struct Start {
     /// finest 0, in place of the one its footprint asks for: to look at
     /// what each level draws (`paving=2`).
     pub paving: Option<usize>,
+    /// The airports' pavement drawn without its far field (`pavement=nofar`).
+    pub no_far: bool,
     /// Frames are drawn when asked for, and not otherwise.
     pub driven: bool,
     /// The aircraft flown is not drawn, nor its shadow.
@@ -190,6 +192,7 @@ impl Default for Start {
             hold_exposure: false,
             detail: 1.0,
             paving: None,
+            no_far: false,
             driven: false,
             hide_aircraft: false,
             buildings: true,
@@ -438,7 +441,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "pavement" if value == "off" => start.tuning.no_pavement = true,
             "pavement" if value == "flat" => start.tuning.pavement_flat = true,
             "pavement" if value == "nopaint" => start.tuning.pavement_no_paint = true,
-            "pavement" => return Err(format!("pavement={value}: off, flat or nopaint")),
+            "pavement" if value == "nofar" => start.no_far = true,
+            "pavement" => return Err(format!("pavement={value}: off, flat, nopaint or nofar")),
             "landmarks" if value == "off" => start.tuning.no_landmarks = true,
             "decks" if value == "off" => start.tuning.no_decks = true,
             "lamps" if value == "off" => start.tuning.no_lights = true,
