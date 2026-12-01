@@ -2418,12 +2418,64 @@ they are free to change, and have not been yet.
     solid pass, over the open water alone, into 10 bytes a pixel of
     16-bit floats (a slope to 2^-11 of itself, under a thousandth of the
     sea's spread of slopes); the solid pass shades from one read of it
-    (`sea=split`, the default; `sea=whole` as before). On the M1 Pro at
+    (`render::gpu::sea_split`, in the hybrid scene). On the M1 Pro at
     the board's views that and the corners' turns from their tangent
     made the frame 1.6 to 2.6 ms faster (2026-12-01). Drawing the land's
     depth first in that pass, so as not to work out the sea it hides,
     was no faster. A pass for the whitecaps alone would not do: their
-    elevations come from the same reads as the slopes.
+    elevations come from the same reads as the slopes. The pass is
+    skipped where no open water is drawn, which in the gallery is one
+    scene of 125 (`tahoe-starlight`): nearly every view of the Bay Area
+    has the bay or the ocean in it.
+
+    After the split (main, 2026-12-01, the M1 Pro at the user's canvas,
+    `ksfo-final`, `downtown-low`, `pacific-windy` at 31.3, 35.3 and
+    22.1 ms), each part as the frame's time without it:
+
+    | part | switch | ms |
+    |---|---|---|
+    | the waves: the sea-state pass's bands | `waves=off` | 9.2, 7.1, 7.8 |
+    | the shading, all of it | `water=flat` | 11.5, 8.0, 7.0 |
+    | the mirror's eight samples less one | `mirror=1` | 4.8, 4.8, 4.2 |
+    | the foam's share and its elevations | `foam=fixed` | 1.8, 1.4, 1.2 |
+    | the water's own shadows | `water=noshadows` | 0.9, 1.3, 1.1 |
+    | the sun's and the moon's glitter | `water=noglitter` | 1.0, 0.6, 0.7 |
+
+    Neither fragment is at the register limit now: one more value held
+    through the sea's pass (`registers=probesea`) or through the
+    shading (`probewater`) costs nothing. The slope moved to the one
+    the eye sees was worked out in the shading, which was at the limit
+    (`probewater` +0.2 to 0.6 ms), and is now worked out in the sea's
+    pass: the limit is gone, the time the same.
+
+    What was tried and did not pay, each exact: the blend's corners in
+    a form of their own where the zone is crossed on one axis alone
+    (0 to 0.4 ms slower, `wip/straight-corner` the like for the first
+    corner: 0.2 to 0.4 ms, within the drift); the waves' tiles
+    mipmapped and read at the footprint's level (0.3 ms at most); the
+    tables from storage buffers rather than uniforms (nothing); the
+    mirror's samples read once at their mean (not the same picture:
+    its eight samples almost never share a texel), or placed without
+    their arc cosine and square roots (slower); the bands' range from
+    one log2 and their regions' keys from the CPU (1.7 to 2.0 ms
+    slower: it took the water's one fragment, as it then was, over the
+    register limit); the sea's whole
+    elevation variance worked out after the bands rather than held
+    through them (nothing).
+
+    What would pay and changes the picture, for the user to choose
+    (each the frame's time saved at the three views, after the split
+    but the faint bands, measured before it):
+
+    | lever | ms | what it changes |
+    |---|---|---|
+    | the mirror with four samples (`mirror=4`) | 1.8, 2.1, 1.7 | the sky mirrored by rough water, a little noisier |
+    | with two (`mirror=2`) | 2.8, 3.2, 2.6 | more so |
+    | with one (`mirror=1`) | 4.8, 4.8, 4.2 | the mirror one facet's sky: rough water as if smooth |
+    | each region's nearest corner alone (`waves=onecorner`) | 3.3, 2.7, 2.7 | seams where regions meet |
+    | the faint bands left unread while they hold under 1% of the drawn slope variance (`faint=1`, `t3/faint-bands`) | 1.9, 0.6, and 2.6 slower at `pacific-windy`; 1.4 at `bay-low-glitter`, 1.0 at `user-4` | the finest drawn waves left to the statistics where faint; reads a pixel 28 to 13 at `ksfo-final` |
+    | the foam's share a constant (`foam=fixed`) | 1.8, 1.4, 1.2 | no whitecaps where the sea's crests are |
+    | the corners' hash a cheaper one (`waves=cheaphash`, before the split) | 0.5 to 0.6 | another pattern of regions, not the `noise` crate's |
 - **Clouds** (`render/shaders/clouds.wgsl`, `cloud_weather.wgsl`,
   `cloud_march.wgsl`, `cloud_resolve.wgsl`, `composite.wgsl`; World,
   "Clouds"). The clouds are a field of cloud water, the `clouds`

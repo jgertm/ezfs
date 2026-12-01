@@ -90,11 +90,10 @@ fn hybrid() -> bool {
 }
 
 /// Whether the open water's sea state is worked out in a pass of its own
-/// before it is shaded (`Tuning::sea_split`): in the hybrid scene only.
-static SEA_SPLIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
+/// before it is shaded (`Draw::SeaState`, `SEA_SHADE`): in the hybrid
+/// scene, always.
 fn sea_split() -> bool {
-    hybrid() && SEA_SPLIT.load(std::sync::atomic::Ordering::Relaxed)
+    hybrid()
 }
 
 /// The targets only the split sea draws into, a texel each otherwise.
@@ -260,13 +259,6 @@ pub struct Tuning {
     /// a pixel and what is thin with four (`SCENE_HYBRID`): the default.
     /// Off, the whole scene has `samples` (`samples=4` or `samples=1`).
     pub hybrid: bool,
-    /// In the hybrid scene, the open water's sea state (its waves and
-    /// whitecaps) worked out in a pass of its own before the solid pass,
-    /// which shades it from there (`Draw::SeaState`, `SEA_SHADE`): the
-    /// default since 2026-12-01. Each of the two fragments needs fewer
-    /// registers than the one did, which was at the M1 Pro's limit; the
-    /// open water took 1.0 to 2.1 ms less on it.
-    pub sea_split: bool,
     /// In the hybrid scene, the solid surfaces' edges left as drawn with
     /// one sample (`Draw::Edges`): to see and time what that pass does.
     pub no_edges: bool,
@@ -421,7 +413,6 @@ impl Default for Tuning {
             narrow: 0,
             prepass: false,
             hybrid: true,
-            sea_split: true,
             no_edges: false,
             solid_buildings: false,
             houses_full: false,
@@ -635,7 +626,7 @@ enum Target {
     /// scene with its clouds, lights and glare (composite.wgsl).
     RotorDisc,
     /// The open water's sea state, worked out before it is shaded
-    /// (`Tuning::sea_split`): its drawn slope and the drawn waves' slope
+    /// (`sea_split`): its drawn slope and the drawn waves' slope
     /// variances, and the whitecaps' share (water_pass.wgsl, `fs_sea`).
     SeaSlopes,
     SeaFoam,
@@ -1157,7 +1148,7 @@ enum Draw {
     OpenWater,
     Shore,
     /// The open water's sea state, before the solid pass shades it
-    /// (`Tuning::sea_split`): its waves and whitecaps (water_pass.wgsl,
+    /// (`sea_split`): its waves and whitecaps (water_pass.wgsl,
     /// `fs_sea`).
     SeaState,
     /// The hybrid scene's (`Tuning::hybrid`): its multisampled depth made
@@ -1669,7 +1660,7 @@ const PASSES: [Pass; 37] = [
     // is thin with four, over a depth primed with the solid surfaces',
     // its samples averaged with their coverage; and that laid over the
     // solid surfaces, colour and distance alike.
-    // The open water's sea state (`Tuning::sea_split`), for the solid
+    // The open water's sea state (`sea_split`), for the solid
     // pass to shade: its waves and whitecaps where it is nearest. Into
     // the solid pass's depth, which that pass clears again. Not the
     // land's depth first, to hide what it hides of the sea: on the M1
@@ -2710,7 +2701,7 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::BuildingsCheap, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE"), (Draw::Rotor, "DISC_LAYER")].map(|(draw, define)| (draw, false, Some(vec![define]))))
         .chain([Draw::Terrain, Draw::Shore].map(|draw| (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE"]))))
         // The open water shaded from the sea's state, and the sea's pass
-        // with one more value held (`Tuning::sea_split`).
+        // with one more value held (`sea_split`).
         .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
         // The water's variants, and the shore's in the hybrid scene too.
         .chain(WATER_VARIANTS.iter().flat_map(|&variant| {
@@ -2830,10 +2821,10 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     if matches!(draw, Draw::OpenWater | Draw::Shore | Draw::SeaState) {
         defines.extend(tuning.water_variant());
     }
-    // The open water shaded from the sea's state (`Tuning::sea_split`);
+    // The open water shaded from the sea's state (`sea_split`);
     // not when its waves are counted, which they are where they are
     // worked out (`water=counts`).
-    if draw == Draw::OpenWater && tuning.sea_split && tuning.hybrid && !counting && !tuning.water_counts {
+    if draw == Draw::OpenWater && tuning.hybrid && !counting && !tuning.water_counts {
         defines.push("SEA_SHADE");
     }
     // Not when counted: what the counting pass draws has no light
@@ -5591,7 +5582,7 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The day's variants are the renderer's to choose.
         let tuning = Tuning { day: self.tuning.day, ..tuning };
-        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.sea_split != self.tuning.sea_split;
+        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
         // Every variant of a shader the tuning chooses, and what else of
         // a pipeline it sets (`pipeline_key`): a scene set in the page
         // with a variant drew with the shaders before where its field was
@@ -5618,7 +5609,6 @@ impl Renderer {
             SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
             SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
             SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
-            SEA_SPLIT.store(tuning.sea_split, std::sync::atomic::Ordering::Relaxed);
             let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
             old.held.iter().for_each(|held| held.texture.destroy());
             self.clouds_kept = None;
@@ -8305,7 +8295,6 @@ mod tests {
             ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
             ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),
             ("anisotropy", Tuning { anisotropy: 4, ..base }),
-            ("sea_split", Tuning { sea_split: !base.sea_split, ..base }),
             ("water_counts", Tuning { water_counts: !base.water_counts, ..base }),
             ("water_counts_second", Tuning { water_counts_second: !base.water_counts_second, ..base }),
             ("water_no_terrain_shadow", Tuning { water_no_terrain_shadow: !base.water_no_terrain_shadow, ..base }),
@@ -8436,7 +8425,7 @@ mod tests {
         for cascade in &stats[6..11] {
             assert_eq!((cascade.pixels, cascade.bytes_written), (2048 * 2048, 2048 * 2048 * 3));
         }
-        // The sea's state (`Tuning::sea_split`): its slopes in four 16-bit
+        // The sea's state (`sea_split`): its slopes in four 16-bit
         // floats, its whitecaps' share in one, and the solid pass's depth.
         let sea = stats.remove(11);
         assert_eq!((sea.name, sea.pixels, sea.bytes_written), ("sea state", pixels, pixels * (8 + 2 + 4)));

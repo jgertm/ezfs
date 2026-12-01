@@ -50,7 +50,7 @@ const CUTOFFS = 20;
 @group(0) @binding(13) var<uniform> water: Water;
 #if SEA_SHADE
 // The sea's state at each pixel of open water, worked out by the pass
-// before (water_pass.wgsl, `fs_sea`; `Tuning::sea_split`): the slope the
+// before (water_pass.wgsl, `fs_sea`; `render::gpu::sea_split`): the slope the
 // eye sees (`seen_slope`) along the wind and across it, and the slope
 // variances the drawn waves leave along and across; and the whitecaps'
 // share. Bound in the

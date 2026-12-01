@@ -38,7 +38,6 @@
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
-//! | `sea` | `split`: the open water's waves and whitecaps worked out in a pass of their own before it is shaded, in the hybrid scene (`render::Tuning::sea_split`); `whole`: worked out where it is shaded, in one fragment | `split` |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror; `noglitter`: no sun's or moon's glitter; `nobody`: no light from below (each left out of its shaders) | waves |
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders; `unread`: worked out without the waves' elevations read; `fixed`: its share a constant; `unlit`: its light a constant; `linear`: its share without the error function | on |
@@ -492,9 +491,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "foam" if value == "fixed" => start.tuning.foam_fixed = true,
             "foam" if value == "unlit" => start.tuning.foam_unlit = true,
             "foam" if value == "linear" => start.tuning.foam_linear = true,
-            "sea" if value == "split" => start.tuning.sea_split = true,
-            "sea" if value == "whole" => start.tuning.sea_split = false,
-            "sea" => return Err(format!("sea={value}: split or whole")),
             "prepass" if value == "on" => start.tuning.prepass = true,
             "prepass" => return Err(format!("prepass={value}: on")),
             "paving" => match value.parse::<usize>() {

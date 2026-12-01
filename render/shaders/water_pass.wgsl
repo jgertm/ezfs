@@ -78,7 +78,7 @@ fn fs_water(in: VsOut) -> FsOut {
 }
 
 // The sea's state at each pixel of open water, before it is shaded
-// (`Tuning::sea_split`, `Draw::SeaState`): the waves the pixel resolves
+// (`render::gpu::sea_split`, `Draw::SeaState`): the waves the pixel resolves
 // (`waves_here`) and the whitecaps' share, for `water_surface` to read
 // (`SEA_SHADE`). The waves' loop and the shading each in a fragment of
 // its own, neither holding the other's values in its registers.
