@@ -866,6 +866,9 @@ fn shots(workspace: &Path, package: &str, test: &str, began: u64, checkout: &str
     let logs = workspace.join("bazel-testlogs").join(package).join(test);
     let log = fs::read_to_string(logs.join("test.log")).unwrap_or_default();
     println!("{}", heading(&log, began, checkout));
+    for line in log.lines().filter(|l| l.contains(": the page's flags: ")) {
+        println!("{line}");
+    }
     if !passed {
         return Err(io::Error::other(format!("no pictures: see {}", logs.join("test.log").display())));
     }

@@ -577,6 +577,10 @@ pub struct Stats {
     /// Whether the sky-view table was made this frame, or kept from the
     /// one before (`sky_view`).
     pub sky_view_made: bool,
+    /// The light that has the glare's passes run this frame, if any:
+    /// where it is from the eye, m, and how many times the faintest glare
+    /// drawn its own is (`glare::drawn_ratio`).
+    pub glare_light: Option<(Vec3, f64)>,
     /// What the renderer's own work in this frame took on the page's
     /// clock, ms, step by step, where it was given one
     /// (`Renderer::set_clock`).

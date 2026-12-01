@@ -49,6 +49,10 @@ fn takes_the_views_picture_on_the_mac() {
         let file = out.join(format!("{n}.png"));
         fs::write(&file, &picture.png).expect("the picture");
         println!("shot {n}: {} ({:.1} s): {}", step.map_or("plain", |s| s.as_str()), picture.seconds, file.display());
+        // What the page says of itself as it was taken: its short flags.
+        if let Ok(flags) = chrome.evaluate("Object.entries(document.body?.dataset ?? {}).filter(([, v]) => v.length < 200).map(([k, v]) => `${k}=${v}`).join('; ')") {
+            println!("shot {n}: the page's flags: {}", flags.as_str().unwrap_or(""));
+        }
     }
     browser::mac::say_measured();
     let problems = gallery::problems(&chrome);
