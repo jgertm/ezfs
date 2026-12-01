@@ -449,8 +449,11 @@ enum Target {
     WaterReflectance,
     SkyView,
     /// The haze volume: the light added and, beside it, the light let
-    /// through.
+    /// through. Copied together from the two its pass makes at once,
+    /// each half of it, from one march (aerial_perspective.wgsl).
     Aerial,
+    AerialAdded,
+    AerialThrough,
     /// The terrain's heights around the camera, uploaded; what they hide
     /// of the sun; and the aircraft's shadow map.
     Heightfield,
@@ -630,7 +633,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 36] = [
+const TARGETS: [TargetDesc; 38] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -638,6 +641,8 @@ const TARGETS: [TargetDesc; 36] = [
     table(Target::WaterReflectance, "water reflectance", WATER_REFLECTANCE_SIZE),
     table(Target::SkyView, "sky view", SKY_VIEW_SIZE),
     table(Target::Aerial, "aerial perspective", AERIAL_ATLAS),
+    table(Target::AerialAdded, "aerial perspective added", (AERIAL_ATLAS.0 / 2, AERIAL_ATLAS.1)),
+    table(Target::AerialThrough, "aerial perspective let through", (AERIAL_ATLAS.0 / 2, AERIAL_ATLAS.1)),
     // Heights relative to the origin's, in 16-bit floats, which every
     // GPU filters: to a metre within 2 km of it, to 4 m at 8 km.
     TargetDesc {
@@ -1354,7 +1359,7 @@ const PASSES: [Pass; 34] = [
     table_pass("sky view", &[Target::SkyView], &[Draw::SkyView], When::Always),
     table_pass(
         "aerial perspective",
-        &[Target::Aerial],
+        &[Target::AerialAdded, Target::AerialThrough],
         &[Draw::Aerial],
         When::Always,
     ),
@@ -4776,6 +4781,20 @@ impl Renderer {
         );
     }
 
+    /// Copies the haze's light added and let through, made at once by
+    /// one march, side by side into the table the shaders read: one
+    /// texture, for WebGPU's 16 to a stage.
+    fn join_aerial(&self, encoder: &mut wgpu::CommandEncoder) {
+        let texture = |target: Target| &self.tables.held.iter().find(|h| h.target == target).expect("a table").texture;
+        let half = wgpu::Extent3d { width: AERIAL_ATLAS.0 / 2, height: AERIAL_ATLAS.1, depth_or_array_layers: 1 };
+        encoder.copy_texture_to_texture(texture(Target::AerialAdded).as_image_copy(), texture(Target::Aerial).as_image_copy(), half);
+        encoder.copy_texture_to_texture(
+            texture(Target::AerialThrough).as_image_copy(),
+            wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: AERIAL_ATLAS.0 / 2, y: 0, z: 0 }, ..texture(Target::Aerial).as_image_copy() },
+            half,
+        );
+    }
+
     /// Forgets the clouds kept from the frames before: after a cut, a
     /// new scene or start, the next frame's clouds are its own.
     pub fn drop_kept_clouds(&mut self) {
@@ -6155,6 +6174,10 @@ impl Renderer {
             // The clouds kept, for the next frame's to start from.
             if desc.draws.contains(&Draw::CloudResolve) {
                 self.keep_clouds(&mut encoder);
+            }
+            // The haze's two halves into the one table that is read.
+            if desc.draws.contains(&Draw::Aerial) {
+                self.join_aerial(&mut encoder);
             }
         }
         laps.lap("render: passes");
