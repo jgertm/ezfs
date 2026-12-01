@@ -422,14 +422,19 @@ pub fn corner_offset(hash: u32) -> [f64; 2] {
 /// The most a region's tile is turned from the band's, rad.
 pub const TURN: f64 = 0.2;
 
-/// How far a region's corner turns the tile it reads, rad, from its
-/// hash: evenly within `TURN` either way (waves.wgsl, `wave_turn`). A
-/// tile holds its waves on a lattice of wavevectors, which every region
+/// How far a region's corner turns the tile it reads, as the sine and
+/// cosine of the angle, from its hash: the tangent evenly within tan
+/// `TURN` either way, so the angle within `TURN`, its density over that
+/// 1 + tan², at most 4% more at the ends than in the middle (waves.wgsl,
+/// `wave_turn`, which finds it so without a sine or cosine). A tile
+/// holds its waves on a lattice of wavevectors, which every region
 /// reading it shares; turned, the regions' lattices differ, and the sea
 /// shows none.
-pub fn corner_turn(hash: u32) -> f64 {
+pub fn corner_turn(hash: u32) -> (f64, f64) {
     let r = hash.wrapping_mul(0x9E37_79B9) >> 8;
-    (r as f64 / 16_777_216.0 * 2.0 - 1.0) * TURN
+    let t = (r as f64 / 16_777_216.0 * 2.0 - 1.0) * TURN.tan();
+    let c = 1.0 / (1.0 + t * t).sqrt();
+    (t * c, c)
 }
 
 /// What each field of a band's tile draws: `drawn` of its waves, worked

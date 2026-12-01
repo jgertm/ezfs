@@ -336,7 +336,7 @@ pub fn surface(at: &At, bands: &[Band; BANDS], weights: &[f64; BANDS], motions: 
             // The point from the corner, m, in the wind's axes, turned by
             // the corner's own angle.
             let from = glam::DVec3::from_array([0, 1, 2].map(|axis| (region.frac[axis] - bit(axis) as f64) * size));
-            let (st, ct) = tiles::corner_turn(hash).sin_cos();
+            let (st, ct) = tiles::corner_turn(hash);
             let (u, v) = (from.dot(downwind), from.dot(across));
             let (u, v) = (ct * u - st * v, st * u + ct * v);
             let q = [(cos * u - sin * v) / l + offset[0] + m[0], (sin * u + cos * v) / l + offset[1] + m[1]];

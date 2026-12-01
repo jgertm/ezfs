@@ -67,10 +67,15 @@ fn wave_region(base: NoiseAt3, b: u32) -> NoiseAt3 {
 // reads by, from its hash: `tiles::corner_turn`, within WAVE_TURN either
 // way.
 const WAVE_TURN = 0.2;
-fn wave_turn(hash: u32) -> vec2f {
+// tan WAVE_TURN.
+const WAVE_TURN_TAN = 0.20271003550867248;
+// The tangent of the angle: evenly within tan WAVE_TURN either way. No
+// sine or cosine, which cost the M1 Pro 0.6 to 0.9 ms (2026-12-01); the
+// cosine is 1 / sqrt(1 + t²), worked out where it is used, so that only
+// the tangent is held through the corner's reads.
+fn wave_turn(hash: u32) -> f32 {
     let r = (hash * 0x9E3779B9u) >> 8u;
-    let angle = (f32(r) / 16777216.0 * 2.0 - 1.0) * WAVE_TURN;
-    return vec2f(sin(angle), cos(angle));
+    return (f32(r) / 16777216.0 * 2.0 - 1.0) * WAVE_TURN_TAN;
 }
 
 // tiles::zone: the weight of the region further along, none until the
@@ -149,8 +154,9 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         let turn = wave_turn(hash);
         let u0 = dot(off, wu);
         let c0 = dot(off, wc);
-        let u = turn.y * u0 - turn.x * c0;
-        let c = turn.x * u0 + turn.y * c0;
+        let cosine = inverseSqrt(1.0 + turn * turn);
+        let u = (u0 - turn * c0) * cosine;
+        let c = (turn * u0 + c0) * cosine;
         let q = vec2f(frame.x * u - frame.y * c, frame.y * u + frame.x * c) + vec2f(f32(hash & 0xffffu), f32(hash >> 16u)) / 65536.0 + motion.xy;
 #if WAVES_NO_READS
         // To time the tiles' reads (`Tuning`): a value from the place
@@ -169,7 +175,7 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         // Re(Z e^{-iψ}) of each.
         // The slope of the field turned is the tile's turned back.
         let s = even * vec2f(dot(e.xy, motion.zw), dot(e.zw, motion.zw)) + aligned * vec2f(dot(a.xy, motion.zw), dot(a.zw, motion.zw));
-        slope += weight * vec2f(turn.y * s.x + turn.x * s.y, turn.y * s.y - turn.x * s.x);
+        slope += weight * inverseSqrt(1.0 + turn * turn) * vec2f(s.x + turn * s.y, s.y - turn * s.x);
         height += weight * (even * dot(h.xy, motion.zw) + aligned * dot(h.zw, motion.zw));
         squares += weight * weight;
     }
