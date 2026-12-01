@@ -461,25 +461,47 @@ fn waves_at(p: vec3f, up: vec3f, wu: vec3f, wc: vec3f, footprint: f32) -> Drawn 
 // what is left of the sea's slopes (`water_rough`), covering as much of
 // the pixel as it faces the eye; and whitecaps on their crests.
 // `footprint` is the pixel's size on the water, m.
-fn water_surface(light: Lighting, position: vec3f, to_eye: vec3f, up: vec3f, height: f32, sunlit: f32, footprint: f32) -> vec3f {
-    let v = to_eye;
-    // The wind's axes here: it is the same everywhere, in each place's
-    // own north and east.
+// The wind's axes at a place whose vertical is `up`, along it and
+// across: it is the same everywhere, in each place's own north and east.
+fn wind_along(up: vec3f) -> vec3f {
     let north = level_of(vec3f(0.0, 0.0, 1.0), up);
     let east = cross(north, up);
-    let wu = normalize(water.wind.z * north + water.wind.w * east + 1e-6 * north);
-    let wc = cross(up, wu);
+    return normalize(water.wind.z * north + water.wind.w * east + 1e-6 * north);
+}
 
+// The waves drawn at `position`, on the water `height` above sea level,
+// for a pixel `footprint` across there.
+fn waves_here(position: vec3f, height: f32, footprint: f32) -> Drawn {
+    let up = normalize(position + frame.up.xyz * frame.sphere.x);
+    let wu = wind_along(up);
     // Where the point is on the water's surface, whatever triangle of
     // whichever tile drew it: moved along the vertical onto the sphere
     // of the water's height, which a flat triangle sags below.
-    let centre = -frame.up.xyz * frame.planet.z;
     let radial = dot(position, frame.up.xyz);
     // |p - c|² - (R + h)², from small numbers: (alt - h)(2R + alt + h)
     // + 2 (R + alt) p·up + |p|².
     let excess = (frame.planet.w - height) * (2.0 * frame.planet.x + frame.planet.w + height) + 2.0 * frame.planet.z * radial + dot(position, position);
     let on = position - up * excess / (2.0 * (frame.planet.x + height));
-    let drawn = waves_at(on, up, wu, wc, footprint);
+    return waves_at(on, up, wu, cross(up, wu), footprint);
+}
+
+// The light leaving the water at `position` towards the eye, cd/m², lit
+// by the sun's, the moon's and the sky's light there (`lighting_of`).
+//
+// The fragment that runs this is at the GPU's limit of registers: on the
+// M1 Pro one more value kept alive through the waves' loop and the
+// mirror's samples cost the open water 3 to 4 ms a frame (2026-12-01,
+// `foam=fixed` against plain). So what can be worked out again from the
+// position and the frame is, after the waves (the vertical, the eye's
+// direction, the wind's axes, the light), and nothing the waves do not
+// need is held through them.
+fn water_surface(position: vec3f, height: f32, sunlit: f32, footprint: f32, sun_in: vec3f, moon_in: vec3f, sky_in: vec3f) -> vec3f {
+    let drawn = waves_here(position, height, footprint);
+    let up = normalize(position + frame.up.xyz * frame.sphere.x);
+    let v = normalize(-position);
+    let wu = wind_along(up);
+    let wc = cross(up, wu);
+    let light = lighting_of(sun_in, moon_in, sky_in, up);
 
     // The drawn slope along the line of sight moved to the one the eye
     // sees there (waves::seen): the backs of waves are hidden by the

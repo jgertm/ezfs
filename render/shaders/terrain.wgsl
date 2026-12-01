@@ -304,7 +304,7 @@ fn fs(in: VsOut) -> FsOut {
         own *= 1.0 - wet;
         unmeant *= 1.0 - wet;
     } else if wet > 0.0 {
-        surface = mix(ground, water_surface(light, in.position, to_eye, up, in.height, sunlit, footprint), wet);
+        surface = mix(ground, water_surface(in.position, in.height, sunlit, footprint, in.sun, in.moon, in.sky), wet);
         own *= 1.0 - wet;
         unmeant *= 1.0 - wet;
     }
