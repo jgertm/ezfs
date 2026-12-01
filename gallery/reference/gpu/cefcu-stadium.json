@@ -8,11 +8,11 @@
   "width": 1280,
   "height": 720,
   "triangles": 1178165,
-  "draw_calls": 231,
+  "draw_calls": 232,
   "memory_mib": 368,
   "bytes_written": 229591560,
-  "overdraw": 1.518,
-  "fragment_operations": 5563996493,
+  "overdraw": 1.516,
+  "fragment_operations": 5571485414,
   "shadow_triangles": 213488,
   "shadow_draw_calls": 11,
   "passes": [
@@ -98,7 +98,7 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 71,
+      "draw_calls": 72,
       "triangles": 705007,
       "pixels": 921600,
       "samples": 4,
@@ -304,10 +304,10 @@
     {
       "name": "buildings large",
       "pass": "scene solid",
-      "operations": 2353,
-      "texture_reads": 15,
+      "operations": 2874,
+      "texture_reads": 14,
       "coverage": 0.06,
-      "work": 2476.0,
+      "work": 2855.0,
       "triangles": 104
     },
     {
@@ -329,46 +329,46 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2847,
-      "texture_reads": 16,
+      "operations": 2843,
+      "texture_reads": 15,
       "coverage": 0.992,
-      "work": 3967.0,
+      "work": 3963.0,
       "triangles": 190240
     },
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1419,
-      "texture_reads": 22,
+      "operations": 1415,
+      "texture_reads": 21,
       "coverage": 0.001,
-      "work": 4413.0,
+      "work": 4409.0,
       "triangles": 1318
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4203,
-      "texture_reads": 28,
+      "operations": 4199,
+      "texture_reads": 27,
       "coverage": 0.022,
-      "work": 3962.0,
+      "work": 3958.0,
       "triangles": 7290
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3749,
-      "texture_reads": 14,
+      "operations": 3745,
+      "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3547.0,
+      "work": 3543.0,
       "triangles": 23012
     },
     {
       "name": "buildings solid",
       "pass": "scene solid",
-      "operations": 2354,
-      "texture_reads": 15,
+      "operations": 2875,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1833.0
+      "work": 2212.0
     },
     {
       "name": "sky",
@@ -400,20 +400,29 @@
     {
       "name": "buildings opaque",
       "pass": "scene thin",
-      "operations": 2354,
-      "texture_reads": 15,
-      "coverage": 0.277,
-      "work": 2200.0,
-      "triangles": 150971
+      "operations": 2875,
+      "texture_reads": 14,
+      "coverage": 0.196,
+      "work": 2584.0,
+      "triangles": 47355
     },
     {
       "name": "buildings",
       "pass": "scene thin",
-      "operations": 2368,
-      "texture_reads": 15,
-      "coverage": 0.026,
-      "work": 2190.0,
-      "triangles": 243842
+      "operations": 2889,
+      "texture_reads": 14,
+      "coverage": 0.007,
+      "work": 2582.0,
+      "triangles": 55130
+    },
+    {
+      "name": "buildings cheap",
+      "pass": "scene thin",
+      "operations": 1210,
+      "texture_reads": 13,
+      "coverage": 0.098,
+      "work": 1273.0,
+      "triangles": 292328
     },
     {
       "name": "aircraft",
@@ -426,19 +435,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2061,
-      "texture_reads": 15,
+      "operations": 2057,
+      "texture_reads": 14,
       "coverage": 0.082,
-      "work": 2053.0,
+      "work": 2049.0,
       "triangles": 14931
     },
     {
       "name": "bridges",
       "pass": "scene thin",
-      "operations": 2358,
-      "texture_reads": 15,
+      "operations": 2879,
+      "texture_reads": 14,
       "coverage": 0.018,
-      "work": 2190.0,
+      "work": 2569.0,
       "triangles": 295262
     },
     {
@@ -514,8 +523,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.97,
-      "screen_gpu_ms": 8.58,
+      "gpu_ms": 4.98,
+      "screen_gpu_ms": 8.59,
       "screen": [
         1920,
         1080
