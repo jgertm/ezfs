@@ -1,17 +1,29 @@
 //! How the 172S handles: what its handbook does not give.
 //!
-//! **Sources.** No flight-test measurement of the 172's stability
-//! derivatives or modes was found. What there is:
+//! **Sources.**
 //!
+//! - Flight: R. Clarke and D. Shane, "Progress report on phase III:
+//!   development of a simple, self-contained flight test data
+//!   acquisition system", University of Kansas Flight Research
+//!   Laboratory KU-FRL-407-7, NASA grant NSG-4019, April 1982 (NTRS
+//!   19820015371): the longitudinal derivatives of a 1974 172M, N12800,
+//!   identified by maximum likelihood from 18 flown manoeuvres, table 6.3,
+//!   at 2158 lb and FS 40.2 (24.3 % of the mean aerodynamic chord, table
+//!   6.1). Its figure 6.17 puts NASA Langley's own flight-identified
+//!   figures for a 172 (Suit and Cannaday, its reference 4) on the same
+//!   lines. The model is flown at that loading and compared with the mean
+//!   of the eight cruise cases (lift coefficients 0.30 to 0.37).
 //! - The derivatives of the Cessna 172 linear model of NASA's LaRCsim
 //!   (`c172_aero.c`), as tabulated by J. Scott and M. Selig, "Cessna 172
 //!   -- Linear Model", UIUC Applied Aerodynamics Group, 2000. They are
 //!   estimates by handbook methods for the power-off aircraft, with no
 //!   flight condition stated, and are the figures given for the 172 in
 //!   Roskam's "Airplane Flight Dynamics", Part I, appendix B, as far as
-//!   could be told without the book. The simulation's own derivatives,
-//!   measured about a trimmed cruise with power on, are held to them
-//!   within 30 %, with the exceptions listed where they are checked.
+//!   could be told without the book; for a cruise at 25 % of the mean
+//!   aerodynamic chord (as quoted with them on sci.aeronautics). The
+//!   simulation's own derivatives, measured about a trimmed cruise with
+//!   power on at that centre of gravity, are held to them within 30 %,
+//!   with the exceptions listed where they are checked.
 //! - For the modes, textbook approximations from the flight condition,
 //!   stated at each check. These are estimates, not measurements, and
 //!   the checks against them are UNVERIFIED against the real aircraft.
@@ -42,9 +54,60 @@ fn series(trace: &[Sample], f: impl Fn(&Sample) -> f64) -> (Vec<f64>, Vec<f64>) 
     (trace.iter().map(|x| x.state.time).collect(), trace.iter().map(f).collect())
 }
 
+/// The aircraft at `pounds` with its centre of gravity `fraction` of
+/// the way along the mean aerodynamic chord: 58.8 in from FS 25.9
+/// (airframe.toml `[mac]`), the reference loading being at FS 44.0.
+fn at_mac(ac: &Aircraft, pounds: f64, fraction: f64) -> Aircraft {
+    let station = 25.9 + fraction * 58.8;
+    ac.loaded(pounds * flightlab::POUND, (44.0 - station) * 0.0254)
+}
+
+/// A derivative the model is known to miss: `(name, simulated,
+/// measured or published, the most the gap may be, as a fraction)`. The bound is the gap when it was
+/// found, so that it does not grow unseen; it is a finding, in the
+/// README, not a tolerance.
+fn findings(checks: &[(&str, f64, f64, f64)]) {
+    for (name, simulated, measured, most) in checks {
+        let gap = simulated / measured - 1.0;
+        println!("FINDING {name}: {simulated:.3} against {measured}, {:+.0} %", 100.0 * gap);
+        assert!(gap.abs() <= *most, "{name}: {simulated:.4} against {measured}, {:+.0} %: the gap has grown past {:.0} %", 100.0 * gap, 100.0 * most);
+    }
+}
+
+#[test]
+fn pitch_derivatives_against_flight() {
+    // Clarke and Shane's 172M: 2158 lb at 24.3 % of the chord, at cruise.
+    let ac = at_mac(&aircraft(), 2158.0, 0.243);
+    Day::STANDARD.earth(|earth| {
+        let (p, t) = cruise(&ac, earth, 110.0);
+        let d = measure::derivatives(&ac, earth, &p, &t);
+        println!("CL {:.3}: {d:#?}", d.lift);
+        // The mean of the eight cruise cases of table 6.3. CL_alpha is
+        // their -C_Z_alpha.
+        let (cl_alpha, cm_alpha, cm_elevator, cm_q) = (4.48, -0.510, -0.985, -18.5);
+        assert!((d.lift / 0.344 - 1.0).abs() < 0.15, "flown at CL {} against 0.344", d.lift);
+        assert!((d.lift_alpha / cl_alpha - 1.0).abs() < 0.3, "CL_alpha {} against {cl_alpha}", d.lift_alpha);
+        // FINDING: the model's tail is far stiffer in pitch and its
+        // elevator far stronger than flight says, though its pitch damping
+        // is a little weaker (README, "What is still simplified").
+        findings(&[
+            ("Cm_alpha", d.pitch_alpha, cm_alpha, CM_ALPHA_GAP),
+            ("Cm_elevator", d.pitch_elevator, cm_elevator, CM_ELEVATOR_GAP),
+            ("Cm_q", d.pitch_q, cm_q, CM_Q_GAP),
+        ]);
+    });
+}
+
+/// The gaps against flight when they were found, 2026-12-01: +203 %,
+/// +107 % and -21 %.
+const CM_ALPHA_GAP: f64 = 2.04;
+const CM_ELEVATOR_GAP: f64 = 1.08;
+const CM_Q_GAP: f64 = 0.22;
+
 #[test]
 fn stability_derivatives_are_those_published_for_the_type() {
-    let ac = aircraft();
+    // Roskam's set is for 25 % of the chord.
+    let ac = at_mac(&aircraft(), 2550.0, 0.25);
     Day::STANDARD.earth(|earth| {
         let (p, t) = cruise(&ac, earth, 110.0);
         let d = measure::derivatives(&ac, earth, &p, &t);
@@ -52,30 +115,11 @@ fn stability_derivatives_are_those_published_for_the_type() {
         // (name, simulated, published, tolerance as a fraction)
         let checks = [
             ("CL_alpha", d.lift_alpha, 5.143, 0.3),
-            // FINDING: stick fixed, 38 % more stable than published. The
-            // tail that makes the elevator half again as strong (below)
-            // makes it stiffer too. It was inside 30 % only while the
-            // derivatives were measured with the elevator floating a
-            // little, on a hinge moment in alpha a fifth of the real one.
-            ("Cm_alpha", d.pitch_alpha, -0.89, 0.4),
             ("CL_q", d.lift_q, 3.9, 0.3),
             ("Cm_q", d.pitch_q, -12.4, 0.3),
-            // The elevator is half again as strong as published. It has
-            // to be to stall the aircraft with full flap at the forward
-            // limit, with the tailplane at the incidence assumed for it
-            // (no source gives that); a finding, in the README.
-            ("CL_elevator", d.lift_elevator, 0.43, 0.7),
-            ("Cm_elevator", d.pitch_elevator, -1.28, 0.7),
-            // More side force and weathercock stability than published:
-            // the published figures take a quarter off the fin for the
-            // sidewash of a high wing, which the strips do not produce,
-            // and the propeller's wash is over the fin here.
-            ("CY_beta", d.side_beta, -0.31, 0.45),
-            ("Cn_beta", d.yaw_beta, 0.065, 0.7),
-            ("Cn_rudder", d.yaw_rudder, -0.0657, 0.7),
             ("Cl_beta", d.roll_beta, -0.089, 0.3),
             ("Cl_p", d.roll_p, -0.47, 0.3),
-            ("Cn_p", d.yaw_p, -0.03, 0.4),
+            ("Cn_p", d.yaw_p, -0.03, 0.3),
             ("Cl_r", d.roll_r, 0.096, 0.3),
             ("Cn_r", d.yaw_r, -0.099, 0.3),
             ("Cl_aileron", d.roll_aileron, 0.178, 0.3),
@@ -87,6 +131,21 @@ fn stability_derivatives_are_those_published_for_the_type() {
             .map(|(name, simulated, published, _)| format!("{name}: {simulated:.4} against {published}"))
             .collect();
         assert!(out.is_empty(), "{out:#?}");
+        // FINDINGS, with the gap when found as the most it may be. The
+        // tail is stiffer in pitch and the elevator stronger than both
+        // these estimates and flight (pitch_derivatives_against_flight)
+        // say. The fin has more side force and weathercock stability:
+        // the published figures take a quarter off it for the sidewash
+        // of a high wing, which the strips do not produce, and the
+        // propeller's wash is over it here.
+        findings(&[
+            ("Cm_alpha", d.pitch_alpha, -0.89, 0.75),
+            ("CL_elevator", d.lift_elevator, 0.43, 0.63),
+            ("Cm_elevator", d.pitch_elevator, -1.28, 0.61),
+            ("CY_beta", d.side_beta, -0.31, 0.40),
+            ("Cn_beta", d.yaw_beta, 0.065, 0.69),
+            ("Cn_rudder", d.yaw_rudder, -0.0657, 0.54),
+        ]);
         // Published with either sign of little weight: the rudder rolls
         // the aircraft a little the way it yaws it. The ailerons' yaw is
         // nearly nothing held still, because they are differential (20

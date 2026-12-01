@@ -165,3 +165,30 @@ fn the_pilot_is_as_strong_as_part_23_asks() {
     let pounds = |axis| ac.controls.strength(axis) / POUND_FORCE;
     assert_eq!([pounds(Axis::Pitch), pounds(Axis::Roll), pounds(Axis::Yaw)].map(f64::round), [75.0, 50.0, 150.0]);
 }
+
+/// The aircraft at `pounds` with its centre of gravity at FS `station`
+/// (in), the reference loading being at FS 44.0.
+fn at_station(ac: &Aircraft, pounds: f64, station: f64) -> Aircraft {
+    ac.loaded(pounds * flightlab::POUND, (44.0 - station) * 0.0254)
+}
+
+#[test]
+fn the_force_a_g_holds_at_the_limits_of_the_centre_of_gravity() {
+    // The normal category's range (tcds:p20): FS 41.0 to 47.3 at 2550 lb,
+    // 35.0 to 47.3 at 1950. 23.155's least force binds aft and light;
+    // forward and heavy, the most force.
+    Day::STANDARD.earth(|earth| {
+        let mut gradients = Vec::new();
+        for (pounds, station) in [(2550.0, 41.0), (2550.0, 47.3), (1950.0, 35.0), (1950.0, 47.3)] {
+            let ac = at_station(&aircraft(), pounds, station);
+            let t = steady(&ac, earth, VA);
+            let per_g = measure::force_per_g(&ac, earth, &t, 0.1) / POUND_FORCE;
+            println!("{pounds} lb at FS {station}: {per_g:.1} lbf/g");
+            gradients.push(per_g);
+        }
+        // 23.155(a): 25.5 lb over the 2.8 g to the limit at least, at any
+        // loading; and the forward end heavier than the aft.
+        assert!(gradients.iter().all(|&g| g > 9.1), "{gradients:?}");
+        assert!(gradients[0] > gradients[1] && gradients[2] > gradients[3], "{gradients:?}");
+    });
+}

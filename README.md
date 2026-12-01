@@ -3667,6 +3667,20 @@ hidden in the code: the module named says the same.
   surface's hinge moments, not each on its own, and the tab that moves
   with an airbrake is drawn but not flown. An airbrake is drag only,
   with no pitching moment of its own.
+- **The 172's pitch** (`assets/aircraft/c172sp/handling_test.rs`).
+  Against the derivatives identified from flight of a 172M (Clarke and
+  Shane, University of Kansas, 1982, at 24.3 % MAC) the model's tail is
+  three times as stiff in pitch (Cm_alpha -1.55 against -0.51), its
+  elevator twice as strong (Cm_elevator -2.04 against -0.985) and its
+  pitch damping a fifth weak (Cm_q -14.5 against -18.5). The tail's own
+  lift slope and the wing's downwash at it agree with handbook methods
+  (DATCOM's dε/dα 0.31 against the model's 0.32): what is missing is
+  probably the fuselage's upwash ahead of the wing and downwash behind
+  it (Multhopp), the tail's lower dynamic pressure in the wing's and
+  fuselage's wakes, a stabilizer incidence that no source gives (-3
+  degrees assumed), and an elevator effectiveness (0.95 of thin-aerofoil
+  theory) raised to let the too-stiff tail stall the aircraft at the
+  forward limit. The tests hold each gap at its present size.
 - **Loading** (`sim/src/loading.rs`). Loads are point masses at their
   stations (a pair of seats or tanks two half masses). So the two sides
   always carry the same: a pilot alone in the 172S's left seat, which

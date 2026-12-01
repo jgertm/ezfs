@@ -145,3 +145,27 @@ fn the_pilot_is_as_strong_as_part_23_asks() {
     let pounds = |axis| ac.controls.strength(axis) / POUND_FORCE;
     assert_eq!([pounds(Axis::Pitch), pounds(Axis::Roll), pounds(Axis::Yaw)].map(f64::round), [60.0, 30.0, 150.0]);
 }
+
+/// The aircraft at `kg` with its centre of gravity at `percent` of the
+/// mean aerodynamic chord: FS 3921 + 17.85 mm a percent (airframe.toml
+/// `[mac]`), the reference loading being at FS 4385.
+fn at_mac(ac: &Aircraft, kg: f64, percent: f64) -> Aircraft {
+    let station = 3921.0 + 17.85 * percent;
+    ac.loaded(kg, (4385.0 - station) / 1000.0)
+}
+
+#[test]
+fn the_force_a_g_holds_at_the_limits_of_the_centre_of_gravity() {
+    // The data sheet's acrobatic range, clean (tcds:p3): 24 to 28 % at
+    // 3100 kg, 28 % aft from 2450 kg. Forward the stick is heaviest, aft
+    // lightest: 23.143 and 23.155 bind there, not at the middle.
+    Day::STANDARD.earth(|earth| {
+        for (kg, percent) in [(3100.0, 24.0), (3100.0, 28.0), (2450.0, 28.0)] {
+            let ac = at_mac(&aircraft(), kg, percent);
+            let t = steady(&ac, earth, 250.0);
+            let per_g = measure::force_per_g(&ac, earth, &t, 0.05) / POUND_FORCE;
+            println!("{kg} kg at {percent} %: {per_g:.1} lbf/g");
+            assert!((5.0..8.6).contains(&per_g), "{per_g} lbf/g at {kg} kg, {percent} %");
+        }
+    });
+}

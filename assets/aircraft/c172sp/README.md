@@ -231,11 +231,31 @@ FINDING in `handbook.rs` with the tolerance it is held to instead.
 
 ### Handling
 
-`handling_test.rs`. Stability derivatives are within 30 % of those
-published for the type (the LaRCsim Cessna 172 linear model, as tabulated
-by Scott and Selig at UIUC; they are handbook-method estimates), measured
-stick fixed, except Cm_alpha (38 % more stable), the elevator's, the fin's (side force 39 % and weathercock stability 64 %
-more) and the rudder's. No flight-test measurement of the 172's modes was
+`handling_test.rs`. Each set of derivatives is compared at its own
+centre of gravity, measured stick fixed with power on.
+
+- **Against flight.** Clarke and Shane identified the longitudinal
+  derivatives of a 172M from flight (University of Kansas, KU-FRL-407-7,
+  1982, table 6.3; NASA Langley's own flight figures on the same lines
+  in its figure 6.17). At their 2158 lb and 24.3 % MAC, in cruise:
+  CL_alpha 5.43 against 4.48 measured, within 30 %. FINDING: Cm_alpha
+  -1.55 against -0.51 (+203 %), Cm_elevator -2.04 against -0.985
+  (+107 %), Cm_q -14.5 against -18.5 (-21 %). The tail is three times
+  as stiff in pitch as the real one, its elevator twice as strong,
+  though its pitch damping is a little weak: the tail's lift follows the
+  aircraft's angle of attack too closely, not its own too strongly.
+- **Against handbook estimates.** The LaRCsim Cessna 172 linear model
+  (Scott and Selig, UIUC; Roskam's figures, for 25 % MAC): ten of
+  sixteen within 30 %. FINDING: Cm_alpha +74 %, CL_elevator +62 %,
+  Cm_elevator +60 %, and the fin's side force (+39 %), weathercock
+  stability (+68 %) and rudder power (+53 %).
+
+Each finding is held at the gap it had when found, so that it cannot
+grow unseen. Before they were compared at their own centres of gravity,
+these were taken at the reference loading, 30.8 % MAC, against figures
+for 25 %, which hid most of the pitch gap.
+
+No flight-test measurement of the 172's modes was
 found, so these are checked against textbook approximations and are
 unverified against the aircraft: short period dead beat; phugoid 31 s
 with a damping ratio of 0.10 (Lanchester: 26 s and 0.08); Dutch roll

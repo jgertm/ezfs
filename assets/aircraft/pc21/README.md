@@ -299,15 +299,17 @@ Everything else is estimated: the stick's and pedals' travel (0.10 m
 forward, 0.13 back, 0.10 either side; 0.09 m), every hinge moment
 coefficient (elevator Ch_alpha -0.1, Ch_delta -0.4, its tab's -1.21 on
 the strips that carry it; ailerons -0.1 and -0.3; rudder -0.1 and
--0.4), the servo tabs' share (the pilot carries a quarter of the
+-0.4), the servo tabs' share (the pilot carries 1 / 3.6 of the
 elevator's hinge moment), and the booster's ratio (3) and the most it
 holds (400 N m). They are held to what the PC-21 was certified to: a
 stick force per g between 5.0 and 8.6 lbf/g, so that a pilot can reach
-+8 g with between 35 lbf (23.155(a)) and 60 (23.143(c)); it gives
-6 to 7, much the same at any speed. Full aileron is reached to Vmo, as the data sheet allows
++8 g with between 35 lbf (23.155(a)) and 60 (23.143(c)), at every
+loading the data sheet allows: it gives 5.3 lbf/g at the light aft
+corner (2450 kg, 28 % MAC), 6.3 to 7.4 at 3100 kg from 28 % to 24 %,
+much the same at any speed. Full aileron is reached to Vmo, as the data sheet allows
 (manoeuvring speed for the ailerons 370 KEAS), and the published roll
-rate at 250 KEAS with it. A full pull gives 8.3 g at 250 KEAS, 10.7 at
-320 and 12.9 at Vmo, where without the forces it gave 15 at 320: past
+rate at 250 KEAS with it. A full pull gives 8.2 g at 250 KEAS and 12.0
+at Vmo, where without the forces it gave 15 at 320: past
 the +8 g limit, as a strong pull can be, but by the force a g, not the
 elevator's stop. Full pedal holds 16 degrees of sideslip at 150 KEAS,
 5.5 at 250 and 1 at Vmo. Trimmed, it takes

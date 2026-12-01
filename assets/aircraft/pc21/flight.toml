@@ -256,13 +256,16 @@ delta = -0.4
 tab = -1.21
 
 # The servo tabs (Flight International's word; the data sheet's
-# Flettner tabs): the pilot carries a quarter of the elevator's hinge
-# moment. Estimated, for a stick force per g of about 7 lbf: 14 CFR
-# 23.155(a) asks for at least 35 lbf (a stick's cap of W/140) to reach
-# +8 g, 23.143(c) for at most 60 lbf, and the +8 g must be reachable.
+# Flettner tabs): the pilot carries 1 / (1 + ratio) of the elevator's
+# hinge moment. Estimated, for a stick force per g between 5.0 and 8.6
+# lbf at every loading: 14 CFR 23.155(a) asks for at least 35 lbf (a
+# stick's cap of W/140) to reach +8 g, 23.143(c) for at most 60 lbf, and
+# the +8 g must be reachable. The force a g is least at the light aft
+# corner of the data sheet's range (2450 kg, 28 % MAC) and most at the
+# heavy forward one (3100 kg, 24 %): 5.2 and 7.3 (controls_test.rs).
 [controls.pitch.drive]
 kind = "servo_tab"
-ratio = 3.0
+ratio = 2.6
 
 [controls.roll]
 controller = "stick"
