@@ -19,11 +19,6 @@ use std::{env, io};
 use browser::Chrome;
 use serde_json::Value;
 
-/// The undulation of the geoid there, m, rounded down: the sphere the
-/// sky is drawn on fits the ellipsoid, sea level is below it, and the
-/// rule takes the height above the sphere.
-const UNDULATION: f64 = -40.0;
-
 /// The fastest the sun's elevation changes anywhere, degrees a second:
 /// 360 degrees a day.
 const SUN_RATE: f64 = 360.0 / 86_400.0;
@@ -80,7 +75,10 @@ fn a_kept_sky_view_is_within_its_tolerance() -> io::Result<()> {
                 assert!(made.sun_elevation >= render::sky_view::DAY_ELEVATION, "the sun {:.2} degrees up", made.sun_elevation);
                 // As far as the rule keeps the table: the camera higher,
                 // and the sun later.
-                let h = agl + UNDULATION;
+                // Over the open sea, the height above the ground is the
+                // height above sea level, EGM2008's (`Ground::altitude`,
+                // app/src/scene.rs), which the rule and the sky take.
+                let h = agl;
                 let higher = render::sky_view::kept_heights(h, 6_371_000.0)[1] - h;
                 let later = (render::sky_view::sun_turn(made.sun_elevation) / SUN_RATE).floor() as u32;
                 let t = seconds + later;
