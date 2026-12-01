@@ -1,0 +1,67 @@
+//! The engine's sound in the page: what the app tells web/sound.js, which
+//! runs the `sound` crate's synthesiser in an AudioWorklet. The app sends
+//! the aircraft's words when it changes and an instant's words every
+//! frame (`sound::Inputs` and the volume); nothing here waits for audio,
+//! and where there is none (`sound=off`, no AudioWorklet, no gesture yet)
+//! the words go nowhere. README, "Sound".
+
+use js_sys::{Float64Array, Function, Reflect};
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::Window;
+
+pub struct Audio {
+    window: Window,
+    /// `sound=off` turns it off; `volume=` sets its level, 0 to 1 (more
+    /// is louder still, up to the limiter).
+    enabled: bool,
+    volume: f64,
+    /// Muted with the key (J), and while the flight is paused.
+    muted: bool,
+    /// The aircraft's words, and whether web/sound.js has been told them
+    /// and its configuration: it may load after the app.
+    aircraft: [f64; sound::AIRCRAFT_WORDS],
+    told: bool,
+}
+
+impl Audio {
+    pub fn new(window: &Window, enabled: bool, volume: f64) -> Audio {
+        Audio { window: window.clone(), enabled, volume, muted: false, aircraft: [0.0; sound::AIRCRAFT_WORDS], told: false }
+    }
+
+    /// The aircraft's sound, from its flight model and its file's
+    /// `[sound]` table; an aircraft without one is silent.
+    pub fn set_aircraft(&mut self, ac: &sim::Aircraft, flight_json: &str) {
+        self.aircraft = match session::sound::table(flight_json) {
+            Ok(Some(table)) => session::sound::aircraft(ac, &table).words(),
+            _ => [0.0; sound::AIRCRAFT_WORDS],
+        };
+        self.told = false;
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+    }
+
+    /// Sends an instant's words: once a frame.
+    pub fn frame(&mut self, inputs: &sound::Inputs, paused: bool) {
+        if !self.enabled {
+            return;
+        }
+        let Some(sound) = Reflect::get(&self.window, &JsValue::from_str("flightsimSound")).ok().filter(|s| s.is_object()) else {
+            return;
+        };
+        if !self.told {
+            call(&sound, "configure", &JsValue::TRUE);
+            call(&sound, "aircraft", &Float64Array::from(&self.aircraft[..]).into());
+            self.told = true;
+        }
+        let volume = if self.muted || paused { 0.0 } else { self.volume };
+        call(&sound, "inputs", &Float64Array::from(&inputs.words(volume)[..]).into());
+    }
+}
+
+fn call(on: &JsValue, method: &str, argument: &JsValue) {
+    if let Some(f) = Reflect::get(on, &JsValue::from_str(method)).ok().and_then(|f| f.dyn_into::<Function>().ok()) {
+        let _ = f.call1(on, argument);
+    }
+}

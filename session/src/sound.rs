@@ -1,0 +1,113 @@
+//! What the `sound` crate needs of a flight: the aircraft's sound from its
+//! flight model and its `[sound]` table (flight.toml, carried into
+//! flight.json), and an instant's inputs from the state and where the
+//! listener is.
+
+use glam::DVec3;
+use serde::Deserialize;
+use sim::{Aircraft, Earth, State};
+
+/// The `[sound]` table of an aircraft's flight.toml: what its sound needs
+/// that the flight model has no use for.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct Table {
+    /// The propeller blades' thickness over chord at the root station and
+    /// at the tip, straight between.
+    pub thickness: [f64; 2],
+    /// The canopy's mass per unit area, kg/m^2.
+    pub canopy_density: f64,
+    /// How far the boundary layer runs from the nose to the canopy, m.
+    pub canopy_run: f64,
+    /// The canopy's area, m^2.
+    pub canopy_area: f64,
+    /// A turbine's gas generator, if the engine is one.
+    #[serde(default)]
+    pub compressor: Option<CompressorTable>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct CompressorTable {
+    /// Blades of the first rotor.
+    pub blades: u32,
+    /// Speed at 100 %, rev/min.
+    pub rpm: f64,
+    /// Speed at ground idle (the engine's `ground_idle_power`, else its
+    /// `idle_power`), as a fraction of 100 %.
+    pub idle_speed: f64,
+    /// The whine at 1 m and 100 %, Pa rms.
+    pub level: f64,
+}
+
+/// The `[sound]` table of a flight model file, if it has one.
+pub fn table(flight_json: &str) -> Result<Option<Table>, String> {
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default)]
+        sound: Option<Table>,
+    }
+    serde_json::from_str::<File>(flight_json).map(|f| f.sound).map_err(|e| e.to_string())
+}
+
+/// The aircraft's sound: its propeller's blades as the flight model has
+/// them, its wing, and the table's.
+pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
+    let p = &ac.description.propeller;
+    let radius = p.radius;
+    let stations = &p.stations;
+    let n = stations.len().min(sound::model::STATIONS);
+    // Evenly through the flight model's stations when it has more.
+    let picked: Vec<_> = (0..n).map(|i| &stations[i * (stations.len() - 1) / (n - 1).max(1)]).collect();
+    let (z0, z1) = (picked[0].radius / radius, picked[n - 1].radius / radius);
+    let mut out = [sound::Station::default(); sound::model::STATIONS];
+    for (o, s) in out.iter_mut().zip(&picked) {
+        let z = s.radius / radius;
+        let t = if z1 > z0 { (z - z0) / (z1 - z0) } else { 0.0 };
+        *o = sound::Station {
+            z,
+            chord: s.chord * p.chord_scale,
+            thickness: table.thickness[0] + t * (table.thickness[1] - table.thickness[0]),
+        };
+    }
+    let compressor = table.compressor.map(|c| {
+        let rated = ac.engine.rated_power();
+        let idle = match &ac.engine {
+            sim::propulsion::Engine::Turboprop(t) => t.ground_idle_power.unwrap_or(t.idle_power),
+            sim::propulsion::Engine::Piston(_) => 0.0,
+        };
+        sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level }
+    });
+    // The wing's noise from the centre of gravity, relative to the hub.
+    let wing = -ac.rotor.hub;
+    sound::Aircraft {
+        propeller: (n > 0).then_some(sound::Propeller {
+            blades: p.blades,
+            radius,
+            stations: out,
+            count: n,
+        }),
+        compressor,
+        airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
+        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area },
+    }
+}
+
+/// An instant's inputs for a listener at `listener` (ECEF, m) who rides
+/// with the aircraft, inside it or not.
+pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: bool) -> sound::Inputs {
+    let h = sim::heard(ac, earth, s);
+    let body = s.att.conjugate() * (listener - s.pos) - ac.rotor.hub;
+    sound::Inputs {
+        shaft_speed: h.shaft_speed,
+        thrust: h.thrust,
+        torque: h.torque,
+        core: h.core,
+        velocity: h.velocity.to_array(),
+        axis: ac.rotor.axis.to_array(),
+        density: h.air.density,
+        speed_of_sound: h.air.speed_of_sound,
+        viscosity: h.air.viscosity,
+        listener: body.to_array(),
+        listener_velocity: [0.0; 3],
+        inside,
+    }
+}

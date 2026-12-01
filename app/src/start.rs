@@ -72,6 +72,8 @@
 //! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), its inversion and thickness, m, as `427,300`, or `none` | none |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
+//! | `sound` | `off`: no sound, and no audio is asked of the browser (README, "Sound") | on, from the first key or click |
+//! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
 //!
 //! Once the picture is complete the page says so, and what drawing it
@@ -173,6 +175,9 @@ pub struct Start {
     pub airport: Option<String>,
     /// The end of the runway to start from.
     pub runway: Option<String>,
+    /// The engine's sound, and its level (README, "Sound").
+    pub sound: bool,
+    pub volume: f64,
 }
 
 impl Default for Start {
@@ -218,6 +223,8 @@ impl Default for Start {
             lights: crate::flight::Switches::default(),
             airport: None,
             runway: None,
+            sound: true,
+            volume: 1.0,
         }
     }
 }
@@ -500,6 +507,16 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "pad" => start.pad = true,
+            "sound" if value == "off" => start.sound = false,
+            "sound" if value == "on" || value.is_empty() => start.sound = true,
+            "sound" => return Err(format!("sound={value}: off or on")),
+            "volume" => {
+                start.volume = value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| (0.0..=4.0).contains(v))
+                    .ok_or_else(|| format!("volume={value}: a level from 0 to 4, 1 as it is made"))?
+            }
             "telemetry" => start.telemetry = true,
             "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
             "break-shader" => start.break_shader = Some(value.into()),

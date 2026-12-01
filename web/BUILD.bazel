@@ -192,6 +192,11 @@ filegroup(
         ":roads_index",
         ":terrain_index",
         "//app",
+        # The engine's sound: web/sound.js and its worklet, and the
+        # synthesiser's wasm.
+        "sound.js",
+        "sound-worklet.js",
+        "//sound:wasm",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
@@ -227,6 +232,9 @@ filegroup(
         "bench.html",
         ":index",
         "//app",
+        "sound.js",
+        "sound-worklet.js",
+        "//sound:wasm",
         # The aircraft, and the list of them the page reads.
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp",

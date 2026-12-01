@@ -137,3 +137,39 @@ pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powe
         thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust + ac.engine.jet_thrust(&drive),
     }
 }
+
+/// What the aircraft's sound is made from: the propeller's speed and
+/// loads, the gas generator, and the air it flies through.
+#[derive(Clone, Copy, Debug)]
+pub struct Heard {
+    /// The propeller's speed, rad/s.
+    pub shaft_speed: f64,
+    /// The propeller's own thrust along its shaft, N, and the torque the
+    /// air puts on it, N m: what it does to the air.
+    pub thrust: f64,
+    pub torque: f64,
+    /// A turboprop's gas generator power over its rated power; 0 for a
+    /// piston engine.
+    pub core: f64,
+    /// The aircraft's velocity through the air, body axes, m/s.
+    pub velocity: glam::DVec3,
+    pub air: crate::atmosphere::Air,
+}
+
+pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
+    let air = air_at(earth, s, &local(s.pos));
+    let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
+    let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch);
+    let core = match &ac.engine {
+        crate::propulsion::Engine::Turboprop(t) => s.core / t.rated_power,
+        crate::propulsion::Engine::Piston(_) => 0.0,
+    };
+    Heard {
+        shaft_speed: s.engine_speed,
+        thrust: loads.thrust,
+        torque: loads.torque,
+        core,
+        velocity: air.v_body,
+        air: air.air,
+    }
+}

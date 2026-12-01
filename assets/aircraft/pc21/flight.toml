@@ -469,3 +469,21 @@ checks = [
   { check = "landing over 50 ft, sea level [m]", handbook = 1031.0, simulated = 982.5, tolerance = 154.7 },
   { check = "landing ground roll, sea level [m]", handbook = 600.0, simulated = 533.6, tolerance = 120.0 },
 ]
+
+# ---------------------------------------------------------------------------
+# Sound (sound/src/model.rs, session/src/sound.rs). What the engine's and
+# the airframe's sound needs that the flight model has no use for.
+[sound]
+thickness = [0.16, 0.05]        # the blades' thickness over chord at the root station and the tip; estimated for composite blades
+canopy_density = 12.0           # kg/m^2: about 10 mm of acrylic; estimated
+canopy_run = 3.0                # m from the spinner to the windscreen; estimated from the drawing
+canopy_area = 3.5               # m^2: the tandem canopy, about 3.9 m long and 0.9 m across; estimated from the drawing
+
+# The PT6A-68B's gas generator: four axial stages and a centrifugal one,
+# 100 % at 37,468 rev/min (EASA TCDS IM.E.038). The first rotor's blade
+# count is not published, nor the whine's level.
+[sound.compressor]
+blades = 24                     # estimated
+rpm = 37468.0
+idle_speed = 0.55               # at ground idle; estimated (a PT6's ground idle is near 52 to 60 % Ng)
+level = 3.5                     # Pa rms at 1 m at 100 %, about 105 dB; estimated

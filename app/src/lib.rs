@@ -2,6 +2,7 @@
 //! HUD together around one piece of state.
 
 mod assets;
+mod audio;
 mod beacon;
 mod loading;
 mod gamepad;
@@ -131,6 +132,8 @@ struct App {
     setup_note: &'static str,
     /// Show every gamepad as the browser reports it.
     pad_readout: bool,
+    /// The engine's sound: `audio`.
+    audio: audio::Audio,
     /// The controls as last written to the page: see `frame`.
     controls_shown: Option<sim::Controls>,
     renderer: Renderer,
@@ -621,7 +624,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("input");
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
-    let (flight, view, telemetry, load_factor, waiting, datum_height) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let (flight, view, telemetry, load_factor, waiting, datum_height, heard) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -654,8 +657,11 @@ fn frame(app: &mut App, now: f64) -> bool {
         let datum_height = datum.height - (earth.ground)(datum.lat, datum.lon);
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height)
+        // What the engine sounds like where the camera is.
+        let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard)
     });
+    app.audio.frame(&heard, flight.paused);
     // A step is taken, and counted, in a frame the flight could move
     // in; while it waits for the ground under it the step waits too,
     // so that none is lost. A step asked for behind an open menu is
@@ -1748,6 +1754,7 @@ fn obey(app: &mut App, command: Command) {
         // Nothing else while a menu is open.
         _ if app.menu.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
+        Command::ToggleSound => return app.audio.toggle_mute(),
         _ => {}
     }
     let cache = app.terrain.borrow();
@@ -2101,6 +2108,7 @@ async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
     let aircraft = Aircraft::from_json(&text).map_err(|e| error(format!("{flight_path}: {e}")))?;
     let app = &mut *shared.borrow_mut();
     app.renderer.set_model(&model).map_err(error)?;
+    app.audio.set_aircraft(&aircraft, &text);
     app.visual = Visual::new(model, &aircraft);
     app.base = aircraft.clone();
     app.aircraft = aircraft;
@@ -2234,6 +2242,7 @@ async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
     let loaded = app.flight.loads.and_then(|loads| aircraft.load(&loads));
     app.flight.loads = app.flight.loads.filter(|_| loaded.is_some());
     let flying = loaded.unwrap_or_else(|| aircraft.clone());
+    app.audio.set_aircraft(&aircraft, &text);
     app.visual = Visual::new(app.visual.model.clone(), &flying);
     app.base = aircraft;
     app.aircraft = flying;
@@ -2384,6 +2393,8 @@ async fn run() -> Result<(), JsValue> {
     .await?;
     mark(&window, "assets");
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
+    let mut audio = audio::Audio::new(&window, start.sound, start.volume);
+    audio.set_aircraft(&base, &text);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
     let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
@@ -2545,6 +2556,7 @@ async fn run() -> Result<(), JsValue> {
         setup: None,
         setup_note: "",
         pad_readout: start.pad,
+        audio,
         controls_shown: None,
         renderer,
         hud: Hud::new(document),

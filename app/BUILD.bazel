@@ -93,6 +93,7 @@ rust_shared_library(
         "//session",
         "//sim",
         "//sky",
+        "//sound",
         "//terrain",
         "@crates//:console_error_panic_hook",
         "@crates//:glam",
@@ -258,6 +259,27 @@ rust_binary(
         ("day", "//server:packed", None),
     ]
 ]
+
+# The engine's sound in the page: the audio graph made at the first key,
+# its worklet fed the engine's state, the J key, and the page's worklet
+# rendering offline at the levels of the `sound` crate's model.
+browser_test(
+    name = "sound_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/sound.rs",
+    ],
+    crate_root = "tests/sound.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//sound",
+        "@crates//:serde_json",
+    ],
+)
 
 # Flies the page in the pinned headless Chrome with a made-up gamepad.
 browser_test(

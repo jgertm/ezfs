@@ -65,6 +65,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | weather and time of day | O | |
 | choose the aircraft | L | |
 | choose the airport | I | |
+| sound off, on | J | |
 | show, hide the keys | ? | right face button |
 | set up a gamepad | M | |
 
@@ -3079,6 +3080,28 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
+- **Sound** (Sound). The propeller's tones are its steady loading and
+  thickness alone: the unsteady loading of inflow at an angle to the
+  shaft (angle of attack, sideslip, the PC-21's canted engine), of the
+  wing's upwash and of the slipstream striking the windscreen is left
+  out. Steady loading radiates little along the axis, so behind the
+  propeller, where both cameras are, the model's tones are weak and
+  the broadband dominates; real turboprops are more tonal there.
+  Hanson's formula for a fixed distortion (RP-1258 eq. 26) is the
+  next step. Also left out: the formulas' near field (they hold to
+  about a diameter, and the cockpit is about 1.5 diameters from the
+  disc), noise carried by the structure into the cockpit, a helmet's
+  attenuation, the canopy's stiffness below its first resonance (the
+  mass law is taken down to 0 dB), the boundary layer's own transmission
+  physics beyond its correlation area, the exhaust's jet noise, a
+  piston engine's firing (the 172S has its propeller's sound and the
+  wind's, no engine of its own), atmospheric absorption (under a
+  decibel over the cameras' distances; to add for a flyby) and the
+  ground's reflection. The gas generator's speed is derived from its
+  power by an estimated law, its compressor's blade count and its
+  whine's level are estimates, and so are the blades' thickness and
+  the canopy's mass, area and run. Vortex noise is Schlegel's for
+  helicopter rotors, good to about 10 dB.
 - With four samples a pixel (`samples=4`) a light's quad is hidden by
   the scene's depth pixel by pixel, sample by sample, and the ground
   beside a light, nearer than it, cuts its veil: on kpao-final-night's
@@ -4293,6 +4316,135 @@ percent of real time, and allocates nothing.
 Not there yet: the model has no cabin interior, so the cockpit view shows
 only what is outside the fuselage; the glazing is opaque; the propeller is
 drawn as blades at every speed, not as a disc.
+
+## Sound
+
+The aircraft is heard: its engine, its propeller and the wind,
+synthesised in the page from the simulation's state, with no recorded
+samples. What is heard is worked out by published models of each source
+as a sound pressure at the listener, in pascals, so that sources (and,
+one day, aircraft) add as pressures do; only at the output is pressure
+turned into samples, with a stated full scale and a limiter.
+
+**What is heard** (`sound/src/model.rs`, which cites each):
+
+- **The propeller's tones**, at the blade-passing frequency (blades
+  times revolutions a second: the PC-21's five blades at 1,995 rev/min
+  make 166 Hz) and its first 16 harmonics. Hanson's frequency-domain
+  far-field formulas as Magliozzi, Hanson and Amiet give them (NASA
+  RP-1258 vol. 1, 1991, ch. 1): thickness noise integrated along the
+  blade (eq. 8, a parabolic section), loading noise from the thrust and
+  torque at the effective radius 0.8 (eq. 20), both with flight Mach
+  number, the retarded angle (eq. 12) and the chordwise source
+  transforms. At rest it is Gutin's formula, which a test holds it to.
+  The tones rise steeply with tip Mach number and with power, the higher
+  harmonics more steeply; they are loudest a little behind the
+  propeller's plane and weak along its axis.
+- **The propeller's broadband (vortex) noise**: Schlegel, King and
+  Mull's formula (JPL TR 32-1462, 1970, eq. 3), as V^6 of the blade
+  speed at 0.7 radius and the blades' lift coefficient, peaking at a
+  Strouhal number of 0.28 on the blades' projected thickness.
+- **The wind outside**: Fink's clean-wing trailing-edge noise (FAA-RD-
+  77-29, as NASA/CR-2004-213014 gives it), as M^5 and the wing's
+  boundary layer, with its lift-dipole directivity and Doppler-shifted
+  peak.
+- **The wind in the cockpit**: the turbulent boundary layer's pressure
+  on the canopy, 0.006 of the dynamic pressure (Lowson, Wyle, 1965),
+  correlated over patches the boundary layer's thickness across, so
+  that the canopy feels their net force.
+- **The gas generator's whine**: the first compressor rotor's
+  blade-passing tone, at its blades times the gas generator's speed.
+  The engine model has no gas generator speed: the sound takes it from
+  the gas generator's power (`State::core`) by a power law through 100 %
+  at the rated power and an idle point (`sound::Compressor::speed`, an
+  estimate); 100 % is the PT6A-68's 37,468 rev/min (EASA TCDS IM.E.038).
+- **Inside**: everything heard through the canopy by the field-incidence
+  mass law, TL = 20 log(m f) - 47 dB (Beranek and Vér), which is a
+  first-order low-pass at 10^(47/20) / m: 19 Hz for the PC-21's
+  12 kg/m^2 of acrylic.
+- **Where the listener is**: the camera's place relative to the
+  propeller's hub, in body axes, sets each source's distance and angle;
+  the frequencies heard carry the Doppler factor of the listener's and
+  the aircraft's motion through the air (1 for both cameras, which ride
+  with the aircraft).
+
+**Parameters.** From the flight model: the propeller's blades, radius
+and stations (their chords as flown), its speed (`State::engine_speed`),
+thrust and torque (`sim::heard`), the gas generator's power, the
+velocity through the air and the air's density, speed of sound and
+viscosity, which make every Mach number right at altitude. What the
+flight model has no use for is a `[sound]` table in the aircraft's
+flight.toml, carried into flight.json: the blades' thickness at root
+and tip, the canopy's surface density, area and run from the nose, and
+for a turbine its compressor's first-rotor blades, 100 % speed, idle
+speed and whine level. Each value says whether it is published or
+estimated.
+
+**Structure.** `sound` knows no browser. `voices(aircraft, inputs)`
+returns what is heard at an instant: the tones' amplitudes and phases
+in pascals, the broadband bands' corners and rms pressures, the
+canopy's corner. `Synth::render(voices, out)` makes samples of it,
+following every frequency and amplitude over 20 ms so that a change of
+state never clicks; it carries only the tones' phases and the filters'
+states. `Volume` high-passes the output at 20 Hz, maps 89 Pa
+(`FULL_SCALE`, 133 dB re 20 uPa) to a sample of 1 at volume 1, and limits
+with a soft knee above 0.7, so that idle and take-off differ by the
+tens of decibels they do and nothing clips. `session::sound` makes the
+crate's inputs from a flight and a listener.
+
+**In the page.** The same crate is built a second time as a small wasm
+module of its own (`//sound:wasm`, exported functions over numbers in
+its memory, no JavaScript glue: `sound/src/web.rs`), which an
+AudioWorklet runs on the audio thread (web/sound-worklet.js). The app
+sends it the aircraft's 42 numbers when the aircraft changes and an
+instant's 21 each frame (`app/src/audio.rs`, through web/sound.js); the
+worklet works out the voices when new numbers arrive and renders each
+block of 128 samples. A browser lets a page make sound only after a
+gesture: the audio graph is made at the first key or click, without a
+prompt of its own. Settings: `sound=off` (nothing asked of audio),
+`volume=` from 0 to 4 (1 as made); J mutes and unmutes; a pause
+silences it. Nothing waits for audio: where there is none, or it is
+refused (no AudioWorklet, a failure), the page flies as before and
+web/sound.js's `state()` says why. Chrome, Firefox (76 on) and Safari
+(14.1 on) have AudioWorklet; headless Chrome runs it without a device.
+
+**Cost.** The synthesiser takes 20 ms of the audio thread a second of
+audio in Chrome's wasm on the GPU worker, the voices worked out 60
+times a second included (`//app:sound_test` prints it); the main
+thread's part is the propeller's loads and one message a frame. The
+module is 50 kB, 22 kB compressed, and the two scripts 5 kB.
+
+**Testing.** `//sound:synth_test` renders the synthesiser for stated
+conditions and analyses it with a Fourier transform: the tones at the
+blade-passing harmonics and moving with the propeller's speed, at the
+model's levels; the loading tones equal to Gutin's formula at rest; the
+tones rising with tip speed and power; the whine where the gas
+generator's speed puts it; each broadband band at the model's rms and
+rising with airspeed by its law; no sample-to-sample jump at a step in
+every parameter larger than the steady sound's own; bounded output;
+the same samples for the same voices. Against a published level: the
+PC-12/47E, a PT6A single with a five-bladed Hartzell, is certificated
+to ICAO Annex 16 Chapter 10 at 77.0 dB(A) on take-off (EASA TCDSN
+EASA.A.089); flown over the microphone by this model at its take-off
+power and an estimated height and thrust, it gives 74.5 dB(A).
+`//app:sound_test` starts the page, presses a key, and checks that the
+audio graph runs and its worklet receives the engine's state, that J
+mutes it, and that the page's own worklet and wasm, rendering offline,
+put the blade-passing tone where and as loud as the model says.
+
+**Listening.** `bazelisk run -c opt //sound:listen -- --out <dir>`
+flies the PC-21 through a start and idle, a run-up to take-off power, a
+climb, a cruise and a descent at idle, 15 s each, and writes what the
+cockpit and the chase camera hear as WAV files with their spectrograms
+as PNGs (20 Hz to 20 kHz upwards on a log scale, lines at 100 Hz,
+1 kHz and 10 kHz; 0 to 110 dB black to white).
+
+**Another aircraft** is a `[sound]` table in its flight.toml: a
+propeller-driven one has its tones, broadband and wind from its flight
+model already; a turbine adds `[sound.compressor]`. A source the crate
+has no model of yet (a piston engine's exhaust, a jet's fan and jet
+noise) is a new term in `voices`, with its parameters in the table, not
+code for one aircraft.
 
 ## What is drawn
 
@@ -7339,7 +7491,8 @@ advice.
 | `render/` | wgpu renderer and WGSL shaders |
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
 | `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
-| `app/` | Browser entry point: reads keys and gamepads, HUD, menus, hot reload |
+| `sound/` | An aircraft's sound from its state: the model of what is heard at a listener, the synthesiser, the wasm module the page's AudioWorklet runs, and `listen`, which writes WAVs of the PC-21 |
+| `app/` | Browser entry point: reads keys and gamepads, HUD, menus, sound, hot reload |
 | `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
 | `server/` | Dev server: the site, hot reload, the benchmarks and the telemetry posted to it; for the tests, the terrain from tars |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
@@ -7503,6 +7656,10 @@ the period. Where within a pixel the clouds' ray goes on a turn
 places (R2), the same on every run. The waves on water are the first user (stream
 `WAVE_PHASE`, `render/src/waves.rs`); the weathering of landmarks'
 materials the second (`WEATHERING`, `render/shaders/materials.wgsl`).
+The engine's sound draws its white noise from `ENGINE_SOUND`, a value a
+sample: the hash of the band's key and the sample's number on the
+synthesiser's own clock, not a place and a time of the world, since no
+one else hears it (Sound).
 
 **The same world means the same content, not the same pixels.** Lattice
 values are bit for bit the same everywhere. What is interpolated

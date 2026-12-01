@@ -253,6 +253,12 @@
     return response;
   }
 
+  // The engine's sound (web/sound.js), which the app feeds once it runs.
+  // Loaded beside the app and never waited for: a page without it flies.
+  import(`/web/sound.js?build=${build}`)
+    .then(({ Sound }) => { window.flightsimSound = new Sound(build); })
+    .catch(() => {});
+
   // The app clears the body's loading class once it is ready to draw.
   async function start() {
     // `?opt` loads the page built with -c opt, where the server has it

@@ -30,6 +30,7 @@ serde_json = { workspace = true }
 session = { path = "../session" }
 sim = { path = "../sim" }
 sky = { path = "../sky" }
+sound = { path = "../sound" }
 terrain = { path = "../terrain" }
 toml = { workspace = true }
 wasm-bindgen = { workspace = true }

@@ -10,6 +10,7 @@ rust_library(
     deps = [
         "//input",
         "//sim",
+        "//sound",
         "@crates//:glam",
         "@crates//:serde",
         "@crates//:serde_json",

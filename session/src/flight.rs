@@ -179,7 +179,7 @@ pub fn apply(
             ..*flight
         },
         // The help panel, the menus and the gamepad setup belong to the page.
-        Command::ToggleHelp | Command::SetUpPad | Command::Menu(_) => *flight,
+        Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) => *flight,
         Command::FlapsDown => with_flap_lever(flight, 1.0),
         Command::FlapsUp => with_flap_lever(flight, -1.0),
         Command::ToggleFuel => Flight {

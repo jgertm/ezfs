@@ -40,6 +40,8 @@ pub enum Command {
     /// for an aircraft that has them.
     ToggleGear,
     ToggleAirbrake,
+    /// Mutes the engine's sound, or brings it back: the page's affair.
+    ToggleSound,
     /// The switches of the aircraft's own lights: position and
     /// anticollision lights, and landing and taxi lights.
     ToggleExteriorLights,
@@ -341,6 +343,14 @@ pub const BINDINGS: &[Binding] = &[
         keys_label: "?",
         pad: Some(PadInput::Button(1)),
         pad_label: "right button",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleSound),
+        what: "sound off, on",
+        keys: keys(&["KeyJ"], &[]),
+        keys_label: "J",
+        pad: None,
+        pad_label: "",
     },
     Binding {
         action: Action::Do(Command::SetUpPad),

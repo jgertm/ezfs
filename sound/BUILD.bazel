@@ -1,0 +1,93 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
+load(":defs.bzl", "wasm_module")
+
+# An aircraft's sound from its state: the model of what is heard and the
+# synthesiser. No browser: README, "Sound".
+rust_library(
+    name = "sound",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//noise"],
+)
+
+rust_test(
+    name = "sound_test",
+    size = "small",
+    crate = ":sound",
+    edition = "2024",
+)
+
+# The synthesiser rendered for stated conditions and analysed: the
+# tones where the propeller's and the gas generator's speeds put them,
+# levels as the models say, no clicks, the same samples for the same
+# voices; and the PC-21's levels against published ones.
+rust_test(
+    name = "synth_test",
+    size = "small",
+    srcs = ["tests/synth.rs"],
+    data = ["//assets/aircraft/pc21:flight"],
+    edition = "2024",
+    env = {"PC21": "$(rootpath //assets/aircraft/pc21:flight)"},
+    deps = [
+        ":sound",
+        "//session",
+        "//sim",
+    ],
+)
+
+# The module the page's AudioWorklet runs (web/sound.js): src/web.rs's
+# exports, nothing imported.
+rust_shared_library(
+    name = "sound_wasm",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "sound",
+    edition = "2024",
+    # Small and fast whatever the build's mode: it runs on the audio
+    # thread, and is fetched with the page. No debug information and no
+    # symbols but its exports.
+    rustc_flags = [
+        "-Copt-level=3",
+        "-Cdebuginfo=0",
+        "-Cstrip=symbols",
+        "-Ccodegen-units=1",
+    ],
+    target_compatible_with = ["@platforms//cpu:wasm32"],
+    deps = ["//noise"],
+)
+
+wasm_module(
+    name = "wasm",
+    out = "sound.wasm",
+    library = ":sound_wasm",
+    visibility = ["//visibility:public"],
+)
+
+# WAV files and their spectrograms of the PC-21 flown through a scripted
+# sequence, heard from the cockpit and from the chase camera: for
+# listening and looking at. `bazelisk run //sound:listen -- --out <dir>`.
+rust_binary(
+    name = "listen",
+    srcs = ["tools/listen.rs"],
+    data = [
+        "//assets/aircraft/pc21",
+        "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    env = {
+        "PC21": "$(rootpath //assets/aircraft/pc21:flight)",
+        "PC21_MODEL": "$(rootpath //assets/aircraft/pc21)",
+    },
+    tags = ["manual"],
+    deps = [
+        ":sound",
+        "//flightlab",
+        "//laps",
+        "//model",
+        "//session",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:png",
+    ],
+)

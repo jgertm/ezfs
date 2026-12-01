@@ -80,6 +80,11 @@ streams! {
     /// Which of the plausible materials a building's walls and roof are
     /// (`building::look`).
     BUILDING_MATERIALS = 10, version 1;
+    /// The broadband parts of an engine's and an airframe's sound: white
+    /// noise, a value a sample, keyed by the source and the sample's
+    /// number on the synthesiser's clock (`sound::synth`). Not a place in
+    /// the world: no one else hears it.
+    ENGINE_SOUND = 11, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

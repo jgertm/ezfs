@@ -21,4 +21,4 @@ pub use ::geodesy;
 pub use earth::{Earth, Surface};
 pub use geodesy::Geodetic;
 pub use state::{Controls, State};
-pub use telemetry::{Powerplant, Telemetry, powerplant, telemetry};
+pub use telemetry::{Heard, Powerplant, Telemetry, heard, powerplant, telemetry};

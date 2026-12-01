@@ -1,0 +1,14 @@
+[package]
+name = "sound"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+noise = { path = "../noise" }
+
+[dev-dependencies]
+clap = { workspace = true }
+png = { workspace = true }
+session = { path = "../session" }
+sim = { path = "../sim" }
+flightlab = { path = "../flightlab" }
