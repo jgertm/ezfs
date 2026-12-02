@@ -8,7 +8,7 @@ const CYAN: Color = [0.24, 0.68, 0.62, 1.];
 const INK: Color = [0.82, 0.85, 0.78, 1.];
 
 fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
-    let major = if label == "FT" { 4 } else { 5 };
+    let major = 10;
     let divisor = if label == "FT" { 100. } else { 1. };
     for n in 0..=20 {
         let a = -140. + n as f32 * 14.;
@@ -23,12 +23,12 @@ fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
             WHITE,
         );
         if n % major == 0 {
-            let [tx, ty] = polar(x, y, 16., a);
+            let [tx, ty] = polar(x, y, 19., a);
             Face::Display.centered(
                 f,
                 tx,
-                ty - 3.,
-                6.,
+                ty - 4.,
+                8.,
                 &format!("{:.0}", maximum * n as f32 / (20. * divisor)),
                 INK,
             );
@@ -44,12 +44,12 @@ fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
         1.2,
         WHITE,
     );
-    f.rect(x - 18., y - 6., 36., 13., FACE);
+    f.rect(x - 20., y - 7., 40., 16., FACE);
     for sign in [-1., 1.] {
         f.line([x + sign * 18., y - 6.], [x + sign * 18., y + 7.], 0.7, INK);
     }
-    Face::Display.centered(f, x, y - 3.5, 7.5, &format!("{value:.0}"), WHITE);
-    Face::Display.centered(f, x, y + 12., 6., label, CYAN);
+    Face::Display.centered(f, x, y - 5., 10., &format!("{value:.0}"), WHITE);
+    Face::Display.centered(f, x, y + 30., 8., label, CYAN);
 }
 
 fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
@@ -164,9 +164,9 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
             for sign in [-1., 1.] {
                 Face::Display.centered(
                     f,
-                    113. + c * sign * 22. + s * h,
-                    77. - s * sign * 22. + c * h,
-                    6.,
+                    113. + c * sign * 29. + s * h,
+                    77. - s * sign * 29. + c * h,
+                    8.,
                     &format!("{:.0}", deg.abs()),
                     WHITE,
                 );
@@ -177,11 +177,11 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
     // Altimeter pointer repeats each thousand feet; the window remains MSL feet.
     let feet = (t.altitude * 3.28084) as f32;
     scale(f, 189., 76., feet.rem_euclid(1000.), 1000., "FT");
-    f.rect(169., 71., 40., 12., FACE);
-    Face::Display.centered(f, 189., 73., 7.5, &format!("{feet:.0}"), WHITE);
+    f.rect(168., 69., 42., 16., FACE);
+    Face::Display.centered(f, 189., 71., 10., &format!("{feet:.0}"), WHITE);
     let climb = (t.vertical_speed * 196.8504) as f32;
-    Face::Display.centered(f, 184., 139., 6., "VS FPM", CYAN);
-    Face::Display.centered(f, 184., 151., 7., &format!("{climb:+.0}"), WHITE);
+    Face::Display.centered(f, 184., 139., 8., "VS FPM", CYAN);
+    Face::Display.centered(f, 184., 152., 10., &format!("{climb:+.0}"), WHITE);
     f.line(
         [213., 80.],
         [213., 80. - (climb * 0.026).clamp(-55., 55.)],
@@ -189,13 +189,13 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
         [0.95, 0.25, 0.82, 1.],
     );
     let heading = t.heading.to_degrees() as f32;
-    Face::Display.centered(f, 113., 146., 6., "HDG T", CYAN);
-    f.rect(98., 157., 30., 12., [0.12, 0.14, 0.14, 1.]);
+    Face::Display.centered(f, 113., 145., 8., "HDG T", CYAN);
+    f.rect(94., 156., 38., 16., [0.12, 0.14, 0.14, 1.]);
     Face::Display.centered(
         f,
         113.,
-        159.,
-        8.,
+        158.,
+        11.,
         &format!("{:03}", heading.round() as i32 % 360),
         WHITE,
     );
@@ -204,7 +204,7 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
         radial(
             f,
             113.,
-            222.,
+            226.,
             a,
             if deg % 10 == 0 { 49. } else { 53. },
             56.,
@@ -212,7 +212,7 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
             WHITE,
         );
         if deg % 30 == 0 {
-            let [x, y] = polar(113., 222., 42., a);
+            let [x, y] = polar(113., 226., 42., a);
             let label = match deg {
                 0 => "N".into(),
                 90 => "E".into(),
@@ -220,14 +220,14 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
                 270 => "W".into(),
                 _ => format!("{}", deg / 10),
             };
-            Face::Display.centered(f, x, y - 3.5, 7., &label, WHITE);
+            Face::Display.centered(f, x, y - 4.5, 9., &label, WHITE);
         }
     }
-    radial(f, 113., 222., 0., 57., 62., 1.5, GOLD);
-    f.line([113., 208.], [113., 239.], 1.5, INK);
-    f.line([99., 224.], [127., 224.], 1.5, INK);
-    f.line([108., 235.], [118., 235.], 1.5, INK);
+    radial(f, 113., 226., 0., 57., 62., 1.5, GOLD);
+    f.line([113., 212.], [113., 243.], 1.5, INK);
+    f.line([99., 228.], [127., 228.], 1.5, INK);
+    f.line([108., 239.], [118., 239.], 1.5, INK);
     for a in (0..360).step_by(10) {
-        radial(f, 113., 222., a as f32, 29., 29.7, 0.65, INK);
+        radial(f, 113., 226., a as f32, 29., 29.7, 0.65, INK);
     }
 }
