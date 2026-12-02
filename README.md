@@ -2052,6 +2052,22 @@ noise. Not the Mac's: the 3060 rejects hidden fragments early by
 depth, where the M1 sorts them in its tiles, and its frame is 11 to 17
 ms to the Mac's 17 to 69.
 
+Again on main at 63c9f445, a frame's GPU ms (the plain run first and
+last, within 0.05 of each other):
+
+| scene | plain | `edges=mask` | `roads=skipempty` | `onesample:8` | `onesample:4` | `depthfirst` | `spot=once` |
+|---|---|---|---|---|---|---|---|
+| san-jose-diridon | 15.76 | 15.70 | 16.13 | 15.51 | 15.23 | 15.96 | 15.71 |
+| fourth-and-king | 17.05 | 16.92 | 17.39 | 16.83 | 16.47 | 17.37 | 17.07 |
+| user-3 | 14.19 | 13.81 | 14.46 | 13.94 | 13.73 | 14.38 | 14.15 |
+| user-4 | 14.42 | 13.93 | 14.60 | 14.31 | 14.20 | 14.59 | 14.41 |
+| downtown-san-francisco-night | 14.66 | 14.59 | 14.67 | 14.38 | 14.14 | 15.00 | 14.65 |
+| kpao-runway-night | 11.72 | 11.18 | 11.82 | 11.47 | 11.34 | 12.42 | 11.76 |
+
+`edges=mask`'s two passes came to 0.92 to 1.54 ms where the edges'
+alone took 0.98 to 2.11, its own 0.34 of that; `onesample:8` moved
+0.4 to 1.3 ms from the thin pass to the solid one, and saved the rest.
+
 **The fixed passes**, those whose cost is the canvas's and not the
 scene's, each on the rented 3060 at 3024 by 1724 (2026-12-02, six
 scenes):
