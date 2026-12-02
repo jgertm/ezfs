@@ -65,3 +65,19 @@ System Settings, Privacy & Security. Double-clicking the program opens a
 Terminal window that runs it.
 
 `--help` lists every switch.
+
+Incremental Steam Deck deployment
+---------------------------------
+
+From a Linux checkout with rsync and SSH access to the Deck, run:
+
+    bazelisk run //native:deploy -- deck@steamdeck
+
+Through a tunnel, use the forwarded port:
+
+    bazelisk run //native:deploy -- deck@127.0.0.1 --port 22126
+
+The default destination is ~/Games/flightsim-native. Use --directory to
+choose another directory, --jobs to change the four parallel connections,
+or --dry-run to preview changes. The target reads the unpacked native build
+and compares file contents, including files from an initial tar install.
