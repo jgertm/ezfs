@@ -4,7 +4,7 @@
 //! words where `sound_aircraft` and `sound_inputs` point, calls
 //! `sound_render` for each block and copies the samples it points to.
 
-use crate::{AIRCRAFT_WORDS, Aircraft, INPUT_WORDS, Inputs, Synth, Volume, voices};
+use crate::{AIRCRAFT_WORDS, Aircraft, INPUT_WORDS, Inputs, Synth, Volume, mixed};
 use std::cell::UnsafeCell;
 
 /// The most frames a block may have.
@@ -67,7 +67,7 @@ pub extern "C" fn sound_render(frames: u32) -> *const f32 {
         Some((aircraft, inputs, voices)) if *aircraft == s.aircraft && *inputs == s.inputs => *voices,
         _ => {
             let (inputs, _) = Inputs::from_words(&s.inputs);
-            let target = voices(&Aircraft::from_words(&s.aircraft), &inputs);
+            let target = mixed(&Aircraft::from_words(&s.aircraft), &inputs);
             s.heard = Some((s.aircraft, s.inputs, target));
             target
         }

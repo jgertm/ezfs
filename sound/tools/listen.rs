@@ -98,7 +98,7 @@ fn render(ac: &sound::Aircraft, frames: &[sound::Inputs]) -> Vec<f32> {
     let per_frame = (RATE * FRAME).round() as usize;
     let mut out = vec![0.0f32; frames.len() * per_frame];
     for (inputs, block) in frames.iter().zip(out.chunks_mut(per_frame)) {
-        let v = sound::voices(ac, inputs);
+        let v = sound::mixed(ac, inputs);
         synth.render(&v, block);
         volume.apply(block, 1.0);
     }
@@ -222,12 +222,26 @@ fn main() {
         let per_frame = (RATE * FRAME).round() as usize;
         let mut pa = vec![0.0f32; frames.len() * per_frame];
         for (inputs, block) in frames.iter().zip(pa.chunks_mut(per_frame)) {
-            synth.render(&sound::voices(&heard, inputs), block);
+            synth.render(&sound::mixed(&heard, inputs), block);
         }
         let took = started.elapsed().as_secs_f64();
         let half = frames.len() / 2;
         let bpf = frames[half..].iter().map(|i| sound::voices(&heard, i).blade_passing).sum::<f64>() / (frames.len() - half) as f64;
         let output = render(&heard, frames);
+        // Each voice's level at the segment's last frame, dB re 20 uPa.
+        let last = sound::mixed(&heard, frames.last().unwrap());
+        let db = |pa: f64| 20.0 * (pa.max(1e-12) / 20e-6).log10();
+        let tones = (last.harmonics.iter().map(|t| t.amplitude().powi(2) / 2.0).sum::<f64>()).sqrt();
+        let voices = format!(
+            "tones {:.1}, vortex {:.1} ({:.0}-{:.0} Hz), wing {:.1} ({:.0}-{:.0} Hz), wall {:.1}, core {:.1} ({:.0}-{:.0} Hz), jet {:.1} ({:.0}-{:.0} Hz), whine {:.1}",
+            db(tones),
+            db(last.bands[sound::model::VORTEX].rms), last.bands[sound::model::VORTEX].low, last.bands[sound::model::VORTEX].high,
+            db(last.bands[sound::model::WING].rms), last.bands[sound::model::WING].low, last.bands[sound::model::WING].high,
+            db(last.bands[sound::model::WALL].rms),
+            db(last.bands[sound::model::CORE].rms), last.bands[sound::model::CORE].low, last.bands[sound::model::CORE].high,
+            db(last.bands[sound::model::JET].rms), last.bands[sound::model::JET].low, last.bands[sound::model::JET].high,
+            db(last.whine / 2f64.sqrt()),
+        );
         let (wav_path, png_path) = (out.join(format!("{name}.wav")), out.join(format!("{name}.png")));
         wav(&wav_path, &output).expect("the WAV");
         spectrogram(&png_path, &pa).expect("the spectrogram");
@@ -244,7 +258,7 @@ fn main() {
             None => "with no broadband in its third octave".to_string(),
         };
         println!(
-            "{} {}  {:.1} dB, {a_level:.1} dB(A), blade passing {bpf:.0} Hz {tone}",
+            "{} {}  {:.1} dB, {a_level:.1} dB(A), blade passing {bpf:.0} Hz {tone}\n    {voices}",
             wav_path.display(),
             png_path.display(),
             20.0 * (rms / 20e-6).log10()

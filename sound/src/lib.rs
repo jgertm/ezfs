@@ -17,7 +17,7 @@ pub mod synth;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-pub use model::{Aircraft, Airframe, Cabin, Compressor, Inputs, Propeller, Station, Voices, voices};
+pub use model::{Aircraft, Airframe, Cabin, Compressor, Inputs, Propeller, Station, Voices, mixed, voices};
 pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the

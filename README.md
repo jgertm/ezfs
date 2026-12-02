@@ -4820,6 +4820,12 @@ with a soft knee above 0.7, so that idle and take-off differ by the
 tens of decibels they do and nothing clips. `session::sound` makes the
 crate's inputs from a flight and a listener.
 
+**The mix.** The page plays `mixed(aircraft, inputs)`: `voices` with
+the propeller's vortex noise and the wing's 8 dB down for a listener
+outside (`OUTSIDE_HISS`), the user's choice by ear so that the chase
+view hears the engine over the hiss. It is not a source's figure; the
+model's checks are of `voices`.
+
 **In the page.** The same crate is built a second time as a small wasm
 module of its own (`//sound:wasm`, exported functions over numbers in
 its memory, no JavaScript glue: `sound/src/web.rs`), which an
