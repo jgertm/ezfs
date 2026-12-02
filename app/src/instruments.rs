@@ -207,6 +207,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     radial(f, 60., 158., 90. + bank, -6., 6., 6., WHITE);
     Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
     Face::Dial.centered(f, 60., 138., 5., "TURN", WHITE);
+    f.rect(36., 190., 48., 8., [0.50, 0.52, 0.47, 1.]);
     f.line([36., 190.], [84., 190.], 1., WHITE);
     f.line([36., 198.], [84., 198.], 1., WHITE);
     for x in [54., 66.] {
