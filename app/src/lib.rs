@@ -30,6 +30,7 @@ mod gate;
 mod fetch;
 mod heightfield;
 mod hud;
+mod instruments;
 mod pause;
 mod bridges;
 mod buildings;
@@ -1124,8 +1125,16 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         let number = app.renderer.frame();
         app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
-        let ui = (!app.start.bare && !app.driven).then(|| {
-            let mut frame = pause::draw(app);
+        let hud_visible = !app.start.bare && !app.driven;
+        let cockpit = app.flight.camera == flight::Camera::Cockpit && !app.hide_aircraft;
+        let ui = (hud_visible || cockpit).then(|| {
+            let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
+            if cockpit && app.pause.is_none() {
+                instruments::draw(&mut frame, &app.entries[app.entry].id, &telemetry,
+                    app.flight.state.omega, view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y);
+            }
+            if !hud_visible { return frame; }
+            pause::draw(app, &mut frame);
             if app.flight.actions.open && app.pause.is_none() {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
                 let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.enabled)).collect();

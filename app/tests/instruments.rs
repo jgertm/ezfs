@@ -1,0 +1,54 @@
+//! The panel, flight hints and FPS are GPU pixels on the same canvas.
+mod page;
+use std::{io, path::Path};
+
+#[test]
+fn camera_round_trip() -> io::Result<()> {
+    let server = gallery::serve(Path::new(&std::env::var("SERVER").unwrap()), &[])?;
+    let mut chrome = browser::Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    for (aircraft, pitch) in [("c172sp", 12), ("pc21", -8)] {
+        chrome.open(&format!("http://localhost:{}/?paused&camera=cockpit&aircraft={aircraft}&agl=450&pitch={pitch}&scale=0.6&meter=off&{}", server.port, page::DAY))?;
+        chrome.wait_for(
+            "document.body?.dataset.settled === 'true'",
+            chrome.patience(),
+        )?;
+        for (n, camera) in ["cockpit", "chase", "cockpit"].into_iter().enumerate() {
+            if n != 0 {
+                page::press(&mut chrome, "KeyC")?;
+            }
+            chrome.wait_for(
+                &format!("document.getElementById('camera').textContent === '{camera}'"),
+                chrome.patience(),
+            )?;
+            page::present_ui(&mut chrome)?;
+            let picture = chrome.screenshot()?;
+            if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+                std::fs::write(
+                    Path::new(&dir).join(format!("{aircraft}-{n}-{camera}.png")),
+                    &picture,
+                )?;
+            }
+            let (width, pixels) = gallery::pixels(&picture).map_err(io::Error::other)?;
+            let count = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>, color: [u8; 3]| {
+                ys.flat_map(|y| pixels[y * width + xs.start..y * width + xs.end].iter())
+                    .filter(|p| p.iter().zip(color).all(|(&a, b)| a.abs_diff(b) <= 1))
+                    .count()
+            };
+            assert!(
+                count(1180..1280, 15..40, [232, 240, 247]) > 10,
+                "{aircraft} {camera} FPS"
+            );
+            assert_eq!(
+                count(16..200, 16..40, [148, 171, 191]) > 10,
+                camera == "chase",
+                "flight hint"
+            );
+            assert_eq!(
+                count(350..950, 490..790, [31, 107, 179]) > 250,
+                camera == "cockpit",
+                "attitude sky"
+            );
+        }
+    }
+    Ok(())
+}

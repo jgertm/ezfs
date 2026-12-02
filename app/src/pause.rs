@@ -1286,11 +1286,10 @@ fn chart(frame: &mut Frame, d: &Draft) {
         DIM,
     );
 }
-pub(crate) fn draw(app: &App) -> Frame {
+pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let size = app.renderer.size();
     let (w, h) = (size.0 as f32, size.1 as f32);
     let s = (h / 800.0).clamp(0.65, 1.5);
-    let mut frame = Frame::new(size, app.pause.is_some());
     if let Some(p) = &app.pause {
         frame.rect(0.0, 0.0, w, h, [0.015, 0.025, 0.04, 0.80]);
         frame.text(
@@ -1378,7 +1377,7 @@ pub(crate) fn draw(app: &App) -> Frame {
             }
         }
         if chart_shown {
-            chart(&mut frame, &p.draft);
+            chart(frame, &p.draft);
         }
         if r.len() > capacity {
             frame.text(
@@ -1408,15 +1407,8 @@ pub(crate) fn draw(app: &App) -> Frame {
             "Changes stay staged across screens. Resume applies them together.",
             DIM,
         );
-    } else {
+    } else if app.flight.camera == crate::flight::Camera::Chase {
         frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
-        frame.text(
-            w - 90.0 * s,
-            22.0 * s,
-            11.0 * s,
-            &format!("{} FPS", app.hud.text("fps")),
-            INK,
-        );
         // Keep the established strip order, labels, units and optional entries.
         let strip = [
             ("ias", "IAS KT"),
@@ -1497,6 +1489,15 @@ pub(crate) fn draw(app: &App) -> Frame {
             }
         }
     }
+    if app.pause.is_none() {
+        frame.text(
+            w - 90.0 * s,
+            22.0 * s,
+            11.0 * s,
+            &format!("{} FPS", app.hud.text("fps")),
+            INK,
+        );
+    }
     let notice = app
         .credits
         .sources
@@ -1505,7 +1506,6 @@ pub(crate) fn draw(app: &App) -> Frame {
         .collect::<Vec<_>>()
         .join(" / ");
     frame.text(20.0 * s, h - 14.0 * s, 8.0 * s, &notice, DIM);
-    frame
 }
 
 #[cfg(target_arch = "wasm32")]

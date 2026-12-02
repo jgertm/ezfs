@@ -5,7 +5,7 @@ use wgpu::util::DeviceExt;
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 struct Vertex {
-    position: [f32; 2],
+    position: [f32; 3],
     color: [f32; 4],
 }
 
@@ -29,6 +29,7 @@ impl Frame {
             position: [
                 2.0 * x / self.size.0 as f32 - 1.0,
                 1.0 - 2.0 * y / self.size.1 as f32,
+                1.0,
             ],
             color,
         };
@@ -40,6 +41,26 @@ impl Frame {
             point(x + w, y),
             point(x + w, y + h),
         ]);
+    }
+    /// Project a panel drawn in local pixels into the current cockpit view.
+    /// Preserve homogeneous W so the GPU clips the panel during a head turn.
+    pub fn project_panel(
+        &mut self,
+        panel: Frame,
+        origin: glam::Vec3,
+        rotation: glam::Quat,
+        metres_per_pixel: f32,
+        fov_y: f32,
+    ) {
+        let focal = 1.0 / (0.5 * fov_y).tan();
+        let aspect = self.size.0 as f32 / self.size.1 as f32;
+        let half_extent = glam::vec3(panel.size.0 as f32, panel.size.1 as f32, 0.0)
+            * (0.5 * metres_per_pixel);
+        self.vertices.extend(panel.vertices.into_iter().map(|vertex| {
+            let local = glam::Vec3::from_array(vertex.position) * half_extent;
+            let p = rotation * (origin + local);
+            Vertex { position: [p.x * focal / aspect, p.y * focal, -p.z], ..vertex }
+        }));
     }
     pub fn image(&mut self, key: u64, rect: [f32; 4]) {
         self.images.push((key, rect));
@@ -53,6 +74,7 @@ impl Frame {
             position: [
                 2.0 * x / self.size.0 as f32 - 1.0,
                 1.0 - 2.0 * y / self.size.1 as f32,
+                1.0,
             ],
             color,
         };
@@ -196,9 +218,9 @@ impl Overlay {
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x4];
+        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x4];
         let buffers = [Some(wgpu::VertexBufferLayout {
-            array_stride: 24,
+            array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &attributes,
         })];
@@ -428,6 +450,7 @@ impl Overlay {
                 position: [
                     2.0 * x / self.frame.size.0 as f32 - 1.0,
                     1.0 - 2.0 * y / self.frame.size.1 as f32,
+                    1.0,
                 ],
                 color: [u, v, 0.0, 1.0],
             };
@@ -466,7 +489,7 @@ impl Overlay {
 }
 const SHADER: &str = r#"
 struct Text { @builtin(position) position: vec4f, @location(0) color: vec4f }
-@vertex fn text_vertex(@location(0) at: vec2f, @location(1) color: vec4f) -> Text { return Text(vec4f(at,0,1),color); }
+@vertex fn text_vertex(@location(0) at: vec3f, @location(1) color: vec4f) -> Text { return Text(vec4f(at.xy,0,at.z),color); }
 @fragment fn image_pixel(in: Text) -> @location(0) vec4f { return read(vec2i(in.color.xy*vec2f(textureDimensions(scene)))); }
 @fragment fn ink(in: Text) -> @location(0) vec4f { return in.color; }
 @group(0) @binding(0) var scene: texture_2d<f32>;
