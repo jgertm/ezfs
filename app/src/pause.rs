@@ -1304,10 +1304,10 @@ pub(crate) fn draw(app: &App) -> Frame {
             56.0 * s,
             65.0 * s,
             17.0 * s,
-            if p.edit.is_some() {
-                "Edit value"
+            &if p.edit.is_some() {
+                "EDIT VALUE".into()
             } else {
-                p.screen.title()
+                p.screen.title().to_ascii_uppercase()
             },
             INK,
         );
@@ -1339,11 +1339,15 @@ pub(crate) fn draw(app: &App) -> Frame {
                 frame.rect(left, y - 9.0 * s, 2.0 * s, height - 2.0 * s, GOLD);
             }
             let chars = ((cell_width - 16.0 * s) / (7.0 * 12.0 * s / 8.0)).floor() as usize;
+            let mut label: String = row.label.chars().take(chars).collect();
+            if p.screen == Screen::Root && p.edit.is_none() {
+                label.make_ascii_uppercase();
+            }
             frame.text(
                 left + 16.0 * s,
                 y,
                 12.0 * s,
-                &row.label.chars().take(chars).collect::<String>(),
+                &label,
                 if j == f { INK } else { DIM },
             );
         }
