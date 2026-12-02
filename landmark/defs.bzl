@@ -862,6 +862,8 @@ def _surveyed_meshes_impl(ctx):
     args.add("--survey", ctx.file.survey)
     if hasattr(ctx.attr, "kind"):
         args.add("--kind", ctx.attr.kind)
+    if hasattr(ctx.attr, "storage_yard") and ctx.attr.storage_yard:
+        args.add("--storage-yard", ctx.attr.storage_yard)
     args.add("--entry", entry)
     args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
     args.add_joined("--out", meshes, join_with = ",")
@@ -1008,7 +1010,8 @@ quay_group = rule(
     attrs = {
         "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
         "_ownership_kind": attr.string(default = "survey"),
-        "kind": attr.string(mandatory = True, values = ["frames", "booms", "wharves"]),
+        "kind": attr.string(mandatory = True, values = ["frames", "booms", "wharves", "containers"]),
+        "storage_yard": attr.int(default = 0),
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_mnemonic": attr.string(default = "QuayGroup"),

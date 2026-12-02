@@ -786,10 +786,11 @@ fn run(command: Command) -> Result<(), String> {
         }
         #[cfg(tool_index)]
         Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path } => {
-            let landmarks = entries
-                .iter()
-                .map(|path| serde_json::from_str::<Entry>(&read(path)?).map_err(|e| format!("{}: {e}", path.display())))
-                .collect::<Result<Vec<_>, String>>()?;
+            let raw: Vec<serde_json::Value> = entries.iter().map(|path|
+                serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))
+            ).collect::<Result<_, String>>()?;
+            let landmarks = raw.iter().map(|value| serde_json::from_value::<Entry>(value.clone()).map_err(|e| e.to_string()))
+                .collect::<Result<Vec<_>, _>>()?;
             if lights.len() != lights_path.len() {
                 return Err("as many --lights-path as --lights".into());
             }
@@ -807,7 +808,20 @@ fn run(command: Command) -> Result<(), String> {
                 }
             }
             let lights = cells;
-            write(&out, &Index::new(landmarks, lights))
+            let mut index = Index::new(landmarks, lights);
+            for (entry, raw) in index.landmarks.iter().zip(&raw) {
+                let level: Option<usize> = serde_json::from_value(raw["shadow_level"].clone()).map_err(|e| e.to_string())?;
+                if let Some(level) = level {
+                    if level >= entry.levels.len() { return Err(format!("invalid shadow level for {}", entry.name)); }
+                    index.shadow_levels.insert(entry.levels[0].path.clone(), level);
+                }
+                let texel: Option<f64> = serde_json::from_value(raw["shadow_max_texel"].clone()).map_err(|e| e.to_string())?;
+                if let Some(texel) = texel {
+                    if !texel.is_finite() || texel <= 0. { return Err(format!("invalid shadow texel for {}", entry.name)); }
+                    index.shadow_max_texel.insert(entry.levels[0].path.clone(), texel);
+                }
+            }
+            write(&out, &index)
         }
     }
 }

@@ -42,6 +42,10 @@
 //!
 //! - `format`: 2.
 //! - `landmarks`: the entries, each as its generator wrote it (`Entry`).
+//! - Optional `shadow_levels`: finest mesh path to minimum shadow LOD; an
+//!   explicitly nominated aggregate caster does not change visible geometry.
+//! - Optional `shadow_max_texel`: finest mesh path to the largest shadow texel
+//!   worth drawing its narrow features into; later cascades omit that caster.
 //! - `cells`: the tree, the root first (`Cell`): `tile`, level, x and y
 //!   (none for the root, which holds both tiles of level 0); `centre`,
 //!   ECEF, m, and `radius`, a sphere holding everything under it;
@@ -246,6 +250,14 @@ pub struct Entry {
 pub struct Index {
     pub format: u32,
     pub landmarks: Vec<Entry>,
+    /// Optional minimum shadow LOD, keyed by the finest mesh's served path.
+    /// A generator may nominate an aggregate caster while preserving visible detail.
+    /// Its outer hull must agree with the visible surface to avoid self-shadow artifacts.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shadow_levels: std::collections::BTreeMap<String, usize>,
+    /// Omit nominated narrow casters from cascades coarser than this texel size.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shadow_max_texel: std::collections::BTreeMap<String, f64>,
     /// The tree of the landmarks: `cells`.
     #[serde(default)]
     pub cells: Vec<Cell>,
@@ -258,13 +270,23 @@ pub struct Index {
 impl Index {
     /// The index of these landmarks and sets of lights, with its tree.
     pub fn new(landmarks: Vec<Entry>, lights: Vec<Lights>) -> Index {
-        Index { format: FORMAT, cells: cells(&landmarks), landmarks, lights }
+        Index { format: FORMAT, cells: cells(&landmarks), landmarks, lights, shadow_levels: Default::default(), shadow_max_texel: Default::default() }
     }
 
     pub fn from_json(json: &str) -> Result<Index, String> {
         let index: Index = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if index.format != FORMAT {
             return Err(format!("landmark index format {}, not {FORMAT}", index.format));
+        }
+        for (path, &level) in &index.shadow_levels {
+            let entry = index.landmarks.iter().find(|e| e.levels.first().is_some_and(|l| &l.path == path))
+                .ok_or_else(|| format!("unknown shadow caster {path}"))?;
+            if level >= entry.levels.len() { return Err(format!("invalid shadow level {level} for {path}")); }
+        }
+        for (path, &texel) in &index.shadow_max_texel {
+            if !texel.is_finite() || texel <= 0. || !index.landmarks.iter().any(|e| e.levels.first().is_some_and(|l| &l.path == path)) {
+                return Err(format!("invalid shadow texel limit for {path}"));
+            }
         }
         Ok(index)
     }
@@ -610,6 +632,27 @@ mod tests {
                 .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0, pavement: None })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn aggregate_casters_are_optional_and_must_name_an_existing_level() {
+        let mut index = Index::new(vec![entry()], vec![]);
+        let original = serde_json::to_string(&index).unwrap();
+        assert!(!original.contains("shadow_levels"));
+        assert!(Index::from_json(&original).unwrap().shadow_levels.is_empty());
+        index.shadow_levels.insert(String::new(), 1);
+        let json = serde_json::to_string(&index).unwrap();
+        assert_eq!(Index::from_json(&json).unwrap().shadow_levels[""], 1);
+        index.shadow_levels.insert(String::new(), 99);
+        assert!(Index::from_json(&serde_json::to_string(&index).unwrap()).is_err());
+        index.shadow_levels.clear();
+        index.shadow_max_texel.insert(String::new(), 4.876);
+        assert!(Index::from_json(&serde_json::to_string(&index).unwrap()).is_ok());
+        index.shadow_max_texel.insert(String::new(), -1.);
+        assert!(Index::from_json(&serde_json::to_string(&index).unwrap()).is_err());
+        index.shadow_max_texel.clear();
+        index.shadow_levels.insert("unknown.lmk".into(), 1);
+        assert!(Index::from_json(&serde_json::to_string(&index).unwrap()).is_err());
     }
 
     #[test]

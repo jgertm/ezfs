@@ -230,6 +230,16 @@ landmark_index(
         ":oakland_frames",
         ":oakland_booms",
         ":oakland_wharves",
+        ":oakland_containers_27234534",
+        ":oakland_containers_27234567",
+        ":oakland_containers_27234584",
+        ":oakland_containers_27234604",
+        ":oakland_containers_27234629",
+        ":oakland_containers_27234638",
+        ":oakland_containers_27234676",
+        ":oakland_containers_27234770",
+        ":oakland_containers_27234791",
+        ":oakland_containers_27234812",
         ":golden_gate",
         ":bay_west",
         ":bay_east",
@@ -559,6 +569,18 @@ genrule(
         tags = ["cpu:8"],
     )
     for kind in ["frames", "booms", "wharves"]
+]
+
+[
+    quay_group(
+        name = "oakland_containers_" + str(yard),
+        kind = "containers",
+        storage_yard = yard,
+        survey = ":oakland.survey.json",
+        tolerances = ["0.5", "5"],
+        tags = ["cpu:8"],
+    )
+    for yard in [27234534, 27234567, 27234584, 27234604, 27234629, 27234638, 27234676, 27234770, 27234791, 27234812]
 ]
 
 rust_test(

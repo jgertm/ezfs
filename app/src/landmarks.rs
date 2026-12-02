@@ -91,7 +91,9 @@ pub struct Selection {
     /// cascade it can be shaded from itself: one not wholly inside the
     /// next finer cascade short of where the two blend (`landmark_shadow`
     /// in common.wgsl, from 0.8 of its reach). A coarser copy of it there
-    /// would stand where its surface is not, and shade it.
+    /// would stand where its surface is not, and shade it. The index may
+    /// explicitly nominate an aggregate caster whose outer hull agrees with
+    /// the visible geometry (container tiers collapse their narrow seams).
     pub cascaded: [Vec<Level>; render::shadow::CASCADES],
     /// Levels to fetch, most wanted first.
     pub fetch: Vec<Level>,
@@ -234,11 +236,14 @@ impl Landmarks {
             let mut levels: Vec<Level> = casters
                 .iter()
                 .filter(|&&(n, _)| k < 3 || !is_vegetation(&self.index.landmarks[n]))
+                .filter(|&&(n, _)| self.index.shadow_max_texel.get(&self.index.landmarks[n].levels[0].path).is_none_or(|&limit| texel <= limit))
                 .map(|&(n, seen)| {
-                    if draws.binary_search(&(n, seen)).is_ok() && !inside_finer(n) {
+                    let entry = &self.index.landmarks[n];
+                    let aggregate = self.index.shadow_levels.get(&entry.levels[0].path).copied().unwrap_or(0);
+                    if aggregate == 0 && draws.binary_search(&(n, seen)).is_ok() && !inside_finer(n) {
                         return (n, seen);
                     }
-                    let wanted = self.index.landmarks[n].level(1.0 / texel).max(seen);
+                    let wanted = entry.level(1.0 / texel).max(seen).max(aggregate);
                     let held = (seen..=wanted).rev().find(|&level| self.held.contains_key(&(n, level))).unwrap_or(seen);
                     if held != wanted && !self.failed.contains(&(n, wanted)) {
                         complete = false;

@@ -286,3 +286,57 @@ fn thirty_cranes_share_geometry_in_the_colour_and_shadow_arenas() {
         "30 whole cranes: shared {wire} fetched {held} vertex/index/placement bytes; separate {separate_wire} fetched {separate_geometry} vertex/index bytes"
     );
 }
+
+#[test]
+fn container_storage_stays_in_terminal_yards_at_both_levels() {
+    let index =
+        Index::from_json(&fs::read_to_string("assets/landmarks/landmarks.json").unwrap()).unwrap();
+    let yards = landmark::pavement::Pavement::from_json(
+        &fs::read_to_string("assets/landmarks/oakland.pavement.json").unwrap(),
+    )
+    .unwrap();
+    let entries: Vec<_> = index
+        .landmarks
+        .iter()
+        .filter(|e| e.name.ends_with("container storage yards"))
+        .collect();
+    assert_eq!(entries.len(), 10);
+    let near: u64 = entries.iter().map(|e| e.levels[0].triangles).sum();
+    let far: u64 = entries.iter().map(|e| e.levels[1].triangles).sum();
+    assert!(near > 100_000 && near < 200_000);
+    assert!(far < near / 2);
+    for entry in entries {
+        assert_eq!(entry.levels.len(), 2);
+        assert_eq!(index.shadow_levels[&entry.levels[0].path], 1, "aggregate shadow caster");
+        assert_eq!(index.shadow_max_texel[&entry.levels[0].path], 4.876);
+
+        for level in &entry.levels {
+            let bytes = fs::read(&level.path).unwrap();
+            assert_eq!(landmark::index::digest(&bytes), level.digest);
+            let group = PlacedLevel::decode(&bytes).unwrap();
+            assert!(group.placements.is_empty());
+            assert!(
+                group.model.templates.len() <= 8,
+                "shared container profiles"
+            );
+            let mesh = group.model.mesh();
+            let mut colors = std::collections::BTreeSet::new();
+            for v in &mesh.vertices {
+                colors.insert(v.material);
+                let p = yards
+                    .plan
+                    .of(mesh.origin + v.position.as_dvec3())
+                    .truncate();
+                assert!(
+                    yards
+                        .areas
+                        .iter()
+                        .any(|a| landmark::airport::inside(&a.outline, p)
+                            && a.holes.iter().all(|h| !landmark::airport::inside(h, p))),
+                    "container outside terminal pavement: {p:?}"
+                );
+            }
+            assert_eq!(colors, [80, 81, 82, 83].into_iter().collect());
+        }
+    }
+}

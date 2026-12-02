@@ -2,6 +2,7 @@
 use clap::Parser;
 use gantry::container::Frame;
 use glam::{DMat3, DQuat, DVec3};
+mod containers;
 use landmark_format::{
     index::{self, Entry, Level},
     mesh::{Model, PlacedLevel, Placement, material},
@@ -16,6 +17,8 @@ struct Args {
     kind: Kind,
     #[arg(long)]
     survey: PathBuf,
+    #[arg(long, default_value_t = 0)]
+    storage_yard: i64,
     #[arg(long)]
     entry: PathBuf,
     #[arg(long, value_delimiter = ',', required = true)]
@@ -54,6 +57,7 @@ enum Kind {
     Frames,
     Booms,
     Wharves,
+    Containers,
 }
 #[derive(Deserialize)]
 struct Survey {
@@ -65,6 +69,8 @@ struct Survey {
     map_credit: String,
     cranes: Vec<Crane>,
     berths: Vec<Berth>,
+    storage: Vec<containers::Yard>,
+    exclusions: Vec<containers::Exclusion>,
 }
 
 fn median(values: impl Iterator<Item = f64>) -> Result<f64, String> {
@@ -159,6 +165,7 @@ fn make(s: &Survey, f: &Frame, kind: Kind, tolerance: f64) -> Result<PlacedLevel
                 }
             }
         }
+        Kind::Containers => containers::make(&mut model, s, tolerance),
         Kind::Wharves => {
             model.origin = p.origin();
             // A closed concrete apron from its surveyed top to the EGM2008
@@ -179,8 +186,12 @@ fn make(s: &Survey, f: &Frame, kind: Kind, tolerance: f64) -> Result<PlacedLevel
 }
 fn main() -> Result<(), String> {
     let a = Args::parse();
-    let s: Survey = serde_json::from_slice(&fs::read(a.survey).map_err(|e| e.to_string())?)
+    let mut s: Survey = serde_json::from_slice(&fs::read(a.survey).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
+    if a.storage_yard != 0 {
+        s.storage.retain(|y| y.id == a.storage_yard);
+        s.name = format!("{} yard {}", s.name, a.storage_yard);
+    }
     if a.tolerances.len() != a.out.len()
         || a.out.len() != a.path.len()
         || a.tolerances.iter().any(|v| !v.is_finite() || *v <= 0.)
@@ -239,6 +250,7 @@ fn main() -> Result<(), String> {
         Kind::Frames => "crane portals",
         Kind::Booms => "crane booms",
         Kind::Wharves => "working wharves",
+        Kind::Containers => "container storage yards",
     };
     let entry = Entry {
         name: format!("{} {part}", s.name),
@@ -256,6 +268,13 @@ fn main() -> Result<(), String> {
         levels: results.into_iter().map(|r| r.0).collect(),
         lights: None,
     };
+    let mut entry = serde_json::to_value(&entry).map_err(|e| e.to_string())?;
+    if matches!(a.kind, Kind::Containers) {
+        entry["shadow_level"] = serde_json::json!(1);
+        // Once a container's 2.438 m width is under half a shadow texel,
+        // leave it out of that cascade; the finer cascade fades it out.
+        entry["shadow_max_texel"] = serde_json::json!(2. * 2.438);
+    }
     fs::write(
         a.entry,
         serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?,

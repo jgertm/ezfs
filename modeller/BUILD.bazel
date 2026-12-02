@@ -183,8 +183,8 @@ rust_binary(
 rust_binary(
     name = "modeller_quays",
     crate_root = "quays.rs",
-    srcs = ["quays.rs"],
+    srcs = ["quays.rs", "containers.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = ["//geodesy", "//landmark/gantry", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+    deps = ["//noise", "//geodesy", "//landmark/gantry", "//landmark/format", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )

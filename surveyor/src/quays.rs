@@ -443,9 +443,43 @@ fn main() -> Result<(), String> {
             berth
         })
         .collect();
+    // Keep terminal parcels separate: their longest edge supplies the storage grid's
+    // orientation. Buildings and mapped transport corridors remain exclusion zones.
+    let storage: Vec<_> = site
+        .yards
+        .iter()
+        .filter(|&&id| id != 27234325)
+        .map(|&id| {
+            let way = map.way(id).ok_or("missing storage parcel")?;
+            let outline = way
+                .nodes
+                .iter()
+                .map(|&n| node(n).map(|p| p.to_array()))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(json!({"id":id,"outline":outline}))
+        })
+        .collect::<Result<_, String>>()?;
+    let exclusions: Vec<_> = map
+        .ways
+        .iter()
+        .filter(|w| {
+            w.tags.contains_key("building")
+                || w.tags.contains_key("highway")
+                || w.tags.contains_key("railway")
+        })
+        .filter_map(|w| {
+            let points = w
+                .nodes
+                .iter()
+                .map(|&n| node(n).map(|p| p.to_array()))
+                .collect::<Result<Vec<_>, _>>()
+                .ok()?;
+            Some(json!({"points":points,"building":w.tags.contains_key("building")}))
+        })
+        .collect();
     let data = json!({
         "name":site.name, "plan":plan, "rail_gauge":site.rail_gauge, "portal_clearance":site.portal_clearance,
-        "cranes":cranes, "berths":berths, "source":site.source, "map_credit":map.attribution,
+        "cranes":cranes, "berths":berths, "storage":storage, "exclusions":exclusions, "source":site.source, "map_credit":map.attribution,
         "osm_ways":[], "osm_relations":[]
     });
     fs::write(a.out, serde_json::to_vec_pretty(&data).unwrap()).map_err(|e| e.to_string())?;

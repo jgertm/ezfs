@@ -228,7 +228,10 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.38,.43,.37), .25, .65, .18, PATCHES, vec4f(.20,0,0,0), METRIC, CLOSED, OFF), // 75 Patinated windmill copper cap
     Finish(vec3f(.24,.26,.27), 0, .90, .20, COURSES, vec4f(.25,.40,.008,.25), METRIC, CLOSED, OFF), // 76 Windmill slate shingles
     UNUSED, UNUSED, UNUSED, // 77–79
-    UNUSED, UNUSED, UNUSED, UNUSED, // 80–83
+    Finish(vec3f(.27,.065,.035), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 80 Oxide container
+    Finish(vec3f(.035,.10,.18), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 81 Blue container
+    Finish(vec3f(.06,.14,.10), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 82 Green container
+    Finish(vec3f(.46,.47,.43), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 83 Grey container
     UNUSED, UNUSED, UNUSED, UNUSED, // 84–87
     Finish(vec3f(.76,.47,.10), .6, .4, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 88 Illuminated temple gilt
     Finish(vec3f(.035,.15,.28), .25, .35, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 89 Temple blue glass mosaic

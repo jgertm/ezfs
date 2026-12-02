@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -124,6 +124,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       turn: how fast the clip turns, degrees a second to the right,
         about the vertical, the view with it: for a clip of the camera
         turning. Straight on without it. The still does not turn.
+      shadow_draw_calls: a documented scene-specific shadow-draw limit; other
+        costs and every other scene retain the shared budget.
       rpm: the propeller's speed, rev/min, and in the clip how fast it
         grows, as the page's `rpm` takes them ("1995", "1,2.5"): for a
         scene of the propeller at a speed, or spooling up. The flight's
@@ -152,6 +154,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         turn = turn,
         native = native,
         rpm = rpm,
+        shadow_draw_calls = shadow_draw_calls,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -630,7 +633,12 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
 
     for s in scenes:
         draw(s.name)
-        check(s.name, references(s.name), native_budget if s.native else budget)
+        limits = native_budget if s.native else budget
+        if s.shadow_draw_calls != None:
+            values = {k: getattr(limits, k) for k in dir(limits) if k not in ("to_json", "to_proto")}
+            values["shadow_draw_calls"] = s.shadow_draw_calls
+            limits = struct(**values)
+        check(s.name, references(s.name), limits)
 
         # The scene in motion, to look at. Built only when asked for:
         # `manual` keeps it out of //... and out of every test.

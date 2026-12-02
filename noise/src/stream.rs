@@ -87,6 +87,8 @@ streams! {
     ENGINE_SOUND = 11, version 1;
     /// Crown positions inside measured canopy and tree orientations.
     VEGETATION = 12, version 1;
+    /// Fill, stack height and paint in mapped container storage yards.
+    CONTAINER_STORAGE = 13, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

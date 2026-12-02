@@ -4046,7 +4046,25 @@ hidden in the code: the module named says the same.
   proportions. Where lidar does not resolve both bogies at the ground,
   the model uses the Outer Harbor drawing’s 100-foot rail gauge. This
   applies to all 33 cranes in the 2025 cloud. Individual ropes, machinery
-  cabins, ships and changing container stacks are omitted. The apron follows
+  cabins and ships are omitted. Container stacks are a deterministic plausible
+  arrangement, rather than a dated inventory: mapped terminal parcels supply
+  aligned storage grids with operating lanes, varied fill and one-to-four
+  tiers. Howard Terminal is excluded. Mapped buildings, roads, railway
+  corridors and an 85 m shipside apron remain clear. Unmapped yard equipment
+  and internal lanes are not surveyed; generated gaps approximate them.
+  Stack bases use the fleet’s mean surveyed ellipsoid ground height; local
+  yard grading is not resolved. Near containers have individual tiers and
+  ribbed muted paint; far stacks use one box each with shared profiles.
+  Separate terminal groups let the camera and shadow cascades cull other yards.
+  The index nominates the one-box-per-stack level as an aggregate shadow caster;
+  the visible near level retains individually colored tiers. The optional
+  `shadow_levels` map preserves visible LOD selection for all landmarks.
+  `shadow_max_texel` omits containers where their width falls below half a
+  shadow texel (beyond the 900 m cascade); the finer cascade blends them out.
+  Their full visible geometry remains selected independently. The index builder
+  collects per-entry `shadow_level` and `shadow_max_texel` into those maps.
+  `CONTAINER_STORAGE` hashes earth-fixed lattice cells through the world seed.
+  The apron follows
   the water's edge from the quay to the landside rail. Inland, 3.21 km² of terminal yards still
   show the terrain material. Their three joined outlines are available as
   `oakland.pavement.json`. Carrying them in the road grid exceeded one
