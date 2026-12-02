@@ -1970,6 +1970,39 @@ card's 12 GB. Then on the Mac: `bazelisk run //gallery:mac -- time
   triangles drawn twice (2.06 to 2.60 M at san-jose-night), and the
   under target written and read, 8 bytes a pixel. No shader the default
   draws is changed, so no register count is.
+- `spot=once` (`Tuning::spot_once`, `SPOT_ONCE`): on a road pixel the
+  terrain's and the shore's fragment lit the land and the road each with
+  the aircraft's two lights, each beam (`spot`: an arc cosine, an
+  exponential, a square root) worked out twice. With the switch both
+  are lit together (`spot_ground_twice`, common.wgsl), each beam and
+  what of `direct` depends on its direction alone once. The same tests,
+  sums and order: the six views are the same to the byte. The count
+  cannot see what it saves: it takes every operation outside a loop as
+  run, and most fragments, out of the lights' reach, leave before the
+  loop; their shader is 77 operations longer (2,844 to 2,921), and the
+  counted work 0.1 to 0.9% more. Whether it holds the M1 to more
+  registers is a question for the Mac: `--step 'spot=once&registers=probeland'`.
+- `roadsfar=N` (`Tuning::roads_far`, `ROADS_NEARER`): the roads' far
+  field has the pixel whole from N samples of the table a pixel, from
+  N/2 on, where the shaders' own is 2.8 from 1.4; for the terrain, the
+  shore and the pavement's pools. Not the same picture: at the canvas
+  `roadsfar=2` moves 0.14 to 0.86% of the pixels, by 1.6 to 8.8 levels
+  on average where they differ, 163 at most (san-jose-night, a pool of
+  light gone to the far field's mean); at 1280 by 720 `roadsfar=1.4`
+  moves 13% of san-jose-night's, the exposure with them. It walks few
+  fewer segments: at the canvas nearly every road pixel worth walking
+  is under 1.4 samples, and the terrain's operations fell 0.4 to 1.4%
+  at the canvas (5.1% at downtown-low).
+
+On the rented RTX 3060 at 3024 by 1724 (`bench_worker --sizes screen
+--width 3024 --height 1724 --extra <switch>`, 2026-12-02, one worker,
+the plain run twice at the start and the end, within 0.07 ms of each
+other): `buildings=depthfirst` was 0.08 to 0.61 ms slower in all six
+scenes, its "scene under" pass 0.18 to 0.71 ms against at most 0.17
+saved in the solid pass; `spot=once` and `roadsfar=2` within the
+noise. Not the Mac's: the 3060 rejects hidden fragments early by
+depth, where the M1 sorts them in its tiles, and its frame is 11 to 17
+ms to the Mac's 17 to 69.
 
 ### Render scale
 
