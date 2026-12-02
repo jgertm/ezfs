@@ -973,6 +973,10 @@ struct Shell {
     cap: Option<u8>,
     max_tolerance: Option<f64>,
     outline_tolerance_limit: Option<f64>,
+    /// A wordmark is one feature: keep its small strokes together until
+    /// max_tolerance removes the whole sign, rather than erasing thin rows.
+    #[serde(default)]
+    preserve_small_faces: bool,
 }
 impl Shell {
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
@@ -1000,7 +1004,8 @@ impl Shell {
                 .filter(|&i| simple.as_ref().is_none_or(|ring| ring.contains(&xy[i])))
                 .collect();
             for (&i, &j) in edges(&indices) {
-                if (self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some())
+                if !self.preserve_small_faces
+                    && (self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some())
                     && bottom[i].distance(top[i]).max(bottom[j].distance(top[j])) < tol
                 {
                     continue;

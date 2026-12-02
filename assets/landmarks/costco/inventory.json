@@ -1,0 +1,3212 @@
+{
+  "checked": "2026-12-02",
+  "official_source": "https://ecom-api.costco.com/core/warehouse-locator/v1/salesLocations.json?latitude=37.8&longitude=-122.2&limit=100",
+  "warehouses": [
+    {
+      "id": "118",
+      "name": "San Leandro",
+      "kind": "Warehouse",
+      "county": "Alameda",
+      "address": "1900 DAVIS ST",
+      "city": "SAN LEANDRO",
+      "latitude": 37.72029745,
+      "longitude": -122.182189,
+      "opening_date": "1987-05-21",
+      "official_url": "https://www.costco.com/warehouse-locations-118.html",
+      "footprint": {
+        "osm_way": 83886783,
+        "osm_version": 7,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -122.1825947,
+            37.7211422
+          ],
+          [
+            -122.1824179,
+            37.7204747
+          ],
+          [
+            -122.1824785,
+            37.7204647
+          ],
+          [
+            -122.1824047,
+            37.720186
+          ],
+          [
+            -122.1822727,
+            37.720114
+          ],
+          [
+            -122.1819244,
+            37.7201717
+          ],
+          [
+            -122.181911,
+            37.7201209
+          ],
+          [
+            -122.1813662,
+            37.7202112
+          ],
+          [
+            -122.181394,
+            37.7203162
+          ],
+          [
+            -122.1811124,
+            37.7203629
+          ],
+          [
+            -122.1814211,
+            37.7215287
+          ],
+          [
+            -122.1821074,
+            37.721415
+          ],
+          [
+            -122.1820586,
+            37.721231
+          ],
+          [
+            -122.1825947,
+            37.7211422
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/83886783",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14524,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.18209834545455,
+        37.71981458181818
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "482",
+      "name": "Richmond CA",
+      "kind": "Warehouse",
+      "county": "Contra Costa",
+      "address": "4801 CENTRAL AVENUE",
+      "city": "RICHMOND",
+      "latitude": 37.89842257,
+      "longitude": -122.3206385,
+      "opening_date": "1986-10-16",
+      "official_url": "https://www.costco.com/warehouse-locations-482.html",
+      "footprint": {
+        "osm_way": 24429747,
+        "osm_version": 13,
+        "osm_timestamp": "2026-05-29T18:37:36Z",
+        "outline": [
+          [
+            -122.3210599,
+            37.8989026
+          ],
+          [
+            -122.3197222,
+            37.8995788
+          ],
+          [
+            -122.3193804,
+            37.8991578
+          ],
+          [
+            -122.3194566,
+            37.8991193
+          ],
+          [
+            -122.3195327,
+            37.8990808
+          ],
+          [
+            -122.3192967,
+            37.8987829
+          ],
+          [
+            -122.3194459,
+            37.8986529
+          ],
+          [
+            -122.3202092,
+            37.8982628
+          ],
+          [
+            -122.3201583,
+            37.8982019
+          ],
+          [
+            -122.3203444,
+            37.8981073
+          ],
+          [
+            -122.3204071,
+            37.8981176
+          ],
+          [
+            -122.3204086,
+            37.8981119
+          ],
+          [
+            -122.3205077,
+            37.8981285
+          ],
+          [
+            -122.3205062,
+            37.8981341
+          ],
+          [
+            -122.3205723,
+            37.8981452
+          ],
+          [
+            -122.3206335,
+            37.8982206
+          ],
+          [
+            -122.3206569,
+            37.8982087
+          ],
+          [
+            -122.3209263,
+            37.8985406
+          ],
+          [
+            -122.3208127,
+            37.898598
+          ],
+          [
+            -122.3210599,
+            37.8989026
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/24429747",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14023,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.31969018,
+        37.900041959999996
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "823",
+      "name": "Hayward Bus Ctr",
+      "kind": "Business Center",
+      "county": "Alameda",
+      "address": "22330 HATHAWAY AVE",
+      "city": "HAYWARD",
+      "latitude": 37.66759283,
+      "longitude": -122.1030431,
+      "opening_date": "1997-12-17",
+      "official_url": "https://www.costco.com/warehouse-locations-823.html",
+      "footprint": {
+        "osm_way": 395215789,
+        "osm_version": 8,
+        "osm_timestamp": "2025-01-14T09:30:04Z",
+        "outline": [
+          [
+            -122.1024447,
+            37.668114
+          ],
+          [
+            -122.1015218,
+            37.6673175
+          ],
+          [
+            -122.1022685,
+            37.6667754
+          ],
+          [
+            -122.1030941,
+            37.667488
+          ],
+          [
+            -122.1030737,
+            37.6675031
+          ],
+          [
+            -122.1031314,
+            37.6675557
+          ],
+          [
+            -122.1031218,
+            37.6677196
+          ],
+          [
+            -122.102999,
+            37.6678154
+          ],
+          [
+            -122.1028705,
+            37.6678097
+          ],
+          [
+            -122.1024447,
+            37.668114
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/395215789",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 10875,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.10319966,
+        37.66700829333333
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "144",
+      "name": "San Francisco",
+      "kind": "Warehouse",
+      "county": "San Francisco",
+      "address": "450 10TH ST",
+      "city": "SAN FRANCISCO",
+      "latitude": 37.77060473,
+      "longitude": -122.4108897,
+      "opening_date": "1993-11-18",
+      "official_url": "https://www.costco.com/warehouse-locations-144.html",
+      "footprint": {
+        "osm_way": 43100828,
+        "osm_version": 16,
+        "osm_timestamp": "2026-07-29T22:00:48Z",
+        "outline": [
+          [
+            -122.4099576,
+            37.7703597
+          ],
+          [
+            -122.410216,
+            37.770565
+          ],
+          [
+            -122.4107617,
+            37.7709975
+          ],
+          [
+            -122.4117651,
+            37.7702066
+          ],
+          [
+            -122.4112087,
+            37.7697656
+          ],
+          [
+            -122.4109641,
+            37.7695702
+          ],
+          [
+            -122.4104186,
+            37.769997
+          ],
+          [
+            -122.4099576,
+            37.7703597
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/43100828",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 12460,
+        "height_m": 10.0,
+        "height_source": "OSM height tag"
+      },
+      "front": [
+        -122.41206316,
+        37.771517440000004
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "21",
+      "name": "Danville",
+      "kind": "Warehouse",
+      "county": "Contra Costa",
+      "address": "3150 FOSTORIA WAY",
+      "city": "DANVILLE",
+      "latitude": 37.78238822,
+      "longitude": -121.9726732,
+      "opening_date": "1989-03-16",
+      "official_url": "https://www.costco.com/warehouse-locations-21.html",
+      "footprint": {
+        "osm_way": 230294138,
+        "osm_version": 11,
+        "osm_timestamp": "2026-05-15T07:28:07Z",
+        "outline": [
+          [
+            -121.9742431,
+            37.7831568
+          ],
+          [
+            -121.9742362,
+            37.7831461
+          ],
+          [
+            -121.9735242,
+            37.7820266
+          ],
+          [
+            -121.9729581,
+            37.7822527
+          ],
+          [
+            -121.9729378,
+            37.7822221
+          ],
+          [
+            -121.9729329,
+            37.7822133
+          ],
+          [
+            -121.9728339,
+            37.7822525
+          ],
+          [
+            -121.9726873,
+            37.782311
+          ],
+          [
+            -121.9725126,
+            37.782381
+          ],
+          [
+            -121.9725202,
+            37.7823938
+          ],
+          [
+            -121.9726235,
+            37.7825545
+          ],
+          [
+            -121.9726563,
+            37.7825414
+          ],
+          [
+            -121.9727399,
+            37.7826722
+          ],
+          [
+            -121.9725986,
+            37.7827285
+          ],
+          [
+            -121.9728586,
+            37.7831358
+          ],
+          [
+            -121.9729738,
+            37.7830898
+          ],
+          [
+            -121.9731048,
+            37.7832962
+          ],
+          [
+            -121.9731757,
+            37.7834061
+          ],
+          [
+            -121.9733389,
+            37.7834063
+          ],
+          [
+            -121.9733389,
+            37.7833733
+          ],
+          [
+            -121.9734517,
+            37.7833283
+          ],
+          [
+            -121.9734772,
+            37.7833682
+          ],
+          [
+            -121.9737429,
+            37.7833599
+          ],
+          [
+            -121.9742431,
+            37.7831568
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/230294138",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 13850,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.97260165333334,
+        37.78245078666667
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1061",
+      "name": "Hayward",
+      "kind": "Warehouse",
+      "county": "Alameda",
+      "address": "28505 HESPERIAN BLVD",
+      "city": "HAYWARD",
+      "latitude": 37.61542721,
+      "longitude": -122.0896587,
+      "opening_date": "2009-11-24",
+      "official_url": "https://www.costco.com/warehouse-locations-1061.html",
+      "footprint": {
+        "osm_way": 180344072,
+        "osm_version": 8,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -122.0901819,
+            37.6163147
+          ],
+          [
+            -122.0900324,
+            37.6160495
+          ],
+          [
+            -122.0901522,
+            37.6160071
+          ],
+          [
+            -122.0898809,
+            37.6155679
+          ],
+          [
+            -122.0898433,
+            37.6155792
+          ],
+          [
+            -122.0897985,
+            37.6155117
+          ],
+          [
+            -122.0896823,
+            37.6154794
+          ],
+          [
+            -122.0895742,
+            37.6154492
+          ],
+          [
+            -122.0892898,
+            37.6155566
+          ],
+          [
+            -122.089337,
+            37.6156328
+          ],
+          [
+            -122.0884217,
+            37.615971
+          ],
+          [
+            -122.0885234,
+            37.6161469
+          ],
+          [
+            -122.0883513,
+            37.6162145
+          ],
+          [
+            -122.0884879,
+            37.6164351
+          ],
+          [
+            -122.088521,
+            37.6164938
+          ],
+          [
+            -122.0887385,
+            37.6168472
+          ],
+          [
+            -122.0901819,
+            37.6163147
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/180344072",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14784,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.0896823,
+        37.6154794
+      ],
+      "front_source": "mapped entrance node 6709375262"
+    },
+    {
+      "id": "663",
+      "name": "Concord",
+      "kind": "Warehouse",
+      "county": "Contra Costa",
+      "address": "2400 MONUMENT BLVD",
+      "city": "CONCORD",
+      "latitude": 37.95772792,
+      "longitude": -122.0332772,
+      "opening_date": "1986-12-10",
+      "official_url": "https://www.costco.com/warehouse-locations-663.html",
+      "footprint": {
+        "osm_way": 31512320,
+        "osm_version": 8,
+        "osm_timestamp": "2026-06-04T01:59:09Z",
+        "outline": [
+          [
+            -122.0321984,
+            37.9568672
+          ],
+          [
+            -122.0313429,
+            37.9574139
+          ],
+          [
+            -122.0323572,
+            37.9584113
+          ],
+          [
+            -122.0326938,
+            37.9581935
+          ],
+          [
+            -122.0327813,
+            37.9582827
+          ],
+          [
+            -122.0331727,
+            37.9580434
+          ],
+          [
+            -122.0331428,
+            37.9580168
+          ],
+          [
+            -122.0332283,
+            37.9579664
+          ],
+          [
+            -122.0332558,
+            37.957771
+          ],
+          [
+            -122.0329704,
+            37.9574864
+          ],
+          [
+            -122.0328942,
+            37.9575359
+          ],
+          [
+            -122.032854,
+            37.957496
+          ],
+          [
+            -122.032957,
+            37.9574303
+          ],
+          [
+            -122.0325431,
+            37.9570091
+          ],
+          [
+            -122.0324312,
+            37.95708
+          ],
+          [
+            -122.0321984,
+            37.9568672
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/31512320",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 15639,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.03367527575757,
+        37.957679915151516
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "654",
+      "name": "S San Francisco Bus Ctr",
+      "kind": "Business Center",
+      "county": "San Mateo",
+      "address": "900 DUBUQUE AVE",
+      "city": "SOUTH SAN FRANCISCO",
+      "latitude": 37.66110395,
+      "longitude": -122.4010963,
+      "opening_date": "2017-08-22",
+      "official_url": "https://www.costco.com/warehouse-locations-654.html",
+      "footprint": {
+        "osm_way": 217052097,
+        "osm_version": 8,
+        "osm_timestamp": "2026-11-25T20:47:43Z",
+        "outline": [
+          [
+            -122.4007379,
+            37.6611508
+          ],
+          [
+            -122.4006911,
+            37.6612006
+          ],
+          [
+            -122.4006492,
+            37.6612451
+          ],
+          [
+            -122.4007177,
+            37.6612838
+          ],
+          [
+            -122.4007277,
+            37.6612734
+          ],
+          [
+            -122.40116,
+            37.661536
+          ],
+          [
+            -122.4012129,
+            37.6614814
+          ],
+          [
+            -122.4015517,
+            37.6616871
+          ],
+          [
+            -122.4021714,
+            37.6610477
+          ],
+          [
+            -122.4022231,
+            37.6610791
+          ],
+          [
+            -122.4024646,
+            37.6608298
+          ],
+          [
+            -122.4024169,
+            37.6608008
+          ],
+          [
+            -122.4017407,
+            37.6603903
+          ],
+          [
+            -122.4014651,
+            37.6606748
+          ],
+          [
+            -122.4013725,
+            37.6606186
+          ],
+          [
+            -122.4008115,
+            37.6611976
+          ],
+          [
+            -122.4007379,
+            37.6611508
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/217052097",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 10823,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.40087668181818,
+        37.66090476363637
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "422",
+      "name": "S San Francisco",
+      "kind": "Warehouse",
+      "county": "San Mateo",
+      "address": "451 S AIRPORT BLVD",
+      "city": "SOUTH SAN FRANCISCO",
+      "latitude": 37.64220767,
+      "longitude": -122.401017,
+      "opening_date": "1987-05-18",
+      "official_url": "https://www.costco.com/warehouse-locations-422.html",
+      "footprint": {
+        "osm_way": 217040722,
+        "osm_version": 8,
+        "osm_timestamp": "2025-04-26T09:32:14Z",
+        "outline": [
+          [
+            -122.4002646,
+            37.641824
+          ],
+          [
+            -122.3997318,
+            37.6425821
+          ],
+          [
+            -122.4009482,
+            37.6431182
+          ],
+          [
+            -122.4014809,
+            37.6423602
+          ],
+          [
+            -122.4015685,
+            37.6422356
+          ],
+          [
+            -122.4014172,
+            37.6421689
+          ],
+          [
+            -122.400934,
+            37.641956
+          ],
+          [
+            -122.4008465,
+            37.6420804
+          ],
+          [
+            -122.4002646,
+            37.641824
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/217040722",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 12839,
+        "height_m": 12.0,
+        "height_source": "OSM height tag"
+      },
+      "front": [
+        -122.4014172,
+        37.6421689
+      ],
+      "front_source": "mapped entrance node 12787761857"
+    },
+    {
+      "id": "475",
+      "name": "El Camino",
+      "kind": "Warehouse",
+      "county": "San Mateo",
+      "address": "1600 EL CAMINO REAL",
+      "city": "SOUTH SAN FRANCISCO",
+      "latitude": 37.66537601,
+      "longitude": -122.4484198,
+      "opening_date": "1987-10-01",
+      "official_url": "https://www.costco.com/warehouse-locations-475.html",
+      "footprint": {
+        "osm_way": 67472154,
+        "osm_version": 14,
+        "osm_timestamp": "2024-08-28T04:14:42Z",
+        "outline": [
+          [
+            -122.4500706,
+            37.665689
+          ],
+          [
+            -122.4496014,
+            37.6660052
+          ],
+          [
+            -122.4495554,
+            37.6659628
+          ],
+          [
+            -122.4494834,
+            37.6658955
+          ],
+          [
+            -122.449101,
+            37.6661533
+          ],
+          [
+            -122.4486761,
+            37.6657582
+          ],
+          [
+            -122.4485635,
+            37.6658342
+          ],
+          [
+            -122.4482388,
+            37.6655322
+          ],
+          [
+            -122.4483432,
+            37.6654619
+          ],
+          [
+            -122.4482677,
+            37.6653917
+          ],
+          [
+            -122.4482705,
+            37.6653623
+          ],
+          [
+            -122.4482784,
+            37.6652949
+          ],
+          [
+            -122.4482823,
+            37.6652642
+          ],
+          [
+            -122.4490542,
+            37.664744
+          ],
+          [
+            -122.4500706,
+            37.665689
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/67472154",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 13423,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.44862294464285,
+        37.66596121964285
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "147",
+      "name": "Foster City",
+      "kind": "Warehouse",
+      "county": "San Mateo",
+      "address": "1001 METRO CENTER BLVD",
+      "city": "FOSTER CITY",
+      "latitude": 37.56174556,
+      "longitude": -122.2742584,
+      "opening_date": "1994-08-04",
+      "official_url": "https://www.costco.com/warehouse-locations-147.html",
+      "footprint": {
+        "osm_way": 54857723,
+        "osm_version": 9,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -122.2750567,
+            37.5619437
+          ],
+          [
+            -122.2740696,
+            37.5624093
+          ],
+          [
+            -122.2738068,
+            37.5623796
+          ],
+          [
+            -122.2735681,
+            37.5620521
+          ],
+          [
+            -122.2737692,
+            37.5619586
+          ],
+          [
+            -122.2735359,
+            37.5616418
+          ],
+          [
+            -122.2745739,
+            37.5611485
+          ],
+          [
+            -122.274657,
+            37.5612612
+          ],
+          [
+            -122.2746758,
+            37.5612527
+          ],
+          [
+            -122.274818,
+            37.561444
+          ],
+          [
+            -122.2747938,
+            37.5614525
+          ],
+          [
+            -122.2748421,
+            37.5615185
+          ],
+          [
+            -122.2748824,
+            37.5614993
+          ],
+          [
+            -122.2751318,
+            37.5618416
+          ],
+          [
+            -122.2750218,
+            37.5618927
+          ],
+          [
+            -122.2750567,
+            37.5619437
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/54857723",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 11605,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.2734876,
+        37.5621862
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1341",
+      "name": "Pleasanton",
+      "kind": "Warehouse",
+      "county": "Alameda",
+      "address": "7200 JOHNSON DRIVE",
+      "city": "PLEASANTON",
+      "latitude": 37.69472282,
+      "longitude": -121.9174443,
+      "opening_date": "2024-11-27",
+      "official_url": "https://www.costco.com/warehouse-locations-1341.html",
+      "footprint": {
+        "osm_way": 1360758523,
+        "osm_version": 1,
+        "osm_timestamp": "2025-02-17T23:18:03Z",
+        "outline": [
+          [
+            -121.9181939,
+            37.6949967
+          ],
+          [
+            -121.9177185,
+            37.6938338
+          ],
+          [
+            -121.9166345,
+            37.6941113
+          ],
+          [
+            -121.91711,
+            37.6952741
+          ],
+          [
+            -121.9181939,
+            37.6949967
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/1360758523",
+        "verification": "mapped footprint containing official locator/shop point",
+        "area_m2": 13624,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.9181939,
+        37.6949967
+      ],
+      "front_source": "mapped entrance node 12597023422"
+    },
+    {
+      "id": "1660",
+      "name": "Newark",
+      "kind": "Warehouse",
+      "county": "Alameda",
+      "address": "350 NEWPARK MALL",
+      "city": "NEWARK",
+      "latitude": 37.52611955263522,
+      "longitude": -121.99890457426746,
+      "opening_date": "2023-11-18",
+      "official_url": "https://www.costco.com/warehouse-locations-1660.html",
+      "footprint": {
+        "osm_way": 1375819716,
+        "osm_version": 2,
+        "osm_timestamp": "2025-08-20T21:44:12Z",
+        "outline": [
+          [
+            -121.9997176,
+            37.5267367
+          ],
+          [
+            -121.9991977,
+            37.5265707
+          ],
+          [
+            -121.9991913,
+            37.5265845
+          ],
+          [
+            -121.9986871,
+            37.5264326
+          ],
+          [
+            -121.9987325,
+            37.5263419
+          ],
+          [
+            -121.9983961,
+            37.526239
+          ],
+          [
+            -121.9984999,
+            37.5260456
+          ],
+          [
+            -121.9982676,
+            37.5259745
+          ],
+          [
+            -121.9985844,
+            37.5253327
+          ],
+          [
+            -122.0001668,
+            37.5258284
+          ],
+          [
+            -121.9997176,
+            37.5267367
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/1375819716",
+        "verification": "mapped footprint containing official locator/shop point",
+        "area_m2": 15377,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.99850089411765,
+        37.52685737058824
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1042",
+      "name": "Redwood City",
+      "kind": "Warehouse",
+      "county": "San Mateo",
+      "address": "2300 MIDDLEFIELD RD",
+      "city": "REDWOOD CITY",
+      "latitude": 37.47926375,
+      "longitude": -122.216465,
+      "opening_date": "1983-06-01",
+      "official_url": "https://www.costco.com/warehouse-locations-1042.html",
+      "footprint": {
+        "osm_way": 160673147,
+        "osm_version": 8,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -122.2165138,
+            37.4791693
+          ],
+          [
+            -122.2166749,
+            37.4789348
+          ],
+          [
+            -122.2165986,
+            37.4789017
+          ],
+          [
+            -122.2170884,
+            37.4781914
+          ],
+          [
+            -122.2168673,
+            37.4780953
+          ],
+          [
+            -122.2169612,
+            37.4779656
+          ],
+          [
+            -122.2167121,
+            37.4778564
+          ],
+          [
+            -122.2167377,
+            37.4778195
+          ],
+          [
+            -122.2166881,
+            37.4777978
+          ],
+          [
+            -122.2166625,
+            37.4778347
+          ],
+          [
+            -122.216177,
+            37.477622
+          ],
+          [
+            -122.2153897,
+            37.4787417
+          ],
+          [
+            -122.2155762,
+            37.4788249
+          ],
+          [
+            -122.2154751,
+            37.4789676
+          ],
+          [
+            -122.2156005,
+            37.4790235
+          ],
+          [
+            -122.2156332,
+            37.4789773
+          ],
+          [
+            -122.2158444,
+            37.4790715
+          ],
+          [
+            -122.2158665,
+            37.4790403
+          ],
+          [
+            -122.2160109,
+            37.4791047
+          ],
+          [
+            -122.2160571,
+            37.4790395
+          ],
+          [
+            -122.2161489,
+            37.4790805
+          ],
+          [
+            -122.2161012,
+            37.4791478
+          ],
+          [
+            -122.2162802,
+            37.4792221
+          ],
+          [
+            -122.2165138,
+            37.4791693
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/160673147",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 15229,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.2170941875,
+        37.4787725625
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "146",
+      "name": "Livermore",
+      "kind": "Warehouse",
+      "county": "Alameda",
+      "address": "2800 INDEPENDENCE DR",
+      "city": "LIVERMORE",
+      "latitude": 37.70265473,
+      "longitude": -121.811768,
+      "opening_date": "1993-11-17",
+      "official_url": "https://www.costco.com/warehouse-locations-146.html",
+      "footprint": {
+        "osm_way": 225005065,
+        "osm_version": 6,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -121.8135316,
+            37.7033217
+          ],
+          [
+            -121.8135131,
+            37.7033301
+          ],
+          [
+            -121.8135741,
+            37.7034147
+          ],
+          [
+            -121.8135961,
+            37.7034048
+          ],
+          [
+            -121.8137432,
+            37.7036086
+          ],
+          [
+            -121.8135604,
+            37.7036912
+          ],
+          [
+            -121.8134745,
+            37.7035722
+          ],
+          [
+            -121.813321,
+            37.7036415
+          ],
+          [
+            -121.8131987,
+            37.7034721
+          ],
+          [
+            -121.8129645,
+            37.703578
+          ],
+          [
+            -121.81285,
+            37.7034194
+          ],
+          [
+            -121.8124231,
+            37.7036123
+          ],
+          [
+            -121.8118373,
+            37.7028007
+          ],
+          [
+            -121.8117705,
+            37.7028308
+          ],
+          [
+            -121.811656,
+            37.7026722
+          ],
+          [
+            -121.8116952,
+            37.7025485
+          ],
+          [
+            -121.8120247,
+            37.7023996
+          ],
+          [
+            -121.8120615,
+            37.7024507
+          ],
+          [
+            -121.8123898,
+            37.7023024
+          ],
+          [
+            -121.8123272,
+            37.7022157
+          ],
+          [
+            -121.812744,
+            37.7020273
+          ],
+          [
+            -121.8128557,
+            37.7021821
+          ],
+          [
+            -121.8127451,
+            37.7022321
+          ],
+          [
+            -121.8135316,
+            37.7033217
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/225005065",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 16011,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.81228146363637,
+        37.70260783181818
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1684",
+      "name": "Vallejo",
+      "kind": "Warehouse",
+      "county": "Solano",
+      "address": "860 ADMIRAL CALLAGHAN LANE",
+      "city": "VALLEJO",
+      "latitude": 38.128305,
+      "longitude": -122.224628,
+      "opening_date": "2026-11-06",
+      "official_url": "https://www.costco.com/warehouse-locations-1684.html",
+      "footprint": {
+        "osm_way": null,
+        "outline": [
+          [
+            -122.22469539698693,
+            38.12830569492645
+          ],
+          [
+            -122.22365661542068,
+            38.128237476087904
+          ],
+          [
+            -122.22386762957296,
+            38.12682575605054
+          ],
+          [
+            -122.22471241585286,
+            38.12688311827788
+          ],
+          [
+            -122.22471177301705,
+            38.12708629952523
+          ],
+          [
+            -122.22496826448145,
+            38.12712687520423
+          ],
+          [
+            -122.2249274932568,
+            38.128143705192365
+          ],
+          [
+            -122.22469539698693,
+            38.12830569492645
+          ]
+        ],
+        "source": "California CEQAnet Fairview EIR, 2019 Figure 2 p80; OSM parcel way 121199345 registration",
+        "verification": "provisional: proposed outline; final 2026 footprint not available in licensed mapping",
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "opening_note": "Locator preserves 1989 original-store opening; relocation verified against Costco new-opening-vallejo.",
+      "relocation_source": "https://www.costco.com/f/-/new-opening-vallejo",
+      "front": [
+        -122.2251,
+        38.1276
+      ],
+      "front_source": "EIR Figure 2 west-facing entrance; provisional"
+    },
+    {
+      "id": "778",
+      "name": "Fremont",
+      "kind": "Warehouse",
+      "county": "Alameda",
+      "address": "43621 PACIFIC COMMONS BLVD",
+      "city": "FREMONT",
+      "latitude": 37.50249071,
+      "longitude": -121.9730922,
+      "opening_date": "1988-05-26",
+      "official_url": "https://www.costco.com/warehouse-locations-778.html",
+      "footprint": {
+        "osm_way": 179238232,
+        "osm_version": 10,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -121.9737215,
+            37.5019933
+          ],
+          [
+            -121.9736255,
+            37.5019234
+          ],
+          [
+            -121.9739312,
+            37.5016595
+          ],
+          [
+            -121.9727725,
+            37.5007914
+          ],
+          [
+            -121.9722629,
+            37.5012318
+          ],
+          [
+            -121.972398,
+            37.5013329
+          ],
+          [
+            -121.9721288,
+            37.5015659
+          ],
+          [
+            -121.9730676,
+            37.5022596
+          ],
+          [
+            -121.9731494,
+            37.5022563
+          ],
+          [
+            -121.9732285,
+            37.5022532
+          ],
+          [
+            -121.9732821,
+            37.5022128
+          ],
+          [
+            -121.9733841,
+            37.5022873
+          ],
+          [
+            -121.9737215,
+            37.5019933
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/179238232",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14100,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.9731494,
+        37.5022563
+      ],
+      "front_source": "mapped entrance node 2421470643"
+    },
+    {
+      "id": "1002",
+      "name": "Antioch",
+      "kind": "Warehouse",
+      "county": "Contra Costa",
+      "address": "2201 VERNE ROBERTS CIR",
+      "city": "ANTIOCH",
+      "latitude": 38.00885234,
+      "longitude": -121.8364314,
+      "opening_date": "1991-08-29",
+      "official_url": "https://www.costco.com/warehouse-locations-1002.html",
+      "footprint": {
+        "osm_way": 224022985,
+        "osm_version": 7,
+        "osm_timestamp": "2026-04-03T06:05:12Z",
+        "outline": [
+          [
+            -121.8360513,
+            38.0092889
+          ],
+          [
+            -121.834481,
+            38.0089581
+          ],
+          [
+            -121.8347164,
+            38.0082644
+          ],
+          [
+            -121.8348936,
+            38.0083017
+          ],
+          [
+            -121.8349596,
+            38.0081071
+          ],
+          [
+            -121.8363527,
+            38.0084005
+          ],
+          [
+            -121.8363009,
+            38.0085531
+          ],
+          [
+            -121.8364346,
+            38.0085813
+          ],
+          [
+            -121.836317,
+            38.0089279
+          ],
+          [
+            -121.8362733,
+            38.0089187
+          ],
+          [
+            -121.8362301,
+            38.0090461
+          ],
+          [
+            -121.8361401,
+            38.0090272
+          ],
+          [
+            -121.8360513,
+            38.0092889
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/224022985",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14806,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.8370655875,
+        38.0089642
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "143",
+      "name": "Mountain View",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "1000 N RENGSTORFF AVE",
+      "city": "MOUNTAIN VIEW",
+      "latitude": 37.42068202,
+      "longitude": -122.0950858,
+      "opening_date": "1992-12-09",
+      "official_url": "https://www.costco.com/warehouse-locations-143.html",
+      "footprint": {
+        "osm_way": 609011452,
+        "osm_version": 14,
+        "osm_timestamp": "2026-11-10T09:25:36Z",
+        "outline": [
+          [
+            -122.09506,
+            37.4204672
+          ],
+          [
+            -122.0950417,
+            37.4206876
+          ],
+          [
+            -122.0950241,
+            37.4209014
+          ],
+          [
+            -122.0948953,
+            37.4208977
+          ],
+          [
+            -122.0948627,
+            37.4212895
+          ],
+          [
+            -122.0949848,
+            37.4212986
+          ],
+          [
+            -122.0949832,
+            37.4213543
+          ],
+          [
+            -122.0966165,
+            37.421446
+          ],
+          [
+            -122.0966458,
+            37.4211318
+          ],
+          [
+            -122.0964324,
+            37.4211188
+          ],
+          [
+            -122.0964471,
+            37.4209585
+          ],
+          [
+            -122.0963494,
+            37.4209533
+          ],
+          [
+            -122.0963689,
+            37.4207192
+          ],
+          [
+            -122.0962403,
+            37.4207115
+          ],
+          [
+            -122.0962598,
+            37.4205356
+          ],
+          [
+            -122.09506,
+            37.4204672
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/609011452",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 12974,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.0950417,
+        37.4206876
+      ],
+      "front_source": "mapped entrance node 8505760978"
+    },
+    {
+      "id": "1662",
+      "name": "Brentwood CA",
+      "kind": "Warehouse",
+      "county": "Contra Costa",
+      "address": "5151 HEIDORN RANCH RD",
+      "city": "BRENTWOOD",
+      "latitude": 37.957314,
+      "longitude": -121.745779,
+      "opening_date": "2025-03-07",
+      "official_url": "https://www.costco.com/warehouse-locations-1662.html",
+      "footprint": {
+        "osm_way": 1492016034,
+        "osm_version": 1,
+        "osm_timestamp": "2026-03-23T22:02:33Z",
+        "outline": [
+          [
+            -121.7452353,
+            37.9563126
+          ],
+          [
+            -121.746244,
+            37.9562997
+          ],
+          [
+            -121.7462463,
+            37.9563982
+          ],
+          [
+            -121.7462977,
+            37.9564392
+          ],
+          [
+            -121.7463561,
+            37.9564857
+          ],
+          [
+            -121.7463599,
+            37.9566252
+          ],
+          [
+            -121.7463831,
+            37.9574616
+          ],
+          [
+            -121.7461168,
+            37.9574584
+          ],
+          [
+            -121.7461189,
+            37.957662
+          ],
+          [
+            -121.7452611,
+            37.95767
+          ],
+          [
+            -121.7452353,
+            37.9563126
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/1492016034",
+        "verification": "mapped footprint containing official locator/shop point",
+        "area_m2": 14193,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.7462977,
+        37.9564392
+      ],
+      "front_source": "mapped entrance node 13673106368"
+    },
+    {
+      "id": "141",
+      "name": "Novato",
+      "kind": "Warehouse",
+      "county": "Marin",
+      "address": "300 VINTAGE WAY",
+      "city": "NOVATO",
+      "latitude": 38.087206,
+      "longitude": -122.5507973,
+      "opening_date": "1992-03-11",
+      "official_url": "https://www.costco.com/warehouse-locations-141.html",
+      "footprint": {
+        "osm_way": 721067069,
+        "osm_version": 11,
+        "osm_timestamp": "2025-03-04T08:28:49Z",
+        "outline": [
+          [
+            -122.5495369,
+            38.0871027
+          ],
+          [
+            -122.5499639,
+            38.0868774
+          ],
+          [
+            -122.5500728,
+            38.0870053
+          ],
+          [
+            -122.5507594,
+            38.086643
+          ],
+          [
+            -122.550922,
+            38.0868338
+          ],
+          [
+            -122.5507743,
+            38.0869118
+          ],
+          [
+            -122.5509665,
+            38.0871375
+          ],
+          [
+            -122.5509044,
+            38.0871703
+          ],
+          [
+            -122.5510882,
+            38.0873861
+          ],
+          [
+            -122.5511441,
+            38.0873565
+          ],
+          [
+            -122.5513409,
+            38.0875875
+          ],
+          [
+            -122.5513487,
+            38.0875834
+          ],
+          [
+            -122.5514411,
+            38.0876919
+          ],
+          [
+            -122.5513779,
+            38.0877253
+          ],
+          [
+            -122.5514123,
+            38.0877657
+          ],
+          [
+            -122.5512634,
+            38.0878443
+          ],
+          [
+            -122.5507009,
+            38.088141
+          ],
+          [
+            -122.550508,
+            38.0882428
+          ],
+          [
+            -122.5495369,
+            38.0871027
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/721067069",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14718,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.55177569761905,
+        38.08719346666667
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "453",
+      "name": "Fairfield",
+      "kind": "Warehouse",
+      "county": "Solano",
+      "address": "5101 BUSINESS CENTER DR",
+      "city": "FAIRFIELD",
+      "latitude": 38.21524291,
+      "longitude": -122.1448031,
+      "opening_date": "1992-10-01",
+      "official_url": "https://www.costco.com/warehouse-locations-453.html",
+      "footprint": {
+        "osm_way": 106610242,
+        "osm_version": 9,
+        "osm_timestamp": "2025-01-24T23:36:13Z",
+        "outline": [
+          [
+            -122.1463366,
+            38.2151384
+          ],
+          [
+            -122.1462585,
+            38.2151898
+          ],
+          [
+            -122.146322,
+            38.2152484
+          ],
+          [
+            -122.1460859,
+            38.2154039
+          ],
+          [
+            -122.1460215,
+            38.2153456
+          ],
+          [
+            -122.145147,
+            38.2159206
+          ],
+          [
+            -122.1450006,
+            38.2157828
+          ],
+          [
+            -122.1450056,
+            38.2157784
+          ],
+          [
+            -122.1447673,
+            38.2155522
+          ],
+          [
+            -122.1447763,
+            38.2154904
+          ],
+          [
+            -122.1446301,
+            38.2153506
+          ],
+          [
+            -122.1446437,
+            38.2152119
+          ],
+          [
+            -122.144889,
+            38.2150529
+          ],
+          [
+            -122.1449471,
+            38.2151011
+          ],
+          [
+            -122.145745,
+            38.2145791
+          ],
+          [
+            -122.1463366,
+            38.2151384
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/106610242",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 11272,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.14399834615385,
+        38.21434544871795
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1679",
+      "name": "Napa",
+      "kind": "Warehouse",
+      "county": "Napa",
+      "address": "280 RIVERSOUND WAY",
+      "city": "NAPA",
+      "latitude": 38.251931235000974,
+      "longitude": -122.27875367941758,
+      "opening_date": "2024-10-18",
+      "official_url": "https://www.costco.com/warehouse-locations-1679.html",
+      "footprint": {
+        "osm_way": 1437055204,
+        "osm_version": 2,
+        "osm_timestamp": "2026-09-03T23:06:46Z",
+        "outline": [
+          [
+            -122.2792182,
+            38.2517668
+          ],
+          [
+            -122.2791932,
+            38.251767
+          ],
+          [
+            -122.279109,
+            38.2517674
+          ],
+          [
+            -122.2790769,
+            38.2517407
+          ],
+          [
+            -122.2790302,
+            38.2517028
+          ],
+          [
+            -122.2789946,
+            38.2516746
+          ],
+          [
+            -122.278742,
+            38.2516748
+          ],
+          [
+            -122.2777925,
+            38.2516753
+          ],
+          [
+            -122.2777927,
+            38.2518964
+          ],
+          [
+            -122.2776643,
+            38.2518965
+          ],
+          [
+            -122.2775418,
+            38.2518966
+          ],
+          [
+            -122.2775425,
+            38.2525683
+          ],
+          [
+            -122.2792192,
+            38.252567
+          ],
+          [
+            -122.2792182,
+            38.2517668
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/1437055204",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 13845,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.2790302,
+        38.2517028
+      ],
+      "front_source": "mapped entrance node 14145517195"
+    },
+    {
+      "id": "423",
+      "name": "Sunnyvale",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "150 LAWRENCE STATION RD",
+      "city": "SUNNYVALE",
+      "latitude": 37.37245362,
+      "longitude": -121.9950297,
+      "opening_date": "1986-07-01",
+      "official_url": "https://www.costco.com/warehouse-locations-423.html",
+      "footprint": {
+        "osm_way": 38263383,
+        "osm_version": 14,
+        "osm_timestamp": "2026-07-19T18:23:06Z",
+        "outline": [
+          [
+            -121.9949084,
+            37.3725569
+          ],
+          [
+            -121.9940188,
+            37.3725557
+          ],
+          [
+            -121.9940208,
+            37.3716465
+          ],
+          [
+            -121.9938736,
+            37.3716463
+          ],
+          [
+            -121.993875,
+            37.371016
+          ],
+          [
+            -121.9943518,
+            37.3710167
+          ],
+          [
+            -121.9943506,
+            37.3715568
+          ],
+          [
+            -121.9945117,
+            37.371557
+          ],
+          [
+            -121.9945115,
+            37.3716551
+          ],
+          [
+            -121.9947386,
+            37.3716555
+          ],
+          [
+            -121.9947388,
+            37.3715468
+          ],
+          [
+            -121.995055,
+            37.3715473
+          ],
+          [
+            -121.9950533,
+            37.3722732
+          ],
+          [
+            -121.9950991,
+            37.3722733
+          ],
+          [
+            -121.9950983,
+            37.3726319
+          ],
+          [
+            -121.9949082,
+            37.3726317
+          ],
+          [
+            -121.9949084,
+            37.3725569
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/38263383",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 12896,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.9949504,
+        37.37290252857143
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1004",
+      "name": "NE San Jose",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "1709 AUTOMATION PKWY",
+      "city": "SAN JOSE",
+      "latitude": 37.38995771,
+      "longitude": -121.8843401,
+      "opening_date": "2007-08-23",
+      "official_url": "https://www.costco.com/warehouse-locations-1004.html",
+      "footprint": {
+        "osm_way": 297274702,
+        "osm_version": 6,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -121.885127,
+            37.3914086
+          ],
+          [
+            -121.8855133,
+            37.3909078
+          ],
+          [
+            -121.8853497,
+            37.390829
+          ],
+          [
+            -121.8855589,
+            37.3905647
+          ],
+          [
+            -121.8846868,
+            37.3901373
+          ],
+          [
+            -121.8847301,
+            37.3900767
+          ],
+          [
+            -121.8844592,
+            37.3899403
+          ],
+          [
+            -121.8842097,
+            37.3899893
+          ],
+          [
+            -121.883917,
+            37.3903504
+          ],
+          [
+            -121.8840484,
+            37.3904101
+          ],
+          [
+            -121.8838365,
+            37.3906808
+          ],
+          [
+            -121.8841427,
+            37.3909313
+          ],
+          [
+            -121.885127,
+            37.3914086
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/297274702",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14139,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.8843401,
+        37.38995771
+      ],
+      "front_source": "official locator point; sign position illustrative"
+    },
+    {
+      "id": "129",
+      "name": "Santa Clara",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "1601 COLEMAN AVE",
+      "city": "SANTA CLARA",
+      "latitude": 37.35694722,
+      "longitude": -121.9385637,
+      "opening_date": "1985-12-06",
+      "official_url": "https://www.costco.com/warehouse-locations-129.html",
+      "footprint": {
+        "osm_way": 37907886,
+        "osm_version": 20,
+        "osm_timestamp": "2026-08-01T20:44:42Z",
+        "outline": [
+          [
+            -121.9390276,
+            37.3562616
+          ],
+          [
+            -121.9388078,
+            37.3565223
+          ],
+          [
+            -121.9386927,
+            37.3564668
+          ],
+          [
+            -121.9386842,
+            37.3564766
+          ],
+          [
+            -121.9384573,
+            37.35676
+          ],
+          [
+            -121.9385046,
+            37.3567887
+          ],
+          [
+            -121.9383844,
+            37.3569379
+          ],
+          [
+            -121.9383908,
+            37.3569615
+          ],
+          [
+            -121.9383995,
+            37.3569934
+          ],
+          [
+            -121.9384188,
+            37.3570641
+          ],
+          [
+            -121.9387208,
+            37.3572221
+          ],
+          [
+            -121.9387587,
+            37.3571693
+          ],
+          [
+            -121.9394727,
+            37.3575518
+          ],
+          [
+            -121.9396968,
+            37.3572722
+          ],
+          [
+            -121.9398168,
+            37.3573369
+          ],
+          [
+            -121.9398915,
+            37.3573771
+          ],
+          [
+            -121.9402774,
+            37.3569172
+          ],
+          [
+            -121.9390276,
+            37.3562616
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/37907886",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 12997,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.9383995,
+        37.3569934
+      ],
+      "front_source": "mapped entrance node 13307226039"
+    },
+    {
+      "id": "148",
+      "name": "San Jose",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "2201 SENTER RD",
+      "city": "SAN JOSE",
+      "latitude": 37.30987414,
+      "longitude": -121.8513989,
+      "opening_date": "1986-11-28",
+      "official_url": "https://www.costco.com/warehouse-locations-148.html",
+      "footprint": {
+        "osm_way": 37681898,
+        "osm_version": 13,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -121.8512604,
+            37.3100138
+          ],
+          [
+            -121.8512628,
+            37.3099887
+          ],
+          [
+            -121.8512242,
+            37.3099863
+          ],
+          [
+            -121.8512373,
+            37.3098541
+          ],
+          [
+            -121.8512759,
+            37.3098566
+          ],
+          [
+            -121.8512798,
+            37.3098165
+          ],
+          [
+            -121.851374,
+            37.3097528
+          ],
+          [
+            -121.851369,
+            37.3097482
+          ],
+          [
+            -121.8514242,
+            37.3097108
+          ],
+          [
+            -121.8514292,
+            37.3097155
+          ],
+          [
+            -121.8515235,
+            37.3096516
+          ],
+          [
+            -121.8514935,
+            37.3096235
+          ],
+          [
+            -121.8518674,
+            37.3093706
+          ],
+          [
+            -121.8519457,
+            37.3094438
+          ],
+          [
+            -121.8523365,
+            37.3091794
+          ],
+          [
+            -121.8526552,
+            37.3094774
+          ],
+          [
+            -121.8528327,
+            37.3093574
+          ],
+          [
+            -121.8532547,
+            37.3097521
+          ],
+          [
+            -121.8519793,
+            37.3106147
+          ],
+          [
+            -121.8515518,
+            37.3102149
+          ],
+          [
+            -121.8515075,
+            37.3102448
+          ],
+          [
+            -121.8514695,
+            37.3102093
+          ],
+          [
+            -121.8514616,
+            37.3102147
+          ],
+          [
+            -121.8514133,
+            37.3101696
+          ],
+          [
+            -121.8514213,
+            37.3101642
+          ],
+          [
+            -121.8513471,
+            37.3100948
+          ],
+          [
+            -121.8513392,
+            37.3101002
+          ],
+          [
+            -121.851292,
+            37.3100561
+          ],
+          [
+            -121.8512999,
+            37.3100507
+          ],
+          [
+            -121.8512604,
+            37.3100138
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/37681898",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14994,
+        "height_m": 8.98,
+        "height_source": "OSM height tag"
+      },
+      "front": [
+        -121.85121445416667,
+        37.30946149166667
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "848",
+      "name": "San Jose Bus Ctr",
+      "kind": "Business Center",
+      "county": "Santa Clara",
+      "address": "2376 S EVERGREEN LOOP",
+      "city": "SAN JOSE",
+      "latitude": 37.31796462,
+      "longitude": -121.8113073,
+      "opening_date": "2020-10-29",
+      "official_url": "https://www.costco.com/warehouse-locations-848.html",
+      "footprint": {
+        "osm_way": 934444795,
+        "osm_version": 4,
+        "osm_timestamp": "2026-10-06T00:19:09Z",
+        "outline": [
+          [
+            -121.8115032,
+            37.3184033
+          ],
+          [
+            -121.8107723,
+            37.3185145
+          ],
+          [
+            -121.810755,
+            37.3184423
+          ],
+          [
+            -121.8098916,
+            37.3185738
+          ],
+          [
+            -121.8098387,
+            37.3183541
+          ],
+          [
+            -121.8095973,
+            37.3183909
+          ],
+          [
+            -121.8094866,
+            37.3179309
+          ],
+          [
+            -121.8097331,
+            37.3178934
+          ],
+          [
+            -121.8096961,
+            37.3177398
+          ],
+          [
+            -121.8111971,
+            37.3175114
+          ],
+          [
+            -121.8113703,
+            37.3182311
+          ],
+          [
+            -121.8114585,
+            37.3182177
+          ],
+          [
+            -121.8115032,
+            37.3184033
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/934444795",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14555,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.8104072131579,
+        37.31861305263158
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "694",
+      "name": "Vacaville",
+      "kind": "Warehouse",
+      "county": "Solano",
+      "address": "1051 HUME WAY",
+      "city": "VACAVILLE",
+      "latitude": 38.35130811,
+      "longitude": -121.9804856,
+      "opening_date": "2002-12-06",
+      "official_url": "https://www.costco.com/warehouse-locations-694.html",
+      "footprint": {
+        "osm_way": 252995702,
+        "osm_version": 10,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -121.9798649,
+            38.3498136
+          ],
+          [
+            -121.9794141,
+            38.3502905
+          ],
+          [
+            -121.9795676,
+            38.3503777
+          ],
+          [
+            -121.979325,
+            38.3506305
+          ],
+          [
+            -121.9801821,
+            38.3511241
+          ],
+          [
+            -121.9801097,
+            38.3512053
+          ],
+          [
+            -121.9801815,
+            38.3512439
+          ],
+          [
+            -121.980193,
+            38.3512309
+          ],
+          [
+            -121.9803272,
+            38.3513081
+          ],
+          [
+            -121.9803772,
+            38.3513016
+          ],
+          [
+            -121.9803832,
+            38.3513243
+          ],
+          [
+            -121.9805627,
+            38.3513045
+          ],
+          [
+            -121.9805572,
+            38.3512806
+          ],
+          [
+            -121.9806105,
+            38.3512736
+          ],
+          [
+            -121.9806594,
+            38.3512239
+          ],
+          [
+            -121.9806943,
+            38.3512423
+          ],
+          [
+            -121.9809679,
+            38.3509478
+          ],
+          [
+            -121.9808525,
+            38.3508815
+          ],
+          [
+            -121.9811528,
+            38.350566
+          ],
+          [
+            -121.9798649,
+            38.3498136
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/252995702",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14417,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.9799692832,
+        38.3506955144
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "470",
+      "name": "Almaden",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "5301 ALMADEN EXPY",
+      "city": "SAN JOSE",
+      "latitude": 37.2531195,
+      "longitude": -121.8795456,
+      "opening_date": "1987-06-01",
+      "official_url": "https://www.costco.com/warehouse-locations-470.html",
+      "footprint": {
+        "osm_way": 23792255,
+        "osm_version": 10,
+        "osm_timestamp": "2026-11-05T01:31:10Z",
+        "outline": [
+          [
+            -121.8795023,
+            37.2528882
+          ],
+          [
+            -121.8797687,
+            37.2528183
+          ],
+          [
+            -121.8797897,
+            37.252869
+          ],
+          [
+            -121.8806559,
+            37.2526418
+          ],
+          [
+            -121.8806934,
+            37.2527324
+          ],
+          [
+            -121.8807559,
+            37.252716
+          ],
+          [
+            -121.8808802,
+            37.2530163
+          ],
+          [
+            -121.8810707,
+            37.2529663
+          ],
+          [
+            -121.8811205,
+            37.2530868
+          ],
+          [
+            -121.8811074,
+            37.2530902
+          ],
+          [
+            -121.881199,
+            37.2533114
+          ],
+          [
+            -121.8811253,
+            37.2534242
+          ],
+          [
+            -121.8797756,
+            37.2537786
+          ],
+          [
+            -121.8796934,
+            37.2535785
+          ],
+          [
+            -121.879564,
+            37.2536125
+          ],
+          [
+            -121.8793593,
+            37.2531145
+          ],
+          [
+            -121.8795023,
+            37.2528882
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/23792255",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 13079,
+        "height_m": 8.86,
+        "height_source": "OSM height tag"
+      },
+      "front": [
+        -121.879297622,
+        37.252623638
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "1267",
+      "name": "Great Oaks",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "6898 RALEIGH ROAD",
+      "city": "SAN JOSE",
+      "latitude": 37.24383684,
+      "longitude": -121.786112,
+      "opening_date": "2017-06-29",
+      "official_url": "https://www.costco.com/warehouse-locations-1267.html",
+      "footprint": {
+        "osm_way": 501516366,
+        "osm_version": 7,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -121.7861999,
+            37.2439065
+          ],
+          [
+            -121.7861616,
+            37.2438117
+          ],
+          [
+            -121.786131,
+            37.2436656
+          ],
+          [
+            -121.7859189,
+            37.2435366
+          ],
+          [
+            -121.785866,
+            37.243587
+          ],
+          [
+            -121.7851104,
+            37.2431463
+          ],
+          [
+            -121.7849438,
+            37.2433025
+          ],
+          [
+            -121.7847974,
+            37.2432076
+          ],
+          [
+            -121.7842531,
+            37.2437709
+          ],
+          [
+            -121.7855874,
+            37.2445716
+          ],
+          [
+            -121.7861999,
+            37.2439065
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/501516366",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14676,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.7887662,
+        37.2450734375
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "659",
+      "name": "Rohnert Park",
+      "kind": "Warehouse",
+      "county": "Sonoma",
+      "address": "5901 REDWOOD DR",
+      "city": "ROHNERT PARK",
+      "latitude": 38.35277203,
+      "longitude": -122.7167334,
+      "opening_date": "2002-09-18",
+      "official_url": "https://www.costco.com/warehouse-locations-659.html",
+      "footprint": {
+        "osm_way": 132688382,
+        "osm_version": 6,
+        "osm_timestamp": "2024-06-30T16:18:48Z",
+        "outline": [
+          [
+            -122.7183576,
+            38.3535911
+          ],
+          [
+            -122.7167429,
+            38.3536029
+          ],
+          [
+            -122.716738,
+            38.3531863
+          ],
+          [
+            -122.7166259,
+            38.3531872
+          ],
+          [
+            -122.7166216,
+            38.3528394
+          ],
+          [
+            -122.7167445,
+            38.3528384
+          ],
+          [
+            -122.7167438,
+            38.3527838
+          ],
+          [
+            -122.7168545,
+            38.3526927
+          ],
+          [
+            -122.7181532,
+            38.3526834
+          ],
+          [
+            -122.718157,
+            38.3530073
+          ],
+          [
+            -122.7183506,
+            38.3530059
+          ],
+          [
+            -122.7183576,
+            38.3535911
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/132688382",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 13943,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.71673926400001,
+        38.352451136
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "41",
+      "name": "Santa Rosa",
+      "kind": "Warehouse",
+      "county": "Sonoma",
+      "address": "1900 SANTA ROSA AVE",
+      "city": "SANTA ROSA",
+      "latitude": 38.41982758,
+      "longitude": -122.7120206,
+      "opening_date": "1986-11-11",
+      "official_url": "https://www.costco.com/warehouse-locations-41.html",
+      "footprint": {
+        "osm_way": 383771707,
+        "osm_version": 13,
+        "osm_timestamp": "2026-07-26T05:26:53Z",
+        "outline": [
+          [
+            -122.7104211,
+            38.4197667
+          ],
+          [
+            -122.7111949,
+            38.4197562
+          ],
+          [
+            -122.7114337,
+            38.419753
+          ],
+          [
+            -122.7114325,
+            38.4196989
+          ],
+          [
+            -122.7118309,
+            38.4196935
+          ],
+          [
+            -122.7118308,
+            38.4196855
+          ],
+          [
+            -122.7119226,
+            38.4196843
+          ],
+          [
+            -122.7120089,
+            38.4196831
+          ],
+          [
+            -122.7120986,
+            38.4196819
+          ],
+          [
+            -122.7121631,
+            38.419681
+          ],
+          [
+            -122.7121632,
+            38.4196869
+          ],
+          [
+            -122.7122108,
+            38.4196863
+          ],
+          [
+            -122.7122127,
+            38.419771
+          ],
+          [
+            -122.712266,
+            38.4197703
+          ],
+          [
+            -122.7122695,
+            38.4199269
+          ],
+          [
+            -122.7123107,
+            38.4199263
+          ],
+          [
+            -122.7123206,
+            38.4199262
+          ],
+          [
+            -122.7123251,
+            38.420128
+          ],
+          [
+            -122.7123153,
+            38.4201281
+          ],
+          [
+            -122.7123047,
+            38.4201283
+          ],
+          [
+            -122.7123055,
+            38.4201631
+          ],
+          [
+            -122.712306,
+            38.4201869
+          ],
+          [
+            -122.7123063,
+            38.4201997
+          ],
+          [
+            -122.7123068,
+            38.4202244
+          ],
+          [
+            -122.7123075,
+            38.4202546
+          ],
+          [
+            -122.7123082,
+            38.4202852
+          ],
+          [
+            -122.7123089,
+            38.4203159
+          ],
+          [
+            -122.7123095,
+            38.4203442
+          ],
+          [
+            -122.712315,
+            38.4205911
+          ],
+          [
+            -122.7106344,
+            38.4206142
+          ],
+          [
+            -122.7106221,
+            38.4200632
+          ],
+          [
+            -122.7105978,
+            38.4200635
+          ],
+          [
+            -122.7105492,
+            38.4200642
+          ],
+          [
+            -122.7105006,
+            38.4200648
+          ],
+          [
+            -122.710452,
+            38.4200655
+          ],
+          [
+            -122.7104277,
+            38.4200658
+          ],
+          [
+            -122.7104248,
+            38.4199347
+          ],
+          [
+            -122.710424,
+            38.4198996
+          ],
+          [
+            -122.7104229,
+            38.4198473
+          ],
+          [
+            -122.7104227,
+            38.4198393
+          ],
+          [
+            -122.7104211,
+            38.4197667
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/383771707",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14811,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -122.7124126,
+        38.4198431
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    },
+    {
+      "id": "760",
+      "name": "Gilroy",
+      "kind": "Warehouse",
+      "county": "Santa Clara",
+      "address": "7251 CAMINO ARROYO",
+      "city": "GILROY",
+      "latitude": 37.0080761,
+      "longitude": -121.5555575,
+      "opening_date": "2003-03-01",
+      "official_url": "https://www.costco.com/warehouse-locations-760.html",
+      "footprint": {
+        "osm_way": 157807066,
+        "osm_version": 11,
+        "osm_timestamp": "2026-05-03T21:11:45Z",
+        "outline": [
+          [
+            -121.5575274,
+            37.0086707
+          ],
+          [
+            -121.5569048,
+            37.0089846
+          ],
+          [
+            -121.5568062,
+            37.0088584
+          ],
+          [
+            -121.5564743,
+            37.0090265
+          ],
+          [
+            -121.5559404,
+            37.0083452
+          ],
+          [
+            -121.5558638,
+            37.0083854
+          ],
+          [
+            -121.555703,
+            37.0081837
+          ],
+          [
+            -121.555695,
+            37.0081825
+          ],
+          [
+            -121.555708,
+            37.0081324
+          ],
+          [
+            -121.555688,
+            37.0081293
+          ],
+          [
+            -121.555716,
+            37.0080277
+          ],
+          [
+            -121.5557391,
+            37.008031
+          ],
+          [
+            -121.5557507,
+            37.0079828
+          ],
+          [
+            -121.555763,
+            37.0079845
+          ],
+          [
+            -121.5558438,
+            37.0079438
+          ],
+          [
+            -121.5558184,
+            37.0079125
+          ],
+          [
+            -121.5561984,
+            37.0077196
+          ],
+          [
+            -121.556273,
+            37.0078129
+          ],
+          [
+            -121.5566912,
+            37.0076039
+          ],
+          [
+            -121.5575274,
+            37.0086707
+          ]
+        ],
+        "source": "https://www.openstreetmap.org/way/157807066",
+        "verification": "mapped footprint and warehouse ref",
+        "area_m2": 14354,
+        "height_m": 10.5,
+        "height_source": "representative warehouse height, not measured"
+      },
+      "front": [
+        -121.55587268,
+        37.00794988
+      ],
+      "front_source": "inferred facade toward nearest mapped surface parking; sign position illustrative"
+    }
+  ],
+  "osm_checked": "2026-12-02",
+  "map_licence": "\u00a9 OpenStreetMap contributors, ODbL 1.0; https://www.openstreetmap.org/copyright",
+  "coverage": {
+    "Alameda": 7,
+    "Contra Costa": 5,
+    "Marin": 1,
+    "Napa": 1,
+    "San Francisco": 1,
+    "San Mateo": 5,
+    "Santa Clara": 9,
+    "Solano": 3,
+    "Sonoma": 2
+  }
+}

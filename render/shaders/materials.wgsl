@@ -222,7 +222,9 @@ const FINISHES = array<Finish, 77>(
     Finish(GLASS_TINTS[2], 0, .05, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 69 Glazed mechanical crown
     Finish(vec3f(.19,.14,.10), 0, .88, .24, COURSES, vec4f(.18,2.4,.008,.35), METRIC, CLOSED, OFF), // 70 Weathered Cantina timber
     Finish(vec3f(.25,.035,.42), 0, .65, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 71 Cantina violet sign
-    UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
+    Finish(vec3f(.77,.009,.038), 0, .55, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 72 Red sign enamel
+    Finish(vec3f(.0,.109,.402), 0, .55, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 73 Blue sign enamel
+    UNUSED, UNUSED, // 74–75
     UNUSED, UNUSED, UNUSED, UNUSED, // 76–79
     UNUSED, UNUSED, UNUSED, UNUSED, // 80–83
     UNUSED, UNUSED, UNUSED, UNUSED, // 84–87

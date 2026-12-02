@@ -243,3 +243,15 @@ rust_test(
         "@crates//:tar",
     ],
 )
+
+rust_test(
+    name = "costco_test",
+    size = "small",
+    srcs = ["costco_test.rs"],
+    data = [":work", "//assets/landmarks:costco/inventory.json"],
+    edition = "2024",
+    env = {"FLIGHTSIM_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = ["//laps", "//building", "//terrain:format", "@crates//:serde_json"],
+    aliases = {"//terrain:format": "terrain"},
+)

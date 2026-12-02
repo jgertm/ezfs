@@ -8878,3 +8878,13 @@ here needs, and take no seed.
 
 `Cargo.toml` files exist for dependency resolution and rust-analyzer. After
 changing dependencies, repin with `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
+
+### Costco warehouses
+
+The nine-county Bay Area includes 34 operating Costco locations (31 retail and
+three Business Centers), verified against the official locator on 2026-12-02.
+Mapped warehouse outlines, facade identification and footprint ownership are built
+through `//assets/landmarks:costco_test`. Source inventory, ODbL geometry, coverage
+and accuracy limits are in [assets/landmarks/costco/README.md](assets/landmarks/costco/README.md).
+Vallejo uses a provisional registered planning outline; its final footprint and
+most warehouse heights/sign installations have not been surveyed.

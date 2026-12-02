@@ -1,4 +1,6 @@
 load(":cemeteries.bzl", "cemetery")
+
+load(":costco.bzl", "COSTCO_IDS", "costco_warehouses")
 load(":caltrain.bzl", "STATIONS", "STATION_BOXES", "caltrain_stations")
 load(":stadiums.bzl", "surveyed_stadium")
 load(":tomales.bzl", "tomales_point")
@@ -154,7 +156,7 @@ filegroup(
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [":" + name for name in STATIONS] + [
+    landmarks = [":" + name for name in STATIONS] + [":costco_" + id for id in COSTCO_IDS] + [
         ":colma_cemeteries",
         ":mountain_view_cemetery",
         ":dumbarton",
@@ -1391,3 +1393,28 @@ rust_test(
     data = [":cemetery_entries", ":cemetery_coverage", ":colma_cemeteries", ":mountain_view_cemetery", ":colma_cemeteries_map", ":mountain_view_cemetery_map"],
     deps = ["//landmark/format", "//landmark/records", "//geodesy", "@crates//:glam", "@crates//:serde_json"],
 )
+
+# All operating retail warehouses and business centers in the nine counties.
+costco_warehouses()
+
+filegroup(
+    name = "costco_entries",
+    srcs = [":costco_" + id for id in COSTCO_IDS],
+    output_group = "entry",
+)
+filegroup(
+    name = "costco_ownership",
+    srcs = [":costco_" + id for id in COSTCO_IDS],
+    output_group = "ownership",
+)
+rust_test(
+    name = "costco_test",
+    size = "small",
+    srcs = ["costco_test.rs"],
+    compile_data = ["costco/inventory.json"],
+    data = [":costco_entries", ":costco_ownership"] + [":costco_" + id for id in COSTCO_IDS] + ["costco_" + id + ".survey.json" for id in COSTCO_IDS],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "@crates//:serde_json"],
+)
+
+exports_files(["costco/inventory.json"], visibility = ["//assets/buildings:__pkg__"])

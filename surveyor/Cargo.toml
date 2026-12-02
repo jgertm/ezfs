@@ -39,3 +39,7 @@ path = "src/fluted.rs"
 [[bin]]
 name = "surveyor_through_truss"
 path = "src/through_truss.rs"
+
+[[bin]]
+name = "surveyor_warehouses"
+path = "src/warehouses.rs"
