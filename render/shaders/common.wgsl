@@ -107,7 +107,10 @@ struct Frame {
     // light's own quad to leave out (`glare_far`, lights.wgsl).
     glare_weights: array<vec4f, 2>,
     glare_near: array<vec4f, 6>,
-    // x: the bits of `render::Tuning` (`tuned`); the rest free for more.
+    // x: the bits of `render::Tuning` (`tuned`); y: whether a rotor's
+    // disc is drawn (meter.wgsl); z: the roads' far field's start in
+    // tenths of a sample a pixel (`render::Tuning::roads_far`, roads.wgsl's
+    // `ROADS_NEARER`); w free for more.
     tuning: vec4u,
     // The plane of the aircraft's rotors, facing away from the sun: a
     // point p with dot(p, xyz) > w is beyond it, where their cover falls
@@ -806,6 +809,84 @@ fn spot_ground(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) 
 
 // `spot_light` with each light's intensity as `on` has it: 0 for one
 // left out.
+#if SPOT_ONCE
+// Two surfaces at one place, the land and a road on it, each lit as
+// `spot_ground` lights it, with each light's beam (`spot`) worked out
+// once for both, not once for each: on a road pixel the terrain's
+// fragment lit both (`render::Tuning::spot_once`). The same tests, the
+// same sums, in the same order: the same light.
+struct SpotTwice {
+    a: vec3f,
+    b: vec3f,
+}
+
+fn spot_ground_twice(a: Surface, b: Surface, normal: vec3f, to_eye: vec3f, position: vec3f) -> SpotTwice {
+    let on = vec2f(frame.spot_at[0].w, frame.spot_at[1].w) * frame.spot_ground.xy;
+    var out = SpotTwice(vec3f(0.0), vec3f(0.0));
+    if on.x + on.y <= 0.0 || tuned(TUNED_NO_SPOT) {
+        return out;
+    }
+    let roughness_a = clamp(a.roughness, 0.045, 1.0);
+    let alpha_a = roughness_a * roughness_a;
+    let response_a = 1.0 + 0.5 / (alpha_a * alpha_a * alpha_a);
+    let roughness_b = clamp(b.roughness, 0.045, 1.0);
+    let alpha_b = roughness_b * roughness_b;
+    let response_b = 1.0 + 0.5 / (alpha_b * alpha_b * alpha_b);
+    let away0 = position - frame.spot_at[0].xyz;
+    let away1 = position - frame.spot_at[1].xyz;
+    let near_a = vec2<bool>(on.x > 0.0 && dot(away0, away0) <= frame.spot_peak[0].w * response_a, on.y > 0.0 && dot(away1, away1) <= frame.spot_peak[1].w * response_a);
+    let near_b = vec2<bool>(on.x > 0.0 && dot(away0, away0) <= frame.spot_peak[0].w * response_b, on.y > 0.0 && dot(away1, away1) <= frame.spot_peak[1].w * response_b);
+    if !any(near_a) && !any(near_b) {
+        return out;
+    }
+    let f0_a = mix(vec3f(a.f0), a.color, a.metallic);
+    let diffuse_a = a.color * (1.0 - a.metallic);
+    let a2_a = alpha_a * alpha_a;
+    let f0_b = mix(vec3f(b.f0), b.color, b.metallic);
+    let diffuse_b = b.color * (1.0 - b.metallic);
+    let a2_b = alpha_b * alpha_b;
+    for (var n = 0u; n < 2u; n++) {
+        if !near_a[n] && !near_b[n] {
+            continue;
+        }
+        let s = spot(n, position, normal);
+        let peak = frame.spot_peak[n].rgb;
+        let brightest = max(s.illuminance.r, max(s.illuminance.g, s.illuminance.b));
+        let floor = max(peak.r, max(peak.g, peak.b));
+        let lit_a = near_a[n] && !(brightest * (frame.spot_peak[n].w * response_a) < floor);
+        let lit_b = near_b[n] && !(brightest * (frame.spot_peak[n].w * response_b) < floor);
+        if !lit_a && !lit_b {
+            continue;
+        }
+        // `direct` for each, what depends on the light's direction alone
+        // worked out once.
+        let half_way = normalize(s.dir + to_eye);
+        let n_l = max(dot(normal, s.dir), 0.0);
+        let n_v = max(dot(normal, to_eye), 1e-4);
+        let n_h = max(dot(normal, half_way), 0.0);
+        let v_h = max(dot(to_eye, half_way), 0.0);
+        let schlick = pow(1.0 - v_h, 5.0);
+        if lit_a {
+            let d = n_h * n_h * (a2_a - 1.0) + 1.0;
+            let distribution = a2_a / (PI * d * d);
+            let visibility = 0.5
+                / (n_l * sqrt(n_v * n_v * (1.0 - a2_a) + a2_a) + n_v * sqrt(n_l * n_l * (1.0 - a2_a) + a2_a) + 1e-5);
+            let fresnel = f0_a + (1.0 - f0_a) * schlick;
+            out.a += (diffuse_a / PI * (1.0 - fresnel) + distribution * visibility * fresnel) * s.illuminance * n_l;
+        }
+        if lit_b {
+            let d = n_h * n_h * (a2_b - 1.0) + 1.0;
+            let distribution = a2_b / (PI * d * d);
+            let visibility = 0.5
+                / (n_l * sqrt(n_v * n_v * (1.0 - a2_b) + a2_b) + n_v * sqrt(n_l * n_l * (1.0 - a2_b) + a2_b) + 1e-5);
+            let fresnel = f0_b + (1.0 - f0_b) * schlick;
+            out.b += (diffuse_b / PI * (1.0 - fresnel) + distribution * visibility * fresnel) * s.illuminance * n_l;
+        }
+    }
+    return out;
+}
+#endif
+
 fn spot_light_of(surface: Surface, normal: vec3f, to_eye: vec3f, position: vec3f, on: vec2f) -> vec3f {
     if on.x + on.y <= 0.0 || tuned(TUNED_NO_SPOT) {
         return vec3f(0.0);

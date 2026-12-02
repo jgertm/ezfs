@@ -520,7 +520,14 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     // Segments are listed for pixels up to four samples across
     // (`road::grid::REACH`); from 1.4 samples on the longer side the
     // far field takes over, and has it all by 2.8.
+#if ROADS_NEARER
+    // Nearer the camera (`render::Tuning::roads_far`): all of it from
+    // `frame.tuning.z` tenths of a sample a pixel, from half that on.
+    let whole = f32(frame.tuning.z) * 0.1;
+    var far = smoothstep(0.5 * whole * spacing, whole * spacing, longest);
+#else
     var far = smoothstep(1.4 * spacing, 2.8 * spacing, longest);
+#endif
     // Only the far field (`Tuning::far_roads`): no segment is looked at.
     if tuned(TUNED_ROADS_FAR) {
         far = 1.0;
@@ -704,7 +711,14 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
         return vec2f(0.0, road_land_light(q, longest, spacing, 0.0, distance));
     }
     let reach = 0.5 * max(abs(dqdx.x) + abs(dqdy.x), abs(dqdx.y) + abs(dqdy.y));
+#if ROADS_NEARER
+    // Nearer the camera (`render::Tuning::roads_far`): all of it from
+    // `frame.tuning.z` tenths of a sample a pixel, from half that on.
+    let whole = f32(frame.tuning.z) * 0.1;
+    var far = smoothstep(0.5 * whole * spacing, whole * spacing, longest);
+#else
     var far = smoothstep(1.4 * spacing, 2.8 * spacing, longest);
+#endif
     // Only the far field (`Tuning::far_roads`): no segment is looked at.
     if tuned(TUNED_ROADS_FAR) {
         far = 1.0;

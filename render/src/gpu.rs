@@ -199,7 +199,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -288,6 +288,12 @@ pub struct Tuning {
     /// field, no fragment looking at the segments of its cell.
     pub roads_off: bool,
     pub far_roads: bool,
+    /// The roads' far field nearer the camera: in tenths of a sample of
+    /// the roads' table a pixel, where it has the pixel whole, from half
+    /// that on; 0 for the shaders' own, 28, from 14 (`ROADS_NEARER`,
+    /// roads.wgsl; `roadsfar=2`): a timing switch, the picture not the
+    /// same.
+    pub roads_far: u32,
     /// The terrain shaded a flat colour, its haze still on it; or only
     /// its water, without its waves and what they mirror.
     pub terrain_flat: bool,
@@ -313,6 +319,11 @@ pub struct Tuning {
     /// noise), and the aircraft's own lights not shone on anything.
     pub no_mottle: bool,
     pub no_spot: bool,
+    /// The aircraft's lights on the land and on a road over it worked out
+    /// together in the terrain's and the shore's fragment, each beam
+    /// once, not once for each (`SPOT_ONCE`, `spot_ground_twice` in
+    /// common.wgsl; `spot=once`): a timing switch, the light the same.
+    pub spot_once: bool,
     /// Each of the shadows looked up left out alone: the hills', the
     /// aircraft's, the landmarks' cascades, the clouds'; and the roads
     /// found but shaded as the ground is, in their colour, without their
@@ -425,6 +436,7 @@ impl Default for Tuning {
             no_sun_shadow: false,
             roads_off: false,
             far_roads: false,
+            roads_far: 0,
             terrain_flat: false,
             water_flat: false,
             no_shadows: false,
@@ -438,6 +450,7 @@ impl Default for Tuning {
             pavement_no_paint: false,
             no_mottle: false,
             no_spot: false,
+            spot_once: false,
             no_hill_shadow: false,
             no_aircraft_shadow: false,
             no_landmark_shadow: false,
@@ -2873,6 +2886,13 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .map(|(draw, counted, extra)| (draw, counted, extra.map(<[&str]>::to_vec)))
         .chain([(Draw::Buildings, "SAMPLE_MASK"), (Draw::BuildingsCheap, "SAMPLE_MASK"), (Draw::Edges, "EDGES_OFF"), (Draw::Terrain, "WET_ALPHA"), (Draw::Shore, "WET_ALPHA"), (Draw::OpenWater, "LIVE_PROBE"), (Draw::Rotor, "DISC_LAYER"), (Draw::Aircraft, "SELF_ROTOR_SHADOW")].map(|(draw, define)| (draw, false, Some(vec![define]))))
         .chain([Draw::Terrain, Draw::Shore].map(|draw| (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE"]))))
+        // The roads' far field nearer (`Tuning::roads_far`), drawn in
+        // either way and counted.
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "ROADS_NEARER"])), (draw, false, Some(vec!["ROADS_NEARER"])), (draw, true, Some(vec!["ROADS_NEARER"]))]))
+        .chain([(Draw::Pavement, false, Some(vec!["ROADS_NEARER"])), (Draw::Pavement, true, Some(vec!["ROADS_NEARER"]))])
+        // The aircraft's lights worked out once (`Tuning::spot_once`),
+        // drawn in either way and counted.
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "SPOT_ONCE"])), (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE", "SPOT_ONCE"])), (draw, false, Some(vec!["SPOT_ONCE"])), (draw, true, Some(vec!["SPOT_ONCE"]))]))
         // The open water shaded from the sea's state, and the sea's pass
         // with one more value held (`sea_split`).
         .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
@@ -3018,6 +3038,15 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     }
     if draw == Draw::Aircraft && tuning.hybrid && !counting {
         defines.push("SELF_ROTOR_SHADOW");
+    }
+    // The aircraft's lights on the land and a road worked out together
+    // (`Tuning::spot_once`), counted too.
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.spot_once {
+        defines.push("SPOT_ONCE");
+    }
+    // The roads' far field nearer (`Tuning::roads_far`), counted too.
+    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::Pavement) && tuning.roads_far != 0 {
+        defines.push("ROADS_NEARER");
     }
     // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
     if draw == Draw::Edges && tuning.no_edges {
@@ -7353,6 +7382,7 @@ impl Renderer {
         self.write_lamps(&view.lamps);
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
+        uniform.tuning[2] = self.tuning.roads_far;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
         self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
         uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
@@ -8757,6 +8787,7 @@ mod tests {
             ("prepass", Tuning { prepass: !base.prepass, ..base }),
             ("roads_off", Tuning { roads_off: !base.roads_off, ..base }),
             ("far_roads", Tuning { far_roads: !base.far_roads, ..base }),
+            ("roads_far", Tuning { roads_far: 20, ..base }),
             ("terrain_flat", Tuning { terrain_flat: !base.terrain_flat, ..base }),
             ("water_flat", Tuning { water_flat: !base.water_flat, ..base }),
             ("no_shadows", Tuning { no_shadows: !base.no_shadows, ..base }),
@@ -8770,6 +8801,7 @@ mod tests {
             ("pavement_no_paint", Tuning { pavement_no_paint: !base.pavement_no_paint, ..base }),
             ("no_mottle", Tuning { no_mottle: !base.no_mottle, ..base }),
             ("no_spot", Tuning { no_spot: !base.no_spot, ..base }),
+            ("spot_once", Tuning { spot_once: !base.spot_once, ..base }),
             ("no_hill_shadow", Tuning { no_hill_shadow: !base.no_hill_shadow, ..base }),
             ("no_aircraft_shadow", Tuning { no_aircraft_shadow: !base.no_aircraft_shadow, ..base }),
             ("no_landmark_shadow", Tuning { no_landmark_shadow: !base.no_landmark_shadow, ..base }),

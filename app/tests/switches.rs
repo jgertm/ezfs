@@ -39,5 +39,22 @@ fn each_switch_takes_effect() -> io::Result<()> {
     println!("buildings=depthfirst: the terrain's coverage {terrain_off:.3} to {terrain_on:.3}, the mask's {masked:.3}");
     assert!(masked > 0.01 && terrain_on < terrain_off - 0.01, "the switch leaves out ground");
     assert_eq!(gallery::pixels(&off.png).map_err(io::Error::other)?, gallery::pixels(&on.png).map_err(io::Error::other)?, "the picture is the same");
+
+    // The terrain's shader with the landing lights worked out once, the
+    // light the same. What a fragment runs on average, every trip of its
+    // loops counted (`work`), is printed: the count takes every
+    // operation outside a loop as run, which most fragments, out of the
+    // lights' reach, are not.
+    let on = gallery::draw_next(chrome, &server, &format!("{}&spot=once", view()))?;
+    let terrain = |picture: &gallery::Picture| picture.counts.draws.iter().find(|d| d.pass == "scene solid" && d.name == "terrain").map(|d| (d.operations, d.work.unwrap_or(0.0))).expect("terrain");
+    println!("spot=once: the terrain's fragment {:?} to {:?} operations, in its size and run", terrain(&off), terrain(&on));
+    assert_ne!(terrain(&on).0, terrain(&off).0, "the switch changes the terrain's shader");
+    assert_eq!(gallery::pixels(&off.png).map_err(io::Error::other)?, gallery::pixels(&on.png).map_err(io::Error::other)?, "the picture is the same");
+
+    // The roads' far field nearer: fewer walks of the segments, the
+    // picture not the same.
+    let on = gallery::draw_next(chrome, &server, &format!("{}&roadsfar=1.4", view()))?;
+    println!("roadsfar=1.4: the terrain's fragment ran {:.0} to {:.0} operations; {}", terrain(&off).1, terrain(&on).1, gallery::difference(&off.png, &on.png).map_err(io::Error::other)?);
+    assert!(terrain(&on).1 < terrain(&off).1, "the switch walks fewer segments");
     Ok(())
 }

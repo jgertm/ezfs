@@ -272,12 +272,28 @@ fn fs(in: VsOut) -> FsOut {
     if dry {
         // Land is matt.
         let albedo = land(in.grid, g, grain);
+#if SPOT_ONCE
+        // The roads found first, and the aircraft's lights on the land and
+        // on a road there worked out together (`spot_ground_twice`).
+        let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position));
+        var road_spot = vec3f(0.0);
+        if on.road.cover > 0.0 && !tuned(TUNED_ROADS_MATT) {
+            let both = spot_ground_twice(Surface(albedo, 0.0, 1.0, 0.04), on.road.surface, normal, to_eye, in.position);
+            own = both.a;
+            road_spot = both.b;
+        } else {
+            own = spot_ground(Surface(albedo, 0.0, 1.0, 0.04), normal, to_eye, in.position);
+        }
+        ground = albedo / PI * illuminance + own;
+#else
         own = spot_ground(Surface(albedo, 0.0, 1.0, 0.04), normal, to_eye, in.position);
         ground = albedo / PI * illuminance + own;
 
         // The roads on it, by how much of the pixel they cover.
         let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
         let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position));
+#endif
         var reflectance = albedo;
         if on.road.cover > 0.0 && tuned(TUNED_ROADS_MATT) {
             // Found, and shaded as the ground is in their colour
@@ -285,7 +301,11 @@ fn fs(in: VsOut) -> FsOut {
             ground = mix(ground, on.road.surface.color / PI * illuminance, on.road.cover);
             reflectance = mix(albedo, on.road.surface.color, on.road.cover);
         } else if on.road.cover > 0.0 {
+#if SPOT_ONCE
+            let spot = road_spot;
+#else
             let spot = spot_ground(on.road.surface, normal, to_eye, in.position);
+#endif
             ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit) + spot, on.road.cover);
             own = mix(own, spot, on.road.cover);
             reflectance = mix(albedo, on.road.surface.color, on.road.cover);

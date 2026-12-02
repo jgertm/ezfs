@@ -431,6 +431,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "a2c" => return Err(format!("a2c={value}: off")),
             "roads" if value == "far" => start.tuning.far_roads = true,
+            "roadsfar" => {
+                let samples = value.parse::<f32>().ok().filter(|n| (0.5..=2.8).contains(n));
+                let samples = samples.ok_or_else(|| format!("roadsfar={value}: the samples of the roads' table a pixel from which the far field has it whole, 0.5 to 2.8 (the default's 2.8)"))?;
+                start.tuning.roads_far = (samples * 10.0).round() as u32;
+            }
             "roads" if value == "off" => start.tuning.roads_off = true,
             "roads" if value == "matt" => start.tuning.roads_matt = true,
             "roads" => return Err(format!("roads={value}: far, matt or off")),
@@ -514,6 +519,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "waves" if value.parse::<u32>().is_ok_and(|n| (1..=7).contains(&n)) => start.tuning.wave_bands = value.parse().unwrap_or(0),
             "mottle" if value == "off" => start.tuning.no_mottle = true,
             "spot" if value == "off" => start.tuning.no_spot = true,
+            "spot" if value == "once" => start.tuning.spot_once = true,
             "casters" if value == "off" => start.tuning.no_casters = true,
             "rotors" if value == "off" => start.tuning.no_rotor_discs = true,
             "rotors" if value == "noshadow" => start.tuning.rotor_shadow_off = true,
@@ -523,7 +529,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "tables" if value == "noaerial" => start.tuning.no_aerial_table = true,
             "tables" if value == "noshadow" => start.tuning.no_sun_shadow = true,
             "meter" if value == "off" => start.tuning.no_meter = true,
-            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "spot" | "casters" | "rotors" | "glare" | "tables" | "meter" => {
+            "spot" => return Err(format!("spot={value}: off, or once (the landing lights on land and road worked out together)")),
+            "shadows" | "aerial" | "pavement" | "landmarks" | "decks" | "lamps" | "foam" | "mottle" | "casters" | "rotors" | "glare" | "tables" | "meter" => {
                 return Err(format!("{key}={value}: off"));
             }
             "waves" => return Err(format!("waves={value}: off, onecorner, noreads, or 1 to 7 bands")),

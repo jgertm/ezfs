@@ -230,6 +230,9 @@ browser_test(
 switched(
     switches = {
         "depthfirst": "&buildings=depthfirst",
+        "spotonce": "&spot=once",
+        "roadsfar2": "&roadsfar=2",
+        "roadsfar1_4": "&roadsfar=1.4",
     },
     views = {
         "kpao-runway": "?paused&bare&camera=chase&aircraft=pc21&date=2026-04-20&time=17:30",
